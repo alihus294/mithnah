@@ -95,7 +95,10 @@ common::Result<QString> DurableFiles::copyAside(const QString& path, const QByte
         // Written in place, not via a temp file: a torn aside copy differs from the bytes and the next attempt uses the next N.
         common::Status s = writeFileWithRetry(aside, corruptBytes);
         if (s) s = retry([&] { return ops_.syncDir(dirOf(aside)); });
-        if (!s) return s.error();
+        if (!s) {
+            (void)ops_.remove(aside);  // best effort: do not leave a partial copy that would push the next attempt to N+1
+            return s.error();
+        }
         return aside;
     }
     return QString();  // kMaxCorruptAsides distinct corrupt versions already kept: keep no more

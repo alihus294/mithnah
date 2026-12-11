@@ -315,6 +315,7 @@ private slots:
         QVERIFY(!s.ok());
         QCOMPARE(s.error().code, std::string(kErrNoSpace));
         QCOMPARE(fileOf(fs, kPath), kTorn);
+        QVERIFY(!fs.exists(QStringLiteral("/data/config.json.corrupt-1")));  // the partial copy was removed
         QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck).ok());  // space is back: the copy is made, then the save
         QCOMPARE(fileOf(fs, QStringLiteral("/data/config.json.corrupt-1")), kTorn);
         QCOMPARE(fileOf(fs, kPath), doc("new"));
@@ -357,7 +358,9 @@ private slots:
         MemoryFileOps fs;
         DurableFiles df(fs);
         QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck).ok());
-        QCOMPARE(fs.log(), (QVector<Op>{Op::ReadAll, Op::Create, Op::Write, Op::Flush, Op::Close, Op::Replace, Op::SyncDir}));
+        // main missing -> last-good is read too (a keep-untouched last-good would refuse the save)
+        QCOMPARE(fs.log(),
+                 (QVector<Op>{Op::ReadAll, Op::ReadAll, Op::Create, Op::Write, Op::Flush, Op::Close, Op::Replace, Op::SyncDir}));
     }
 
     // --- OS error mapping (both platforms' tables, tested everywhere) -----------------------------------------------------------
