@@ -59,6 +59,13 @@ Exit 0 only if every exe/dll is i386, subsystem/OS version <= 6.1, imports only 
 Per-symbol data: `win32-minos.json.gz`, generated from Microsoft's win32metadata NuGet package (`SupportedOSPlatform`
 attributes in `Windows.Win32.winmd`) by `build_osdb.sh` (needs docker; reads the winmd with `System.Reflection.Metadata`).
 
+Two data files feed the per-symbol check, both regenerable and cited inside the files:
+`win32-minos.json.gz` (`build_osdb.sh`, Microsoft.Windows.SDK.Win32Metadata 71.0.45-preview, sha256 pinned) and
+`win32-minos-overrides.json` (`build_overrides.py --sdk-api <clone of MicrosoftDocs/sdk-api>`): win32metadata keeps the UWP minimum
+for many core Winsock functions ("Windows 8.1, Windows Vista [desktop apps | UWP apps]" became "windows8.1"), which would wrongly flag
+`WSAStartup`/`bind`/...; the override takes the desktop minimum named in Microsoft's own docs, only for the strict two-version form.
+Symbols with no attribute (about 40% of Win32 functions, mostly pre-Vista; CRT exports of msvcrt; ordinals) are counted as "unknown", not failed.
+
 ## Wine smoke (W4)
 
 ```bash
