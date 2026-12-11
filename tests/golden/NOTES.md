@@ -9,7 +9,7 @@ The generators are in `tools/golden/` (see its README). All numbers below were m
 | `prayer-<Method>.json.gz` ×15 | Layer 1, raw adhan. 74 cities × 156 civil dates × {Rounding.None, Rounding.Nearest}. Columns fajr, sunrise, dhuhr, asr (Shafi), asrHanafi, sunset, maghrib, isha. | ~11.4 MB gz (~75 MB raw) |
 | `prayer-diagnostics.json` | counts, boundary lists, civil-date mismatches, null counts | 0.7 MB |
 | `legacy-calc.json` | Layer 2, `calculateForDate` over 18 cities × 15 methods × 36 dates (Shafi; Hanafi for Jafari/Tehran/MWL), incl. shar'i midnight; plus 4 "machine TZ ≠ city TZ" cases | 5.1 MB |
-| `legacy-maghrib-delay.json` | delays 0..60 plus out-of-range/odd values (−5, 0.4, 2.5, 61, 90, NaN, Infinity) | 0.9 MB |
+| `legacy-maghrib-delay.json` | sampled delays (0,1,2,5,10,13,15,17,20,25,30,45,59,60) plus odd/out-of-range values (−1, −5, 0.4, 2.4, 2.5, 2.6, 61, 90, NaN, Infinity) for 5 cities × 4 methods × 4 dates, plus a full integer sweep 0..60 (Najaf, Jafari, 2026-09-23) | 0.9 MB |
 | `legacy-adjustments.json` | per-prayer adjustments ±, with delay 0/15 | 0.6 MB |
 | `legacy-polar.json` | polar guard, bad inputs, error codes | 0.07 MB |
 | `legacy-auto-region.json` | `detectRegion`/`defaultMethodFor`: named points, box corners ±1e-9, 0.5° grid; `Auto` through `cache.js` | 0.18 MB |
@@ -63,7 +63,15 @@ A UTC-midnight Date (`new Date(Date.UTC(2027,5,21))`) under `TZ=America/New_York
 
 ## Boundary cases (unrounded value within 1 ms of a boundary)
 
-- **Nearest-rounding boundary (the :30 s mark).** These are none-rounded values with a fractional millisecond within 1 ms of hh:mm:30. Found: **0**.
+- **Nearest-rounding boundary (the :30 s mark).** Rounding.Nearest decides on `getUTCSeconds() >= 30`. A value within 1 ms of hh:mm:30 is therefore fragile: a 1 s disagreement there becomes a 1 min disagreement. Two paths were measured (`roundingBoundary` in `prayer-diagnostics.json`).
+  - **Floor path:** a `TimeComponents` floor that lands in an output column with the pre-floor seconds within 1 ms of 30. Found: **1**.
+
+    | method | city | date | column | seconds before floor | distance (ms) |
+    |---|---|---|---|---|---|
+    | QatifShia | jerusalem | 2027-09-02 | fajr | 29.999809675 | 0.1903 |
+
+    adhan floors this to :29, so Nearest rounds down. A port that computes ≥ 30.0 here would round up and be 1 min later.
+  - **Fractional path:** a fractional instant from `dateByAddingSeconds` (night-portion values) within 1 ms of :30. Found: **0**.
 - **Millisecond truncation in `dateByAddingSeconds`.** These are exact values within 1 µs of an integer millisecond. Found: **0**.
 - **Second floor in `TimeComponents`.** The fractional second is within 1 ms of an integer.
   - Found: **2,646**, of which 2,333 land in an output column. The rest are intermediates: an unused angle time, or tomorrow's sunrise feeding the night length.
@@ -104,5 +112,6 @@ Not instrumented: Moonsighting's `seasonAdjusted*Twilight` uses `Math.round(adju
 ## Time zones
 
 - `tz-offsets.json` comes from Node Intl with ICU 78.3 and tzdata 2026e.
-- In this data `America/Vancouver` has a single transition in 2026–2030 (permanent DST from 2026), and `Asia/Tehran` and `Asia/Damascus` have none.
+- In this data `America/Vancouver` has a single transition in 2026–2030 (2026-03-08, −08:00 → −07:00, never back). `Asia/Tehran` and `Asia/Damascus` have none.
+- `Africa/Casablanca` has 3 transitions (2026-02-15 +01→+00, 2026-03-22 +00→+01, 2026-09-20 +01→+00) and then stays +00:00 through 2030. Independent weekly sampling through Intl agrees, so this is the tzdata 2026e content, not a scan artefact. Whether it matches Morocco's real legal time was not checked against the tzdata source.
 - **Risk for the port:** official Qt 5.15.2 on Windows uses the Windows time-zone backend, which reads the registry. Windows 7 machines without updates carry stale rules. The C++ tests should run these fixtures on Windows and on Linux, and the design should decide whether to ship its own tz rules. This is an assumption about the Qt backend, not verified here.

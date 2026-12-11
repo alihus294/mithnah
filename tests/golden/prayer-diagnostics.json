@@ -9,7 +9,7 @@
   "dayComputations": 692640,
   "madhabInvarianceViolations": 0,
   "nearestWithNonZeroMs": 5910,
-  "roundingBoundary": 0,
+  "roundingBoundary": 1,
   "floorBoundary": 2646,
   "floorBoundaryVisibleInOutput": 2333,
   "floorBoundaryWithin1us": 0,
@@ -183,7 +183,21 @@
   "MoonsightingCommittee/fajr": 429,
   "MoonsightingCommittee/isha": 227
  },
- "roundingBoundary": [],
+ "roundingBoundary": [
+  {
+   "method": "QatifShia",
+   "city": "jerusalem",
+   "date": "2027-09-02",
+   "rounding": "none",
+   "path": "floor",
+   "columns": [
+    "fajr"
+   ],
+   "hours": 2.0583332804653516,
+   "secondsFloat": 29.99980967526632,
+   "distanceMs": 0.19032473367985858
+  }
+ ],
  "floorBoundary": [
   {
    "method": "Jafari",

@@ -130,6 +130,14 @@ function genMaghribDelay() {
       }
     });
   }
+  // Full integer sweep 0..60 for one city/method/date.
+  withTz('Asia/Baghdad', () => {
+    const c = city('najaf');
+    for (let d = 0; d <= 60; d++) {
+      cases.push({ city: 'najaf', lat: c.lat, lng: c.lng, machineTz: c.tz, date: '2026-09-23', method: 'Jafari', madhab: 'Shafi', maghribDelayMinutes: d,
+        ...calc({ lat: c.lat, lng: c.lng, date: localNoon('2026-09-23'), method: 'Jafari', madhab: 'Shafi', maghribDelayMinutes: d }) });
+    }
+  });
   return { ...meta('maghrib-delay', { note: 'maghribDelayMinutes is applied by calculator.js only when finite and > 0, as Math.round(n) minutes, AFTER shar\'i midnight is computed. Values outside 0..60 are NOT clamped by the calculator (config.js clamps them on load/save); they are included to pin calculator behaviour.' }), cases };
 }
 

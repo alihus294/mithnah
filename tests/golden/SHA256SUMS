@@ -1,7 +1,7 @@
 78e38cc699a67f36a2ad8f9a668f79e8b08bd234f5cdfb5367ee53949c6a28cc  ../../tests/golden/legacy-adjustments.json
 1326879281cf3f50e37138805c67a3866144ffa34643d45ec6cbc0ab812854a4  ../../tests/golden/legacy-auto-region.json
 c912aef606db76fb64452aa3edd83fc153cf92f3b7cbdc2610b27d075f514eb6  ../../tests/golden/legacy-calc.json
-067b03437f6b99a83bec3dd15a0f35c206b1f4b92092e49bd986f5747934da8a  ../../tests/golden/legacy-maghrib-delay.json
+e7f079fc9b382f59389435e4a5ef1aedfab87a643af661d2688a33e70bab75d5  ../../tests/golden/legacy-maghrib-delay.json
 245be175f354bea9c42c4d6a20d57498495679d0f820fb81e38d6f49203d8598  ../../tests/golden/legacy-next-prayer.json
 40ae3d3d310593c0f10dcfac0183776fea6ea168b9b81758675ad576dc008945  ../../tests/golden/legacy-polar.json
 6551d4741bf9d0bebc9abb61e37799ecdbeb56fb88fc0004615d70c559e65b3e  ../../tests/golden/prayer-Dubai.json.gz
@@ -19,5 +19,5 @@ f76a640d31e8dcd61b1c0a5e4a68833f93cf1e621ac0a213d024a2ba0439331f  ../../tests/go
 a204c3b528315f5951c9beb2dcd6ff8760629f8feeed09caa8822c36410968d2  ../../tests/golden/prayer-Tehran.json.gz
 9b5115ed1c188f9ef359284063f5096cb45fc29c3ed16b2dde3dd3dab086d4af  ../../tests/golden/prayer-Turkey.json.gz
 4d708fa6dfbae6a0a3ea1cf0a6ba9c724620c0c4e8d0fba048283dbac28b2cbb  ../../tests/golden/prayer-UmmAlQura.json.gz
-c8af439b5ec37e2ee097c0a1a437ff6a042f06cb1f0538edfa89c5181845edd8  ../../tests/golden/prayer-diagnostics.json
+177f7dd9cae53f25e93c4cd0ade329c2f6fcf82882ccefecb10ef4f1a3095749  ../../tests/golden/prayer-diagnostics.json
 1aa22723189a8fd9e4f918ce22a5e23af6f4b438385ebc274d6abe80ca190e3c  ../../tests/golden/tz-offsets.json

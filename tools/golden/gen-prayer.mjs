@@ -299,6 +299,12 @@ DUmod.dateByAddingSeconds = function (date, seconds) {
     if (frac !== 0 && Number.isFinite(exact) && (frac < 1e-3 || frac > 1 - 1e-3)) {
       probe.push({ kind: 'msTruncation', exactMs: exact });
     }
+    // Fractional instant within 1 ms of the hh:mm:30 mark: Rounding.Nearest decides on
+    // getUTCSeconds() >= 30, so a tiny difference here flips the result by one minute.
+    const inMinute = exact - Math.floor(exact / 60000) * 60000;
+    if (frac !== 0 && Number.isFinite(exact) && Math.abs(inMinute - 30000) < 1) {
+      probe.push({ kind: 'fractionalNearThirty', exactMs: exact, msFromThirty: inMinute - 30000 });
+    }
   }
   return r;
 };
@@ -370,11 +376,6 @@ export function generatePrayer() {
           if (rk === 'nearest') {
             row.forEach((v, i) => { if (v && !v.endsWith(':00.000Z')) diag.nearestWithNonZeroMs.push({ ...where, column: COLUMNS[i], value: v }); });
           } else {
-            row.forEach((v, i) => {
-              if (!v) return;
-              const t = Date.parse(v) % 60000; // ms within minute
-              if (Math.abs(t - 30000) < 1 && t % 1000 !== 0) diag.roundingBoundary.push({ ...where, column: COLUMNS[i], value: v });
-            });
             // Attribute each near-boundary floor to the output column(s) it lands in: an adhan
             // instant is Date.UTC(civil date) + secOfDay seconds + adjustment minutes.
             const base = Date.UTC(...ymd.split('-').map((v, i) => Number(v) - (i === 1 ? 1 : 0)));
@@ -387,7 +388,8 @@ export function generatePrayer() {
             const seen = new Set();
             for (const [ev, madhab] of [[evShafi, 'Shafi'], [evHanafi, 'Hanafi']]) {
               for (const e of ev) {
-                if (e.kind !== 'timeComponentsFloor') { diag.msTruncationBoundary.push({ ...where, madhab, ...e }); continue; }
+                if (e.kind === 'msTruncation') { diag.msTruncationBoundary.push({ ...where, madhab, ...e }); continue; }
+                if (e.kind === 'fractionalNearThirty') { diag.roundingBoundary.push({ ...where, madhab, path: 'fractional', ...e }); continue; }
                 const cols = COLUMNS.filter((col, i) => row[i] && (madhab === 'Hanafi' ? col !== 'asr' : col !== 'asrHanafi')
                   && colOffset(col, row[i]) === e.secOfDay);
                 const key = `${e.hours}|${cols.join(',')}`;
@@ -395,6 +397,11 @@ export function generatePrayer() {
                 seen.add(key);
                 diag.floorBoundary.push({ ...where, columns: cols.length ? cols : ['(intermediate: unused angle time or tomorrow sunrise / night length)'],
                   hours: e.hours, secondsFloat: e.secondsFloat, distanceMs: e.distanceMs });
+                // Floor landing within 1 ms of :30 in an output column: a 1 s floor disagreement
+                // there becomes a 1 min disagreement under Rounding.Nearest.
+                if (cols.length && Math.abs(e.secondsFloat - 30) < 0.001) {
+                  diag.roundingBoundary.push({ ...where, path: 'floor', columns: cols, hours: e.hours, secondsFloat: e.secondsFloat, distanceMs: e.distanceMs });
+                }
               }
             }
             // civil-date sanity: dhuhr instant seen in the city's zone
