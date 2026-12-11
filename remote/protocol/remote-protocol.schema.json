@@ -1523,9 +1523,10 @@
         "outcome": {
           "enum": [
             "ignored",
-            "wall_confirm"
+            "wall_confirm",
+            "suppressed"
           ],
-          "description": "ignored: |offsetMs| < 120000, nothing changes. wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3). Never 'applied': time.sync never changes the clock by itself (ruling 12)."
+          "description": "ignored: |offsetMs| < 120000, nothing changes. wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3). Never 'applied': time.sync never changes the clock by itself (ruling 12). suppressed: a proposal was declined or timed out in the last 10 min, so the panel is not shown again (README 4.3)."
         }
       },
       "required": [
@@ -1558,7 +1559,10 @@
           "if": {
             "properties": {
               "outcome": {
-                "const": "wall_confirm"
+                "enum": [
+                  "wall_confirm",
+                  "suppressed"
+                ]
               }
             },
             "required": [

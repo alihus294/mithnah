@@ -52,6 +52,8 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
   - **Never allowed, anywhere in the string:** C0 and C1 controls U+0000-U+001F and U+007F-U+009F; bidi controls U+061C, U+200E, U+200F, U+202A-U+202E and U+2066-U+2069; U+2028 and U+2029 (a `QTextLayout` line break inside the marquee); lone surrogates U+D800-U+DFFF.
   - **At least one visible character:** at least one code point that is not in the excluded set above and not one of U+0020, U+00A0, U+00AD, U+034F, U+1680, U+180E, U+2000-U+200D, U+202F, U+205F, U+2060, U+3000, U+FEFF. So a name of spaces, or of zero-width characters only, is refused.
   - ZWNJ (U+200C) and ZWJ (U+200D) are allowed **inside** text (Persian and Arabic words need them); they just do not count as visible. Emoji and every other valid code point are allowed.
+  - Text pasted from chat apps often carries U+200E, U+200F or U+202A-U+202C. The phone page SHOULD remove the excluded code points from these fields before sending (and trim), so the operator does not get a refusal for characters they cannot see. The server never strips: it refuses (`invalid_payload`).
+  - Stored text that predates this rule (an announcement imported from the old app's config) MUST be cleaned with the same rule on import, or the server would push a `dashboard` its own schema refuses (open item 17).
   - `announcement.set.text` and `dashboard.announcement.text` use `WallTextOrEmpty`: the empty string (clear the announcement) or `WallText`. A text of spaces only is refused; the phone sends `""` to clear.
   - The schema expresses this with explicit code-point ranges only (no `\s`, `\p{..}`), so the C++ validator MUST implement exactly the same sets. The wall's own editors (announcement, device names shown in settings) MUST apply the same rule, so the server never has to emit text it would refuse.
   - Server-originated strings from content (deck titles, city names, `messageAr`) keep the older rule (no C0 controls and no U+007F). See open item 13 for city names.
@@ -133,7 +135,7 @@ The pair token and the pair code are **separate secrets with separate rotation**
 9. Success: the device record is created (pair) or `lastSeenAt` updated (resume), any eviction from the capacity rule runs, `auth.paired` or `auth.ok` is sent, then `state.snapshot`.
 
 **What counts as a failure, and for which limiter.**
-- **Per-IP limiter (3.4):** every pre-auth refusal in steps 2 and 4-8 counts as one failure for the source IP, and so does an auth timeout (5 s without an auth message). Exceptions that do not count: `busy` and `server_full` (the wall is full, the client did nothing wrong).
+- **Per-IP limiter (3.4):** every pre-auth refusal in steps 2 and 4-8 counts as one failure for the source IP, and so does an auth timeout (5 s without an auth message). Exceptions that do not count: `busy`, `server_full` (the wall is full, the client did nothing wrong) and the `rate_limited` of an active global code trip (an operator typing the code during the 60 s block is not penalised).
 - **Global code trip (3.4):** counts **only** a wrong code in `auth.pair {method:"code"}`. It does not count `auth.resume` failures, wrong or expired pair tokens, malformed messages, timeouts or anything else.
 - **`attemptsLeft`:** counts only a wrong code against the current code.
 
@@ -164,8 +166,8 @@ Steps 4, 5, 6 (`unknown_type` only) and 8 count toward the S12 bad-message abuse
 
 **Connection capacity (normative; numbers [P]).** At most **8** AUTHED connections in total and at most **2** per device. When an auth in step 8 succeeds its secret check, the server makes room *before* it consumes any pair secret or creates a device record:
 1. **Same device already has 2** (resume only): the oldest connection of that device is replaced: `session.closing {reason:"replaced"}`, close 4409. The total does not grow, so rule 2 is not needed.
-2. **Total is already 8:** pick the device that holds the most AUTHED connections (tie: the device whose idle connection has been idle longest). Evict that device's **idle** connection that has been idle longest: `session.closing {reason:"evicted"}`, close 4409. A connection is **idle** when the server has received no client message on it for at least **60 s [P]** (pings and pongs do not count). If that device has no idle connection, try the device with the next most connections, and so on.
-3. **No idle connection anywhere:** the new connection gets `error {code:"server_full", retryAfterSec}`, then close **4503**. Nothing is consumed: the pair token and code stay valid, no device record is created, `attemptsLeft` is unchanged, and no limiter counts it.
+2. **Total is already 8** [R12]: pick the device that holds the most AUTHED connections. Evict that device's **oldest idle** connection (the idle one that was accepted first): `session.closing {reason:"evicted"}`, close 4409. A connection is **idle** when the server has received no client message on it for at least **60 s [P]** (pings and pongs do not count). Tie between devices holding the same most: among them, take the one whose oldest idle connection was accepted first (F-D reading, open item 16).
+3. **That device has no idle connection** [R12]: refuse. The server does not look at other devices (F-D reading of ruling 12, open item 16). The new connection gets `error {code:"server_full", retryAfterSec}`, then close **4503**. Nothing is consumed: the pair token and code stay valid, no device record is created, `attemptsLeft` is unchanged, and no limiter counts it.
 
 For `auth.pair`, "succeeds its secret check" means the token or code compared equal; the secrets are consumed only after room is made. The pairing device is new, so it never triggers rule 1.
 
@@ -224,7 +226,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `state.tracker` | Any tracker change from any source | `epoch`, `rev`, `tracker` |
 | `library.result` | Reply to browse or search | `offset`, `total`, `items` ≤ 60 (`kind`, `id`, `titleAr`, `subtitleAr?`, `review`) |
 | `location.cities` | Reply to `location.searchCities` | `items` ≤ 20 |
-| `time.synced` | Reply to `time.sync` | `offsetMs` (phone minus wall), `outcome`: `ignored` (\|offset\| < 2 min) or `wall_confirm` (the wall now asks; section 4.3). There is no `applied` |
+| `time.synced` | Reply to `time.sync` | `offsetMs` (phone minus wall), `outcome`: `ignored` (\|offset\| < 2 min), `wall_confirm` (the wall now asks) or `suppressed` (a proposal was declined in the last 10 min; section 4.3). There is no `applied` |
 | `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked` (wall revoked or token expired), `forgotten` (after `device.forget`), `server_shutdown`, `replaced`, `evicted` (section 3.3) |
 
 `dashboard` carries prayer times as `{utcMs, local:"HH:MM"}`, with `local` in the mosque's time zone. The phone therefore needs no time-zone data, and it formats 12/24 h itself from `clockFormat`. `serverTimeUtcMs` lets the phone run its countdown against the wall's clock and not its own. The pairing code and the settings PIN are never part of any push. The old `connection.pin` leak is gone: the schema rejects it, as `examples/invalid/server-snapshot-pin-leak.json` shows.
@@ -236,18 +238,18 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 1. On `time.sync {phoneUtcMs}`, the server reads the wall's current effective UTC `W` (the OS clock plus any correction already applied, from the injected clock of `core/time`) and computes `offsetMs = phoneUtcMs - W`.
 2. **Before the build date:** if `phoneUtcMs` is earlier than the app's build timestamp (compiled into the binary), the reply is `error {code:"time_too_early"}` and nothing else happens. The schema also has a static floor of 2026-01-01T00:00:00Z (`$defs/TimeSyncUtcMs`), below every build date.
 3. **Small difference:** if `|offsetMs| < 120000` (2 minutes), the reply is `time.synced {offsetMs, outcome:"ignored"}` and nothing changes.
-4. **Larger difference:** the reply is `time.synced {offsetMs, outcome:"wall_confirm"}`, and the wall shows a confirmation panel with the **proposed** local date and time (in the mosque's time zone, Arabic digits, with the device name that sent it) next to the wall's current time. It changes nothing yet.
+4. **Larger difference** (and no suppression window, below): the reply is `time.synced {offsetMs, outcome:"wall_confirm"}`, and the wall shows a confirmation panel with the **proposed** local date and time (in the mosque's time zone, Arabic digits, with the device name that sent it) next to the wall's current time. It changes nothing yet.
    - The proposed time on the panel keeps running: it is `phoneUtcMs + (monotonic time elapsed since the message arrived)`, so a slow key press adds no error.
    - **Apply** only by a key press at the wall (Enter on the panel's "اعتماد" button). The correction then goes through the one confirmed path of `core/time` (the app-level offset of open item 5), is logged with the device id, and a `state.dashboard` push follows.
    - **Decline**: Esc or the "إلغاء" button, or **60 s [P]** without a key press. Nothing changes.
    - **At most one pending proposal.** A new `time.sync` while one is pending replaces it (the panel shows the newer proposal and restarts its 60 s).
-   - **No nagging:** after a proposal is declined or times out, further proposals within **10 min [P]** whose time is within 2 minutes of the declined one are answered `ignored` without showing the panel again. Together with the 1 per 10 s rate limit (7.2), a stolen device token cannot keep the panel on the wall.
+   - **No nagging:** for **10 min [P]** after a proposal is declined or times out, every `time.sync` whose difference is 2 minutes or more is answered `time.synced {offsetMs, outcome:"suppressed"}`, from any device, and the panel is not shown. Together with the 1 per 10 s rate limit (7.2), a stolen device token cannot keep the panel on the wall. The operator can still set the time from the wall's own settings during that window.
    - The panel never takes focus from the settings PIN prompt or an open dialog; it waits behind them.
 5. The phone learns the result from the next `state.dashboard` push (changed `clockWarning` and `serverTimeUtcMs`). It is not sent a separate reply when the operator presses a key.
 
 ## 5. Phone-allowed vs wall-only
 
-**Phone-allowed [D]:** slideshow; library browse, search and open; tracker; announcement text; Hijri correction; location by city or coordinates; time sync. Section 4.1 is the complete list. The server dispatches through one allowlist table keyed by `type`, and **any type not in `ClientType` is refused**. The names below are reserved. Because they are not client types, the schema rejects them. A server that sees one MUST answer `wall_only` (other unknown names get `unknown_type`) and MUST have no code path from the remote server to these actions.
+**Phone-allowed [D]:** slideshow; library browse, search and open; tracker; announcement text; Hijri correction; location by city or coordinates; time sync. Section 4.1 is the complete list. The server dispatches through one allowlist table keyed by `type`, and **any type not in `ClientType` is refused**. The names below are reserved. Because they are not client types, the schema rejects them. A server that sees one on an **authenticated** connection MUST answer `wall_only` (other unknown names get `unknown_type`); before auth, every non-auth type gets `auth_required` (3.3 step 6). The server and MUST have no code path from the remote server to these actions.
 
 <!-- wallonly:begin -->
 | Action | Reserved name | Why wall-only |
@@ -290,7 +292,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding, update applying), or device limit reached | Stays |
+| `busy` | Wall cannot take remote changes now (onboarding, update applying), or device limit reached (pre-auth `auth.pair`, 3.2) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |
@@ -327,7 +329,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 |---|---|---|
 | Pre-auth connections (head pending or `WS_PREAUTH`) per source IP | 4. A 5th from that IP is refused at once; other IPs' connections are never evicted for it | [D] rule, [P] number |
 | Pre-auth connections total | 16. Beyond that, evict the oldest pre-auth connection **of the IP holding the most**, so one LAN host cannot starve the others (fixes the 0c starvation note) | [0c] number, [P] policy |
-| Authenticated connections total | 8. A 9th evicts the longest-idle connection of the device holding the most; with none idle it gets `server_full` and close 4503 (3.3) | [0c] number, [R12] rule |
+| Authenticated connections total | 8. A 9th evicts the oldest idle connection of the device holding the most; if that device has none idle, the newcomer gets `server_full` and close 4503 (3.3) | [0c] number, [R12] rule |
 | Authenticated connections per device | 2 (section 3.3) | [P] |
 | Idle (for eviction) | No client message for 60 s; pings and pongs do not count | [P] |
 | SERVED HTTP response | Written within 10 s of the head, else aborted; queued bytes capped at the resource size (largest embedded resource ≤ 512 KiB); `Connection: close` | [P] |
@@ -471,7 +473,9 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 12. **Qt 5.15 `QJsonDocument` and strict JSON.** Untested: whether it rejects or merges duplicate keys, and how it handles an escaped lone surrogate. Section 2.1 therefore makes the server detect both itself. Phase 5 must test it against `examples/invalid/dup-key-*.json` and `announcement-lone-*.json`.
 13. **City names with U+200E.** 30 Arabic names in `content/data/cities.json` end in U+200E (LRM), for example `/cities/2231/2` "حفر الباطن" + LRM. City names therefore keep the old server-side rule, and `location.setCoords.nameAr` (phone input) uses `WallText`. Proposal for F-B / the city builder: strip U+200E/U+200F from names at build time, then tighten `location.cities.nameAr` and `dashboard.location.nameAr` to `WallText`.
 14. **Custom deck ids.** The old app made `custom:<Date.now()>` (`src/main/slideshow/ipc.js:106`). The protocol now allows only `custom-[a-z0-9]{1,73}`. The importer of the old `mithnah.custom-content` v2 export (outside `remote/`) must rename `custom:<x>` to `custom-<x>` (lowercased, other characters dropped) and resolve collisions. Not implemented here.
-15. **New [P] numbers from F-D:** idle = 60 s without a client message; SERVED write timer 10 s and 512 KiB resource cap; `time.sync` panel timeout 60 s and 10-min re-prompt suppression; close code 4503 for `server_full`.
+15. **New [P] numbers from F-D:** idle = 60 s without a client message; SERVED write timer 10 s and 512 KiB resource cap; `time.sync` panel timeout 60 s and 10-min suppression after a decline; close code 4503 for `server_full`.
+16. **Ninth connection, F-D reading of ruling 12.** "Oldest idle" is read as the idle connection accepted first; ties between devices with the same count go to the device whose oldest idle connection was accepted first; if the chosen device has no idle connection the newcomer is refused, even if another device has one (literal reading). Please confirm or prefer "fall through to the next device".
+17. **Legacy announcement text.** The config importer (outside `remote/`) must apply the `WallText` rule to an imported announcement. Not implemented here.
 
 ## 11. Validator provenance
 

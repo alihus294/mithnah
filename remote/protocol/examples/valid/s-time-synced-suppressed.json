@@ -1,0 +1,14 @@
+{
+  "description": "A proposal was declined at the wall less than 10 minutes ago: no new panel (README 4.3).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": -540000,
+      "outcome": "suppressed"
+    }
+  }
+}

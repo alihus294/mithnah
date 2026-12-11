@@ -1,0 +1,20 @@
+{
+  "description": "suppressed is only for differences of 2 minutes or more; smaller ones are ignored.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": 30000,
+      "outcome": "suppressed"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "anyOf",
+      "instancePath": "/payload/offsetMs"
+    }
+  ]
+}
