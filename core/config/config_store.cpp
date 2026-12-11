@@ -1,0 +1,230 @@
+#include "config/config_store.h"
+
+#include <QJsonDocument>
+#include <QLoggingCategory>
+#include <QThread>
+
+#include <string>
+
+namespace mithnah::config {
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcConfig, "mithnah.config")
+
+QString code(const common::Error& e) { return QString::fromStdString(e.code); }
+
+QJsonObject objectOf(const QByteArray& bytes) { return QJsonDocument::fromJson(bytes).object(); }
+
+}  // namespace
+
+ConfigStore::ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& clock,
+                         ConfigStoreOptions options, QObject* parent)
+    : QObject(parent),
+      files_(files),
+      clock_(clock),
+      options_(std::move(options)),
+      configPath_(dataDir + QStringLiteral("/config.json")),
+      backupDir_(dataDir + QStringLiteral("/backups")),
+      backups_(files, backupDir_, options_.ensureDir),
+      config_(defaultConfig()) {
+    qRegisterMetaType<mithnah::config::ConfigChange>("mithnah::config::ConfigChange");
+}
+
+storage::Validator ConfigStore::validator() const {
+    const int minVersion = options_.migrations.minReadableVersion();
+    return [minVersion](const QByteArray& b) { return judgeConfigBytes(b, minVersion); };
+}
+
+bool ConfigStore::isWritable() const { return checkWritable().ok(); }
+
+common::Status ConfigStore::checkWritable() const {
+    switch (state_) {
+        case LoadState::NotLoaded:
+            return common::Status::failure(kErrNotLoaded, "load() has not run");
+        case LoadState::ReadOnlyNewerSchema:
+            return common::Status::failure(kErrReadOnly, "config.json was written by a newer version");
+        case LoadState::Unavailable:
+            return common::Status::failure(kErrUnavailable, "config.json could not be read: " + report_.errorCode.toStdString());
+        default:
+            return common::Status();
+    }
+}
+
+LoadReport ConfigStore::load() {
+    report_ = LoadReport();
+    config_ = defaultConfig();
+    undo_.clear();
+    pendingMigrationOriginal_.reset();
+    dailyBackupDone_.reset();
+    const int minVersion = options_.migrations.minReadableVersion();
+
+    common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator());
+    if (!r) {
+        const std::string& c = r.error().code;
+        report_.errorCode = QString::fromStdString(c);
+        if (c == storage::kErrNotFound) {
+            state_ = LoadState::FirstRun;
+        } else if (c == storage::kErrCorrupt) {
+            const auto b = backups_.newestDaily(minVersion, kSchemaVersion);
+            common::Result<QJsonObject> migrated =
+                b ? options_.migrations.migrate(b->config, static_cast<int>(*schemaVersionOf(b->config)))
+                  : common::Result<QJsonObject>(common::Error{kErrMigration, "no backup"});
+            if (b && migrated) {
+                ParseOutcome p = parseConfig(migrated.value());
+                config_ = p.config;
+                report_.issues = p.issues;
+                state_ = LoadState::RestoredFromBackup;
+                const common::Status s = writeMain(config_);
+                if (!s) qCWarning(lcConfig) << "event=config.restore_save result=failed code=" << code(s.error());
+                qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << b->path;
+            } else {
+                state_ = LoadState::ResetToDefaults;
+                qCWarning(lcConfig) << "event=config.load result=reset_to_defaults";
+            }
+        } else {
+            state_ = LoadState::Unavailable;
+            qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode;
+        }
+        report_.state = state_;
+        if (state_ == LoadState::RestoredFromBackup) maybeDailyBackup();
+        return report_;
+    }
+
+    const storage::DurableRead& read = r.value();
+    report_.corruptAside = read.corruptAside;
+    if (!read.mainIssue.isEmpty()) report_.errorCode = read.mainIssue;
+    const QJsonObject raw = objectOf(read.bytes);
+
+    if (read.readOnly) {
+        // Show what this version understands; never write, migrate or back up.
+        ParseOutcome p = parseConfig(raw);
+        config_ = p.config;
+        report_.issues = p.issues;
+        state_ = LoadState::ReadOnlyNewerSchema;
+        report_.state = state_;
+        qCWarning(lcConfig) << "event=config.load result=read_only_newer_schema";
+        return report_;
+    }
+
+    const int version = static_cast<int>(*schemaVersionOf(raw));  // the validator guaranteed a whole number in range
+    common::Result<QJsonObject> migrated = options_.migrations.migrate(raw, version);
+    if (!migrated) {
+        state_ = LoadState::Unavailable;
+        report_.errorCode = code(migrated.error());
+        report_.state = state_;
+        qCWarning(lcConfig) << "event=config.load result=migration_failed from=" << version;
+        return report_;
+    }
+    ParseOutcome p = parseConfig(migrated.value());
+    config_ = p.config;
+    report_.issues = p.issues;
+    state_ = read.source == storage::Copy::LastGood ? LoadState::RestoredFromLastGood : LoadState::Loaded;
+    report_.state = state_;
+
+    if (version < kSchemaVersion) {
+        report_.migratedFrom = version;
+        pendingMigrationOriginal_ = raw;
+        pendingMigrationFrom_ = version;
+        const common::Status s = writeMain(config_);  // takes the pre-migration backup first
+        qCInfo(lcConfig) << "event=config.migrate from=" << version << "to=" << kSchemaVersion
+                         << "result=" << (s ? "ok" : code(s.error()));
+    }
+    if (!report_.issues.isEmpty()) qCWarning(lcConfig) << "event=config.load repaired=" << report_.issues.join(QLatin1Char(','));
+    maybeDailyBackup();
+    return report_;
+}
+
+common::Status ConfigStore::ensurePreMigrationBackup() {
+    if (!pendingMigrationOriginal_) return common::Status();
+    const common::Status s = backups_.writePreMigration(*pendingMigrationOriginal_, pendingMigrationFrom_, today());
+    if (!s) return s;
+    pendingMigrationOriginal_.reset();
+    return common::Status();
+}
+
+common::Status ConfigStore::writeMain(const Config& config) {
+    // The pre-migration backup must be durable before the migrated file replaces the old one.
+    const common::Status b = ensurePreMigrationBackup();
+    if (!b) return b;
+    return files_.writeDurable(configPath_, serializeConfig(config), validator());
+}
+
+void ConfigStore::maybeDailyBackup() {
+    const common::CivilDate day = today();
+    if (dailyBackupDone_ && *dailyBackupDone_ == day) return;
+    if (backups_.hasDaily(day)) {
+        dailyBackupDone_ = day;
+        return;
+    }
+    const common::Status s = backups_.writeDaily(configToJson(config_), day);
+    if (s) dailyBackupDone_ = day;
+    else qCWarning(lcConfig) << "event=config.backup kind=daily result=failed code=" << code(s.error());
+}
+
+common::Result<ConfigChange> ConfigStore::commit(Config next, Origin origin, Mode mode,
+                                                 const std::function<void(const ConfigChange&)>& afterSave) {
+    if (QThread::currentThread() != thread()) {
+        return common::Error{kErrWrongThread, "config changes run on the store's thread only"};
+    }
+    const common::Status w = checkWritable();
+    if (!w) return w.error();
+
+    normalizeConfig(next);
+    const QStringList bad = validateConfig(next);
+    if (!bad.isEmpty()) return common::Error{kErrInvalidValue, "invalid: " + bad.join(QLatin1Char(',')).toStdString()};
+
+    ConfigChange change;
+    change.origin = origin;
+    change.fields = diffConfigs(config_, next);
+    const bool mustWrite = mode == Mode::ForceWrite && state_ == LoadState::FirstRun;
+    if (change.fields.isEmpty() && !mustWrite) {
+        if (afterSave) afterSave(change);
+        return change;
+    }
+
+    const common::Status s = writeMain(next);
+    if (!s) {
+        qCWarning(lcConfig) << "event=config.write result=failed code=" << code(s.error());
+        if (s.error().code == storage::kErrReadOnly) return common::Error{kErrReadOnly, s.error().message};
+        return common::Error{kErrSaveFailed, s.error().code + ": " + s.error().message};
+    }
+
+    config_ = next;
+    if (state_ == LoadState::FirstRun) state_ = LoadState::Loaded;
+    if (afterSave) afterSave(change);
+    maybeDailyBackup();
+    qCInfo(lcConfig) << "event=config.write result=ok fields=" << change.fields.size();
+    if (!change.fields.isEmpty()) emit changed(change);
+    return change;
+}
+
+common::Result<ConfigChange> ConfigStore::update(const std::function<void(Config&)>& edit, Origin origin) {
+    Config next = config_;
+    if (edit) edit(next);
+    return commit(next, origin, Mode::Normal, [this](const ConfigChange& c) { undo_.record(c.fields, clock_.nowUtc()); });
+}
+
+common::Result<ConfigChange> ConfigStore::replaceAll(const Config& config, Origin origin) {
+    return commit(config, origin, Mode::ForceWrite, [this](const ConfigChange&) { undo_.clear(); });
+}
+
+common::Result<ConfigChange> ConfigStore::undo() {
+    if (undo_.isEmpty()) return common::Error{kErrNothingToUndo, "undo stack is empty"};
+    const std::optional<Config> next = withLeaves(config_, undo_.top().before);
+    if (!next) {
+        // Not reachable for entries this store recorded (their before-values were a valid config); never retried forever.
+        undo_.pop();
+        return common::Error{kErrInvalidValue, "undo entry no longer applies"};
+    }
+    return commit(*next, Origin::Undo, Mode::Normal, [this](const ConfigChange&) { undo_.pop(); });
+}
+
+QVector<UndoListItem> ConfigStore::undoList() const {
+    QVector<UndoListItem> out;
+    const QVector<UndoEntry>& e = undo_.entries();
+    for (int i = e.size() - 1; i >= 0; --i) out.append(UndoListItem{e[i].at, summarizeChangesAr(e[i].changes())});
+    return out;
+}
+
+}  // namespace mithnah::config

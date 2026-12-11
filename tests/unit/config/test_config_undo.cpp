@@ -1,0 +1,236 @@
+// Work order 3A: undo (10 entries, field-level, security and onboarding fields excluded, 2 s coalescing, no phantom entries) and
+// the Arabic diff summaries (old labels byte for byte, a label for every leaf).
+#include <QtTest>
+
+#include <QFile>
+#include <QRegularExpression>
+#include <QSignalSpy>
+
+#include "config_test_support.h"
+
+using namespace mithnah;
+using namespace mithnah::config;
+using namespace configtest;
+using storage::MemoryFileOps;
+
+namespace {
+
+struct Loaded {
+    MemoryFileOps fs;
+    common::FakeClock clk{common::UtcMs{kT0}, 3 * 3600};
+    std::unique_ptr<Rig> rig;
+    Loaded() {
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("الأصل"))));
+        rig = std::make_unique<Rig>(fs, clk);
+        rig->store.load();
+    }
+    ConfigStore& store() { return rig->store; }
+    bool set(const std::function<void(Config&)>& f) { return store().update(f).ok(); }
+};
+
+}  // namespace
+
+class TestConfigUndo : public QObject {
+    Q_OBJECT
+private slots:
+    void undoRestoresTheChangedFieldsOnly() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        t.clk.advanceMs(5000);
+        QVERIFY(t.set([](Config& c) { c.adjustmentsMinutes[0] = 2; }));
+        QCOMPARE(t.store().undoList().size(), 2);
+        QSignalSpy spy(&t.store(), &ConfigStore::changed);
+        const auto r = t.store().undo();
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().origin, Origin::Undo);
+        QCOMPARE(t.store().config().adjustmentsMinutes[0], 0);
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("أ"));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(t.store().undo().ok());
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("الأصل"));
+        QCOMPARE(t.store().undo().error().code, std::string(kErrNothingToUndo));
+        // Undo is a normal saved change: a fresh store reads the undone state.
+        Rig reread(t.fs, t.clk);
+        reread.store.load();
+        QCOMPARE(reread.store.config().mosqueName, QStringLiteral("الأصل"));
+    }
+
+    void noOpsAndFailedSavesLeaveNoPhantomEntry() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("الأصل"); }));  // same value
+        QVERIFY(t.set([](Config&) {}));
+        QVERIFY(!t.store().canUndo());
+        t.fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrIo, 1);
+        QVERIFY(!t.set([](Config& c) { c.mosqueName = QStringLiteral("لن يحفظ"); }));
+        QVERIFY2(!t.store().canUndo(), "a failed save must not leave an undo entry (old defect 8)");
+        QVERIFY(!t.set([](Config& c) { c.maghribDelayMinutes = 99; }));  // invalid
+        QVERIFY(!t.store().canUndo());
+    }
+
+    void failedUndoSaveKeepsTheEntry() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        QSignalSpy spy(&t.store(), &ConfigStore::changed);
+        t.fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrIo, 1);
+        QCOMPARE(t.store().undo().error().code, std::string(kErrSaveFailed));
+        QVERIFY(t.store().canUndo());
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("أ"));
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(t.store().undo().ok());
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("الأصل"));
+    }
+
+    void coalescesTheSameFieldWithinTwoSeconds() {
+        Loaded t;
+        for (const char* s : {"م", "مس", "مسج", "مسجد"}) {
+            QVERIFY(t.set([s](Config& c) { c.mosqueName = QString::fromUtf8(s); }));
+            t.clk.advanceMs(1500);  // sliding window: each keystroke within 2 s of the last
+        }
+        QCOMPARE(t.store().undoList().size(), 1);
+        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("اسم المسجد: الأصل ← مسجد")});
+        t.clk.advanceMs(2001);
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("مسجد الكوفة"); }));
+        QCOMPARE(t.store().undoList().size(), 2);
+        // A different field never coalesces.
+        QVERIFY(t.set([](Config& c) { c.imamName = QStringLiteral("الشيخ"); }));
+        QCOMPARE(t.store().undoList().size(), 3);
+    }
+
+    void coalescingBackToTheStartDropsTheEntry() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.adjustmentsMinutes[4] = 1; }));
+        t.clk.advanceMs(300);
+        QVERIFY(t.set([](Config& c) { c.adjustmentsMinutes[4] = 0; }));
+        QVERIFY2(!t.store().canUndo(), "+1 then -1 within the window is no change: no phantom entry");
+    }
+
+    void clockGoingBackwardsNeverCoalesces() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        t.clk.advanceMs(-60000);
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("ب"); }));
+        QCOMPARE(t.store().undoList().size(), 2);
+    }
+
+    void depthIsTen() {
+        Loaded t;
+        for (int i = 1; i <= 13; ++i) {
+            t.clk.advanceMs(3000);
+            QVERIFY(t.set([i](Config& c) { c.announcementAutoHideSeconds = i; }));
+        }
+        QCOMPARE(t.store().undoList().size(), kUndoDepth);
+        for (int i = 0; i < kUndoDepth; ++i) QVERIFY(t.store().undo().ok());
+        QCOMPARE(t.store().config().announcementAutoHideSeconds, 3);  // the 10 newest were undone, 1..3 were dropped
+        QVERIFY(!t.store().canUndo());
+    }
+
+    // Undo never touches the security and onboarding fields (old defect 8: undo restored the PIN hash and the kiosk lock).
+    void securityAndOnboardingFieldsAreNeverUndone() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        t.clk.advanceMs(5000);
+        // Only excluded fields: no entry at all.
+        QVERIFY(t.set([](Config& c) { c.features.kioskLock = true; }));
+        QVERIFY(t.set([](Config& c) { c.onboardingCompleted = false; }));
+        QCOMPARE(t.store().undoList().size(), 1);
+        // A mixed change records the undoable part only.
+        t.clk.advanceMs(5000);
+        QVERIFY(t.set([](Config& c) {
+            c.features.kioskLock = false;
+            c.hideAsr = true;
+        }));
+        QCOMPARE(t.store().undoList().size(), 2);
+        QCOMPARE(t.store().undoList().at(0).summariesAr, QStringList{QStringLiteral("إخفاء العصر: معطَّل ← مُفعَّل")});
+        QVERIFY(t.set([](Config& c) { c.features.kioskLock = true; }));
+        // Undo everything: the lock stays on, onboarding stays as set.
+        QVERIFY(t.store().undo().ok());
+        QVERIFY(t.store().undo().ok());
+        QVERIFY(!t.store().config().hideAsr);
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("الأصل"));
+        QVERIFY(t.store().config().features.kioskLock);
+        QVERIFY(!t.store().config().onboardingCompleted);
+        QVERIFY(!t.store().canUndo());
+    }
+
+    void undoIsNeverCoalescedIntoAfterwards() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        t.clk.advanceMs(500);
+        QVERIFY(t.set([](Config& c) { c.imamName = QStringLiteral("ب"); }));
+        QVERIFY(t.store().undo().ok());
+        t.clk.advanceMs(100);
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("ج"); }));
+        QCOMPARE(t.store().undoList().size(), 2);
+        QVERIFY(t.store().undo().ok());
+        QCOMPARE(t.store().config().mosqueName, QStringLiteral("أ"));
+    }
+
+    void replaceAllClearsUndo() {
+        Loaded t;
+        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+        QVERIFY(t.store().replaceAll(namedConfig(QStringLiteral("مستورد"))).ok());
+        QVERIFY(!t.store().canUndo());
+    }
+
+    // --- Arabic summaries ---
+    void oldLabelsAreKeptByteForByte() {
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/src/main/prayer-times/index.js"));
+        if (!f.open(QIODevice::ReadOnly)) QSKIP("old app source not present (archived)");
+        const QString js = QString::fromUtf8(f.readAll());
+        const QRegularExpression re(QStringLiteral("(?:^|[\\s,{])'?([A-Za-z.]+)'?:\\s*'([^']*)'"), QRegularExpression::MultilineOption);
+        const int start = js.indexOf(QStringLiteral("const FIELD_LABELS_AR"));
+        const int end = js.indexOf(QStringLiteral("function formatVal"));
+        QVERIFY(start > 0 && end > start);
+        auto it = re.globalMatch(js.mid(start, end - start));
+        int checked = 0;
+        const int prayers = js.indexOf(QStringLiteral("const PRAYER_LABELS_AR"), start) - start;
+        const int features = js.indexOf(QStringLiteral("const FEATURE_LABELS_AR"), start) - start;
+        while (it.hasNext()) {
+            const auto m = it.next();
+            QString k = m.captured(1);
+            if (k == QLatin1String("hijriShift") || k == QLatin1String("settingsPin") || k == QLatin1String("largeText")) continue;
+            if (m.capturedStart() > features) k = QStringLiteral("features.") + k;
+            if (m.capturedStart() > prayers && m.capturedStart() < features) {
+                QCOMPARE(fieldLabelAr(QStringLiteral("adjustmentsMinutes.") + k), QStringLiteral("تعديل ") + m.captured(2));
+            } else {
+                QCOMPARE(fieldLabelAr(k), m.captured(2));
+            }
+            ++checked;
+        }
+        qInfo("old labels compared: %d", checked);
+        QVERIFY(checked >= 20);
+    }
+
+    void everyLeafHasALabelAndANonEmptySummary() {
+        const QStringList keys = allLeafKeys();
+        QVERIFY(keys.size() >= 40);
+        for (const QString& k : keys) {
+            QVERIFY2(!fieldLabelAr(k).isEmpty(), qPrintable(k));
+            QVERIFY(!summarizeChangeAr(FieldChange{k, QJsonValue(1), QJsonValue(2)}).startsWith(k));
+        }
+        // A coordinate change with the same name is visible (the old table showed nothing for it).
+        Config a = defaultConfig();
+        Config b = a;
+        b.location.lat = 26.2;
+        const auto d = diffConfigs(a, b);
+        QCOMPARE(d.size(), 1);
+        QCOMPARE(summarizeChangeAr(d.at(0)), QStringLiteral("خط العرض: 32.0256 ← 26.2"));
+    }
+
+    void summaryFormats() {
+        QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("adjustmentsMinutes.fajr"), QJsonValue(0), QJsonValue(2)}),
+                 QStringLiteral("تعديل الفجر: 0 ← 2 د"));
+        QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("features.qiblaDisplay"), QJsonValue(false), QJsonValue(true)}),
+                 QStringLiteral("عرض القبلة: معطَّل ← مُفعَّل"));
+        QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("announcementText"), QJsonValue(QString()), QJsonValue(QStringLiteral("أهلاً"))}),
+                 QStringLiteral("نصّ الإعلان: — ← أهلاً"));
+        QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("textSize"), QJsonValue(QStringLiteral("large")), QJsonValue(QStringLiteral("x-large"))}),
+                 QStringLiteral("حجم الخط: كبير ← كبير جداً"));
+        QCOMPARE(summarizeChangeAr(FieldChange{QStringLiteral("hijriCorrection"), QJsonValue(QJsonValue::Null),
+                                               QJsonObject{{"year", 1447}, {"month", 9}, {"deltaDays", 1}}}),
+                 QStringLiteral("تصحيح الشهر الهجري: — ← +1 (1447/9)"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestConfigUndo)
+#include "test_config_undo.moc"

@@ -1,0 +1,434 @@
+// Work order 3A: ConfigStore load states, the single mutation entry (order: validate, diff, save, then memory/undo/signal),
+// the newer-schema read-only state, transient errors, daily and pre-migration backups, and the real file system.
+#include <QtTest>
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QThread>
+
+#include "config_test_support.h"
+
+using namespace mithnah;
+using namespace mithnah::config;
+using namespace configtest;
+using storage::MemoryFileOps;
+
+namespace {
+
+common::FakeClock clockAt(std::int64_t ms = kT0) { return common::FakeClock(common::UtcMs{ms}, 3 * 3600); }
+
+bool writesHappened(const MemoryFileOps& fs) {
+    for (MemoryFileOps::Op op : fs.log()) {
+        if (op == MemoryFileOps::Op::Create || op == MemoryFileOps::Op::Write || op == MemoryFileOps::Op::Replace ||
+            op == MemoryFileOps::Op::Remove)
+            return true;
+    }
+    return false;
+}
+
+QByteArray newerSchemaFile() {
+    QJsonObject j = configToJson(namedConfig(QStringLiteral("مسجد المستقبل")));
+    j.insert(QStringLiteral("schemaVersion"), 4);
+    j.insert(QStringLiteral("someFutureField"), QJsonArray{1, 2});
+    return QJsonDocument(j).toJson();
+}
+
+/// A synthetic v2 -> v3 step: renames "oldName" to "mosqueName" (the production chain is empty, see migrations.h).
+MigrationChain syntheticChain(bool failing = false) {
+    return MigrationChain({MigrationStep{2, [failing](const QJsonObject& in) -> common::Result<QJsonObject> {
+                                             if (failing) return common::Error{"test.fail", "synthetic failure"};
+                                             QJsonObject out = in;
+                                             out.insert(QStringLiteral("mosqueName"), in.value(QStringLiteral("oldName")));
+                                             out.remove(QStringLiteral("oldName"));
+                                             return out;
+                                         }}});
+}
+
+QByteArray v2File() {
+    QJsonObject j = configToJson(namedConfig(QStringLiteral("x")));
+    j.remove(QStringLiteral("mosqueName"));
+    j.insert(QStringLiteral("oldName"), QStringLiteral("مسجد قديم"));
+    j.insert(QStringLiteral("schemaVersion"), 2);
+    return QJsonDocument(j).toJson();
+}
+
+}  // namespace
+
+class TestConfigStore : public QObject {
+    Q_OBJECT
+private slots:
+    void firstRunWritesNothingUntilTheFirstChange() {
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        QVERIFY(!rig.store.isWritable());
+        QCOMPARE(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("أ"); }).error().code, std::string(kErrNotLoaded));
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::FirstRun);
+        QVERIFY(rig.store.isFirstRun());
+        QVERIFY(rig.store.config() == defaultConfig());
+        QVERIFY(!writesHappened(fs));
+        QVERIFY(fs.paths().isEmpty());
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("مسجد الكوفة"); }).ok());
+        QCOMPARE(rig.store.state(), LoadState::Loaded);
+        QVERIFY(fs.exists(kConfig));
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void replaceAllOnFirstRunAlwaysWrites() {
+        // The legacy importer (3C) calls replaceAll() on FirstRun; even a config equal to the defaults must create the file, so
+        // the import does not run again on every start.
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        const auto r = rig.store.replaceAll(defaultConfig());
+        QVERIFY(r.ok());
+        QVERIFY(r.value().fields.isEmpty());
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(fs.exists(kConfig));
+        QVERIFY(!rig.store.isFirstRun());
+    }
+
+    void loadsAndRepairsFields() {
+        MemoryFileOps fs;
+        QJsonObject j = configToJson(namedConfig(QStringLiteral("مسجد")));
+        QJsonObject adj = j.value(QStringLiteral("adjustmentsMinutes")).toObject();
+        adj.insert(QStringLiteral("fajr"), 1e12);
+        j.insert(QStringLiteral("adjustmentsMinutes"), adj);
+        fs.putDurable(kConfig, QJsonDocument(j).toJson());
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::Loaded);
+        QCOMPARE(r.issues, QStringList{QStringLiteral("adjustmentsMinutes.fajr")});
+        QCOMPARE(rig.store.config().adjustmentsMinutes[0], 0);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("مسجد"));
+    }
+
+    void corruptMainFallsBackToLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, QByteArrayLiteral("{\"schemaVersion\":3,\"mos"));
+        fs.putDurable(storage::DurableFiles::lastGoodPath(kConfig), bytesOf(namedConfig(QStringLiteral("آخر نسخة سليمة"))));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::RestoredFromLastGood);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("آخر نسخة سليمة"));
+        QVERIFY(!r.corruptAside.isEmpty());
+        QVERIFY(fs.exists(r.corruptAside));
+        QVERIFY(rig.store.isWritable());
+    }
+
+    void bothCorruptRestoresNewestDailyBackup() {
+        MemoryFileOps fs;
+        const auto clk0 = clockAt(kT0 - 3 * common::kMsPerDay);
+        {  // three days of history: one backup per day
+            Rig rig(fs, clk0);
+            rig.store.load();
+            QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("اليوم الأول"); }).ok());
+        }
+        const auto clk1 = clockAt(kT0 - 1 * common::kMsPerDay);
+        {
+            Rig rig(fs, clk1);
+            rig.store.load();
+            QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("أمس"); }).ok());
+        }
+        fs.putDurable(kConfig, QByteArrayLiteral("garbage"));
+        fs.putDurable(storage::DurableFiles::lastGoodPath(kConfig), QByteArrayLiteral("also garbage"));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::RestoredFromBackup);
+        // Yesterday's backup was taken at its first load (before that day's change): the previous day's name.
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("اليوم الأول"));
+        // ...and saved as the main file again.
+        Rig again(fs, clk);
+        QCOMPARE(again.store.load().state, LoadState::Loaded);
+    }
+
+    void nothingReadableResetsToDefaults() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, QByteArrayLiteral("\xff\xfe"));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::ResetToDefaults);
+        QCOMPARE(r.errorCode, QString::fromLatin1(storage::kErrCorrupt));
+        QVERIFY(rig.store.config() == defaultConfig());
+        QVERIFY(rig.store.isWritable());
+        QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
+        // The corrupt bytes were copied aside and are still there.
+        QVERIFY(fs.exists(storage::DurableFiles::corruptAsidePath(kConfig, 1)));
+    }
+
+    void newerSchemaIsReadOnlyAndNeverWritten() {
+        MemoryFileOps fs;
+        const QByteArray future = newerSchemaFile();
+        fs.putDurable(kConfig, future);
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        fs.resetCounters();
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::ReadOnlyNewerSchema);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("مسجد المستقبل"));  // known fields readable
+        QVERIFY(!rig.store.isWritable());
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        QCOMPARE(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("x"); }).error().code, std::string(kErrReadOnly));
+        QCOMPARE(rig.store.replaceAll(defaultConfig()).error().code, std::string(kErrReadOnly));
+        QVERIFY(!rig.store.undo().ok());
+        QCOMPARE(spy.count(), 0);
+        QVERIFY2(!writesHappened(fs), "a newer-schema file must cause no create/write/replace/remove (no backup either)");
+        auto bytes = fs.readAll(kConfig);
+        QCOMPARE(bytes.value(), future);
+    }
+
+    void newerSchemaLastGoodBehindCorruptMainIsReadOnly() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, QByteArrayLiteral("torn"));
+        fs.putDurable(storage::DurableFiles::lastGoodPath(kConfig), newerSchemaFile());
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::ReadOnlyNewerSchema);
+        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrReadOnly));
+    }
+
+    void transientReadErrorIsUnavailableNeverDefaults() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("محفوظ"))));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrTransient, 1000);
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::Unavailable);
+        QCOMPARE(r.errorCode, QString::fromLatin1(storage::kErrTransient));
+        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrUnavailable));
+        QCOMPARE(fs.readAll(kConfig).ok(), false);  // still locked
+        // The lock goes away: load again finds the data, nothing was lost.
+        MemoryFileOps clean;
+        clean.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("محفوظ"))));
+        Rig later(clean, clk);
+        QCOMPARE(later.store.load().state, LoadState::Loaded);
+        QCOMPARE(later.store.config().mosqueName, QStringLiteral("محفوظ"));
+    }
+
+    void mutationOrderAndNoOps() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("قديم"))));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+
+        // No-op: no write, no undo, no signal.
+        fs.resetCounters();
+        auto r = rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("  قديم "); });  // normalised to the same value
+        QVERIFY(r.ok());
+        QVERIFY(r.value().fields.isEmpty());
+        QCOMPARE(fs.steps(), 0);  // not even a read: a no-op never reaches the disk
+        QVERIFY(!rig.store.canUndo());
+        QCOMPARE(spy.count(), 0);
+
+        // Invalid: refused whole, nothing else changes.
+        r = rig.store.update([](Config& c) {
+            c.mosqueName = QStringLiteral("جديد");
+            c.location.lat = 0;
+            c.location.lng = 0;
+        });
+        QCOMPARE(r.error().code, std::string(kErrInvalidValue));
+        QVERIFY(QString::fromStdString(r.error().message).contains(QStringLiteral("location")));
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("قديم"));
+        QVERIFY(!writesHappened(fs));
+
+        // Real change: one signal with the diff, after the file holds the new bytes.
+        bool fileWasNewInSlot = false;
+        connect(&rig.store, &ConfigStore::changed, this, [&](const ConfigChange& ch) {
+            fileWasNewInSlot = fs.readAll(kConfig).value() == bytesOf(rig.store.config()) && ch.touches(QStringLiteral("mosqueName"));
+        });
+        r = rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }, Origin::Phone);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().fields.size(), 1);
+        QCOMPARE(r.value().origin, Origin::Phone);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(fileWasNewInSlot);
+        const ConfigChange ch = spy.at(0).at(0).value<ConfigChange>();
+        QCOMPARE(ch.fields.at(0).key, QStringLiteral("mosqueName"));
+        QCOMPARE(ch.fields.at(0).before.toString(), QStringLiteral("قديم"));
+        QCOMPARE(ch.fields.at(0).after.toString(), QStringLiteral("جديد"));
+    }
+
+    void failedSaveChangesNothing() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("قديم"))));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        fs.injectFailure(MemoryFileOps::Op::Create, QString(), storage::kErrNoSpace, 1);
+        const auto r = rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); });
+        QCOMPARE(r.error().code, std::string(kErrSaveFailed));
+        QVERIFY(QString::fromStdString(r.error().message).contains(QLatin1String(storage::kErrNoSpace)));
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("قديم"));
+        QVERIFY(!rig.store.canUndo());
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(fs.readAll(kConfig).value(), bytesOf(namedConfig(QStringLiteral("قديم"))));
+    }
+
+    void reentrantUpdateFromSlot() {
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        int calls = 0;
+        connect(&rig.store, &ConfigStore::changed, this, [&](const ConfigChange& ch) {
+            ++calls;
+            if (ch.touches(QStringLiteral("mosqueName"))) {
+                // The outer change is complete: memory, file and undo agree before the slot runs.
+                QCOMPARE(rig.store.config().mosqueName, QStringLiteral("أ"));
+                QVERIFY(rig.store.update([](Config& c) { c.imamName = QStringLiteral("ب"); }).ok());
+            }
+        });
+        QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("أ"); }).ok());
+        QCOMPARE(calls, 2);
+        QCOMPARE(rig.store.config().imamName, QStringLiteral("ب"));
+        Rig reread(fs, clk);
+        reread.store.load();
+        QVERIFY(reread.store.config() == rig.store.config());
+        QCOMPARE(rig.store.undoList().size(), 2);
+    }
+
+    void wrongThreadIsRefused() {
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        std::string codeSeen;
+        QThread* t = QThread::create([&]() { codeSeen = rig.store.update([](Config& c) { c.hideAsr = true; }).error().code; });
+        t->start();
+        QVERIFY(t->wait(10000));
+        delete t;
+        QCOMPARE(codeSeen, std::string(kErrWrongThread));
+        QVERIFY(!rig.store.config().hideAsr);
+    }
+
+    void dailyBackupsUseSevenSlots() {
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        for (int day = 0; day < 10; ++day) {
+            clk.setUtc(common::UtcMs{kT0 + day * common::kMsPerDay});
+            Rig rig(fs, clk);
+            rig.store.load();
+            QVERIFY(rig.store.update([day](Config& c) { c.mosqueName = QStringLiteral("يوم ") + QString::number(day); }).ok());
+            QVERIFY(rig.store.update([day](Config& c) { c.imamName = QStringLiteral("إمام ") + QString::number(day); }).ok());
+        }
+        int daily = 0;
+        for (const QString& p : fs.paths()) {
+            if (p.startsWith(QStringLiteral("/data/backups/config.daily-")) && !p.contains(QStringLiteral(".last-good")) &&
+                !p.endsWith(QStringLiteral(".tmp")))
+                ++daily;
+        }
+        QCOMPARE(daily, kDailyBackups);
+        // One backup write per day at most: a second change the same day does not touch the slot.
+        Rig rig(fs, clk);
+        rig.store.load();
+        fs.resetCounters();
+        QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
+        int replaces = 0;
+        for (MemoryFileOps::Op op : fs.log()) replaces += op == MemoryFileOps::Op::Replace;
+        QCOMPARE(replaces, 2);  // config.json last-good + config.json; no backup write
+    }
+
+    void migrationTakesBackupFirst() {
+        MemoryFileOps fs;
+        const QByteArray original = v2File();
+        fs.putDurable(kConfig, original);
+        const auto clk = clockAt();
+        ConfigStoreOptions o;
+        o.migrations = syntheticChain();
+        Rig rig(fs, clk, o);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::Loaded);
+        QCOMPARE(r.migratedFrom, 2);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("مسجد قديم"));
+        const QString bk = QStringLiteral("/data/backups/config.pre-migration-v2.json");
+        QVERIFY(fs.exists(bk));
+        const QJsonObject wrapper = QJsonDocument::fromJson(fs.readAll(bk).value()).object();
+        QCOMPARE(wrapper.value(QStringLiteral("reason")).toString(), QStringLiteral("pre-migration"));
+        QVERIFY(wrapper.value(QStringLiteral("config")).toObject() == QJsonDocument::fromJson(original).object());
+        QCOMPARE(QJsonDocument::fromJson(fs.readAll(kConfig).value()).object().value(QStringLiteral("schemaVersion")).toInt(), 3);
+    }
+
+    void migrationBackupFailureKeepsTheOldFile() {
+        MemoryFileOps fs;
+        const QByteArray original = v2File();
+        fs.putDurable(kConfig, original);
+        const QString bk = QStringLiteral("/data/backups/config.pre-migration-v2.json");
+        fs.injectFailure(MemoryFileOps::Op::Create, storage::DurableFiles::tempPath(bk), storage::kErrIo, 1000);
+        const auto clk = clockAt();
+        ConfigStoreOptions o;
+        o.migrations = syntheticChain();
+        Rig rig(fs, clk, o);
+        QCOMPARE(rig.store.load().state, LoadState::Loaded);
+        QCOMPARE(fs.readAll(kConfig).value(), original);  // not migrated on disk without its backup
+        // A change cannot be saved either while the backup cannot be made.
+        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrSaveFailed));
+        QCOMPARE(fs.readAll(kConfig).value(), original);
+    }
+
+    void failedMigrationIsUnavailable() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, v2File());
+        const auto clk = clockAt();
+        ConfigStoreOptions o;
+        o.migrations = syntheticChain(true);
+        Rig rig(fs, clk, o);
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::Unavailable);
+        QCOMPARE(r.errorCode, QString::fromLatin1(kErrMigration));
+        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrUnavailable));
+    }
+
+    void productionChainJudgesOldVersionsCorrupt() {
+        QCOMPARE(MigrationChain::production().minReadableVersion(), kSchemaVersion);
+        QVERIFY(MigrationChain::production().migrate(QJsonObject{{"schemaVersion", 2}}, 2).error().code == kErrMigration);
+        // A chain with a gap is unusable rather than half-applied.
+        const MigrationChain gap({MigrationStep{1, [](const QJsonObject& j) { return common::Result<QJsonObject>(j); }}});
+        QCOMPARE(gap.minReadableVersion(), kSchemaVersion);
+    }
+
+    // The real file system (POSIX here, Win32 on Windows CI): the data folder exists, backups/ does not until the first backup.
+    void realFileSystem() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto clk = clockAt();
+        storage::DurableFiles files(storage::platformFileOps());
+        {
+            ConfigStore store(files, tmp.path(), clk);
+            QCOMPARE(store.load().state, LoadState::FirstRun);
+            QVERIFY(!QDir(tmp.path() + QStringLiteral("/backups")).exists());
+            QVERIFY(store.update([](Config& c) { c.mosqueName = QStringLiteral("مسجد على القرص"); }).ok());
+            QVERIFY(QFile::exists(tmp.path() + QStringLiteral("/config.json")));
+            QVERIFY(QDir(tmp.path() + QStringLiteral("/backups")).exists());
+            QCOMPARE(QDir(tmp.path() + QStringLiteral("/backups")).entryList({QStringLiteral("config.daily-*.json")}, QDir::Files).size(), 1);
+        }
+        ConfigStore again(files, tmp.path(), clk);
+        QCOMPARE(again.load().state, LoadState::Loaded);
+        QCOMPARE(again.config().mosqueName, QStringLiteral("مسجد على القرص"));
+        // A backup directory that cannot be created does not block saving the config.
+        ConfigStoreOptions o;
+        o.ensureDir = [](const QString&) { return false; };
+        QTemporaryDir tmp2;
+        ConfigStore noBackups(files, tmp2.path(), clk, o);
+        noBackups.load();
+        QVERIFY(noBackups.update([](Config& c) { c.hideIsha = true; }).ok());
+        QVERIFY(!QDir(tmp2.path() + QStringLiteral("/backups")).exists());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestConfigStore)
+#include "test_config_store.moc"
