@@ -19,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "common/civil_date.h"
 #include "gzip_reader.h"
@@ -219,20 +220,19 @@ private:
         }
         if (!got.ok()) {
             if (got.error().code == prayer::errors::kOutOfOrder && !c.contains(QLatin1String("adjustmentsMinutes"))) {
-                // Ruling 7 by design: the old app showed these times although they are out of order. Accepted only when the old
-                // output itself breaks the order (so the guard, not the port, makes the difference).
+                // Validity guard by design (Phase 3 ruling 1): the old app showed these times although asr is before dhuhr or after
+                // sunset. Accepted only when the old output itself shows that (rounded asr < rounded dhuhr implies the unrounded
+                // order, rounding being monotonic; maghrib >= sunset stands in for the sunset the old output lacks).
                 ++t.compared;
                 const QJsonObject want = c.value(QLatin1String("timesIso")).toObject();
-                bool ordered = true;
-                for (int i = 0; i < 5; ++i) {
-                    ordered = ordered && want.value(QLatin1String(kSix[i])).toString() < want.value(QLatin1String(kSix[i + 1])).toString();
-                }
-                if (ordered) {
-                    t.mismatch(where + QStringLiteral(" guard fired although the old times are in order"));
+                const QString asr = want.value(QLatin1String("asr")).toString();
+                const bool garbage = asr < want.value(QLatin1String("dhuhr")).toString() || asr > want.value(QLatin1String("maghrib")).toString();
+                if (!garbage) {
+                    t.mismatch(where + QStringLiteral(" guard fired although the old asr lies between dhuhr and maghrib"));
                 } else {
                     ++guardHitsOnLegacySuccess_;
-                    qInfo("ruling-7 guard (expected) %s: old asr=%s dhuhr=%s", qPrintable(where),
-                          qPrintable(want.value(QLatin1String("asr")).toString()), qPrintable(want.value(QLatin1String("dhuhr")).toString()));
+                    qInfo("validity guard (expected) %s: old asr=%s dhuhr=%s", qPrintable(where), qPrintable(asr),
+                          qPrintable(want.value(QLatin1String("dhuhr")).toString()));
                 }
                 return;
             }
@@ -352,10 +352,10 @@ private slots:
         QCOMPARE(t.mismatches, 0L);
     }
 
-    // ---- ruling 7 at Tromso ---------------------------------------------------------------------------------------------------
-    // Through the service (Shafi, Rounding.Nearest = the method defaults except Singapore): every Tromso day is either refused by
-    // the polar guard (14 methods), or for MoonsightingCommittee either computed exactly as adhan, or "unavailable" because adhan's
-    // own times are out of order (asr before dhuhr in the polar night) or invalid.
+    // ---- validity guard at Tromso (Phase 3 ruling 1) --------------------------------------------------------------------------
+    // Through the service (Shafi, the method's default rounding): every Tromso day is either refused by the polar guard (14
+    // methods), or for MoonsightingCommittee "unavailable" exactly when adhan's own UNROUNDED times (the fixture's `none` rows)
+    // have a missing value, asr before dhuhr or asr after sunset, and otherwise computed exactly as adhan (the `nearest` rows).
     void tromsoGuard() {
         long polar = 0, outOfOrder = 0, invalid = 0, ok = 0;
         for (const std::string& id : prayer::concreteMethodIds()) {
@@ -367,6 +367,7 @@ private slots:
             }
             QVERIFY(!tromso.isEmpty());
             const QJsonArray rows = tromso.value(QLatin1String("nearest")).toArray();
+            const QJsonArray raw = tromso.value(QLatin1String("none")).toArray();
             for (int i = 0; i < dates.size(); ++i) {
                 prayer::DayRequest r;
                 r.latitude = tromso.value(QLatin1String("lat")).toDouble();
@@ -381,17 +382,18 @@ private slots:
                     ++polar;
                     continue;
                 }
-                // Expected outcome from the raw adhan row: columns fajr,sunrise,dhuhr,asr(Shafi),maghrib,isha = 0,1,2,3,6,7
+                // Columns fajr,sunrise,dhuhr,asr(Shafi),asrHanafi,sunset,maghrib,isha = 0..7
                 const QJsonArray row = rows[i].toArray();
+                const QJsonArray un = raw[i].toArray();
                 const int idx[6] = {0, 1, 2, 3, 6, 7};
-                bool anyNull = false, ordered = true;
-                for (int k = 0; k < 6; ++k) anyNull = anyNull || row[idx[k]].isNull();
-                for (int k = 0; !anyNull && k < 5; ++k) ordered = ordered && row[idx[k]].toString() < row[idx[k + 1]].toString();
+                bool anyNull = un[5].isNull();
+                for (int k = 0; k < 6; ++k) anyNull = anyNull || row[idx[k]].isNull() || un[idx[k]].isNull();
+                const bool garbage = !anyNull && (un[3].toString() < un[2].toString() || un[3].toString() > un[5].toString());
                 if (anyNull) {
                     QVERIFY2(!got.ok() && got.error().code == prayer::errors::kInvalidResult, qPrintable(dates[i].toString()));
                     QVERIFY(prayer::isUnavailableAtLocation(got.error()));
                     ++invalid;
-                } else if (!ordered) {
+                } else if (garbage) {
                     QVERIFY2(!got.ok() && got.error().code == prayer::errors::kOutOfOrder, qPrintable(dates[i].toString()));
                     QVERIFY(prayer::isUnavailableAtLocation(got.error()));
                     ++outOfOrder;
@@ -406,10 +408,82 @@ private slots:
         }
         qInfo("tromso: polar_latitude=%ld out_of_order=%ld invalid_result=%ld computed=%ld", polar, outOfOrder, invalid, ok);
         QCOMPARE(polar, 14L * 156);
+        QCOMPARE(outOfOrder + invalid + ok, 156L);
         QVERIFY(outOfOrder > 0);  // the guard is exercised, not vacuous
+        QVERIFY(invalid > 0);
     }
 
-    // ---- ruling 7 never fires below the polar guard ---------------------------------------------------------------------------
+    // ---- Phase 3 ruling 1: no fixture place at or below 65 deg is ever "unavailable" -----------------------------------------
+    // Every layer-1 city with |lat| <= 65 on its 156 fixture dates, plus, for the cities at 45..65 deg and the high-latitude places
+    // of the Phase 2 review (F1: the strict guard on rounded times called days there "unavailable"), EVERY day of 2026..2028; all 15
+    // methods, both madhabs, through the service with the method's defaults. Not one unavailable day is allowed.
+    void noUnavailableDayAtOrBelow65() {
+        struct Place {
+            QString id;
+            double lat, lng;
+        };
+        std::vector<Place> dense;  // every day of 2026..2028
+        std::vector<Place> fixtureOnly;
+        {
+            const QJsonObject root = readJson(golden("prayer-Jafari.json.gz"), true).object();
+            for (const QJsonValue& cv : root.value(QLatin1String("cities")).toArray()) {
+                const QJsonObject city = cv.toObject();
+                const Place p{city.value(QLatin1String("id")).toString(), city.value(QLatin1String("lat")).toDouble(),
+                              city.value(QLatin1String("lng")).toDouble()};
+                if (std::fabs(p.lat) > 65) continue;
+                (std::fabs(p.lat) >= 45 ? dense : fixtureOnly).push_back(p);
+            }
+        }
+        QCOMPARE(int(dense.size() + fixtureOnly.size()), 73);
+        // Phase 2 review F1 / critical-2A.md: real places 62-65 deg and the synthetic points of its sweep.
+        const Place extra[] = {{QStringLiteral("kuopio"), 62.8924, 27.677},      {QStringLiteral("trondheim"), 63.4305, 10.3951},
+                               {QStringLiteral("umea"), 63.8258, 20.263},        {QStringLiteral("arkhangelsk"), 64.5401, 40.5433},
+                               {QStringLiteral("fairbanks"), 64.8378, -147.7164}, {QStringLiteral("torshavn"), 62.0079, -6.7909},
+                               {QStringLiteral("p62.5N25E"), 62.5, 25},          {QStringLiteral("p64.5S100E"), -64.5, 100},
+                               {QStringLiteral("p64S100E"), -64.0, 100},         {QStringLiteral("p65N0E"), 65.0, 0}};
+        for (const Place& p : extra) dense.push_back(p);
+        std::vector<common::CivilDate> fixtureDates;
+        {
+            const QJsonObject root = readJson(golden("prayer-Jafari.json.gz"), true).object();
+            for (const QJsonValue& d : root.value(QLatin1String("dates")).toArray()) fixtureDates.push_back(*parseYmd(d.toString()));
+        }
+        QCOMPARE(int(fixtureDates.size()), 156);
+        long computed = 0, unavailable = 0;
+        const auto run = [&](const Place& p, const common::CivilDate& date) {
+            for (const std::string& id : prayer::concreteMethodIds()) {
+                for (const prayer::adhan::Madhab madhab : {prayer::adhan::Madhab::Shafi, prayer::adhan::Madhab::Hanafi}) {
+                    prayer::DayRequest r;
+                    r.latitude = p.lat;
+                    r.longitude = p.lng;
+                    r.date = date;
+                    r.method = id;
+                    r.madhab = madhab;
+                    const auto got = prayer::calculateDay(r, *regions_);
+                    if (got.ok()) {
+                        ++computed;
+                        continue;
+                    }
+                    if (++unavailable <= 20) {
+                        qWarning("unavailable: %s %s %d-%02d-%02d %s: %s %s", qPrintable(p.id), id.c_str(), date.y, date.m, date.d,
+                                 madhab == prayer::adhan::Madhab::Shafi ? "Shafi" : "Hanafi", got.error().code.c_str(),
+                                 got.error().message.c_str());
+                    }
+                }
+            }
+        };
+        for (const Place& p : fixtureOnly)
+            for (const common::CivilDate& d : fixtureDates) run(p, d);
+        long denseDays = 0;
+        for (std::int64_t day = common::daysFromCivil({2026, 1, 1}); day <= common::daysFromCivil({2028, 12, 31}); ++day, ++denseDays)
+            for (const Place& p : dense) run(p, common::civilFromDays(day));
+        qInfo("noUnavailableDayAtOrBelow65: fixture-date places=%d dense places=%d dense days=%ld computed=%ld unavailable=%ld",
+              int(fixtureOnly.size()), int(dense.size()), denseDays, computed, unavailable);
+        QCOMPARE(denseDays, 1096L);
+        QCOMPARE(unavailable, 0L);
+        QCOMPARE(computed, 15L * 2 * (long(fixtureOnly.size()) * 156 + long(dense.size()) * 1096));
+    }
+
+    // ---- the guard never fires below the polar guard on the fixture dates (Shafi) -----------------------------------------------
     // Every layer-1 city with |lat| <= 65, every method, every date, through the service with the method's defaults: always computed.
     // For the methods whose default rounding is Nearest the six times equal the layer-1 Nearest row.
     void guardSilentElsewhere() {
@@ -450,7 +524,7 @@ private slots:
     void legacyAdjustments() { legacyFile("legacy-adjustments.json", 5 * 4 * 3 * 10 * 2); }
     void legacyPolar() {
         legacyFile("legacy-polar.json", 17 * 4 * 3 + 8 + 4 + 1 + 1);
-        // MoonsightingCommittee at 66 and 66.5 N on 2026-12-21: the old app showed asr before dhuhr; ruling 7 makes them unavailable.
+        // MoonsightingCommittee at 66 and 66.5 N on 2026-12-21: the old app showed asr before dhuhr; the guard makes them unavailable.
         QCOMPARE(guardHitsOnLegacySuccess_, 2L);
         QCOMPARE(autoTypeErrorResolved_, 1L);
         QCOMPARE(stringLatitudeNotExpressible_, 1L);
@@ -536,8 +610,9 @@ private slots:
             t.check(day.value().midnight ? QJsonValue(isoOf(*day.value().midnight)) : QJsonValue(QJsonValue::Undefined),
                     want.value(QLatin1String("midnight")), where + QStringLiteral(" midnight"));
 
-            const auto next = prayer::nextPrayer(r, *now, *regions_);
-            QVERIFY2(next.ok(), qPrintable(where));
+            const auto state = prayer::nextPrayer(r, *now, *regions_);
+            QVERIFY2(state.ok() && state.value().available(), qPrintable(where));
+            const common::Result<prayer::NextPrayer> next = *state.value().next;
             static const char* const names[] = {"fajr", "sunrise", "dhuhr", "maghrib", "midnight"};
             const QJsonObject wn = c.value(QLatin1String("next")).toObject();
             t.check(QString::fromLatin1(names[static_cast<int>(next.value().name)]), wn.value(QLatin1String("name")), where + QStringLiteral(" next.name"));
@@ -557,7 +632,7 @@ private slots:
     void cleanupTestCase() {
         qInfo("layer2 total: compared=%ld mismatches=%ld | not compared: legacyDateField=%ld (machine-zone text), "
               "string-latitude cases=%ld (not expressible in the typed API) | deviations by design: Auto TypeError -> resolved=%ld, "
-              "ruling-7 guard on a legacy success=%ld",
+              "validity guard on a legacy success=%ld",
               legacyCompared_, legacyMismatches_, legacyDateFieldNotCompared_, stringLatitudeNotExpressible_, autoTypeErrorResolved_,
               guardHitsOnLegacySuccess_);
     }

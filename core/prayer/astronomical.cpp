@@ -1,6 +1,5 @@
 #include "prayer/astronomical.h"
 
-#include <cmath>
 
 #include "prayer/detail/js_math.h"
 
@@ -254,10 +253,10 @@ double julianCentury(double julianDay) {
 
 /* Whether or not a year is a leap year (has 366 days). */
 bool isLeapYear(double year) {
-    if (std::fmod(year, 4) != 0) {
+    if (js::jsRemainder(year, 4) != 0) {
         return false;
     }
-    if (std::fmod(year, 100) == 0 && std::fmod(year, 400) != 0) {
+    if (js::jsRemainder(year, 100) == 0 && js::jsRemainder(year, 400) != 0) {
         return false;
     }
     return true;

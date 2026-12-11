@@ -60,7 +60,7 @@ struct UpcomingEvent {
 
 /// Up to `limit` events shown on the days today+1 .. today+daysAhead (today's own events are skipped: they are a separate query),
 /// nearest first, ties in file order. Real day-by-day arithmetic through `calendar`, so the Hijri year wraps naturally and every
-/// result is a whole day. Errors: those of toHijri (e.g. the window runs past the supported years).
+/// result is a whole day. Errors: those of toHijri (only past the calendar years 1300..1700 AH, i.e. after 2271; Phase 3 ruling 8).
 common::Result<std::vector<UpcomingEvent>> upcomingEvents(const EventTable& table, const hijri::HijriCalendar& calendar,
                                                           const common::CivilDate& today, int daysAhead = kUpcomingDaysAhead,
                                                           int limit = kUpcomingLimit);

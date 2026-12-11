@@ -196,7 +196,15 @@ private slots:
         QVERIFY(events::upcomingEvents(t, cal, ashura, 40, 0).value().empty());
         QVERIFY(events::upcomingEvents(t, cal, ashura, 0, 3).value().empty());
         QVERIFY(events::upcomingEvents(t, cal, ashura, -5, 3).value().empty());
-        // Window past the supported years: an error, not a guess.
+        // Ruling 8: a window past the Umm al-Qura data (1500/12/30 = 2077-11-16) works on the civil calendar (review N3).
+        const auto beyond = events::upcomingEvents(t, cal, CivilDate{2077, 10, 20}, 40, 100);
+        QVERIFY(beyond.ok());
+        const auto* ny1501 = findUpcoming(beyond.value(), "new-year");
+        QVERIFY(ny1501);
+        QCOMPARE(ny1501->hijriTarget, (HijriDate{1501, 1, 1}));
+        QCOMPARE(ny1501->date, (CivilDate{2077, 11, 17}));
+        QVERIFY(events::upcomingEvents(t, cal, CivilDate{2200, 12, 31}, 40, 100).ok());
+        // Window past the calendar years (2271): an error, not a guess.
         const auto past = events::upcomingEvents(t, cal, common::addDays(cal.lastDay(), -10), 40, 100);
         QVERIFY(!past.ok());
         QCOMPARE(past.error().code, std::string("hijri.out_of_range"));
@@ -209,7 +217,8 @@ private slots:
         QCOMPARE(int(r.value().size()), 2);
         QCOMPARE(r.value()[0].id, std::string("prophet-birth"));
         QCOMPARE(r.value()[1].id, std::string("imam-sadiq-birth"));
-        QVERIFY(!events::eventsOn(realEvents(), cal, CivilDate{1900, 1, 1}).ok());
+        QVERIFY(events::eventsOn(realEvents(), cal, CivilDate{1900, 1, 1}).ok());  // ruling 8: civil fallback
+        QVERIFY(!events::eventsOn(realEvents(), cal, CivilDate{1882, 11, 11}).ok());
     }
 
     void occasion() {

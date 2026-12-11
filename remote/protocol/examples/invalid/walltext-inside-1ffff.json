@@ -1,0 +1,18 @@
+{
+  "description": "U+1FFFF noncharacter (astral) inside otherwise valid Arabic text: refused anywhere (Phase 3 ruling 13).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "صلاة\ud83f\udfff الجمعة"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

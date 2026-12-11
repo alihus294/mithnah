@@ -1,0 +1,12 @@
+{
+  "description": "Announcement with a number, punctuation, an emoji, NBSP and an ideographic space inside: allowed because it has letters (Phase 3 ruling 13).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "صلاة الجمعة \u0661\u0662:\u0663\u0660 \ud83d\udd4c\u00a0(تذكير)\u3000!"
+    }
+  }
+}

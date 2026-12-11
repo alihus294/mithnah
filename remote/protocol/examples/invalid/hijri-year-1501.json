@@ -1,0 +1,22 @@
+{
+  "description": "Hijri correction for year 1501: outside the years with month data 1356..1500 (Phase 3 ruling 10).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "hijri.correction.set",
+    "id": "c-hijri-correction",
+    "payload": {
+      "delta": 1,
+      "forMonth": {
+        "year": 1501,
+        "month": 1
+      }
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maximum",
+      "instancePath": "/payload/forMonth/year"
+    }
+  ]
+}

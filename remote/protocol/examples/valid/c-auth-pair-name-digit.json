@@ -1,0 +1,14 @@
+{
+  "description": "deviceName of one digit: a number counts as visible (Phase 3 ruling 13).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "482913",
+      "deviceName": "\u0663"
+    }
+  }
+}

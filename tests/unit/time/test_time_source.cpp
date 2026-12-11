@@ -208,9 +208,10 @@ private slots:
         QVERIFY(!ts.hasPendingProposal());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
 
-        // The expired proposal counts as declined: the same time again within 10 minutes does not re-prompt.
-        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::IgnoredSmall));
+        // The expired proposal counts as declined: within 10 minutes no proposal re-prompts (README 4.3), it is "suppressed".
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::Suppressed));
 
+        clock.advanceMs(TimeSource::kDeclineQuietMs + 1);
         p = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 2 * common::kMsPerHour));
         QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
         store.failWrites = true;
@@ -231,23 +232,82 @@ private slots:
         QCOMPARE(store.correctionMs(), 2 * common::kMsPerHour);
     }
 
-    void declineSuppressesSameTimeForTenMinutes() {
+    // Protocol README 4.3 point 4 ("no nagging"): for 10 min after a proposal is declined or times out, EVERY time.sync whose
+    // difference is 2 minutes or more is answered "suppressed", whatever time it proposes and from whichever device; the panel is
+    // not shown. A difference under 2 minutes stays "ignored". Phase 2 review B1/B2, Phase 3 rulings 5 and 6.
+    void declineSuppressesEveryLargeProposalForTenMinutes() {
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         const auto phoneAhead = [&](std::int64_t ms) { return common::plusMs(clock.nowUtc(), ms); };
         QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
         ts.discardProposal();
+        QVERIFY(!ts.hasPendingProposal());
         clock.advanceMs(5 * common::kMsPerMinute);
-        // same phone clock (still 1 h ahead, +1 min jitter): ignored
-        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour + common::kMsPerMinute)).outcome), int(ProposalOutcome::IgnoredSmall));
-        // a clearly different time still prompts
-        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(3 * common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
-        ts.discardProposal();
-        // after 10 minutes the first time prompts again
-        clock.advanceMs(11 * common::kMsPerMinute);
-        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        // the same phone clock (+1 min jitter): suppressed
+        TimeProposal p = ts.proposeFromPhone(phoneAhead(common::kMsPerHour + common::kMsPerMinute));
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::Suppressed));
+        QCOMPARE(p.deltaMs, common::kMsPerHour + common::kMsPerMinute);
+        QCOMPARE(p.id, std::uint64_t(0));
+        // a clearly different time (a stolen token cycling through times): suppressed too, and nothing becomes pending
+        for (const std::int64_t ahead : {3 * common::kMsPerHour, 5 * common::kMsPerHour, -7 * common::kMsPerHour, 2 * common::kMsPerMinute,
+                                        -2 * common::kMsPerMinute}) {
+            p = ts.proposeFromPhone(phoneAhead(ahead));
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::Suppressed));
+            QCOMPARE(p.deltaMs, ahead);
+            QVERIFY(!ts.hasPendingProposal());
+        }
+        // under 2 minutes it is still "ignored", window or not
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(2 * common::kMsPerMinute - 1)).outcome), int(ProposalOutcome::IgnoredSmall));
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(-(2 * common::kMsPerMinute - 1))).outcome), int(ProposalOutcome::IgnoredSmall));
+        // before the build date is still refused first
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(kBuild, -1)).outcome), int(ProposalOutcome::RejectedBeforeBuild));
+        // window edges: exactly 10 min after the decline still suppressed, 1 ms later a proposal prompts again
+        clock.advanceMs(5 * common::kMsPerMinute);
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(3 * common::kMsPerHour)).outcome), int(ProposalOutcome::Suppressed));
+        clock.advanceMs(1);
+        p = ts.proposeFromPhone(phoneAhead(3 * common::kMsPerHour));
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+        QVERIFY(p.id != 0);
         QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
+    // README 4.3: "60 s without a key press" is a decline, even when the app never calls discardProposal (review N2): the next
+    // time.sync after the panel's lifetime finds the stale proposal, treats it as timed out at receipt + 60 s, and is suppressed.
+    void unansweredProposalTimesOutIntoTheQuietWindow() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        // within the 60 s a new proposal replaces the pending one (README 4.3 "at most one pending proposal")
+        clock.advanceMs(TimeSource::kProposalLifetimeMs);
+        const TimeProposal replaced = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 2 * common::kMsPerHour));
+        QCOMPARE(int(replaced.outcome), int(ProposalOutcome::NeedsConfirmation));
+        // 60 s + 1 ms after the replacement arrived: it timed out
+        clock.advanceMs(TimeSource::kProposalLifetimeMs + 1);
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 4 * common::kMsPerHour)).outcome), int(ProposalOutcome::Suppressed));
+        QVERIFY(!ts.hasPendingProposal());
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(replaced.id).error().code), QStringLiteral("time.no_pending_proposal"));
+        // the window runs from the timeout (receipt + 60 s), not from this later message: 10 min after the message (10 min + 1 ms
+        // after the timeout) a proposal prompts again
+        clock.advanceMs(TimeSource::kDeclineQuietMs);
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 4 * common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
+    // Ruling 7: the wall's own acknowledgement ends the quiet window (the operator is at the wall and has just stated the time).
+    void acknowledgeClockClearsDeclinedState() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        ts.discardProposal();
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::Suppressed));
+        QVERIFY(ts.acknowledgeClock().ok());
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        // and a confirmed proposal clears it as before
+        ts.discardProposal();
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::Suppressed));
     }
 
     void acknowledgeClearsLatchedLastSeenWarning() {

@@ -1,0 +1,16 @@
+{
+  "description": "Hijri correction for the last month with data, 1500/12 (Phase 3 ruling 10).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "hijri.correction.set",
+    "id": "c-hijri-correction",
+    "payload": {
+      "delta": -1,
+      "forMonth": {
+        "year": 1500,
+        "month": 12
+      }
+    }
+  }
+}

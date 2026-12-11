@@ -12,7 +12,13 @@ namespace {
 static_assert(kUqFirstYear == kFirstSupportedYear && kUqLastYear == kLastSupportedYear,
               "the generated Umm al-Qura table must cover exactly the supported years");
 
-constexpr std::size_t kMonthCount = static_cast<std::size_t>(kLastSupportedYear - kFirstSupportedYear + 1) * 12;
+static_assert(kFirstCalendarYear < kFirstSupportedYear && kLastCalendarYear > kLastSupportedYear,
+              "the civil margin must surround the data years on both sides");
+
+constexpr std::size_t kMonthCount = static_cast<std::size_t>(kLastCalendarYear - kFirstCalendarYear + 1) * 12;
+// Index of 1 Muharram kFirstSupportedYear / of 1 Muharram kLastSupportedYear + 1 in starts_.
+constexpr std::size_t kDataFirst = static_cast<std::size_t>(kFirstSupportedYear - kFirstCalendarYear) * 12;
+constexpr std::size_t kDataEnd = static_cast<std::size_t>(kLastSupportedYear + 1 - kFirstCalendarYear) * 12;
 
 // Islamic civil (tabular) calendar: epoch 1 Muharram 1 AH = 16 July 622 Julian = JD 1948439.5; 1970-01-01 = JD 2440587.5.
 constexpr std::int64_t kCivilEpochDay = 1948440 - 2440588;  // day number of 1 Muharram 1 AH = -492148
@@ -55,8 +61,12 @@ common::Status moveStart(std::vector<std::int64_t>& starts, std::size_t idx, std
 }  // namespace
 
 std::optional<std::size_t> HijriCalendar::monthIndex(int year, int month) {
-    if (year < kFirstSupportedYear || year > kLastSupportedYear || month < 1 || month > 12) return std::nullopt;
-    return static_cast<std::size_t>(year - kFirstSupportedYear) * 12 + static_cast<std::size_t>(month - 1);
+    if (year < kFirstCalendarYear || year > kLastCalendarYear || month < 1 || month > 12) return std::nullopt;
+    return static_cast<std::size_t>(year - kFirstCalendarYear) * 12 + static_cast<std::size_t>(month - 1);
+}
+
+bool HijriCalendar::isDataMonth(int year, int month) {
+    return year >= kFirstSupportedYear && year <= kLastSupportedYear && month >= 1 && month <= 12;
 }
 
 common::Result<HijriCalendar> HijriCalendar::create(CalendarId id, const std::vector<MonthStart>& shipped,
@@ -64,26 +74,30 @@ common::Result<HijriCalendar> HijriCalendar::create(CalendarId id, const std::ve
     HijriCalendar cal;
     cal.id_ = id;
     cal.starts_.resize(kMonthCount + 1);
-    if (id == CalendarId::IslamicCivil) {
-        for (std::size_t i = 0; i <= kMonthCount; ++i) {
-            const std::int64_t y = kFirstSupportedYear + static_cast<std::int64_t>(i / 12);
-            cal.starts_[i] = civilMonthStart(y, static_cast<std::int64_t>(i % 12) + 1);
-        }
-    } else {
+    // Civil arithmetic everywhere first (ruling 8: the fallback outside the data years), then the Umm al-Qura table over the data
+    // years for the calendars that use it.
+    for (std::size_t i = 0; i <= kMonthCount; ++i) {
+        const std::int64_t y = kFirstCalendarYear + static_cast<std::int64_t>(i / 12);
+        cal.starts_[i] = civilMonthStart(y, static_cast<std::int64_t>(i % 12) + 1);
+    }
+    if (id != CalendarId::IslamicCivil) {
         std::int64_t day = kUqFirstDay;
-        for (std::size_t i = 0; i < kMonthCount; ++i) {
+        if (day != cal.starts_[kDataFirst]) return common::Result<HijriCalendar>::failure("hijri.table_corrupt", "Umm al-Qura start seam");
+        for (std::size_t i = kDataFirst; i < kDataEnd; ++i) {
             cal.starts_[i] = day;
-            day += (kUqMonthMasks[i / 12] >> (i % 12)) & 1u ? 30 : 29;
+            const std::size_t k = i - kDataFirst;
+            day += (kUqMonthMasks[k / 12] >> (k % 12)) & 1u ? 30 : 29;
         }
-        cal.starts_[kMonthCount] = day;
         if (day != kUqEndDay) return common::Result<HijriCalendar>::failure("hijri.table_corrupt", "Umm al-Qura table sum mismatch");
+        // The table ends on the civil start of 1 Muharram 1501 (checked here): the civil months after it continue without a seam.
+        if (day != cal.starts_[kDataEnd]) return common::Result<HijriCalendar>::failure("hijri.table_corrupt", "Umm al-Qura end seam");
     }
 
     // Shipped month-start data, in month order.
     std::vector<std::pair<std::size_t, std::int64_t>> entries;
     entries.reserve(shipped.size());
     for (const MonthStart& s : shipped) {
-        const auto idx = monthIndex(s.year, s.month);
+        const auto idx = isDataMonth(s.year, s.month) ? monthIndex(s.year, s.month) : std::nullopt;
         if (!idx) return common::Result<HijriCalendar>::failure("hijri.shipped_out_of_range", "shipped month " + monthText(s.year, s.month));
         if (!common::isValid(s.firstDay))
             return common::Result<HijriCalendar>::failure("hijri.shipped_out_of_range", "shipped month " + monthText(s.year, s.month) + " has an invalid date");
@@ -107,7 +121,7 @@ common::Result<HijriCalendar> HijriCalendar::create(CalendarId id, const std::ve
     if (correction && correction->deltaDays != 0) {
         if (correction->deltaDays < -1 || correction->deltaDays > 1)
             return common::Result<HijriCalendar>::failure("hijri.correction_invalid", "correction must be -1, 0 or +1 day");
-        const auto idx = monthIndex(correction->year, correction->month);
+        const auto idx = isDataMonth(correction->year, correction->month) ? monthIndex(correction->year, correction->month) : std::nullopt;
         if (!idx)
             return common::Result<HijriCalendar>::failure("hijri.correction_out_of_range", "correction month " + monthText(correction->year, correction->month));
         const std::vector<std::int64_t> before = cal.starts_;
@@ -116,7 +130,10 @@ common::Result<HijriCalendar> HijriCalendar::create(CalendarId id, const std::ve
         std::size_t last = *idx;  // the last start the correction moved
         for (std::size_t k = *idx; k < cal.starts_.size(); ++k)
             if (cal.starts_[k] != before[k]) last = k;
-        cal.correctionSettles_ = last + 1 < cal.starts_.size() ? cal.starts_[last + 1] : cal.starts_.back();
+        // The civil margin absorbs every cascade (at most a few months), so neither outer edge moved and starts_[last + 1] exists.
+        if (cal.starts_.front() != before.front() || cal.starts_.back() != before.back() || last + 1 >= cal.starts_.size())
+            return common::Result<HijriCalendar>::failure("hijri.correction_conflict", "a correction cascade reached the calendar edge");
+        cal.correctionSettles_ = cal.starts_[last + 1];
     }
     return cal;
 }
@@ -125,12 +142,12 @@ common::Result<HijriDate> HijriCalendar::toHijri(const common::CivilDate& date) 
     if (!common::isValid(date)) return common::Result<HijriDate>::failure("hijri.invalid_date", "invalid civil date");
     const std::int64_t day = common::daysFromCivil(date);
     if (day < starts_.front() || day >= starts_.back())
-        return common::Result<HijriDate>::failure("hijri.out_of_range", "date outside the supported Hijri years 1356..1500");
+        return common::Result<HijriDate>::failure("hijri.out_of_range", "date outside the Hijri calendar years 1300..1700");
     // Last start <= day.
     const auto it = std::upper_bound(starts_.begin(), starts_.end(), day);
     const std::size_t idx = static_cast<std::size_t>(it - starts_.begin()) - 1;
     HijriDate h;
-    h.y = kFirstSupportedYear + static_cast<int>(idx / 12);
+    h.y = kFirstCalendarYear + static_cast<int>(idx / 12);
     h.m = static_cast<int>(idx % 12) + 1;
     h.d = static_cast<int>(day - starts_[idx]) + 1;
     return h;
@@ -139,7 +156,7 @@ common::Result<HijriDate> HijriCalendar::toHijri(const common::CivilDate& date) 
 common::Result<int> HijriCalendar::monthLength(int year, int month) const {
     if (month < 1 || month > 12) return common::Result<int>::failure("hijri.invalid_date", "month outside 1..12");
     const auto idx = monthIndex(year, month);
-    if (!idx) return common::Result<int>::failure("hijri.out_of_range", "year outside the supported Hijri years 1356..1500");
+    if (!idx) return common::Result<int>::failure("hijri.out_of_range", "year outside the Hijri calendar years 1300..1700");
     return static_cast<int>(starts_[*idx + 1] - starts_[*idx]);
 }
 

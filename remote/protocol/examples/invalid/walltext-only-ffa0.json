@@ -1,0 +1,20 @@
+{
+  "description": "deviceName made only of U+FFA0 (Hangul filler, renders blank): no letter or number, so nothing readable (Phase 3 ruling 13).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "482913",
+      "deviceName": "\uffa0\uffa0"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/deviceName"
+    }
+  ]
+}

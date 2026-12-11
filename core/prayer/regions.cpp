@@ -7,10 +7,10 @@
 #include <QJsonValue>
 #include <QString>
 
-#include <cmath>
 #include <map>
 #include <set>
 
+#include "prayer/detail/js_math.h"
 #include "prayer/methods.h"
 
 namespace mithnah::prayer {
@@ -35,7 +35,7 @@ bool readFinite(const QJsonObject& o, const char* key, double& out) {
     const QJsonValue v = o.value(QLatin1String(key));
     if (!v.isDouble()) return false;
     out = v.toDouble();
-    return std::isfinite(out);
+    return js::isFinite(out);
 }
 
 }  // namespace

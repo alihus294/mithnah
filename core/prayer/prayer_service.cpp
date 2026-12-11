@@ -2,7 +2,6 @@
 
 #include <QString>
 
-#include <cmath>
 #include <cstdint>
 
 #include "prayer/detail/js_math.h"
@@ -46,20 +45,17 @@ void sixTimes(const adhan::PrayerTimes& pt, adhan::JsDate out[6]) {
     out[5] = pt.isha;
 }
 
-bool hasUserAdjustment(const adhan::PrayerAdjustments& a) {
-    return js::orZero(a.fajr) != 0 || js::orZero(a.sunrise) != 0 || js::orZero(a.dhuhr) != 0 || js::orZero(a.asr) != 0 ||
-           js::orZero(a.maghrib) != 0 || js::orZero(a.isha) != 0;
-}
-
-// Ruling 7: the method's own times must be strictly increasing. NaN never passes (it is reported as kInvalidResult earlier).
-std::optional<Error> checkOrder(const adhan::PrayerTimes& pt, const std::string& where) {
+// Validity guard (Phase 3 ruling 1), on the method's own UNROUNDED times: flag only a missing value, asr before dhuhr, or asr
+// after sunset. Non-strict: equal instants pass. NaN fails every comparison, so it is reported before the order is looked at.
+std::optional<Error> checkValidity(const adhan::PrayerTimes& pt, const std::string& where) {
     adhan::JsDate t[6];
     sixTimes(pt, t);
-    for (int i = 0; i < 5; ++i) {
-        if (!(t[i].t < t[i + 1].t)) {
-            return fail(errors::kOutOfOrder, std::string(kKeys[i]) + " is not before " + kKeys[i + 1] + " at " + where);
-        }
+    for (int i = 0; i < 6; ++i) {
+        if (!t[i].valid()) return fail(errors::kInvalidResult, std::string("calculation produced invalid ") + kKeys[i] + " at " + where);
     }
+    if (!pt.sunset.valid()) return fail(errors::kInvalidResult, "calculation produced invalid sunset at " + where);
+    if (pt.asr.t < pt.dhuhr.t) return fail(errors::kOutOfOrder, "asr is before dhuhr at " + where);
+    if (pt.asr.t > pt.sunset.t) return fail(errors::kOutOfOrder, "asr is after sunset at " + where);
     return std::nullopt;
 }
 
@@ -69,6 +65,12 @@ std::string describe(const DayRequest& r) {
 }
 
 }  // namespace
+
+bool inSupportedRange(const common::CivilDate& date) {
+    if (!common::isValid(date)) return false;
+    const std::int64_t day = common::daysFromCivil(date);
+    return day >= common::daysFromCivil(kMinDate) && day <= common::daysFromCivil(kMaxDate);
+}
 
 bool isUnavailableAtLocation(const Error& error) {
     return error.code == errors::kPolarLatitude || error.code == errors::kInvalidResult || error.code == errors::kOutOfOrder;
@@ -80,7 +82,7 @@ std::string resolveMethod(const std::string& method, double latitude, double lon
 }
 
 int clampMaghribDelayMinutes(double raw) {
-    if (!std::isfinite(raw)) return 0;
+    if (!js::isFinite(raw)) return 0;
     const double r = js::round(raw);
     if (r < 0) return 0;
     if (r > 60) return 60;
@@ -93,6 +95,7 @@ Result<PrayerDay> calculateDay(const DayRequest& request, const RegionTable& reg
     std::optional<adhan::CalculationParameters> params = methodParameters(method);
     if (!params) return fail(errors::kBadMethod, "unknown method: " + method);
     if (!common::isValid(request.date)) return fail(errors::kBadDate, "date is not a valid civil date");
+    if (!inSupportedRange(request.date)) return fail(errors::kBadDate, "date outside 1900-01-01 .. 2200-12-31 at " + describe(request));
 
     // calculator.js buildParameters: madhab and (when given) the user adjustments, `x || 0` each.
     params->madhab = request.madhab;
@@ -114,21 +117,14 @@ Result<PrayerDay> calculateDay(const DayRequest& request, const RegionTable& reg
         }
     }
 
-    // Ruling-7 guard on the method's own times (without the user's adjustments, which may legitimately reorder them).
-    if (hasUserAdjustment(params->adjustments)) {
+    // Validity guard on the method's own times, unrounded: without the user's adjustments (which may legitimately reorder them)
+    // and with Rounding::None (minute rounding can make two ordered instants equal; Phase 2 review F1).
+    {
         adhan::CalculationParameters plain = *params;
         plain.adjustments = adhan::PrayerAdjustments{};
+        plain.rounding = adhan::Rounding::None;
         const adhan::PrayerTimes base(coords, request.date, plain);
-        adhan::JsDate b[6];
-        sixTimes(base, b);
-        for (int i = 0; i < 6; ++i) {
-            if (!b[i].valid()) {
-                return fail(errors::kInvalidResult, std::string("calculation produced invalid ") + kKeys[i] + " at " + describe(request));
-            }
-        }
-        if (const auto bad = checkOrder(base, describe(request))) return *bad;
-    } else if (const auto bad = checkOrder(pt, describe(request))) {
-        return *bad;
+        if (const auto bad = checkValidity(base, describe(request))) return *bad;
     }
 
     PrayerDay day;
@@ -150,7 +146,7 @@ Result<PrayerDay> calculateDay(const DayRequest& request, const RegionTable& reg
     }
 
     const double delay = request.maghribDelayMinutes;
-    if (js::truthy(delay) && std::isfinite(delay) && delay > 0) {
+    if (js::truthy(delay) && js::isFinite(delay) && delay > 0) {
         const double r = js::round(delay);
         const double shift = (r > 0 ? r : 0) * 60 * 1000;
         maghrib = js::newDate(maghrib + shift);
@@ -175,15 +171,27 @@ std::optional<NextPrayer> nextPrayerWithinDay(const PrayerDay& today, UtcMs now)
     return std::nullopt;
 }
 
-Result<NextPrayer> nextPrayer(const DayRequest& request, UtcMs now, const RegionTable& regions) {
+Result<NextPrayerState> nextPrayer(const DayRequest& request, UtcMs now, const RegionTable& regions) {
+    const auto unavailable = [](const Error& e) {
+        NextPrayerState s;
+        s.unavailableCode = e.code;
+        return s;
+    };
     const Result<PrayerDay> today = calculateDay(request, regions);
-    if (!today) return today.error();
-    if (const auto next = nextPrayerWithinDay(today.value(), now)) return *next;
+    if (!today) {
+        if (isUnavailableAtLocation(today.error())) return unavailable(today.error());
+        return today.error();
+    }
+    if (const auto next = nextPrayerWithinDay(today.value(), now)) return NextPrayerState{*next, {}};
     DayRequest tomorrowRequest = request;
     tomorrowRequest.date = common::addDays(request.date, 1);
     const Result<PrayerDay> tomorrow = calculateDay(tomorrowRequest, regions);
-    if (!tomorrow) return tomorrow.error();
-    return NextPrayer{NextPrayerName::Fajr, tomorrow.value().fajr, true};
+    if (!tomorrow) {
+        // Today computed, so location and method are fine: a failing tomorrow is unavailable there, or past kMaxDate.
+        if (isUnavailableAtLocation(tomorrow.error()) || tomorrow.error().code == errors::kBadDate) return unavailable(tomorrow.error());
+        return tomorrow.error();
+    }
+    return NextPrayerState{NextPrayer{NextPrayerName::Fajr, tomorrow.value().fajr, true}, {}};
 }
 
 }  // namespace mithnah::prayer

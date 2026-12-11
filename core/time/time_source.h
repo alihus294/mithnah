@@ -82,12 +82,14 @@ enum class ProposalOutcome {
     RejectedBeforeBuild,   ///< phone time earlier than the build time: the phone clock is wrong
     RejectedOutOfRange,    ///< phone time after year 9999, or a correction of more than 400 years
     NeedsConfirmation,     ///< pending: show `proposedWall` on the wall and wait for a key press there
+    Suppressed,            ///< >= 2 minutes, but within 10 minutes of a declined or timed-out proposal: no panel (README 4.3)
 };
 
 struct TimeProposal {
     ProposalOutcome outcome = ProposalOutcome::IgnoredSmall;
     std::uint64_t id = 0;                 ///< NeedsConfirmation only; pass to confirmProposal
-    std::int64_t deltaMs = 0;             ///< phone time - current effective time, at the moment the proposal arrived
+    std::int64_t deltaMs = 0;             ///< phone time - current effective time, at the moment the proposal arrived (set for
+                                          ///< IgnoredSmall, NeedsConfirmation and Suppressed)
     common::CivilDateTime proposedWall;   ///< the phone's time in the mosque's zone (to show at the wall)
 };
 
@@ -109,17 +111,21 @@ public:
     void setZone(Zone zone);
     const Zone& zone() const { return zone_; }
 
-    /// A phone proposed its time (time.sync). Never changes the time by itself. A new proposal replaces a pending one.
+    /// A phone proposed its time (time.sync). Never changes the time by itself. Order (protocol README 4.3): out of range, before
+    /// the build time, under 2 minutes (IgnoredSmall), inside the quiet window (Suppressed), else NeedsConfirmation. A new
+    /// proposal replaces a pending one that is still within its 60 s; a pending one older than that timed out (a decline at
+    /// receipt + 60 s) and opens the quiet window, so the app need not call discardProposal on timeout for the window to hold.
     TimeProposal proposeFromPhone(common::UtcMs phoneUtc);
     /// The wall confirmed the pending proposal `id` (key press at the wall). Errors: "time.no_pending_proposal",
     /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
     common::Status confirmProposal(std::uint64_t id);
-    /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes a proposal for nearly the same time
-    /// is answered IgnoredSmall.
+    /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes (inclusive) every proposal of 2
+    /// minutes or more, for any time and from any device, is answered Suppressed (protocol README 4.3 "no nagging").
     void discardProposal();
     /// Wall-only (settings, a key press at the wall): the operator states that the time now shown is right, e.g. after fixing the
     /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), which clears a
-    /// "before last seen" warning that no phone sync could clear (a sync within 2 minutes is ignored). Returns the store's status.
+    /// "before last seen" warning that no phone sync could clear (a sync within 2 minutes is ignored). Also drops a pending
+    /// proposal and ends the quiet window of a declined one. Returns the store's status.
     common::Status acknowledgeClock();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
@@ -140,10 +146,9 @@ private:
     };
 
     struct Declined {
-        std::int64_t resultingCorrection = 0;  // the correction the declined proposal would have set
-        common::UtcMs atOsUtc;
+        common::UtcMs atOsUtc;  // the OS clock's own UTC at the decline (or at the timeout)
     };
-    void decline(common::UtcMs osUtcNow);
+    void decline(common::UtcMs osUtcAt);
 
     const common::Clock& clock_;
     Zone zone_;

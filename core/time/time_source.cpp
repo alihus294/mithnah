@@ -104,14 +104,21 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
         p.outcome = ProposalOutcome::IgnoredSmall;
         return p;
     }
-    // No nagging (protocol README 4.3): within 10 minutes of a decline, a proposal for (nearly) the same time is ignored.
+    // A pending proposal older than its lifetime was never answered at the wall: it timed out, which is a decline (README 4.3).
+    if (pending_) {
+        const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
+        if (age > kProposalLifetimeMs) decline(common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs));
+    }
+    // No nagging (protocol README 4.3 point 4): for 10 minutes after a decline or timeout, every proposal of 2 minutes or more is
+    // suppressed, whatever time it proposes and from whichever device. A clock that stepped back before the decline does not
+    // suppress (since < 0): the quiet window never outlives a clock change.
     if (declined_) {
         const std::int64_t since = common::diffMs(r.utc, declined_->atOsUtc);
-        const std::int64_t apart = resulting - declined_->resultingCorrection;
-        if (since >= 0 && since <= kDeclineQuietMs && apart > -kIgnoreBelowMs && apart < kIgnoreBelowMs) {
-            p.outcome = ProposalOutcome::IgnoredSmall;
+        if (since >= 0 && since <= kDeclineQuietMs) {
+            p.outcome = ProposalOutcome::Suppressed;
             return p;
         }
+        declined_.reset();
     }
     p.outcome = ProposalOutcome::NeedsConfirmation;
     p.id = nextProposalId_++;
@@ -125,7 +132,8 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     const ClockReading r = clock_.read();
     const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
     if (age < 0 || age > kProposalLifetimeMs) {
-        decline(r.utc);
+        // timed out at receipt + 60 s (README 4.3); after a backwards clock step the decline is dated now
+        decline(age < 0 ? r.utc : common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs));
         return Error{"time.proposal_expired", "proposal too old to apply"};
     }
     const std::int64_t newCorrection = pending_->correctionAtProposal + pending_->deltaMs;
@@ -140,8 +148,8 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     return {};
 }
 
-void TimeSource::decline(UtcMs osUtcNow) {
-    if (pending_) declined_ = Declined{pending_->correctionAtProposal + pending_->deltaMs, osUtcNow};
+void TimeSource::decline(UtcMs osUtcAt) {
+    if (pending_) declined_ = Declined{osUtcAt};
     pending_.reset();
 }
 
@@ -149,6 +157,7 @@ void TimeSource::discardProposal() { decline(clock_.read().utc); }
 
 Status TimeSource::acknowledgeClock() {
     pending_.reset();
+    declined_.reset();  // ruling 7: the operator at the wall has just stated the time
     const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, storedCorrection());
     return store_.setLastSeen(now);
 }

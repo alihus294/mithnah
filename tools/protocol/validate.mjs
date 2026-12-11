@@ -22,6 +22,10 @@
 //      a duplicate key), which is scanned with the same strict parser before ajv runs.
 //      Errors use keyword "duplicateKey" / "loneSurrogate" with the JSON Pointer of the
 //      object or string concerned.
+//   9. WallText (Phase 3 ruling 13): $defs/WallText.pattern and the C++ table in core/common/wall_text.cpp are both generated
+//      from remote/protocol/wall-text-ranges.json (gen-walltext.mjs --check); every code point U+0000..U+10FFFF, alone and
+//      after a letter, gets the verdict the table gives; and, when this Node has the table's Unicode version, the table equals
+//      a fresh build from Node's Unicode database.
 //
 // Options: --root <dir> (repo root, default ../..), used by the self-test mutations.
 
@@ -29,6 +33,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { readTable, checkAgainst, buildTable, paths as wallTextPaths } from './gen-walltext.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -338,6 +343,34 @@ if (errs) {
   for (const c of schemaCodes) if (!readmeCodes.has(c)) fail(`error code ${c} is in the schema but not in the README table`);
   for (const c of readmeCodes) if (!schemaCodes.has(c)) fail(`error code ${c} is in the README table but not in the schema`);
   out(`error table: ${readmeCodes.size} codes, schema has ${schemaCodes.size}`);
+}
+
+// ---------- 9. WallText table ----------
+{
+  const wp = wallTextPaths(ROOT);
+  let table = null;
+  try { table = readTable(wp.table); } catch (e) { fail(`wall-text-ranges.json: ${e.message}`); }
+  if (table) {
+    for (const x of checkAgainst(table, schema, existsSync(wp.cpp) ? readFileSync(wp.cpp, 'utf8') : '')) fail(`WallText: ${x}`);
+    const inTable = (rs, cp) => rs.some(([a, b]) => cp >= a && cp <= b);
+    const wt = ajv.getSchema(`${schema.$id}#/$defs/WallText`);
+    let swept = 0, bad = 0;
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      const ch = String.fromCodePoint(cp);
+      const allowed = inTable(table.allowed, cp), visible = inTable(table.visible, cp);
+      if (visible && !allowed) { fail(`WallText table: U+${cp.toString(16)} visible but not allowed`); bad++; }
+      if (wt(ch) !== visible || wt('\u0628' + ch) !== allowed) { if (++bad <= 5) fail(`WallText pattern disagrees with the table at U+${cp.toString(16).toUpperCase()}`); }
+      swept++;
+    }
+    out(`wall text: ${table.allowed.length} allowed ranges, ${table.visible.length} visible ranges (Unicode ${table.unicodeVersion}); ${swept} code points swept through the schema pattern, ${bad} disagreements`);
+    if (process.versions.unicode === table.unicodeVersion) {
+      const fresh = buildTable();
+      if (JSON.stringify([fresh.allowed, fresh.visible]) !== JSON.stringify([table.allowed, table.visible])) fail('wall-text-ranges.json differs from a fresh build (node gen-walltext.mjs --table)');
+      else out(`wall text: table equals a fresh build from this Node's Unicode ${process.versions.unicode}`);
+    } else {
+      out(`wall text: this Node has Unicode ${process.versions.unicode}, the table ${table.unicodeVersion}: fresh-build comparison skipped (the committed table is the rule)`);
+    }
+  }
 }
 
 out(`examples: valid ${validPass}/${valid.length} passed, invalid ${invalidPass}/${invalid.length} rejected as expected`);

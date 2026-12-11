@@ -101,16 +101,72 @@ private slots:
         const HijriCalendar cal = make(CalendarId::Jafari);
         QCOMPARE(cal.toHijri(CivilDate{2026, 2, 30}).error().code, std::string("hijri.invalid_date"));
         QCOMPARE(cal.toHijri(CivilDate{2026, 13, 1}).error().code, std::string("hijri.invalid_date"));
-        QCOMPARE(cal.toHijri(CivilDate{1937, 3, 13}).error().code, std::string("hijri.out_of_range"));
-        QCOMPARE(cal.toHijri(CivilDate{2077, 11, 17}).error().code, std::string("hijri.out_of_range"));
+        // Ruling 8: the calendar years 1300..1700 AH (civil arithmetic outside the data years 1356..1500) bound the range.
+        QCOMPARE(cal.toHijri(CivilDate{1882, 11, 11}).error().code, std::string("hijri.out_of_range"));
+        QCOMPARE(cal.toHijri(CivilDate{1882, 11, 12}).value(), (HijriDate{1300, 1, 1}));
+        QCOMPARE(cal.toHijri(CivilDate{2271, 12, 3}).value(), (HijriDate{1700, 12, 29}));
+        QCOMPARE(cal.toHijri(CivilDate{2271, 12, 4}).error().code, std::string("hijri.out_of_range"));
+        QCOMPARE(cal.firstDay(), (CivilDate{1882, 11, 12}));
+        QCOMPARE(cal.lastDay(), (CivilDate{2271, 12, 3}));
         QCOMPARE(cal.fromHijri(HijriDate{1447, 0, 1}).error().code, std::string("hijri.invalid_date"));
         QCOMPARE(cal.fromHijri(HijriDate{1447, 13, 1}).error().code, std::string("hijri.invalid_date"));
         QCOMPARE(cal.fromHijri(HijriDate{1447, 1, 0}).error().code, std::string("hijri.invalid_date"));
         QCOMPARE(cal.fromHijri(HijriDate{1447, 1, 31}).error().code, std::string("hijri.invalid_date"));
-        QCOMPARE(cal.fromHijri(HijriDate{1355, 12, 1}).error().code, std::string("hijri.out_of_range"));
-        QCOMPARE(cal.fromHijri(HijriDate{1501, 1, 1}).error().code, std::string("hijri.out_of_range"));
+        QCOMPARE(cal.fromHijri(HijriDate{1299, 12, 1}).error().code, std::string("hijri.out_of_range"));
+        QCOMPARE(cal.fromHijri(HijriDate{1701, 1, 1}).error().code, std::string("hijri.out_of_range"));
         QCOMPARE(cal.fromHijri(HijriDate{-2147483647 - 1, 1, 1}).error().code, std::string("hijri.out_of_range"));
         QCOMPARE(cal.monthLength(2147483647, 1).error().code, std::string("hijri.out_of_range"));
+    }
+
+    // Ruling 8: outside the data years 1356..1500 every calendar is the tabular civil calendar, with no seam: the day before
+    // 1 Muharram 1356 is 1355/12/30 and the day after 1500/12/30 (2077-11-16) is 1 Muharram 1501. Nothing in 1900..2200 fails.
+    void outsideDataYearsFallsBackToCivil() {
+        const HijriCalendar civil = make(CalendarId::IslamicCivil);
+        for (CalendarId id : {CalendarId::Jafari, CalendarId::UmmAlQura}) {
+            const HijriCalendar cal = make(id);
+            QCOMPARE(cal.toHijri(CivilDate{1937, 3, 13}).value(), (HijriDate{1355, 12, 30}));
+            QCOMPARE(cal.toHijri(CivilDate{1937, 3, 14}).value(), (HijriDate{1356, 1, 1}));
+            QCOMPARE(cal.toHijri(CivilDate{2077, 11, 16}).value(), (HijriDate{1500, 12, 30}));
+            QCOMPARE(cal.toHijri(CivilDate{2077, 11, 17}).value(), (HijriDate{1501, 1, 1}));
+            QCOMPARE(cal.fromHijri(HijriDate{1501, 1, 1}).value(), (CivilDate{2077, 11, 17}));
+            QCOMPARE(cal.fromHijri(HijriDate{1355, 12, 30}).value(), (CivilDate{1937, 3, 13}));
+            int checked = 0;
+            for (std::int64_t n = common::daysFromCivil({1900, 1, 1}); n <= common::daysFromCivil({2200, 12, 31}); ++n) {
+                const CivilDate day = common::civilFromDays(n);
+                const auto h = cal.toHijri(day);
+                QVERIFY(h.ok());
+                QCOMPARE(cal.fromHijri(h.value()).value(), day);
+                if (h.value().y < hijri::kFirstSupportedYear || h.value().y > hijri::kLastSupportedYear) {
+                    QCOMPARE(h.value(), civil.toHijri(day).value());
+                    ++checked;
+                }
+            }
+            QVERIFY(checked > 40000);
+        }
+    }
+
+    // Ruling 9 (Phase 2 review N4): a +1 correction on the last data months cascades into 1501; correctionSettlesOn() must be a day
+    // that both calendars can convert and from which they agree, and the day before must still differ.
+    void correctionSettlesOnLastDataMonths() {
+        const HijriCalendar base = make(CalendarId::Jafari);
+        for (const MonthCorrection c : {MonthCorrection{1500, 11, +1}, MonthCorrection{1500, 12, +1}, MonthCorrection{1500, 12, -1},
+                                        MonthCorrection{1356, 1, +1}, MonthCorrection{1356, 1, -1}}) {
+            const HijriCalendar cal = make(CalendarId::Jafari, {}, c);
+            const auto settles = cal.correctionSettlesOn();
+            QVERIFY(settles.has_value());
+            // brute force: last day on which the two calendars differ, + 1
+            std::int64_t lastDiff = 0;
+            for (std::int64_t n = common::daysFromCivil(base.firstDay()); n <= common::daysFromCivil(base.lastDay()); ++n) {
+                const CivilDate d = common::civilFromDays(n);
+                if (cal.toHijri(d).value() != base.toHijri(d).value()) lastDiff = n;
+            }
+            QVERIFY(lastDiff != 0);
+            QCOMPARE(common::daysFromCivil(*settles), lastDiff + 1);
+            QVERIFY(cal.toHijri(*settles).ok());
+            QVERIFY(base.toHijri(*settles).ok());
+            QCOMPARE(cal.firstDay(), base.firstDay());
+            QCOMPARE(cal.lastDay(), base.lastDay());
+        }
     }
 
     // +1: the month began one day earlier. Base month 1447/2 (Safar) has 29 days, so the shift is absorbed by Safar itself.
