@@ -113,7 +113,7 @@ jobs:
               $cmdArgs = @('-platform', $r[1]) + $common + @('--hinting', $r[2], '--shaper', $r[3], '--out', "out/arabic/windows/$label", '--label', "windows-$label")
               if ($policy) { $cmdArgs += $pol }
               "== $exe $($cmdArgs -join ' ')"
-              & $exe @args
+              & $exe @cmdArgs
               if ($LASTEXITCODE) { throw "arabic-render failed for $label (exit $LASTEXITCODE)" }
             }
           }
