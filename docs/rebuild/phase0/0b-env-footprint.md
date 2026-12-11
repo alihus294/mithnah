@@ -153,3 +153,24 @@ running alone under the cap. Source figures: `0b-env-footprint.md` problem 4 abo
 The cold first paint of the unthrottled install run is recorded in `footprint.json` (`w5.cold_first_paint_ms_outside`) but not gated; Phase 0
 saw 3.8 to 28.4 s there on a fresh runner (problem 2 above). The skeleton app uses system fonts and the FreeType engine; Phase 0 numbers were
 taken with the default engine, so they are re-measured by the first `ci.yml` run rather than carried over.
+
+**First measurements of the new criteria (ci.yml run 48840770003, commit 4f7d51c, `windows-2022`, 4 vCPU, 16 GB; `footprint.json` in artifact `ci-evidence`).** All 22 checks pass:
+
+| Metric | Measured | Limit |
+|---|---|---|
+| Installer | 8.39 MB | 20 MB |
+| Installed (11 files) | 31.38 MB | 45 MB |
+| Private working set (1920x1080) | max 17.55 MB | 80 MB |
+| Idle CPU (61 s, three independent readings agree) | 1.552% of one core (0.953 s) | 2% |
+| Silent install | 3.05 s | 30 s |
+| Tick lateness, app alone under the cap (599 ticks) | max 2 ms | < 250 ms |
+| First paint under the cap (outside / app-reported) | 444 ms / 402 ms | 5000 ms |
+| Contention (hog 70 s + 25 s alone): exit code, ticks | 0, 93 | no crash |
+| Contention: ticks over 250 ms while the hog ran | 38 of 73 (max 573 ms, mean 257.9 ms) | informational |
+| Contention: minute rollover late | 260 ms (1 rollover seen) | <= 2000 ms |
+| Contention: lateness after the hog stopped + 5 s | max 1 ms over 15 ticks | < 250 ms |
+
+Things to know when reading these numbers:
+- **Cold first paint is not fixed by FreeType.** The unthrottled cold start measured 0.65 s outside in this run, but the `app_smoke` ctest run on the same kind of runner saw first paint at 6.6 s (run 48840770003) and 21.7 s (run 48840243855: `shown_ms` 4778, the first clock text paint alone 16.5 s). The time is spent in the first text draw, which makes Qt's FreeType font database read the system font folder; it depends on how warm the machine's file cache is. The 5 s gate is therefore a WARM-cache, under-cap gate; the cold figure is recorded (`w5.cold_first_paint_ms_outside`, `app_smoke/tick.csv.startup`) and is a real risk on weak PCs with a cold HDD. Phase 4 should bundle the fonts and avoid enumerating the system folder.
+- **Idle CPU margin is thin and the counter was once dead.** Two earlier runs (48833115468, 48836764922) read exactly 0 CPU over the 60 s window while the app painted about 22 times per second (the throttled run measured 0.68%); this run's 1.552% passes with 1.3x margin. `footprint.ps1` now reads three independent counters, gates on the largest and fails if all read 0 (`idle_cpu_measurement_is_live`). Most of the CPU is the 30 fps full-screen marquee timer; a later phase may want to lower it.
+- The contention figures reproduce Phase 0's (53 ticks, 32 over 250 ms, max 528 ms): the app is late while a hog shares its 10% budget, but never by 2 s, and it recovers immediately.
