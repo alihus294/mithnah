@@ -8,7 +8,7 @@ This file and `remote-protocol.schema.json` together define the contract between
 
 Each number below is labelled with its source:
 - **[D]**: fixed by the director, in `docs/rebuild/spec/DIRECTOR-VERDICT.md` or decision 8 of `docs/rebuild/PHASE1-ORDERS.md`.
-- **[0c]**: used and exercised in spike 0c (`spikes/remote/`, `docs/rebuild/phase0/0c-remote.md`).
+- **[0c]**: the value in spike 0c's code (`RemoteLimits` defaults in `spikes/remote/server/RemoteServer.h`). The 0c test runs shortened some timers (3 s head timeout, 1 s ping), so a [0c] timer value is the spike default, not a measured optimum.
 - **[P]**: proposed by work order 1D and not yet approved. Every [P] value is listed under "Open items".
 
 ## 1. Transport
@@ -87,7 +87,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 - In WS_PREAUTH, the first message MUST be `auth.pair` or `auth.resume`.
   - Anything else, including a schema-valid command, gets error `auth_required`, then close **4401**. Nothing is executed.
   - Invalid JSON or an invalid envelope gets close **4400**.
-  - A failed auth gets error `auth_failed`, `pair_expired`, `pair_code_locked` or `token_revoked`, then close **4401** (4403 for `token_revoked`).
+  - A failed auth gets error `auth_failed`, `pair_expired`, `pair_code_locked` or `rate_limited`, then close **4401**. An `auth.resume` whose token matches no record always gets `auth_failed`. The server deletes revoked and expired records (no tombstones), so it cannot and does not say why.
 - One auth message per connection. A second `auth.*` after success gets `already_authenticated`, and the connection stays open.
 - **How "every WebSocket message requires the token" [D] is met.** Auth is bound to the connection once. Before every command, the server MUST look up the connection's `deviceId` in the live device table, and if the device is gone it MUST refuse with `token_revoked` and close 4403. Revoking a device on the wall closes all of that device's open connections in the same event-loop turn: `session.closing {reason:"revoked"}`, then close 4403. So no message is ever executed for a token that is no longer valid. See open item 2.
 - **[P]** At most 2 open connections per device. A third one replaces the oldest, which gets `session.closing {reason:"replaced"}` and close 4409.
@@ -148,7 +148,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `library.result` | Reply to browse or search | `offset`, `total`, `items` ≤ 60 (`kind`, `id`, `titleAr`, `subtitleAr?`, `review`) |
 | `location.cities` | Reply to `location.searchCities` | `items` ≤ 20 |
 | `time.synced` | Reply to `time.sync` | `offsetMs` (phone minus wall), `applied` |
-| `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked`, `forgotten`, `server_shutdown`, `replaced`, `pairing_rotated` |
+| `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked` (wall revoked or token expired), `forgotten` (after `device.forget`), `server_shutdown`, `replaced` (section 3.3) |
 
 `dashboard` carries prayer times as `{utcMs, local:"HH:MM"}`, with `local` in the mosque's time zone. The phone therefore needs no time-zone data, and it formats 12/24 h itself from `clockFormat`. `serverTimeUtcMs` lets the phone run its countdown against the wall's clock and not its own. The pairing code and the settings PIN are never part of any push. The old `connection.pin` leak is gone: the schema rejects it, as `examples/invalid/server-snapshot-pin-leak.json` shows.
 
@@ -185,10 +185,10 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `invalid_payload` | Payload breaks the schema; `field` names the first bad field | As `bad_json` |
 | `too_large` | Message over the size limit (Qt closes with 1009) | Closed |
 | `auth_required` | Non-auth message before auth, or auth timeout | Close 4401 |
-| `auth_failed` | Wrong device token or wrong pair code; `attemptsLeft` for codes | Close 4401 |
+| `auth_failed` | Wrong pair code (`attemptsLeft` set), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and expired tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
 | `pair_expired` | No pairing open, pair token expired, rotated or wrong | Close 4401 |
 | `pair_code_locked` | 5 wrong attempts on this code; the wall now shows a new one | Close 4401 |
-| `token_revoked` | Device was revoked, forgotten or expired | Close 4403 |
+| `token_revoked` | Only on an **authenticated** connection: its device record disappeared (revoked on the wall, or expired) and the per-command live check caught it, or the revocation itself is being announced | Close 4403 |
 | `already_authenticated` | Second auth message on an authenticated connection | Stays |
 | `wall_only` | Reserved wall-only name (section 5) | Stays |
 | `rate_limited` | Section 7.2 limit hit; `retryAfterSec` set; nothing executed | Stays, unless abuse (4429) or pre-auth (4401) |
@@ -208,9 +208,9 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | Item | Limit | Source |
 |---|---|---|
 | HTTP request head | 8 KiB, 64 header lines, complete within 5 s | [0c] |
-| Client to server WebSocket message (frame and message) | 8 KiB. The largest valid client message is about 2 KiB. Set with `setMaxAllowedIncomingFrameSize/MessageSize` | [P] (0c used 64 KiB) |
+| Client to server WebSocket message (frame and message) | 8 KiB. Largest schema-valid client message **measured** at 2,995 bytes (`announcement.set` with 240 four-byte code points, all `\u`-escaped, 36-char id). Whitespace padding beyond the cap is simply rejected. Set with `setMaxAllowedIncomingFrameSize/MessageSize` | [P] (0c used 64 KiB) |
 | JSON nesting depth of a client message | 4 levels or fewer (the schema needs 3); deeper gives `bad_envelope` | [P] |
-| Server to client message | 64 KiB or less (snapshot about 4 KiB, a 60-item library page about 12 KiB) | [P] |
+| Server to client message | 128 KiB or less. **Measured** worst cases of schema-valid messages (compact UTF-8, every string at its maximum with four-byte code points): `library.result` 105,592 bytes, `location.cities` 23,062, `state.snapshot` 18,153, `error` 1,143. A realistic snapshot (`examples/valid/s-state-snapshot.json`) is 1,866 bytes | [P] |
 | Strings | Per schema: announcement 240, device name 40, search 80, deck id 80, message id 36 | Must-keep (240) / [P] |
 | Library page | 60 items | Old `LIB_PAGE_SIZE` |
 | Paired devices | 16 | [P] |
@@ -236,7 +236,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | Authenticated connections per device | 2 (section 3.3) | [P] |
 | Auth timeout | 5 s | [0c] |
 | Ping | every 15 s; dropped after two intervals without any frame or pong | [0c] |
-| Outbound queue per connection | 512 KiB of `bytesToWrite()` (S6) | [D] rule, [P] number |
+| Outbound queue per connection | 512 KiB of `bytesToWrite()` (S6), at least four worst-case messages | [D] rule, [P] number |
 
 ## 8. Server requirements (decision 8 [D], normative for Phase 5)
 
@@ -288,10 +288,11 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 | 10 | MK slideshow | Tasbih one-page layout | `library.open` `state.slideshow` | `kind: tasbih`, id `tasbih-zahra` |
 | 11 | MK slideshow | Single source of truth pushed to wall and phone | `state.snapshot` `state.slideshow` `state.dashboard` `state.tracker` | S13/S14; fixes defect 9 |
 | 12 | MK slideshow | Crash-resume of the open deck | `state.snapshot` | Phone sees a new `epoch` and the restored state on reconnect |
+| 12a | MK slideshow | Custom deck limits (title 200, body 20,000, id 80, source 120) | `library.open` | Phone opens saved custom duas only (`kind: custom`); creating one, where these limits apply, stays on the wall (open item 7) |
 | 13 | MK remote | PIN pairing | `auth.pair` `auth.paired` | Replaced by one-time QR token + 6-digit code (verdict) |
 | 14 | MK remote | QR/URL on the wall | `auth.pair` `state.dashboard` | QR carries `#p=<pairToken>`; `dashboard.connection.url` |
-| 15 | MK remote | LAN discovery | `NO-MESSAGE` | Server-side: bind private IPv4 and show URL/QR on the wall (verdict, S10) |
-| 16 | MK remote | Port fallback | `NO-MESSAGE` | Server-side: try the next port, QR shows the bound port (verdict, one port T1) |
+| 15 | MK remote | LAN discovery | `NO-MESSAGE` | Server-side: verdict "binds to private IPv4 interfaces only" plus the QR/URL on the pairing screen (S10) |
+| 16 | MK remote | Port fallback | `NO-MESSAGE` | 1D: server-side; on EADDRINUSE try the next port, the QR and `connection.url` show the bound port (T1). Not in the verdict; open item 9 |
 | 17 | MK remote | IP-change refresh | `state.dashboard` | Re-bind and push the new `connection.url` (S10) |
 | 18 | MK remote | Two-tap CLOSE | `slideshow.close` | Confirm UI on the phone; `ifRev` guards a stale screen |
 | 19 | MK remote | Library browse | `library.browse` `library.result` | 60 per page |
@@ -299,36 +300,36 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 | 21 | MK remote | GPS handoff | `location.setCoords` `location.searchCities` `location.setCity` | Verdict replaced GPS handoff with city list + coordinates; `source:gps` only where the browser allows it |
 | 22 | MK remote | Announcement editing | `announcement.set` `state.dashboard` | 240 code points |
 | 23 | MK remote | Tracker controls (rakahs 2/3/4) | `tracker.open` `tracker.setRakahs` `state.tracker` | rakahs limited to 2/3/4 by the schema |
-| 24 | MK remote | Same-origin POST check | `NO-MESSAGE` | Replaced by the Origin/Host check on upgrade (decision 8, S8) |
-| 25 | MK remote | CSP | `NO-MESSAGE` | Page header, `connect-src 'self'` (decision 8, S9) |
+| 24 | MK remote | Same-origin POST check | `NO-MESSAGE` | No POST API remains; replaced by verdict "Origin and Host are checked on upgrade" (S8) |
+| 25 | MK remote | CSP | `NO-MESSAGE` | Page header, decision 8 "CSP connect-src self" (S9) |
 | 26 | V | Hijri correction | `hijri.correction.set` `state.dashboard` | Current month only (verdict) |
 | 27 | V | Location by city | `location.searchCities` `location.cities` `location.setCity` | Offline city DB |
 | 28 | V | Location by coordinates | `location.setCoords` | 50 km confirm via `confirm_required` |
 | 29 | V | Time sync | `time.sync` `time.synced` | Replaces the NTP check; semantics in open item 5 |
 | 30 | V | Device token revocable | `session.closing` `error` | Revocation is done on the wall; the phone gets `revoked` / `token_revoked` |
 | 31 | V | Tracker state visible on the phone | `state.tracker` | Fixes renderer-1 defect 9 ("phone tracker commands are blind") |
-| 32 | UI :27 | toArabicDigits | `CLIENT-ONLY` | Display formatting (verdict: phone page is plain HTML/JS) |
+| 32 | UI :27 | toArabicDigits | `CLIENT-ONLY` | 1D: pure display formatting, no server data |
 | 33 | UI :48 | hhmmLocal | `state.dashboard` | Now formats `PrayerTime.local` (mosque zone), not the phone zone |
 | 34 | UI :67 | formatRetryDelay | `error` | Uses `retryAfterSec` |
 | 35 | UI :77 | countdown | `state.dashboard` | Uses `next.utcMs` and `serverTimeUtcMs` skew |
-| 36 | UI :83 | escapeHtml | `CLIENT-ONLY` | Output encoding, page-side (verdict: page renders untrusted text safely) |
-| 37 | UI :88 | hasValidToken | `auth.resume` `error` | No client-side expiry; the server decides (`token_revoked`) |
-| 38 | UI :94 | fetchWithTimeout | `NO-MESSAGE` | HTTP API removed; one WebSocket (verdict "one port", 0c) |
+| 36 | UI :83 | escapeHtml | `CLIENT-ONLY` | 1D: page-side output encoding (the page SHOULD use `textContent` only) |
+| 37 | UI :88 | hasValidToken | `auth.resume` `error` | No client-side expiry; the server decides (`auth_failed` closes 4401, and the page shows pairing) |
+| 38 | UI :94 | fetchWithTimeout | `NO-MESSAGE` | HTTP API removed: verdict "HTTP serves only fixed embedded resources"; requests go over the WebSocket |
 | 39 | UI :104 | authWithPin | `auth.pair` `auth.paired` `error` | `attemptsLeft`, `retryAfterSec` kept |
 | 40 | UI :140 | authedPost | `ack` `error` | Generic request/response over the socket |
 | 41 | UI :192 | showAuthScreen | `error` `session.closing` | Shown on 4401/4403, `token_revoked`, `forgotten` |
 | 42 | UI :197 | showDashboard | `auth.ok` `state.snapshot` | Dashboard shown once the snapshot arrives |
-| 43 | UI :203 | switchTab | `CLIENT-ONLY` | Tab UI only (verdict: plain page) |
+| 43 | UI :203 | switchTab | `CLIENT-ONLY` | 1D: tab UI only, no server data |
 | 44 | UI :219 | toast | `ack` `error` | Shows `messageAr` |
 | 45 | UI :234 | connectSocket | `auth.resume` | Token in the first message, never in the URL (decision 8) |
 | 46 | UI :238 | socket.on('connect' / 'disconnect') | `auth.ok` `session.closing` | Reconnect with backoff except after 4401/4403 |
 | 47 | UI :247 | socket.on('slideshow:state' / 'state') | `state.slideshow` `state.dashboard` | Pushes carry the data; no follow-up fetch |
-| 48 | UI :251 | disconnectSocket | `CLIENT-ONLY` | Local close (verdict: logout is `device.forget`, row 66) |
+| 48 | UI :251 | disconnectSocket | `CLIENT-ONLY` | 1D: local socket close only; logout is `device.forget` (row 66) |
 | 49 | UI :274 | refresh (/api/phone-dashboard) | `state.get` `state.snapshot` | Snapshot replaces `/api/phone-dashboard`; no PIN in it |
 | 50 | UI :322 | restartRefreshTimer | `NO-MESSAGE` | 30 s polling replaced by pushes (verdict: phone receives the same pushes) |
 | 51 | UI :327 | renderHome | `state.snapshot` `state.dashboard` | mosque, next prayer, events, upcoming, hijri, times |
 | 52 | UI :384 | tickCountdown | `state.dashboard` | Client tick on `serverTimeUtcMs` |
-| 53 | UI :393 | guardedClick | `CLIENT-ONLY` | Kept as UI debounce; the server rate limit is the real guard (decision 8, section 7.2) |
+| 53 | UI :393 | guardedClick | `CLIENT-ONLY` | 1D: UI debounce kept; the server-side guard is the section 7.2 rate limit |
 | 54 | UI :415 | data-tracker="open" | `tracker.open` | Keeps current rakahs |
 | 55 | UI :415 | data-tracker="close" (two-tap) | `tracker.close` | Two-tap confirm on the phone |
 | 56 | UI :415 | data-tracker="next" | `tracker.next` | Rakah 1..N then tasbih |
@@ -336,18 +337,18 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 | 58 | UI :415 | data-tracker="reset" (two-tap) | `tracker.reset` | Two-tap confirm on the phone |
 | 59 | UI :464 | data-rakahs 2/3/4 (set-rakahs + open) | `tracker.open` `tracker.setRakahs` | One `tracker.open {rakahs}` replaces two requests |
 | 60 | UI :476 | data-slide PREV / NEXT / BLANK / CLOSE | `slideshow.prev` `slideshow.next` `slideshow.blank` `slideshow.close` | CLOSE keeps the two-tap confirm |
-| 61 | UI :537 | labelFor | `CLIENT-ONLY` | Arabic labels (verdict: plain page) |
+| 61 | UI :537 | labelFor | `CLIENT-ONLY` | 1D: Arabic button labels, no server data |
 | 62 | UI :555 | ensureLibraryLoaded (/api/shia/catalog) | `library.browse` `library.result` | Paged; no whole-catalog download (defect 16) |
 | 63 | UI :570 | renderLibrary (filter + paging) | `library.search` `library.browse` | Search moves to the server (folded) |
 | 64 | UI :628 | openOnWall | `library.open` | `not_found` for unknown or hidden decks |
 | 65 | UI :640 | wireLibrary (tabs, debounced search) | `library.browse` `library.search` | Tabs: dua, ziyarah, taqib (+ tasbih, custom) |
 | 66 | UI :913 | btn-logout | `device.forget` | Revokes this phone's own token |
-| 67 | UI :683 | renderSettings | `state.dashboard` | mosque, imam, location, method, announcement |
+| 67 | UI :683 | renderSettings | `state.dashboard` | mosque, imam, location, method, calendar (`hijri.calendarNameAr`), announcement |
 | 68 | UI :699 | refreshSettings | `state.get` | Usually unnecessary: pushes keep it current |
-| 69 | UI :735 | PIN reveal on the phone (set-pin) | `NO-MESSAGE` | Dropped: pairing secrets never leave the wall (decision 8 / verdict pairing; schema forbids `connection.pin`) |
+| 69 | UI :735 | PIN reveal on the phone (set-pin) | `NO-MESSAGE` | Dropped: verdict pairing is an on-demand wall screen, and secrets are "never sent to UI, phone or export"; the schema forbids `connection.pin` |
 | 70 | UI :765 | btn-save-announce | `announcement.set` | Dirty-draft guard stays on the phone |
 | 71 | UI :776 | btn-gps | `location.setCoords` | `source:gps`; city search is the default path (verdict) |
-| 72 | UI :830 | requestWakeLock / releaseWakeLock | `CLIENT-ONLY` | Best effort; needs a secure context, so usually unavailable (verdict) |
+| 72 | UI :830 | requestWakeLock / releaseWakeLock | `CLIENT-ONLY` | Best effort; verdict: wake lock needs a secure context, so it is usually unavailable on the plain-HTTP page |
 | 73 | UI :844 | startRefreshLoop / stopRefreshLoop | `state.get` | On becoming visible: refresh or reconnect |
 | 74 | UI :858 | onVisibilityChange | `auth.resume` `state.get` | Reconnect if the socket dropped while hidden |
 | 75 | UI :876 | onNetworkChange | `auth.resume` | Reconnect on `online` |
@@ -365,6 +366,8 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 6. **Time zone for `location.setCoords`.** 1D proposes taking it from the nearest bundled city, with the 50 km confirm. A coordinate far from every city (sea, desert) needs a rule.
 7. **Custom duas from the phone.** The old app had `openCustom` (title/body) on the wall only. It is not in the phone-allowed list, so it is not in v1. Opening an existing custom dua (`kind: custom`) is allowed.
 8. **Settings PIN on the pairing screen.** Should opening the pairing screen require the settings PIN when one is set? 1D assumes yes.
+9. **Rows decided by 1D, not by the verdict.** Mapping rows 16, 32, 36, 43, 48, 53 and 61, and the 1D rows of the wall-only table (config export, pairing open, device list/revoke). Please confirm.
+10. **Server message cap 128 KiB** follows from the 60-item library page at maximum string lengths (measured 105,592 bytes). The alternative is lower string bounds or a 30-item page.
 
 ## 11. Validator provenance
 

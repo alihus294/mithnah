@@ -488,6 +488,12 @@
               "maxLength": 40,
               "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
             },
+            "calendarNameAr": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            },
             "correction": {
               "enum": [
                 -1,
@@ -504,6 +510,7 @@
             "month",
             "day",
             "monthNameAr",
+            "calendarNameAr",
             "correction",
             "nightOf"
           ]
@@ -1469,8 +1476,7 @@
             "revoked",
             "forgotten",
             "server_shutdown",
-            "replaced",
-            "pairing_rotated"
+            "replaced"
           ]
         }
       },

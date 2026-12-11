@@ -11,7 +11,8 @@
 //   4. Every client and server message type has at least one valid example.
 //   5. README mapping table: present, non-empty, no empty cell, every message name
 //      it cites exists in the schema, every client type is mapped at least once,
-//      and rows without a message carry an explicit disposition plus a cited decision.
+//      and rows without a message carry an explicit disposition plus a cited basis
+//      (verdict, decision N, an S#/T# rule of the README, or 1D).
 //   6. README wall-only table: none of its reserved names is a client message type,
 //      and a message using that name is rejected by the client schema.
 //   7. README error-code table equals the schema's ErrorCode enum.
@@ -187,7 +188,7 @@ if (mapping) {
     }
     if (disp.length) {
       if (msgs.length) fail(`${label}: a disposition (${disp.join(',')}) cannot be mixed with message types`);
-      if (!/\b(D\d+|R\d+|verdict|decision)\b/i.test(r[cNotes] || '')) fail(`${label}: ${disp[0]} row must cite a decision (verdict / decision / D# / R#) in Notes`);
+      if (!/\b(verdict|decision \d+|[ST]\d+|1D)\b/i.test(r[cNotes] || "")) fail(`${label}: ${disp[0]} row must cite its basis (verdict, decision N, S#/T# rule, or 1D) in Notes`);
       noMessageRows.push(`${disp[0]}: ${r[cSrc]} :: ${r[cFn]}`);
     }
   }

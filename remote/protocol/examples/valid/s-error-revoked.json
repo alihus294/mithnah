@@ -1,11 +1,11 @@
 {
-  "description": "Device token was revoked on the wall.",
+  "description": "Command raced with a revocation on the wall: the live device check refuses it, then close 4403.",
   "direction": "server",
   "message": {
     "v": 1,
     "type": "error",
     "id": "s-error",
-    "re": "c-auth-resume",
+    "re": "c-slideshow-next",
     "payload": {
       "code": "token_revoked",
       "messageAr": "تم إلغاء اقتران هذا الهاتف — أعد الاقتران من الشاشة"
