@@ -9,7 +9,11 @@ Binding for every phase. Where a rule here conflicts with an older note, this fi
   `cmake/MithnahDefaults.cmake` refuses a 64-bit toolchain. Linux: gcc 11 in `tools/env/Dockerfile` / `ubuntu-22.04` in CI.
 - Everything we compile uses `-Wall -Wextra -Werror`, on every platform. Windows adds `-D_WIN32_WINNT=0x0601 -DWINVER=0x0601
   -DNTDDI_VERSION=0x06010000 -DUNICODE -D_UNICODE -march=i686 -msse2` and PE OS/subsystem version 6.1, `--nxcompat --dynamicbase`.
-  Never lower a warning to make a build pass: fix the code. CI asserts these flags on the real compile lines (check W2).
+  **Every target on every platform (x86/x86-64)** also gets `-msse2 -mfpmath=sse -ffp-contract=off`: x87 extended precision or fused multiply-add
+  would change the last bit of the prayer-time results, which must equal the golden fixtures bit for bit. That includes vendored C
+  (`core/third_party/fdlibm`, via `mithnah_third_party_defaults`, which adds these flags but keeps the upstream warning level).
+  Never lower a warning to make a build pass: fix the code. CI asserts these flags on EVERY compile line (derived from `compile_commands.json`, no
+  hard-coded list) and the OS/subsystem 6.1, DEP and ASLR fields in the PE header of every built exe (check W2).
 - Every own target calls `mithnah_target_defaults(<target>)`; do not copy flags into individual CMakeLists.
 
 ### MinGW 8.1 / GCC 8.1 limits (write for the oldest compiler)
@@ -25,15 +29,67 @@ Binding for every phase. Where a rule here conflicts with an older note, this fi
 
 ## 2. Modules and dependencies
 ```
-core/      QtCore only. Static library `mithnah_core`. Never includes QtGui/QtWidgets. Public headers: core/include/mithnah/<module>/*.h
+core/      QtCore only. Static library `mithnah_core` = version unit + every module below. Never includes QtGui/QtWidgets.
+  common/      shared value types and seams: CivilDate, UtcMs, Result<T>, Clock (target mithnah_common; every other module links it)
+  prayer/ time/ hijri/ events/      one directory per module, one library target each (mithnah_prayer, mithnah_time, ...)
+  third_party/fdlibm/               vendored C, target `fdlibm`
 app/       Qt Widgets. Depends on core. The one GUI process (`mithnah.exe`).
 remote/    server (QtCore/QtNetwork/QtWebSockets), phone page, protocol schema.
 launcher/  Win32 only, no Qt. Separate exe.
 tools/     build-time scripts and tools; never shipped.
 ```
-- Dependencies point downward only (`app -> core`, never the reverse). `launcher` shares nothing with Qt code at link time.
+- Dependencies point downward only (`app -> core`, never the reverse). `launcher` shares nothing with Qt code at link time. Between core modules: a
+  module may link `mithnah_common` and modules below it in the table of its work order; no cycles.
 - Public interfaces take/return plain C++ or Qt value types; no `QObject*` ownership transfer across a module boundary without a comment.
-- Namespace `mithnah::<module>` (the version unit is `mithnah::`). No `using namespace` in headers.
+- Namespace `mithnah::<module>` (the version unit is `mithnah::`; the shared types are `mithnah::common`). No `using namespace` in headers.
+- **Include spelling.** `core/` is the include root of every core module: `#include "common/civil_date.h"`, `#include "prayer/prayer_service.h"`.
+  A module's public headers sit next to its sources in `core/<module>/`; helpers that other modules must not use go in `core/<module>/detail/`.
+  (The old version unit keeps its place: `core/include/mithnah/version.h`, included as `"mithnah/version.h"`.)
+- **No Qt private headers in shipped code** (Phase 2 ruling 6). `app/`, `core/`, `launcher/` never include `<private/...>` or `*_p.h`; CI greps for it.
+  The one tool that needs a private header, `tests/unit/font_engine_probe.cpp` (which Qt font engine really runs), is a test and never ships.
+- **No direct OS clock reads in core** except `core/common/clock.cpp`: code takes a `const mithnah::common::Clock&` (CI greps `core/` for
+  `QDateTime::current*`, `time()`, `GetSystemTime` ...). Tests pass `FakeClock`.
+- **Failure values:** `mithnah::common::Result<T>` / `Result<void>` (`core/common/result.h`) carry an `Error{code, message}`; `code` is a stable
+  "area.reason" string. Reading the value of a failed result aborts the process (programming error), it does not throw.
+- **Dates and instants:** `CivilDate{y,m,d}` is a calendar date without a zone; `UtcMs{ms}` is a real instant (ms since 1970-01-01T00:00Z).
+  Day numbers are days since 1970-01-01 (`daysFromCivil`/`civilFromDays`); weekday 0 = Sunday. Never pass raw `int64` milliseconds across a module
+  boundary when a `UtcMs` fits.
+
+## 2b. How a module plugs into the build (no shared CMake file is edited)
+`core/CMakeLists.txt` and `tests/CMakeLists.txt` discover modules by directory. To add a module you create files only inside your own directories.
+
+| You create | What happens |
+|---|---|
+| `core/<module>/CMakeLists.txt` | picked up when `<module>` is one of `prayer time hijri events` (or `third_party/fdlibm`). It must define the target `mithnah_<module>` (`fdlibm` for the vendored C); `mithnah_core` links it automatically. |
+| `tests/unit/<module>/CMakeLists.txt` | every `tests/unit/*/` directory that has one is added. |
+| `tests/golden/CMakeLists.txt` | added when present (tests that read the committed fixtures). |
+
+Module CMakeLists, normal case:
+```cmake
+# core/prayer/CMakeLists.txt
+mithnah_add_core_module(prayer SOURCES adhan.cpp prayer_service.cpp LIBRARIES fdlibm)   # -> STATIC mithnah_prayer, include root core/, links mithnah_common + Qt5::Core, -Wall -Wextra -Werror + fp flags
+```
+Vendored C (no `-Werror`, but the same architecture and fp flags):
+```cmake
+# core/third_party/fdlibm/CMakeLists.txt
+add_library(fdlibm STATIC e_exp.c ...)
+target_include_directories(fdlibm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+mithnah_third_party_defaults(fdlibm)
+```
+Tests:
+```cmake
+# tests/unit/prayer/CMakeLists.txt        (target names are global: prefix with the module)
+mithnah_add_unit_test(test_prayer_adhan)                                       # builds test_prayer_adhan.cpp, links mithnah_core + Qt5::Test, registers with ctest
+mithnah_add_unit_test(test_prayer_golden SOURCES golden.cpp helpers.cpp TIMEOUT 300)
+```
+- Every test gets the compile definitions `MITHNAH_SOURCE_DIR` (repository root), `MITHNAH_GOLDEN_DIR` (`tests/golden`) and `MITHNAH_CONTENT_DIR`
+  (`content`), all absolute string literals with forward slashes: `QFile f(QStringLiteral(MITHNAH_GOLDEN_DIR "/prayer-Egyptian.json.gz"))`.
+  Never compute the fixture path from the executable's location or the working directory.
+- The helper sets `QT_QPA_PLATFORM=offscreen` and the sanitizer options, and sets no `TZ` (see section 8). A test whose binary needs another
+  library lists it in `LIBRARIES`.
+- Compile and link flags are never copied into a module CMakeLists: `mithnah_add_core_module`, `mithnah_add_unit_test` and `mithnah_target_defaults`
+  apply them. A shared file (`CMakeLists.txt`, `cmake/`, `core/CMakeLists.txt`, `tests/CMakeLists.txt`, `ci.yml`) is changed only by the work order that owns it.
+- A module that needs another module writes `target_link_libraries(mithnah_hijri PUBLIC mithnah_time)` in its own CMakeLists (order of `add_subdirectory` does not matter).
 
 ## 3. Error handling (decision: no exceptions across module boundaries)
 - **We do not throw.** Own code reports failure with return values: `bool` + out-parameter, `std::optional<T>`, or a small result struct
@@ -84,7 +140,7 @@ tools/     build-time scripts and tools; never shipped.
 - Fonts: Scheherazade New for dua/Quranic text, Noto Naskh Arabic for UI (decision 2). Final builds bundle them and do **not** depend on system
   font fallback (the skeleton still uses system fonts and says so in `app/main.cpp`).
 - Engine: FreeType, hinting off, set explicitly before `QApplication` exists (`-platform windows:fontengine=freetype`) and on the application
-  font (`QFont::PreferNoHinting`). The running engine is written to `<tick-log>.startup` and asserted by the smoke test and by CI.
+  font (`QFont::PreferNoHinting`). The app reports the engine it asked for (`font_engine_request=freetype`, `hinting=none` in `<tick-log>.startup`, asserted by the smoke test and the footprint run); the engine that really renders is proven by `font_engine_probe` (ctest on the real Windows platform plugin, and against the staged Qt DLLs in CI). The shipped exe uses public Qt API only.
 - Never normalize, strip or reorder stored Arabic (tashkeel, waqf marks, honorific ligature characters, ZWJ/ZWNJ, bidi marks). The folded form
   used for search is a separate derived string. Content transforms (such as the waqf-after-digit move) happen at pack time only.
 - Do not use `Qt::AlignLeft/Right` for text that should follow direction; use `Qt::AlignLeading/Trailing` or the layout direction.
@@ -92,7 +148,7 @@ tools/     build-time scripts and tools; never shipped.
 
 ## 8. Tests
 ```
-tests/unit/         QtTest, one executable per unit under test, registered through mithnah_add_unit_test(); runs on Linux + Windows (ctest)
+tests/unit/         QtTest, one executable per unit under test, registered through mithnah_add_unit_test() (section 2b); tests/unit/<module>/ per module; Linux + Windows (ctest)
 tests/golden/       committed golden fixtures (prayer, tz, hijri) generated by tools/golden
 tests/integration/  real files/sockets in temp dirs, still deterministic
 tests/e2e/          Playwright against the real binary (phone page)
@@ -101,6 +157,11 @@ tests/soak/         accelerated-clock two-year soak
 tests/content/ tests/data/   owned by the content/data pipelines (pytest)
 ```
 - Tests are deterministic: no wall-clock sleeps for correctness, fixed time zones via explicit input, temp dirs (`QTemporaryDir`), no network.
+- **Every test must be green under `TZ=UTC`, `TZ=Asia/Baghdad` and `TZ=America/New_York`** (Linux; Windows ignores `TZ`). CI runs the whole suite three
+  times with `tools/ci/ctest-tz.sh <build-dir>`. A test that depends on the machine zone is a bug: take times as input or inject a `Clock`.
+  `test_clock` fails (`MITHNAH_REQUIRE_TZ=1`) if the requested zone did not really take effect, because a missing zone database silently means UTC.
+  Locally in docker mount the host zone database: `-v /usr/share/zoneinfo:/usr/share/zoneinfo:ro` (the image has none; the script refuses to run a vacuous matrix).
+- Fixtures: the committed golden files are read through `MITHNAH_GOLDEN_DIR` (section 2b). They are LF/binary by `.gitattributes` (section 11).
 - A unit test of a QtCore-only unit uses `QTEST_APPLESS_MAIN`; tests that need widgets run on the `offscreen` platform (set by the helper).
 - Every parser/validator gets negative cases next to the positive ones. Every bug fix lands with the test that failed first.
 - ctest is the single entry point. CI runs it Release, then again from an ASan+UBSan build. LeakSanitizer stays on for unit tests; it is off for
@@ -113,6 +174,9 @@ docker build -t mithnah-qt-dev tools/env            # reuses the cached layers o
 # build + test (Release)
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src mithnah-qt-dev bash -c \
   "cmake -S /src -B /tmp/b -G Ninja && cmake --build /tmp/b && ctest --test-dir /tmp/b --output-on-failure"
+# the whole suite under the three zones CI uses (the image has no zone database: mount the host's, otherwise the script refuses to run)
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -v /usr/share/zoneinfo:/usr/share/zoneinfo:ro mithnah-qt-dev bash -c \
+  "cmake -S /src -B /tmp/b -G Ninja && cmake --build /tmp/b && /src/tools/ci/ctest-tz.sh /tmp/b"
 # the same under AddressSanitizer + UndefinedBehaviorSanitizer
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src mithnah-qt-dev bash -c \
   "cmake -S /src -B /tmp/bs -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON && cmake --build /tmp/bs && ctest --test-dir /tmp/bs --output-on-failure"
@@ -126,10 +190,26 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src mithnah-qt-dev python3
   `qt-provenance.json`, `pe-audit-*.json`, screenshots, tick logs). Download with `gh run download <id> -n ci-evidence`.
 
 ## 10. CI gates (all must be green on `rebuild`)
-Linux: configure, build, ctest, ASan+UBSan build + ctest. Windows (windows-2022, Qt 5.15.2 win32_mingw81): W2 flag assertion, ctest incl. the
-real-platform app smoke test, windeployqt + prune, launcher argument/exit-code check, **W1** (every shipped Qt/MinGW file byte-identical to an
+Linux: hygiene greps (no Qt private headers, no stray clock reads), configure, build, ctest under the three zones, ASan+UBSan build + the same three-zone
+ctest. Content job: `validate.py --expect`, `migrate.py --check`, `pack.py check`, `tests/content`, `tests/data/run.sh` (after `npm ci` in `tools/golden`), protocol schema.
+Pack-windows job: a fresh Windows clone must produce the same pack SHA-256 as Linux (`tools/ci/pack_report.py`). Windows (windows-2022, Qt 5.15.2 win32_mingw81): W2 flag assertion on every compile line and on the PE header of every exe, the FULL ctest incl. the
+real-platform font-engine probe and app smoke test, the probe again against the staged Qt DLLs, cold first paint (`tools/ci/coldstart.ps1`: uncapped cold
+first paint <= 5 s is a gate evaluated last; capped is reported), windeployqt + prune, launcher argument/exit-code check, **W1** (every shipped Qt/MinGW file byte-identical to an
 archive whose SHA-256 and SHA-1 both match what download.qt.io publishes and what `tools/pe-audit/qt-5.15.2-win32_mingw81.pins.json` pins),
 **W3** (PE audit of staged and installed trees and the installer), NSIS installer, install + footprint regression (`tools/ci/footprint.ps1`:
 installer <= 20 MB, installed <= 45 MB, private working set <= 80 MB, idle CPU <= 2%, silent install <= 30 s, FreeType engine + hinting none,
 under the 10%-of-one-core cap: tick lateness < 250 ms, first paint <= 5 s; with a CPU hog in the same capped job: no crash, minute rollover
 <= 2 s late, lateness < 250 ms again after the hog stops), silent uninstall.
+
+## 11. Line endings and binary files
+`.gitattributes` makes a Windows checkout (`core.autocrlf=true`, the default on the GitHub runners) byte-identical to Linux for everything that is
+hashed or compared byte for byte: `content/`, `tests/golden/`, `remote/protocol/`, `tests/content/`, `tests/data/` are LF; `content/tz/**` (TZif) and `*.gz`
+are binary; shell/python/cmake/C++ sources are LF. After touching it run `git add --renormalize . && git status` (nothing may change) and
+`git ls-files --eol content tests/golden remote/protocol` (no `w/crlf`). CI checks the same on Linux and on a fresh Windows clone, and compares the pack SHA-256.
+
+## 12. Cold start (open risk, Phase 2 ruling 8)
+First paint on a cold machine is dominated by Qt's font database reading the system fonts folder on the first text draw (measured 6.6-21.7 s in Phase 1).
+`tools/ci/coldstart.ps1` measures process creation -> first paint, 5 cold runs for each of: uncapped / capped (1 core, 10%, 512 MB) x Defender exclusion off / on.
+"Cold" = fresh copy of the app folder in a new directory + standby (file cache) list purged right before the launch; the standby size before/after and a warm
+control run are recorded so a purge that did not work is visible. Gate: uncapped cold first paint, worst run of both Defender legs, <= 5 s. The Phase 6
+launcher paints an instant splash regardless of this number.

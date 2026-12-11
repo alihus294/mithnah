@@ -1,8 +1,13 @@
-# Mithnah CI (work order 1A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on push
-# with a paths filter. EXTEND the filter when a new top-level build input appears (remote/, content/ ...).
-#   linux:   Qt 5.15.2 gcc_64 -> configure, build, ctest; second build with ASan + UBSan -> ctest
-#   windows: Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags, ctest, windeployqt + prune, NSIS installer,
-#            W3 PE audit, W1 against Qt's PUBLISHED archive hashes, install + footprint regression, uninstall
+# Mithnah CI (work orders 1A, F-A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on
+# push with a paths filter. EXTEND the filter when a new top-level build input appears.
+#   linux:        Qt 5.15.2 gcc_64 -> hygiene greps, configure, build, ctest under TZ=UTC / Asia/Baghdad / America/New_York;
+#                 second build with ASan + UBSan -> the same three-zone ctest
+#   content:      content validate/pack/round-trip + tests/content, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
+#   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
+#   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, windeployqt + prune,
+#                 font-engine probe in the staged tree, cold first-paint measurement (gated at the end), NSIS installer, W3 PE audit, W1 against
+#                 Qt's PUBLISHED archive hashes, install + footprint regression, uninstall
+# Every third-party action is pinned by commit SHA (the comment names the tag the SHA was resolved from on 2026-12-11).
 name: ci
 
 on:
@@ -14,11 +19,17 @@ on:
       - 'core/**'
       - 'app/**'
       - 'launcher/**'
-      - 'tests/unit/**'
+      - 'tests/**'
+      - 'content/**'
+      - 'remote/**'
+      - 'tools/content/**'
+      - 'tools/golden/**'
+      - 'tools/protocol/**'
       - 'tools/env/**'
       - 'tools/pe-audit/**'
       - 'tools/ci/**'
       - 'packaging/nsis/mithnah.nsi'
+      - '.gitattributes'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
 
@@ -37,8 +48,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
@@ -50,7 +60,7 @@ jobs:
           sudo sysctl vm.mmap_rnd_bits=28 || true
 
       - name: Install Qt 5.15.2 gcc_64
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
           version: ${{ env.QT_VERSION }}
           host: linux
@@ -60,32 +70,145 @@ jobs:
           cache: true
           setup-python: false
 
-      - name: Tool sanity (python syntax, PowerShell parse of the footprint script)
+      - name: Hygiene (no Qt private headers in shipped code, no stray clock reads in core, no tabs-for-LF drift)
         run: |
-          python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py
-          pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile("tools/ci/footprint.ps1",[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "footprint.ps1 parses"'
+          # Phase 2 ruling 6: the production exe and core never use Qt private headers (the font-engine probe test is the one place, and lives in tests/).
+          if grep -rnE '#[[:space:]]*include[[:space:]]*[<"]([^>"]*/)?private/|#[[:space:]]*include[[:space:]]*[<"][^>"]*_p\.h[>"]' app core launcher; then
+            echo "::error::private Qt headers are included under app/, core/ or launcher/ (Phase 2 ruling 6)"; exit 1
+          fi
+          # Linking a *Private Qt module only adds the private include path; it is not allowed in shipped targets either (report, do not fail: app/CMakeLists.txt is owned by the app work order).
+          if grep -rnE 'Qt5::[A-Za-z]+Private' app core launcher --include=CMakeLists.txt --include='*.cmake'; then
+            echo "::warning::a shipped target links a Qt *Private module (ruling 6): remove it"
+          fi
+          # Time model: only core/common/clock.cpp reads the OS clock; everything else takes an injected Clock.
+          if grep -rnE 'QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|[^_a-zA-Z]time\(|GetSystemTime|GetLocalTime|gettimeofday' core --include='*.cpp' --include='*.h' | grep -vE '^core/(common/|third_party/)'; then
+            echo "::error::core code reads the OS clock directly: inject mithnah::common::Clock"; exit 1
+          fi
+          echo "hygiene OK"
 
-      - name: Configure + build + ctest (Release)
+      - name: Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, workflow YAML)
+        run: |
+          python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py
+          sh -n tools/ci/ctest-tz.sh
+          for f in tools/ci/*.ps1; do
+            PSFILE="$f" pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:PSFILE,[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "$($env:PSFILE) parses"'
+          done
+          python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/ci.yml')); print('ci.yml parses')"
+
+      - name: Configure + build (Release)
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build -j 4
-          ctest --test-dir build --output-on-failure
 
-      - name: Configure + build + ctest (ASan + UBSan)
+      - name: ctest (Release) under TZ=UTC, Asia/Baghdad, America/New_York
+        run: tools/ci/ctest-tz.sh build
+
+      - name: Configure + build (ASan + UBSan)
         run: |
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-asan -j 4
-          ctest --test-dir build-asan --output-on-failure
+
+      - name: ctest (ASan + UBSan) under the same three zones
+        run: tools/ci/ctest-tz.sh build-asan
+
+  content:
+    # Phase 1B (content pipeline) and 1C (data) checks, plus the protocol schema check. No Qt needed.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: '20'
+
+      - name: Checkout line endings (.gitattributes) - nothing in the byte-compared trees may be CRLF
+        run: |
+          git ls-files --eol content tests/golden remote/protocol | awk '{print $1, $2}' | sort | uniq -c
+          if git ls-files --eol content tests/golden remote/protocol | grep -E 'w/(crlf|mixed)'; then echo "::error::CRLF in a byte-compared tree"; exit 1; fi
+
+      - name: Content - validate, migrate --check, pack round trip, python unit tests
+        run: |
+          python3 tools/content/validate.py content/decks --expect 560
+          python3 tools/content/migrate.py --check
+          python3 tools/content/pack.py check content/decks
+          python3 -m unittest discover -s tests/content
+
+      - name: Data - tests/data/run.sh (npm ci in tools/golden gives adhan 4.4.3)
+        run: |
+          (cd tools/golden && npm ci --no-audit --no-fund)
+          sh tests/data/run.sh
+
+      - name: Protocol schema and examples
+        run: |
+          (cd tools/protocol && npm ci --no-audit --no-fund)
+          (cd tools/protocol && node validate.mjs)
+
+      - name: Pack report (Linux side of the Windows reproducibility check)
+        run: python3 tools/ci/pack_report.py report content/decks pack-linux.json
+
+      - name: Upload pack report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: pack-linux
+          path: pack-linux.json
+          if-no-files-found: error
+
+  pack-windows:
+    # A FRESH Windows clone (default git settings of the runner: core.autocrlf=true) must pack the same bytes as Linux.
+    runs-on: windows-2022
+    needs: content
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: 'Checkout state (the check has teeth: autocrlf is on, .gitattributes must still give LF)'
+        shell: pwsh
+        run: |
+          "core.autocrlf = $(git config --show-origin core.autocrlf)"
+          git ls-files --eol content/decks tests/golden remote/protocol | ForEach-Object { ($_ -split '\s+')[0..1] -join ' ' } | Group-Object | ForEach-Object { '{0,6}  {1}' -f $_.Count, $_.Name }
+          if (git ls-files --eol content tests/golden remote/protocol | Select-String 'w/(crlf|mixed)') { throw "CRLF in a byte-compared tree on a Windows checkout" }
+          (Get-Content -Raw (Get-ChildItem content/decks -Filter *.json | Select-Object -First 1).FullName).Contains("`r") | ForEach-Object { "first deck contains CR: $_" }
+
+      - name: Validate, round trip, pack
+        shell: pwsh
+        run: |
+          python tools/content/validate.py content/decks --expect 560
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/content/pack.py check content/decks
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/ci/pack_report.py report content/decks pack-windows.json
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Download the Linux pack report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: pack-linux
+
+      - name: Same pack SHA-256 as Linux
+        shell: pwsh
+        run: |
+          python tools/ci/pack_report.py compare pack-linux.json pack-windows.json
+          if ($LASTEXITCODE) { exit 1 }
 
   windows:
     # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
           version: ${{ env.QT_VERSION }}
           host: windows
@@ -98,7 +221,7 @@ jobs:
           setup-python: false
 
       # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.12'
 
@@ -125,22 +248,37 @@ jobs:
           cmake --build build -j 4 --verbose
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: W2 - assert the Win7 compile floor flags were really used on every own translation unit
+      - name: W2 - compile floor on EVERY translation unit (derived from compile_commands.json, no hard-coded list)
         shell: pwsh
         run: |
           $cc = Get-Content build/compile_commands.json -Raw | ConvertFrom-Json
-          $need = '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-march=i686', '-msse2', '-Werror', '-Wall', '-Wextra'
-          $units = 'core/src/version.cpp', 'app/main.cpp', 'launcher/main.cpp', 'tests/unit/test_version.cpp'
-          foreach ($u in $units) {
-            $e = $cc | Where-Object { $_.file -replace '\\','/' -like "*/$u" } | Select-Object -First 1
-            if (-not $e) { throw "W2 FAIL: no compile command for $u" }
-            $missing = $need | Where-Object { $e.command -notmatch [regex]::Escape($_) }
-            if ($missing) { throw "W2 FAIL: $u is missing flags: $($missing -join ' ')`n$($e.command)" }
-            "W2 PASS $u"
+          $platform = '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-DNTDDI_VERSION=0x06010000', '-march=i686', '-msse2', '-mfpmath=sse', '-ffp-contract=off'
+          $warn = '-Werror', '-Wall', '-Wextra'
+          $bad = 0; $n = 0; $files = @()
+          foreach ($e in $cc) {
+            $f = $e.file -replace '\\', '/'
+            $files += $f
+            $need = $platform
+            if ($f -notmatch '/core/third_party/') { $need = $platform + $warn }   # vendored code keeps its upstream warning level
+            $missing = $need | Where-Object { $e.command -notmatch ('(^| )' + [regex]::Escape($_) + '( |$)') }
+            if ($missing) { "W2 FAIL: $f is missing: $($missing -join ' ')"; $bad++ }
+            $n++
           }
-          "W2 PASS: all of [$($need -join ' ')] present on every own compile line"
+          # the units that must exist (a build that silently dropped one of them would otherwise pass)
+          foreach ($u in 'core/src/version.cpp', 'core/common/civil_date.cpp', 'core/common/clock.cpp', 'app/main.cpp', 'launcher/main.cpp',
+                         'tests/unit/test_version.cpp', 'tests/unit/test_civil_date.cpp', 'tests/unit/test_clock.cpp', 'tests/unit/font_engine_probe.cpp') {
+            if (-not ($files | Where-Object { $_ -like "*/$u" })) { "W2 FAIL: no compile command for $u"; $bad++ }
+          }
+          if ($bad) { throw "W2 FAIL: $bad problem(s) in $n compile commands" }
+          "W2 PASS: all $n compile commands carry [$($platform -join ' ')] (+ [$($warn -join ' ')] outside core/third_party)"
 
-      - name: ctest (unit tests + app smoke on the real windows platform plugin)
+      - name: W2 - PE headers of every built executable are exactly Windows 7 (OS/subsystem 6.1, i386, DEP, ASLR)
+        shell: pwsh
+        run: |
+          python tools/ci/assert_pe_floor.py build
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: ctest - the FULL suite (unit tests, font engine probe and app smoke on the real windows platform plugin)
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
@@ -177,6 +315,22 @@ jobs:
           $sz = (Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum
           "staged bytes: $sz ($([math]::Round($sz/1MB,2)) MB)"
 
+      - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          # a copy of the staged app folder plus the test-only probe: the staged tree itself stays exactly what ships
+          Copy-Item stage/app probe-stage -Recurse
+          Copy-Item build/tests/unit/font_engine_probe.exe probe-stage/
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"   # nothing but the staged folder may supply Qt/MinGW DLLs
+          Push-Location probe-stage
+          $out = & .\font_engine_probe.exe 2>&1
+          $rc = $LASTEXITCODE
+          Pop-Location
+          $out | Tee-Object -FilePath out-ci/font-engine-probe-staged.txt
+          if ($rc) { throw "font engine probe exit code $rc" }
+          if (-not ($out | Select-String -Pattern 'engine=Freetype hinting=none platform=windows' -Quiet)) { throw "probe did not report engine=Freetype hinting=none platform=windows" }
+
       - name: Launcher forwards arguments and the app's exit code (staged tree)
         shell: pwsh
         run: |
@@ -186,8 +340,13 @@ jobs:
           "launcher exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "launcher/app exit code $($p.ExitCode)" }
           Get-Content "$log.startup"
-          if (-not (Select-String -Path "$log.startup" -Pattern '^engine=Freetype$' -Quiet)) { throw "staged app is not using the FreeType engine" }
+          if (-not (Select-String -Path "$log.startup" -Pattern '^font_engine_request=freetype$' -Quiet)) { throw "staged app did not request the FreeType engine" }
           if (-not (Select-String -Path "$log.startup" -Pattern '^hinting=none$' -Quiet)) { throw "staged app hinting is not none" }
+
+      - name: Cold first paint - 5 runs per leg, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; the gate is the LAST step)
+        shell: powershell
+        run: |
+          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5
 
       - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes
         shell: pwsh
@@ -249,9 +408,17 @@ jobs:
           }
           Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250
 
+      - name: Cold start gate - uncapped cold first paint <= 5 s (evaluated last, so a red gate hides none of the evidence above)
+        if: always()
+        shell: powershell
+        run: |
+          if (-not (Test-Path out-ci\coldstart\coldstart.json)) { throw "no coldstart.json: the cold start step did not finish" }
+          .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Upload installer
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: mithnah-installer
           path: Mithnah-setup.exe
@@ -259,7 +426,7 @@ jobs:
 
       - name: Upload evidence (footprint.json, W1 provenance, PE audits, screenshots, tick logs)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ci-evidence
           path: out-ci/

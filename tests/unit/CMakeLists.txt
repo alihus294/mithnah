@@ -1,14 +1,21 @@
-# Unit tests: QtTest, one executable per unit under test, registered with ctest. Layout rules: docs/rebuild/CONVENTIONS.md.
-function(mithnah_add_unit_test name)
-  add_executable(${name} ${name}.cpp)
-  target_link_libraries(${name} PRIVATE mithnah_core Qt5::Test)
-  mithnah_target_defaults(${name})
-  add_test(NAME ${name} COMMAND ${name})
-  set_tests_properties(${name} PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
-endfunction()
-
+# Unit tests of core/common and the app smoke test. mithnah_add_unit_test() lives in cmake/MithnahModules.cmake.
 mithnah_add_unit_test(test_version)
+mithnah_add_unit_test(test_civil_date)
+mithnah_add_unit_test(test_result)
+mithnah_add_unit_test(test_clock)
+
+# Font engine probe: the one place that may use Qt private headers (test tool, never shipped). Same policy code as the app.
+add_executable(font_engine_probe font_engine_probe.cpp)
+target_include_directories(font_engine_probe PRIVATE "${PROJECT_SOURCE_DIR}/app")
+target_link_libraries(font_engine_probe PRIVATE Qt5::Widgets Qt5::GuiPrivate)
+mithnah_target_defaults(font_engine_probe)
+add_test(NAME font_engine_freetype COMMAND font_engine_probe)
+# Windows: the real "windows" platform plugin (offscreen would not exercise the FreeType option). Linux: offscreen.
+set(_probe_env "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1")
+if(NOT WIN32)
+  list(APPEND _probe_env "QT_QPA_PLATFORM=offscreen")
+endif()
+set_tests_properties(font_engine_freetype PROPERTIES TIMEOUT 150 ENVIRONMENT "${_probe_env}")
 
 # App smoke test: start the real app for 2 s, require clean exit and the explicit font settings to have taken effect.
 # On Windows this runs on the real "windows" platform plugin (the one that must report the FreeType engine).

@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
-project(Mithnah VERSION 0.1.0 LANGUAGES CXX)
+# C is enabled for vendored third-party C code (core/third_party/fdlibm); our own code is C++17.
+project(Mithnah VERSION 0.1.0 LANGUAGES C CXX)
 
 # Qt 5.15.2 only (official binaries; see docs/rebuild/CONVENTIONS.md). Qt 6 is not an option: Windows 7 floor.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(MithnahDefaults)
+include(MithnahModules)
 
 option(MITHNAH_BUILD_TESTS "Build the unit tests (ctest)" ON)
 option(MITHNAH_SANITIZE "Build own code with AddressSanitizer + UndefinedBehaviorSanitizer (Linux only)" OFF)
@@ -18,5 +20,5 @@ add_subdirectory(core)
 add_subdirectory(app)
 add_subdirectory(launcher)
 if(MITHNAH_BUILD_TESTS)
-  add_subdirectory(tests/unit)
+  add_subdirectory(tests)
 endif()

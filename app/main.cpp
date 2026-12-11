@@ -1,6 +1,8 @@
 // Mithnah wall: Phase 1 skeleton (promoted from spikes/hello-wall). Fullscreen frameless QWidget painted with QPainter (software):
 // ticking clock with lateness measurement, scrolling marquee, one Arabic slide with tashkeel.
 // Font rendering is pinned explicitly: FreeType engine (Windows platform option) and hinting off (default application font).
+// Public Qt API only (no private headers, Phase 2 ruling 6): whether the FreeType engine really runs is proven by the probe test
+// tests/unit/font_engine_probe.cpp, which uses the same font_policy.h; the app only reports what it asked for.
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDateTime>
@@ -12,21 +14,21 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPixmap>
-#include <QRawFont>
 #include <QResizeEvent>
 #include <QTextStream>
 #include <QTimer>
 #include <QWidget>
 
-#include <private/qfontengine_p.h>
-#include <private/qrawfont_p.h>
-
-#include <cstring>
+#include <exception>
 #include <vector>
 
+#include "font_policy.h"
 #include "mithnah/version.h"
 
 namespace {
+
+// Exit code of an uncaught exception in main(): not 0 (clean), not 2 (bad command line), so the launcher can tell and restart.
+constexpr int kExitFatal = 70;
 
 const QString kSlide = QStringLiteral(
     "اللَّهُمَّ صَلِّ "
@@ -50,27 +52,6 @@ QFont arabicFont(int px, bool bold) {
     return f;
 }
 
-const char* engineName(QFontEngine::Type t) {
-    switch (t) {
-        case QFontEngine::Box: return "Box";
-        case QFontEngine::Multi: return "Multi";
-        case QFontEngine::Win: return "Win(GDI)";
-        case QFontEngine::DirectWrite: return "DirectWrite";
-        case QFontEngine::Freetype: return "Freetype";
-        case QFontEngine::QPF2: return "QPF2";
-        default: return "Other";
-    }
-}
-
-// Which font engine actually serves the wall's text. A silent fallback to GDI/DirectWrite must be visible, not assumed.
-QString activeFontEngine(const QFont& f) {
-    const QRawFont raw = QRawFont::fromFont(f);
-    QFontEngine* fe = QRawFontPrivate::get(raw)->fontEngine;
-    if (!fe) return QStringLiteral("none");
-    if (fe->type() == QFontEngine::Multi) fe = static_cast<QFontEngineMulti*>(fe)->engine(0);
-    return QString::fromLatin1(engineName(fe->type()));
-}
-
 QString hintingName(QFont::HintingPreference h) {
     switch (h) {
         case QFont::PreferNoHinting: return QStringLiteral("none");
@@ -81,6 +62,7 @@ QString hintingName(QFont::HintingPreference h) {
 }
 
 QElapsedTimer g_process;
+QString g_fontEngineRequest = QStringLiteral("none");  // "freetype" when this process added the FreeType platform argument itself
 qint64 g_shownMs = 0;  // process start -> end of QWidget::show(); startup latency is reported separately from tick lateness
 
 class Wall : public QWidget {
@@ -181,9 +163,8 @@ protected:
             if (!tickLogPath_.isEmpty()) {
                 QFile f(tickLogPath_ + QStringLiteral(".startup"));
                 if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-                    const QFont probe = arabicFont(h * 9 / 100, false);
-                    f.write(QStringLiteral("first_paint_ms=%1\nshown_ms=%2\n%3\nengine=%4\nhinting=%5\nplatform=%6\nversion=%7\ngit_rev=%8\n")
-                                .arg(ms).arg(g_shownMs).arg(info.join(QLatin1Char('\n'))).arg(activeFontEngine(probe))
+                    f.write(QStringLiteral("first_paint_ms=%1\nshown_ms=%2\n%3\nfont_engine_request=%4\nhinting=%5\nplatform=%6\nversion=%7\ngit_rev=%8\n")
+                                .arg(ms).arg(g_shownMs).arg(info.join(QLatin1Char('\n'))).arg(g_fontEngineRequest)
                                 .arg(hintingName(QApplication::font().hintingPreference())).arg(QGuiApplication::platformName())
                                 .arg(QLatin1String(mithnah::versionString())).arg(QLatin1String(mithnah::gitRevision()))
                                 .toUtf8());
@@ -254,38 +235,22 @@ private:
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int runApp(int argc, char** argv) {
     g_process.start();
 
     // Pin the font engine BEFORE QApplication exists. Windows: FreeType, so glyph output is identical on Windows 7/10/11 and on
     // the Linux CI (Phase 0 decision 4). Skipped when the caller passed -platform itself (tests/offscreen) or when argv is a test run.
     // Linux uses FreeType through fontconfig by default. argv storage must outlive QApplication.
-    std::vector<char*> args(argv, argv + argc);
-    static char kPlatformArg[] = "-platform";
-    static char kPlatformVal[] = "windows:fontengine=freetype";
-#ifdef Q_OS_WIN
-    bool platformGiven = !qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM");
-    for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "-platform") == 0) platformGiven = true;
-    if (!platformGiven) {
-        args.push_back(kPlatformArg);
-        args.push_back(kPlatformVal);
-    }
-#else
-    (void)kPlatformArg;
-    (void)kPlatformVal;
-#endif
-    args.push_back(nullptr);
+    std::vector<char> argStorage;
+    bool pinned = false;
+    std::vector<char*> args = mithnah::fontpolicy::pinnedArguments(argc, argv, &argStorage, &pinned);
+    if (pinned) g_fontEngineRequest = QStringLiteral("freetype");
     int qtArgc = int(args.size()) - 1;
 
     QApplication app(qtArgc, args.data());
     app.setApplicationName(QStringLiteral("Mithnah"));
     app.setApplicationVersion(QLatin1String(mithnah::versionString()));
-    {  // hinting off, explicitly, for every font that derives from the application font
-        QFont f = QApplication::font();
-        f.setHintingPreference(QFont::PreferNoHinting);
-        QApplication::setFont(f);
-    }
+    mithnah::fontpolicy::applyHintingPolicy();
 
     // parse(), not process(): process() shows a modal message box on Windows GUI builds when an option is wrong.
     QCommandLineParser cli;
@@ -320,4 +285,18 @@ int main(int argc, char** argv) {
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &wall, [&wall] { wall.writeExitStats(); });
     if (cli.isSet(oExit)) QTimer::singleShot(int(cli.value(oExit).toDouble() * 1000), &app, &QApplication::quit);
     return app.exec();
+}
+
+// The one outer edge (CONVENTIONS section 3): a standard-library exception (bad_alloc, length_error) that reaches main is a fatal
+// resource/programming error. Log it and end with a distinct non-zero code so the launcher restarts the app. Qt itself never lets an
+// exception out of a slot; our own code does not throw.
+int main(int argc, char** argv) {
+    try {
+        return runApp(argc, argv);
+    } catch (const std::exception& e) {
+        qCritical("event=app.fatal kind=std_exception what=%s", e.what());
+    } catch (...) {
+        qCritical("event=app.fatal kind=unknown_exception");
+    }
+    return kExitFatal;
 }
