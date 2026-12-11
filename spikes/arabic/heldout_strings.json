@@ -1,0 +1,486 @@
+{
+ "source": "src/main/shia-content/data/*.json (+ synthetic lines flagged)",
+ "count": 40,
+ "strings": [
+  {
+   "id": "h01",
+   "category": [
+    "digit-waqf-synth"
+   ],
+   "file": "(synthetic)",
+   "slide": 0,
+   "field": "text",
+   "chars": 90,
+   "synthetic": true,
+   "text": "وَمَا أَدْرَاكَ مَا هِيَهْ ١٢ۚ وَمَا أَدْرَاكَ مَا الْقَارِعَةُ ٣٤ۖۗ نَارٌ حَامِيَةٌ ١٠٦ۙ۬"
+  },
+  {
+   "id": "h02",
+   "category": [
+    "digit-waqf-synth"
+   ],
+   "file": "(synthetic)",
+   "slide": 1,
+   "field": "text",
+   "chars": 80,
+   "synthetic": true,
+   "text": "قُلْ هُوَ اللّٰهُ اَحَدٌ 1ۗ اَللّٰهُ الصَّمَدُ 2ۖ لَمْ يَلِدْ وَلَمْ يُوْلَدْ 3ۚ"
+  },
+  {
+   "id": "h03",
+   "category": [
+    "digit-waqf-synth"
+   ],
+   "file": "(synthetic)",
+   "slide": 2,
+   "field": "text",
+   "chars": 41,
+   "synthetic": true,
+   "text": "١ۚ بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ"
+  },
+  {
+   "id": "h04",
+   "category": [
+    "ui-synthetic"
+   ],
+   "file": "(synthetic)",
+   "slide": 3,
+   "field": "text",
+   "chars": 191,
+   "synthetic": true,
+   "text": "تُقام صلاة الجماعة في الساعة 6:45 مساءً — يرجى إغلاق الهواتف المحمولة، والتزام الهدوء، وعدم المرور بين يدي المصلين. موعد درس الأخلاق يوم الخميس ٢٢ جمادى الآخرة ١٤٤٩ هـ بعد صلاة المغرب مباشرة."
+  },
+  {
+   "id": "h05",
+   "category": [
+    "ui-synthetic"
+   ],
+   "file": "(synthetic)",
+   "slide": 4,
+   "field": "text",
+   "chars": 149,
+   "synthetic": true,
+   "text": "الفجر 04:35 — الشروق 05:58 — الظهر 12:07 — العصر 15:22 — المغرب 18:48 — العشاء 20:11 — منتصف الليل 23:59 — إمساك 04:25 — أذان الصبح غداً الساعة ٠٤:٣٦"
+  },
+  {
+   "id": "h06",
+   "category": [
+    "ui-synthetic"
+   ],
+   "file": "(synthetic)",
+   "slide": 5,
+   "field": "text",
+   "chars": 161,
+   "synthetic": true,
+   "text": "السبت 28 رجب 1448 هـ الموافق 2027/01/09 م — ذكرى المبعث النبوي الشريف: ستقام الليلة مراسم الاحتفال في قاعة المسجد الكبرى بعد صلاة العشاء، والجميع مدعوون للمشاركة"
+  },
+  {
+   "id": "h07",
+   "category": [
+    "persian-rare"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 11,
+   "field": "ar",
+   "chars": 52,
+   "synthetic": false,
+   "text": "الْحَمْدُ لِلّٰہِ الَّذِیْ ٲَدْعُوْھُ فَیُجِیْبُنِیْ"
+  },
+  {
+   "id": "h08",
+   "category": [
+    "ligature"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 190,
+   "field": "ar",
+   "chars": 77,
+   "synthetic": false,
+   "text": "وَتَوَفَّنَا عَلٰی مِلَّتِكَ وَسُنَّۃِ نَبِیِّكَ صَلَّی ﷲُ عَلَیْہِ وَاٰلِہٖ۔"
+  },
+  {
+   "id": "h09",
+   "category": [
+    "ligature"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 520,
+   "field": "ar",
+   "chars": 27,
+   "synthetic": false,
+   "text": "وَرَحْمَۃُ ﷲِ وَبَرَكَاتُہٗ"
+  },
+  {
+   "id": "h10",
+   "category": [
+    "long-dua-joined"
+   ],
+   "file": "adaab-namaz.json",
+   "slide": 3,
+   "field": "ar+3",
+   "chars": 302,
+   "synthetic": false,
+   "text": "فَاجْعَلْنِيْ بِهٖ وَجِيْهًا عِنْدَكَ فِي الدُّنْيَا وَالْاٰخِرَةِ وَمِنَ الْمُقَرَّبِيْنَ وَاجْعَلْ صَلَاتِيْ بِهٖ مَقْبُوْلَةً، وَذَنْبِيْ بِهٖ مَغْفُوْرًا وَدُعَائِيْ بِهٖ مُسْتَجَابًا، اِنَّكَ أَنْت الْغَفُوْرُ الرَّحِيْمُ۔ اَللّٰهُمَّ اجْعَلْ قَلْبِيْ بَارًّا وَعَيْشِيْ قَارًّا وَرِزْقِيْ دَارًّا"
+  },
+  {
+   "id": "h11",
+   "category": [
+    "persian-rare"
+   ],
+   "file": "ahd.json",
+   "slide": 17,
+   "field": "ar",
+   "chars": 65,
+   "synthetic": false,
+   "text": "اَللّٰھُمَّ بَلِّغْ مَوْلَانَا الْاِمَامَ الْہَادِیَ الْمَھْدِیَّ"
+  },
+  {
+   "id": "h12",
+   "category": [
+    "long-dua-joined"
+   ],
+   "file": "ashoor-false-ahadees.json",
+   "slide": 1,
+   "field": "ar+3",
+   "chars": 319,
+   "synthetic": false,
+   "text": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ، سُبْحَانَ اللهِ مِلْئَ الْمِيْزَانِ، وَمُنْتَهَي الْعِلْمِ، وَمَبْلَغَ الرِّضَا، وَزِنَةَ الْعَرْشِ۔ يَا قَابِلَ تَوْبَةِ اٰدَمَ يَوْمَ عَاشُوْرَاءَ، يَارَافِعَ اِدْرِيْسَ اِلَي السَّمَاءِ يَوْمَ عَاشُوْرَاءَ يَا مُسَكِّنَ سَفِيْنَةِ نُوْحٍ عَلَي الْجُوْدِيِّ يَوْمَ عَاشُوْرَاءَ،"
+  },
+  {
+   "id": "h13",
+   "category": [
+    "ayah-sign"
+   ],
+   "file": "ayat-kursi.json",
+   "slide": 15,
+   "field": "ar",
+   "chars": 31,
+   "synthetic": false,
+   "text": "وَاللّٰهُ سَمِيْعٌ عَلِيْمٌ۝۲۵۶"
+  },
+  {
+   "id": "h14",
+   "category": [
+    "long-dua-joined"
+   ],
+   "file": "dua-adaab.json",
+   "slide": 1,
+   "field": "ar+3",
+   "chars": 327,
+   "synthetic": false,
+   "text": "قال رسول الله: لَا يَرُدُّ دُعَاء اَوَّلُهٗ بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ قال رسول الله: اِنَّ كُلُّ دُعَاءٍ لَا يكُوْنَ قَبْلَهٗ تَمْجيْد فَهُوَ اَبْتَرْ۔ قال رسول الله: صَلَاتُكُمْ عَلَّي اِجَابَة لِدُعَائِكُمْ وَزَكَاة لِأَعْمَالِكُمْ۔ لَا يزَالُ الدُّ عَاء محجُوْبًا حَتّٰي يُصَلِّيْ عَلٰي مُحَمَّدٍ وَاٰلِ مُحَمَّدٍ"
+  },
+  {
+   "id": "h15",
+   "category": [
+    "long-dua"
+   ],
+   "file": "maqbool-duas.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 111,
+   "synthetic": false,
+   "text": "قال الامام الحسن: مَنْ قَرَءَ الْقُرْاٰنَ كَانَتْ لَهٗ دَعْوَة مُجَابَة اِمَّا مُعَجَّلَةً وَاِمَّا مُؤَجَّلَةً"
+  },
+  {
+   "id": "h16",
+   "category": [
+    "long-dua"
+   ],
+   "file": "marsiya-ummul-baneen.json",
+   "slide": 1,
+   "field": "ar",
+   "chars": 117,
+   "synthetic": false,
+   "text": "يَا مَنْ رَأَي الْعَبّاسَ كَرَّ عَلٰي جَمَاهِيْرِ النَّقَد، وَوَرَاهُ مِنْ أَبْنَاءِ حَيْدَرَ كُلُّ لَيْثٍ ذِيْ لَبَد"
+  },
+  {
+   "id": "h17",
+   "category": [
+    "long-dua"
+   ],
+   "file": "munajat-shabaniya.json",
+   "slide": 5,
+   "field": "ar",
+   "chars": 253,
+   "synthetic": false,
+   "text": "إلهي إنْ حَرَمْتَني فَمَنْ ذَا الَّذي يَرْزُقُني؟ وَإنْ خَذَلْتَني فَمَنْ ذَا الَّذي يَنْصُرُني؟ إلهي أَعُوذُ بِكَ مِنْ غَضَبِكَ وَحُلُولِ سَخَطِكَ، إلهي إنْ كُنْتُ غَيْرَ مُسْتَأهِلٍ لِرَحْمَتِكَ، فَأَنْتَ أَهْلٌ أَنْ تَجُودَ عَلَيَّ بِفَضْلِ سَعَتِكَ."
+  },
+  {
+   "id": "h18",
+   "category": [
+    "ligature"
+   ],
+   "file": "nudbah.json",
+   "slide": 60,
+   "field": "ar",
+   "chars": 76,
+   "synthetic": false,
+   "text": "وَقُلْتَ اِنَّمَا یُرِیْدُ ﷲُ لِیُذْھِبَ عَنْكُمُ الرِّجْسَ ٲَھْلَ الْبَیْتِ"
+  },
+  {
+   "id": "h19",
+   "category": [
+    "long-dua"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 50,
+   "field": "ar",
+   "chars": 113,
+   "synthetic": false,
+   "text": "وَقَالَ اِنَّمَا اتَّخَذْتُمْ مِّنْ دُوْنِ اللّٰهِ اَوْثَانًا١ۙ مَّوَدَّةَ بَيْنِكُمْ فِي الْحَيٰوةِ الدُّنْيَا١ۚ"
+  },
+  {
+   "id": "h20",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 53,
+   "field": "ar",
+   "chars": 22,
+   "synthetic": false,
+   "text": "فَاٰمَنَ لَهٗ لُوْطٌ١ۘ"
+  },
+  {
+   "id": "h21",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 99,
+   "field": "ar",
+   "chars": 71,
+   "synthetic": false,
+   "text": "وَلَا تُجَادِلُوْۤا اَهْلَ الْكِتٰبِ اِلَّا بِالَّتِيْ هِيَ اَحْسَنُ١ۖۗ"
+  },
+  {
+   "id": "h22",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-dukhan.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 27,
+   "synthetic": false,
+   "text": "وَالْكِتٰبِ الْمُبِيْنِۙۛ۝۲"
+  },
+  {
+   "id": "h23",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-dukhan.json",
+   "slide": 40,
+   "field": "ar",
+   "chars": 51,
+   "synthetic": false,
+   "text": "اَهْلَكْنٰهُمْ١٘ اِنَّهُمْ كَانُوْا مُجْرِمِيْنَ۝۳۷"
+  },
+  {
+   "id": "h24",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-mulk.json",
+   "slide": 4,
+   "field": "ar",
+   "chars": 28,
+   "synthetic": false,
+   "text": "اَيُّكُمْ اَحْسَنُ عَمَلًا١ؕ"
+  },
+  {
+   "id": "h25",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-naba.json",
+   "slide": 43,
+   "field": "ar",
+   "chars": 45,
+   "synthetic": false,
+   "text": "اِنَّاۤ اَنْذَرْنٰكُمْ عَذَابًا قَرِيْبًا١ۖۚ۬"
+  },
+  {
+   "id": "h26",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-rahman.json",
+   "slide": 62,
+   "field": "ar",
+   "chars": 30,
+   "synthetic": false,
+   "text": "فِيْهِنَّ قٰصِرٰتُ الطَّرْفِ١ۙ"
+  },
+  {
+   "id": "h27",
+   "category": [
+    "ayah-sign"
+   ],
+   "file": "sura-rahman.json",
+   "slide": 71,
+   "field": "ar",
+   "chars": 20,
+   "synthetic": false,
+   "text": "مُدْهَآ مَّتٰنِۚ۝۶۴"
+  },
+  {
+   "id": "h28",
+   "category": [
+    "ayah-sign"
+   ],
+   "file": "sura-room.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 21,
+   "synthetic": false,
+   "text": "غُلِبَتِ الرُّوْمُۙ۝۲"
+  },
+  {
+   "id": "h29",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-room.json",
+   "slide": 13,
+   "field": "ar",
+   "chars": 45,
+   "synthetic": false,
+   "text": "اَوَ لَمْ يَتَفَكَّرُوْا فِيْۤ اَنْفُسِهِمْ١۫"
+  },
+  {
+   "id": "h30",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-room.json",
+   "slide": 87,
+   "field": "ar",
+   "chars": 33,
+   "synthetic": false,
+   "text": "مَنْ كَفَرَ فَعَلَيْهِ كُفْرُهٗ١ۚ"
+  },
+  {
+   "id": "h31",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-shams.json",
+   "slide": 12,
+   "field": "ar",
+   "chars": 37,
+   "synthetic": false,
+   "text": "كَذَّبَتْ ثَمُوْدُ بِطَغْوٰىهَا۪ۤۙ۝۱۱"
+  },
+  {
+   "id": "h32",
+   "category": [
+    "ayah-sign"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 39,
+   "field": "ar",
+   "chars": 29,
+   "synthetic": false,
+   "text": "لِّاَصْحٰبِ الْيَمِيْنِ٢ؕ۠۝۳۸"
+  },
+  {
+   "id": "h33",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 44,
+   "field": "ar",
+   "chars": 30,
+   "synthetic": false,
+   "text": "وَّظِلٍّ مِّنْ يَّحْمُوْمٍۙ۝۴۳"
+  },
+  {
+   "id": "h34",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 48,
+   "field": "ar",
+   "chars": 43,
+   "synthetic": false,
+   "text": "وَكَانُوْا يَقُوْلُوْنَ١ۙ۬ اَىِٕذَا مِتْنَا"
+  },
+  {
+   "id": "h35",
+   "category": [
+    "persian-rare"
+   ],
+   "file": "sura-yaseen.json",
+   "slide": 40,
+   "field": "ar",
+   "chars": 30,
+   "synthetic": false,
+   "text": "يٰحَسْرَةً عَلَى الْعِبَادِ١ۣۚ"
+  },
+  {
+   "id": "h36",
+   "category": [
+    "digit-waqf"
+   ],
+   "file": "sura-yaseen.json",
+   "slide": 45,
+   "field": "ar",
+   "chars": 41,
+   "synthetic": false,
+   "text": "وَاٰيَةٌ لَّهُمُ الْاَرْضُ الْمَيْتَةُ١ۖۚ"
+  },
+  {
+   "id": "h37",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "taweez-mouth-ache.json",
+   "slide": 4,
+   "field": "ar",
+   "chars": 29,
+   "synthetic": false,
+   "text": "قُدُّوْسٌ قُدُّوْسٌ قُدُّوْسٌ"
+  },
+  {
+   "id": "h38",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "taweez-snake-scorpion.json",
+   "slide": 5,
+   "field": "ar",
+   "chars": 41,
+   "synthetic": false,
+   "text": "اٰمِنِّيْ شَرَّ كُلِّ عَقْرَبٍ وَحَيَّةٍ۔"
+  },
+  {
+   "id": "h39",
+   "category": [
+    "long-dua"
+   ],
+   "file": "ziarat-and-masoomeen.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 201,
+   "synthetic": false,
+   "text": "قال الامام صَادق: مَنْ زَارَ الْحُسَيْنؑ عَارِفًا بِحَقِّه كَتَبَ اللهُ لَهٗ ثَوَّابَ اَلْفِ حِجَّةٍ مَقْبُوْلَةٍ وَاَلْفِ عُمْرَةٍ مَقْبُوْلَةٍ وَغَفَرَلَه مَا تَقَدَّمَ مِنْ ذَنْبِهٖ وَمَا تَأَخَّرَ"
+  },
+  {
+   "id": "h40",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "ziarat-bibi-fatima.json",
+   "slide": 42,
+   "field": "ar",
+   "chars": 39,
+   "synthetic": false,
+   "text": "مَتَبَرِّئٌ مِمَّنْ تَبَرَّأْتِ مِنْهُ"
+  }
+ ]
+}

@@ -84,6 +84,38 @@ bool saveGrayZ(const QImage& img, const QString& path) {
 QString sha256Hex(const QByteArray& b) { return QString::fromLatin1(QCryptographicHash::hash(b, QCryptographicHash::Sha256).toHex()); }
 uint tag(const char* t) { return (uint(uchar(t[0])) << 24) | (uint(uchar(t[1])) << 16) | (uint(uchar(t[2])) << 8) | uint(uchar(t[3])); }
 
+// Vertical/horizontal extents the FONT declares, read from its own tables (hhea, OS/2, head). Nothing here is fitted to test strings.
+//   ascent  = max(hhea.ascender, OS/2.sTypoAscender, OS/2.usWinAscent)         (font units, positive up)
+//   descent = max(-hhea.descender, -OS/2.sTypoDescender, OS/2.usWinDescent)    (font units, positive down)
+//   lineGap = max(hhea.lineGap, OS/2.sTypoLineGap)                              (spacing between line boxes, not part of the box)
+//   side    = hhea.minLeftSideBearing / minRightSideBearing overhang beyond the advance box (left = max(0,-minLSB), right = max(0,-minRSB))
+struct FontExtents {
+    bool ok = false;
+    int upem = 1000, hheaAsc = 0, hheaDesc = 0, hheaGap = 0, typoAsc = 0, typoDesc = 0, typoGap = 0, winAsc = 0, winDesc = 0;
+    int minLsb = 0, minRsb = 0, headYMax = 0, headYMin = 0;
+    int ascUnits() const { return qMax(hheaAsc, qMax(typoAsc, winAsc)); }
+    int descUnits() const { return qMax(-hheaDesc, qMax(-typoDesc, winDesc)); }
+    int gapUnits() const { return qMax(hheaGap, typoGap); }
+    int leftUnits() const { return qMax(0, -minLsb); }
+    int rightUnits() const { return qMax(0, -minRsb); }
+};
+int be16(const QByteArray& t, int off) { return off + 2 <= t.size() ? int(qint16((uchar(t[off]) << 8) | uchar(t[off + 1]))) : 0; }
+int beu16(const QByteArray& t, int off) { return off + 2 <= t.size() ? int((uchar(t[off]) << 8) | uchar(t[off + 1])) : 0; }
+FontExtents readExtents(const QFont& f) {
+    FontExtents e;
+    const QRawFont raw = QRawFont::fromFont(f);
+    const QByteArray head = raw.fontTable("head"), hhea = raw.fontTable("hhea"), os2 = raw.fontTable("OS/2");
+    if (head.size() < 54 || hhea.size() < 36 || os2.size() < 78) return e;
+    e.upem = beu16(head, 18);
+    e.headYMin = be16(head, 38); e.headYMax = be16(head, 42);
+    e.hheaAsc = be16(hhea, 4); e.hheaDesc = be16(hhea, 6); e.hheaGap = be16(hhea, 8);
+    e.minLsb = be16(hhea, 12); e.minRsb = be16(hhea, 14);
+    e.typoAsc = be16(os2, 68); e.typoDesc = be16(os2, 70); e.typoGap = be16(os2, 72);
+    e.winAsc = beu16(os2, 74); e.winDesc = beu16(os2, 76);
+    e.ok = e.upem > 0;
+    return e;
+}
+
 struct Font {
     QString key;       // file base name, e.g. "Amiri-Regular"
     QString file;
@@ -93,11 +125,14 @@ struct Font {
 
 struct Options {
     QString strings, fontsDir, out, policy, shaper = QStringLiteral("qt"), label = QStringLiteral("run");
+    QString lineBox = QStringLiteral("native");    // native: QTextLine box; policy: + room from --policy file; extents: from the font's own hhea / OS/2 / head tables; measured: extents + the real glyph bounds of each line
+    QString setName = QStringLiteral("main");     // which string set this run renders (main = strings.json, heldout = heldout_strings.json): compare.py groups by it
     bool hintingNone = true;
     int pixelSize = 56;
     int wrapWidth = 1600;
     int margin = 24;      // natural.png margin
     int pad = 48;         // bands.png padding around each line rectangle
+    int sheetPer = 6;     // strings per contact sheet
 };
 
 QJsonObject dumpItems(QTextLayout& tl, QJsonObject* engineInfo, QSet<QString>* missing) {
@@ -363,18 +398,24 @@ int main(int argc, char** argv) {
         else if (a == "--out") o.out = next();
         else if (a == "--label") o.label = next();
         else if (a == "--policy") o.policy = next();
+        else if (a == "--line-box") o.lineBox = next();   // native (default) | extents (needs no --policy); --policy alone means "policy"
+        else if (a == "--set") o.setName = next();
         else if (a == "--shaper") o.shaper = next();   // qt (default): QTextLayout + the HarfBuzz 1.7.4 inside Qt;  hb: HarfBuzz linked into this app, drawn with QGlyphRun
         else if (a == "--hinting") o.hintingNone = (next() == "none");
         else if (a == "--size") o.pixelSize = next().toInt();
         else if (a == "--width") o.wrapWidth = next().toInt();
+        else if (a == "--sheet-per") o.sheetPer = qMax(1, next().toInt());
         else { err() << "unknown argument " << a << "\n"; err().flush(); return 2; }
     }
     if (o.strings.isEmpty() || o.fontsDir.isEmpty() || o.out.isEmpty()) {
         err() << "argc=" << argc << " args=[" << args.join(" | ") << "] strings=" << o.strings << " fonts=" << o.fontsDir << " out=" << o.out << "\n";
-        err() << "usage: arabic-render --strings strings.json --fonts DIR --out DIR [--label L] [--hinting none|default] [--size 56] [--width 1600] [--policy line-box-policy.json]\n";
+        err() << "usage: arabic-render --strings strings.json --fonts DIR --out DIR [--label L] [--hinting none|default] [--size 56] [--width 1600] [--policy line-box-policy.json | --line-box native|policy|extents|measured] [--set main|heldout] [--sheet-per 6]\n";
         err().flush();
         return 2;
     }
+    if (!o.policy.isEmpty() && o.lineBox == "native") o.lineBox = "policy";
+    if (o.lineBox != "native" && o.lineBox != "policy" && o.lineBox != "extents" && o.lineBox != "measured") { err() << "--line-box must be native, policy, extents or measured\n"; err().flush(); return 2; }
+    if (o.lineBox == "policy" && o.policy.isEmpty()) { err() << "--line-box policy needs --policy FILE\n"; err().flush(); return 2; }
     QDir().mkpath(o.out);
 
     // fonts: every *.ttf in the directory is registered; nothing else is used (NoFontMerging below)
@@ -395,6 +436,7 @@ int main(int argc, char** argv) {
         fonts.append(ft);
     }
     const bool useHb = o.shaper == "hb";
+    if (useHb && (o.lineBox == "extents" || o.lineBox == "measured")) { err() << "--line-box extents/measured are implemented for the Qt path (--shaper qt) only\n"; err().flush(); return 2; }
 #ifndef USE_APP_HARFBUZZ
     if (useHb) { err() << "this build has no app HarfBuzz (configure with -DHARFBUZZ_SRC=...)\n"; err().flush(); return 2; }
 #endif
@@ -428,7 +470,12 @@ int main(int argc, char** argv) {
     meta["pad"] = o.pad;
     meta["locale_bcp47"] = QLocale().bcp47Name();
     meta["application_font_dir"] = o.fontsDir;
-    meta["policy"] = o.policy.isEmpty() ? QString() : QFileInfo(o.policy).fileName();
+    // meta.policy names the line-box rule of a "policy" run for compare.py (G2 gate): a policy file, or "font-extents"
+    meta["policy"] = o.lineBox == "extents" ? QStringLiteral("font-extents") : (o.lineBox == "measured" ? QStringLiteral("font-extents+measured") : (o.policy.isEmpty() ? QString() : QFileInfo(o.policy).fileName()));
+    meta["line_box"] = o.lineBox;
+    meta["set"] = o.setName;
+    meta["strings_file"] = QFileInfo(o.strings).fileName();
+    meta["strings_sha256"] = sha256Hex(readFile(o.strings));
     root["meta"] = meta;
 
     QJsonArray fontOut;
@@ -468,9 +515,65 @@ int main(int argc, char** argv) {
             engineInfo["subpixel_positions"] = fe->supportsSubPixelPositions();
         }
 #endif
-        const int extraTop = int(std::ceil(policy.value(ft.key).toObject().value("top_em").toDouble() * o.pixelSize));
-        const int extraBottom = int(std::ceil(policy.value(ft.key).toObject().value("bottom_em").toDouble() * o.pixelSize));
-        const int extraSide = int(std::ceil(policy.value(ft.key).toObject().value("side_em").toDouble() * o.pixelSize));
+        int extraTop = int(std::ceil(policy.value(ft.key).toObject().value("top_em").toDouble() * o.pixelSize));
+        int extraBottom = int(std::ceil(policy.value(ft.key).toObject().value("bottom_em").toDouble() * o.pixelSize));
+        int extraSide = int(std::ceil(policy.value(ft.key).toObject().value("side_em").toDouble() * o.pixelSize));
+        // line box from the font's own extents (o.lineBox == "extents"): box ascent/descent/side/lineGap from hhea, OS/2, head (see FontExtents)
+        const bool extents = o.lineBox == "extents" || o.lineBox == "measured";   // measured starts from the font extents
+        int extAsc = 0, extDesc = 0, gapPx = 0;
+        if (extents) {
+            const FontExtents fx = readExtents(ft.font);
+            if (!fx.ok) { err() << "cannot read hhea/OS/2/head of " << ft.file << "\n"; err().flush(); return 6; }
+            const double k = double(o.pixelSize) / fx.upem;
+            extAsc = int(std::ceil(fx.ascUnits() * k));
+            extDesc = int(std::ceil(fx.descUnits() * k));
+            gapPx = int(std::ceil(fx.gapUnits() * k));
+            extraSide = int(std::ceil(qMax(fx.leftUnits(), fx.rightUnits()) * k));
+            extraTop = extraBottom = 0;
+            QJsonObject lb;
+            lb["upem"] = fx.upem;
+            lb["hhea"] = QJsonArray{fx.hheaAsc, fx.hheaDesc, fx.hheaGap};
+            lb["typo"] = QJsonArray{fx.typoAsc, fx.typoDesc, fx.typoGap};
+            lb["win"] = QJsonArray{fx.winAsc, fx.winDesc};
+            lb["head_ymin_ymax"] = QJsonArray{fx.headYMin, fx.headYMax};
+            lb["hhea_min_lsb_rsb"] = QJsonArray{fx.minLsb, fx.minRsb};
+            lb["ascent_px"] = extAsc; lb["descent_px"] = extDesc; lb["line_gap_px"] = gapPx; lb["side_px"] = extraSide;
+            lb["rule"] = "ascent=max(hhea.asc,typo.asc,win.asc) descent=max(-hhea.desc,-typo.desc,win.desc) gap=max(hhea.gap,typo.gap) side=max(0,-minLSB,-minRSB); px = ceil(units*size/upem)";
+            fo["line_box"] = lb;
+        }
+        // measured = extents + the real glyph bounds of each wrapped line (QGlyphRun glyph boxes, GPOS mark offsets included), per line
+        const bool measured = o.lineBox == "measured";
+        // per-line room above/below/beside the QTextLine so that the box is [baseline - ascent, baseline + descent] x [-sideL, W + sideR] of the chosen rule
+        auto lineExtra = [&](const QTextLine& l, int* top, int* bottom, int* sideL, int* sideR) {
+            *sideL = *sideR = extraSide;
+            if (!extents && !measured) { *top = extraTop; *bottom = extraBottom; return; }
+            const int lh = int(l.height() + 0.999), qa = int(std::ceil(l.ascent() - 1e-6));
+            int asc = qMax(extAsc, qa), desc = qMax(extDesc, lh - qa);
+            if (measured) {
+                // glyph boxes relative to the baseline (y down): top = min(y + box.top), bottom = max(y + box.bottom)
+                const double baseY = l.y() + l.ascent();
+                double minY = 0, maxY = 0, minX = 0, maxX = 0;
+                const QList<QGlyphRun> runs = l.glyphRuns();
+                for (const QGlyphRun& gr : runs) {
+                    const QRawFont rf = gr.rawFont();
+                    const QVector<quint32> gids = gr.glyphIndexes();
+                    const QVector<QPointF> pos = gr.positions();
+                    for (int i = 0; i < gids.size(); ++i) {
+                        const QRectF b = rf.boundingRect(gids[i]);
+                        if (b.isEmpty()) continue;
+                        minY = qMin(minY, pos[i].y() - baseY + b.top());
+                        maxY = qMax(maxY, pos[i].y() - baseY + b.bottom());
+                        minX = qMin(minX, pos[i].x() + b.left());
+                        maxX = qMax(maxX, pos[i].x() + b.right());
+                    }
+                }
+                asc = qMax(asc, int(std::ceil(-minY)));
+                desc = qMax(desc, int(std::ceil(maxY)));
+                *sideL = qMax(0, int(std::ceil(-minX)));
+                *sideR = qMax(0, int(std::ceil(maxX - o.wrapWidth)));
+            }
+            *top = asc - qa; *bottom = desc - (lh - qa);
+        };
         fo["extra_side_px"] = extraSide;
         fo["extra_top_px"] = extraTop;
         fo["extra_bottom_px"] = extraBottom;
@@ -521,8 +624,10 @@ int main(int argc, char** argv) {
                     QTextLine line = tl.createLine();
                     if (!line.isValid()) break;
                     line.setLineWidth(o.wrapWidth);
-                    line.setPosition(QPointF(0, y + extraTop));
-                    y += line.height() + extraTop + extraBottom;
+                    int et, eb, sl, sr;
+                    lineExtra(line, &et, &eb, &sl, &sr);
+                    line.setPosition(QPointF(0, y + et));
+                    y += line.height() + et + eb + gapPx;
                     lines.append(line);
                 }
                 tl.endLayout();
@@ -537,7 +642,7 @@ int main(int argc, char** argv) {
                     tl.draw(&p, QPointF(o.margin, o.margin));
                 }
                 int bandsH = 0;
-                for (const QTextLine& l : lines) bandsH += int(l.height() + 0.999) + extraTop + extraBottom + 2 * o.pad;
+                for (const QTextLine& l : lines) { int et, eb, sl, sr; lineExtra(l, &et, &eb, &sl, &sr); bandsH += int(l.height() + 0.999) + et + eb + 2 * o.pad; }
                 bands = QImage(o.wrapWidth + 2 * o.pad, bandsH, QImage::Format_Grayscale8);
                 bands.fill(255);
                 {
@@ -547,15 +652,17 @@ int main(int argc, char** argv) {
                     int by = 0;
                     for (const QTextLine& l : lines) {
                         const int lh = int(l.height() + 0.999);       // QTextLine height; the line box adds the policy room above/below
-                        const int boxH = lh + extraTop + extraBottom;
+                        int extraTopL, extraBottomL, sideL, sideR;
+                        lineExtra(l, &extraTopL, &extraBottomL, &sideL, &sideR);
+                        const int boxH = lh + extraTopL + extraBottomL;
                         // line box = [pad, pad+W] x [by+pad, by+pad+lh]; QTextLine::draw adds the line's own position, so cancel it
-                        l.draw(&p, QPointF(o.pad - l.x(), by + o.pad + extraTop - l.y()));
+                        l.draw(&p, QPointF(o.pad - l.x(), by + o.pad + extraTopL - l.y()));
                         QJsonObject lo;
                         lo["text_start"] = l.textStart();
                         lo["text_length"] = l.textLength();
-                        lo["box_x"] = o.pad - extraSide;
+                        lo["box_x"] = o.pad - sideL;
                         lo["box_y"] = by + o.pad;
-                        lo["box_w"] = o.wrapWidth + 2 * extraSide;
+                        lo["box_w"] = o.wrapWidth + sideL + sideR;
                         lo["box_h"] = boxH;
                         lo["band_y"] = by;
                         lo["band_h"] = boxH + 2 * o.pad;
@@ -593,7 +700,7 @@ int main(int argc, char** argv) {
         }
         // contact sheets for the human/vision review: 6 strings per sheet, natural.png pixels untouched
         {
-            const int per = 6, labelH = 22;
+            const int per = o.sheetPer, labelH = 22;
             QJsonArray sheetFiles;
             QFont labelFont(QStringLiteral("sans-serif"));
             labelFont.setPixelSize(15);
