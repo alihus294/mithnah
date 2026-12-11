@@ -1,0 +1,235 @@
+// The Arabic text of every error code (see catalogue.h for the rules). One row per code: code, support number, title, hint.
+// Text starts from the old app's friendlyError (src/renderer/lib/errors.js), minus every hint that described old behaviour (".bak"
+// files, "defaults restored"): the new storage keeps a last-good copy and never deletes a damaged file.
+// Contract of the wording: no digits, no file names or developer words, short sentences an elderly operator can follow, and the last
+// resort is always "contact support with the support number".
+#include <algorithm>
+
+#include "errors/catalogue.h"
+
+namespace mithnah::errors::detail {
+
+std::vector<Entry> buildEntries() {
+    std::vector<Entry> t;
+    auto add = [&t](const char* code, int number, const QString& title, const QString& hint) {
+        t.push_back(Entry{code, number, title, hint});
+    };
+
+    // Shared hints.
+    const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.");
+    const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تنصيب التطبيق، ولو ظلّت المشكلة تواصل مع الدعم وأعطهم رمز الدعم.");
+
+    // ---- 1xxx storage (core/storage) ----
+    add("storage.not_found", 1001, QStringLiteral("تعذّر العثور على ملف أو مجلد بيانات التطبيق"), contactSupport);
+    add("storage.transient", 1002, QStringLiteral("الملف مشغول مؤقتاً"),
+        QStringLiteral("غالباً برنامج الحماية يفحصه. انتظر دقيقة ثم حاول مرة أخرى."));
+    add("storage.no_space", 1003, QStringLiteral("مساحة القرص ممتلئة"),
+        QStringLiteral("احذف ملفات قديمة من الجهاز ثم حاول مرة أخرى. إعداداتك المحفوظة لم تتغيّر."));
+    add("storage.io", 1004, QStringLiteral("تعذّر قراءة الملف أو كتابته"),
+        QStringLiteral("أعد تشغيل الكمبيوتر. لو تكرّرت المشكلة، قد يكون القرص به عطل: تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("storage.corrupt", 1005, QStringLiteral("ملف محفوظ تالف ولا توجد نسخة سليمة منه"),
+        QStringLiteral("الملف التالف لم يُحذف، ونسخته محفوظة في نفس المجلد. تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("storage.read_only", 1006, QStringLiteral("هذا الملف كتبه إصدار أحدث من التطبيق"),
+        QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
+    add("storage.invalid_payload", 1007, QStringLiteral("تعذّر الحفظ لأن البيانات غير صالحة"),
+        QStringLiteral("لم يتغيّر شيء من إعداداتك. حاول مرة أخرى، ولو تكرّر تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("store.write_failed", 1008, QStringLiteral("تعذّر حفظ التعديل"),
+        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم."));
+
+    // ---- 2xxx time, zones (core/time) ----
+    add("time.no_pending_proposal", 2001, QStringLiteral("لا يوجد تصحيح للوقت بانتظار التأكيد"),
+        QStringLiteral("اقترح تصحيح الوقت من الجوال مرة أخرى."));
+    add("time.proposal_mismatch", 2002, QStringLiteral("حلّ اقتراح أحدث محلّ هذا التصحيح"),
+        QStringLiteral("اقترح تصحيح الوقت من الجوال مرة أخرى."));
+    add("time.proposal_expired", 2003, QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت"),
+        QStringLiteral("اقترح تصحيح الوقت من الجوال مرة أخرى."));
+
+    const QString zoneTitle = QStringLiteral("بيانات المنطقة الزمنية غير صالحة");
+    add("zone.bad_name", 2010, QStringLiteral("اسم المنطقة الزمنية غير صالح"), QStringLiteral("اختر مدينتك من القائمة في الإعدادات."));
+    add("zone.not_found", 2011, QStringLiteral("المنطقة الزمنية غير معروفة"), QStringLiteral("اختر مدينتك من القائمة في الإعدادات."));
+    add("zone.read_failed", 2012, QStringLiteral("تعذّر قراءة بيانات المنطقة الزمنية"), reinstall);
+    add("zone.no_footer", 2013, zoneTitle, reinstall);
+    add("zone.invalid_fields", 2014, QStringLiteral("الوقت المُدخل غير صالح"), QStringLiteral("تأكّد من التاريخ والوقت وحاول مرة أخرى."));
+    add("zone.wall_unmappable", 2015, QStringLiteral("تعذّر تحديد الوقت المحلي"), contactSupport);
+
+    const char* tzif[] = {"tzif.too_large",       "tzif.truncated",     "tzif.bad_magic",     "tzif.v1_unsupported",
+                          "tzif.bad_version",     "tzif.bad_counts",    "tzif.leap_unsupported", "tzif.time_out_of_range",
+                          "tzif.not_ascending",   "tzif.bad_type_index", "tzif.bad_type",     "tzif.bad_abbreviation",
+                          "tzif.bad_indicator",   "tzif.bad_footer",    "tzif.trailing_data"};
+    int n = 2100;
+    for (const char* code : tzif) add(code, n++, zoneTitle, reinstall);
+
+    const char* posix[] = {"posixtz.empty",       "posixtz.too_long",    "posixtz.bad_name",  "posixtz.bad_offset",
+                           "posixtz.missing_rule", "posixtz.bad_rule",   "posixtz.trailing_text"};
+    n = 2200;
+    for (const char* code : posix) add(code, n++, QStringLiteral("قاعدة المنطقة الزمنية غير صالحة"), reinstall);
+
+    // ---- 3xxx Hijri calendar (core/hijri) ----
+    add("hijri.invalid_date", 3001, QStringLiteral("التاريخ غير صالح"), QStringLiteral("تأكّد من التاريخ وحاول مرة أخرى."));
+    add("hijri.out_of_range", 3002, QStringLiteral("التاريخ خارج المدى الذي يدعمه التقويم الهجري"),
+        QStringLiteral("تأكّد من تاريخ الجهاز، وأنه ليس قديماً أو بعيداً جداً."));
+    add("hijri.no_such_day", 3003, QStringLiteral("هذا اليوم غير موجود في هذا الشهر الهجري"),
+        QStringLiteral("اختر يوماً آخر، فالشهر تسعة وعشرون يوماً."));
+    add("hijri.correction_invalid", 3004, QStringLiteral("تصحيح التقويم الهجري غير صالح"),
+        QStringLiteral("التصحيح المسموح هو يوم واحد قبل أو يوم واحد بعد فقط."));
+    add("hijri.correction_out_of_range", 3005, QStringLiteral("شهر تصحيح التقويم الهجري خارج المدى المدعوم"),
+        QStringLiteral("اختر شهراً قريباً من التاريخ الحالي."));
+    add("hijri.correction_conflict", 3006, QStringLiteral("لا يمكن تطبيق تصحيح التقويم الهجري هذا"),
+        QStringLiteral("ألغِ التصحيح وحاول مرة أخرى. لو تكرّر تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("hijri.table_corrupt", 3010, QStringLiteral("جدول التقويم الهجري تالف"), reinstall);
+    add("hijri.shipped_out_of_range", 3011, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
+    add("hijri.shipped_duplicate", 3012, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
+    add("hijri.shipped_implausible", 3013, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
+    add("hijri.shipped_conflict", 3014, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
+
+    // ---- 4xxx prayer times, regions (core/prayer) ----
+    add("prayer.bad_location", 4001, QStringLiteral("إحداثيات الموقع غير صالحة"),
+        QStringLiteral("تأكّد من خط العرض وخط الطول، أو اختر مدينتك من القائمة."));
+    add("prayer.bad_method", 4002, QStringLiteral("طريقة حساب المواقيت غير معروفة"),
+        QStringLiteral("اختر طريقة الحساب من قائمة الإعدادات."));
+    add("prayer.bad_date", 4003, QStringLiteral("التاريخ خارج المدى الذي تُحسب له المواقيت"),
+        QStringLiteral("تأكّد من تاريخ الجهاز وصحته."));
+    add("prayer.polar_latitude", 4004, QStringLiteral("مواقيت الصلاة غير متاحة عند هذا الموقع بالطريقة المختارة"),
+        QStringLiteral("اختر طريقة حساب مناسبة للمناطق الشمالية من الإعدادات، أو تواصل مع الدعم."));
+    add("prayer.invalid_result", 4005, QStringLiteral("تعذّر حساب مواقيت الصلاة لهذا اليوم"),
+        QStringLiteral("قد يكون الموقع في منطقة تغيب فيها علامات الفجر أو العشاء. اختر طريقة حساب مناسبة من الإعدادات."));
+    add("prayer.out_of_order", 4006, QStringLiteral("مواقيت الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
+        QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات، أو تواصل مع الدعم."));
+    const QString regionsTitle = QStringLiteral("ملف المناطق وطرق الحساب تالف");
+    const char* regions[] = {"regions.json", "regions.schema", "regions.regions", "regions.method", "regions.box", "regions.priority",
+                             "regions.fallback"};
+    n = 4100;
+    for (const char* code : regions) add(code, n++, regionsTitle, reinstall);
+
+    // ---- 5xxx events and auto-content (core/events) ----
+    const QString eventsTitle = QStringLiteral("ملف المناسبات تالف");
+    add("events.json_invalid", 5001, eventsTitle, reinstall);
+    add("events.read_failed", 5002, QStringLiteral("تعذّر فتح ملف المناسبات"), reinstall);
+    add("events.field_invalid", 5003, eventsTitle, reinstall);
+    add("events.duplicate_id", 5004, eventsTitle, reinstall);
+    const QString autoTitle = QStringLiteral("ملف الأدعية التلقائية للمناسبات تالف");
+    add("autocontent.json_invalid", 5010, autoTitle, reinstall);
+    add("autocontent.read_failed", 5011, QStringLiteral("تعذّر فتح ملف الأدعية التلقائية للمناسبات"), reinstall);
+    add("autocontent.field_invalid", 5012, autoTitle, reinstall);
+
+    // ---- 6xxx config (core/config, work order 3A) ----
+    add("config.invalid_value", 6001, QStringLiteral("قيمة غير صالحة في الإعدادات"),
+        QStringLiteral("لم يُحفظ التغيير. تأكّد من القيمة وحاول مرة أخرى."));
+    add("config.read_only", 6002, QStringLiteral("ملف الإعدادات كتبه إصدار أحدث من التطبيق"),
+        QStringLiteral("لن تُحفظ تغييرات حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
+    add("config.unavailable", 6003, QStringLiteral("تعذّرت قراءة ملف الإعدادات"),
+        QStringLiteral("لن تُحفظ تغييرات الآن حتى لا تضيع إعداداتك. أعد تشغيل التطبيق، ولو تكرّرت المشكلة تواصل مع الدعم."));
+    add("config.not_loaded", 6004, QStringLiteral("الإعدادات لم تُحمَّل بعد"), contactSupport);
+    add("config.wrong_thread", 6005, QStringLiteral("تعذّر تغيير الإعدادات"), contactSupport);
+    add("config.nothing_to_undo", 6006, QStringLiteral("لا يوجد تغيير للتراجع عنه"),
+        QStringLiteral("يمكنك التراجع عن آخر التغييرات التي أجريتها فقط."));
+    add("config.save_failed", 6007, QStringLiteral("تعذّر حفظ الإعدادات"),
+        QStringLiteral("لم يتغيّر شيء. تأكّد من وجود مساحة على القرص وحاول مرة أخرى."));
+    add("config.migration_failed", 6008, QStringLiteral("تعذّر تحديث ملف الإعدادات إلى الصيغة الجديدة"),
+        QStringLiteral("ملفك القديم محفوظ ولم يُحذف. تواصل مع الدعم وأعطهم رمز الدعم."));
+
+    // ---- 7xxx security (core/security, core/session, work order 3B) ----
+    add("security.pin_format", 7001, QStringLiteral("الرمز السري غير صالح"),
+        QStringLiteral("اكتب أرقاماً فقط، من أربعة إلى ثمانية أرقام."));
+    add("security.pin_wrong", 7002, QStringLiteral("الرمز السري غير صحيح"),
+        QStringLiteral("تأكّد من الرمز وحاول مرة أخرى. لو نسيته، تواصل مع من ثبّت التطبيق."));
+    add("security.pin_locked", 7003, QStringLiteral("تم تجاوز عدد محاولات إدخال الرمز"),
+        QStringLiteral("انتظر بضع دقائق ثم حاول مرة أخرى."));
+    add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رمز سري لحذفه"), QStringLiteral("لم يُضبط رمز سري أصلاً."));
+    add("security.unavailable", 7005, QStringLiteral("تعذّر التحقق من الرمز السري"),
+        QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق، ولو تكرّرت المشكلة تواصل مع الدعم."));
+    add("security.read_only", 7006, QStringLiteral("ملف الأمان كتبه إصدار أحدث من التطبيق"),
+        QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
+    add("security.storage", 7007, QStringLiteral("تعذّر حفظ التغيير"),
+        QStringLiteral("لم يتغيّر شيء. تأكّد من وجود مساحة على القرص وحاول مرة أخرى."));
+    add("security.internal", 7008, QStringLiteral("حدث خطأ غير متوقّع في الحماية"), contactSupport);
+    add("security.device_limit", 7010, QStringLiteral("وصل عدد الجوالات المقترنة إلى الحد الأقصى"),
+        QStringLiteral("احذف جوالاً قديماً من قائمة الأجهزة ثم أعد الاقتران."));
+    add("security.device_name", 7011, QStringLiteral("اسم الجهاز غير صالح"),
+        QStringLiteral("اكتب اسماً قصيراً بحروف عادية."));
+    add("security.device_unknown", 7012, QStringLiteral("هذا الجهاز غير موجود في القائمة"),
+        QStringLiteral("حدّث القائمة وحاول مرة أخرى."));
+    add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى اقترانه"),
+        QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
+
+    add("session.invalid", 7020, QStringLiteral("تعذّر حفظ موضع العرض الحالي"),
+        QStringLiteral("لن يُستأنف العرض من هذا الموضع بعد إعادة التشغيل. ابدأ العرض من جديد."));
+
+    // ---- 8xxx legacy import and custom content (core/legacy_import, core/content, work order 3C) ----
+    const QString legacyHint = QStringLiteral("لم تُستورد الإعدادات القديمة، ولم يُغيَّر الملف القديم. اضبط الإعدادات من جديد.");
+    add("legacy_import.too_large", 8001, QStringLiteral("ملف إعدادات النسخة القديمة كبير جداً"), legacyHint);
+    add("legacy_import.corrupt", 8002, QStringLiteral("ملف إعدادات النسخة القديمة تالف"), legacyHint);
+    add("legacy_import.future_schema", 8003, QStringLiteral("ملف إعدادات النسخة القديمة من إصدار أحدث"), legacyHint);
+    add("legacy_import.transient", 8004, QStringLiteral("ملف إعدادات النسخة القديمة مشغول مؤقتاً"),
+        QStringLiteral("أعد تشغيل التطبيق بعد دقيقة ليحاول الاستيراد مرة أخرى."));
+    add("legacy_import.io", 8005, QStringLiteral("تعذّرت قراءة ملف إعدادات النسخة القديمة"), legacyHint);
+    add("legacy_import.city_table", 8006, QStringLiteral("ملف المدن تالف"), reinstall);
+    // Notices: the import worked, but something did not come over unchanged (the wall tells the operator once).
+    add("legacy_import.pin_dropped", 8010, QStringLiteral("لم يُنقل الرمز السري القديم"),
+        QStringLiteral("اضبط رمزاً سرياً جديداً من الإعدادات."));
+    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل العرض لأن الرمز السري لم يُنقل"),
+        QStringLiteral("اضبط رمزاً سرياً جديداً ثم فعّل القفل من الإعدادات."));
+    add("legacy_import.hijri_offset_dropped", 8012, QStringLiteral("لم يُنقل تعديل التقويم الهجري القديم"),
+        QStringLiteral("إن كان تاريخ الشهر الحالي غير صحيح فصحّحه من إعدادات التقويم."));
+    add("legacy_import.calendar_remapped", 8013, QStringLiteral("استُبدل نوع التقويم الهجري بما يعادله"),
+        QStringLiteral("لن يتغيّر اليوم المعروض."));
+    add("legacy_import.calendar_day_shift", 8014, QStringLiteral("تغيّر حساب التقويم الهجري وقد يظهر اليوم أقل بيوم واحد"),
+        QStringLiteral("راجع التاريخ الهجري، وصحّحه من الإعدادات إن لزم."));
+    add("legacy_import.location_invalid", 8015, QStringLiteral("موقع النسخة القديمة غير صالح"),
+        QStringLiteral("اختر مدينتك من جديد."));
+    add("legacy_import.location_name_replaced", 8016, QStringLiteral("استُبدل اسم الموقع باسم أقرب مدينة"),
+        QStringLiteral("يمكنك تغيير الاسم من الإعدادات."));
+    add("legacy_import.zone_from_nearest_city", 8017, QStringLiteral("حُدّدت المنطقة الزمنية من أقرب مدينة"),
+        QStringLiteral("تأكّد من صحتها في الإعدادات."));
+    add("legacy_import.adjustment_reset", 8018, QStringLiteral("أُعيد تعديل وقت صلاة إلى الصفر لأنه خارج الحد المسموح"),
+        QStringLiteral("اضبط التعديل من جديد داخل الحد المسموح."));
+    add("legacy_import.text_cleaned", 8019, QStringLiteral("أُزيلت رموز غير قابلة للعرض من بعض النصوص"),
+        QStringLiteral("راجع نصوصك في الإعدادات."));
+    add("legacy_import.text_dropped", 8020, QStringLiteral("لم يبقَ في بعض النصوص ما يمكن عرضه"),
+        QStringLiteral("أعد كتابتها من الإعدادات."));
+    add("legacy_import.marja_unknown", 8021, QStringLiteral("المرجعية المحفوظة غير معروفة في هذا الإصدار"),
+        QStringLiteral("اختر المرجعية من الإعدادات."));
+    add("legacy_import.gps_provenance_dropped", 8022, QStringLiteral("لم تُنقل بيانات دقة الموقع القديمة"),
+        QStringLiteral("تأكّد من الموقع في الإعدادات."));
+
+    add("content.id_invalid", 8101, QStringLiteral("معرّف المحتوى غير صالح"), contactSupport);
+    add("content.title_empty", 8102, QStringLiteral("العنوان فارغ"), QStringLiteral("اكتب عنواناً ثم احفظ."));
+    add("content.title_too_long", 8103, QStringLiteral("العنوان طويل جداً"),
+        QStringLiteral("اختصر العنوان وحاول مرة أخرى. لم يُقتطع شيء من نصك."));
+    add("content.source_too_long", 8104, QStringLiteral("المصدر طويل جداً"),
+        QStringLiteral("اختصر المصدر وحاول مرة أخرى. لم يُقتطع شيء من نصك."));
+    add("content.body_empty", 8105, QStringLiteral("النص فارغ"), QStringLiteral("اكتب النص ثم احفظ."));
+    add("content.body_too_long", 8106, QStringLiteral("النص طويل جداً"),
+        QStringLiteral("اختصر النص أو قسّمه إلى أكثر من عنصر. لم يُقتطع شيء من نصك."));
+    add("content.tab_full", 8107, QStringLiteral("امتلأت هذه القائمة"),
+        QStringLiteral("احذف بعض العناصر القديمة ثم أضف من جديد."));
+    add("content.id_exists", 8108, QStringLiteral("يوجد عنصر بنفس المعرّف"), contactSupport);
+    add("content.not_found", 8109, QStringLiteral("العنصر غير موجود"), QStringLiteral("ربما حُذف. حدّث القائمة وحاول مرة أخرى."));
+    add("content.not_loaded", 8110, QStringLiteral("لم تُحمَّل مكتبتك الخاصة بعد"),
+        QStringLiteral("لم يُحفظ شيء حتى لا تضيع بياناتك. أعد تشغيل التطبيق وحاول مرة أخرى."));
+    add("content.import_too_large", 8111, QStringLiteral("ملف الاستيراد كبير جداً"),
+        QStringLiteral("اختر ملفاً أصغر، أو قسّم الملف إلى أكثر من ملف."));
+    add("content.import_invalid", 8112, QStringLiteral("الملف ليس ملف أدعية صالحاً"),
+        QStringLiteral("اختر الملف الذي صدّره التطبيق نفسه."));
+    add("content.import_version", 8113, QStringLiteral("هذا الملف من إصدار لا يعرفه التطبيق"),
+        QStringLiteral("ثبّت أحدث إصدار من التطبيق ثم أعد المحاولة."));
+    add("content.item_invalid", 8114, QStringLiteral("في الملف عنصر ناقص أو غير صالح"),
+        QStringLiteral("تأكّد أن الملف سليم ولم يُعدَّل باليد."));
+
+    // ---- 9xxx logging and diagnostics ----
+    add("log.open_failed", 9001, QStringLiteral("تعذّر حفظ سجل التطبيق"),
+        QStringLiteral("التطبيق يعمل بشكل طبيعي، لكن لن تُحفظ سجلات للدعم. تأكّد من وجود مساحة على القرص."));
+    add("diagnostics.destination_unavailable", 9010, QStringLiteral("تعذّر الوصول إلى مكان الحفظ"),
+        QStringLiteral("تأكّد أن الفلاش موصول بالجهاز وفيه مساحة، ثم حاول مرة أخرى."));
+    add("diagnostics.write_failed", 9011, QStringLiteral("تعذّر حفظ ملفات التشخيص"),
+        QStringLiteral("تأكّد أن الفلاش فيه مساحة وليس محمياً من الكتابة، ثم حاول مرة أخرى."));
+
+    // The message for a code nobody wrote an entry for. Looked up by the reserved code "unknown".
+    add("unknown", 9000, QStringLiteral("حدث خطأ غير متوقّع"),
+        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم وأعطهم رمز الدعم."));
+
+    std::sort(t.begin(), t.end(), [](const Entry& a, const Entry& b) { return a.supportNumber < b.supportNumber; });
+    return t;
+}
+
+}  // namespace mithnah::errors::detail

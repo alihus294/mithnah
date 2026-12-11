@@ -1,0 +1,189 @@
+#include "log/redact.h"
+
+#include <QRegularExpression>
+
+namespace mithnah::log {
+
+namespace {
+
+const QString kMarker = QStringLiteral("[redacted]");
+
+// Digits of any script (Latin, Arabic-Indic U+0660.., Persian U+06F0..): an operator may type the PIN in any of them.
+const QString kDigit = QStringLiteral("\\p{Nd}");
+
+QString normalisedKey(const QString& key) {
+    QString k;
+    k.reserve(key.size());
+    for (const QChar c : key) {
+        if (c == QLatin1Char('_') || c == QLatin1Char('-') || c == QLatin1Char(' ')) continue;
+        k.append(c.toLower());
+    }
+    return k;
+}
+
+// The keys' word list (see redact.h). Matching is "ends with" on the normalised name, so settingsPinHash, newPin, deviceToken
+// and pair_code all match while mapping, portNumber and bytes do not.
+bool endsWithAny(const QString& k, std::initializer_list<const char*> suffixes) {
+    for (const char* s : suffixes)
+        if (k.endsWith(QLatin1String(s))) return true;
+    return false;
+}
+
+// key=value, key: value, "key":"value", "key": 1234, key="value". Group 1 = key, 2 = separator part (incl. opening quote), 3 = value.
+const QRegularExpression& keyValueRe() {
+    static const QRegularExpression re(
+        QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_-]{0,40})([\"']?\\s*[:=]\\s*)(\"[^\"]*\"?|'[^']*'?|[^\\s,;&\"'}\\]]+)"));
+    return re;
+}
+
+// "pin 1234", "PIN: 1234", "pair code 123456", "رمز 1234": a word that names a secret, then 4-8 digits.
+const QRegularExpression& wordDigitsRe() {
+    static const QRegularExpression re(
+        QStringLiteral("((?:\\bpin(?:\\s*code)?|\\bpair(?:ing)?[ _-]?code|\\bpasscode|\\bpassword|\\bcode|رمز|الرمز|كود|الكود)\\W{0,3}\\s*)(")
+            + kDigit + QStringLiteral("{4,8})(?!") + kDigit + QStringLiteral(")"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    return re;
+}
+
+const QRegularExpression& fragmentRe() {
+    static const QRegularExpression re(QStringLiteral("(#p=)([^\\s\"'<>&,;)]*)"));
+    return re;
+}
+
+const QRegularExpression& hexRe() {
+    static const QRegularExpression re(QStringLiteral("(?<![A-Za-z0-9])[0-9A-Fa-f]{32,}(?![A-Za-z0-9])"));
+    return re;
+}
+
+const QRegularExpression& base64urlRe() {
+    static const QRegularExpression re(QStringLiteral("(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])"));
+    return re;
+}
+
+int classCount(const QString& s) {
+    bool up = false, low = false, dig = false;
+    for (const QChar c : s) {
+        if (c >= QLatin1Char('A') && c <= QLatin1Char('Z')) up = true;
+        else if (c >= QLatin1Char('a') && c <= QLatin1Char('z')) low = true;
+        else if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) dig = true;
+    }
+    return int(up) + int(low) + int(dig);
+}
+
+bool isMarker(QString value) {
+    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
+        value = value.mid(1, value.size() - 2);
+    return value.startsWith(QLatin1String("[redacted"));
+}
+
+const QRegularExpression& bearerRe() {
+    static const QRegularExpression re(QStringLiteral("(\\bbearer\\s+)(?!\\[redacted)([A-Za-z0-9._~+/=-]+)"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
+QString redactBearer(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = bearerRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart(2) - last) + kMarker;
+        last = m.capturedEnd(2);
+    }
+    return out + text.mid(last);
+}
+
+QString redactFragments(const QString& text) {
+    if (!text.contains(QLatin1String("#p="))) return text;
+    QString out;
+    int last = 0;
+    auto it = fragmentRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart() - last);
+        out += m.captured(1) + kMarker;
+        last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+QString redactKeyValues(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = keyValueRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        if (!isSensitiveKey(m.captured(1))) continue;
+        const QString value = m.captured(3);
+        if (isMarker(value)) continue;  // already redacted: keeps redact() idempotent
+        out += text.mid(last, m.capturedStart(3) - last);
+        if (value.startsWith(QLatin1Char('"'))) out += QStringLiteral("\"") + kMarker + QStringLiteral("\"");
+        else if (value.startsWith(QLatin1Char('\''))) out += QStringLiteral("'") + kMarker + QStringLiteral("'");
+        else out += kMarker;
+        last = m.capturedEnd(3);
+    }
+    return out + text.mid(last);
+}
+
+QString redactWordDigits(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = wordDigitsRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart(2) - last) + kMarker;
+        last = m.capturedEnd(2);
+    }
+    return out + text.mid(last);
+}
+
+QString redactHex(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = hexRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart() - last) + QStringLiteral("[redacted-hex]");
+        last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+QString redactBase64url(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = base64urlRe().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        if (classCount(m.captured()) < 2) continue;
+        out += text.mid(last, m.capturedStart() - last) + QStringLiteral("[redacted-token]");
+        last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+}  // namespace
+
+bool isSensitiveKey(const QString& key) {
+    const QString k = normalisedKey(key);
+    if (k.isEmpty()) return false;
+    return endsWithAny(k, {"pin", "pincode", "passcode", "password", "passwd", "secret", "token", "salt", "paircode", "pairingcode",
+                           "apikey", "authorization", "bearer", "pinhash", "tokenhash", "passwordhash", "secrethash"});
+}
+
+QString redact(const QString& text) {
+    if (text.isEmpty()) return text;
+    // Order matters: explicit forms first (they keep the key visible), shapes last (they catch what has no key).
+    QString s = redactFragments(text);
+    s = redactBearer(s);
+    s = redactKeyValues(s);
+    s = redactWordDigits(s);
+    s = redactHex(s);
+    s = redactBase64url(s);
+    return s;
+}
+
+QByteArray redactUtf8(const QByteArray& text) { return redact(QString::fromUtf8(text)).toUtf8(); }
+
+}  // namespace mithnah::log

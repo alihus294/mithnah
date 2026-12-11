@@ -1,0 +1,54 @@
+// Error catalogue (work order 3D, CONVENTIONS section 3: "Users never see developer messages: friendly Arabic text plus a short support
+// code; the detail goes to the log").
+//
+// Every error code a core module can return (`common::Error::code`, "area.reason") has exactly one entry here: an Arabic title (what
+// happened), an Arabic hint (what to do) and a support number the operator can read out over the phone. A test (tests/unit/errors)
+// scans core/ for code literals and fails when one has no entry, so a new code cannot ship without its message.
+//
+// Support numbers are written down in the table (messages_ar.cpp), never computed, so they stay stable for ever and the same number
+// always means the same code in a support call. They are 4 digits, unique (tested), allocated by area:
+//   1xxx storage            2xxx time, zones, TZif, POSIX TZ     3xxx Hijri calendar     4xxx prayer times and regions
+//   5xxx events, auto-content    6xxx config (3A)    7xxx security, session (3B)    8xxx legacy import, custom content (3C)
+//   9xxx logging, diagnostics, and 9000 = a code the catalogue does not know (describe() never fails)
+// Titles and hints contain no digits (the digit script is a presentation decision), no developer terms, and pass common::isWallText.
+//
+// Presentation note for Phase 4: the support number is Latin digits inside right-to-left text; wrap it in an LTR isolate when painting.
+#pragma once
+
+#include <QString>
+#include <vector>
+
+#include <string>
+
+#include "common/result.h"
+
+namespace mithnah::errors {
+
+struct Entry {
+    std::string code;     ///< "area.reason"
+    int supportNumber;    ///< 4 digits, see the allocation above
+    QString title;        ///< Arabic: what happened
+    QString hint;         ///< Arabic: what to do
+};
+
+struct ErrorInfo {
+    QString title;
+    QString hint;
+    int supportNumber = 9000;
+    bool known = false;   ///< false: the generic message of support number 9000 (the log line has the real code)
+};
+
+/// Message for a code. An unknown code gets the generic entry; this never fails.
+ErrorInfo describe(const std::string& code);
+inline ErrorInfo describe(const common::Error& error) { return describe(error.code); }
+
+/// The number as text ("1004") for the "رمز الدعم" line.
+QString supportNumberText(int supportNumber);
+
+/// True when the code has its own entry.
+bool hasEntry(const std::string& code);
+
+/// Every entry (tests, a future help page). Order: by support number.
+const std::vector<Entry>& allEntries();
+
+}  // namespace mithnah::errors
