@@ -90,13 +90,13 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
           New-Item -ItemType Directory stage | Out-Null
           Copy-Item build/hello-wall.exe stage/
-          # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only): deploy libs only, then add exactly the plugins we use.
-          windeployqt --release --no-plugins --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg `
+          # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only) and --no-plugins aborts ("Unable to find the
+          # platform plugin"), so deploy normally and prune plugin folders hello-wall does not need (files stay unmodified).
+          windeployqt --release --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg `
             --dir stage stage/hello-wall.exe
           if ($LASTEXITCODE) { throw "windeployqt failed" }
-          foreach ($pl in 'platforms\qwindows.dll','styles\qwindowsvistastyle.dll') {
-            New-Item -ItemType Directory -Force (Split-Path "stage\$pl") | Out-Null
-            Copy-Item "$env:QT_ROOT_DIR\plugins\$pl" "stage\$pl"
+          foreach ($d in 'imageformats','iconengines','generic','bearer','platformthemes','platforminputcontexts') {
+            if (Test-Path "stage/$d") { "pruning stage/$d"; Remove-Item -Recurse -Force "stage/$d" }
           }
           # the 3 MinGW runtime DLLs the Qt DLLs and hello-wall.exe depend on (windeployqt copies them when it finds the compiler in PATH)
           foreach ($d in 'libgcc_s_dw2-1.dll','libstdc++-6.dll','libwinpthread-1.dll') {
