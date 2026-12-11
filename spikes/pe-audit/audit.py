@@ -8,6 +8,9 @@ For every .exe/.dll/.drv/.sys-free PE found under the given paths:
      allowlist; api-ms-win-*, ext-ms-win-*, ucrtbase*, vcruntime*, msvcp*, concrt*, vccorlib* are always banned.
   4. Every imported symbol whose minimum OS is known from Microsoft win32metadata
      (SupportedOSPlatform attribute, data file win32-minos.json.gz, built by build_osdb.sh) must be <= 6.1.
+     Where Microsoft's own API docs (sdk-api, "Windows 8.1, Windows Vista [desktop apps | UWP apps]") give a lower
+     DESKTOP minimum than the metadata (which keeps the UWP one), win32-minos-overrides.json (build_overrides.py)
+     takes precedence; each such use is counted as "overridden" in the output.
      Symbols unknown to the metadata (e.g. msvcrt/CRT exports, ordinals) are counted and reported, not failed.
 Exit status 0 only if every file passes. Requires: pefile.
 """
@@ -63,6 +66,14 @@ def load_minos(path):
     return data, per_dll, by_name
 
 
+def load_overrides(path):
+    if not path or not os.path.exists(path):
+        return {}, None
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return {dll: {sym: v["min"] for sym, v in syms.items()} for dll, syms in d["overrides"].items()}, d.get("source")
+
+
 def collect(paths):
     files = []
     for p in paths:
@@ -76,9 +87,9 @@ def collect(paths):
     return sorted(files)
 
 
-def audit_file(path, shipped, per_dll, by_name):
+def audit_file(path, shipped, per_dll, by_name, overrides):
     res = {"file": path, "violations": [], "warnings": [], "imports": {}, "unknown_symbols": 0,
-           "ordinal_imports": 0, "checked_symbols": 0, "fallback_symbols": 0}
+           "ordinal_imports": 0, "checked_symbols": 0, "fallback_symbols": 0, "overridden_symbols": 0}
     pe = pefile.PE(path, fast_load=True)
     pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
                                            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
@@ -122,6 +133,10 @@ def audit_file(path, shipped, per_dll, by_name):
             sym = imp.name.decode("ascii", "replace")
             ver = table.get(sym)
             via = dll
+            ov = overrides.get(dll, {}).get(sym)
+            if ov is not None and ver and vkey(ov) < vkey(ver):
+                ver, via = ov, "sdk-api docs override of metadata"
+                res["overridden_symbols"] += 1
             if ver is None or ver == "":
                 fb = by_name.get(sym)
                 if fb is not None:
@@ -142,6 +157,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", help="files or directories (recursed) to audit")
     ap.add_argument("--minos", default=os.path.join(HERE, "win32-minos.json.gz"))
+    ap.add_argument("--overrides", default=os.path.join(HERE, "win32-minos-overrides.json"))
     ap.add_argument("--report", help="write a JSON report here")
     args = ap.parse_args()
 
@@ -150,14 +166,15 @@ def main():
         print("audit: no PE files found", file=sys.stderr)
         return 2
     data, per_dll, by_name = load_minos(args.minos)
+    overrides, ov_source = load_overrides(args.overrides)
     shipped = {os.path.basename(f).lower() for f in files}
-    results = [audit_file(f, shipped, per_dll, by_name) for f in files]
+    results = [audit_file(f, shipped, per_dll, by_name, overrides) for f in files]
 
     ok = all(r["pass"] for r in results)
     for r in results:
-        print("%-5s %s  [machine %s, subsystem %s, os %s, checked %d syms (%d via name fallback), %d unknown, %d ordinals]" % (
+        print("%-5s %s  [machine %s, subsystem %s, os %s, checked %d syms (%d via name fallback, %d doc-overridden), %d unknown, %d ordinals]" % (
             "PASS" if r["pass"] else "FAIL", r["file"], r["machine"], r["subsystem_version"], r["os_version"],
-            r["checked_symbols"], r["fallback_symbols"], r["unknown_symbols"], r["ordinal_imports"]))
+            r["checked_symbols"], r["fallback_symbols"], r["overridden_symbols"], r["unknown_symbols"], r["ordinal_imports"]))
         for v in r["violations"]:
             print("        - " + v)
     print("AUDIT %s: %d file(s), %d failed; minos data: %s %s" % (
@@ -165,7 +182,7 @@ def main():
         data.get("source", {}).get("package"), data.get("source", {}).get("version")))
     if args.report:
         with open(args.report, "w", encoding="utf-8") as f:
-            json.dump({"pass": ok, "max_os": "6.1", "minos_source": data.get("source"), "files": results}, f, indent=2)
+            json.dump({"pass": ok, "max_os": "6.1", "minos_source": data.get("source"), "overrides_source": ov_source, "files": results}, f, indent=2)
     return 0 if ok else 1
 
 

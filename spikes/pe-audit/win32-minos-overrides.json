@@ -1,0 +1,598 @@
+{
+ "count": 96,
+ "overrides": {
+  "mswsock.dll": {
+   "AcceptEx": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "mswsock/nf-mswsock-acceptex.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "GetAcceptExSockaddrs": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "mswsock/nf-mswsock-getacceptexsockaddrs.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "TransmitFile": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "mswsock/nf-mswsock-transmitfile.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   }
+  },
+  "ws2_32.dll": {
+   "FreeAddrInfoEx": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-freeaddrinfoex.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "FreeAddrInfoExW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-freeaddrinfoex.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "FreeAddrInfoW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-freeaddrinfow.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "GetAddrInfoW": {
+    "client": "Windows\u00a0XP, Windows 8.1 [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-getaddrinfow.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "GetNameInfoW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-getnameinfow.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "InetNtopW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-inetntopw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "InetPtonW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-inetptonw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "SetAddrInfoExA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-setaddrinfoexa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "SetAddrInfoExW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-setaddrinfoexa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAAccept": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaaccept.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAAddressToStringA": {
+    "client": "Windows\u00a0XP, Windows 8.1 [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaaddresstostringw.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "WSAAddressToStringW": {
+    "client": "Windows\u00a0XP, Windows 8.1 [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaaddresstostringw.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "WSACleanup": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsacleanup.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSACloseEvent": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsacloseevent.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAConnect": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaconnect.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAConnectByList": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaconnectbylist.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAConnectByNameA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaconnectbynamew.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAConnectByNameW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaconnectbynamew.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSACreateEvent": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsacreateevent.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSADuplicateSocketA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaduplicatesocketa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSADuplicateSocketW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaduplicatesocketa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumNameSpaceProvidersA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumnamespaceprovidersw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumNameSpaceProvidersExA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumnamespaceprovidersexw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumNameSpaceProvidersExW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumnamespaceprovidersexw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumNameSpaceProvidersW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumnamespaceprovidersw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumNetworkEvents": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumnetworkevents.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumProtocolsA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumprotocolsw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEnumProtocolsW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaenumprotocolsw.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAEventSelect": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaeventselect.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAGetLastError": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsagetlasterror.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAGetOverlappedResult": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsagetoverlappedresult.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAHtonl": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsahtonl.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAHtons": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsahtons.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAIoctl": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaioctl.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAJoinLeaf": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsajoinleaf.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSALookupServiceBeginA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsalookupservicebegina.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSALookupServiceBeginW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsalookupservicebegina.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSALookupServiceEnd": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsalookupserviceend.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSALookupServiceNextA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsalookupservicenexta.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSALookupServiceNextW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsalookupservicenexta.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSANtohl": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsantohl.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSANtohs": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsantohs.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAPoll": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsapoll.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAProviderConfigChange": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaproviderconfigchange.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSARecv": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsarecv.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSARecvFrom": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsarecvfrom.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAResetEvent": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsaresetevent.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASend": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasend.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASendMsg": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasendmsg.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASendTo": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasendto.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASetEvent": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasetevent.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASetLastError": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasetlasterror.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASetServiceA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasetservicew.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASetServiceW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasetservicew.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASocketA": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasocketa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSASocketW": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsasocketa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAStartup": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsastartup.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "WSAStringToAddressA": {
+    "client": "Windows XP, Windows\u00a08.1 [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsastringtoaddressw.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "WSAStringToAddressW": {
+    "client": "Windows XP, Windows\u00a08.1 [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsastringtoaddressw.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "WSAWaitForMultipleEvents": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-wsawaitformultipleevents.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "__WSAFDIsSet": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-__wsafdisset.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "accept": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-accept.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "bind": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-bind.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "closesocket": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-closesocket.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "freeaddrinfo": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-freeaddrinfo.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getaddrinfo": {
+    "client": "Windows\u00a0XP, Windows 8.1 [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-getaddrinfo.md",
+    "metadata": "6.3",
+    "min": "5.1"
+   },
+   "gethostbyaddr": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "wsipv6ok/nf-wsipv6ok-gethostbyaddr.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "gethostbyname": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "wsipv6ok/nf-wsipv6ok-gethostbyname.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "gethostname": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-gethostname.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getnameinfo": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "ws2tcpip/nf-ws2tcpip-getnameinfo.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getpeername": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getpeername.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getprotobyname": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getprotobyname.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getprotobynumber": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getprotobynumber.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getservbyname": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getservbyname.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getservbyport": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getservbyport.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getsockname": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getsockname.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "getsockopt": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-getsockopt.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "htonl": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-htonl.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "htons": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-htons.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "inet_addr": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "wsipv6ok/nf-wsipv6ok-inet_addr.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "inet_ntoa": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "wsipv6ok/nf-wsipv6ok-inet_ntoa.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "ioctlsocket": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-ioctlsocket.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "listen": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-listen.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "ntohl": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-ntohl.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "ntohs": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-ntohs.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "recv": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-recv.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "recvfrom": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-recvfrom.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "select": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-select.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "send": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-send.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "sendto": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-sendto.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "setsockopt": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-setsockopt.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "shutdown": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-shutdown.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   },
+   "socket": {
+    "client": "Windows\u00a08.1, Windows\u00a0Vista [desktop apps \\| UWP apps]",
+    "doc": "winsock2/nf-winsock2-socket.md",
+    "metadata": "6.3",
+    "min": "6.0"
+   }
+  }
+ },
+ "source": {
+  "commit": "656e9656bfaef34dd29cd7ee9e1146aec17e924c",
+  "field": "req.target-min-winverclnt (desktop minimum = lowest Windows named in the field)",
+  "metadata": {
+   "attribute": "System.Runtime.Versioning.SupportedOSPlatformAttribute on P/Invoke methods",
+   "package": "Microsoft.Windows.SDK.Win32Metadata",
+   "repo": "https://github.com/microsoft/win32metadata",
+   "sha256": "c26f8ac7190dcd5599d074b534c5e2c1860cca84e107a63090ac22aceb7ad556",
+   "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.win32metadata/71.0.45-preview/microsoft.windows.sdk.win32metadata.71.0.45-preview.nupkg",
+   "version": "71.0.45-preview"
+  },
+  "repo": "https://github.com/MicrosoftDocs/sdk-api"
+ }
+}
