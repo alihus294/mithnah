@@ -1,0 +1,31 @@
+# Phase 2 verdict + Phase 3 orders (director)
+
+Verdict: Phase 2 accepted (core proven on real Windows i686). Fix round alongside Phase 3.
+
+## Rulings
+1. Prayer validity guard: compare UNROUNDED instants, non-strict ordering; flag only real garbage (missing value, asr before dhuhr, asr after sunset). Fallback fajr/isha are valid. No fixture city <= 65 deg may have an unavailable day; Tromso cases still flagged.
+2. Next prayer when tomorrow guarded: return today's remaining prayers; if none remain and tomorrow unavailable -> "unavailable" state, never an error.
+3. Years 0-99 not ported; dates outside 1900-2200 rejected at input boundary.
+4. Vendor fdlibm fmod; core/prayer imports nothing from platform libm; CI checks with nm.
+5. Time suppression follows README 4.3: after a decline every proposal >= 2 min suppressed 10 min from any device; fix the test.
+6. Add Suppressed outcome in core; protocol maps to applied:false reason suppressed.
+7. acknowledgeClock clears declined state. Timeout->discard wiring noted for Phase 5.
+8. Outside 1356-1500 AH, Umm al-Qura calendars fall back to civil arithmetic; nothing fails; upcoming past 2077 works.
+9. Fix correctionSettlesOn edge.
+10. Protocol Hijri correction year range 1356-1500.
+11. Content validator checks auto-content deck ids against existing decks.
+12. No system-font fallback ever. A line made only of decorative symbols is dropped by migrate.py and logged in a review file; an inline symbol with no glyph auto-hides the deck; glyph-coverage is a failing gate for visible decks.
+13. Wall text allowlist: letters, marks, numbers, punctuation, symbols, plain spaces, ZWNJ, ZWJ; reject other format/control/surrogate/private-use/unassigned; must contain >= 1 letter or number; reject U+3164, U+115F, U+1160, U+FFA0, U+2800; one C++ implementation in core tested against the same example files.
+14. Remove Qt5::GuiPrivate from production target; hygiene grep fails the build, covers <qpa/...>, no false positive on dt.time().
+15. Cold-start gate gates only when cache purge is proven; else reports "cold not achieved"; moved to the end of the job so it never skips W1, W3, installer, footprint.
+
+## Orders
+Step 1 parallel: F2-CI, F2-core, 3-0. Step 2 parallel after 3-0: 3A, 3B, 3C, 3D.
+- F2-CI (builder): tools/ci/coldstart.ps1, ci.yml, tools/content/requirements.txt (hash-pinned jsonschema), app/CMakeLists.txt, hygiene grep, tools/content/{migrate,validate}.py, content/review/. Rulings 11, 12, 14, 15 + the two CI failures. Check: all ci.yml jobs green, footprint.json inside thresholds.
+- F2-core (critical-builder): core/prayer, core/time, core/hijri, core/events, new core/common/wall_text.{h,cpp}, remote/protocol, tools/protocol/validate.mjs + tests. Rulings 1-10, 13. Checks: prayer golden 0 mismatches; zero unavailable days <= 65 deg; nm no libm in prayer objects; suppression test per README 4.3; validate.mjs with new invalid examples (U+206A-206F, U+FFF9-FFFB, noncharacters, invisible-only); C++ wall-text test reads the same example files.
+- 3-0 (critical-builder): core/storage/{file_ops.h,atomic_file.{h,cpp},win_file_ops.cpp,posix_file_ops.cpp}, tests. Injectable file ops; temp -> flush -> atomic replace (Windows write-through) keeping last-good; read main then last-good; corrupt copied aside never deleted; transient errors retried with backoff never treated as corruption; one serial write queue per file. Fault injection at every step and partial write -> read returns complete old or complete new. Green Windows CI + ASan.
+- 3A ConfigStore (critical-builder): core/config/{schema,config_store,migrations,undo,backups}. Schema v3 (all spec-domain fields + IANA zone, text size, current-month Hijri correction); bounded numbers (lat/lng ranges, (0,0) rejected, adjustments +-60, maghrib delay 0-60); unknown keys dropped; newer schema never overwritten -> read-only defined state; one mutation entry on main thread; one changed signal with diff; undo 10 excluding security+onboarding fields, coalescing same field within 2 s, nothing for no-ops/failed saves; Arabic diff summaries; 7 daily backups + 1 before each migration; no PIN hash/token in this file. Property tests; corruption/power-cut via 3-0 fault injection; undo phantom-entry and PIN cases.
+- 3B Secrets/PIN/session (critical-builder): core/security/{pbkdf2,pin,rate_limit,secrets_store,device_tokens}, core/session/session_store. PBKDF2-HMAC-SHA256 on QtCore HMAC, iteration count stored (start 120,000, report CI time); PIN 4-8 digits, sync verify, fail closed; "is PIN set" separate, never an attempt; change/clear need current PIN; rate limit 5/15 min persisted in secrets file, not reset by clock rollback; device tokens 256-bit, stored SHA-256, constant-time compare, list/revoke, max 8, 90-day sliding expiry; session writes throttled 1/2 s, resume only < 30 min old (injected clock), deck exists, page clamped. Checks: published PBKDF2 vectors; no secret in config/export/logs/signal payloads; lockout survives restart + clock rollback; session stale/missing-deck/corrupt.
+- 3C Legacy importer + custom content (critical-builder): core/config/legacy_import (placed as its own module dir core/legacy_import/ to avoid CMake conflicts), core/content/custom_store, tests/fixtures/legacy/. Import prayer-config.json schema 1 and 2 on first run when no new config; old file never modified; mapping per spec; PIN hash dropped; global Hijri offset dropped; dropped calendar ids remapped; zone from nearest city; each drop -> notice code. Custom store: title <= 200, body <= 20,000, 100 items per tab; imports mithnah.custom-content v2 and mithnah.custom-duas v1; skips existing ids; never truncates silently. Golden JSON fixtures; over-limit rejected with defined error.
+- 3D Logging + errors (builder): core/log/{logger,redact}, core/errors/{catalogue.h,messages_ar.cpp}, core/diagnostics/export. Rotating 5 x 1 MB, levels, no console; redaction of PINs/tokens/pairing codes; catalogue for every core error code (Arabic title, hint, short support code) starting from spec-renderer-1.md strings; diagnostics export as plain folder copy. Rotation test; redaction with real-format secrets; every core error code has an entry.
+- Reviews: reviewer (F2-CI, 3D); critical-reviewer A (F2-core, 3-0, 3A); critical-reviewer B (3B, 3C + refuter pass on "no secret leaves the secrets file").
