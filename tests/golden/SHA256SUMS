@@ -1,3 +1,5 @@
+5b2bea0ce16f7a37a526345940351e5eeea351a03ba2a1715c11645bebfeb1b9  ../../tests/golden/hijri-civil.json
+ccdb2a075322009e3a1b36107b8322db39681515561798304ad8eac31f69adb1  ../../tests/golden/hijri-umalqura.json
 78e38cc699a67f36a2ad8f9a668f79e8b08bd234f5cdfb5367ee53949c6a28cc  ../../tests/golden/legacy-adjustments.json
 1326879281cf3f50e37138805c67a3866144ffa34643d45ec6cbc0ab812854a4  ../../tests/golden/legacy-auto-region.json
 c912aef606db76fb64452aa3edd83fc153cf92f3b7cbdc2610b27d075f514eb6  ../../tests/golden/legacy-calc.json

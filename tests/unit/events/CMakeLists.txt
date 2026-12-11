@@ -1,0 +1,1 @@
+mithnah_add_unit_test(test_events)
