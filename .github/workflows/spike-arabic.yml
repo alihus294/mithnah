@@ -55,6 +55,11 @@ jobs:
           cache: false
           setup-python: false
 
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old Python 2.7) first in PATH; get a real Python in front of it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Locate MinGW, report toolchain
         shell: pwsh
         run: |

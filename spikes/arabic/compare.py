@@ -20,7 +20,11 @@ Checks (thresholds are fixed here, before looking at the data):
   G4  engine proof  the Windows run with -platform windows:fontengine=freetype reports QFontEngine::Freetype, the Windows default run
                     reports a different engine (GDI or DirectWrite), Linux reports Freetype.
   G5  determinism   shaping (items, glyph ids, clusters) is identical in every configuration of every platform.
-Exit code 0 iff G0, G1L, G3, G4, G5 hold and at least one font passes G1 (all configurations) and G2 (all policy configurations); --strict: every font.
+Two render paths are compared. Path A: Qt shapes (QTextLayout; Qt 5.15.2 bundles HarfBuzz 1.7.4). Path B: the app links HarfBuzz 15.0.0
+itself, shapes Qt's items and draws with QGlyphRun. G1 is evaluated for both; the exit code gates path B (the production candidate); path A is
+reported (and gates with --require-native).
+Exit code 0 iff G0, G1L, G3, G4, G5 hold and at least one font passes G1 (all configurations) and G2 (all policy configurations) on path B;
+--strict: every font; --require-native: path A as well.
 """
 import argparse, glob, json, os, random, re, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -203,6 +207,10 @@ def selftest():
 
 # ---------------------------------------------------------------- main
 
+FAMILY_NAME = {'qt-bundled-harfbuzz': 'A', 'app-harfbuzz': 'B'}
+FAMILY_TITLE = {'A': 'path A: Qt shapes (QTextLayout, HarfBuzz 1.7.4 bundled in Qt 5.15.2)',
+                'B': 'path B: app-owned HarfBuzz 15.0.0 shapes, QGlyphRun draws'}
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('dirs', nargs='*')
@@ -211,6 +219,7 @@ def main():
     ap.add_argument('--reference-legacy', default=os.path.join(HERE, 'reference-hb174.json'))
     ap.add_argument('--report-dir', default=None)
     ap.add_argument('--strict', action='store_true', help='every font must pass G1 and G2 (default: at least one)')
+    ap.add_argument('--require-native', action='store_true', help='path A (Qt-native shaping) must pass G1 too (default: reported only)')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args()
     if a.selftest:
@@ -230,104 +239,121 @@ def main():
         assert r['meta']['strings_sha256'] == strings_sha, 'reference was built from different strings.json: regenerate it'
         for k, v in r['meta']['fonts_sha256'].items():
             assert any(v == s for s in sums.values()), 'reference font hash unknown: ' + k
-    configs = [('linux/' + n, d, doc) for n, (d, doc) in linux.items()] + [('windows/' + n, d, doc) for n, (d, doc) in windows.items()]
-    fonts = [f['key'] for f in configs[0][2]['fonts']]
-    report = dict(configs={}, gates={}, thresholds=dict(ink_max=INK_MAX, pixel_material=PIX_MATERIAL, pixel_max_fraction=PIX_MAX_FRAC, bbox_tol=BBOX_TOL))
+    configs = [dict(name=pl + '/' + n, dir=d, doc=doc, platform=pl, policy=bool(doc['meta'].get('policy')),
+                    fam=FAMILY_NAME.get(doc['meta'].get('shaper', 'qt-bundled-harfbuzz'), '?'))
+               for pl, cs in (('linux', linux), ('windows', windows)) for n, (d, doc) in cs.items()]
+    fonts = [f['key'] for f in configs[0]['doc']['fonts']]
+    report = dict(configs={}, thresholds=dict(ink_max=INK_MAX, pixel_material=PIX_MATERIAL, pixel_max_fraction=PIX_MAX_FRAC, bbox_tol=BBOX_TOL, position_tol_px=POS_TOL))
     lines = []
     def out(s=''):
         lines.append(s); print(s)
 
-    font_ok = {f: True for f in fonts}
-    g0 = g1l = g5 = True
-    n_policy = 0
+    g0 = True
+    g1l = True
+    ok_font = {fam: {f: True for f in fonts} for fam in 'AB'}     # G1 on every config + G2 on every policy config
+    n_policy = {'A': 0, 'B': 0}
     out('== per configuration')
-    for name, d, doc in configs:
-        m = doc['meta']
+    for c in configs:
+        doc, d, m = c['doc'], c['dir'], c['doc']['meta']
         eng = sorted({f['engine']['type'] for f in doc['fonts']})
-        out('%s: Qt %s, platform=%s, hinting=%s, engine=%s, %d fonts x %d strings, cmd: %s' % (
-            name, m['qt_version'], m['platform'], m['hinting'], '/'.join(eng), len(doc['fonts']), len(doc['results']) // len(doc['fonts']), m['command_line'].split(' ', 1)[1] if ' ' in m['command_line'] else ''))
-        c = report['configs'][name] = {}
-        f0 = check_integrity(name, doc, a.fonts, sums)
+        out('%s [%s]: Qt %s, platform=%s, hinting=%s, engine=%s, %d fonts x %d strings%s' % (
+            c['name'], c['fam'], m['qt_version'], m['platform'], m['hinting'], '/'.join(eng), len(doc['fonts']), len(doc['results']) // len(doc['fonts']),
+            ', policy=' + m['policy'] if c['policy'] else ''))
+        out('    cmd: ' + m['command_line'])
+        rec = report['configs'][c['name']] = dict(family=c['fam'], policy=m.get('policy') or None, engines=eng)
+        f0 = check_integrity(c['name'], doc, a.fonts, sums)
         f1, madv, moff = check_glyphs(doc, ref_m)
-        f1l, madv_l, moff_l = check_glyphs(doc, ref_l)
-        f2, st2 = check_clipping(d, doc)
         bad_png = png_spot_check(d, doc)
-        is_policy = bool(m.get('policy'))
-        c.update(policy=m.get('policy') or None, G0=len(f0), G1=len(f1), G1L=len(f1l), G2=len(f2), png_mismatch=bad_png, max_adv_diff_px_vs_modern=madv, max_offset_diff_px_vs_modern=moff,
-                 max_adv_diff_px_vs_hb174=madv_l, max_offset_diff_px_vs_hb174=moff_l, clipping=st2)
+        f2, st2 = check_clipping(d, doc)
         g0 &= not f0 and not bad_png
-        g1l &= not f1l
         out('  G0 integrity: %s%s' % ('PASS' if not f0 and not bad_png else 'FAIL', '' if not (f0 or bad_png) else '  ' + '; '.join('%s/%s: %s' % x for x in f0[:5]) + (' PNG!=gray.z: %s' % bad_png if bad_png else '')))
-        by_font = {}
-        for fl in f1: by_font.setdefault(fl[0], []).append(fl)
-        out('  G1 vs HarfBuzz %s: %s' % (ref_m['meta']['harfbuzz'], ', '.join('%s %s' % (f, 'PASS' if f not in by_font else 'FAIL(%d items)' % len(by_font[f])) for f in fonts)))
-        out('  G1L vs HarfBuzz 1.7.4 (Qt-bundled): %s   (max |advance| diff %.3f px, offset %.3f px vs 1.7.4; %.3f / %.3f vs modern)' % (
-            'PASS' if not f1l else 'FAIL(%d)' % len(f1l), madv_l, moff_l, madv, moff))
+        by1 = {}
+        for fl in f1: by1.setdefault(fl[0], []).append(fl)
+        out('  G1 vs HarfBuzz %s: %s   (max |advance| diff %.3f px, offset %.3f px)' % (ref_m['meta']['harfbuzz'], ', '.join(
+            '%s %s' % (f, 'PASS' if f not in by1 else 'FAIL(%d items)' % len(by1[f])) for f in fonts), madv, moff))
+        rec.update(G0=len(f0), png_mismatch=bad_png, G1=len(f1), G1_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f1],
+                   G0_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f0], max_adv_diff_px=madv, max_offset_diff_px=moff)
+        if c['fam'] == 'A':
+            f1l, madv_l, moff_l = check_glyphs(doc, ref_l)
+            g1l &= not f1l
+            out('  G1L vs HarfBuzz 1.7.4 (the version bundled in Qt): %s   (max |advance| diff %.3f px, offset %.3f px)' % ('PASS' if not f1l else 'FAIL(%d)' % len(f1l), madv_l, moff_l))
+            rec.update(G1L=len(f1l), G1L_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f1l])
         by2 = {}
         for fl in f2: by2.setdefault(fl[0], []).append(fl)
-        out('  G2 clipping, %s line box%s: %s' % ('POLICY' if is_policy else 'native', ' (%s)' % m['policy'] if is_policy else '', ', '.join('%s %s' % (f, 'PASS' if f not in by2 else (
-            'FAIL(%d/%d lines)' % (st2[f]['failing_lines'], st2[f]['lines'])) + ('' if is_policy else ' needs +%d px above, +%d below (%.2f / %.2f em)' % (
+        out('  G2 clipping, %s line box: %s' % ('POLICY' if c['policy'] else 'native', ', '.join('%s %s' % (f, 'PASS' if f not in by2 else (
+            'FAIL(%d/%d lines)' % (st2[f]['failing_lines'], st2[f]['lines'])) + ('' if c['policy'] else ' needs +%d px above, +%d below (%.2f / %.2f em)' % (
                 st2[f]['top'], st2[f]['bottom'], st2[f]['top'] / m['pixel_size'], st2[f]['bottom'] / m['pixel_size']))) for f in fonts)))
+        rec.update(G2=len(f2), G2_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f2], clipping=st2)
         for f in fonts:
-            if f in by_font or (is_policy and f in by2): font_ok[f] = False
-        if is_policy: n_policy += 1
-        c['G1_failures'] = [dict(font=x[0], id=x[1], why=x[2]) for x in f1]
-        c['G1L_failures'] = [dict(font=x[0], id=x[1], why=x[2]) for x in f1l]
-        c['G2_failures'] = [dict(font=x[0], id=x[1], why=x[2]) for x in f2]
-        c['G0_failures'] = [dict(font=x[0], id=x[1], why=x[2]) for x in f0]
+            if f in by1 or (c['policy'] and f in by2): ok_font[c['fam']][f] = False
+        if c['policy']: n_policy[c['fam']] += 1
 
-    out('== G5 shaping identical across configurations')
-    base_name, _, base = configs[0]
-    BR = index_results(base)
-    for name, _, doc in configs[1:]:
-        diffs = [k for k, r in index_results(doc).items() if shape_sig(r) != shape_sig(BR[k])]
-        out('  %s vs %s: %s' % (name, base_name, 'PASS' if not diffs else 'FAIL %d (font,string) pairs, e.g. %s' % (len(diffs), diffs[:3])))
-        g5 &= not diffs
+    out('== G5 shaping identical across configurations of the same path')
+    g5 = True
+    for fam in 'AB':
+        cs = [c for c in configs if c['fam'] == fam]
+        if len(cs) < 2: continue
+        BR = index_results(cs[0]['doc'])
+        for c in cs[1:]:
+            diffs = [k for k, r in index_results(c['doc']).items() if shape_sig(r) != shape_sig(BR[k])]
+            out('  [%s] %s vs %s: %s' % (fam, c['name'], cs[0]['name'], 'PASS' if not diffs else 'FAIL %d (font,string) pairs, e.g. %s' % (len(diffs), diffs[:3])))
+            g5 &= not diffs
 
-    out('== G4 font engine proof (QFontEngine::type() of the engine that shaped and drew the text)')
-    types = {n: sorted({f['engine']['type'] for f in doc['fonts']}) for n, _, doc in configs if not doc['meta'].get('policy')}
-    for n, _, doc in configs:
-        if n in types: out('  %-34s %-12s QT_QPA_PLATFORM=%s platform=%s hinting=%s' % (n, '/'.join(types[n]), doc['meta']['env_QT_QPA_PLATFORM'] or '-', doc['meta']['platform'], doc['meta']['hinting']))
-    win_ft = [n for n in types if n.startswith('windows/') and types[n] == ['Freetype']]
-    win_other = [n for n in types if n.startswith('windows/') and types[n] != ['Freetype']]
-    lin_ft = [n for n in types if n.startswith('linux/') and types[n] == ['Freetype']]
-    g4 = bool(win_ft and win_other and lin_ft)
-    out('  G4: %s (windows freetype runs: %s; windows runs on another engine: %s; linux freetype: %s)' % ('PASS' if g4 else 'FAIL', win_ft, win_other, lin_ft))
+    out('== G4 font engine proof (QFontEngine::type() of the engine that shaped/drew the text, native runs)')
+    native = [c for c in configs if not c['policy']]
+    for c in native:
+        t = sorted({f['engine']['type'] for f in c['doc']['fonts']})
+        c['types'] = t
+        out('  %-36s [%s] %-12s QT_QPA_PLATFORM=%s platform=%s hinting=%s' % (c['name'], c['fam'], '/'.join(t), c['doc']['meta']['env_QT_QPA_PLATFORM'] or '-', c['doc']['meta']['platform'], c['doc']['meta']['hinting']))
+    g4 = True
+    for fam in 'AB':
+        wft = [c['name'] for c in native if c['fam'] == fam and c['platform'] == 'windows' and c['types'] == ['Freetype']]
+        wot = [c['name'] for c in native if c['fam'] == fam and c['platform'] == 'windows' and c['types'] != ['Freetype']]
+        lft = [c['name'] for c in native if c['fam'] == fam and c['platform'] == 'linux' and c['types'] == ['Freetype']]
+        okf = bool(wft and wot and lft)
+        g4 &= okf
+        out('  G4 [%s]: %s (windows FreeType: %s; windows other engine: %s; linux FreeType: %s)' % (fam, 'PASS' if okf else 'FAIL', wft, wot, lft))
+        # the command line must really contain the option that selected the engine
+        for c in native:
+            if c['fam'] == fam and c['platform'] == 'windows':
+                has = 'fontengine=freetype' in c['doc']['meta']['command_line']
+                if has != (c['types'] == ['Freetype']):
+                    out('  ! %s: command line %s fontengine=freetype but engine is %s' % (c['name'], 'has' if has else 'lacks', c['types'])); g4 = False
 
-    out('== G3 pixels: Linux FreeType vs Windows FreeType (natural.png, hinting none)')
-    g3 = False
-    pix = {}
-    if lin_ft and win_ft:
-        la = [c for c in configs if c[0] == lin_ft[0]][0]
-        for wname in win_ft:
-            wc = [c for c in configs if c[0] == wname][0]
-            f3, per_font = check_pixels(la[1], la[2], wc[1], wc[2])
-            g3 = not f3
-            pix[wname] = per_font
-            out('  %s vs %s: %s' % (la[0], wname, 'PASS' if not f3 else 'FAIL (%d images)' % len(f3)))
-            for f, s in per_font.items(): out('    %-26s %d images, %d bit-identical, max material-pixel fraction %.4f%%, max mean|diff| %.3f, max bbox delta %d px' % (
-                f, s['images'], s['identical'], 100 * s['max_frac'], s['max_mean_abs'], s['max_bbox_delta']))
-            for x in f3[:8]: out('    ! %s/%s %s' % x)
-        report['gates']['G3_failures'] = [dict(font=x[0], id=x[1], why=x[2]) for x in f3]
-    report['pixel_stats'] = pix
-    if win_other and win_ft:
-        out('  informational, same Windows machine: other engine vs FreeType')
-        wf = [c for c in configs if c[0] == win_ft[0]][0]
-        for wname in win_other:
-            wc = [c for c in configs if c[0] == wname][0]
-            _, per_font = check_pixels(wf[1], wf[2], wc[1], wc[2])
-            for f, s in per_font.items(): out('    %s %-26s %d images, %d identical, max material fraction %.3f%%, max mean|diff| %.3f, max bbox delta %d px' % (
-                wname, f, s['images'], s['identical'], 100 * s['max_frac'], s['max_mean_abs'], s['max_bbox_delta']))
+    out('== G3 pixels: Linux FreeType vs Windows FreeType (natural.png, native line box, hinting none)')
+    g3 = True
+    pix = report['pixel_stats'] = {}
+    for fam in 'AB':
+        lin = [c for c in native if c['fam'] == fam and c['platform'] == 'linux' and c['types'] == ['Freetype']]
+        win = [c for c in native if c['fam'] == fam and c['platform'] == 'windows' and c['types'] == ['Freetype']]
+        if not (lin and win):
+            out('  [%s] no pair' % fam); g3 = False; continue
+        f3, per_font = check_pixels(lin[0]['dir'], lin[0]['doc'], win[0]['dir'], win[0]['doc'])
+        g3 &= not f3
+        pix[fam] = per_font
+        out('  [%s] %s vs %s: %s' % (fam, lin[0]['name'], win[0]['name'], 'PASS' if not f3 else 'FAIL (%d images)' % len(f3)))
+        for f, st in per_font.items(): out('      %-26s %d images, %d bit-identical, max material-pixel fraction %.4f%%, max mean|diff| %.3f, max bbox delta %d px' % (
+            f, st['images'], st['identical'], 100 * st['max_frac'], st['max_mean_abs'], st['max_bbox_delta']))
+        for x in f3[:6]: out('      ! %s/%s %s' % x)
+        report.setdefault('G3_failures', {})[fam] = [dict(font=x[0], id=x[1], why=x[2]) for x in f3]
+        wf = win[0]
+        for oc in [c for c in native if c['fam'] == fam and c['platform'] == 'windows' and c['types'] != ['Freetype']]:
+            _, pf = check_pixels(wf['dir'], wf['doc'], oc['dir'], oc['doc'])
+            for f, st in pf.items(): out('      (info) %s vs FreeType, %-24s %d images, %d identical, max material fraction %.3f%%, max mean|diff| %.3f, max bbox delta %d px' % (
+                oc['name'], f, st['images'], st['identical'], 100 * st['max_frac'], st['max_mean_abs'], st['max_bbox_delta']))
 
-    out('== verdict per font (G1 + G2 on every configuration)')
-    for f in fonts: out('  %-26s %s' % (f, 'PASS' if font_ok[f] else 'FAIL'))
-    any_font = any(font_ok.values())
-    all_font = all(font_ok.values())
-    gates = dict(G0=g0, G1L=g1l, G3=g3, G4=g4, G5=g5, fonts_passing=[f for f in fonts if font_ok[f]], fonts_failing=[f for f in fonts if not font_ok[f]])
-    report['gates'].update(gates)
-    ok = g0 and g1l and g3 and g4 and g5 and n_policy >= 2 and (all_font if a.strict else any_font)
-    out('== RESULT: %s   (G0 %s, G1L %s, G3 %s, G4 %s, G5 %s, fonts passing G1+G2: %d/%d%s)' % (
-        'PASS' if ok else 'FAIL', *('ok' if x else 'FAIL' for x in (g0, g1l, g3, g4, g5)), sum(font_ok.values()), len(fonts), ', strict' if a.strict else ''))
+    out('== verdict per font (G1 on every configuration + G2 on every policy configuration of that path)')
+    for fam in 'AB':
+        out('  %s' % FAMILY_TITLE[fam])
+        for f in fonts: out('    %-26s %s' % (f, 'PASS' if ok_font[fam][f] else 'FAIL'))
+    passing = {fam: [f for f in fonts if ok_font[fam][f]] for fam in 'AB'}
+    need = lambda fam: (len(passing[fam]) == len(fonts)) if a.strict else bool(passing[fam])
+    path_ok = {'A': need('A') and n_policy['A'] >= 2, 'B': need('B') and n_policy['B'] >= 2}
+    ok = g0 and g1l and g3 and g4 and g5 and path_ok['B'] and (path_ok['A'] or not a.require_native)
+    report['gates'] = dict(G0=g0, G1L=g1l, G3=g3, G4=g4, G5=g5, fonts_passing=passing, path_ok=path_ok, require_native=a.require_native, strict=a.strict)
+    out('== RESULT: %s   (G0 %s, G1L %s, G3 %s, G4 %s, G5 %s; path B %s with %d/%d fonts passing G1+G2; path A (Qt-native) %s with %d/%d fonts%s)' % (
+        'PASS' if ok else 'FAIL', *('ok' if x else 'FAIL' for x in (g0, g1l, g3, g4, g5)), 'PASS' if path_ok['B'] else 'FAIL', len(passing['B']), len(fonts),
+        'PASS' if path_ok['A'] else 'FAIL', len(passing['A']), len(fonts), '' if a.require_native else ', reported only (use --require-native to gate)'))
     rd = a.report_dir or os.path.join(os.path.dirname(os.path.abspath(a.dirs[0])), 'report')
     os.makedirs(rd, exist_ok=True)
     report['result'] = 'PASS' if ok else 'FAIL'
