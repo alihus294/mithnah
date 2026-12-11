@@ -38,7 +38,7 @@ foreach(_dir IN LISTS _core_children)
 endforeach()
 
 # Vendored code: directory -> target name.
-foreach(_entry IN ITEMS third_party/fdlibm:fdlibm)
+foreach(_entry IN ITEMS third_party/fdlibm:fdlibm third_party/monocypher:monocypher third_party/miniz:miniz)
   string(REPLACE ":" ";" _pair "${_entry}")
   list(GET _pair 0 _dir)
   list(GET _pair 1 _target)
