@@ -208,7 +208,10 @@ $null = Save-Desktop (Join-Path $OutDir 'desktop.png')
 $startup = Get-KvFile "$tickIdle.startup"
 Check 'font_engine_is_freetype' ($startup -ne $null -and $startup.engine -eq 'Freetype') $(if ($startup) { $startup.engine } else { $null }) 'Freetype'
 Check 'font_hinting_is_none' ($startup -ne $null -and $startup.hinting -eq 'none') $(if ($startup) { $startup.hinting } else { $null }) 'none'
-$cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
+# Fresh Process object for the CPU readings: the object returned by Start-Process -PassThru read 0 over a 60 s window in CI run 48833115468
+# although the app painted ~22 times per second (the throttled run, which uses GetProcessById, measured 0.68%).
+$cpuProc = [Diagnostics.Process]::GetProcessById($p.Id)
+$cpu0 = $cpuProc.TotalProcessorTime; $t0 = Get-Date
 $pws = @()
 $end = $t0.AddSeconds($IdleSeconds)
 while ((Get-Date) -lt $end) {
@@ -217,7 +220,7 @@ while ((Get-Date) -lt $end) {
   Start-Sleep -Seconds 5
   $p.Refresh()
 }
-$cpu1 = $p.TotalProcessorTime; $t1 = Get-Date
+$cpuProc.Refresh(); $cpu1 = $cpuProc.TotalProcessorTime; $t1 = Get-Date
 $p.Refresh()
 $cpuPct = [math]::Round((($cpu1 - $cpu0).TotalSeconds / ($t1 - $t0).TotalSeconds) * 100, 3)
 $pwsMax = if ($pws.Count) { ($pws | Measure-Object -Maximum).Maximum } else { $null }
@@ -227,6 +230,7 @@ Check 'idle_window_process_alive_throughout' ($aliveAtEnd -and $pws.Count -ge ($
 $ws64 = [math]::Round($p.WorkingSet64 / 1MB, 2); $pm64 = [math]::Round($p.PrivateMemorySize64 / 1MB, 2)
 Check 'private_working_set_mb_max' ($pwsMax -ne $null -and $pwsMax -le $T.private_ws_mb_max) $pwsMax $T.private_ws_mb_max
 Check 'idle_cpu_percent_of_one_core' ($cpuPct -le $T.idle_cpu_pct_max) $cpuPct $T.idle_cpu_pct_max
+Check 'idle_cpu_measurement_is_live' (($cpu1 - $cpu0).TotalMilliseconds -gt 0) (($cpu1 - $cpu0).TotalMilliseconds) '> 0 ms of CPU time over the window (a frozen counter must not pass as 0%)'
 Check 'screenshot_written' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 10000) $(if (Test-Path $shot) { (Get-Item $shot).Length } else { 0 }) '>10000 bytes'
 if (-not $p.WaitForExit(($runFor + 30) * 1000)) { $p.Kill(); Check 'clean_exit' $false 'timeout' 0 } else { Check 'clean_exit' ($p.ExitCode -eq 0) $p.ExitCode 0 }
 $R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct
