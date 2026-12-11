@@ -133,6 +133,7 @@ struct Options {
     int margin = 24;      // natural.png margin
     int pad = 48;         // bands.png padding around each line rectangle
     int sheetPer = 6;     // strings per contact sheet
+    QString onlyFont;     // when set, only fonts whose file base name starts with this are rendered
 };
 
 QJsonObject dumpItems(QTextLayout& tl, QJsonObject* engineInfo, QSet<QString>* missing) {
@@ -404,12 +405,13 @@ int main(int argc, char** argv) {
         else if (a == "--hinting") o.hintingNone = (next() == "none");
         else if (a == "--size") o.pixelSize = next().toInt();
         else if (a == "--width") o.wrapWidth = next().toInt();
+        else if (a == "--only-font") o.onlyFont = next();
         else if (a == "--sheet-per") o.sheetPer = qMax(1, next().toInt());
         else { err() << "unknown argument " << a << "\n"; err().flush(); return 2; }
     }
     if (o.strings.isEmpty() || o.fontsDir.isEmpty() || o.out.isEmpty()) {
         err() << "argc=" << argc << " args=[" << args.join(" | ") << "] strings=" << o.strings << " fonts=" << o.fontsDir << " out=" << o.out << "\n";
-        err() << "usage: arabic-render --strings strings.json --fonts DIR --out DIR [--label L] [--hinting none|default] [--size 56] [--width 1600] [--policy line-box-policy.json | --line-box native|policy|extents|measured] [--set main|heldout] [--sheet-per 6]\n";
+        err() << "usage: arabic-render --strings strings.json --fonts DIR --out DIR [--label L] [--hinting none|default] [--size 56] [--width 1600] [--policy line-box-policy.json | --line-box native|policy|extents|measured] [--set main|heldout] [--sheet-per 6] [--only-font KEYPREFIX]\n";
         err().flush();
         return 2;
     }
@@ -422,6 +424,7 @@ int main(int argc, char** argv) {
     QVector<Font> fonts;
     const QStringList ttfs = QDir(o.fontsDir).entryList({QStringLiteral("*.ttf")}, QDir::Files, QDir::Name);
     for (const QString& f : ttfs) {
+        if (!o.onlyFont.isEmpty() && !QFileInfo(f).completeBaseName().startsWith(o.onlyFont)) continue;
         const int id = QFontDatabase::addApplicationFont(QDir(o.fontsDir).filePath(f));
         if (id < 0) { err() << "addApplicationFont failed: " << f << "\n"; err().flush(); return 3; }
         Font ft;

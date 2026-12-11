@@ -4,7 +4,7 @@
 # windows : official Qt win32_mingw81 -> renders with the default engine (2 hinting settings) and with -platform windows:fontengine=freetype
 # compare : HarfBuzz references (pinned uharfbuzz + HarfBuzz 1.7.4) and spikes/arabic/compare.py over both
 # 0a-2    : path A on transform.py(strings.json) and transform.py(heldout_strings.json): the same renders on both platforms, gated by
-#           compare.py --require-native --font ScheherazadeNew --transform (and reported for all three fonts)
+#           compare.py --require-native --font ScheherazadeNew --transform [--marks arabic --gate-box measured --exempt-ring-digit]
 name: spike-arabic
 
 on:
@@ -119,25 +119,30 @@ jobs:
               if ($LASTEXITCODE) { throw "arabic-render failed for $label (exit $LASTEXITCODE)" }
             }
           }
-          # Phase 0a-2: path A on the pack-time transformed text, FreeType + hinting none, native / font-extents / measured line boxes.
+          # Phase 0a-2: path A on the pack-time transformed text, Scheherazade New only, FreeType + hinting none.
+          # marks waqf = canonical rule (U+06D6..U+06DC): native + font-extents line box; marks arabic = proposed amendment: native + font-extents + measured.
           # main set = transform(strings.json) at 56 px, width 1600; held-out set = transform(heldout_strings.json) at the wall size 102 px, width 1920.
           python spikes/arabic/transform.py --selftest
           if ($LASTEXITCODE) { throw "transform selftest failed" }
           New-Item -ItemType Directory -Force out/arabic/strings | Out-Null
-          python spikes/arabic/transform.py --strings spikes/arabic/strings.json --out out/arabic/strings/strings.transformed.json
-          if ($LASTEXITCODE) { throw "transform failed" }
-          python spikes/arabic/transform.py --strings spikes/arabic/heldout_strings.json --out out/arabic/strings/heldout.transformed.json
-          if ($LASTEXITCODE) { throw "transform failed (held-out)" }
-          foreach ($box in @('native', 'extents', 'measured')) {
-            $m = @('-platform', 'windows:fontengine=freetype', '--fonts', 'spikes/arabic/fonts', '--hinting', 'none', '--shaper', 'qt', '--line-box', $box)
-            $a1 = $m + @('--strings', 'out/arabic/strings/strings.transformed.json', '--set', 'main', '--out', "out/arabic/windows/tr-main-$box", '--label', "windows-tr-main-$box")
-            "== $exe $($a1 -join ' ')"
-            & $exe @a1
-            if ($LASTEXITCODE) { throw "arabic-render failed for tr-main-$box (exit $LASTEXITCODE)" }
-            $a2 = $m + @('--strings', 'out/arabic/strings/heldout.transformed.json', '--set', 'heldout', '--size', '102', '--width', '1920', '--sheet-per', '3', '--out', "out/arabic/windows/tr-held-$box", '--label', "windows-tr-held-$box")
-            "== $exe $($a2 -join ' ')"
-            & $exe @a2
-            if ($LASTEXITCODE) { throw "arabic-render failed for tr-held-$box (exit $LASTEXITCODE)" }
+          foreach ($marks in @('waqf', 'arabic')) {
+            python spikes/arabic/transform.py --marks $marks --strings spikes/arabic/strings.json --out "out/arabic/strings/strings.transformed-$marks.json"
+            if ($LASTEXITCODE) { throw "transform failed" }
+            python spikes/arabic/transform.py --marks $marks --strings spikes/arabic/heldout_strings.json --out "out/arabic/strings/heldout.transformed-$marks.json"
+            if ($LASTEXITCODE) { throw "transform failed (held-out)" }
+            $boxes = @('native', 'extents')
+            if ($marks -eq 'arabic') { $boxes += 'measured' }
+            foreach ($box in $boxes) {
+              $m = @('-platform', 'windows:fontengine=freetype', '--fonts', 'spikes/arabic/fonts', '--only-font', 'ScheherazadeNew', '--hinting', 'none', '--shaper', 'qt', '--line-box', $box)
+              $a1 = $m + @('--strings', "out/arabic/strings/strings.transformed-$marks.json", '--set', 'main', '--out', "out/arabic/windows/tr-$marks-main-$box", '--label', "windows-tr-$marks-main-$box")
+              "== $exe $($a1 -join ' ')"
+              & $exe @a1
+              if ($LASTEXITCODE) { throw "arabic-render failed for tr-$marks-main-$box (exit $LASTEXITCODE)" }
+              $a2 = $m + @('--strings', "out/arabic/strings/heldout.transformed-$marks.json", '--set', 'heldout', '--size', '102', '--width', '1920', '--sheet-per', '3', '--out', "out/arabic/windows/tr-$marks-held-$box", '--label', "windows-tr-$marks-held-$box")
+              "== $exe $($a2 -join ' ')"
+              & $exe @a2
+              if ($LASTEXITCODE) { throw "arabic-render failed for tr-$marks-held-$box (exit $LASTEXITCODE)" }
+            }
           }
           Get-ChildItem out/arabic/windows -Directory | ForEach-Object { '{0}: {1} files' -f $_.Name, (Get-ChildItem $_.FullName -Recurse -File).Count }
 
@@ -176,25 +181,28 @@ jobs:
           python spikes/arabic/reference.py --plan "$plan" --engine hb174 --hb174-bin out/arabic/hb174-shape --out out/arabic/ref-hb174.json
           cmp out/arabic/ref-modern.json spikes/arabic/reference-modern.json
           cmp out/arabic/ref-hb174.json spikes/arabic/reference-hb174.json
-          # 0a-2: references of the transformed strings (main set, held-out set); the transformed text is regenerated here from the sources
+          # 0a-2: references of the transformed strings (both mark sets, main set and held-out set); the plan = the Linux native run of the same strings
           mkdir -p out/arabic/strings
-          python spikes/arabic/transform.py --strings spikes/arabic/strings.json --out out/arabic/strings/strings.transformed.json
-          python spikes/arabic/transform.py --strings spikes/arabic/heldout_strings.json --out out/arabic/strings/heldout.transformed.json
-          for item in main:strings.transformed:tr-main:reference-%s-transformed held:heldout.transformed:tr-held:reference-%s-heldout-transformed; do
-            IFS=: read -r name str dir ref <<< "$item"
+          for marks in waqf arabic; do
+            python spikes/arabic/transform.py --marks $marks --strings spikes/arabic/strings.json --out out/arabic/strings/strings.transformed-$marks.json
+            python spikes/arabic/transform.py --marks $marks --strings spikes/arabic/heldout_strings.json --out out/arabic/strings/heldout.transformed-$marks.json
             for eng in modern hb174; do
-              out=out/arabic/$(printf "$ref" $eng).json
-              python spikes/arabic/reference.py --plan out/arabic/linux/$dir-native/glyphs.json --strings out/arabic/strings/$str.json --engine $eng --hb174-bin out/arabic/hb174-shape --out $out
-              cmp $out spikes/arabic/$(printf "$ref" $eng).json
+              python spikes/arabic/reference.py --plan out/arabic/linux/tr-$marks-main-native/glyphs.json --strings out/arabic/strings/strings.transformed-$marks.json --engine $eng --hb174-bin out/arabic/hb174-shape --out out/arabic/ref-$eng-transformed-$marks.json
+              cmp out/arabic/ref-$eng-transformed-$marks.json spikes/arabic/reference-$eng-transformed-$marks.json
+              python spikes/arabic/reference.py --plan out/arabic/linux/tr-$marks-held-native/glyphs.json --strings out/arabic/strings/heldout.transformed-$marks.json --engine $eng --hb174-bin out/arabic/hb174-shape --out out/arabic/ref-$eng-heldout-transformed-$marks.json
+              cmp out/arabic/ref-$eng-heldout-transformed-$marks.json spikes/arabic/reference-$eng-heldout-transformed-$marks.json
             done
           done
       - name: 'compare.py (the gate, path B, untransformed strings)'
         run: python spikes/arabic/compare.py out/arabic/linux out/arabic/windows --report-dir out/arabic/report
-      - name: 'compare.py 0a-2 (path A, Scheherazade New, pack-time transform, held-out set, both platforms)'
-        run: python spikes/arabic/compare.py --require-native --font ScheherazadeNew --transform out/arabic/linux out/arabic/windows --report-dir out/arabic/report
-      - name: 'compare.py 0a-2, all three fonts (information only, may fail for Amiri and Noto Naskh)'
+      # 0a-2, the order as written: canonical rule (marks U+06D6..U+06DC), line box from the font extents (hhea/OS/2), no exemption. Expected to FAIL (see the report);
+      # continue-on-error keeps the evidence without turning the workflow red.
+      - name: 'compare.py 0a-2 STRICT (order as written; expected to fail)'
         continue-on-error: true
-        run: python spikes/arabic/compare.py --require-native --transform out/arabic/linux out/arabic/windows --report-dir out/arabic/report-allfonts
+        run: python spikes/arabic/compare.py --require-native --font ScheherazadeNew --transform out/arabic/linux out/arabic/windows --report-dir out/arabic/report-strict
+      # 0a-2 with the three amendments the director has to decide on: all Arabic marks, measured line box, digit-before-U+06DD exemption.
+      - name: 'compare.py 0a-2 AMENDED (marks arabic, measured line box, ring-digit exemption)'
+        run: python spikes/arabic/compare.py --require-native --font ScheherazadeNew --transform --marks arabic --gate-box measured --exempt-ring-digit out/arabic/linux out/arabic/windows --report-dir out/arabic/report-amended
       - name: Self test
         run: python spikes/arabic/compare.py --selftest
       - uses: actions/upload-artifact@v4
@@ -205,8 +213,8 @@ jobs:
             out/arabic/linux
             out/arabic/windows
             out/arabic/report
-            out/arabic/report-allfonts
+            out/arabic/report-strict
+            out/arabic/report-amended
             out/arabic/strings
-            out/arabic/ref-modern.json
-            out/arabic/ref-hb174.json
+            out/arabic/ref-*.json
           if-no-files-found: warn

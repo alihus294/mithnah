@@ -28,13 +28,14 @@ Exit code 0 iff G0, G1L, G3, G4, G5 hold and at least one font passes G1 (all co
 
 Phase 0a-2 (path A is the decision; text is transformed at pack time):
   --transform     evaluates the runs that rendered transform.py(strings.json) (73 strings, 56 px, width 1600) and transform.py(heldout_strings.json)
-                  (40 strings never used to build the transform or the line box, wall size, wrapped at 1920 px); references are
-                  reference-{modern,hb174}[-heldout]-transformed.json. Path A becomes the gated path, both sets and both platforms are required.
+                  (40 strings never used to build the transform or the line box, wall size, wrapped at 1920 px); --marks waqf|arabic picks the
+                  transform.py mark set the renders used; references are reference-{modern,hb174}[-heldout]-transformed-{waqf,arabic}.json. Path A becomes the gated path, both sets and both platforms are required.
   --font KEY      restricts every check and the verdict to fonts whose key starts with KEY (e.g. ScheherazadeNew)
   Line boxes (meta.line_box of a run): native = QTextLine box (reported); extents = ascent/descent/lineGap/side from the font's own hhea, OS/2 and
-  head tables (reported with the room it lacks); measured = extents united with the real glyph bounds of each wrapped line (gating, as is the
-  old fitted "policy"). G2 on a gating box: any ink outside the box by 1 px or more fails.
-  G1 exemption EXEMPT_RING_DIGIT (listed in the output, counted in the report): see the constant below.
+  head tables; measured = extents united with the real glyph bounds of each wrapped line; policy = the old fitted numbers. --gate-box picks the one
+  whose G2 gates (default policy, extents with --transform); the others are reported with the room they lack. Any ink outside the gating box
+  by 1 px or more fails.
+  --exempt-ring-digit: G1 exemption EXEMPT_RING_DIGIT (listed in the output, counted in the report); off by default: see the constant below.
   Checks that do not depend on the strings (G4) use every run found; G3/G5 are evaluated per path and per set.
 """
 import argparse, glob, hashlib, json, os, random, re, sys, zlib
@@ -99,9 +100,10 @@ def check_integrity(name, doc, fonts_dir, sums):
                 fails.append((r['font'], r['id'], '.notdef glyph at item %d' % it['start']))
     return fails
 
-def check_glyphs(doc, ref, texts=None, exempt=None, with_positions=False):
+def check_glyphs(doc, ref, texts=None, exempt=None, exempt_enabled=True, with_positions=False):
     """Returns (fails, max_adv_diff_px, max_off_diff_px, exempts).
-    exempts: glyph/cluster differences in items whose text satisfies exempt(item_text) (see EXEMPT_RING_DIGIT): listed, not failed."""
+    exempts: glyph/cluster differences in items whose text satisfies exempt(item_text) (see EXEMPT_RING_DIGIT): listed, not failed, only when exempt_enabled;
+    otherwise they are failures tagged RING_CLASS_TAG."""
     R = index_results(ref)
     fails, exempts, madv, moff = [], [], 0.0, 0.0
     subpx = {f['key']: f['engine'].get('subpixel_positions', True) for f in doc['fonts']}
@@ -121,7 +123,10 @@ def check_glyphs(doc, ref, texts=None, exempt=None, with_positions=False):
                 msg = '%s differ in item @%d len %d (%s, level %d): qt=%s ref=%s' % (
                     '+'.join(why), a['start'], a['length'], a['script'], a['bidi_level'], a['glyphs'][:10], b['glyphs'][:10])
                 if exempt and texts and exempt(texts[r['id']][a['start']:a['start'] + a['length']]):
-                    exempts.append((r['font'], r['id'], msg))
+                    if exempt_enabled:
+                        exempts.append((r['font'], r['id'], msg))
+                    else:
+                        fails.append((r['font'], r['id'], msg + RING_CLASS_TAG))
                 else:
                     fails.append((r['font'], r['id'], msg))
             else:
@@ -229,7 +234,9 @@ def selftest():
     doc = dict(fonts=[dict(key='F', engine={})], results=[dict(font='F', id='a', shape=dict(items=[mk([1, 2])])), dict(font='F', id='b', shape=dict(items=[mk([1, 2])]))])
     ref = dict(results=[dict(font='F', id='a', items=[mk([1, 3])]), dict(font='F', id='b', items=[mk([1, 3])])])
     texts = {'a': '\u0664\u06dd', 'b': '\u0664\u0645'}
-    fl, _, _, ex = check_glyphs(doc, ref, texts, T.is_ring_adjacent_item)
+    fl, _, _, ex = check_glyphs(doc, ref, texts, T.is_ring_adjacent_item, True)
+    fl2, _, _, ex2 = check_glyphs(doc, ref, texts, T.is_ring_adjacent_item, False)
+    assert not ex2 and [x[1] for x in fl2] == ['a', 'b'] and fl2[0][2].endswith(RING_CLASS_TAG)
     assert [x[1] for x in ex] == ['a'] and [x[1] for x in fl] == ['b'], (fl, ex)
     print('selftest ok')
 
@@ -238,11 +245,14 @@ def selftest():
 FAMILY_NAME = {'qt-bundled-harfbuzz': 'A', 'app-harfbuzz': 'B'}
 FAMILY_TITLE = {'A': 'path A: Qt shapes (QTextLayout, HarfBuzz 1.7.4 bundled in Qt 5.15.2)',
                 'B': 'path B: app-owned HarfBuzz 15.0.0 shapes, QGlyphRun draws'}
-# Line boxes whose G2 result is a gate. "native" (QTextLine) and "extents" (hhea/OS/2 only) are measured and reported, with the room they lack.
-GATING_BOXES = ('policy', 'measured')
-# G1 exemption EXEMPT_RING_DIGIT: a shaping item holding a digit directly followed by U+06DD. HarfBuzz 15 merges such a digit into the ring
-# sequence, HarfBuzz 1.7.4 does not; no pack-time move of marks changes that (see transform.py, "Known limit"). Listed, never silent.
-EXEMPT_RING_DIGIT = 'digit directly before U+06DD (stray verse number glued to the ayah sign; source defect, HarfBuzz 15 vs 1.7.4 disagree, cannot be fixed by moving marks)'
+# Which line box is the G2 gate. Default: the fitted "policy" box without --transform, the font-extents box (hhea/OS/2/head only) with --transform.
+# --gate-box measured: extents united with the real glyph bounds of each wrapped line. Every other box is measured and reported with the room it lacks.
+DEFAULT_GATE_BOX = {False: 'policy', True: 'extents'}
+# G1 exemption EXEMPT_RING_DIGIT (off unless --exempt-ring-digit): a shaping item holding a digit directly followed by U+06DD. Observation: for such items
+# HarfBuzz 15 returns other glyph ids / advances than HarfBuzz 1.7.4 (Qt) and moving marks away does not change that (2 sites in the legacy corpus, s51 and h32 here).
+# Not root-caused; whether the source text is wrong and which output is right is for the director and the religious review.
+EXEMPT_RING_DIGIT = 'digit directly before U+06DD (HarfBuzz 15 and 1.7.4 disagree; cause not analysed)'
+RING_CLASS_TAG = ' [digit-before-U+06DD class]'
 
 def load_strings(path):
     return {s['id']: s['text'] for s in json.load(open(path, encoding='utf8'))['strings']}
@@ -268,10 +278,15 @@ def main():
     ap.add_argument('--font', default=None, help='restrict every check and the verdict to the fonts whose key starts with this (e.g. ScheherazadeNew)')
     ap.add_argument('--transform', action='store_true', help='evaluate the runs that rendered transform.py(strings.json) and transform.py(heldout_strings.json) '
                     '(default: the runs of the untransformed strings.json); path A is then the gated path and the held-out set is required')
+    ap.add_argument('--marks', choices=['waqf', 'arabic'], default='waqf', help='with --transform: which transform.py mark set the renders used (waqf = U+06D6..U+06DC, the canonical rule; arabic = the proposed amendment)')
+    ap.add_argument('--gate-box', choices=['policy', 'extents', 'measured'], default=None,
+                    help='line box whose G2 result gates (default: policy; extents with --transform). measured = font extents united with the measured glyph bounds of each line')
+    ap.add_argument('--exempt-ring-digit', action='store_true', help='list, do not fail, G1 differences of items with a digit directly before U+06DD (EXEMPT_RING_DIGIT)')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args()
     if a.selftest:
         selftest(); return 0
+    a.gate_box = a.gate_box or DEFAULT_GATE_BOX[a.transform]
     if len(a.dirs) != 2:
         ap.error('need LINUX_DIR WINDOWS_DIR')
     import transform as T
@@ -291,13 +306,13 @@ def main():
         import tempfile
         tdir = tempfile.mkdtemp(prefix='arabic-transformed-')
         for st, f in (('main', main_file), ('heldout', held_file)):
-            b = T.transformed_strings_bytes(f)
+            b = T.transformed_strings_bytes(f, a.marks)
             tp = os.path.join(tdir, os.path.basename(f))
             open(tp, 'wb').write(b)
             expect[st] = dict(path=tp, sha=hashlib.sha256(b).hexdigest(), texts=load_strings(tp))
     else:
         expect['main'] = dict(path=main_file, sha=sha256_file(main_file), texts=load_strings(main_file))
-    refname = lambda eng, st: os.path.join(HERE, 'reference-%s%s%s.json' % (eng, '' if st == 'main' else '-' + st, '-transformed' if a.transform else ''))
+    refname = lambda eng, st: os.path.join(HERE, 'reference-%s%s%s.json' % (eng, '' if st == 'main' else '-' + st, '-transformed-' + a.marks if a.transform else ''))
     if not a.transform:
         refs = {'main': (a.reference, a.reference_legacy)}
     else:
@@ -317,7 +332,7 @@ def main():
             m = doc['meta']
             c = dict(name=pl + '/' + n, dir=d, doc=doc, platform=pl, box=box_kind(m), set=m.get('set', 'main'), sha=m.get('strings_sha256', ''),
                      fam=FAMILY_NAME.get(m.get('shaper', 'qt-bundled-harfbuzz'), '?'))
-            c['policy'] = c['box'] in GATING_BOXES
+            c['policy'] = c['box'] == a.gate_box
             allcfg.append(c)
             # runs made before arabic-render recorded strings_sha256 (no field) are the untransformed main set
             legacy = not c['sha'] and not a.transform and c['set'] == 'main'
@@ -339,7 +354,8 @@ def main():
     def out(s=''):
         lines.append(s); print(s)
 
-    out('== inputs: %s; fonts: %s; strings: %s' % ('TRANSFORMED strings (transform.py)' if a.transform else 'untransformed strings.json', ', '.join(fonts),
+    out('== options: marks = %s, gate box = %s, ring-digit exemption %s, require-native %s, font %s' % (a.marks if a.transform else '-', a.gate_box, 'ON' if a.exempt_ring_digit else 'off', a.require_native, a.font or 'all'))
+    out('== inputs: %s; fonts: %s; strings: %s' % ('TRANSFORMED strings (transform.py --marks %s)' % a.marks if a.transform else 'untransformed strings.json', ', '.join(fonts),
         ', '.join('%s=%s (%d)' % (k, v['sha'][:12], len(v['texts'])) for k, v in expect.items())))
     out('   %d configurations evaluated, %d ignored (other strings or set): %s' % (len(configs), len(skipped), ', '.join(c['name'] for c in skipped) or '-'))
     g0 = True
@@ -359,7 +375,7 @@ def main():
         out('    cmd: ' + m['command_line'])
         rec = report['configs'][c['name']] = dict(family=c['fam'], set=c['set'], line_box=c['box'], policy=m.get('policy') or None, engines=eng)
         f0 = check_integrity(c['name'], doc, a.fonts, sums)
-        f1, madv, moff, e1 = check_glyphs(doc, ref_m, ex['texts'], T.is_ring_adjacent_item)
+        f1, madv, moff, e1 = check_glyphs(doc, ref_m, ex['texts'], T.is_ring_adjacent_item, a.exempt_ring_digit)
         bad_png = png_spot_check(d, doc)
         f2, st2 = check_clipping(d, doc)
         g0 &= not f0 and not bad_png
@@ -372,11 +388,11 @@ def main():
         if e1:
             out('    exempt (%s): %s' % (EXEMPT_RING_DIGIT, ', '.join('%s/%s' % (x[0], x[1]) for x in e1)))
             exempt_all += [(c['name'],) + x for x in e1]
-        for x in f1[:4]: out('    ! %s/%s %s' % x)
+        for x in f1[:6]: out('    ! %s/%s %s' % x)
         rec.update(G0=len(f0), png_mismatch=bad_png, G1=len(f1), G1_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f1], G1_exempt=[dict(font=x[0], id=x[1], why=x[2]) for x in e1],
                    G0_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f0], max_adv_diff_px=madv, max_offset_diff_px=moff, items=n_items)
         if c['fam'] == 'A':
-            f1l, madv_l, moff_l, e1l = check_glyphs(doc, ref_l, ex['texts'], T.is_ring_adjacent_item)
+            f1l, madv_l, moff_l, e1l = check_glyphs(doc, ref_l, ex['texts'])
             g1l &= not f1l
             out('  G1L vs HarfBuzz 1.7.4 (the version bundled in Qt): %s   (max |advance| diff %.3f px, offset diff %.3f px)' % ('PASS' if not f1l else 'FAIL(%d)' % len(f1l), madv_l, moff_l))
             rec.update(G1L=len(f1l), G1L_failures=[dict(font=x[0], id=x[1], why=x[2]) for x in f1l])
@@ -457,17 +473,17 @@ def main():
             out('  (no untransformed path A run among the inputs: table not available)')
         else:
             oc = orig[0]
-            fo, _, _, _ = check_glyphs(filter_doc(oc['doc'], a.font), ref_m0, load_strings(main_file), T.is_ring_adjacent_item)
+            fo, _, _, _ = check_glyphs(filter_doc(oc['doc'], a.font), ref_m0, load_strings(main_file))
             formerly = sorted({(x[0], x[1]) for x in fo})
             now = {}
             for c in configs:
                 if c['set'] == 'main' and c['fam'] == 'A':
-                    f1, _, _, e1 = check_glyphs(c['doc'], ref_docs['main'][0], expect['main']['texts'], T.is_ring_adjacent_item)
+                    f1, _, _, e1 = check_glyphs(c['doc'], ref_docs['main'][0], expect['main']['texts'], T.is_ring_adjacent_item, a.exempt_ring_digit)
                     for x in f1: now[(x[0], x[1])] = 'FAIL'
                     for x in e1: now.setdefault((x[0], x[1]), 'EXEMPT')
             for f, i in formerly:
                 st = now.get((f, i), 'PASS')
-                out('  %-26s %s  before: FAIL (%s)  after: %s   source text had %d digit+mark runs moved' % (f, i, oc['name'], st, len(T.moves(load_strings(main_file)[i]))))
+                out('  %-26s %s  before: FAIL (%s)  after: %s   source text had %d digit+mark runs moved' % (f, i, oc['name'], st, len(T.moves(load_strings(main_file)[i], T.MARK_SETS[a.marks]))))
             out('  %d formerly failing (font,item) pairs from %s' % (len(formerly), oc['name']))
         report['formerly_failing'] = [dict(font=f, id=i) for f, i in formerly]
 
@@ -489,7 +505,7 @@ def main():
     ok = g0 and g1l and g3 and g4 and g5 and bool(gate) and all(path_ok[f] for f in gate)
     report['gates'] = dict(G0=g0, G1L=g1l, G3=g3, G4=g4, G5=g5, fonts_passing=passing, path_ok=path_ok, gated_paths=sorted(gate), coverage=cover, require_native=a.require_native, strict=a.strict, transform=a.transform,
                            exempt=[dict(config=x[0], font=x[1], id=x[2], why=x[3]) for x in exempt_all])
-    out('== G1 exemptions used: %d  (%s)' % (len(exempt_all), EXEMPT_RING_DIGIT))
+    out('== G1 exemptions used: %d  (%s; %s)' % (len(exempt_all), EXEMPT_RING_DIGIT, 'enabled' if a.exempt_ring_digit else 'not enabled: such items count as failures'))
     for x in sorted({(x[1], x[2]) for x in exempt_all}): out('     %s/%s' % x)
     out('== RESULT: %s   (G0 %s, G1L %s, G3 %s, G4 %s, G5 %s; %s)' % (
         'PASS' if ok else 'FAIL', *('ok' if x else 'FAIL' for x in (g0, g1l, g3, g4, g5)),
@@ -513,7 +529,8 @@ def vision_list(configs, a, formerly, expect):
         return dict(files=files, summary=summary)
     for pl in ('linux', 'windows'):
         for st in ('main', 'heldout'):
-            cs = [c for c in configs if c['platform'] == pl and c['set'] == st and c['fam'] == 'A' and c['box'] == 'measured']
+            cs = [c for c in configs if c['platform'] == pl and c['set'] == st and c['fam'] == 'A']
+            cs = [c for c in cs if c['box'] == a.gate_box] or cs
             if not cs: continue
             c = cs[0]
             keys = [(f['key']) for f in c['doc']['fonts']]
