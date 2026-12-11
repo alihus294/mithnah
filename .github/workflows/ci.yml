@@ -132,7 +132,7 @@ jobs:
 
       - name: 'Content - validate (schema, auto-content deck ids, glyph gate, review lists), migrate --check, glyph coverage (both engines), pack round trip, python unit tests'
         run: |
-          python3 tools/content/validate.py content/decks --expect 560 --check-reviews
+          python3 tools/content/validate.py content/decks --expect 560 --check-reviews --auto-content content/data/auto-content.json
           python3 tools/content/migrate.py --check
           python3 tools/content/glyph_coverage.py --engine fonttools
           python3 tools/content/glyph_coverage.py --engine builtin
@@ -190,7 +190,7 @@ jobs:
       - name: Validate, round trip, pack
         shell: pwsh
         run: |
-          python tools/content/validate.py content/decks --expect 560
+          python tools/content/validate.py content/decks --expect 560 --auto-content content/data/auto-content.json
           if ($LASTEXITCODE) { exit 1 }
           python tools/content/pack.py check content/decks
           if ($LASTEXITCODE) { exit 1 }
@@ -420,6 +420,7 @@ jobs:
 
       - name: 'Cold first paint - 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        timeout-minutes: 20
         shell: powershell
         run: |
           .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5

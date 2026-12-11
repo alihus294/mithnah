@@ -156,9 +156,12 @@ def main(argv=None):
     if ac is None and Path(args.directory).resolve() == D.DECKS_DIR.resolve():
         ac = str(AUTO_CONTENT)
     if ac:
-        e, w = check_auto_content(decks, json.loads(Path(ac).read_text(encoding="utf-8")))
+        ac_data = json.loads(Path(ac).read_text(encoding="utf-8"))
+        e, w = check_auto_content(decks, ac_data)
         errors += e
         warnings += w
+        print("auto-content: %d deck references checked in %s (%d errors, %d warnings)" % (
+            len(auto_content_refs(ac_data)), Path(ac).name, len(e), len(w)))
     if not args.no_glyphs:
         try:
             errors += check_glyphs(decks, G.default_codepoints())
