@@ -1,0 +1,19 @@
+{
+  "description": "City search of zero-width characters only.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.searchCities",
+    "id": "c-location-search",
+    "payload": {
+      "query": "\u200b",
+      "limit": 20
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/query"
+    }
+  ]
+}

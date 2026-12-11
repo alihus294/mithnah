@@ -1,0 +1,18 @@
+{
+  "description": "Unknown closing reason.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "session.closing",
+    "id": "s-session-closing",
+    "payload": {
+      "reason": "kicked"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/reason"
+    }
+  ]
+}

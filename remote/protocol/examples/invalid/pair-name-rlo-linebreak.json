@@ -1,0 +1,20 @@
+{
+  "description": "deviceName with RLO and U+2028 could spoof the wall's \"paired\" notice. Probe 1D-4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "482913",
+      "deviceName": "\u202eهاتف الإمام\u2028x"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/deviceName"
+    }
+  ]
+}

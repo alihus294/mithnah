@@ -1,0 +1,20 @@
+{
+  "description": "Search query of spaces only (probe search_spaces).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.search",
+    "id": "c-library-search",
+    "payload": {
+      "query": "   ",
+      "offset": 0,
+      "limit": 20
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/query"
+    }
+  ]
+}

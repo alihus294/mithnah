@@ -1,0 +1,11 @@
+{
+  "description": "Duplicate member name inside the payload: the first text has a bidi override, the last one is clean.",
+  "direction": "client",
+  "raw": "{\"v\":1,\"type\":\"announcement.set\",\"id\":\"c-dup-payload\",\"payload\":{\"text\":\"\\u202eإعلان\",\"text\":\"إعلان\"}}",
+  "expect": [
+    {
+      "keyword": "duplicateKey",
+      "instancePath": "/payload"
+    }
+  ]
+}

@@ -1,12 +1,12 @@
 {
-  "description": "One-tap time sync from the phone clock.",
+  "description": "One-tap time sync from the phone clock (2026-12-11). Never applied by itself (ruling 12).",
   "direction": "client",
   "message": {
     "v": 1,
     "type": "time.sync",
     "id": "c-time-sync",
     "payload": {
-      "phoneUtcMs": 1765440001234
+      "phoneUtcMs": 1796961601234
     }
   }
 }

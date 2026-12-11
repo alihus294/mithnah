@@ -1,0 +1,18 @@
+{
+  "description": "U+2028 / U+2029 would break the marquee line (QTextLayout line break). Critical review 1D-4 probe.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "سطر\u2028سطر\u2029سطر"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

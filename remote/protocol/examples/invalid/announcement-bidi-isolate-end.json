@@ -1,0 +1,18 @@
+{
+  "description": "PDI U+2069 and PDF U+202C are bidi controls.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "إعلان\u2069\u202c"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

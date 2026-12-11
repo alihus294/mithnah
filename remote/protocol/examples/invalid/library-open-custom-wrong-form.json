@@ -1,0 +1,19 @@
+{
+  "description": "kind custom with an id that is not custom-<a-z0-9>.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "custom",
+      "id": "kumayl"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/id"
+    }
+  ]
+}

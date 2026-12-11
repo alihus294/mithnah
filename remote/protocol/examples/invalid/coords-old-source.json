@@ -13,7 +13,7 @@
   },
   "expect": [
     {
-      "keyword": "enum",
+      "keyword": "const",
       "instancePath": "/payload/source"
     }
   ]

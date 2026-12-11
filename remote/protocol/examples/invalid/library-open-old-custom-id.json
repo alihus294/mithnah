@@ -1,0 +1,19 @@
+{
+  "description": "The old custom id form custom:<ms> is refused; imported decks are renamed to custom-<ms>.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "custom",
+      "id": "custom:1733900000000"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/id"
+    }
+  ]
+}

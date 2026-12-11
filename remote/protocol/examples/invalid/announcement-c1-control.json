@@ -1,0 +1,18 @@
+{
+  "description": "C1 controls U+0085 (NEL) and U+009B (CSI). Probe 1D-4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "x\u0085y\u009b"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

@@ -27,7 +27,7 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991,
-      "description": "Monotonic state revision, per server epoch."
+      "description": "Revision, per server epoch. ONE counter for the whole server, incremented by one per applied change of any topic; the client compares it per topic (README 2)."
     },
     "Epoch": {
       "type": "string",
@@ -50,6 +50,16 @@
       "pattern": "^[0-9]{6}$",
       "description": "6-digit fallback pairing code (ASCII digits; the phone page converts Arabic-Indic digits before sending)."
     },
+    "WallText": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF]*[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF\\u0020\\u00A0\\u00AD\\u034F\\u1680\\u180E\\u2000-\\u200D\\u202F\\u205F\\u2060\\u3000\\uFEFF][^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF]*$",
+      "description": "Text that a person reads on the wall or the phone (README 2.1). Excluded anywhere: C0 and C1 controls (U+0000-U+001F, U+007F-U+009F), bidi controls (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), U+2028/U+2029 and lone surrogates (U+D800-U+DFFF). At least one character must be visible: not a space or invisible character (U+0020, U+00A0, U+00AD, U+034F, U+1680, U+180E, U+2000-U+200D, U+202F, U+205F, U+2060, U+3000, U+FEFF). ZWNJ/ZWJ are allowed inside text. Explicit code-point ranges only, so the C++ validator can implement the identical rule."
+    },
+    "WallTextOrEmpty": {
+      "type": "string",
+      "pattern": "^(?:[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF]*[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF\\u0020\\u00A0\\u00AD\\u034F\\u1680\\u180E\\u2000-\\u200D\\u202F\\u205F\\u2060\\u3000\\uFEFF][^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\uD800-\\uDFFF]*)?$",
+      "description": "WallText, or the empty string (used where empty means 'cleared')."
+    },
     "DeviceId": {
       "type": "string",
       "minLength": 18,
@@ -58,9 +68,9 @@
     },
     "DeviceName": {
       "type": "string",
+      "$ref": "#/$defs/WallText",
       "minLength": 1,
       "maxLength": 40,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
       "description": "Operator-visible device label, e.g. \"هاتف الإمام\"."
     },
     "DeckKind": {
@@ -76,7 +86,44 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 80,
-      "pattern": "^[A-Za-z0-9._:-]{1,80}$"
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,78}[A-Za-z0-9])?$",
+      "description": "Deck id: ASCII letters, digits and '-' only, starting and ending with a letter or digit (no '.', ':', '/' or '\\\\'), so it can never act as a path. Ids of kind custom have the form CustomDeckId; that prefix is reserved for kind custom (DeckKindIdRule)."
+    },
+    "CustomDeckId": {
+      "type": "string",
+      "pattern": "^custom-[a-z0-9]{1,73}$",
+      "description": "Id of an operator-added custom deck: 'custom-' plus 1-73 lowercase ASCII letters or digits (new ids: custom-<creation time in ms>)."
+    },
+    "DeckKindIdRule": {
+      "description": "kind custom <=> id has the CustomDeckId form. Applied with allOf wherever a {kind, id} pair appears.",
+      "type": "object",
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "custom"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/CustomDeckId"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "id": {
+            "not": {
+              "type": "string",
+              "pattern": "^custom-"
+            }
+          }
+        }
+      }
     },
     "Rakahs": {
       "enum": [
@@ -90,6 +137,12 @@
       "minimum": 946684800000,
       "maximum": 4102444800000,
       "description": "Unix epoch milliseconds, UTC, years 2000..2100."
+    },
+    "TimeSyncUtcMs": {
+      "type": "integer",
+      "minimum": 1767225600000,
+      "maximum": 4102444800000,
+      "description": "Phone clock for time.sync, Unix ms UTC. Static floor 2026-01-01T00:00:00Z, below every build date; the server additionally rejects any value earlier than its own build date with time_too_early (README 4.3)."
     },
     "LocalHHMM": {
       "type": "string",
@@ -161,7 +214,9 @@
         "conflict",
         "confirm_required",
         "busy",
-        "internal"
+        "internal",
+        "time_too_early",
+        "server_full"
       ]
     },
     "PrayerName": {
@@ -230,6 +285,11 @@
                 "kind",
                 "id",
                 "titleAr"
+              ],
+              "allOf": [
+                {
+                  "$ref": "#/$defs/DeckKindIdRule"
+                }
               ]
             }
           ]
@@ -647,9 +707,8 @@
           "properties": {
             "text": {
               "type": "string",
-              "minLength": 0,
-              "maxLength": 240,
-              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              "$ref": "#/$defs/WallTextOrEmpty",
+              "maxLength": 240
             },
             "enabled": {
               "type": "boolean"
@@ -889,9 +948,9 @@
       "properties": {
         "query": {
           "type": "string",
+          "$ref": "#/$defs/WallText",
           "minLength": 1,
-          "maxLength": 80,
-          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+          "maxLength": 80
         },
         "kind": {
           "$ref": "#/$defs/DeckKind"
@@ -927,6 +986,11 @@
       "required": [
         "kind",
         "id"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/DeckKindIdRule"
+        }
       ]
     },
     "ClientPayload.tracker.open": {
@@ -997,9 +1061,8 @@
       "properties": {
         "text": {
           "type": "string",
-          "minLength": 0,
-          "maxLength": 240,
-          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+          "$ref": "#/$defs/WallTextOrEmpty",
+          "maxLength": 240
         },
         "enabled": {
           "type": "boolean"
@@ -1052,9 +1115,9 @@
       "properties": {
         "query": {
           "type": "string",
+          "$ref": "#/$defs/WallText",
           "minLength": 1,
-          "maxLength": 60,
-          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+          "maxLength": 60
         },
         "limit": {
           "type": "integer",
@@ -1094,20 +1157,13 @@
         },
         "nameAr": {
           "type": "string",
+          "$ref": "#/$defs/WallText",
           "minLength": 1,
-          "maxLength": 60,
-          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+          "maxLength": 60
         },
         "source": {
-          "enum": [
-            "manual",
-            "gps"
-          ]
-        },
-        "accuracyM": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 100000
+          "const": "manual",
+          "description": "Only manual entry: browser geolocation needs a secure context and the page is plain HTTP (verdict), so there is no gps source."
         },
         "confirmFar": {
           "type": "boolean"
@@ -1124,7 +1180,7 @@
       "additionalProperties": false,
       "properties": {
         "phoneUtcMs": {
-          "$ref": "#/$defs/UtcMs"
+          "$ref": "#/$defs/TimeSyncUtcMs"
         }
       },
       "required": [
@@ -1373,6 +1429,11 @@
               "id",
               "titleAr",
               "review"
+            ],
+            "allOf": [
+              {
+                "$ref": "#/$defs/DeckKindIdRule"
+              }
             ]
           }
         }
@@ -1456,15 +1517,70 @@
         "offsetMs": {
           "type": "integer",
           "minimum": -3153600000000,
-          "maximum": 3153600000000
+          "maximum": 3153600000000,
+          "description": "phoneUtcMs minus the wall's current UTC (including any correction already applied)."
         },
-        "applied": {
-          "type": "boolean"
+        "outcome": {
+          "enum": [
+            "ignored",
+            "wall_confirm"
+          ],
+          "description": "ignored: |offsetMs| < 120000, nothing changes. wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3). Never 'applied': time.sync never changes the clock by itself (ruling 12)."
         }
       },
       "required": [
         "offsetMs",
-        "applied"
+        "outcome"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "ignored"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "properties": {
+              "offsetMs": {
+                "type": "integer",
+                "exclusiveMinimum": -120000,
+                "exclusiveMaximum": 120000
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "wall_confirm"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "properties": {
+              "offsetMs": {
+                "type": "integer",
+                "anyOf": [
+                  {
+                    "maximum": -120000
+                  },
+                  {
+                    "minimum": 120000
+                  }
+                ]
+              }
+            }
+          }
+        }
       ]
     },
     "ServerPayload.session.closing": {
@@ -1476,7 +1592,8 @@
             "revoked",
             "forgotten",
             "server_shutdown",
-            "replaced"
+            "replaced",
+            "evicted"
           ]
         }
       },

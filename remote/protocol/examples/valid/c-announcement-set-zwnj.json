@@ -1,0 +1,12 @@
+{
+  "description": "Announcement with ZWNJ and ZWJ inside words and a no-break space.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "مسجد\u200cها\u00a0نماز\u200dجماعت"
+    }
+  }
+}

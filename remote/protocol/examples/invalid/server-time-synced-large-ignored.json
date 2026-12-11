@@ -1,0 +1,20 @@
+{
+  "description": "An offset of 2 minutes or more is never silently ignored.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": -120000,
+      "outcome": "ignored"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "exclusiveMinimum",
+      "instancePath": "/payload/offsetMs"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Duplicate member name: JSON.parse keeps the last \"type\" (state.get), another parser may keep the first (app.quit). Servers MUST reject duplicate member names at any depth with bad_json (README 2). Critical review 1D-6. The frame is in \"raw\" because a JSON wrapper cannot hold a duplicate key.",
+  "direction": "client",
+  "raw": "{\"v\":1,\"type\":\"app.quit\",\"type\":\"state.get\",\"id\":\"c-dup-type\",\"payload\":{}}",
+  "expect": [
+    {
+      "keyword": "duplicateKey",
+      "instancePath": ""
+    }
+  ]
+}

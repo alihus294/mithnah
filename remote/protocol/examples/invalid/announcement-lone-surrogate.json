@@ -1,0 +1,18 @@
+{
+  "description": "A lone high surrogate is not a Unicode scalar value. Probe 1D-4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "\ud800"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

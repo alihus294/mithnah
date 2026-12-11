@@ -1,0 +1,20 @@
+{
+  "description": "An offset under 2 minutes is ignored, never sent to the wall for confirmation.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": 90000,
+      "outcome": "wall_confirm"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "anyOf",
+      "instancePath": "/payload/offsetMs"
+    }
+  ]
+}

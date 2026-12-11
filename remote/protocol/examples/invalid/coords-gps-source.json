@@ -1,0 +1,20 @@
+{
+  "description": "source \"gps\" is removed: geolocation needs a secure context and the page is plain HTTP (verdict). Critical review 1D-7.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 26.5,
+      "lng": 50,
+      "source": "gps"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "const",
+      "instancePath": "/payload/source"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "description": "time.sync with a phone clock earlier than the app build date.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-time-sync",
+    "payload": {
+      "code": "time_too_early",
+      "messageAr": "ساعة الهاتف غير صحيحة"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Ninth authenticated connection and no idle one to evict (README 3.3).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-auth-resume",
+    "payload": {
+      "code": "server_full",
+      "messageAr": "عدد الهواتف المتصلة كامل الآن، حاول بعد قليل",
+      "retryAfterSec": 30
+    }
+  }
+}

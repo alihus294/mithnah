@@ -1,0 +1,14 @@
+{
+  "description": "Persian device name with ZWNJ inside the word and an emoji (a surrogate pair): both stay valid.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "482913",
+      "deviceName": "گوشی\u200cامام 📱"
+    }
+  }
+}

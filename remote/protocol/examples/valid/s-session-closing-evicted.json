@@ -1,0 +1,12 @@
+{
+  "description": "Oldest idle connection evicted for a ninth connection (README 3.3).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "session.closing",
+    "id": "s-session-closing",
+    "payload": {
+      "reason": "evicted"
+    }
+  }
+}

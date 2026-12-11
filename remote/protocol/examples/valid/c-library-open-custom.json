@@ -1,5 +1,5 @@
 {
-  "description": "Open an operator-added custom dua.",
+  "description": "Open an operator-added custom dua (id form custom-<a-z0-9>).",
   "direction": "client",
   "message": {
     "v": 1,
@@ -7,7 +7,7 @@
     "id": "c-library-open",
     "payload": {
       "kind": "custom",
-      "id": "custom:1733900000000"
+      "id": "custom-1733900000000"
     }
   }
 }

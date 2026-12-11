@@ -1,0 +1,19 @@
+{
+  "description": "Deck id \"-\": an id starts and ends with a letter or digit (probe2 accepted it before).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "dua",
+      "id": "-"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/id"
+    }
+  ]
+}

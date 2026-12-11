@@ -1,0 +1,18 @@
+{
+  "description": "Only U+200B and U+FEFF: nothing visible. Probe 1D-4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "\u200b\u200b\ufeff"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

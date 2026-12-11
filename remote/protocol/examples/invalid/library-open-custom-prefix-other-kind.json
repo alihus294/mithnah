@@ -1,0 +1,19 @@
+{
+  "description": "A custom- id is reserved for kind custom.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "dua",
+      "id": "custom-1733900000000"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "not",
+      "instancePath": "/payload/id"
+    }
+  ]
+}

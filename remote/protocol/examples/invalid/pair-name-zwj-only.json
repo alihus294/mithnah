@@ -1,0 +1,20 @@
+{
+  "description": "deviceName of ZWNJ/ZWJ only.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "482913",
+      "deviceName": "\u200c\u200d"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/deviceName"
+    }
+  ]
+}

@@ -16,6 +16,12 @@
 //   6. README wall-only table: none of its reserved names is a client message type,
 //      and a message using that name is rejected by the client schema.
 //   7. README error-code table equals the schema's ErrorCode enum.
+//   8. Strict JSON (README 2): duplicate member names (compared after unescaping) and
+//      lone surrogates are rejected. Every example file and the schema file are scanned;
+//      an example may carry its frame as the exact text "raw" (a JSON wrapper cannot hold
+//      a duplicate key), which is scanned with the same strict parser before ajv runs.
+//      Errors use keyword "duplicateKey" / "loneSurrogate" with the JSON Pointer of the
+//      object or string concerned.
 //
 // Options: --root <dir> (repo root, default ../..), used by the self-test mutations.
 
@@ -48,7 +54,98 @@ function finish() {
 }
 
 function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'));
+  const text = readFileSync(path, 'utf8');
+  const strict = strictScan(text);
+  if (strict.syntax) throw new Error(strict.syntax);
+  // Lone surrogates are allowed at file level (invalid examples carry them on purpose,
+  // inside "message", where they are checked); duplicate keys never are.
+  const dups = strict.errors.filter((e) => e.keyword === 'duplicateKey');
+  if (dups.length) throw new Error(`duplicate keys: ${JSON.stringify(dups)}`);
+  return JSON.parse(text);
+}
+
+// ---------- strict JSON scan (duplicate keys, lone surrogates) ----------
+// A small RFC 8259 recursive-descent parser. It returns the errors a server MUST raise as
+// bad_json (README 2) in addition to plain syntax errors. It does not build the value;
+// JSON.parse does that afterwards, on text that passed this scan.
+const ptrEsc = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1');
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+function strictScan(text) {
+  let i = 0;
+  const errors = [];
+  const ws = () => { while (i < text.length && ' \t\n\r'.includes(text[i])) i++; };
+  const bad = (m) => { throw new Error(`${m} at offset ${i}`); };
+  function str(path) {
+    const start = i;
+    if (text[i] !== '"') bad('string expected');
+    i++;
+    while (i < text.length && text[i] !== '"') {
+      if (text[i] === '\\') i += text[i + 1] === 'u' ? 6 : 2; else { if (text.charCodeAt(i) < 0x20) bad('raw control character in string'); i++; }
+    }
+    if (text[i] !== '"') bad('unterminated string');
+    i++;
+    const v = JSON.parse(text.slice(start, i));
+    if (path !== null && LONE.test(v)) errors.push({ keyword: 'loneSurrogate', instancePath: path });
+    return v;
+  }
+  function val(path) {
+    ws();
+    const c = text[i];
+    if (c === '{') {
+      i++; ws();
+      const seen = new Set();
+      let dup = false;
+      if (text[i] === '}') { i++; return; }
+      for (;;) {
+        ws();
+        const k = str(null);
+        if (LONE.test(k)) errors.push({ keyword: 'loneSurrogate', instancePath: path });
+        if (seen.has(k)) dup = true;
+        seen.add(k);
+        ws(); if (text[i] !== ':') bad("':' expected"); i++;
+        val(`${path}/${ptrEsc(k)}`);
+        ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i] === '}') { i++; break; }
+        bad("',' or '}' expected");
+      }
+      if (dup) errors.push({ keyword: 'duplicateKey', instancePath: path });
+      return;
+    }
+    if (c === '[') {
+      i++; ws();
+      if (text[i] === ']') { i++; return; }
+      for (let n = 0; ; n++) {
+        val(`${path}/${n}`); ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i] === ']') { i++; break; }
+        bad("',' or ']' expected");
+      }
+      return;
+    }
+    if (c === '"') { str(path); return; }
+    const m = /^(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)/.exec(text.slice(i));
+    if (!m) bad('value expected');
+    i += m[0].length;
+  }
+  try {
+    val('');
+    ws();
+    if (i !== text.length) bad('trailing characters');
+    JSON.parse(text);
+  } catch (e) { return { errors, syntax: e.message }; }
+  return { errors };
+}
+
+// Lone surrogates in an already-parsed value (examples given as "message").
+function loneSurrogates(v, path = '', out = []) {
+  if (typeof v === 'string') { if (LONE.test(v)) out.push({ keyword: 'loneSurrogate', instancePath: path }); }
+  else if (Array.isArray(v)) v.forEach((x, n) => loneSurrogates(x, `${path}/${n}`, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+    if (LONE.test(k)) out.push({ keyword: 'loneSurrogate', instancePath: path });
+    loneSurrogates(x, `${path}/${ptrEsc(k)}`, out);
+  }
+  return out;
 }
 
 // ---------- 1. schema ----------
@@ -56,8 +153,11 @@ if (!existsSync(SCHEMA_PATH)) { fail(`schema missing: ${SCHEMA_PATH}`); finish()
 let schema;
 try { schema = readJson(SCHEMA_PATH); } catch (e) { fail(`schema is not JSON: ${e.message}`); finish(); }
 if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema') fail('schema $schema must be draft 2020-12');
+out('strict JSON: schema file has no duplicate keys');
 
-const ajv = new Ajv2020({ strict: true, allErrors: true });
+// unicodeRegExp (ajv default, pinned here): patterns compile with the "u" flag, so
+// [\uD800-\uDFFF] in WallText matches lone surrogates only, never a valid pair.
+const ajv = new Ajv2020({ strict: true, allErrors: true, unicodeRegExp: true });
 let validators;
 try {
   ajv.addSchema(schema);
@@ -79,7 +179,7 @@ if (!clientTypes.size || !serverTypes.size) fail('$defs/ClientType or $defs/Serv
 const allTypes = new Set([...clientTypes, ...serverTypes]);
 
 // ---------- 2-4. examples ----------
-const EXAMPLE_KEYS = new Set(['description', 'direction', 'message', 'expect']);
+const EXAMPLE_KEYS = new Set(['description', 'direction', 'message', 'raw', 'expect']);
 function loadExamples(kind) {
   const dir = join(PROTO, 'examples', kind);
   if (!existsSync(dir)) { fail(`examples dir missing: ${dir}`); return []; }
@@ -93,7 +193,17 @@ function loadExamples(kind) {
     if (extra.length) { fail(`${kind}/${f}: unknown wrapper keys ${extra.join(',')}`); continue; }
     if (typeof ex.description !== 'string' || !ex.description.trim()) { fail(`${kind}/${f}: description required`); continue; }
     if (ex.direction !== 'client' && ex.direction !== 'server') { fail(`${kind}/${f}: direction must be client|server`); continue; }
-    if (!('message' in ex)) { fail(`${kind}/${f}: message required`); continue; }
+    if (('message' in ex) === ('raw' in ex)) { fail(`${kind}/${f}: exactly one of message or raw required`); continue; }
+    ex.strictErrors = [];
+    if ('raw' in ex) {
+      if (typeof ex.raw !== 'string') { fail(`${kind}/${f}: raw must be a string (the exact frame text)`); continue; }
+      const sc = strictScan(ex.raw);
+      if (sc.syntax) { fail(`${kind}/${f}: raw is not JSON: ${sc.syntax}`); continue; }
+      ex.strictErrors = sc.errors;
+      ex.message = JSON.parse(ex.raw);
+    } else {
+      ex.strictErrors = loneSurrogates(ex.message);
+    }
     if (kind === 'invalid') {
       if (!Array.isArray(ex.expect) || !ex.expect.length) { fail(`${kind}/${f}: expect[] required for invalid examples`); continue; }
       for (const e of ex.expect) {
@@ -114,6 +224,7 @@ const covered = { client: new Set(), server: new Set() };
 let validPass = 0;
 for (const ex of valid) {
   const v = validators[ex.direction];
+  if (ex.strictErrors.length) { fail(`${ex.file}: expected VALID, but strict JSON rejects it: ${JSON.stringify(ex.strictErrors)}`); continue; }
   if (v(ex.message)) {
     validPass++;
     covered[ex.direction].add(ex.message.type);
@@ -126,8 +237,9 @@ for (const ex of valid) {
 let invalidPass = 0;
 for (const ex of invalid) {
   const v = validators[ex.direction];
-  if (v(ex.message)) { fail(`${ex.file}: expected INVALID, but it validated`); continue; }
-  const errs = v.errors;
+  const schemaOk = v(ex.message);
+  const errs = [...ex.strictErrors, ...(schemaOk ? [] : v.errors)];
+  if (!errs.length) { fail(`${ex.file}: expected INVALID, but it validated`); continue; }
   const missing = ex.expect.filter((want) => !errs.some((e) => e.keyword === want.keyword && e.instancePath === want.instancePath));
   if (missing.length) {
     fail(`${ex.file}: rejected, but not with the expected error(s) ${JSON.stringify(missing)}; got ${JSON.stringify(errs.map((e) => ({ k: e.keyword, p: e.instancePath })))}`);
@@ -188,7 +300,7 @@ if (mapping) {
     }
     if (disp.length) {
       if (msgs.length) fail(`${label}: a disposition (${disp.join(',')}) cannot be mixed with message types`);
-      if (!/\b(verdict|decision \d+|[ST]\d+|1D)\b/i.test(r[cNotes] || "")) fail(`${label}: ${disp[0]} row must cite its basis (verdict, decision N, S#/T# rule, or 1D) in Notes`);
+      if (!/\b(verdict|decision \d+|ruling \d+|[ST]\d+|1D)\b/i.test(r[cNotes] || "")) fail(`${label}: ${disp[0]} row must cite its basis (verdict, decision N, ruling N, S#/T# rule, or 1D) in Notes`);
       noMessageRows.push(`${disp[0]}: ${r[cSrc]} :: ${r[cFn]}`);
     }
   }

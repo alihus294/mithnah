@@ -1,5 +1,5 @@
 {
-  "description": "Coordinates (manual entry or, where the browser allows it, GPS) after the far-move confirmation.",
+  "description": "Coordinates typed by the operator, after the far-move confirmation (source is always manual; no GPS on plain HTTP).",
   "direction": "client",
   "message": {
     "v": 1,
@@ -9,8 +9,7 @@
       "lat": 26.5196,
       "lng": 50.0115,
       "nameAr": "القطيف",
-      "source": "gps",
-      "accuracyM": 12,
+      "source": "manual",
       "confirmFar": true
     }
   }

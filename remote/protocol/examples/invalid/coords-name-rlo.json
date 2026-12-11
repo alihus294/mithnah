@@ -1,0 +1,21 @@
+{
+  "description": "nameAr that is a lone RLO. Probe 1D-4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 26.5,
+      "lng": 50,
+      "source": "manual",
+      "nameAr": "\u202e"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/nameAr"
+    }
+  ]
+}

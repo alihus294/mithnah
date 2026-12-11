@@ -1,0 +1,20 @@
+{
+  "description": "Search query with an LRE U+202A.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.search",
+    "id": "c-library-search",
+    "payload": {
+      "query": "\u202aكميل",
+      "offset": 0,
+      "limit": 20
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/query"
+    }
+  ]
+}

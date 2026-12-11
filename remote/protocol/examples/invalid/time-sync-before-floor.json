@@ -1,0 +1,18 @@
+{
+  "description": "phoneUtcMs before 2026-01-01, the schema floor below every build date (ruling 12; the server also rejects anything before its own build date).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "time.sync",
+    "id": "c-time-sync",
+    "payload": {
+      "phoneUtcMs": 1700000000000
+    }
+  },
+  "expect": [
+    {
+      "keyword": "minimum",
+      "instancePath": "/payload/phoneUtcMs"
+    }
+  ]
+}
