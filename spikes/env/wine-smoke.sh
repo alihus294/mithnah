@@ -8,9 +8,10 @@ if [ "${1:-}" != "--inner" ]; then
   installer="$(readlink -f "${1:?usage: wine-smoke.sh <installer.exe> [outdir]}")"
   outdir="$(mkdir -p "${2:-out/wine}" && readlink -f "${2:-out/wine}")"
   here="$(cd "$(dirname "$0")" && pwd)"
-  exec docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -e WINEPREFIX=/tmp/wineprefix \
+  # Runs as root inside the container (the pre-made prefix lives in /opt); results are chown'ed back to the caller.
+  exec docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -v "$here":/spike:ro -v "$installer":/in/setup.exe:ro -v "$outdir":/out mithnah-wine \
-    bash -c 'cp -a /opt/wineprefix /tmp/wineprefix && mkdir -p /tmp/home && xvfb-run -a -s "-screen 0 1920x1080x24" bash /spike/wine-smoke.sh --inner'
+    bash -c 'xvfb-run -a -s "-screen 0 1920x1080x24" bash /spike/wine-smoke.sh --inner; rc=$?; chown -R "$HOST_UID:$HOST_GID" /out; exit $rc'
 fi
 
 fail=0

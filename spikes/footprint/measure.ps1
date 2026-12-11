@@ -95,7 +95,7 @@ public static class JobRun {
 }
 '@
 
-function Test-WsEcho([int]$Port) {
+function Test-WsEchoOnce([int]$Port) {
   $ws = New-Object System.Net.WebSockets.ClientWebSocket
   $none = [Threading.CancellationToken]::None
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -112,6 +112,19 @@ function Test-WsEcho([int]$Port) {
     return @{ ok = ($got -eq $msg); detail = "sent=$msg got=$got"; rtt_ms = $sw.Elapsed.TotalMilliseconds }
   } catch { return @{ ok = $false; detail = $_.Exception.Message } }
   finally { $ws.Dispose() }
+}
+
+# The server only answers once the app's first paint is done (cold start on a fresh runner takes seconds), so retry.
+function Test-WsEcho([int]$Port, [int]$TimeoutS = 40) {
+  $sw = [Diagnostics.Stopwatch]::StartNew(); $n = 0
+  do {
+    $n++
+    $r = Test-WsEchoOnce $Port
+    if ($r.ok) { break }
+    Start-Sleep -Milliseconds 500
+  } while ($sw.Elapsed.TotalSeconds -lt $TimeoutS)
+  $r.attempts = $n; $r.seconds_until_ok = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+  return $r
 }
 
 function Get-TickStats([string]$Csv) {
@@ -184,11 +197,11 @@ $runFor = $warm + $IdleSeconds + 8
 $args1 = "--size 1920x1080 --ws-port $WsPort --screenshot `"$shot`" --tick-log `"$tickIdle`" --exit-after $runFor"
 $p = Start-Process -FilePath $exe -ArgumentList $args1 -WorkingDirectory $InstallDir -PassThru
 $null = $p.Handle
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 1
 Check 'app_started' (-not $p.HasExited) (-not $p.HasExited) $true
 $ws = Test-WsEcho $WsPort
 Check 'websocket_roundtrip' $ws.ok $ws.detail 'echo equals sent'
-Start-Sleep -Seconds ($warm - 3)
+Start-Sleep -Seconds ([math]::Max(1, $warm - [int]$ws.seconds_until_ok - 1))
 if (Test-Path $shot) { Write-Host "app screenshot: $((Get-Item $shot).Length) bytes" }
 $null = Save-Desktop (Join-Path $OutDir 'desktop.png')
 $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
