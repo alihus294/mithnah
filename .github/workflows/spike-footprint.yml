@@ -1,0 +1,176 @@
+# Phase 0b: footprint + Win7-floor proof for the hello-wall spike (checks W1, W2, W3, W5, W6).
+# Triggers on push to the `rebuild` branch (workflow_dispatch only works for workflows on the default branch).
+name: spike-footprint
+
+on:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'spikes/hello-wall/**'
+      - 'spikes/pe-audit/**'
+      - 'spikes/footprint/**'
+      - 'packaging/nsis/spike.nsi'
+      - '.github/workflows/spike-footprint.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: spike-footprint-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '5.15.2'
+  QT_ARCH: win32_mingw81
+  AQT_VERSION: '3.3.0'
+
+jobs:
+  footprint:
+    # windows-2022 (Windows Server 2022) is the OLDEST hosted Windows image available today: windows-2019 was
+    # retired; the runner-images README lists only windows-2022, windows-2025 and windows-11-arm.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: '==3.3.0'
+          cache: false
+          setup-python: false
+
+      - name: Toolchain report
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          Get-ChildItem "$env:IQTA_TOOLS" | Select-Object -ExpandProperty Name
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          & "$($mingw.FullName)\bin\g++.exe" -dumpmachine
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION
+          cmake --version; ninja --version
+
+      - name: Configure + build hello-wall (W2 flags)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S spikes/hello-wall -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
+            -DCMAKE_EXE_LINKER_FLAGS="-s"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build -j 4 --verbose
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: W2 - assert Win7 compile floor flags were really used
+        shell: pwsh
+        run: |
+          $cc = Get-Content build/compile_commands.json -Raw
+          $main = ($cc | ConvertFrom-Json) | Where-Object { $_.file -like '*hello-wall*main.cpp' } | Select-Object -First 1
+          "compile command: $($main.command)"
+          $need = '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-march=i686', '-msse2', '-Werror', '-Wall', '-Wextra'
+          $missing = $need | Where-Object { $main.command -notmatch [regex]::Escape($_) }
+          if ($missing) { throw "W2 FAIL: missing flags: $($missing -join ' ')" }
+          "W2 PASS: all of [$($need -join ' ')] present on the own-code compile line"
+
+      - name: Deploy (windeployqt) into stage/
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          New-Item -ItemType Directory stage | Out-Null
+          Copy-Item build/hello-wall.exe stage/
+          windeployqt --release --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg `
+            --skip-plugin-types imageformats,iconengines,generic,platformthemes,bearer `
+            --dir stage stage/hello-wall.exe
+          # the 3 MinGW runtime DLLs the Qt DLLs and hello-wall.exe depend on (windeployqt copies them when it finds the compiler in PATH)
+          foreach ($d in 'libgcc_s_dw2-1.dll','libstdc++-6.dll','libwinpthread-1.dll') {
+            if (-not (Test-Path "stage/$d")) { "copying $d from MinGW"; Copy-Item "$env:MINGW_BIN/$d" stage/ }
+          }
+          Get-ChildItem stage -Recurse -File | ForEach-Object { '{0,10:N0}  {1}' -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) }
+          $sz = (Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum
+          "staged bytes: $sz ($([math]::Round($sz/1MB,2)) MB)"
+
+      - name: W1 - SHA-256 of every shipped Qt/MinGW DLL vs the aqt download
+        shell: pwsh
+        run: |
+          $stage = (Resolve-Path stage).Path
+          $qt = $env:QT_ROOT_DIR
+          $rows = @(); $bad = @()
+          foreach ($f in Get-ChildItem $stage -Recurse -File) {
+            $rel = $f.FullName.Substring($stage.Length + 1)
+            $cands = @("$qt\bin\$($f.Name)", "$qt\plugins\$rel", "$env:MINGW_BIN\$($f.Name)")
+            $src = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            if ($src) {
+              $sh = (Get-FileHash $src -Algorithm SHA256).Hash.ToLower()
+              $origin = if ($src -like "$qt*") { 'qt-5.15.2-win32_mingw81' } else { 'mingw-8.1.0-runtime' }
+              $rows += [pscustomobject]@{ path = $rel; sha256 = $h; origin = $origin; source = $src; source_sha256 = $sh; match = ($h -eq $sh) }
+              if ($h -ne $sh) { $bad += $rel }
+            } elseif ($f.Name -eq 'hello-wall.exe') {
+              $rows += [pscustomobject]@{ path = $rel; sha256 = $h; origin = 'own-build'; source = $null; source_sha256 = $null; match = $true }
+            } else {
+              $rows += [pscustomobject]@{ path = $rel; sha256 = $h; origin = 'UNKNOWN'; source = $null; source_sha256 = $null; match = $false }
+              $bad += "$rel (no official source found)"
+            }
+          }
+          $rows | Select-Object path, sha256, origin, match | Format-Table -AutoSize -Wrap | Out-String -Width 250
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          $rows | ConvertTo-Json | Set-Content -Encoding UTF8 out-ci/qt-sha256.json
+          if ($bad) { throw "W1 FAIL: $($bad -join ', ')" }
+          "W1 PASS: $($rows.Count) files, every Qt/MinGW file byte-identical (SHA-256) to the aqt-installed official 5.15.2 win32_mingw81 / MinGW 8.1.0 files"
+
+      - name: W3 - PE audit of staged files
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+          python spikes/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
+
+      - name: Build installer (NSIS, per-user, lzma solid)
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+          makensis /V2 "/DSRCDIR=$((Resolve-Path stage).Path)" "/DOUTFILE=$((Get-Location).Path)\MithnahSpike-setup.exe" packaging/nsis/spike.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          '{0:N0} bytes  MithnahSpike-setup.exe' -f (Get-Item MithnahSpike-setup.exe).Length
+          (Get-FileHash MithnahSpike-setup.exe -Algorithm SHA256).Hash
+
+      - name: W5 + W6 - install, run, measure, throttle (measure.ps1)
+        shell: powershell
+        run: |
+          .\spikes\footprint\measure.ps1 -Installer MithnahSpike-setup.exe -OutDir out-ci\footprint -WsPort 18765
+
+      - name: W3 - PE audit of the INSTALLED tree and the installer itself
+        if: always()
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+          python spikes/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\MithnahSpike" MithnahSpike-setup.exe --report out-ci/pe-audit-installed.json
+
+      - name: Collect
+        if: always()
+        shell: pwsh
+        run: |
+          Copy-Item out-ci/footprint/footprint.json out-ci/ -ErrorAction SilentlyContinue
+          Get-ChildItem out-ci -Recurse | Select-Object FullName, Length
+
+      - name: Upload installer
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mithnah-spike-installer
+          path: MithnahSpike-setup.exe
+          if-no-files-found: error
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-footprint-evidence
+          path: out-ci/
+          if-no-files-found: warn

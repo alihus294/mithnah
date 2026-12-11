@@ -1,0 +1,14 @@
+# mithnah-wine: Wine (32-bit prefix, Windows 7 emulation) + Xvfb for the W4 smoke test.
+# Build:  docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+# Use:    spikes/env/wine-smoke.sh <installer.exe>
+FROM ubuntu:22.04
+ARG DEBIAN_FRONTEND=noninteractive
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates wine wine64 wine32:i386 libwine:i386 xvfb xauth procps python3 nsis \
+      fonts-dejavu-core fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+# A pre-made 32-bit prefix set to Windows 7 so smoke runs start fast and deterministically.
+ENV WINEARCH=win32 WINEPREFIX=/opt/wineprefix WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
+RUN xvfb-run -a sh -c 'wineboot --init && wine reg add "HKCU\\Software\\Wine" /v Version /t REG_SZ /d win7 /f && wineserver -w' \
+    && wine --version
+WORKDIR /work
