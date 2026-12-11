@@ -7,7 +7,7 @@ on:
     branches: [rebuild]
     paths:
       - 'spikes/hello-wall/**'
-      - 'spikes/pe-audit/**'
+      - 'tools/pe-audit/**'
       - 'spikes/footprint/**'
       - 'packaging/nsis/spike.nsi'
       - '.github/workflows/spike-footprint.yml'
@@ -140,7 +140,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check pefile==2024.8.26
-          python spikes/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
+          python tools/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
 
       - name: Build installer (NSIS, per-user, lzma solid)
         shell: pwsh
@@ -161,7 +161,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check pefile==2024.8.26
-          python spikes/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\MithnahSpike" MithnahSpike-setup.exe --report out-ci/pe-audit-installed.json
+          python tools/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\MithnahSpike" MithnahSpike-setup.exe --report out-ci/pe-audit-installed.json
 
       - name: Collect
         if: always()

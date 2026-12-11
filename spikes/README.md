@@ -54,10 +54,10 @@ Runs on `windows-2022` (oldest hosted Windows image today), on push to `rebuild`
 
 Manual run of the Windows measurement: `powershell -File spikes\footprint\measure.ps1 -Installer MithnahSpike-setup.exe -OutDir out\footprint`.
 
-## PE audit (`spikes/pe-audit/`)
+## PE audit (`tools/pe-audit/`)
 
 ```bash
-docker run --rm -v "$PWD":/src mithnah-qt python3 -I /src/spikes/pe-audit/audit.py /src/path/to/installed/dir --report /src/out/audit.json
+docker run --rm -v "$PWD":/src mithnah-qt python3 -I /src/tools/pe-audit/audit.py /src/path/to/installed/dir --report /src/out/audit.json
 ```
 Exit 0 only if every exe/dll is i386, subsystem/OS version <= 6.1, imports only Win7 allowlisted or shipped DLLs (never `api-ms-win-*`,
 `ucrtbase`, `vcruntime*`) and every import whose minimum OS is known is <= Windows 7.

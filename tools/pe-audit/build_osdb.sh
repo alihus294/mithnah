@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates spikes/pe-audit/win32-minos.json.gz from Microsoft's win32metadata NuGet package.
+# Regenerates tools/pe-audit/win32-minos.json.gz from Microsoft's win32metadata NuGet package.
 # Needs: docker (uses mcr.microsoft.com/dotnet/sdk:8.0 to read the .winmd with System.Reflection.Metadata).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
