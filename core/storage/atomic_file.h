@@ -9,7 +9,8 @@
 //
 // writeDurable(p, bytes):
 //   1. read <p>; Intact and different from <p>.last-good -> write <p>.last-good.tmp, flush, close, replace onto <p>.last-good, syncDir
-//      Corrupt -> copy aside, last-good untouched; KeepUntouched -> fail kErrReadOnly, nothing written; missing -> skip
+//      Corrupt -> copy aside (fail if the copy cannot be written), last-good untouched; KeepUntouched -> fail kErrReadOnly,
+//      nothing written; missing -> skip. When main is not Intact and <p>.last-good is KeepUntouched -> fail kErrReadOnly too.
 //   2. write <p>.tmp, flush, close, replace onto <p>, syncDir
 // A power cut at any point leaves <p> as the complete old or the complete new bytes (tests/unit/storage proves it step by step).
 // On success the new bytes are durable. Transient OS errors are retried with backoff (RetryPolicy).
@@ -17,6 +18,10 @@
 // readDurable(p): <p> if Intact (or KeepUntouched, flagged read-only); else <p>.last-good if Intact; a Corrupt main is copied aside.
 // A TRANSIENT error on <p> that outlasts the retries is returned as kErrTransient: it never falls back to last-good and never copies
 // aside (a stale read followed by a save would lose the newer data).
+//
+// Contract for the stores: the directory must exist (else kErrNotFound); always pass a validator (a null one judges every byte
+// sequence Intact, so garbage could become last-good); the validator runs under the file's lock and must not call back into
+// DurableFiles.
 //
 // Calls are synchronous and, per file, serialised: one DurableFiles object (built once in main() and passed by reference) holds one
 // lock per canonical path, so two writes of the same file never interleave, from any thread. Different files proceed independently.
@@ -74,7 +79,8 @@ public:
     /// kErrTransient, kErrIo. A null validator judges every byte sequence Intact.
     common::Result<DurableRead> readDurable(const QString& path, const Validator& validator = Validator());
     /// Replaces `path` with `bytes` durably (see the file comment). `bytes` must be judged Intact by `validator`
-    /// (kErrInvalidPayload otherwise). Errors: kErrReadOnly, kErrInvalidPayload, kErrTransient, kErrNoSpace, kErrIo.
+    /// (kErrInvalidPayload otherwise). Errors: kErrReadOnly, kErrInvalidPayload, kErrTransient, kErrNoSpace, kErrIo, kErrNotFound
+    /// (the directory does not exist).
     common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator());
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
@@ -82,7 +88,8 @@ public:
     static QString corruptAsidePath(const QString& path, int n) {
         return path + QStringLiteral(".corrupt-") + QString::number(n);
     }
-    /// At most this many aside copies per file; beyond it a corrupt main is reported but not copied again.
+    /// At most this many distinct aside copies per file; beyond it a corrupt main is reported but not copied again (and a write
+    /// then replaces it without a copy: 50 different corrupt versions means a failing disk, and saves must keep working).
     static constexpr int kMaxCorruptAsides = 50;
 
 private:
@@ -91,7 +98,9 @@ private:
     common::Status writeFileWithRetry(const QString& path, const QByteArray& bytes);
     common::Status replaceWithRetry(const QString& from, const QString& to);
     common::Status putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes);
-    QString copyAside(const QString& path, const QByteArray& corruptBytes);
+    /// The aside path (existing copy with the same bytes, or a new one); empty when kMaxCorruptAsides copies exist; error when
+    /// the copy could not be written.
+    common::Result<QString> copyAside(const QString& path, const QByteArray& corruptBytes);
     template <typename F>
     auto retry(F&& step) -> decltype(step());
 

@@ -84,7 +84,7 @@ common::Status DurableFiles::putAtomically(const QString& tmp, const QString& ta
     return retry([&] { return ops_.syncDir(dirOf(target)); });
 }
 
-QString DurableFiles::copyAside(const QString& path, const QByteArray& corruptBytes) {
+common::Result<QString> DurableFiles::copyAside(const QString& path, const QByteArray& corruptBytes) {
     for (int n = 1; n <= kMaxCorruptAsides; ++n) {
         const QString aside = corruptAsidePath(path, n);
         if (ops_.exists(aside)) {
@@ -93,11 +93,12 @@ QString DurableFiles::copyAside(const QString& path, const QByteArray& corruptBy
             continue;
         }
         // Written in place, not via a temp file: a torn aside copy differs from the bytes and the next attempt uses the next N.
-        if (!writeFileWithRetry(aside, corruptBytes)) return QString();
-        if (!retry([&] { return ops_.syncDir(dirOf(aside)); })) return QString();
+        common::Status s = writeFileWithRetry(aside, corruptBytes);
+        if (s) s = retry([&] { return ops_.syncDir(dirOf(aside)); });
+        if (!s) return s.error();
         return aside;
     }
-    return QString();
+    return QString();  // kMaxCorruptAsides distinct corrupt versions already kept: keep no more
 }
 
 common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const Validator& validator) {
@@ -118,7 +119,7 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
         }
         sawCorrupt = true;
         out.mainIssue = QLatin1String(kErrCorrupt);
-        out.corruptAside = copyAside(path, main.value());
+        out.corruptAside = copyAside(path, main.value()).valueOr(QString());
     } else {
         if (isTransient(main.error())) return main.error();
         mainError = main.error();
@@ -160,11 +161,15 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
         switch (judge(validator, main.value())) {
             case Verdict::KeepUntouched:
                 return common::Status::failure(kErrReadOnly, "main file is marked keep-untouched: " + path.toStdString());
-            case Verdict::Corrupt:
-                (void)copyAside(path, main.value());  // last-good stays as it is: it is the newest intact copy
+            case Verdict::Corrupt: {
+                // Never replace a corrupt main before it is kept aside. Last-good stays as it is: it is the newest intact copy.
+                common::Result<QString> aside = copyAside(path, main.value());
+                if (!aside) return aside.error();
                 break;
+            }
             case Verdict::Intact: {
-                if (main.value() == bytes) return {};  // already durable (it was written by a successful writeDurable)
+                // Same bytes: nothing to write; sync the directory in case an earlier save failed after its rename.
+                if (main.value() == bytes) return retry([&] { return ops_.syncDir(dirOf(path)); });
                 common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path));
                 if (!lastGood || lastGood.value() != main.value()) {
                     common::Status s = putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), main.value());
@@ -177,6 +182,15 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
         return main.error();  // the main file is held by someone else; replacing it now would very likely fail the same way
     }
     // Not found: first write. Other read errors: the main file is unreadable and replacing it is the repair.
+
+    if (!main || judge(validator, main.value()) != Verdict::Intact) {
+        // The main file is not the copy readers get: last-good is. If THAT copy is keep-untouched (a newer version's file), a
+        // save would make the next write's last-good refresh overwrite it: refuse, exactly as for a keep-untouched main.
+        common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path));
+        if (!lastGood && isTransient(lastGood.error())) return lastGood.error();
+        if (lastGood && judge(validator, lastGood.value()) == Verdict::KeepUntouched)
+            return common::Status::failure(kErrReadOnly, "last-good copy is marked keep-untouched: " + path.toStdString());
+    }
 
     return putAtomically(tempPath(path), path, bytes);
 }

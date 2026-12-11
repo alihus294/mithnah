@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <cerrno>
+
 #include "storage/atomic_file.h"
 #include "storage/memory_file_ops.h"
 
@@ -278,6 +280,46 @@ private slots:
         QVERIFY(!fs.exists(kLastGood));
     }
 
+    void keepUntouchedLastGoodIsReadOnly_data() {
+        QTest::addColumn<bool>("mainCorrupt");
+        QTest::newRow("main corrupt") << true;
+        QTest::newRow("main missing") << false;
+    }
+    void keepUntouchedLastGoodIsReadOnly() {
+        // Readers get the last-good copy, flagged read-only; a save must not go through (its successor would overwrite it).
+        QFETCH(bool, mainCorrupt);
+        MemoryFileOps fs;
+        const QByteArray future = QByteArrayLiteral("{\"future\":true,\"schema\":9}");
+        if (mainCorrupt) fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, future);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QVERIFY(r.value().readOnly);
+        QVERIFY(r.value().source == Copy::LastGood);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrReadOnly));
+        QCOMPARE(fileOf(fs, kLastGood), future);
+        QCOMPARE(fileOf(fs, kPath), mainCorrupt ? kTorn : QByteArrayLiteral("<missing>"));
+    }
+
+    void failedAsideCopyBlocksTheWrite() {
+        // A corrupt main is never replaced before it is kept aside.
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, doc("good"));
+        fs.injectFailure(Op::Write, QStringLiteral("/data/config.json.corrupt-1"), kErrNoSpace, 1);
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrNoSpace));
+        QCOMPARE(fileOf(fs, kPath), kTorn);
+        QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck).ok());  // space is back: the copy is made, then the save
+        QCOMPARE(fileOf(fs, QStringLiteral("/data/config.json.corrupt-1")), kTorn);
+        QCOMPARE(fileOf(fs, kPath), doc("new"));
+    }
+
     void invalidPayloadIsRefused() {
         MemoryFileOps fs;
         fs.putDurable(kPath, doc("old"));
@@ -308,7 +350,7 @@ private slots:
         DurableFiles df(fs);
         fs.resetCounters();
         QVERIFY(df.writeDurable(kPath, doc("same"), jsonCheck).ok());
-        QCOMPARE(fs.log(), (QVector<Op>{Op::ReadAll}));
+        QCOMPARE(fs.log(), (QVector<Op>{Op::ReadAll, Op::SyncDir}));
     }
 
     void writeOrderIsTempFlushCloseReplaceSync() {
