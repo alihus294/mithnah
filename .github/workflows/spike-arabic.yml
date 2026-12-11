@@ -1,0 +1,154 @@
+# Phase 0a: Arabic text (full tashkeel) with Qt 5.15.2 on Linux and on the official Windows win32_mingw81 build.
+# Triggers on push to the `rebuild` branch (workflow_dispatch only works for workflows on the default branch).
+# linux   : official Qt gcc_64 in the mithnah-qt image -> renders with FreeType
+# windows : official Qt win32_mingw81 -> renders with the default engine (2 hinting settings) and with -platform windows:fontengine=freetype
+# compare : HarfBuzz references (pinned uharfbuzz + HarfBuzz 1.7.4) and spikes/arabic/compare.py over both
+name: spike-arabic
+
+on:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'spikes/arabic/**'
+      - '.github/workflows/spike-arabic.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: spike-arabic-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '5.15.2'
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the mithnah-qt image (official Qt 5.15.2 gcc_64 via aqtinstall)
+        run: docker build -t mithnah-qt spikes/env
+      - name: Build arabic-render and render (native + policy line box)
+        run: spikes/arabic/run-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arabic-linux
+          path: out/arabic/linux
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: '==3.3.0'
+          cache: false
+          setup-python: false
+
+      - name: Locate MinGW, report toolchain
+        shell: pwsh
+        run: |
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION
+          Test-Path "$env:QT_ROOT_DIR\include\QtGui\5.15.2\QtGui\private\qtextengine_p.h"
+          [System.Environment]::OSVersion.VersionString
+
+      - name: Build arabic-render
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S spikes/arabic/render -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build -j 4 --verbose
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Render (default engine x2 hinting settings, FreeType; native and policy line box)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          $env:QT_QPA_PLATFORM_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins\platforms"
+          Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+          $exe = "build/arabic-render.exe"
+          $common = @('--strings', 'spikes/arabic/strings.json', '--fonts', 'spikes/arabic/fonts')
+          $pol = @('--policy', 'spikes/arabic/line-box-policy.json')
+          # label, Qt platform argument, hinting
+          $runs = @(
+            @('default-hintdefault', 'windows', 'default'),
+            @('default-hintnone',    'windows', 'none'),
+            @('freetype-hintnone',   'windows:fontengine=freetype', 'none'))
+          foreach ($r in $runs) {
+            foreach ($policy in @($false, $true)) {
+              $label = $r[0] + $(if ($policy) { '-policy' } else { '' })
+              $cmdArgs = @('-platform', $r[1]) + $common + @('--hinting', $r[2], '--out', "out/arabic/windows/$label", '--label', "windows-$label")
+              if ($policy) { $cmdArgs += $pol }
+              "== $exe $($cmdArgs -join ' ')"
+              & $exe @args
+              if ($LASTEXITCODE) { throw "arabic-render failed for $label (exit $LASTEXITCODE)" }
+            }
+          }
+          Get-ChildItem out/arabic/windows -Directory | ForEach-Object { '{0}: {1} files' -f $_.Name, (Get-ChildItem $_.FullName -Recurse -File).Count }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arabic-windows
+          path: out/arabic/windows
+          if-no-files-found: error
+
+  compare:
+    needs: [linux, windows]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: arabic-linux
+          path: out/arabic/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: arabic-windows
+          path: out/arabic/windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned uharfbuzz (hash-checked)
+        run: python -m pip install --disable-pip-version-check --require-hashes -r spikes/arabic/requirements-reference.txt
+      - name: Build HarfBuzz 1.7.4 (the version Qt 5.15.2 bundles) as the legacy reference
+        run: bash spikes/arabic/hb174/build.sh
+      - name: Regenerate both references and require them to equal the committed ones
+        run: |
+          plan=out/arabic/linux/freetype-hintnone/glyphs.json
+          python spikes/arabic/reference.py --plan "$plan" --engine modern --out out/arabic/ref-modern.json
+          python spikes/arabic/reference.py --plan "$plan" --engine hb174 --hb174-bin out/arabic/hb174-shape --out out/arabic/ref-hb174.json
+          cmp out/arabic/ref-modern.json spikes/arabic/reference-modern.json
+          cmp out/arabic/ref-hb174.json spikes/arabic/reference-hb174.json
+      - name: compare.py (the gate)
+        run: python spikes/arabic/compare.py out/arabic/linux out/arabic/windows --report-dir out/arabic/report
+      - name: Self test
+        run: python spikes/arabic/compare.py --selftest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arabic-evidence
+          path: |
+            out/arabic/linux
+            out/arabic/windows
+            out/arabic/report
+            out/arabic/ref-modern.json
+            out/arabic/ref-hb174.json
+          if-no-files-found: warn

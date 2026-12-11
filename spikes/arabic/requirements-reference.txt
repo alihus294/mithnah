@@ -1,0 +1,8 @@
+# Pinned HarfBuzz reference (reference.py --engine modern). Install: pip install --require-hashes -r requirements-reference.txt
+# uharfbuzz 0.57.0 bundles HarfBuzz 15.0.0 (reported by uharfbuzz.version_string()). Hashes: the manylinux / Windows / macOS wheels for CPython >= 3.10 (cp311-abi3, cp312, ...) and the sdist that PyPI lists for this release.
+uharfbuzz==0.57.0 \
+    --hash=sha256:0448bc4ab92a9c65a8526fa743452c2313314d1d9675d308cf989da99ace8e04 \
+    --hash=sha256:347dbbda4db6f76aa0b330e34c72ecfc576211afc9f946a1c89121afac472970 \
+    --hash=sha256:55136df18a9dd09fec36d1ceb77965f3108de6d86c338b3825feedb0730d84b7 \
+    --hash=sha256:72b5251e81fbde5e398ecd5d618c521be8cfde42f281d569e47ab9c9a5e669fe \
+    --hash=sha256:e3901acbed68995516ba272bb3ff3777adb07d832b328941da7915dd6cd145fd

@@ -1,0 +1,20 @@
+{
+  "comment": "Extra room (in em of the font pixel size) the app must reserve above and below (and 0.05 em at each side) of the font's own line box (hhea ascent+descent as Qt uses it) so that the full tashkeel of the 73 test strings stays inside the line. Measured from the native Linux run (Amiri top 0.643 / bottom 0.304 em, Noto Naskh 0.375 / 0, Scheherazade New 0.571 / 0.196), rounded up to the next 0.05 em plus one 0.05 em step of margin. compare.py G2 verifies this on every Linux and Windows configuration. The side room covers 1-2 px of ink that leaves the right edge of the line when it starts with a glyph that overhangs its advance (native Amiri: right 2 px).",
+  "fonts": {
+    "Amiri-Regular": {
+      "top_em": 0.7,
+      "bottom_em": 0.35,
+      "side_em": 0.05
+    },
+    "NotoNaskhArabic-Regular": {
+      "top_em": 0.45,
+      "bottom_em": 0.05,
+      "side_em": 0.05
+    },
+    "ScheherazadeNew-Regular": {
+      "top_em": 0.65,
+      "bottom_em": 0.25,
+      "side_em": 0.05
+    }
+  }
+}

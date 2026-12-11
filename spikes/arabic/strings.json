@@ -1,0 +1,882 @@
+{
+ "source": "src/main/shia-content/data/*.json",
+ "count": 73,
+ "strings": [
+  {
+   "id": "s01",
+   "category": [
+    "ui-time-latin"
+   ],
+   "file": "(synthetic)",
+   "slide": 0,
+   "field": "text",
+   "chars": 45,
+   "synthetic": true,
+   "text": "الفجر 04:35 ص — الظهر 12:07 م — المغرب 6:48 م"
+  },
+  {
+   "id": "s02",
+   "category": [
+    "ui-date-arabic-indic"
+   ],
+   "file": "(synthetic)",
+   "slide": 1,
+   "field": "text",
+   "chars": 21,
+   "synthetic": true,
+   "text": "الجمعة ١٥ رجب ١٤٤٨ هـ"
+  },
+  {
+   "id": "s03",
+   "category": [
+    "ui-date-mixed-digits"
+   ],
+   "file": "(synthetic)",
+   "slide": 2,
+   "field": "text",
+   "chars": 53,
+   "synthetic": true,
+   "text": "الأحد 12 كانون الأول 2027 م — ٢٠ جمادى الأولى ١٤٤٩ هـ"
+  },
+  {
+   "id": "s04",
+   "category": [
+    "ui-persian-digits-verse"
+   ],
+   "file": "(synthetic)",
+   "slide": 3,
+   "field": "text",
+   "chars": 48,
+   "synthetic": true,
+   "text": "﴿قُلْ هُوَ ٱللَّهُ أَحَدٌ﴾ ۱۱۲ — Surah 112 : 1-4"
+  },
+  {
+   "id": "s05",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 182,
+   "field": "ar",
+   "chars": 30,
+   "synthetic": false,
+   "text": "سَیِّدِیْ سَیِّدِیْ سَیِّدِیْ۔"
+  },
+  {
+   "id": "s06",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 468,
+   "field": "ar",
+   "chars": 79,
+   "synthetic": false,
+   "text": "ٲَسْٲَلُكَ اَللّٰھُمَّ مِنْ خَیْرِ مَا سَٲَلَكَ مِنْہُ عِبَادُكَ الصَّالِحُوْنَ"
+  },
+  {
+   "id": "s07",
+   "category": [
+    "allah-ligature-FDF2"
+   ],
+   "file": "abu-hamza.json",
+   "slide": 566,
+   "field": "ar",
+   "chars": 84,
+   "synthetic": false,
+   "text": "وَتَوَفَّنِیْ فِیْ سَبِیْلِكَ وَعَلٰی مِلَّۃِ رَسُوْلِكَ صَلَّی ﷲُ عَلَیْہِ وَاٰلِہٖ"
+  },
+  {
+   "id": "s08",
+   "category": [
+    "punctuation"
+   ],
+   "file": "adeela.json",
+   "slide": 42,
+   "field": "ar",
+   "chars": 43,
+   "synthetic": false,
+   "text": "وَأَشارَ بِقَوْلِهِ «هٰذا عَلِيٌّ» إِلَيْهِ"
+  },
+  {
+   "id": "s09",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "ahd.json",
+   "slide": 57,
+   "field": "ar",
+   "chars": 71,
+   "synthetic": false,
+   "text": "وَاجْعَلْہُ اللّٰھُمَّ مِمَّنْ حَصَّنْتَہٗ مِنْ بَٲْسِ الْمُعْتَدِیْنَ۔"
+  },
+  {
+   "id": "s10",
+   "category": [
+    "allah-ligature-FDF2"
+   ],
+   "file": "ahd.json",
+   "slide": 58,
+   "field": "ar",
+   "chars": 81,
+   "synthetic": false,
+   "text": "اَللّٰھُمَّ وَسُرَّ نَبِیَّكَ مُحَمَّدًا صَلَّی ﷲُ عَلَیْہِ وَاٰلِہٖ بِرُؤْیَتِہٖ"
+  },
+  {
+   "id": "s11",
+   "category": [
+    "honorific"
+   ],
+   "file": "arafah.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 24,
+   "synthetic": false,
+   "text": "للإمام الحسين ع يوم عرفة"
+  },
+  {
+   "id": "s12",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "arafah.json",
+   "slide": 214,
+   "field": "ar",
+   "chars": 86,
+   "synthetic": false,
+   "text": "یَا اِلٰھِیْ وَاِلٰہَ اٰبَائِیْ اِبْرَاھِیْمَ وَاِسْمَاعِیْلَ وَاِسْحَاقَ وَیَعْقُوْبَ"
+  },
+  {
+   "id": "s13",
+   "category": [
+    "rare-U+0672"
+   ],
+   "file": "arafah.json",
+   "slide": 330,
+   "field": "ar",
+   "chars": 22,
+   "synthetic": false,
+   "text": "كَیْفَ وَٲَنّٰی ذٰلِكَ"
+  },
+  {
+   "id": "s14",
+   "category": [
+    "rare-U+0640"
+   ],
+   "file": "ayat-kursi.json",
+   "slide": 9,
+   "field": "ar",
+   "chars": 31,
+   "synthetic": false,
+   "text": "وَلَا يَـُٔوْدُهٗ حِفْظُهُمَا١ۚ"
+  },
+  {
+   "id": "s15",
+   "category": [
+    "digits-arabic-indic"
+   ],
+   "file": "ayat-kursi.json",
+   "slide": 20,
+   "field": "ar",
+   "chars": 59,
+   "synthetic": false,
+   "text": "اُولٰٓىِٕكَ اَصْحٰبُ النَّارِ١ۚ هُمْ فِيْهَا خٰلِدُوْنَ۝۲۵۷"
+  },
+  {
+   "id": "s16",
+   "category": [
+    "rare-U+06D2"
+   ],
+   "file": "burial.json",
+   "slide": 0,
+   "field": "ar",
+   "chars": 11,
+   "synthetic": false,
+   "text": "دفن كے آداب"
+  },
+  {
+   "id": "s17",
+   "category": [
+    "long-line"
+   ],
+   "file": "dua-adaab.json",
+   "slide": 7,
+   "field": "ar",
+   "chars": 191,
+   "synthetic": false,
+   "text": "فقال جبرَائيل: قُلْ اَللّٰهُمَّ اِنِّيْ اَسْئَلُكَ بِحَقِّ مُحَمَّدٍ وَعَلِّيٍ وَفَاطِمَةَ وَالْحَسنِ وَالْحُسَينِ اَنْ تَأتِيْنيْ بِيُوْسُفَ وَبُنْيَامِيْنَ جَمِيَا وَتُرَدُّ عَليَّ عَيْنيِ"
+  },
+  {
+   "id": "s18",
+   "category": [
+    "digits-latin"
+   ],
+   "file": "dua-joshan-kabir.json",
+   "slide": 59,
+   "field": "ar",
+   "chars": 63,
+   "synthetic": false,
+   "text": "﴿10﴾ يَا صَانِعَ كُلِّ مَصْنُوْعٍ، يَا خَالِقَ كُلِّ مَخْلُوْقٍ"
+  },
+  {
+   "id": "s19",
+   "category": [
+    "rare-U+200F"
+   ],
+   "file": "dua-tawassul-2.json",
+   "slide": 45,
+   "field": "ar",
+   "chars": 46,
+   "synthetic": false,
+   "text": "وَأَعَنْتَنِيْ بِهٖ فَقَدْ بَلَغَ مَجْهُودِي‏ْ"
+  },
+  {
+   "id": "s20",
+   "category": [
+    "long-line"
+   ],
+   "file": "dua-timings.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 175,
+   "synthetic": false,
+   "text": "مَنْ قَرَءَ مِائَةَ اٰيَةٍ مِنَ الْقُرْاٰنِ مِنْ اَيِّ الْقُرْاٰنِ شَاءَ ثُمَّ قَالَ … يَا اَللّٰهُ سَبْعُ مَرَّاتٍ فَلَوْ دَعَا عَلٰي الْصَخْرَةِ لِقَلْعِهَا اِنْ شَاءَ الله۔"
+  },
+  {
+   "id": "s21",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "dua-ziarat-imam-reza.json",
+   "slide": 45,
+   "field": "ar",
+   "chars": 29,
+   "synthetic": false,
+   "text": "سَيِّدِيْ سَيِّدِيْ سَيِّدِيْ"
+  },
+  {
+   "id": "s22",
+   "category": [
+    "punctuation"
+   ],
+   "file": "duas-morning-evening.json",
+   "slide": 37,
+   "field": "ar",
+   "chars": 34,
+   "synthetic": false,
+   "text": "”كَأَنَّهُمْ بُنْيَانٌ مَرْصُوْصٌ“"
+  },
+  {
+   "id": "s23",
+   "category": [
+    "honorific"
+   ],
+   "file": "faraj.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 21,
+   "synthetic": false,
+   "text": "علّمه الإمام الحجّة ع"
+  },
+  {
+   "id": "s24",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "iftitah.json",
+   "slide": 192,
+   "field": "ar",
+   "chars": 84,
+   "synthetic": false,
+   "text": "اَللّٰھُمَّ اِنَّا نَشْكُوْ اِلَیْكَ فَقْدَ نَبِیِّنَا صَلَوَاتُكَ عَلَیْہِ وَاٰلِہٖ"
+  },
+  {
+   "id": "s25",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "jawshan-saghir.json",
+   "slide": 18,
+   "field": "ar",
+   "chars": 78,
+   "synthetic": false,
+   "text": "وَوَجَّھْتَ مَا سَدَّدَ اِلَیَّ مِنْ مَكَائِدِہٖ اِلَیْہ وَرَدَدْتَہٗ عَلَیْہِ"
+  },
+  {
+   "id": "s26",
+   "category": [
+    "allah-ligature-FDF2"
+   ],
+   "file": "jawshan-saghir.json",
+   "slide": 114,
+   "field": "ar",
+   "chars": 80,
+   "synthetic": false,
+   "text": "بِعِزَّتِكَ وَطَوْلِكَ وَبِحَقِّ نَبِیِّكَ مُحَمَّدٍ صَلَّی ﷲُ عَلَیْہِ وَاٰلِہٖ"
+  },
+  {
+   "id": "s27",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "kumayl.json",
+   "slide": 179,
+   "field": "ar",
+   "chars": 70,
+   "synthetic": false,
+   "text": "اِلٰھِیْ وَسَیِّدِیْ، فَٲَسْٲَلُكَ بِالْقُدْرَۃِ الَّتِیْ قَدَّرْتَہَا"
+  },
+  {
+   "id": "s28",
+   "category": [
+    "long-line"
+   ],
+   "file": "maqbool-duas.json",
+   "slide": 1,
+   "field": "ar",
+   "chars": 189,
+   "synthetic": false,
+   "text": "قال امير المومنين: اَرْبَعَة لَا تُرَدُّ لَهُمْ دَعْوَة: اَلْاِمَامُ الْعَادِلُ لِرَعِيَّتِه وَالْوَالِدُ الْبَارُّ لِوَلْدِه وَالْوَلَدُ الْبَارُّ لِوَالِدِهٖ وَالْمَظْلُوْمُ (لِظَالِمِهٖ)"
+  },
+  {
+   "id": "s29",
+   "category": [
+    "punctuation"
+   ],
+   "file": "mashlool.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 33,
+   "synthetic": false,
+   "text": "ويُسمّى أيضاً «دعاء العهد للأمير»"
+  },
+  {
+   "id": "s30",
+   "category": [
+    "long-line"
+   ],
+   "file": "munajat-shabaniya.json",
+   "slide": 2,
+   "field": "ar",
+   "chars": 271,
+   "synthetic": false,
+   "text": "اللَّهُمَّ صَلِّ عَلى مُحَمَّدٍ وَآلِ مُحَمَّدٍ، وَاسْمَعْ دُعائي إذا دَعَوْتُكَ، وَاسْمَعْ نِدائي إذا نادَيْتُكَ، وَأَقْبِلْ عَلَيَّ إذا ناجَيْتُكَ، فَقَدْ هَرَبْتُ إلَيْكَ، وَوَقَفْتُ بَيْنَ يَدَيْكَ مُسْتَكيناً لَكَ، مُتَضَرِّعاً إلَيْكَ، راجِياً لِما لَدَيْكَ ثَوابي."
+  },
+  {
+   "id": "s31",
+   "category": [
+    "rare-U+0654"
+   ],
+   "file": "namaz-imam-ali.json",
+   "slide": 0,
+   "field": "ar",
+   "chars": 23,
+   "synthetic": false,
+   "text": "نماز حضرت اميرالمؤمنين"
+  },
+  {
+   "id": "s32",
+   "category": [
+    "rare-U+0653"
+   ],
+   "file": "namaz-jafar-tayyar.json",
+   "slide": 45,
+   "field": "ar",
+   "chars": 15,
+   "synthetic": false,
+   "text": "يَا رَجَآءَاهُ"
+  },
+  {
+   "id": "s33",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "namaz-rizq.json",
+   "slide": 4,
+   "field": "ar",
+   "chars": 38,
+   "synthetic": false,
+   "text": "رَبِّيْ وَرَبِّكَ وَرَبِّ كُلِّ شَيْءٍ"
+  },
+  {
+   "id": "s34",
+   "category": [
+    "honorific"
+   ],
+   "file": "nudbah.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 23,
+   "synthetic": false,
+   "text": "في ظهور الإمام الحجّة ع"
+  },
+  {
+   "id": "s35",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "nudbah.json",
+   "slide": 71,
+   "field": "ar",
+   "chars": 81,
+   "synthetic": false,
+   "text": "ٲَقَامَ وَلِیَّہُ عَلِیَّ بْنَ ٲَبِیْ طَالِبٍ صَلَوَاتُكَ عَلَیْھِمَا وَاٰلِہِمَا"
+  },
+  {
+   "id": "s36",
+   "category": [
+    "allah-ligature-FDF2"
+   ],
+   "file": "nudbah.json",
+   "slide": 127,
+   "field": "ar",
+   "chars": 94,
+   "synthetic": false,
+   "text": "فَعَلَی الْاَطَآئِبِ مِنْ ٲَھْلِ بَیْتِ مُحَمَّدٍ وَعَلِیٍّ صَلَّی ﷲُ عَلَیْھِمَا وَاٰلِہِمَا"
+  },
+  {
+   "id": "s37",
+   "category": [
+    "honorific"
+   ],
+   "file": "sabah.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 20,
+   "synthetic": false,
+   "text": "لأمير المؤمنين علي ع"
+  },
+  {
+   "id": "s38",
+   "category": [
+    "salla-ligature-FDFA"
+   ],
+   "file": "salawat-14.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 34,
+   "synthetic": false,
+   "text": "صلوات النبي ﷺ والأئمة عليهم السلام"
+  },
+  {
+   "id": "s39",
+   "category": [
+    "salla-ligature-FDFA"
+   ],
+   "file": "salawat-14.json",
+   "slide": 1,
+   "field": "ar",
+   "chars": 26,
+   "synthetic": false,
+   "text": "١. الصلوات على رسول الله ﷺ"
+  },
+  {
+   "id": "s40",
+   "category": [
+    "persian-letters"
+   ],
+   "file": "samat.json",
+   "slide": 62,
+   "field": "ar",
+   "chars": 97,
+   "synthetic": false,
+   "text": "وَبِمَجْدِكَ الَّذِیْ ظَھَرَ لِمُوْسَی بْنِ عِمْرَانَ عَلَیہِ السَّلَامُ عَلٰی قُبَّۃِ الرُّمّانِ"
+  },
+  {
+   "id": "s41",
+   "category": [
+    "allah-ligature-FDF2"
+   ],
+   "file": "samat.json",
+   "slide": 98,
+   "field": "ar",
+   "chars": 105,
+   "synthetic": false,
+   "text": "وَبَارَكْتَ لِحَبِیْبِكَ مُحَمَّدٍ صَلَّی ﷲُ عَلَیْہِ وَاٰلِہٖ فِیْ عِتْرَتِہٖ وَذُرِّیَّتِہٖ وَٲُمَّتِہٖ"
+  },
+  {
+   "id": "s42",
+   "category": [
+    "salla-ligature-FDFA"
+   ],
+   "file": "saturday-ziyarah.json",
+   "slide": 41,
+   "field": "ar",
+   "chars": 28,
+   "synthetic": false,
+   "text": "زيارة الإمام الرضا ع للنبي ﷺ"
+  },
+  {
+   "id": "s43",
+   "category": [
+    "honorific"
+   ],
+   "file": "sunday-ziyarah.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 21,
+   "synthetic": false,
+   "text": "للنبي ﷺ والإمام علي ع"
+  },
+  {
+   "id": "s44",
+   "category": [
+    "salla-ligature-FDFA"
+   ],
+   "file": "sunday-ziyarah.json",
+   "slide": 18,
+   "field": "ar",
+   "chars": 39,
+   "synthetic": false,
+   "text": "وَبِحَقِّ ابْنِ عَمِّكَ رَسُولِ اللهِ ﷺ"
+  },
+  {
+   "id": "s45",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-aala.json",
+   "slide": 11,
+   "field": "ar",
+   "chars": 30,
+   "synthetic": false,
+   "text": "سَيَذَّكَّرُ مَنْ يَّخْشٰىۙ۝۱۰"
+  },
+  {
+   "id": "s46",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-adiyat.json",
+   "slide": 12,
+   "field": "ar",
+   "chars": 50,
+   "synthetic": false,
+   "text": "اِنَّ رَبَّهُمْ بِهِمْ يَوْمَىِٕذٍ لَّخَبِيْرٌ۠۝۱۱"
+  },
+  {
+   "id": "s47",
+   "category": [
+    "digits-arabic-indic"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 23,
+   "field": "ar",
+   "chars": 80,
+   "synthetic": false,
+   "text": "وَمَا هُمْ بِحٰمِلِيْنَ مِنْ خَطٰيٰهُمْ مِّنْ شَيْءٍ١ؕ اِنَّهُمْ لَكٰذِبُوْنَ۝۱۲"
+  },
+  {
+   "id": "s48",
+   "category": [
+    "rare-U+0658"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 79,
+   "field": "ar",
+   "chars": 43,
+   "synthetic": false,
+   "text": "فَاَصْبَحُوْا فِيْ دَارِهِمْ جٰثِمِيْنَ٘۝۳۷"
+  },
+  {
+   "id": "s49",
+   "category": [
+    "rare-U+06E1"
+   ],
+   "file": "sura-ankaboot.json",
+   "slide": 80,
+   "field": "ar",
+   "chars": 69,
+   "synthetic": false,
+   "text": "وَعَادًا وَّثَمُوْدَاۡ وَقَدْ تَّبَيَّنَ لَكُمْ مِّنْ مَّسٰكِنِهِمْ١۫"
+  },
+  {
+   "id": "s50",
+   "category": [
+    "digits-arabic-indic"
+   ],
+   "file": "sura-dukhan.json",
+   "slide": 18,
+   "field": "ar",
+   "chars": 65,
+   "synthetic": false,
+   "text": "يَوْمَ نَبْطِشُ الْبَطْشَةَ الْكُبْرٰى١ۚ اِنَّا مُنْتَقِمُوْنَ۝۱۶"
+  },
+  {
+   "id": "s51",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-dukhan.json",
+   "slide": 47,
+   "field": "ar",
+   "chars": 26,
+   "synthetic": false,
+   "text": "طَعَامُ الْاَثِيْمِ٤ۖۛۚ۝۴۴"
+  },
+  {
+   "id": "s52",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-dukhan.json",
+   "slide": 55,
+   "field": "ar",
+   "chars": 29,
+   "synthetic": false,
+   "text": "فِيْ جَنّٰتٍ وَّعُيُوْنٍۚۙ۝۵۲"
+  },
+  {
+   "id": "s53",
+   "category": [
+    "digits-arabic-indic"
+   ],
+   "file": "sura-mulk.json",
+   "slide": 26,
+   "field": "ar",
+   "chars": 63,
+   "synthetic": false,
+   "text": "اَلَا يَعْلَمُ مَنْ خَلَقَ١ؕ وَهُوَ اللَّطِيْفُ الْخَبِيْرُ۠۝۱۴"
+  },
+  {
+   "id": "s54",
+   "category": [
+    "rare-U+06ED"
+   ],
+   "file": "sura-mulk.json",
+   "slide": 36,
+   "field": "ar",
+   "chars": 35,
+   "synthetic": false,
+   "text": "اِنَّهٗ بِكُلِّ شَيْءٍۭ بَصِيْرٌ۝۱۹"
+  },
+  {
+   "id": "s55",
+   "category": [
+    "ayah-end-U+06DD"
+   ],
+   "file": "sura-naas.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 18,
+   "synthetic": false,
+   "text": "مَلِكِ النَّاسِۙ۝۲"
+  },
+  {
+   "id": "s56",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-naas.json",
+   "slide": 5,
+   "field": "ar",
+   "chars": 42,
+   "synthetic": false,
+   "text": "مِنْ شَرِّ الْوَسْوَاسِ١ۙ۬ الْخَنَّاسِ۪ۙ۝۴"
+  },
+  {
+   "id": "s57",
+   "category": [
+    "rare-U+0655"
+   ],
+   "file": "sura-naba.json",
+   "slide": 33,
+   "field": "ar",
+   "chars": 28,
+   "synthetic": false,
+   "text": "حَدَآىِٕقَ وَاَعْنَابًاۙ۝۳۲"
+  },
+  {
+   "id": "s58",
+   "category": [
+    "ayah-end-U+06DD"
+   ],
+   "file": "sura-rahman.json",
+   "slide": 3,
+   "field": "ar",
+   "chars": 15,
+   "synthetic": false,
+   "text": "اَلرَّحْمٰنُۙ۝۱"
+  },
+  {
+   "id": "s59",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-rahman.json",
+   "slide": 28,
+   "field": "ar",
+   "chars": 31,
+   "synthetic": false,
+   "text": "كُلُّ مَنْ عَلَيْهَا فَانٍۚۖ۝۲۶"
+  },
+  {
+   "id": "s60",
+   "category": [
+    "rare-U+06E2"
+   ],
+   "file": "sura-shams.json",
+   "slide": 13,
+   "field": "ar",
+   "chars": 31,
+   "synthetic": false,
+   "text": "اِذِ انْۢبَعَثَ اَشْقٰىهَا۪ۙ۝۱۲"
+  },
+  {
+   "id": "s61",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-shams.json",
+   "slide": 15,
+   "field": "ar",
+   "chars": 31,
+   "synthetic": false,
+   "text": "فَكَذَّبُوْهُ فَعَقَرُوْهَا١۪ۙ۬"
+  },
+  {
+   "id": "s62",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-tawhid.json",
+   "slide": 4,
+   "field": "ar",
+   "chars": 33,
+   "synthetic": false,
+   "text": "لَمْ يَلِدْ١ۙ۬ وَلَمْ يُوْلَدْۙ۝۳"
+  },
+  {
+   "id": "s63",
+   "category": [
+    "mark-stack"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 11,
+   "field": "ar",
+   "chars": 34,
+   "synthetic": false,
+   "text": "وَالسّٰبِقُوْنَ السّٰبِقُوْنَۚۙ۝۱۰"
+  },
+  {
+   "id": "s64",
+   "category": [
+    "ayah-end-U+06DD"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 23,
+   "field": "ar",
+   "chars": 19,
+   "synthetic": false,
+   "text": "وَحُوْرٌ عِيْنٌۙ۝۲۲"
+  },
+  {
+   "id": "s65",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-waqia.json",
+   "slide": 31,
+   "field": "ar",
+   "chars": 24,
+   "synthetic": false,
+   "text": "وَّظِلٍّ مَّمْدُوْدٍۙ۝۳۰"
+  },
+  {
+   "id": "s66",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "sura-yaseen.json",
+   "slide": 81,
+   "field": "ar",
+   "chars": 42,
+   "synthetic": false,
+   "text": "سَلٰمٌ١۫ قَوْلًا مِّنْ رَّبٍّ رَّحِيْمٍ۝۵۸"
+  },
+  {
+   "id": "s67",
+   "category": [
+    "honorific"
+   ],
+   "file": "tuesday-ziyarah.json",
+   "slide": 0,
+   "field": "subtitle",
+   "chars": 25,
+   "synthetic": false,
+   "text": "لأئمة البقيع عليهم السلام"
+  },
+  {
+   "id": "s68",
+   "category": [
+    "long-line"
+   ],
+   "file": "ziarat-and-masoomeen.json",
+   "slide": 6,
+   "field": "ar",
+   "chars": 232,
+   "synthetic": false,
+   "text": "قال الامام الرضا: مَنْ زَارَنِيْ عَلَيَّ بُعْدِ دَارِيْ أَتَيْتَه يَوْمَ الْقِيَامَةِ فِيْ ثَلَاثَ مَوَاطِنِ حَتّٰي اَخْلِصْه مِن اَهْوَالِهَا اِذَا تَظَاهَرَتِ الْكُتّبُ يَمِيْنًا وَشِمَالًا عِنْدَ الصِّرَاطِ وَعَنْدَ الْمِيْزَانِ"
+  },
+  {
+   "id": "s69",
+   "category": [
+    "rare-U+0656"
+   ],
+   "file": "ziarat-ghadeer.json",
+   "slide": 33,
+   "field": "ar",
+   "chars": 19,
+   "synthetic": false,
+   "text": "فَصَدَعَ بِأَمْرِهٖ"
+  },
+  {
+   "id": "s70",
+   "category": [
+    "tashkeel-dense"
+   ],
+   "file": "ziarat-ibrahim-bin-rasool.json",
+   "slide": 52,
+   "field": "ar",
+   "chars": 39,
+   "synthetic": false,
+   "text": "وَنَفِّسْ عَنِّيْ كُلَّ هَمٍّ وَضِيْقٍ۔"
+  },
+  {
+   "id": "s71",
+   "category": [
+    "long-line"
+   ],
+   "file": "ziarat-merits.json",
+   "slide": 9,
+   "field": "ar",
+   "chars": 248,
+   "synthetic": false,
+   "text": "(۱) سَلَام عَلٰي نُوْحٍ فِي الْعَالَمِيْنَ (٢) سَلَام عَلٰي اِبْرَاهِيْمَ (٣)سَلَام عَلٰي مُوْسٰي وَهٰرُوْنَ (٤) وَسَلَام عَلٰي الْمُرَسَلِيْنَ (٥) سَلَام عَلَيْهِ يَوْمَ وُلِدَ وَيَوْمَ يَمُوْتُ وَيَوْمَ يُبْعَثُ حَيًّا۔ (صافات آية ٧٩،١٠٩،١٢٠،١٨١)"
+  },
+  {
+   "id": "s72",
+   "category": [
+    "rare-U+FD3E"
+   ],
+   "file": "zilhajj-first10.json",
+   "slide": 61,
+   "field": "ar",
+   "chars": 26,
+   "synthetic": false,
+   "text": "﴿۵﴾ حَسْبِيَ اللهُ وَكَفٰي"
+  },
+  {
+   "id": "s73",
+   "category": [
+    "rare-U+0657"
+   ],
+   "file": "zilhajj-night9.json",
+   "slide": 61,
+   "field": "ar",
+   "chars": 19,
+   "synthetic": false,
+   "text": "وَجَمَعْتَ شَمْلَهٗ"
+  }
+ ]
+}
