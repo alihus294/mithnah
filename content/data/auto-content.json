@@ -1,0 +1,95 @@
+{
+  "schema": "mithnah-data-auto-content/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/auto-content.js",
+      "sha256": "ef74f0bd11056d22dd98ff79ea4807805dc98f3b88d96e4c39e93af98e09d9d1"
+    }
+  ],
+  "note2": "eventToDeck and weekdayFallback are the exported tables (weekday keys 0=Sunday .. 6=Saturday, JS getDay()). \"rules\" are the inline constants of pickAutoDeck(): (1) among today's events sorted by kindPriority (unknown kind sorts last, a missing kind counts as \"significant\") the first one present in eventToDeck wins; (2) else Hijri month ramadan.month -> ramadan.deck; (3) else weekdayFallback[getDay()].",
+  "eventToDeck": {
+    "ashura": {
+      "kind": "ziyarah",
+      "id": "ashura"
+    },
+    "arbaeen": {
+      "kind": "ziyarah",
+      "id": "warith"
+    },
+    "arafah": {
+      "kind": "dua",
+      "id": "arafah"
+    },
+    "ghadir": {
+      "kind": "dua",
+      "id": "kumayl"
+    },
+    "laylat-al-qadr-19": {
+      "kind": "dua",
+      "id": "iftitah"
+    },
+    "laylat-al-qadr-21": {
+      "kind": "dua",
+      "id": "iftitah"
+    },
+    "laylat-al-qadr-23": {
+      "kind": "dua",
+      "id": "iftitah"
+    },
+    "ali-shahadah": {
+      "kind": "dua",
+      "id": "kumayl"
+    },
+    "mahdi-birth": {
+      "kind": "ziyarah",
+      "id": "al-hujja"
+    }
+  },
+  "weekdayFallback": {
+    "0": {
+      "kind": "dua",
+      "id": "sabah"
+    },
+    "1": {
+      "kind": "dua",
+      "id": "tawassul"
+    },
+    "2": {
+      "kind": "dua",
+      "id": "ahd"
+    },
+    "3": {
+      "kind": "dua",
+      "id": "faraj"
+    },
+    "4": {
+      "kind": "dua",
+      "id": "kumayl"
+    },
+    "5": {
+      "kind": "dua",
+      "id": "nudbah"
+    },
+    "6": {
+      "kind": "dua",
+      "id": "jawshan-saghir"
+    }
+  },
+  "rules": {
+    "kindPriority": [
+      "shahadah",
+      "eid",
+      "significant",
+      "wiladah"
+    ],
+    "ramadan": {
+      "month": 9,
+      "deck": {
+        "kind": "dua",
+        "id": "iftitah"
+      }
+    }
+  }
+}

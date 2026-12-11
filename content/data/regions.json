@@ -1,0 +1,115 @@
+{
+  "schema": "mithnah-data-regions/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/prayer-times/defaults.js",
+      "sha256": "936eea92a629aeac7519e742833b59a80795fc805789011b93b3406834d78998"
+    }
+  ],
+  "note2": "Inclusive lat/lng boxes. detectRegion(lat,lng): walk \"priority\" in order, return the first region whose box contains the point (lat >= latMin && lat <= latMax && lng >= lngMin && lng <= lngMax); none -> \"fallback\". Order matters (small states before large neighbours). Replayed against tests/golden/legacy-auto-region.json by tests/data.",
+  "regions": [
+    {
+      "id": "iran",
+      "method": "Tehran",
+      "fiqh": "shia",
+      "latMin": 25,
+      "latMax": 39.8,
+      "lngMin": 44,
+      "lngMax": 63.5
+    },
+    {
+      "id": "iraq",
+      "method": "Jafari",
+      "fiqh": "shia",
+      "latMin": 29,
+      "latMax": 37.5,
+      "lngMin": 38.5,
+      "lngMax": 48.8
+    },
+    {
+      "id": "lebanon",
+      "method": "Jafari",
+      "fiqh": "shia",
+      "latMin": 33,
+      "latMax": 34.7,
+      "lngMin": 35,
+      "lngMax": 36.6
+    },
+    {
+      "id": "bahrain",
+      "method": "JafariWide",
+      "fiqh": "shia",
+      "latMin": 25.7,
+      "latMax": 26.4,
+      "lngMin": 50.3,
+      "lngMax": 50.8
+    },
+    {
+      "id": "azerbaijan",
+      "method": "Jafari",
+      "fiqh": "shia",
+      "latMin": 38.3,
+      "latMax": 41.9,
+      "lngMin": 44.7,
+      "lngMax": 50.5
+    },
+    {
+      "id": "saudi_arabia",
+      "method": "JafariWide",
+      "fiqh": "shia",
+      "latMin": 16,
+      "latMax": 32.5,
+      "lngMin": 34,
+      "lngMax": 56.5
+    },
+    {
+      "id": "qatar",
+      "method": "JafariWide",
+      "fiqh": "shia",
+      "latMin": 24.4,
+      "latMax": 26.2,
+      "lngMin": 50.7,
+      "lngMax": 51.7
+    },
+    {
+      "id": "uae",
+      "method": "JafariWide",
+      "fiqh": "shia",
+      "latMin": 22.5,
+      "latMax": 26.5,
+      "lngMin": 51,
+      "lngMax": 56.5
+    },
+    {
+      "id": "kuwait",
+      "method": "JafariWide",
+      "fiqh": "shia",
+      "latMin": 28.5,
+      "latMax": 30.2,
+      "lngMin": 46.5,
+      "lngMax": 48.5
+    }
+  ],
+  "priority": [
+    "bahrain",
+    "qatar",
+    "lebanon",
+    "kuwait",
+    "uae",
+    "iraq",
+    "saudi_arabia",
+    "azerbaijan",
+    "iran"
+  ],
+  "fallback": {
+    "method": "Jafari",
+    "fiqh": "shia"
+  },
+  "defaultLocation": {
+    "lat": 32.0256,
+    "lng": 44.3269,
+    "name": "Najaf"
+  }
+}

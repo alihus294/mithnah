@@ -1,0 +1,24 @@
+{
+  "schema": "mithnah-data-aliases/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/shia-content/index.js",
+      "sha256": "57f1698c7a3978ee8b4cb1707952c8ddd8bd5c96329ebe475ac065221f124237"
+    }
+  ],
+  "count": 10,
+  "duaIdAliases": {
+    "dua-kumail": "kumayl",
+    "dua-arafa": "arafah",
+    "dua-iftatah": "iftitah",
+    "friday-dua": "yawm-jumua",
+    "monday-ziarat": "monday-ziyarah",
+    "salawat-imam-zamaan": "salawat-imam-zaman",
+    "dua-ehed": "ahd",
+    "dua-sabaah": "sabah",
+    "dua-simat": "samat",
+    "dua-thumali": "abu-hamza"
+  }
+}

@@ -1,0 +1,19 @@
+{
+ "schema": "mithnah-geonames-sources/1",
+ "note": "GeoNames dumps change daily and old versions are not kept online, so the pinned SHA-256 values identify the exact snapshot that content/data/cities.json was built from. build-cities.py refuses to run on files with a different hash unless --update-pins is given.",
+ "retrieved": "2026-12-11",
+ "licence": {
+  "name": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+  "url": "https://creativecommons.org/licenses/by/4.0/",
+  "evidence": "https://download.geonames.org/export/dump/readme.txt lines 6-7: 'This work is licensed under a Creative Commons Attribution 4.0 License, see https://creativecommons.org/licenses/by/4.0/'. Also https://www.geonames.org/export/ terms: 'cc-by licence ... commercial usage is allowed ... You should give credit to GeoNames'. readme.txt SHA-256 b1957379b6c1242c700c98ac9a8aa0a09f56c3c0a50ee72175527005f48ef2c5.",
+  "attribution": "Place data: GeoNames (https://www.geonames.org), CC BY 4.0"
+ },
+ "files": {
+  "cities15000.zip": {"url": "https://download.geonames.org/export/dump/cities15000.zip", "sha256": "fea1f632a5e1ed396be293c35cbd3a775181ccc766210b396b0f95f324033ab1", "bytes": 3371002, "lastModified": "Fri, 11 Dec 2026 02:47:34 GMT"},
+  "cities5000.zip": {"url": "https://download.geonames.org/export/dump/cities5000.zip", "sha256": "7967c03ecd04415e779378676bef71a28b2fbf7491ebeb510e5a2e4c2abedb17", "bytes": 5736724, "lastModified": "Fri, 11 Dec 2026 02:47:34 GMT", "optional": true},
+  "alternateNamesV2.zip": {"url": "https://download.geonames.org/export/dump/alternateNamesV2.zip", "sha256": "666e8ba3fa16e6c535cb86e9b8b733efad9af0ab0bbc1c1d2215815d6989bbf8", "bytes": 205223079, "lastModified": "Fri, 11 Dec 2026 02:52:36 GMT"},
+  "IQ.zip": {"url": "https://download.geonames.org/export/dump/IQ.zip", "sha256": "a0d60b60c4e7ee063b654f401eafa1d165be79b1ce5773def9d51ac2b23e3068", "bytes": 2801656, "lastModified": "Fri, 11 Dec 2026 02:43:18 GMT"},
+  "SY.zip": {"url": "https://download.geonames.org/export/dump/SY.zip", "sha256": "eeb45a43be0e9e81aa46a6d8a4d0a99b73e1f49845ad4b9e9bc0223f2b89f79c", "bytes": 1999644, "lastModified": "Fri, 11 Dec 2026 02:45:50 GMT"},
+  "BH.zip": {"url": "https://download.geonames.org/export/dump/BH.zip", "sha256": "502cf96ee4d51cc2417c89f228601989b260ea27012888de6017d9f61689a397", "bytes": 77163, "lastModified": "Fri, 11 Dec 2026 02:40:41 GMT"}
+ }
+}

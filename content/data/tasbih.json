@@ -1,0 +1,48 @@
+{
+  "schema": "mithnah-data-tasbih/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/shia-content/tasbih.js",
+      "sha256": "b2e4a8a161cf06caa77142f4cb933fb74d9c62351709a7aaa8420752297e0fcf"
+    }
+  ],
+  "tasbih": {
+    "id": "tasbih-zahra",
+    "title": "تسبيح السيدة الزهراء عليها السلام",
+    "subtitle": "علّمها رسول الله ﷺ فاطمة الزهراء عليها السلام",
+    "source": "مفاتيح الجنان، التعقيبات المشتركة",
+    "fiqh": "shia",
+    "phrases": [
+      {
+        "order": 1,
+        "count": 34,
+        "phrase": "اللهُ أَكْبَرُ",
+        "phraseLatin": "Allahu akbar",
+        "meaning": "Allah is the Greatest"
+      },
+      {
+        "order": 2,
+        "count": 33,
+        "phrase": "الْحَمْدُ لِلّٰهِ",
+        "phraseLatin": "Al-hamdu li-llah",
+        "meaning": "Praise be to Allah"
+      },
+      {
+        "order": 3,
+        "count": 33,
+        "phrase": "سُبْحانَ اللهِ",
+        "phraseLatin": "Subhan Allah",
+        "meaning": "Glory be to Allah"
+      }
+    ],
+    "totalCount": 100,
+    "note": "يُقرأ بعد كل صلاة واجبة، ويعدل سبعينَ تسبيحة في غيره. العدد ١٠٠ مرة بالترتيب المذكور: ٣٤ تكبيراً، ثم ٣٣ تحميداً، ثم ٣٣ تسبيحاً.",
+    "virtue": {
+      "text": "تَسْبِيحُ فاطِمَةَ الزَّهْراءِ عَلَيْها السَّلامُ في كُلِّ يَوْمٍ في دُبُرِ كُلِّ صَلاةٍ أَحَبُّ إِلَيَّ مِنْ صَلاةِ أَلْفِ رَكْعَةٍ في كُلِّ يَوْمٍ.",
+      "attribution": "الإمام جعفر الصادق عليه السلام",
+      "source": "الكافي، الكليني، ج٣ ص٣٤٣"
+    }
+  }
+}

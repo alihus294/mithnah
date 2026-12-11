@@ -1,0 +1,411 @@
+{
+  "schema": "mithnah-data-methods/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/prayer-times/methods.js",
+      "sha256": "cd207172ea188fe671d4a26fce7b68d6f28f5495469326f0bae18f631b292453"
+    }
+  ],
+  "note2": "\"count\" is 16 = the Auto sentinel + 15 concrete methods. \"params\" = the resolved adhan 4.4.3 CalculationParameters of each factory (compare tests/golden/prayer-<id>.json.gz). Descriptions are copied verbatim, including known-wrong ones (UmmAlQura \"120 min in Ramadan\"; QatifShia \"after maghrib\").",
+  "count": 16,
+  "methods": [
+    {
+      "id": "Auto",
+      "en": "Auto — detect from GPS",
+      "ar": "تلقائي — من موقع GPS",
+      "region": "Auto-detected per location",
+      "fiqh": "auto",
+      "description": "Automatically selects the regionally-appropriate calculation method from the current GPS coordinates. Falls back to Jafari (Leva, Qom) outside recognized regions.",
+      "params": null
+    },
+    {
+      "id": "Jafari",
+      "en": "Jafari — Leva Institute (Qom)",
+      "ar": "الجعفري — مؤسسة ليوا للأبحاث (قم)",
+      "region": "Shia Ithna Ashari — global default",
+      "fiqh": "shia",
+      "description": "Fajr 16°, Isha 14°, Maghrib 4° below horizon. Recommended for Shia Twelver communities worldwide.",
+      "params": {
+        "fajrAngle": 16,
+        "ishaAngle": 14,
+        "maghribAngle": 4,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "JafariWide",
+      "en": "Jafari — Ahsa / Qatif Astronomical (Fajr 18°)",
+      "ar": "الجعفري — تقويم الأحساء والقطيف (الفجر الفلكي ١٨°)",
+      "region": "Ahsa, Qatif, Eastern Saudi Arabia",
+      "fiqh": "shia",
+      "description": "Fajr 18° (الفجر الفلكي), Isha 14°, Maghrib 4° below horizon. Matches the \"Jafari Ithna Ashari\" preset in Gulf Shia phone apps and the astronomical-fajr value published by Qatif Astronomy Society.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 14,
+        "maghribAngle": 4,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "QatifShia",
+      "en": "Qatif Astronomy Society — field-observed Shia",
+      "ar": "جمعية الفلك بالقطيف — الرصد الميداني",
+      "region": "Qatif, Ahsa, Bahrain, Eastern Saudi Arabia",
+      "fiqh": "shia",
+      "description": "Fajr 15.5° (field-observed intercepted fajr, فجر الاعتراض), Isha 90 min after sunset, Maghrib 4° below horizon. Published standard of جمعية الفلك بالقطيف after a 20-year observational study of fajr in the Eastern Province.",
+      "params": {
+        "fajrAngle": 15.5,
+        "ishaAngle": 0,
+        "maghribAngle": 4,
+        "ishaInterval": 90,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Tehran",
+      "en": "Jafari — Institute of Geophysics (Tehran)",
+      "ar": "الجعفري — مؤسسة الجيوفيزياء (طهران)",
+      "region": "Iran, Shia communities",
+      "fiqh": "shia",
+      "description": "Fajr 17.7°, Isha 14°, Maghrib 4.5° below horizon. Official method in Iran.",
+      "params": {
+        "fajrAngle": 17.7,
+        "ishaAngle": 14,
+        "maghribAngle": 4.5,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "UmmAlQura",
+      "en": "Umm al-Qura (Makkah)",
+      "ar": "أم القرى (مكة المكرمة)",
+      "region": "Saudi Arabia and surrounding region",
+      "fiqh": "sunni",
+      "description": "Official method of Saudi Arabia. Fajr 18.5°, Isha 90 min fixed after maghrib (120 min in Ramadan).",
+      "params": {
+        "fajrAngle": 18.5,
+        "ishaAngle": 0,
+        "maghribAngle": 0,
+        "ishaInterval": 90,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "MuslimWorldLeague",
+      "en": "Muslim World League",
+      "ar": "رابطة العالم الإسلامي",
+      "region": "Europe, Far East, parts of US",
+      "fiqh": "sunni",
+      "description": "Fajr 18°, Isha 17°. Common default when region is uncertain.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 17,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 1,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Egyptian",
+      "en": "Egyptian General Authority",
+      "ar": "الهيئة المصرية العامة للمساحة",
+      "region": "Egypt, Syria, Iraq, Lebanon, Malaysia",
+      "fiqh": "sunni",
+      "description": "Fajr 19.5°, Isha 17.5°.",
+      "params": {
+        "fajrAngle": 19.5,
+        "ishaAngle": 17.5,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 1,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Karachi",
+      "en": "University of Islamic Sciences, Karachi",
+      "ar": "جامعة العلوم الإسلامية، كراتشي",
+      "region": "Pakistan, Bangladesh, India, Afghanistan",
+      "fiqh": "sunni",
+      "description": "Fajr 18°, Isha 18°.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 18,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 1,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Dubai",
+      "en": "UAE — Dubai",
+      "ar": "الإمارات — دبي",
+      "region": "UAE",
+      "fiqh": "sunni",
+      "description": "Fajr 18.2°, Isha 18.2°.",
+      "params": {
+        "fajrAngle": 18.2,
+        "ishaAngle": 18.2,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": -3,
+          "dhuhr": 3,
+          "asr": 3,
+          "maghrib": 3,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Qatar",
+      "en": "Qatar",
+      "ar": "قطر",
+      "region": "Qatar",
+      "fiqh": "sunni",
+      "description": "Fajr 18°, Isha 90 min fixed after maghrib.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 0,
+        "maghribAngle": 0,
+        "ishaInterval": 90,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Kuwait",
+      "en": "Kuwait",
+      "ar": "الكويت",
+      "region": "Kuwait",
+      "fiqh": "sunni",
+      "description": "Fajr 18°, Isha 17.5°.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 17.5,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 0,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Singapore",
+      "en": "Majlis Ugama Islam Singapura",
+      "ar": "مجلس العلماء الإسلامي — سنغافورة",
+      "region": "Singapore, Malaysia, Indonesia",
+      "fiqh": "sunni",
+      "description": "Fajr 20°, Isha 18°.",
+      "params": {
+        "fajrAngle": 20,
+        "ishaAngle": 18,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 1,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "Turkey",
+      "en": "Diyanet İşleri Başkanlığı",
+      "ar": "رئاسة الشؤون الدينية — تركيا",
+      "region": "Turkey",
+      "fiqh": "sunni",
+      "description": "Turkish Presidency of Religious Affairs. Fajr 18°, Isha 17°.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 17,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": -7,
+          "dhuhr": 5,
+          "asr": 4,
+          "maghrib": 7,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "NorthAmerica",
+      "en": "ISNA (Islamic Society of North America)",
+      "ar": "الجمعية الإسلامية لأمريكا الشمالية",
+      "region": "North America",
+      "fiqh": "sunni",
+      "description": "Fajr 15°, Isha 15°. Widely used in US/Canada.",
+      "params": {
+        "fajrAngle": 15,
+        "ishaAngle": 15,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 1,
+          "asr": 0,
+          "maghrib": 0,
+          "isha": 0
+        }
+      }
+    },
+    {
+      "id": "MoonsightingCommittee",
+      "en": "Moonsighting Committee Worldwide",
+      "ar": "لجنة رؤية الهلال العالمية",
+      "region": "Global",
+      "fiqh": "sunni",
+      "description": "Fajr 18°, Isha 18°, with seasonal adjustments for high latitudes.",
+      "params": {
+        "fajrAngle": 18,
+        "ishaAngle": 18,
+        "maghribAngle": 0,
+        "ishaInterval": 0,
+        "highLatitudeRule": "middleofthenight",
+        "polarCircleResolution": "Unresolved",
+        "shafaq": "general",
+        "methodAdjustments": {
+          "fajr": 0,
+          "sunrise": 0,
+          "dhuhr": 5,
+          "asr": 0,
+          "maghrib": 3,
+          "isha": 0
+        }
+      }
+    }
+  ],
+  "madhabs": [
+    {
+      "id": "Shafi",
+      "en": "Standard (Shia Jafari / Shafi / Maliki / Hanbali)",
+      "ar": "الجعفري والشافعي والمالكي والحنبلي (العصر الأول)"
+    },
+    {
+      "id": "Hanafi",
+      "en": "Hanafi (later Asr)",
+      "ar": "الحنفي (العصر الثاني)"
+    }
+  ]
+}

@@ -1,0 +1,1476 @@
+{
+ "schema": "mithnah-tz-manifest/1",
+ "generator": "tools/content/build-tz.py",
+ "tzdata": {
+  "version": "2026e",
+  "url": "https://data.iana.org/time-zones/releases/tzdata2026e.tar.gz",
+  "sha256": "b26882805f26aac59d5b222978e6580484b834ccdc98be89df2f05a6dc53a652"
+ },
+ "tzcode": {
+  "version": "2026e",
+  "url": "https://data.iana.org/time-zones/releases/tzcode2026e.tar.gz",
+  "sha256": "cc3d27ca2a0d8399504551b920970d80af83bfb9c216e8082a15491921935d54"
+ },
+ "zic": {
+  "version": "zic (tzcode) 2026e",
+  "flags": [
+   "-b",
+   "fat",
+   "-L",
+   "/dev/null"
+  ],
+  "sources": [
+   "africa",
+   "antarctica",
+   "asia",
+   "australasia",
+   "europe",
+   "northamerica",
+   "southamerica",
+   "etcetera",
+   "backward"
+  ],
+  "image": "mithnah-qt"
+ },
+ "format": "TZif v2+ (RFC 8536), 'fat' (explicit transitions to 2037) plus the POSIX TZ footer",
+ "zoneCount": 359,
+ "totalBytes": 393329,
+ "zones": {
+  "Africa/Abidjan": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Accra": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Addis_Ababa": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Algiers": {
+   "sha256": "bda1698cd542c0e6e76dfbbcdab390cdd26f37a9d5826a57a50d5aab37f3b2a6",
+   "bytes": 735
+  },
+  "Africa/Asmara": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Bamako": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Bangui": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Banjul": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Bissau": {
+   "sha256": "223bb10cfe846620c716f97f6c74ba34deec751c4b297965a28042f36f69a1a9",
+   "bytes": 194
+  },
+  "Africa/Blantyre": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Brazzaville": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Bujumbura": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Cairo": {
+   "sha256": "2dfb7e1822d085a4899bd56a526b041681c84b55617daee91499fd1990a989fb",
+   "bytes": 2399
+  },
+  "Africa/Casablanca": {
+   "sha256": "a7f132b9488727f34030a78a111d9b84f5e0bbb8f56c6eb83e26f26730394171",
+   "bytes": 1200
+  },
+  "Africa/Ceuta": {
+   "sha256": "0b0fb6fe714319b37c5aa22c56971abb2668a165fc8f72a6c763e70b47c7badf",
+   "bytes": 2052
+  },
+  "Africa/Conakry": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Dakar": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Dar_es_Salaam": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Djibouti": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Douala": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/El_Aaiun": {
+   "sha256": "d9b5d8cf88070b1958cfef9a9bedb8fc252f8cbae64a29dd2b3690f8f58e96d1",
+   "bytes": 1066
+  },
+  "Africa/Freetown": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Gaborone": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Harare": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Johannesburg": {
+   "sha256": "6c1bcc752668e77585a308ae8543bd0bccd8e813865626e809bf94f3fe3d977e",
+   "bytes": 246
+  },
+  "Africa/Juba": {
+   "sha256": "5159c8a843c9c072d3302fabe6a6501cdbfda29a1856c29dabeb5aff95d4c3f4",
+   "bytes": 679
+  },
+  "Africa/Kampala": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Khartoum": {
+   "sha256": "318583a09dc070222d65d029a1e3a0b565830f1aaec13a27e6fe533863fbd3ea",
+   "bytes": 679
+  },
+  "Africa/Kigali": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Kinshasa": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Lagos": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Libreville": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Lome": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Luanda": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Lubumbashi": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Lusaka": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Malabo": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Maputo": {
+   "sha256": "444ed3a710414bc6bf43eb27e591da49d3be3db153449a6a0c9473f7e39fdbcb",
+   "bytes": 149
+  },
+  "Africa/Maseru": {
+   "sha256": "6c1bcc752668e77585a308ae8543bd0bccd8e813865626e809bf94f3fe3d977e",
+   "bytes": 246
+  },
+  "Africa/Mbabane": {
+   "sha256": "6c1bcc752668e77585a308ae8543bd0bccd8e813865626e809bf94f3fe3d977e",
+   "bytes": 246
+  },
+  "Africa/Mogadishu": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Monrovia": {
+   "sha256": "f95b095b9714e0a76f7e061a415bf895cbb399a28854531de369cee915ce05d5",
+   "bytes": 208
+  },
+  "Africa/Nairobi": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Africa/Ndjamena": {
+   "sha256": "f13dc0d199bd1a3d01be6eab77cf2ddc60172a229d1947c7948a98964608d0a3",
+   "bytes": 199
+  },
+  "Africa/Niamey": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Nouakchott": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Ouagadougou": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Africa/Porto-Novo": {
+   "sha256": "cffeb0282ccbd7fba0e493ff8677a1e5a6dd5197885042e437f95a773f844846",
+   "bytes": 235
+  },
+  "Africa/Sao_Tome": {
+   "sha256": "31d8f1a50dbaf2ecc9ed9c7566ba0552d454c2ab09e85ff263701857d157c352",
+   "bytes": 254
+  },
+  "Africa/Tripoli": {
+   "sha256": "5b5769b460fbd13ee9a46a28d1f733150783888a749ee96d2cd3d5eba3300767",
+   "bytes": 625
+  },
+  "Africa/Tunis": {
+   "sha256": "38554c10ce1e613d84cf46deba1114093488a5c165756c6c576b84a1364850d2",
+   "bytes": 689
+  },
+  "Africa/Windhoek": {
+   "sha256": "c6e86fb9dacc1f86a59d59a8b924d023c60bf05fc76e0b05d8443b0192b3b87b",
+   "bytes": 955
+  },
+  "America/Anchorage": {
+   "sha256": "385fe1232365859f607e890bbc1b37bcac6c2d13932ecf8cee82ed76ee156043",
+   "bytes": 2371
+  },
+  "America/Anguilla": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Antigua": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Araguaina": {
+   "sha256": "1babfdc18159f040785907c8b2a45b6e288a7766f6ee3ed9b797458c16f3c76a",
+   "bytes": 870
+  },
+  "America/Argentina/Buenos_Aires": {
+   "sha256": "26653c941c26cb6f6047a3a67b2b6f15d311c7a39b24a9d834798bc8c9975f63",
+   "bytes": 1062
+  },
+  "America/Argentina/Catamarca": {
+   "sha256": "b8c0895d719898d1121d5be3e5160167431cace744d788709b5ee5db9320456d",
+   "bytes": 1062
+  },
+  "America/Argentina/Cordoba": {
+   "sha256": "ba788d8a184c1e7af85cae16a7088f527ac04f460f9afcea07a7f48512ed5ef6",
+   "bytes": 1062
+  },
+  "America/Argentina/Jujuy": {
+   "sha256": "3c69807a1ca90b18f45c27a70925aaca50c83db28b2b40e5af024aff6e03e7dd",
+   "bytes": 1034
+  },
+  "America/Argentina/La_Rioja": {
+   "sha256": "526e97a155e1b2beb669dd665ae79b7ba358d191dab81751f6d3060e0a823878",
+   "bytes": 1076
+  },
+  "America/Argentina/Mendoza": {
+   "sha256": "c5c395b6f47255814053dd32d90630a72421a4c2f2029efe171be4bb89209747",
+   "bytes": 1062
+  },
+  "America/Argentina/Rio_Gallegos": {
+   "sha256": "17d64a478a3c80b1d7ed006e22331aa4621d9b3271a6ac1ba2e3e067932a0e96",
+   "bytes": 1062
+  },
+  "America/Argentina/Salta": {
+   "sha256": "875298ac33486a9bc3918862d4f681f160f5a9639ee2f8618032560c2195e237",
+   "bytes": 1034
+  },
+  "America/Argentina/San_Juan": {
+   "sha256": "008d8696d03cd263cdce11f163272e13021b3b500d5f222a05064ca63a8aa9d4",
+   "bytes": 1076
+  },
+  "America/Argentina/San_Luis": {
+   "sha256": "d88b4645c2d52b6c31f0cc89b076c8041780914e01f8c379c7567137267b5091",
+   "bytes": 1088
+  },
+  "America/Argentina/Tucuman": {
+   "sha256": "b703be16ab4d255f173b3593bc543ec6711c582a035076378295481b43336dff",
+   "bytes": 1090
+  },
+  "America/Argentina/Ushuaia": {
+   "sha256": "03a21ba55958f4820fa1228c15147d0cc44e7705d44837361ec012b9e3929eaa",
+   "bytes": 1062
+  },
+  "America/Aruba": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Asuncion": {
+   "sha256": "f727c68843615cd81ddbfd311d5b05fa12de264192a91b3ecc3f4ef78e4a2567",
+   "bytes": 1644
+  },
+  "America/Bahia": {
+   "sha256": "aa2edd03a1687c384bc553267762fc6cadc779a42773d5fe8e28a3c327e1b378",
+   "bytes": 1010
+  },
+  "America/Bahia_Banderas": {
+   "sha256": "32fad7189e4bcda1ce7a0b89ab1b33c63c4c85569f1956e4fa88d711ceff6042",
+   "bytes": 1100
+  },
+  "America/Barbados": {
+   "sha256": "8a66be42bae16b3bb841fbeed99d3e7ba13e193898927b8906ee9cdb2546f4b1",
+   "bytes": 436
+  },
+  "America/Belem": {
+   "sha256": "69931482d1437473484a9ab241161b992d88043f81012dc26899e1bbaa272c26",
+   "bytes": 562
+  },
+  "America/Belize": {
+   "sha256": "a647cb63629f3dc85b7896b5a56717996030a7866546fc562d57b35e7adb930b",
+   "bytes": 1614
+  },
+  "America/Boa_Vista": {
+   "sha256": "74cb5a1b5d641a526b8092601961036590269cefc77d3dcbe17f2923bd8b2c56",
+   "bytes": 618
+  },
+  "America/Bogota": {
+   "sha256": "bf2235f43af0084d48823ee6ad21024299281e7bbc51620863daa154781978dd",
+   "bytes": 232
+  },
+  "America/Boise": {
+   "sha256": "ec742c34f262521790805cf99152ef4e77f9c615c061a78036a0ec9312b3d95b",
+   "bytes": 2410
+  },
+  "America/Campo_Grande": {
+   "sha256": "8083625e0e62d9ee9187635ba366c5aa13c024be05e1c02a1a705a9e45d30d7c",
+   "bytes": 1430
+  },
+  "America/Cancun": {
+   "sha256": "11d574370d968cced59e3147a2ae63b126cbbae13b78fd4e13be2eb44c96246e",
+   "bytes": 864
+  },
+  "America/Caracas": {
+   "sha256": "99434c15d0f364b6affde3c0d68701766a950627ab91e12ccd3205a4d0a6e49d",
+   "bytes": 250
+  },
+  "America/Cayenne": {
+   "sha256": "e24ec8bf5c285f86ada9e3caadcbcc403d9593d4e699aeeb5bf016fd1eb6a427",
+   "bytes": 184
+  },
+  "America/Cayman": {
+   "sha256": "91ac80fe976931c490d058c8ce8b5d71ffa6d4961f6ca13ea9c153f0b0bccea0",
+   "bytes": 182
+  },
+  "America/Chicago": {
+   "sha256": "feba326ebe88eac20017a718748c46c68469a1e7f5e7716dcb8f1d43a6e6f686",
+   "bytes": 3592
+  },
+  "America/Chihuahua": {
+   "sha256": "dcd8336de760f00cc0ab1b1b4121b48d5471f8bc58970d62de4c7e63397ed887",
+   "bytes": 1102
+  },
+  "America/Ciudad_Juarez": {
+   "sha256": "8abe1bdbb0e216b84bd07e1f650f769c46be041a0f7cb588cf7a61537ef77601",
+   "bytes": 1538
+  },
+  "America/Costa_Rica": {
+   "sha256": "ef8ad86ba96b80893296cf4f907a3c482625f683aa8ae1b94bb31676725e94fe",
+   "bytes": 316
+  },
+  "America/Coyhaique": {
+   "sha256": "6de65753a2f0e63c765a9ddd3519058a87d71a66b674ce83b2abc94fd0921dd7",
+   "bytes": 2126
+  },
+  "America/Cuiaba": {
+   "sha256": "19126a92145736c3947208d975d43144825d4586b0f6933f60b59bba7f3c7648",
+   "bytes": 1402
+  },
+  "America/Curacao": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Dawson_Creek": {
+   "sha256": "6895c2c8fe23de0804e3018237e2eb4bd8690ffe73587cd04de4802935843d43",
+   "bytes": 1050
+  },
+  "America/Denver": {
+   "sha256": "32e819c00a43b3c348f539d700d425504f20b8d068c16418d26fa9b693e775c9",
+   "bytes": 2460
+  },
+  "America/Detroit": {
+   "sha256": "85e733f32a98d828f907ad46de02d9740559bd180af65d0ff7473f80dfae0f98",
+   "bytes": 2230
+  },
+  "America/Dominica": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Edmonton": {
+   "sha256": "b5e3d3820009abc262c82a3ebfa9261dd12fc210f77322ef121067b040866587",
+   "bytes": 2030
+  },
+  "America/Eirunepe": {
+   "sha256": "8f9784c648c56aab42f83f172b4ac6ce817dc8481b4a54db3ea546f562a111af",
+   "bytes": 642
+  },
+  "America/El_Salvador": {
+   "sha256": "82f18df0b923fac1a6dbfaecf0e52300c7f5a0cb4aa765deb3a51f593d16aa05",
+   "bytes": 224
+  },
+  "America/Fortaleza": {
+   "sha256": "ae3892074ab5701b8c0ce33da2b5bfbb07b950e2c1c1395f8c5a2dc0e61ed665",
+   "bytes": 702
+  },
+  "America/Glace_Bay": {
+   "sha256": "1bc0c62c609aa47fda60217f3a168be50a277fb14e02000fc1e94ee61b425817",
+   "bytes": 2192
+  },
+  "America/Grand_Turk": {
+   "sha256": "e1838510f2bad017a5dbf7c2b18eaf499c5470c24a8e22adc8e7ff4349211305",
+   "bytes": 1834
+  },
+  "America/Grenada": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Guadeloupe": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Guatemala": {
+   "sha256": "76e81480277a418e76c87907b943f88d15b3a39c78dfd2108a06980af105e3a4",
+   "bytes": 280
+  },
+  "America/Guayaquil": {
+   "sha256": "8f652e228fb846048e95335fbbbee6859f76c1a35378a152be6a157a6268a13d",
+   "bytes": 232
+  },
+  "America/Guyana": {
+   "sha256": "4746cebc24430bc49121ec6686c76e3dd1db6d13f02361af883f68b44c6252b9",
+   "bytes": 248
+  },
+  "America/Halifax": {
+   "sha256": "4d9a667393f05a82df4df42843f6f7535ec113689529278d911d07a3c99b4e7f",
+   "bytes": 3424
+  },
+  "America/Havana": {
+   "sha256": "1d441e02e281b04908e522d98eaca75c808e51539a8e42b3287e6bf8ebf939d7",
+   "bytes": 2416
+  },
+  "America/Hermosillo": {
+   "sha256": "8b160a7acb4b992ee05a86e4f4aaba16d2d9a35caa6d601cb6b1542a5bb372dc",
+   "bytes": 388
+  },
+  "America/Indiana/Indianapolis": {
+   "sha256": "90d2b2f4a8fd202b226187c209b020833300edec5ff86a463ccc685e8707532c",
+   "bytes": 1682
+  },
+  "America/Indiana/Vincennes": {
+   "sha256": "eb6980c53ec03c509aa3281f96713374ea5ef9fb96d7239b23a9ba11451c4bb0",
+   "bytes": 1710
+  },
+  "America/Jamaica": {
+   "sha256": "c256a089e50f45fe7e6de89efa1ed0b0e35b3738c6b26f2f32cf2e7f6f29c36f",
+   "bytes": 482
+  },
+  "America/Juneau": {
+   "sha256": "17db0b8cc14d0ae8f210903ffda6a5f68679cbbfa7cc270834acedb3a4086b31",
+   "bytes": 2353
+  },
+  "America/Kentucky/Louisville": {
+   "sha256": "b4fd3bdb157f9ffbc8423c71709efb0067868fac8bd4a3e99f77f089db3d8355",
+   "bytes": 2788
+  },
+  "America/Kralendijk": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/La_Paz": {
+   "sha256": "86a7c3f0b407ba97598638b67bddfff69390013f91ee6bb3ce33f49f27db1576",
+   "bytes": 218
+  },
+  "America/Lima": {
+   "sha256": "1c78139c3527099ce26ef2f432b1bcab23aebe3998630ddedd1e556e7c4c66cf",
+   "bytes": 392
+  },
+  "America/Los_Angeles": {
+   "sha256": "68977bb9ad6d186fefc6c7abd36010a66e30008dcb2d376087a41c49861e7268",
+   "bytes": 2852
+  },
+  "America/Lower_Princes": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Maceio": {
+   "sha256": "dd1e439527b7da44039a8495216a5cca4da8eeaa21afeae58b0a834861483324",
+   "bytes": 730
+  },
+  "America/Managua": {
+   "sha256": "c41cc5d350079f61367c3f10772f831c57b7e94aa878da4a3df0a176e04a59d9",
+   "bytes": 430
+  },
+  "America/Manaus": {
+   "sha256": "17a44b38e78e8bd972999890990f6947cb45a4f67a120b8d74f7ce73a0615c31",
+   "bytes": 590
+  },
+  "America/Marigot": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Martinique": {
+   "sha256": "7ccb3cd24394d9816f0b47fdcb67a37bdec9780b536016a65eb9e54ee9cd2f34",
+   "bytes": 232
+  },
+  "America/Matamoros": {
+   "sha256": "7eaf8fa9d999ad0f7c52c1661c0f62be3059bf91840514ceb8b4390aee5a8d6f",
+   "bytes": 1418
+  },
+  "America/Mazatlan": {
+   "sha256": "0561f636a54f0353ecc842cf37fd8117c2a596bb26424aa0d5eba3b10be79f1f",
+   "bytes": 1060
+  },
+  "America/Merida": {
+   "sha256": "4953441c26b38e899fb67b8f5416b2148f84f884345a696e1df4e91cfd21dddd",
+   "bytes": 1004
+  },
+  "America/Mexico_City": {
+   "sha256": "528836f85316cf6a35da347ab0af6f7a625a98b7a8e8e105310477b34c53c647",
+   "bytes": 1222
+  },
+  "America/Miquelon": {
+   "sha256": "979b7104961ef474d166520b71b48bfc734362b8d46f4a2e79c372ed012483d7",
+   "bytes": 1652
+  },
+  "America/Moncton": {
+   "sha256": "5a6bfe6e4f5a28a7165b33a9735505bbaec739fc1a224d969a1dcb82a19cb72b",
+   "bytes": 3154
+  },
+  "America/Monterrey": {
+   "sha256": "622c5311226e6dfe990545f2ea0df6840336811e065d73ea394e2dbf42f7906d",
+   "bytes": 1114
+  },
+  "America/Montevideo": {
+   "sha256": "7501011389a364fb724632972ba67e6cc1c9745aa9c21233c431f8c74e2b2989",
+   "bytes": 1496
+  },
+  "America/Montserrat": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Nassau": {
+   "sha256": "a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f",
+   "bytes": 3494
+  },
+  "America/New_York": {
+   "sha256": "e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95",
+   "bytes": 3552
+  },
+  "America/North_Dakota/New_Salem": {
+   "sha256": "0c7fdbb107ee5272b6a1b75bd3a2a08ac3b85cbaa1b75d815ddae052c659bde8",
+   "bytes": 2396
+  },
+  "America/Nuuk": {
+   "sha256": "2865eb30df98918a550a02dda5c7f030543bec4b11006b235021b7c8052f55fc",
+   "bytes": 1889
+  },
+  "America/Ojinaga": {
+   "sha256": "6f7f10ffb55d902673695c1bece5ee75d8a1240cd428f4d3a97726a419b59ed1",
+   "bytes": 1524
+  },
+  "America/Panama": {
+   "sha256": "91ac80fe976931c490d058c8ce8b5d71ffa6d4961f6ca13ea9c153f0b0bccea0",
+   "bytes": 182
+  },
+  "America/Paramaribo": {
+   "sha256": "67b519bcd96077ea845078c43d85c890b35382331c0b393d11f51412653277b3",
+   "bytes": 248
+  },
+  "America/Phoenix": {
+   "sha256": "8a5973d2c62e2cbf2520f2b44e4a2ee9d2f455c93f0f45bfdeb4533af1584664",
+   "bytes": 360
+  },
+  "America/Port-au-Prince": {
+   "sha256": "d3d64025de083a23297dda54b85d54e3847f851b7a06fa409055ce9d83bdc8e3",
+   "bytes": 1434
+  },
+  "America/Port_of_Spain": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Porto_Velho": {
+   "sha256": "b92315da16568fe572061141c02f79d3071385f3778eae8a9727044a64132ce0",
+   "bytes": 562
+  },
+  "America/Puerto_Rico": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Punta_Arenas": {
+   "sha256": "b51e6e21fd77e7501616aaea36d9979e14169ca444989699a8a0736964553134",
+   "bytes": 1902
+  },
+  "America/Recife": {
+   "sha256": "6c9fc7134f89162a38fa8c29674a4b3bc5376a2d1f886bbc4072f40dec4b88b7",
+   "bytes": 702
+  },
+  "America/Regina": {
+   "sha256": "ca3a93d3ca476c80987bcdc7f099ad68306f085a91bfb4dfcdedd8f31b97ba4c",
+   "bytes": 980
+  },
+  "America/Rio_Branco": {
+   "sha256": "d20a49525e3a8506e9d0fe978f54b4340ac859e02bcaeb835e3b2576f0791871",
+   "bytes": 614
+  },
+  "America/Santarem": {
+   "sha256": "56664ff52e693ee705c72a80395f74f049965d066f8028162e6949253525d0b1",
+   "bytes": 588
+  },
+  "America/Santiago": {
+   "sha256": "d020f0d77742314b28aae32ea68260ba99330143610cae84d2557151103ba2c0",
+   "bytes": 2515
+  },
+  "America/Santo_Domingo": {
+   "sha256": "0cab5a123f1f43ddb26c84d3594e019b5eb44bda732665156e36964677a7c54e",
+   "bytes": 458
+  },
+  "America/Sao_Paulo": {
+   "sha256": "04c06744ee3fe078ef3b8b779e38eb30666bf993e67a092fcaf2fc28f63a64ce",
+   "bytes": 1430
+  },
+  "America/St_Barthelemy": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/St_Johns": {
+   "sha256": "af5fb5eee2afdbb799dc9b15930fc32d941ba3ac2f8eeb95bbb0b6a43b263a02",
+   "bytes": 3655
+  },
+  "America/St_Kitts": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/St_Lucia": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/St_Thomas": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/St_Vincent": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Swift_Current": {
+   "sha256": "45128e17bbd90bc56f6310fc3cfe09d7f8543dac8a04fecbbbcd1abd191f3c36",
+   "bytes": 560
+  },
+  "America/Tegucigalpa": {
+   "sha256": "1333b3ee7b5396b78cabaf4967609c01bf0fb3df15f5b50c378f34b693c8cb0e",
+   "bytes": 252
+  },
+  "America/Tijuana": {
+   "sha256": "8c2e7b321726e6345912da396796bdb3672bfc4bd1a91c65ee58b38e004d4ca5",
+   "bytes": 2906
+  },
+  "America/Toronto": {
+   "sha256": "a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f",
+   "bytes": 3494
+  },
+  "America/Tortola": {
+   "sha256": "8491e557ff801a8306516b8ca5946ff5f2e6821af31477eb47d7d191cc5a6497",
+   "bytes": 246
+  },
+  "America/Vancouver": {
+   "sha256": "e182e20ec67c46a7dd0aedb3d45fb1395edcb14ff2af2ac694a5776b307bed31",
+   "bytes": 2590
+  },
+  "America/Whitehorse": {
+   "sha256": "4eb47a3c29d81be9920a504ca21aa53fcaa76215cc52cc9d23e2feaae5c5c723",
+   "bytes": 1614
+  },
+  "America/Winnipeg": {
+   "sha256": "4cbeda42e9c21c0e3b8017248071bbd194136350581e3c71ee3312c0f6ddb383",
+   "bytes": 2566
+  },
+  "Arctic/Longyearbyen": {
+   "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701",
+   "bytes": 2298
+  },
+  "Asia/Aden": {
+   "sha256": "a02287eee69f37c475a3e8a35c6a13e54d49671c2fa0bcc9bbfd82ab28b68543",
+   "bytes": 151
+  },
+  "Asia/Almaty": {
+   "sha256": "94f2d65e4d9fd66598450645908aeaff91e486872c5018acd0cfb285d0c77014",
+   "bytes": 983
+  },
+  "Asia/Amman": {
+   "sha256": "42fe1c5d7c3b28141613cf367208f4923437c21d6fa55d68ac9dafd898f1af65",
+   "bytes": 1433
+  },
+  "Asia/Anadyr": {
+   "sha256": "5aa2a71e8e481d2599d3c776b12e72b47b6fd0c40ca1cccfdd6f736c30eb6d85",
+   "bytes": 1174
+  },
+  "Asia/Aqtau": {
+   "sha256": "e27eb9e0566d0ecb1749f850b338d91b93a6b5b136ce8d4a6e259c62b149834d",
+   "bytes": 969
+  },
+  "Asia/Aqtobe": {
+   "sha256": "d681474dbfb26dc4ea2d79b4af564e5607583131e51a836cf8f82fbb1e747771",
+   "bytes": 997
+  },
+  "Asia/Ashgabat": {
+   "sha256": "fac7c69d1ba68a8eff06cf30f581f8c510d6823077c01796edcd02e7a42a93ae",
+   "bytes": 605
+  },
+  "Asia/Atyrau": {
+   "sha256": "fd4f02394204f671bf1ca75d644d50d2c3eecf7accc1f8f099f9d50d8fef4a68",
+   "bytes": 977
+  },
+  "Asia/Baghdad": {
+   "sha256": "4bea65288e3308ba88d22746001124de84536b3372ac88f64fdf3e12d5ad643f",
+   "bytes": 969
+  },
+  "Asia/Bahrain": {
+   "sha256": "c2494663758f1a9fb3d4e5306ff28e1f3453c019ddb7545f0e0f54b6db77e86e",
+   "bytes": 185
+  },
+  "Asia/Baku": {
+   "sha256": "ebf86af7c4861b48f4240f2a631f7a59c20c6522d6e30e3ad105e1fce33f71c8",
+   "bytes": 1213
+  },
+  "Asia/Bangkok": {
+   "sha256": "85fff93d57a041c1524bad028d2f340bb87e4c63ab7d0e27726f3737c5666649",
+   "bytes": 185
+  },
+  "Asia/Barnaul": {
+   "sha256": "df37948a62d332b219134bd7e971c5bc1dcca2a131a156c4e424a6e86574cdfd",
+   "bytes": 1207
+  },
+  "Asia/Beirut": {
+   "sha256": "fd9ff664083f88bf6f539d490c1f02074e2e5c10eb7f590b222b3e2675da4b6a",
+   "bytes": 2154
+  },
+  "Asia/Bishkek": {
+   "sha256": "20ea14ca300120b0a45eed6b8c222a4b002e7d16059257396000b88dd855c3a4",
+   "bytes": 969
+  },
+  "Asia/Brunei": {
+   "sha256": "0f9aadc9627f48cf1b4d0789248621aaaa23c6554a6eb142d4460c0d4f46cd74",
+   "bytes": 469
+  },
+  "Asia/Chita": {
+   "sha256": "2db4a54b6decc0590035449c83cce4351d2298035635f388698777f476cb7484",
+   "bytes": 1207
+  },
+  "Asia/Colombo": {
+   "sha256": "c39d8bedb813e26e6172046e7af20f63cdf1cad7e406690b86728cc29d7a2ac6",
+   "bytes": 358
+  },
+  "Asia/Damascus": {
+   "sha256": "12d84685e6875a6cb922b2c273d3663378ef0124051edf13b01174ec8d6d81b8",
+   "bytes": 1873
+  },
+  "Asia/Dhaka": {
+   "sha256": "fb1ba527629586f2a9eab9592ccc9da70ee85d58ab93eae2107fb5f35c4f139e",
+   "bytes": 323
+  },
+  "Asia/Dili": {
+   "sha256": "d80f6e166c12c28140e68d9e9352c0d2e72884f9cce368215af0fd0f94dd9c99",
+   "bytes": 257
+  },
+  "Asia/Dubai": {
+   "sha256": "a667613e16894702b038dbf18993467854880a3956cf263d265147bfe1fdba96",
+   "bytes": 151
+  },
+  "Asia/Dushanbe": {
+   "sha256": "9286279d85ae16c057775bc97d9b06769c276c51c4c2f9060664abaf1dca22cb",
+   "bytes": 577
+  },
+  "Asia/Famagusta": {
+   "sha256": "085adcca077cb9d7b9c7a384b5f33f0f0d0a607a31a4f3f3ab8e8aa075718e37",
+   "bytes": 2028
+  },
+  "Asia/Gaza": {
+   "sha256": "b7463171440be7754d2a729b2a28e7d0e13f31aaf21329e89da6ec7be893b73b",
+   "bytes": 3844
+  },
+  "Asia/Hebron": {
+   "sha256": "e98d144872b1fb1a02c42aff5a90ae337a253f5bd41a7ceb7271a2c9015ca9d4",
+   "bytes": 3872
+  },
+  "Asia/Ho_Chi_Minh": {
+   "sha256": "104fb731857d439d5f3f42f1ab3a09c4e66cc7ed197c894ad70fa5c6e0803070",
+   "bytes": 329
+  },
+  "Asia/Hong_Kong": {
+   "sha256": "6a5fcee243e5ab92698242d88c4699ceb7208a22ee97d342d11e41ebd2555a17",
+   "bytes": 1233
+  },
+  "Asia/Hovd": {
+   "sha256": "667e0f2c6943f944490ec6c2868af96ea593cee022976b5bac6256d23e532dbb",
+   "bytes": 877
+  },
+  "Asia/Irkutsk": {
+   "sha256": "215ba85c2c1d788f8a2147c5904b7ac818ea60fdd5f464eb17efd62e77df1739",
+   "bytes": 1229
+  },
+  "Asia/Jakarta": {
+   "sha256": "4ef13306f4b37f314274eb0c019d10811f79240e717f790064e361cb98045d11",
+   "bytes": 383
+  },
+  "Asia/Jayapura": {
+   "sha256": "8a1cd477e2fc1d456a1be35ad743323c4f986308d5163fb17abaa34cde04259b",
+   "bytes": 221
+  },
+  "Asia/Jerusalem": {
+   "sha256": "254b964265b94e16b4a498f0eb543968dec25f4cf80fba29b3d38e4a775ae837",
+   "bytes": 2388
+  },
+  "Asia/Kabul": {
+   "sha256": "25911ba3c6d28ff2fb1e75d49b68005253650af2654498459121c2839a378209",
+   "bytes": 194
+  },
+  "Asia/Kamchatka": {
+   "sha256": "298d4f949bd148d918ff9872241c63e430f079e61541a04ad396602f791d7026",
+   "bytes": 1152
+  },
+  "Asia/Karachi": {
+   "sha256": "881fa658c4d75327c1c00919773f3f526130d31b20c48b9bf8a348eda9338649",
+   "bytes": 379
+  },
+  "Asia/Kathmandu": {
+   "sha256": "fd1b1f79259b0abf24338611262ed7bfa8401221d6d7820586c5ec7e16cf8e83",
+   "bytes": 198
+  },
+  "Asia/Kolkata": {
+   "sha256": "e90c341036cb7203200e293cb3b513267e104a39a594f35e195254e6bc0a17cf",
+   "bytes": 285
+  },
+  "Asia/Krasnoyarsk": {
+   "sha256": "0f9284ff5c16483d98762c43cbc9f72c135a025135ff2dd3597c3a36bc4528a0",
+   "bytes": 1193
+  },
+  "Asia/Kuala_Lumpur": {
+   "sha256": "5e67952267aa709f212739bb4e302d8b59d6240c5ac0eaaaee32330e71d7da12",
+   "bytes": 401
+  },
+  "Asia/Kuching": {
+   "sha256": "0f9aadc9627f48cf1b4d0789248621aaaa23c6554a6eb142d4460c0d4f46cd74",
+   "bytes": 469
+  },
+  "Asia/Kuwait": {
+   "sha256": "a02287eee69f37c475a3e8a35c6a13e54d49671c2fa0bcc9bbfd82ab28b68543",
+   "bytes": 151
+  },
+  "Asia/Macau": {
+   "sha256": "32f02447246cac0dabd39d88b65c85e5b8761617918c8d233f0834b88887d989",
+   "bytes": 1227
+  },
+  "Asia/Magadan": {
+   "sha256": "1dc704117050bcc98ba02fc913eccffcc94b019d5698d2d02df337b49b79e4ce",
+   "bytes": 1208
+  },
+  "Asia/Makassar": {
+   "sha256": "3a126d0aa493114faee67d28a4154ee41bbec10cdc60fcbd4bfe9a02125780ec",
+   "bytes": 254
+  },
+  "Asia/Manila": {
+   "sha256": "f314d21c542e615756dd385d36a896cd57ba16fef983fe6b4d061444bbf1ac9e",
+   "bytes": 422
+  },
+  "Asia/Muscat": {
+   "sha256": "a667613e16894702b038dbf18993467854880a3956cf263d265147bfe1fdba96",
+   "bytes": 151
+  },
+  "Asia/Nicosia": {
+   "sha256": "d149e6d08153ec7c86790ec5def4daffe9257f2b0282bba5a853ba043d699595",
+   "bytes": 2002
+  },
+  "Asia/Novokuznetsk": {
+   "sha256": "a72c71b5252d6037959859340a0f85df795a652d222ad75ef7f1899cbf5fd0a3",
+   "bytes": 1151
+  },
+  "Asia/Novosibirsk": {
+   "sha256": "e4adbe1b1d794e19477e89725bce52e73444b4070c8de1c16162b813cc762dd6",
+   "bytes": 1207
+  },
+  "Asia/Omsk": {
+   "sha256": "1f25c8588b495c12951d4cd67103e2d4c99de992e6664f90851528f4abf65ce2",
+   "bytes": 1193
+  },
+  "Asia/Oral": {
+   "sha256": "5904f8a91982f5123f965f3307d16f9002fc7b319bf2aa2a59def9193942ee44",
+   "bytes": 991
+  },
+  "Asia/Phnom_Penh": {
+   "sha256": "85fff93d57a041c1524bad028d2f340bb87e4c63ab7d0e27726f3737c5666649",
+   "bytes": 185
+  },
+  "Asia/Pontianak": {
+   "sha256": "8a7397c2e2ad8cabf5cff7a588f65222a8d2b7ac21b6ec613de1b56298d4fc14",
+   "bytes": 353
+  },
+  "Asia/Pyongyang": {
+   "sha256": "ffe8371a70c0b5f0d7e17024b571fd8c5a2e2d40e63a8be78e839fbd1a540ec1",
+   "bytes": 237
+  },
+  "Asia/Qatar": {
+   "sha256": "c2494663758f1a9fb3d4e5306ff28e1f3453c019ddb7545f0e0f54b6db77e86e",
+   "bytes": 185
+  },
+  "Asia/Qostanay": {
+   "sha256": "1c88e59fc4083cd454e8c916cf23e2eaf0eb8e59956785f31717141ed5cc8bbb",
+   "bytes": 1025
+  },
+  "Asia/Qyzylorda": {
+   "sha256": "2592cd37a36e2e4a9a5847956826625bf80be81ac814bf65afae622bb9b254f8",
+   "bytes": 1011
+  },
+  "Asia/Riyadh": {
+   "sha256": "a02287eee69f37c475a3e8a35c6a13e54d49671c2fa0bcc9bbfd82ab28b68543",
+   "bytes": 151
+  },
+  "Asia/Sakhalin": {
+   "sha256": "c73028afcda28407bec971300ba39688cce8f5be99fa8425dfd348914e4785bb",
+   "bytes": 1188
+  },
+  "Asia/Samarkand": {
+   "sha256": "cc929246dde512f77a42f83d6f8f500323b87132725674cac8f61ccae7691f19",
+   "bytes": 563
+  },
+  "Asia/Seoul": {
+   "sha256": "2c8f4bb15dd77090b497e2a841ff3323ecbbae4f9dbb9edead2f8dd8fb5d8bb4",
+   "bytes": 617
+  },
+  "Asia/Shanghai": {
+   "sha256": "64ffc2e43a94435a043c040d1d3af7e92d031adc78e7737af1861baa4eeef3e6",
+   "bytes": 561
+  },
+  "Asia/Singapore": {
+   "sha256": "5e67952267aa709f212739bb4e302d8b59d6240c5ac0eaaaee32330e71d7da12",
+   "bytes": 401
+  },
+  "Asia/Taipei": {
+   "sha256": "0cc990c0ea4faa5db9b9edcd7fcbc028a4f87a6d3a0f567dac76cb222b718b19",
+   "bytes": 761
+  },
+  "Asia/Tashkent": {
+   "sha256": "6a944fcb6e757d2472fe2c6c83704e64d9946c774ef3a3f9f8f7600b55f0b3b5",
+   "bytes": 577
+  },
+  "Asia/Tbilisi": {
+   "sha256": "7d3d348baa1b893b23089d35781696b9147d07034fcca02a2cc3b5fd6557f04b",
+   "bytes": 1007
+  },
+  "Asia/Tehran": {
+   "sha256": "30095335232a07c7181a1ced11b253f3912069845b8f43ea5f897d24349cd0ce",
+   "bytes": 1248
+  },
+  "Asia/Thimphu": {
+   "sha256": "1b69d341510c98a956b7407be3f7d400beca437600bbffc9e87722898b362325",
+   "bytes": 189
+  },
+  "Asia/Tokyo": {
+   "sha256": "a02b9e66044dc5c35c5f76467627fdcba4aee1cc958606b85c777095cad82ceb",
+   "bytes": 309
+  },
+  "Asia/Tomsk": {
+   "sha256": "72bd142d981606741fcc38897989aaa40ed7a39411ceeaefac7b2b6d9b2784e4",
+   "bytes": 1207
+  },
+  "Asia/Ulaanbaatar": {
+   "sha256": "a9491746c4dcfeeec1f7427150b4aeef2cca6c6b467ca71f10521ab063c2d9e7",
+   "bytes": 877
+  },
+  "Asia/Urumqi": {
+   "sha256": "17564e759643b151f00c98a792c47e86372a3f3a8e963bddade648585ba52716",
+   "bytes": 151
+  },
+  "Asia/Vientiane": {
+   "sha256": "85fff93d57a041c1524bad028d2f340bb87e4c63ab7d0e27726f3737c5666649",
+   "bytes": 185
+  },
+  "Asia/Vladivostok": {
+   "sha256": "5cc40b321e523db23a0b847750ee0a85b9c6e2159590735e7730907aac4593a0",
+   "bytes": 1194
+  },
+  "Asia/Yakutsk": {
+   "sha256": "3cf36b446820f6379f39433ee8cf17a9a226f8495f991652580b5218a2f33574",
+   "bytes": 1193
+  },
+  "Asia/Yangon": {
+   "sha256": "fd81c04aae19e5871420b21d844ce0dbb0862f36ab5073c31ecd438f44203463",
+   "bytes": 254
+  },
+  "Asia/Yekaterinburg": {
+   "sha256": "e0dc845ba5e3af852c58f87adc720f2381ba193fed546d57920736c5bc068f30",
+   "bytes": 1229
+  },
+  "Asia/Yerevan": {
+   "sha256": "14cd29500e0d6d35816ff0ac2792822d5acba0d99a77b9e304aa85ac9043a311",
+   "bytes": 1137
+  },
+  "Atlantic/Azores": {
+   "sha256": "eba843c5a2bcc459e4b4b32ba4dc640f8af58069214be3c4a657aec33b86440d",
+   "bytes": 3442
+  },
+  "Atlantic/Bermuda": {
+   "sha256": "2cd18a7ccb2762fc089a34f2cd7acb84c3871c3bbba88ebb45b60d2afbc8d792",
+   "bytes": 2396
+  },
+  "Atlantic/Canary": {
+   "sha256": "ca62bdb9faa986f3630cade1ce290de067e4711dd07820623cac9573a16395b0",
+   "bytes": 1897
+  },
+  "Atlantic/Cape_Verde": {
+   "sha256": "a3dda92dd2c55ff6fdbd48aadeb36971ae2dba920edddc7dacdae73dc03ce3be",
+   "bytes": 256
+  },
+  "Atlantic/Faroe": {
+   "sha256": "3626dd64f66d6a99d847f9b22199cc753692286b0e04682e8e3d3f4f636f033b",
+   "bytes": 1815
+  },
+  "Atlantic/Madeira": {
+   "sha256": "95863ce4c0b9f8650a1319b7e778b1c2d643c5ab186af4d35842efbf94572f11",
+   "bytes": 3377
+  },
+  "Atlantic/Reykjavik": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Atlantic/South_Georgia": {
+   "sha256": "23d48070f3ee9b2e977fd3fb760d9a135ea8c700c8ab2285aa29c94c2f97b203",
+   "bytes": 150
+  },
+  "Atlantic/St_Helena": {
+   "sha256": "d2efac4e5f23d88c95d72c1db42807170f52f43dd98a205af5a92a91b9f2d997",
+   "bytes": 148
+  },
+  "Atlantic/Stanley": {
+   "sha256": "b221235d302e4ee9bfe171ad4bdf0c044df85d6ff9c605d28445f938c9d2163a",
+   "bytes": 1200
+  },
+  "Australia/Adelaide": {
+   "sha256": "95dd846f153be6856098f7bbd37cfe23a6aa2e0d0a9afeb665c086ce44f9476d",
+   "bytes": 2208
+  },
+  "Australia/Brisbane": {
+   "sha256": "796e90cf37b6b74faca5e2669afb7524ccdb91269d20a744f385c773b254b467",
+   "bytes": 419
+  },
+  "Australia/Broken_Hill": {
+   "sha256": "de4ff79634ef4b91927e8ed787ac3bd54811dda03060f06c9c227e9a51180aa4",
+   "bytes": 2229
+  },
+  "Australia/Darwin": {
+   "sha256": "7e7d08661216f7c1409f32e283efc606d5b92c0e788da8dd79e533838b421afa",
+   "bytes": 325
+  },
+  "Australia/Hobart": {
+   "sha256": "18b412ce021fb16c4ebe628eae1a5fa1f5aa20d41fea1dfa358cb799caba81c8",
+   "bytes": 2358
+  },
+  "Australia/Melbourne": {
+   "sha256": "96fc7f31072e9cc73abb6b2622b97c5f8dbb6cbb17be3920a4249d8d80933413",
+   "bytes": 2190
+  },
+  "Australia/Perth": {
+   "sha256": "025d4339487853fa1f3144127959734b20f7c7b4948cff5d72149a0541a67968",
+   "bytes": 446
+  },
+  "Australia/Sydney": {
+   "sha256": "42c3857585b16db2f8ffd47ba19faa60f473340de8d4fe9320ea7be861605906",
+   "bytes": 2190
+  },
+  "Europe/Amsterdam": {
+   "sha256": "812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0",
+   "bytes": 2933
+  },
+  "Europe/Andorra": {
+   "sha256": "8130798c2426bc8c372498b5fef01c398ba1b733c147a457531f60555ea9eae8",
+   "bytes": 1742
+  },
+  "Europe/Astrakhan": {
+   "sha256": "65e183663c15551a1e47e27ae36cc49cddba04f2f9f1589324b6f09e4ee92d79",
+   "bytes": 1151
+  },
+  "Europe/Athens": {
+   "sha256": "5c363e14151d751c901cdf06c502d9e1ac23b8e956973954763bfb39d5c53730",
+   "bytes": 2262
+  },
+  "Europe/Belgrade": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/Berlin": {
+   "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701",
+   "bytes": 2298
+  },
+  "Europe/Bratislava": {
+   "sha256": "1bd7dd8545e6cf1eb9d419f267a57b00e60857d115e5a309326e3878968b2d9c",
+   "bytes": 2301
+  },
+  "Europe/Brussels": {
+   "sha256": "812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0",
+   "bytes": 2933
+  },
+  "Europe/Bucharest": {
+   "sha256": "9df83af9b5360fa0cc1166fd10c2014799319cdb1b0d2c7450a7c71ff673a857",
+   "bytes": 2184
+  },
+  "Europe/Budapest": {
+   "sha256": "94dc2ac5672206fc3d7a2f35550c082876c2fd90c98e980753a1c5838c025246",
+   "bytes": 2368
+  },
+  "Europe/Chisinau": {
+   "sha256": "7b4941ae82ed7958f8897d198bf937e7ccf5460065caca2728e2a471cb3e9d93",
+   "bytes": 2424
+  },
+  "Europe/Copenhagen": {
+   "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701",
+   "bytes": 2298
+  },
+  "Europe/Dublin": {
+   "sha256": "0676251fa5226d9b79a6967c02b110e59399cdedc423610af2350715f3431684",
+   "bytes": 3492
+  },
+  "Europe/Gibraltar": {
+   "sha256": "6bced6a5a065bf123880053d3a940e90df155096e2ad55987fe55f14b4c8a12e",
+   "bytes": 3068
+  },
+  "Europe/Guernsey": {
+   "sha256": "c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4",
+   "bytes": 3664
+  },
+  "Europe/Helsinki": {
+   "sha256": "184901ecbb158667a0b7b62eb9685e083bc3182edbecdc3d6d3743192f6a9097",
+   "bytes": 1900
+  },
+  "Europe/Isle_of_Man": {
+   "sha256": "c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4",
+   "bytes": 3664
+  },
+  "Europe/Istanbul": {
+   "sha256": "264e308e7743b5afee2d673c5b57567636dabc925bb0be513939996e856718a5",
+   "bytes": 1933
+  },
+  "Europe/Jersey": {
+   "sha256": "c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4",
+   "bytes": 3664
+  },
+  "Europe/Kaliningrad": {
+   "sha256": "b3b19749ed58bcc72cec089484735303a2389c03909ff2a6cff66a2583be2cc3",
+   "bytes": 1493
+  },
+  "Europe/Kirov": {
+   "sha256": "3fb4f665fe44a3aa382f80db83f05f8858d48138f47505e5af063e419d5e0559",
+   "bytes": 1185
+  },
+  "Europe/Kyiv": {
+   "sha256": "fb0ae91bd8cfb882853f5360055be7c6c3117fd2ff879cf727a4378e3d40c0d3",
+   "bytes": 2120
+  },
+  "Europe/Lisbon": {
+   "sha256": "92b07cb24689226bf934308d1f1bd33c306aa4da610c52cd5bce25077960502c",
+   "bytes": 3527
+  },
+  "Europe/Ljubljana": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/London": {
+   "sha256": "c85495070dca42687df6a1c3ee780a27cbcb82f1844750ea6f642833a44d29b4",
+   "bytes": 3664
+  },
+  "Europe/Luxembourg": {
+   "sha256": "812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0",
+   "bytes": 2933
+  },
+  "Europe/Madrid": {
+   "sha256": "9a42d7d37ad6dedd2d9b328120f7bf9e852f6850c4af00baff964f659b161cea",
+   "bytes": 2614
+  },
+  "Europe/Malta": {
+   "sha256": "12129c6cf2f8efbeb9b56022439edcbac68ad9368842a64282d268119b3751dd",
+   "bytes": 2620
+  },
+  "Europe/Mariehamn": {
+   "sha256": "184901ecbb158667a0b7b62eb9685e083bc3182edbecdc3d6d3743192f6a9097",
+   "bytes": 1900
+  },
+  "Europe/Minsk": {
+   "sha256": "2a03e6d1f1f2727b60777c5b4e69839783b5dd787ff5edb352777c5c5494dbda",
+   "bytes": 1307
+  },
+  "Europe/Monaco": {
+   "sha256": "ab77a1488a2dd4667a4f23072236e0d2845fe208405eec1b4834985629ba7af8",
+   "bytes": 2962
+  },
+  "Europe/Moscow": {
+   "sha256": "2a69287d1723e93f0f876f0f242866f09569d77b91bde7fa4d9d06b8fcd4883c",
+   "bytes": 1535
+  },
+  "Europe/Oslo": {
+   "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701",
+   "bytes": 2298
+  },
+  "Europe/Paris": {
+   "sha256": "ab77a1488a2dd4667a4f23072236e0d2845fe208405eec1b4834985629ba7af8",
+   "bytes": 2962
+  },
+  "Europe/Podgorica": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/Prague": {
+   "sha256": "1bd7dd8545e6cf1eb9d419f267a57b00e60857d115e5a309326e3878968b2d9c",
+   "bytes": 2301
+  },
+  "Europe/Riga": {
+   "sha256": "849dbfd26d6d696f48b80fa13323f99fe597ed83ab47485e2accc98609634569",
+   "bytes": 2198
+  },
+  "Europe/Rome": {
+   "sha256": "d5ade82cc4a232949b87d43157c84b2c355b66a6ac87cf6250ed6ead80b5018f",
+   "bytes": 2641
+  },
+  "Europe/Samara": {
+   "sha256": "9d72f42316d3eaabb5d0236e6831f1c785b539a02769a293b4827d37d5113285",
+   "bytes": 1201
+  },
+  "Europe/San_Marino": {
+   "sha256": "d5ade82cc4a232949b87d43157c84b2c355b66a6ac87cf6250ed6ead80b5018f",
+   "bytes": 2641
+  },
+  "Europe/Sarajevo": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/Saratov": {
+   "sha256": "ca0c23bd7375dd381a5b18e0eb2b161271d6371c2b56d9046eb93cb7d6f3555c",
+   "bytes": 1169
+  },
+  "Europe/Simferopol": {
+   "sha256": "b7397bc5d355499a6b342ba5e181392d2a6847d268ba398eabc55b6c1f301e27",
+   "bytes": 1469
+  },
+  "Europe/Skopje": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/Sofia": {
+   "sha256": "84240a5df30dae7039c47370feecd38cacd5c38f81becab9a063b8c940afe6d6",
+   "bytes": 2077
+  },
+  "Europe/Stockholm": {
+   "sha256": "5ee475f71a0fc1a32faeb849f8c39c6e7aa66d6d41ec742b97b3a7436b3b0701",
+   "bytes": 2298
+  },
+  "Europe/Tallinn": {
+   "sha256": "e1ae890b4688a4ccea215ecedf9ce81b42cb270910ab90285d9da2be489cebec",
+   "bytes": 2148
+  },
+  "Europe/Tirane": {
+   "sha256": "ced959c824bd5825de556f2706e9f74f28b91d463412d15b8816c473582e72ec",
+   "bytes": 2084
+  },
+  "Europe/Ulyanovsk": {
+   "sha256": "73c01de69ec22a3ff570203b95546970fa9b417198697f3772ebbab88171f818",
+   "bytes": 1253
+  },
+  "Europe/Vaduz": {
+   "sha256": "2b9418ed48e3d9551c84a4786e185bd2181d009866c040fbd729170d038629ef",
+   "bytes": 1909
+  },
+  "Europe/Vatican": {
+   "sha256": "d5ade82cc4a232949b87d43157c84b2c355b66a6ac87cf6250ed6ead80b5018f",
+   "bytes": 2641
+  },
+  "Europe/Vienna": {
+   "sha256": "6662379000c4e9b9eb24471caa1ef75d7058dfa2f51b80e4a624d0226b4dad49",
+   "bytes": 2200
+  },
+  "Europe/Vilnius": {
+   "sha256": "505cd15f7a2b09307c77d23397124fcb9794036a013ee0aed54265fb60fb0b75",
+   "bytes": 2162
+  },
+  "Europe/Volgograd": {
+   "sha256": "46016fb7b9b367e4ed20a2fd0551e6a0d64b21e2c8ba20dd5de635d20dbfbe4b",
+   "bytes": 1193
+  },
+  "Europe/Warsaw": {
+   "sha256": "4e22c33db79517472480b54491a49e0da299f3072d7490ce97f1c4fd6779acab",
+   "bytes": 2654
+  },
+  "Europe/Zagreb": {
+   "sha256": "3a95adb06156044fd2fa662841c0268c2b5af47c1b19000d9d299563d387093a",
+   "bytes": 1920
+  },
+  "Europe/Zurich": {
+   "sha256": "2b9418ed48e3d9551c84a4786e185bd2181d009866c040fbd729170d038629ef",
+   "bytes": 1909
+  },
+  "Indian/Antananarivo": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Indian/Christmas": {
+   "sha256": "85fff93d57a041c1524bad028d2f340bb87e4c63ab7d0e27726f3737c5666649",
+   "bytes": 185
+  },
+  "Indian/Cocos": {
+   "sha256": "fd81c04aae19e5871420b21d844ce0dbb0862f36ab5073c31ecd438f44203463",
+   "bytes": 254
+  },
+  "Indian/Comoro": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Indian/Kerguelen": {
+   "sha256": "17bddf7d57c1a14a07aded3e0f0b2242b60970ba4f396f892469379fcf253395",
+   "bytes": 185
+  },
+  "Indian/Mahe": {
+   "sha256": "a667613e16894702b038dbf18993467854880a3956cf263d265147bfe1fdba96",
+   "bytes": 151
+  },
+  "Indian/Maldives": {
+   "sha256": "17bddf7d57c1a14a07aded3e0f0b2242b60970ba4f396f892469379fcf253395",
+   "bytes": 185
+  },
+  "Indian/Mauritius": {
+   "sha256": "667aab7357218a695c889b1804e97436f2079eb35d0b19dc1b159ccead4f05e2",
+   "bytes": 227
+  },
+  "Indian/Mayotte": {
+   "sha256": "c89b2e253a8926a6cecf7eff34e4bfcdb7fe24daff22d84718c30deec0ea4968",
+   "bytes": 265
+  },
+  "Indian/Reunion": {
+   "sha256": "a667613e16894702b038dbf18993467854880a3956cf263d265147bfe1fdba96",
+   "bytes": 151
+  },
+  "Pacific/Apia": {
+   "sha256": "33740ab29ef943b1f55f769e13ff59a90962f5a12434209072d650e6c10abb4d",
+   "bytes": 598
+  },
+  "Pacific/Auckland": {
+   "sha256": "8000e3a323e8fd0212414e9426b020707a771c368ca0e151747f9ddb7b814b27",
+   "bytes": 2437
+  },
+  "Pacific/Bougainville": {
+   "sha256": "85613ce9e5e7371faf0016e9efe61222a5b279c1cf30858b7ed565a00a0f84bf",
+   "bytes": 254
+  },
+  "Pacific/Chatham": {
+   "sha256": "c617b155ce657c9fea02fd9ddc7ac823a95f452c4a6580408d8db3a58902184f",
+   "bytes": 2054
+  },
+  "Pacific/Efate": {
+   "sha256": "a12c4d710631e7ed45536ff21f31c8fa14fe74c25c3f1cf2e1799d2355315c0a",
+   "bytes": 524
+  },
+  "Pacific/Fiji": {
+   "sha256": "8c1e456ceb029c7550436a213e25844143e11ba2726c1dcda20dea4fa5894342",
+   "bytes": 564
+  },
+  "Pacific/Funafuti": {
+   "sha256": "53268a8a6b11f0b8e02fc67683ae48d074efaf7b4c66e036c1478107afd9a7d7",
+   "bytes": 152
+  },
+  "Pacific/Guadalcanal": {
+   "sha256": "3389135aa69241a57500c8722d2be6c2804917b5fd89cac82dbbd0270a7de348",
+   "bytes": 152
+  },
+  "Pacific/Guam": {
+   "sha256": "131f739e67faacd7c6cdeea036964908caf54d3e2b925d929eb85e72b749b9f2",
+   "bytes": 494
+  },
+  "Pacific/Honolulu": {
+   "sha256": "7f03d1bf5264e7ab023a2ef9b997ddfc8cb6936692407c770762b9c549523f33",
+   "bytes": 329
+  },
+  "Pacific/Kiritimati": {
+   "sha256": "8589353a8cfe2e3d4fb9909b355d96248bce2ed0b04b0ab6bbaddc6f567edcd4",
+   "bytes": 224
+  },
+  "Pacific/Majuro": {
+   "sha256": "53268a8a6b11f0b8e02fc67683ae48d074efaf7b4c66e036c1478107afd9a7d7",
+   "bytes": 152
+  },
+  "Pacific/Nauru": {
+   "sha256": "f4048a80b1c1fbc9ec4c42b5029cdf4c7d3242d6cd026197f8923bb87662aa70",
+   "bytes": 238
+  },
+  "Pacific/Niue": {
+   "sha256": "3a5957c6e927711edaf92326745a31e5acf5c6920f3216da85086d39b9a9b833",
+   "bytes": 189
+  },
+  "Pacific/Norfolk": {
+   "sha256": "0cc757d419b5f25ccdba2096cf07de1d43111973d2f2fe405a787efc45ff019c",
+   "bytes": 866
+  },
+  "Pacific/Noumea": {
+   "sha256": "b641f1c67c6c5d33aacf76335a2d269214c220e37383e5bb12949131d3e329d4",
+   "bytes": 290
+  },
+  "Pacific/Pago_Pago": {
+   "sha256": "7c262b62985863aad47f13b0ef5db2e5cc917b5d38002de9a2ea83ddb0883458",
+   "bytes": 175
+  },
+  "Pacific/Palau": {
+   "sha256": "68dd876d3d2b7aac0aaed2ca0caf4cdb36f47748a474d953aeb9ed571747ebaa",
+   "bytes": 166
+  },
+  "Pacific/Pitcairn": {
+   "sha256": "5388c052ebec44da32f17acf6b5e98a5c5c272a1c9634bba26f08d80f1163b57",
+   "bytes": 188
+  },
+  "Pacific/Pohnpei": {
+   "sha256": "3389135aa69241a57500c8722d2be6c2804917b5fd89cac82dbbd0270a7de348",
+   "bytes": 152
+  },
+  "Pacific/Port_Moresby": {
+   "sha256": "9c1dfa1c15994dd8774e53f40cb14dcf529143468721f1dba7b2c2e14ae9f5f0",
+   "bytes": 172
+  },
+  "Pacific/Rarotonga": {
+   "sha256": "c0f12ca176f20e7ba17f39202ef52a852ceb331fc50f8dae00f96e48f321dc17",
+   "bytes": 589
+  },
+  "Pacific/Saipan": {
+   "sha256": "131f739e67faacd7c6cdeea036964908caf54d3e2b925d929eb85e72b749b9f2",
+   "bytes": 494
+  },
+  "Pacific/Tahiti": {
+   "sha256": "0517dff46dc4fa258a84e591d56bb4d99d223208ebc035d5f9736ba88b577536",
+   "bytes": 151
+  },
+  "Pacific/Tarawa": {
+   "sha256": "53268a8a6b11f0b8e02fc67683ae48d074efaf7b4c66e036c1478107afd9a7d7",
+   "bytes": 152
+  },
+  "Pacific/Tongatapu": {
+   "sha256": "3a9a4166a4c06626fd1d8ed4f400be25abceee6e8dc4f194b547cf40097da016",
+   "bytes": 358
+  },
+  "Pacific/Wallis": {
+   "sha256": "53268a8a6b11f0b8e02fc67683ae48d074efaf7b4c66e036c1478107afd9a7d7",
+   "bytes": 152
+  },
+  "UTC": {
+   "sha256": "8b85846791ab2c8a5463c83a5be3c043e2570d7448434d41398969ed47e3e6f2",
+   "bytes": 114
+  }
+ }
+}

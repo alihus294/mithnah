@@ -1,0 +1,177 @@
+{
+  "schema": "mithnah-data-marjas/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Mechanical copy of the legacy Electron module(s) named in \"sources\". No value corrected; doubts are listed in content/review/.",
+  "sources": [
+    {
+      "path": "src/main/marja/index.js",
+      "sha256": "b5111894c97362a01b00dd2c0ba2a77b7c3cd0560a0a8ab974f1c0245baf3ef7"
+    }
+  ],
+  "count": 13,
+  "marjas": [
+    {
+      "id": "sistani",
+      "ar": "السيد علي السيستاني",
+      "en": "Ayatollah al-Sistani",
+      "office": "النجف الأشرف",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "khamenei",
+      "ar": "السيد علي الخامنئي",
+      "en": "Ayatollah Khamenei",
+      "office": "طهران",
+      "preset": {
+        "method": "Tehran",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "sadr",
+      "ar": "السيد محمد الصدر (رض)",
+      "en": "Ayatollah al-Sadr (ra)",
+      "office": "النجف (مقلدوه)",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "makarem",
+      "ar": "الشيخ ناصر مكارم الشيرازي",
+      "en": "Ayatollah Makarem Shirazi",
+      "office": "قم",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "wahid",
+      "ar": "الشيخ حسين وحيد الخراساني",
+      "en": "Ayatollah Wahid Khorasani",
+      "office": "قم",
+      "preset": {
+        "method": "Tehran",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "safi",
+      "ar": "الشيخ لطف الله صافي الگلپايگاني (رض)",
+      "en": "Ayatollah Safi Golpaygani (ra)",
+      "office": "قم",
+      "preset": {
+        "method": "Tehran",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "shubairi",
+      "ar": "السيد موسى شبيري زنجاني",
+      "en": "Ayatollah Shubairi Zanjani",
+      "office": "قم",
+      "preset": {
+        "method": "Tehran",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "bashir-najafi",
+      "ar": "الشيخ بشير النجفي",
+      "en": "Ayatollah Bashir al-Najafi",
+      "office": "النجف",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "hakim",
+      "ar": "السيد محمد سعيد الحكيم (رض)",
+      "en": "Ayatollah Muhammad Saeed al-Hakim (ra)",
+      "office": "النجف",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "fayyadh",
+      "ar": "الشيخ محمد إسحاق الفياض",
+      "en": "Ayatollah Muhammad Ishaq al-Fayyadh",
+      "office": "النجف",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "modarresi",
+      "ar": "السيد محمد تقي المدرسي",
+      "en": "Ayatollah Muhammad Taqi al-Modarresi",
+      "office": "كربلاء",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "fadlallah",
+      "ar": "السيد محمد حسين فضل الله (رض)",
+      "en": "Ayatollah Muhammad Husayn Fadlallah (ra)",
+      "office": "بيروت",
+      "preset": {
+        "method": "Jafari",
+        "maghribDelayMinutes": 0,
+        "calendar": "jafari",
+        "calendarDayOffset": 0,
+        "fiqh": "shia"
+      }
+    },
+    {
+      "id": "custom",
+      "ar": "إعدادات مخصصة (بدون مرجع محدد)",
+      "en": "Custom (no specific marja)",
+      "office": "",
+      "preset": null
+    }
+  ]
+}

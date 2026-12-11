@@ -1,0 +1,1401 @@
+{
+  "schema": "mithnah-legacy-places/1",
+  "generator": "tools/content/extract-legacy.mjs",
+  "note": "Raw copy of the OLD place data, input of tools/content/build-cities.py. The old coordinates are known-wrong for Karaj, Tyre, Hail, Kerman, Ahvaz and are NOT used for the new cities.json; only names and Arabic spellings are used (see legacy-geoname-map.json).",
+  "sources": [
+    {
+      "path": "src/main/location/cities.js",
+      "sha256": "b7cfeca666851eee982f0a3b603ee647d720c7da60f79369007c8331de26f34a"
+    },
+    {
+      "path": "src/main/location/timezone-table.js",
+      "sha256": "b936c8469e6509ae9661e8a5f476567ff101a0355b7afb4bb4b9205f158f351f"
+    },
+    {
+      "path": "src/renderer/components/SettingsOverlay.jsx",
+      "sha256": "558110ad8b0f249589b46fbccbc155281939a4d86a7894b4063571afd5b2b672"
+    }
+  ],
+  "cities": [
+    {
+      "lat": 32.0256,
+      "lng": 44.3269,
+      "name": "Najaf",
+      "nameAr": "النجف الأشرف",
+      "country": "IQ"
+    },
+    {
+      "lat": 32.6149,
+      "lng": 44.024,
+      "name": "Karbala",
+      "nameAr": "كربلاء المقدسة",
+      "country": "IQ"
+    },
+    {
+      "lat": 33.3152,
+      "lng": 44.3661,
+      "name": "Baghdad",
+      "nameAr": "بغداد",
+      "country": "IQ"
+    },
+    {
+      "lat": 33.3773,
+      "lng": 44.3397,
+      "name": "Kadhimiya",
+      "nameAr": "الكاظمية",
+      "country": "IQ"
+    },
+    {
+      "lat": 34.1983,
+      "lng": 43.8742,
+      "name": "Samarra",
+      "nameAr": "سامراء",
+      "country": "IQ"
+    },
+    {
+      "lat": 32.0292,
+      "lng": 44.406,
+      "name": "Kufa",
+      "nameAr": "الكوفة",
+      "country": "IQ"
+    },
+    {
+      "lat": 30.5085,
+      "lng": 47.7804,
+      "name": "Basra",
+      "nameAr": "البصرة",
+      "country": "IQ"
+    },
+    {
+      "lat": 31.7209,
+      "lng": 44.4481,
+      "name": "Diwaniyah",
+      "nameAr": "الديوانية",
+      "country": "IQ"
+    },
+    {
+      "lat": 31.0961,
+      "lng": 46.253,
+      "name": "Nasiriyah",
+      "nameAr": "الناصرية",
+      "country": "IQ"
+    },
+    {
+      "lat": 32.4917,
+      "lng": 45.8294,
+      "name": "Kut",
+      "nameAr": "الكوت",
+      "country": "IQ"
+    },
+    {
+      "lat": 31.32,
+      "lng": 45.2736,
+      "name": "Samawah",
+      "nameAr": "السماوة",
+      "country": "IQ"
+    },
+    {
+      "lat": 32.5611,
+      "lng": 44.0308,
+      "name": "Hillah",
+      "nameAr": "الحلة",
+      "country": "IQ"
+    },
+    {
+      "lat": 36.19,
+      "lng": 43.993,
+      "name": "Mosul",
+      "nameAr": "الموصل",
+      "country": "IQ"
+    },
+    {
+      "lat": 35.4681,
+      "lng": 44.3922,
+      "name": "Kirkuk",
+      "nameAr": "كركوك",
+      "country": "IQ"
+    },
+    {
+      "lat": 36.1912,
+      "lng": 44.0093,
+      "name": "Erbil",
+      "nameAr": "أربيل",
+      "country": "IQ"
+    },
+    {
+      "lat": 35.6892,
+      "lng": 51.389,
+      "name": "Tehran",
+      "nameAr": "طهران",
+      "country": "IR"
+    },
+    {
+      "lat": 34.6415,
+      "lng": 50.8764,
+      "name": "Qom",
+      "nameAr": "قم المقدسة",
+      "country": "IR"
+    },
+    {
+      "lat": 36.297,
+      "lng": 59.6062,
+      "name": "Mashhad",
+      "nameAr": "مشهد المقدسة",
+      "country": "IR"
+    },
+    {
+      "lat": 32.6546,
+      "lng": 51.668,
+      "name": "Isfahan",
+      "nameAr": "أصفهان",
+      "country": "IR"
+    },
+    {
+      "lat": 29.5918,
+      "lng": 52.5836,
+      "name": "Shiraz",
+      "nameAr": "شيراز",
+      "country": "IR"
+    },
+    {
+      "lat": 38.0796,
+      "lng": 46.2884,
+      "name": "Tabriz",
+      "nameAr": "تبريز",
+      "country": "IR"
+    },
+    {
+      "lat": 34.795,
+      "lng": 48.515,
+      "name": "Hamadan",
+      "nameAr": "همدان",
+      "country": "IR"
+    },
+    {
+      "lat": 31.8974,
+      "lng": 54.3569,
+      "name": "Yazd",
+      "nameAr": "يزد",
+      "country": "IR"
+    },
+    {
+      "lat": 37.2682,
+      "lng": 49.5891,
+      "name": "Rasht",
+      "nameAr": "رشت",
+      "country": "IR"
+    },
+    {
+      "lat": 30.4077,
+      "lng": 48.265,
+      "name": "Ahvaz",
+      "nameAr": "الأهواز",
+      "country": "IR"
+    },
+    {
+      "lat": 35.6892,
+      "lng": 51.389,
+      "name": "Karaj",
+      "nameAr": "كرج",
+      "country": "IR"
+    },
+    {
+      "lat": 34.0954,
+      "lng": 49.6938,
+      "name": "Arak",
+      "nameAr": "أراك",
+      "country": "IR"
+    },
+    {
+      "lat": 37.4711,
+      "lng": 57.3247,
+      "name": "Bojnurd",
+      "nameAr": "بجنورد",
+      "country": "IR"
+    },
+    {
+      "lat": 29.1099,
+      "lng": 58.3632,
+      "name": "Kerman",
+      "nameAr": "كرمان",
+      "country": "IR"
+    },
+    {
+      "lat": 33.8938,
+      "lng": 35.5018,
+      "name": "Beirut",
+      "nameAr": "بيروت",
+      "country": "LB"
+    },
+    {
+      "lat": 33.3772,
+      "lng": 35.4839,
+      "name": "Tyre (Sour)",
+      "nameAr": "صور",
+      "country": "LB"
+    },
+    {
+      "lat": 33.3781,
+      "lng": 35.4839,
+      "name": "Nabatieh",
+      "nameAr": "النبطية",
+      "country": "LB"
+    },
+    {
+      "lat": 34.0058,
+      "lng": 36.2181,
+      "name": "Baalbek",
+      "nameAr": "بعلبك",
+      "country": "LB"
+    },
+    {
+      "lat": 33.5547,
+      "lng": 35.3758,
+      "name": "Saida",
+      "nameAr": "صيدا",
+      "country": "LB"
+    },
+    {
+      "lat": 33.5138,
+      "lng": 36.2765,
+      "name": "Damascus",
+      "nameAr": "دمشق",
+      "country": "SY"
+    },
+    {
+      "lat": 33.4476,
+      "lng": 36.3407,
+      "name": "Sayyidah Zaynab",
+      "nameAr": "السيدة زينب",
+      "country": "SY"
+    },
+    {
+      "lat": 36.2021,
+      "lng": 37.1343,
+      "name": "Aleppo",
+      "nameAr": "حلب",
+      "country": "SY"
+    },
+    {
+      "lat": 34.7308,
+      "lng": 36.709,
+      "name": "Homs",
+      "nameAr": "حمص",
+      "country": "SY"
+    },
+    {
+      "lat": 24.7136,
+      "lng": 46.6753,
+      "name": "Riyadh",
+      "nameAr": "الرياض",
+      "country": "SA"
+    },
+    {
+      "lat": 21.4225,
+      "lng": 39.8262,
+      "name": "Makkah",
+      "nameAr": "مكة المكرمة",
+      "country": "SA"
+    },
+    {
+      "lat": 24.4686,
+      "lng": 39.6142,
+      "name": "Madinah",
+      "nameAr": "المدينة المنورة",
+      "country": "SA"
+    },
+    {
+      "lat": 21.581,
+      "lng": 39.165,
+      "name": "Jeddah",
+      "nameAr": "جدة",
+      "country": "SA"
+    },
+    {
+      "lat": 26.4207,
+      "lng": 50.0888,
+      "name": "Dammam",
+      "nameAr": "الدمام",
+      "country": "SA"
+    },
+    {
+      "lat": 26.5666,
+      "lng": 49.9771,
+      "name": "Qatif",
+      "nameAr": "القطيف",
+      "country": "SA"
+    },
+    {
+      "lat": 25.3548,
+      "lng": 49.5879,
+      "name": "Hofuf",
+      "nameAr": "الهفوف",
+      "country": "SA"
+    },
+    {
+      "lat": 26.4282,
+      "lng": 50.1044,
+      "name": "Al-Awamiya",
+      "nameAr": "العوامية",
+      "country": "SA"
+    },
+    {
+      "lat": 21.2703,
+      "lng": 40.4158,
+      "name": "Taif",
+      "nameAr": "الطائف",
+      "country": "SA"
+    },
+    {
+      "lat": 28.3838,
+      "lng": 36.555,
+      "name": "Tabuk",
+      "nameAr": "تبوك",
+      "country": "SA"
+    },
+    {
+      "lat": 28.3998,
+      "lng": 36.57,
+      "name": "Hail",
+      "nameAr": "حائل",
+      "country": "SA"
+    },
+    {
+      "lat": 26.0667,
+      "lng": 50.5577,
+      "name": "Manama",
+      "nameAr": "المنامة",
+      "country": "BH"
+    },
+    {
+      "lat": 26.1893,
+      "lng": 50.548,
+      "name": "Muharraq",
+      "nameAr": "المحرق",
+      "country": "BH"
+    },
+    {
+      "lat": 26.0042,
+      "lng": 50.4722,
+      "name": "Sitra",
+      "nameAr": "سترة",
+      "country": "BH"
+    },
+    {
+      "lat": 26.2361,
+      "lng": 50.6023,
+      "name": "Diraz",
+      "nameAr": "الدراز",
+      "country": "BH"
+    },
+    {
+      "lat": 25.2854,
+      "lng": 51.531,
+      "name": "Doha",
+      "nameAr": "الدوحة",
+      "country": "QA"
+    },
+    {
+      "lat": 25.4124,
+      "lng": 51.3948,
+      "name": "Al Rayyan",
+      "nameAr": "الريان",
+      "country": "QA"
+    },
+    {
+      "lat": 25.2048,
+      "lng": 55.2708,
+      "name": "Dubai",
+      "nameAr": "دبي",
+      "country": "AE"
+    },
+    {
+      "lat": 24.4539,
+      "lng": 54.3773,
+      "name": "Abu Dhabi",
+      "nameAr": "أبو ظبي",
+      "country": "AE"
+    },
+    {
+      "lat": 25.346,
+      "lng": 55.4209,
+      "name": "Sharjah",
+      "nameAr": "الشارقة",
+      "country": "AE"
+    },
+    {
+      "lat": 25.4052,
+      "lng": 55.5136,
+      "name": "Ajman",
+      "nameAr": "عجمان",
+      "country": "AE"
+    },
+    {
+      "lat": 29.3759,
+      "lng": 47.9774,
+      "name": "Kuwait City",
+      "nameAr": "مدينة الكويت",
+      "country": "KW"
+    },
+    {
+      "lat": 29.3375,
+      "lng": 47.9722,
+      "name": "Hawalli",
+      "nameAr": "حولي",
+      "country": "KW"
+    },
+    {
+      "lat": 23.588,
+      "lng": 58.3829,
+      "name": "Muscat",
+      "nameAr": "مسقط",
+      "country": "OM"
+    },
+    {
+      "lat": 15.3694,
+      "lng": 44.191,
+      "name": "Sanaa",
+      "nameAr": "صنعاء",
+      "country": "YE"
+    },
+    {
+      "lat": 12.7797,
+      "lng": 45.0095,
+      "name": "Aden",
+      "nameAr": "عدن",
+      "country": "YE"
+    },
+    {
+      "lat": 31.9454,
+      "lng": 35.9284,
+      "name": "Amman",
+      "nameAr": "عمّان",
+      "country": "JO"
+    },
+    {
+      "lat": 31.7683,
+      "lng": 35.2137,
+      "name": "Al-Quds",
+      "nameAr": "القدس",
+      "country": "PS"
+    },
+    {
+      "lat": 31.5017,
+      "lng": 34.4667,
+      "name": "Gaza",
+      "nameAr": "غزة",
+      "country": "PS"
+    },
+    {
+      "lat": 31.5326,
+      "lng": 35.0998,
+      "name": "Hebron",
+      "nameAr": "الخليل",
+      "country": "PS"
+    },
+    {
+      "lat": 32.2211,
+      "lng": 35.2544,
+      "name": "Nablus",
+      "nameAr": "نابلس",
+      "country": "PS"
+    },
+    {
+      "lat": 30.0444,
+      "lng": 31.2357,
+      "name": "Cairo",
+      "nameAr": "القاهرة",
+      "country": "EG"
+    },
+    {
+      "lat": 31.2001,
+      "lng": 29.9187,
+      "name": "Alexandria",
+      "nameAr": "الإسكندرية",
+      "country": "EG"
+    },
+    {
+      "lat": 27.1762,
+      "lng": 31.1882,
+      "name": "Asyut",
+      "nameAr": "أسيوط",
+      "country": "EG"
+    },
+    {
+      "lat": 41.0082,
+      "lng": 28.9784,
+      "name": "Istanbul",
+      "nameAr": "إسطنبول",
+      "country": "TR"
+    },
+    {
+      "lat": 39.9334,
+      "lng": 32.8597,
+      "name": "Ankara",
+      "nameAr": "أنقرة",
+      "country": "TR"
+    },
+    {
+      "lat": 38.4192,
+      "lng": 27.1287,
+      "name": "Izmir",
+      "nameAr": "إزمير",
+      "country": "TR"
+    },
+    {
+      "lat": 40.4093,
+      "lng": 49.8671,
+      "name": "Baku",
+      "nameAr": "باكو",
+      "country": "AZ"
+    },
+    {
+      "lat": 40.605,
+      "lng": 47.15,
+      "name": "Ganja",
+      "nameAr": "كنجة",
+      "country": "AZ"
+    },
+    {
+      "lat": 33.6844,
+      "lng": 73.0479,
+      "name": "Islamabad",
+      "nameAr": "إسلام آباد",
+      "country": "PK"
+    },
+    {
+      "lat": 31.5204,
+      "lng": 74.3587,
+      "name": "Lahore",
+      "nameAr": "لاهور",
+      "country": "PK"
+    },
+    {
+      "lat": 24.8607,
+      "lng": 67.0011,
+      "name": "Karachi",
+      "nameAr": "كراتشي",
+      "country": "PK"
+    },
+    {
+      "lat": 33.5651,
+      "lng": 73.0169,
+      "name": "Rawalpindi",
+      "nameAr": "راولبندي",
+      "country": "PK"
+    },
+    {
+      "lat": 34.015,
+      "lng": 71.5249,
+      "name": "Peshawar",
+      "nameAr": "بيشاور",
+      "country": "PK"
+    },
+    {
+      "lat": 34.5553,
+      "lng": 69.2075,
+      "name": "Kabul",
+      "nameAr": "كابول",
+      "country": "AF"
+    },
+    {
+      "lat": 34.3529,
+      "lng": 62.204,
+      "name": "Herat",
+      "nameAr": "هرات",
+      "country": "AF"
+    },
+    {
+      "lat": 36.6981,
+      "lng": 67.1124,
+      "name": "Mazar-i-Sharif",
+      "nameAr": "مزار شريف",
+      "country": "AF"
+    },
+    {
+      "lat": 19.076,
+      "lng": 72.8777,
+      "name": "Mumbai",
+      "nameAr": "مومباي",
+      "country": "IN"
+    },
+    {
+      "lat": 26.8467,
+      "lng": 80.9462,
+      "name": "Lucknow",
+      "nameAr": "لكناو",
+      "country": "IN"
+    },
+    {
+      "lat": 17.385,
+      "lng": 78.4867,
+      "name": "Hyderabad",
+      "nameAr": "حيدر آباد",
+      "country": "IN"
+    },
+    {
+      "lat": 28.7041,
+      "lng": 77.1025,
+      "name": "Delhi",
+      "nameAr": "دلهي",
+      "country": "IN"
+    },
+    {
+      "lat": 13.0827,
+      "lng": 80.2707,
+      "name": "Chennai",
+      "nameAr": "تشيناي",
+      "country": "IN"
+    },
+    {
+      "lat": 22.5726,
+      "lng": 88.3639,
+      "name": "Kolkata",
+      "nameAr": "كولكاتا",
+      "country": "IN"
+    },
+    {
+      "lat": 23.8103,
+      "lng": 90.4125,
+      "name": "Dhaka",
+      "nameAr": "دكا",
+      "country": "BD"
+    },
+    {
+      "lat": 41.2995,
+      "lng": 69.2401,
+      "name": "Tashkent",
+      "nameAr": "طشقند",
+      "country": "UZ"
+    },
+    {
+      "lat": 43.222,
+      "lng": 76.8512,
+      "name": "Almaty",
+      "nameAr": "ألما آتا",
+      "country": "KZ"
+    },
+    {
+      "lat": 42.8746,
+      "lng": 74.5698,
+      "name": "Bishkek",
+      "nameAr": "بيشكيك",
+      "country": "KG"
+    },
+    {
+      "lat": -6.2088,
+      "lng": 106.8456,
+      "name": "Jakarta",
+      "nameAr": "جاكرتا",
+      "country": "ID"
+    },
+    {
+      "lat": 3.139,
+      "lng": 101.6869,
+      "name": "Kuala Lumpur",
+      "nameAr": "كوالالمبور",
+      "country": "MY"
+    },
+    {
+      "lat": 1.3521,
+      "lng": 103.8198,
+      "name": "Singapore",
+      "nameAr": "سنغافورة",
+      "country": "SG"
+    },
+    {
+      "lat": 36.7372,
+      "lng": 3.0866,
+      "name": "Algiers",
+      "nameAr": "الجزائر",
+      "country": "DZ"
+    },
+    {
+      "lat": 36.8065,
+      "lng": 10.1815,
+      "name": "Tunis",
+      "nameAr": "تونس",
+      "country": "TN"
+    },
+    {
+      "lat": 33.5731,
+      "lng": -7.5898,
+      "name": "Casablanca",
+      "nameAr": "الدار البيضاء",
+      "country": "MA"
+    },
+    {
+      "lat": 32.8872,
+      "lng": 13.1913,
+      "name": "Tripoli",
+      "nameAr": "طرابلس",
+      "country": "LY"
+    },
+    {
+      "lat": 15.5007,
+      "lng": 32.5599,
+      "name": "Khartoum",
+      "nameAr": "الخرطوم",
+      "country": "SD"
+    },
+    {
+      "lat": 6.5244,
+      "lng": 3.3792,
+      "name": "Lagos",
+      "nameAr": "لاغوس",
+      "country": "NG"
+    },
+    {
+      "lat": -1.2921,
+      "lng": 36.8219,
+      "name": "Nairobi",
+      "nameAr": "نيروبي",
+      "country": "KE"
+    },
+    {
+      "lat": 51.5074,
+      "lng": -0.1278,
+      "name": "London",
+      "nameAr": "لندن",
+      "country": "GB"
+    },
+    {
+      "lat": 52.4862,
+      "lng": -1.8904,
+      "name": "Birmingham",
+      "nameAr": "برمنغهام",
+      "country": "GB"
+    },
+    {
+      "lat": 48.8566,
+      "lng": 2.3522,
+      "name": "Paris",
+      "nameAr": "باريس",
+      "country": "FR"
+    },
+    {
+      "lat": 52.52,
+      "lng": 13.405,
+      "name": "Berlin",
+      "nameAr": "برلين",
+      "country": "DE"
+    },
+    {
+      "lat": 50.1109,
+      "lng": 8.6821,
+      "name": "Frankfurt",
+      "nameAr": "فرانكفورت",
+      "country": "DE"
+    },
+    {
+      "lat": 41.9028,
+      "lng": 12.4964,
+      "name": "Rome",
+      "nameAr": "روما",
+      "country": "IT"
+    },
+    {
+      "lat": 40.4168,
+      "lng": -3.7038,
+      "name": "Madrid",
+      "nameAr": "مدريد",
+      "country": "ES"
+    },
+    {
+      "lat": 52.3676,
+      "lng": 4.9041,
+      "name": "Amsterdam",
+      "nameAr": "أمستردام",
+      "country": "NL"
+    },
+    {
+      "lat": 55.7558,
+      "lng": 37.6173,
+      "name": "Moscow",
+      "nameAr": "موسكو",
+      "country": "RU"
+    },
+    {
+      "lat": 59.3293,
+      "lng": 18.0686,
+      "name": "Stockholm",
+      "nameAr": "ستوكهولم",
+      "country": "SE"
+    },
+    {
+      "lat": 40.7128,
+      "lng": -74.006,
+      "name": "New York",
+      "nameAr": "نيويورك",
+      "country": "US"
+    },
+    {
+      "lat": 42.3314,
+      "lng": -83.0458,
+      "name": "Detroit",
+      "nameAr": "ديترويت",
+      "country": "US"
+    },
+    {
+      "lat": 42.3127,
+      "lng": -83.05,
+      "name": "Dearborn",
+      "nameAr": "ديربورن",
+      "country": "US"
+    },
+    {
+      "lat": 34.0522,
+      "lng": -118.2437,
+      "name": "Los Angeles",
+      "nameAr": "لوس أنجلوس",
+      "country": "US"
+    },
+    {
+      "lat": 41.8781,
+      "lng": -87.6298,
+      "name": "Chicago",
+      "nameAr": "شيكاغو",
+      "country": "US"
+    },
+    {
+      "lat": 29.7604,
+      "lng": -95.3698,
+      "name": "Houston",
+      "nameAr": "هيوستن",
+      "country": "US"
+    },
+    {
+      "lat": 38.9072,
+      "lng": -77.0369,
+      "name": "Washington",
+      "nameAr": "واشنطن",
+      "country": "US"
+    },
+    {
+      "lat": 43.6532,
+      "lng": -79.3832,
+      "name": "Toronto",
+      "nameAr": "تورنتو",
+      "country": "CA"
+    },
+    {
+      "lat": 45.5017,
+      "lng": -73.5673,
+      "name": "Montreal",
+      "nameAr": "مونتريال",
+      "country": "CA"
+    },
+    {
+      "lat": -33.8688,
+      "lng": 151.2093,
+      "name": "Sydney",
+      "nameAr": "سيدني",
+      "country": "AU"
+    },
+    {
+      "lat": -37.8136,
+      "lng": 144.9631,
+      "name": "Melbourne",
+      "nameAr": "ملبورن",
+      "country": "AU"
+    }
+  ],
+  "presets": [
+    {
+      "id": "najaf",
+      "nameAr": "النجف",
+      "lat": 32.0256,
+      "lng": 44.3269
+    },
+    {
+      "id": "karbala",
+      "nameAr": "كربلاء",
+      "lat": 32.6163,
+      "lng": 44.0242
+    },
+    {
+      "id": "kadhimiya",
+      "nameAr": "الكاظمية",
+      "lat": 33.378,
+      "lng": 44.338
+    },
+    {
+      "id": "samarra",
+      "nameAr": "سامراء",
+      "lat": 34.1983,
+      "lng": 43.8742
+    },
+    {
+      "id": "mashhad",
+      "nameAr": "مشهد",
+      "lat": 36.2974,
+      "lng": 59.6062
+    },
+    {
+      "id": "qom",
+      "nameAr": "قم",
+      "lat": 34.6401,
+      "lng": 50.8764
+    },
+    {
+      "id": "tehran",
+      "nameAr": "طهران",
+      "lat": 35.6892,
+      "lng": 51.389
+    },
+    {
+      "id": "isfahan",
+      "nameAr": "أصفهان",
+      "lat": 32.6546,
+      "lng": 51.6679
+    },
+    {
+      "id": "manama",
+      "nameAr": "المنامة",
+      "lat": 26.2285,
+      "lng": 50.586
+    },
+    {
+      "id": "damascus",
+      "nameAr": "دمشق",
+      "lat": 33.5138,
+      "lng": 36.2765
+    },
+    {
+      "id": "sayyida_zaynab",
+      "nameAr": "السيدة زينب",
+      "lat": 33.4434,
+      "lng": 36.3434
+    },
+    {
+      "id": "beirut",
+      "nameAr": "بيروت",
+      "lat": 33.8938,
+      "lng": 35.5018
+    },
+    {
+      "id": "baalbek",
+      "nameAr": "بعلبك",
+      "lat": 34.0058,
+      "lng": 36.2181
+    },
+    {
+      "id": "dearborn",
+      "nameAr": "ديربورن",
+      "lat": 42.3223,
+      "lng": -83.1763
+    },
+    {
+      "id": "qatif",
+      "nameAr": "القطيف",
+      "lat": 26.5209,
+      "lng": 50.0085
+    },
+    {
+      "id": "ahsa",
+      "nameAr": "الأحساء",
+      "lat": 25.4295,
+      "lng": 49.5921
+    },
+    {
+      "id": "custom",
+      "nameAr": "مخصص — أدخل إحداثيات",
+      "lat": null,
+      "lng": null
+    }
+  ],
+  "timezoneTable": {
+    "Asia/Baghdad": {
+      "lat": 32.0256,
+      "lng": 44.3269,
+      "name": "Najaf",
+      "nameAr": "النجف",
+      "country": "IQ"
+    },
+    "Asia/Tehran": {
+      "lat": 35.6892,
+      "lng": 51.389,
+      "name": "Tehran",
+      "nameAr": "طهران",
+      "country": "IR"
+    },
+    "Asia/Riyadh": {
+      "lat": 24.7136,
+      "lng": 46.6753,
+      "name": "Riyadh",
+      "nameAr": "الرياض",
+      "country": "SA"
+    },
+    "Asia/Dubai": {
+      "lat": 25.2048,
+      "lng": 55.2708,
+      "name": "Dubai",
+      "nameAr": "دبي",
+      "country": "AE"
+    },
+    "Asia/Qatar": {
+      "lat": 25.2854,
+      "lng": 51.531,
+      "name": "Doha",
+      "nameAr": "الدوحة",
+      "country": "QA"
+    },
+    "Asia/Bahrain": {
+      "lat": 26.0667,
+      "lng": 50.5577,
+      "name": "Manama",
+      "nameAr": "المنامة",
+      "country": "BH"
+    },
+    "Asia/Kuwait": {
+      "lat": 29.3759,
+      "lng": 47.9774,
+      "name": "Kuwait City",
+      "nameAr": "مدينة الكويت",
+      "country": "KW"
+    },
+    "Asia/Beirut": {
+      "lat": 33.8938,
+      "lng": 35.5018,
+      "name": "Beirut",
+      "nameAr": "بيروت",
+      "country": "LB"
+    },
+    "Asia/Damascus": {
+      "lat": 33.5138,
+      "lng": 36.2765,
+      "name": "Damascus",
+      "nameAr": "دمشق",
+      "country": "SY"
+    },
+    "Asia/Amman": {
+      "lat": 31.9454,
+      "lng": 35.9284,
+      "name": "Amman",
+      "nameAr": "عمّان",
+      "country": "JO"
+    },
+    "Asia/Muscat": {
+      "lat": 23.588,
+      "lng": 58.3829,
+      "name": "Muscat",
+      "nameAr": "مسقط",
+      "country": "OM"
+    },
+    "Asia/Aden": {
+      "lat": 12.7797,
+      "lng": 45.0095,
+      "name": "Aden",
+      "nameAr": "عدن",
+      "country": "YE"
+    },
+    "Asia/Jerusalem": {
+      "lat": 31.7683,
+      "lng": 35.2137,
+      "name": "Al-Quds",
+      "nameAr": "القدس",
+      "country": "PS"
+    },
+    "Asia/Gaza": {
+      "lat": 31.5017,
+      "lng": 34.4667,
+      "name": "Gaza",
+      "nameAr": "غزة",
+      "country": "PS"
+    },
+    "Asia/Hebron": {
+      "lat": 31.5326,
+      "lng": 35.0998,
+      "name": "Hebron",
+      "nameAr": "الخليل",
+      "country": "PS"
+    },
+    "Africa/Cairo": {
+      "lat": 30.0444,
+      "lng": 31.2357,
+      "name": "Cairo",
+      "nameAr": "القاهرة",
+      "country": "EG"
+    },
+    "Africa/Khartoum": {
+      "lat": 15.5007,
+      "lng": 32.5599,
+      "name": "Khartoum",
+      "nameAr": "الخرطوم",
+      "country": "SD"
+    },
+    "Africa/Algiers": {
+      "lat": 36.7372,
+      "lng": 3.0866,
+      "name": "Algiers",
+      "nameAr": "الجزائر",
+      "country": "DZ"
+    },
+    "Africa/Tunis": {
+      "lat": 36.8065,
+      "lng": 10.1815,
+      "name": "Tunis",
+      "nameAr": "تونس",
+      "country": "TN"
+    },
+    "Africa/Casablanca": {
+      "lat": 33.5731,
+      "lng": -7.5898,
+      "name": "Casablanca",
+      "nameAr": "الدار البيضاء",
+      "country": "MA"
+    },
+    "Africa/Tripoli": {
+      "lat": 32.8872,
+      "lng": 13.1913,
+      "name": "Tripoli",
+      "nameAr": "طرابلس",
+      "country": "LY"
+    },
+    "Asia/Karachi": {
+      "lat": 24.8607,
+      "lng": 67.0011,
+      "name": "Karachi",
+      "nameAr": "كراتشي",
+      "country": "PK"
+    },
+    "Asia/Kabul": {
+      "lat": 34.5553,
+      "lng": 69.2075,
+      "name": "Kabul",
+      "nameAr": "كابول",
+      "country": "AF"
+    },
+    "Asia/Baku": {
+      "lat": 40.4093,
+      "lng": 49.8671,
+      "name": "Baku",
+      "nameAr": "باكو",
+      "country": "AZ"
+    },
+    "Asia/Yerevan": {
+      "lat": 40.1792,
+      "lng": 44.4991,
+      "name": "Yerevan",
+      "nameAr": "يريفان",
+      "country": "AM"
+    },
+    "Asia/Tashkent": {
+      "lat": 41.2995,
+      "lng": 69.2401,
+      "name": "Tashkent",
+      "nameAr": "طشقند",
+      "country": "UZ"
+    },
+    "Asia/Dushanbe": {
+      "lat": 38.5598,
+      "lng": 68.787,
+      "name": "Dushanbe",
+      "nameAr": "دوشنبه",
+      "country": "TJ"
+    },
+    "Asia/Ashgabat": {
+      "lat": 37.9601,
+      "lng": 58.3261,
+      "name": "Ashgabat",
+      "nameAr": "عشق آباد",
+      "country": "TM"
+    },
+    "Asia/Almaty": {
+      "lat": 43.222,
+      "lng": 76.8512,
+      "name": "Almaty",
+      "nameAr": "ألما آتا",
+      "country": "KZ"
+    },
+    "Asia/Bishkek": {
+      "lat": 42.8746,
+      "lng": 74.5698,
+      "name": "Bishkek",
+      "nameAr": "بيشكيك",
+      "country": "KG"
+    },
+    "Asia/Kolkata": {
+      "lat": 19.076,
+      "lng": 72.8777,
+      "name": "Mumbai",
+      "nameAr": "مومباي",
+      "country": "IN"
+    },
+    "Asia/Dhaka": {
+      "lat": 23.8103,
+      "lng": 90.4125,
+      "name": "Dhaka",
+      "nameAr": "دكا",
+      "country": "BD"
+    },
+    "Asia/Colombo": {
+      "lat": 6.9271,
+      "lng": 79.8612,
+      "name": "Colombo",
+      "nameAr": "كولومبو",
+      "country": "LK"
+    },
+    "Europe/Istanbul": {
+      "lat": 41.0082,
+      "lng": 28.9784,
+      "name": "Istanbul",
+      "nameAr": "إسطنبول",
+      "country": "TR"
+    },
+    "Europe/London": {
+      "lat": 51.5074,
+      "lng": -0.1278,
+      "name": "London",
+      "nameAr": "لندن",
+      "country": "GB"
+    },
+    "Europe/Paris": {
+      "lat": 48.8566,
+      "lng": 2.3522,
+      "name": "Paris",
+      "nameAr": "باريس",
+      "country": "FR"
+    },
+    "Europe/Berlin": {
+      "lat": 52.52,
+      "lng": 13.405,
+      "name": "Berlin",
+      "nameAr": "برلين",
+      "country": "DE"
+    },
+    "Europe/Rome": {
+      "lat": 41.9028,
+      "lng": 12.4964,
+      "name": "Rome",
+      "nameAr": "روما",
+      "country": "IT"
+    },
+    "Europe/Madrid": {
+      "lat": 40.4168,
+      "lng": -3.7038,
+      "name": "Madrid",
+      "nameAr": "مدريد",
+      "country": "ES"
+    },
+    "Europe/Moscow": {
+      "lat": 55.7558,
+      "lng": 37.6173,
+      "name": "Moscow",
+      "nameAr": "موسكو",
+      "country": "RU"
+    },
+    "Europe/Amsterdam": {
+      "lat": 52.3676,
+      "lng": 4.9041,
+      "name": "Amsterdam",
+      "nameAr": "أمستردام",
+      "country": "NL"
+    },
+    "Europe/Brussels": {
+      "lat": 50.8503,
+      "lng": 4.3517,
+      "name": "Brussels",
+      "nameAr": "بروكسل",
+      "country": "BE"
+    },
+    "Europe/Stockholm": {
+      "lat": 59.3293,
+      "lng": 18.0686,
+      "name": "Stockholm",
+      "nameAr": "ستوكهولم",
+      "country": "SE"
+    },
+    "Asia/Jakarta": {
+      "lat": -6.2088,
+      "lng": 106.8456,
+      "name": "Jakarta",
+      "nameAr": "جاكرتا",
+      "country": "ID"
+    },
+    "Asia/Kuala_Lumpur": {
+      "lat": 3.139,
+      "lng": 101.6869,
+      "name": "Kuala Lumpur",
+      "nameAr": "كوالالمبور",
+      "country": "MY"
+    },
+    "Asia/Singapore": {
+      "lat": 1.3521,
+      "lng": 103.8198,
+      "name": "Singapore",
+      "nameAr": "سنغافورة",
+      "country": "SG"
+    },
+    "America/New_York": {
+      "lat": 40.7128,
+      "lng": -74.006,
+      "name": "New York",
+      "nameAr": "نيويورك",
+      "country": "US"
+    },
+    "America/Los_Angeles": {
+      "lat": 34.0522,
+      "lng": -118.2437,
+      "name": "Los Angeles",
+      "nameAr": "لوس أنجلوس",
+      "country": "US"
+    },
+    "America/Chicago": {
+      "lat": 41.8781,
+      "lng": -87.6298,
+      "name": "Chicago",
+      "nameAr": "شيكاغو",
+      "country": "US"
+    },
+    "America/Toronto": {
+      "lat": 43.6532,
+      "lng": -79.3832,
+      "name": "Toronto",
+      "nameAr": "تورنتو",
+      "country": "CA"
+    },
+    "America/Vancouver": {
+      "lat": 49.2827,
+      "lng": -123.1207,
+      "name": "Vancouver",
+      "nameAr": "فانكوفر",
+      "country": "CA"
+    },
+    "Africa/Lagos": {
+      "lat": 6.5244,
+      "lng": 3.3792,
+      "name": "Lagos",
+      "nameAr": "لاغوس",
+      "country": "NG"
+    },
+    "Africa/Nairobi": {
+      "lat": -1.2921,
+      "lng": 36.8219,
+      "name": "Nairobi",
+      "nameAr": "نيروبي",
+      "country": "KE"
+    },
+    "Africa/Johannesburg": {
+      "lat": -26.2041,
+      "lng": 28.0473,
+      "name": "Johannesburg",
+      "nameAr": "جوهانسبرغ",
+      "country": "ZA"
+    },
+    "Australia/Sydney": {
+      "lat": -33.8688,
+      "lng": 151.2093,
+      "name": "Sydney",
+      "nameAr": "سيدني",
+      "country": "AU"
+    }
+  },
+  "globalFallback": {
+    "lat": 32.0256,
+    "lng": 44.3269,
+    "name": "Najaf",
+    "nameAr": "النجف",
+    "country": "IQ"
+  }
+}
