@@ -52,17 +52,21 @@ std::vector<Entry> buildEntries() {
     add("zone.invalid_fields", 2014, QStringLiteral("الوقت المُدخل غير صالح"), QStringLiteral("تأكّد من التاريخ والوقت وحاول مرة أخرى."));
     add("zone.wall_unmappable", 2015, QStringLiteral("تعذّر تحديد الوقت المحلي"), contactSupport);
 
-    const char* tzif[] = {"tzif.too_large",       "tzif.truncated",     "tzif.bad_magic",     "tzif.v1_unsupported",
-                          "tzif.bad_version",     "tzif.bad_counts",    "tzif.leap_unsupported", "tzif.time_out_of_range",
-                          "tzif.not_ascending",   "tzif.bad_type_index", "tzif.bad_type",     "tzif.bad_abbreviation",
-                          "tzif.bad_indicator",   "tzif.bad_footer",    "tzif.trailing_data"};
-    int n = 2100;
-    for (const char* code : tzif) add(code, n++, zoneTitle, reinstall);
+    struct Row {
+        const char* code;
+        int number;
+    };
+    const Row tzif[] = {{"tzif.too_large", 2100},        {"tzif.truncated", 2101},       {"tzif.bad_magic", 2102},
+                        {"tzif.v1_unsupported", 2103},   {"tzif.bad_version", 2104},     {"tzif.bad_counts", 2105},
+                        {"tzif.leap_unsupported", 2106}, {"tzif.time_out_of_range", 2107}, {"tzif.not_ascending", 2108},
+                        {"tzif.bad_type_index", 2109},   {"tzif.bad_type", 2110},        {"tzif.bad_abbreviation", 2111},
+                        {"tzif.bad_indicator", 2112},    {"tzif.bad_footer", 2113},      {"tzif.trailing_data", 2114}};
+    for (const Row& r : tzif) add(r.code, r.number, zoneTitle, reinstall);
 
-    const char* posix[] = {"posixtz.empty",       "posixtz.too_long",    "posixtz.bad_name",  "posixtz.bad_offset",
-                           "posixtz.missing_rule", "posixtz.bad_rule",   "posixtz.trailing_text"};
-    n = 2200;
-    for (const char* code : posix) add(code, n++, QStringLiteral("قاعدة المنطقة الزمنية غير صالحة"), reinstall);
+    const Row posix[] = {{"posixtz.empty", 2200},        {"posixtz.too_long", 2201}, {"posixtz.bad_name", 2202},
+                         {"posixtz.bad_offset", 2203},   {"posixtz.missing_rule", 2204}, {"posixtz.bad_rule", 2205},
+                         {"posixtz.trailing_text", 2206}};
+    for (const Row& r : posix) add(r.code, r.number, QStringLiteral("قاعدة المنطقة الزمنية غير صالحة"), reinstall);
 
     // ---- 3xxx Hijri calendar (core/hijri) ----
     add("hijri.invalid_date", 3001, QStringLiteral("التاريخ غير صالح"), QStringLiteral("تأكّد من التاريخ وحاول مرة أخرى."));
@@ -96,10 +100,9 @@ std::vector<Entry> buildEntries() {
     add("prayer.out_of_order", 4006, QStringLiteral("مواقيت الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
         QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات، أو تواصل مع الدعم."));
     const QString regionsTitle = QStringLiteral("ملف المناطق وطرق الحساب تالف");
-    const char* regions[] = {"regions.json", "regions.schema", "regions.regions", "regions.method", "regions.box", "regions.priority",
-                             "regions.fallback"};
-    n = 4100;
-    for (const char* code : regions) add(code, n++, regionsTitle, reinstall);
+    const Row regions[] = {{"regions.json", 4100},   {"regions.schema", 4101},   {"regions.regions", 4102}, {"regions.method", 4103},
+                           {"regions.box", 4104},    {"regions.priority", 4105}, {"regions.fallback", 4106}};
+    for (const Row& r : regions) add(r.code, r.number, regionsTitle, reinstall);
 
     // ---- 5xxx events and auto-content (core/events) ----
     const QString eventsTitle = QStringLiteral("ملف المناسبات تالف");

@@ -39,7 +39,7 @@ const QRegularExpression& keyValueRe() {
 // "pin 1234", "PIN: 1234", "pair code 123456", "رمز 1234": a word that names a secret, then 4-8 digits.
 const QRegularExpression& wordDigitsRe() {
     static const QRegularExpression re(
-        QStringLiteral("((?:\\bpin(?:\\s*code)?|\\bpair(?:ing)?[ _-]?code|\\bpasscode|\\bpassword|\\bcode|رمز|الرمز|كود|الكود)\\W{0,3}\\s*)(")
+        QStringLiteral("((?:\\bpin(?:\\s*code)?|\\bpair(?:ing)?[ _-]?code|\\bpasscode|\\bpassword|\\bcode|(?:رمز|الرمز|كود|الكود)(?:\\s+(?:السري|سري))?|(?:الرقم|رقم)\\s+(?:السري|سري))\\W{0,3}\\s*)(")
             + kDigit + QStringLiteral("{4,8})(?!") + kDigit + QStringLiteral(")"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     return re;
@@ -68,6 +68,18 @@ int classCount(const QString& s) {
         else if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) dig = true;
     }
     return int(up) + int(low) + int(dig);
+}
+
+// The pairing frame is {"type":"auth.pair","payload":{"method":"code","code":"482913",...}} (remote/protocol): a bare key "code" is not
+// secret in general (error codes, "code=storage.io"), but with 4-8 digits as its value it is the pairing code or a PIN.
+bool isPairCodeField(const QString& key, QString value) {
+    if (normalisedKey(key) != QLatin1String("code")) return false;
+    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
+        value = value.mid(1, value.size() - 2);
+    if (value.size() < 4 || value.size() > 8) return false;
+    for (const QChar c : value)
+        if (!c.isDigit()) return false;
+    return true;
 }
 
 bool isMarker(QString value) {
@@ -114,8 +126,8 @@ QString redactKeyValues(const QString& text) {
     auto it = keyValueRe().globalMatch(text);
     while (it.hasNext()) {
         const auto m = it.next();
-        if (!isSensitiveKey(m.captured(1))) continue;
         const QString value = m.captured(3);
+        if (!isSensitiveKey(m.captured(1)) && !isPairCodeField(m.captured(1), value)) continue;
         if (isMarker(value)) continue;  // already redacted: keeps redact() idempotent
         out += text.mid(last, m.capturedStart(3) - last);
         if (value.startsWith(QLatin1Char('"'))) out += QStringLiteral("\"") + kMarker + QStringLiteral("\"");

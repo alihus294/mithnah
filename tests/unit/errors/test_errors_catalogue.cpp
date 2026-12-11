@@ -7,7 +7,7 @@
 //   * comments are removed first; string literals (including raw strings) are read by a small lexer;
 //   * a literal that is exactly "<lower_snake>.<lower_snake>" is a code. Excused: the area "mithnah" (Qt logging categories) and file
 //     names (a suffix like json/log/txt) that do NOT stand on a line with Error/failure/fail/err/kErr/code in it; the three config
-//     field paths location.name/lat/lng (kNotErrorCodes) and the "features." + name path prefix; and legacy-import notice constants (a line with kNotice);
+//     field paths location.name/lat/lng (kNotErrorCodes) and the "features." + name path prefix;
 //   * "<area>." followed by `+` builds a code at run time ("regions." + code): the area must then have a helper call fail("suffix")
 //     in the same file, and each suffix is a code. A concatenation with no such calls is reported as unresolvable and fails the test.
 // Not visible to a static scan, said plainly: codes that are forwarded at run time (memory_file_ops.cpp passes the injected `r.code`
@@ -174,7 +174,6 @@ ScanResult scanTree(const QString& coreDir) {
             if (area == QLatin1String("mithnah")) continue;  // Qt logging categories ("mithnah.prayer")
             if (isFileSuffix(reason) && !errorContext(l.line)) continue;  // a file name such as config.json
             if (kNotErrorCodes().contains(l.text)) continue;
-            if (l.line.contains(QLatin1String("kNotice"))) continue;      // legacy-import notices are messages of their own, not failures
             r.codes.insert(l.text);
         }
         for (const QString& area : prefixes) {
@@ -334,14 +333,144 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
     }
 
     void supportNumbersAreStable() {
-        // Written down on purpose: a support number is a promise to the people who read it over the phone. Changing one is a decision.
-        QCOMPARE(errors::describe(std::string("storage.not_found")).supportNumber, 1001);
-        QCOMPARE(errors::describe(std::string("storage.io")).supportNumber, 1004);
-        QCOMPARE(errors::describe(std::string("storage.corrupt")).supportNumber, 1005);
-        QCOMPARE(errors::describe(std::string("prayer.bad_location")).supportNumber, 4001);
-        QCOMPARE(errors::describe(std::string("tzif.truncated")).supportNumber, 2101);
-        QCOMPARE(errors::describe(std::string("regions.json")).supportNumber, 4100);
-        QCOMPARE(errors::describe(std::string("events.json_invalid")).supportNumber, 5001);
+        // The WHOLE table, written down on purpose: a support number is a promise to the people who read it over the phone, and
+        // changing or reusing one is a decision, not a side effect of inserting a row. A new code adds a line here; nothing else moves.
+        struct Pinned { const char* code; int number; };
+        static const Pinned kPinned[] = {
+        {"storage.not_found", 1001},
+        {"storage.transient", 1002},
+        {"storage.no_space", 1003},
+        {"storage.io", 1004},
+        {"storage.corrupt", 1005},
+        {"storage.read_only", 1006},
+        {"storage.invalid_payload", 1007},
+        {"store.write_failed", 1008},
+        {"time.no_pending_proposal", 2001},
+        {"time.proposal_mismatch", 2002},
+        {"time.proposal_expired", 2003},
+        {"zone.bad_name", 2010},
+        {"zone.not_found", 2011},
+        {"zone.read_failed", 2012},
+        {"zone.no_footer", 2013},
+        {"zone.invalid_fields", 2014},
+        {"zone.wall_unmappable", 2015},
+        {"tzif.too_large", 2100},
+        {"tzif.truncated", 2101},
+        {"tzif.bad_magic", 2102},
+        {"tzif.v1_unsupported", 2103},
+        {"tzif.bad_version", 2104},
+        {"tzif.bad_counts", 2105},
+        {"tzif.leap_unsupported", 2106},
+        {"tzif.time_out_of_range", 2107},
+        {"tzif.not_ascending", 2108},
+        {"tzif.bad_type_index", 2109},
+        {"tzif.bad_type", 2110},
+        {"tzif.bad_abbreviation", 2111},
+        {"tzif.bad_indicator", 2112},
+        {"tzif.bad_footer", 2113},
+        {"tzif.trailing_data", 2114},
+        {"posixtz.empty", 2200},
+        {"posixtz.too_long", 2201},
+        {"posixtz.bad_name", 2202},
+        {"posixtz.bad_offset", 2203},
+        {"posixtz.missing_rule", 2204},
+        {"posixtz.bad_rule", 2205},
+        {"posixtz.trailing_text", 2206},
+        {"hijri.invalid_date", 3001},
+        {"hijri.out_of_range", 3002},
+        {"hijri.no_such_day", 3003},
+        {"hijri.correction_invalid", 3004},
+        {"hijri.correction_out_of_range", 3005},
+        {"hijri.correction_conflict", 3006},
+        {"hijri.table_corrupt", 3010},
+        {"hijri.shipped_out_of_range", 3011},
+        {"hijri.shipped_duplicate", 3012},
+        {"hijri.shipped_implausible", 3013},
+        {"hijri.shipped_conflict", 3014},
+        {"prayer.bad_location", 4001},
+        {"prayer.bad_method", 4002},
+        {"prayer.bad_date", 4003},
+        {"prayer.polar_latitude", 4004},
+        {"prayer.invalid_result", 4005},
+        {"prayer.out_of_order", 4006},
+        {"regions.json", 4100},
+        {"regions.schema", 4101},
+        {"regions.regions", 4102},
+        {"regions.method", 4103},
+        {"regions.box", 4104},
+        {"regions.priority", 4105},
+        {"regions.fallback", 4106},
+        {"events.json_invalid", 5001},
+        {"events.read_failed", 5002},
+        {"events.field_invalid", 5003},
+        {"events.duplicate_id", 5004},
+        {"autocontent.json_invalid", 5010},
+        {"autocontent.read_failed", 5011},
+        {"autocontent.field_invalid", 5012},
+        {"config.invalid_value", 6001},
+        {"config.read_only", 6002},
+        {"config.unavailable", 6003},
+        {"config.not_loaded", 6004},
+        {"config.wrong_thread", 6005},
+        {"config.nothing_to_undo", 6006},
+        {"config.save_failed", 6007},
+        {"config.migration_failed", 6008},
+        {"security.pin_format", 7001},
+        {"security.pin_wrong", 7002},
+        {"security.pin_locked", 7003},
+        {"security.pin_not_set", 7004},
+        {"security.unavailable", 7005},
+        {"security.read_only", 7006},
+        {"security.storage", 7007},
+        {"security.internal", 7008},
+        {"security.device_limit", 7010},
+        {"security.device_name", 7011},
+        {"security.device_unknown", 7012},
+        {"security.auth_failed", 7013},
+        {"session.invalid", 7020},
+        {"legacy_import.too_large", 8001},
+        {"legacy_import.corrupt", 8002},
+        {"legacy_import.future_schema", 8003},
+        {"legacy_import.transient", 8004},
+        {"legacy_import.io", 8005},
+        {"legacy_import.city_table", 8006},
+        {"legacy_import.pin_dropped", 8010},
+        {"legacy_import.kiosk_lock_off", 8011},
+        {"legacy_import.hijri_offset_dropped", 8012},
+        {"legacy_import.calendar_remapped", 8013},
+        {"legacy_import.calendar_day_shift", 8014},
+        {"legacy_import.location_invalid", 8015},
+        {"legacy_import.location_name_replaced", 8016},
+        {"legacy_import.zone_from_nearest_city", 8017},
+        {"legacy_import.adjustment_reset", 8018},
+        {"legacy_import.text_cleaned", 8019},
+        {"legacy_import.text_dropped", 8020},
+        {"legacy_import.marja_unknown", 8021},
+        {"legacy_import.gps_provenance_dropped", 8022},
+        {"content.id_invalid", 8101},
+        {"content.title_empty", 8102},
+        {"content.title_too_long", 8103},
+        {"content.source_too_long", 8104},
+        {"content.body_empty", 8105},
+        {"content.body_too_long", 8106},
+        {"content.tab_full", 8107},
+        {"content.id_exists", 8108},
+        {"content.not_found", 8109},
+        {"content.not_loaded", 8110},
+        {"content.import_too_large", 8111},
+        {"content.import_invalid", 8112},
+        {"content.import_version", 8113},
+        {"content.item_invalid", 8114},
+        {"log.open_failed", 9001},
+        {"diagnostics.destination_unavailable", 9010},
+        {"diagnostics.write_failed", 9011},
+        };
+        QCOMPARE(int(errors::allEntries().size()), int(sizeof(kPinned) / sizeof(kPinned[0])) + 1);  // + "unknown" (9000)
+        for (const Pinned& p : kPinned) {
+            const errors::ErrorInfo i = errors::describe(std::string(p.code));
+            QVERIFY2(i.known, p.code);
+            QVERIFY2(i.supportNumber == p.number, qPrintable(QStringLiteral("%1: pinned %2, table has %3").arg(QLatin1String(p.code)).arg(p.number).arg(i.supportNumber)));
+        }
         QCOMPARE(errors::supportNumberText(1004), QStringLiteral("1004"));
     }
 

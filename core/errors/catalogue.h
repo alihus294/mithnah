@@ -5,7 +5,7 @@
 // happened), an Arabic hint (what to do) and a support number the operator can read out over the phone. A test (tests/unit/errors)
 // scans core/ for code literals and fails when one has no entry, so a new code cannot ship without its message.
 //
-// Support numbers are written down in the table (messages_ar.cpp), never computed, so they stay stable for ever and the same number
+// Support numbers are written on each row of the table (messages_ar.cpp), never computed from a position, so they stay stable for ever and the same number
 // always means the same code in a support call. They are 4 digits, unique (tested), allocated by area:
 //   1xxx storage            2xxx time, zones, TZif, POSIX TZ     3xxx Hijri calendar     4xxx prayer times and regions
 //   5xxx events, auto-content    6xxx config (3A)    7xxx security, session (3B)    8xxx legacy import, custom content (3C)

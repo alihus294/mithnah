@@ -138,11 +138,10 @@ private slots:
         const QStringList digits = {QStringLiteral("١٢٣٤"), QStringLiteral("٠٠٠٧٧"), QStringLiteral("۱۲۳۴۵۶")};
         for (const QString& d : digits) {
             for (const QString& tpl : {QStringLiteral("pin=%1"), QStringLiteral("رمز %1"), QStringLiteral("الرمز: %1"),
-                                       QStringLiteral("الرمز السري: %1")}) {
+                                       QStringLiteral("الرمز السري: %1"), QStringLiteral("الرقم السري %1"),
+                                       QStringLiteral("رقم سري: %1")}) {
                 const QString in = tpl.arg(d);
                 const QString out = redact(in);
-                // "الرمز السري: ١٢٣٤" has a word between the key word and the digits: that form is not promised, the others are.
-                if (tpl.contains(QStringLiteral("السري"))) continue;
                 QVERIFY2(!out.contains(d), qPrintable(QStringLiteral("Arabic-digit PIN leaked: in=[%1] out=[%2]").arg(in, out)));
             }
         }
@@ -160,6 +159,25 @@ private slots:
                 QVERIFY2(!out.contains(c), qPrintable(QStringLiteral("pair code leaked: in=[%1] out=[%2]").arg(in, out)));
             }
         }
+    }
+
+    void theCodeFieldOfAnAuthPairFrameIsRemovedCompactAndIndented() {
+        // remote/protocol/examples/valid/c-auth-pair-name-digit.json: the field is called "code" and holds the 6-digit pairing code.
+        const QString compact = QStringLiteral("{\"v\":1,\"type\":\"auth.pair\",\"id\":\"c\",\"payload\":{\"method\":\"code\",\"code\":\"482913\",\"deviceName\":\"x\"}}");
+        const QString indented = QStringLiteral("{\n  \"v\": 1,\n  \"payload\": {\n    \"method\": \"code\",\n    \"code\": \"482913\",\n    \"deviceName\": \"x\"\n  }\n}\n");
+        const QString wide = QStringLiteral("{ \"payload\" :   {\"code\"  :   \"482913\"} }");
+        const QString number = QStringLiteral("{\"code\": 482913}");
+        for (const QString& in : {compact, indented, wide, number}) {
+            const QString out = redact(in);
+            QVERIFY2(!out.contains(QLatin1String("482913")), qPrintable(QStringLiteral("pair code leaked: in=[%1] out=[%2]").arg(in, out)));
+        }
+        QVERIFY(redact(compact).contains(QLatin1String("\"method\":\"code\"")));   // the rest of the frame is still readable
+        QVERIFY(redact(indented).contains(QLatin1String("\"deviceName\": \"x\"")));
+        // a "code" that is not digits is an error code and stays: the server's rejection frame and a log key
+        const QString rejection = QStringLiteral("{\n  \"payload\": {\n    \"code\": \"pair_code_locked\"\n  }\n}");
+        QCOMPARE(redact(rejection), rejection);
+        QCOMPARE(redact(QStringLiteral("result=fail code=storage.io")), QStringLiteral("result=fail code=storage.io"));
+        QCOMPARE(redact(QStringLiteral("{\"code\": \"401\"}")), QStringLiteral("{\"code\": \"401\"}"));  // 3 digits: an HTTP status
     }
 
     void bearerAndAuthorizationValuesAreRemoved() {
