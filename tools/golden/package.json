@@ -1,0 +1,11 @@
+{
+  "name": "mithnah-golden",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Golden fixture generators for the Mithnah C++ core (prayer times, legacy calculator, timezones).",
+  "type": "module",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "adhan": "4.4.3"
+  }
+}
