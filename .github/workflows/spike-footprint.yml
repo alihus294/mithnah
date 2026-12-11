@@ -90,14 +90,10 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
           New-Item -ItemType Directory stage | Out-Null
           Copy-Item build/hello-wall.exe stage/
-          # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only) and --no-plugins aborts ("Unable to find the
-          # platform plugin"), so deploy normally and prune plugin folders hello-wall does not need (files stay unmodified).
-          Get-Command qmake, windeployqt -All | Select-Object -ExpandProperty Source
-          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query 2>&1 | Out-String
-          "qmake exit: $LASTEXITCODE"
-          Get-Content "$env:QT_ROOT_DIR\bin\qt.conf" -ErrorAction SilentlyContinue
-          Get-ChildItem "$env:QT_ROOT_DIR\plugins\platforms" | Select-Object -ExpandProperty Name
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg --verbose 2 `
+          # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only), so deploy normally and prune plugin folders hello-wall
+          # does not need (files stay unmodified). Do NOT pass --release: the official MinGW plugin DLLs carry symbols, so
+          # windeployqt classes them "debug" and --release then finds no platform plugin ("Unable to find the platform plugin").
+          windeployqt --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg `
             --dir stage stage/hello-wall.exe
           if ($LASTEXITCODE) { throw "windeployqt failed" }
           foreach ($d in 'imageformats','iconengines','generic','bearer','platformthemes','platforminputcontexts') {
