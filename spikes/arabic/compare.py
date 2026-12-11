@@ -92,6 +92,7 @@ def check_glyphs(doc, ref, with_positions=False):
     """Returns (fails, max_adv_diff_px, max_off_diff_px)."""
     R = index_results(ref)
     fails, madv, moff = [], 0.0, 0.0
+    subpx = {f['key']: f['engine'].get('subpixel_positions', True) for f in doc['fonts']}
     for r in doc['results']:
         rr = R[(r['font'], r['id'])]
         q, h = r['shape']['items'], rr['items']
@@ -112,7 +113,9 @@ def check_glyphs(doc, ref, with_positions=False):
                 # Qt's y axis points down: its offsets_y is the negation of HarfBuzz's y_offset
                 do = max([abs(x - y) for x, y in zip(a['offsets_x'], b['offsets_x'])] + [abs(x + y) for x, y in zip(a['offsets_y'], b['offsets_y'])] or [0])
                 madv, moff = max(madv, da), max(moff, do)
-                if da > POS_TOL or do > POS_TOL:
+                # engines without sub-pixel positioning (GDI with default hinting) round every advance to whole pixels by design
+                # (QTextEngine::shapeTextWithHarfbuzzNG): positions are reported but not gated for them
+                if (da > POS_TOL or do > POS_TOL) and subpx[r['font']]:
                     fails.append((r['font'], r['id'], 'glyph positions differ in item @%d: max advance diff %.2f px, offset diff %.2f px' % (a['start'], da, do)))
     return fails, madv, moff
 
@@ -164,9 +167,10 @@ def check_pixels(dir_a, doc_a, dir_b, doc_b):
         if rb is None:
             fails.append((key[0], key[1], 'missing in second run')); continue
         d = diff_images(read_gray(os.path.join(dir_a, ra['natural_gray'])), read_gray(os.path.join(dir_b, rb['natural_gray'])))
-        s = per_font.setdefault(key[0], dict(images=0, identical=0, max_frac=0.0, max_mean_abs=0.0, max_bbox_delta=0))
+        s = per_font.setdefault(key[0], dict(images=0, identical=0, max_frac=0.0, max_mean_abs=0.0, max_bbox_delta=0, size_differs=0))
         s['images'] += 1
         if not d['size_ok']:
+            s['size_differs'] += 1
             fails.append((key[0], key[1], 'image size differs %s' % (d['size'],))); continue
         s['identical'] += d['identical']
         s['max_frac'] = max(s['max_frac'], d['frac']); s['max_mean_abs'] = max(s['max_mean_abs'], d['mean_abs'])
@@ -339,8 +343,8 @@ def main():
         wf = win[0]
         for oc in [c for c in native if c['fam'] == fam and c['platform'] == 'windows' and c['types'] != ['Freetype']]:
             _, pf = check_pixels(wf['dir'], wf['doc'], oc['dir'], oc['doc'])
-            for f, st in pf.items(): out('      (info) %s vs FreeType, %-24s %d images, %d identical, max material fraction %.3f%%, max mean|diff| %.3f, max bbox delta %d px' % (
-                oc['name'], f, st['images'], st['identical'], 100 * st['max_frac'], st['max_mean_abs'], st['max_bbox_delta']))
+            for f, st in pf.items(): out('      (info) %s vs FreeType, %-24s %d images, %d identical, %d with a different image size (other line metrics), over the %d same-size ones: max material fraction %.3f%%, max mean|diff| %.3f, max bbox delta %d px' % (
+                oc['name'], f, st['images'], st['identical'], st['size_differs'], st['images'] - st['size_differs'], 100 * st['max_frac'], st['max_mean_abs'], st['max_bbox_delta']))
 
     out('== verdict per font (G1 on every configuration + G2 on every policy configuration of that path)')
     for fam in 'AB':
