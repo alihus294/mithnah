@@ -1,0 +1,34 @@
+#!/bin/sh
+# Source hygiene greps (Phase 2 ruling 6 / Phase 3 ruling 14, plus the clock rule). Usage: tools/ci/hygiene.sh [repo-root]
+# Every finding is an ::error:: and the script exits 1; the self-test with positive and negative lines is tools/ci/test/hygiene.tests.sh.
+set -u
+root="${1:-.}"
+cd "$root" || exit 2
+rc=0
+dirs=""
+for d in app core launcher; do [ -d "$d" ] && dirs="$dirs $d"; done
+[ -n "$dirs" ] || { echo "hygiene: none of app/ core/ launcher/ under $root"; exit 2; }
+
+# 1. No Qt private or platform-abstraction headers in shipped code (the font-engine probe test is the one user, and lives in tests/).
+#    Anchored on the #include directive: QT_QPA_PLATFORM, QPainter, "private:" and friends do not match.
+inc='#[[:space:]]*include[[:space:]]*[<"]'
+# shellcheck disable=SC2086
+if grep -rnE "${inc}([^>\"]*/)?(private|qpa)/|${inc}[^>\"]*_p\.h[>\"]" $dirs --include='*.cpp' --include='*.h' --include='*.hpp' --include='*.cc' --include='*.mm'; then
+  echo "::error::Qt private (private/, *_p.h) or QPA (qpa/) headers are included under app/, core/ or launcher/ (Phase 2 ruling 6, Phase 3 ruling 14)"; rc=1
+fi
+
+# 2. No *Private Qt module in a shipped target (it only adds the private include path, which is the same violation one step earlier).
+# shellcheck disable=SC2086
+if grep -rnE 'Qt[0-9]*(::|\$\{[A-Za-z_]+\}::)?[A-Za-z]+Private([^A-Za-z]|$)|_PRIVATE_INCLUDE_DIRS' $dirs --include=CMakeLists.txt --include='*.cmake'; then
+  echo "::error::a shipped target links a Qt *Private module (Phase 3 ruling 14): remove it"; rc=1
+fi
+
+# 3. Time model: only core/common/clock.cpp reads the OS clock; everything else takes an injected mithnah::common::Clock.
+#    `time(` is matched as a call to the C function: not after a letter/digit/underscore, '.' or '->' (so dt.time(), ev->time(), runtime( do not match;
+#    std::time( and ::time( do).
+if [ -d core ] && grep -rnE 'QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|(^|[^_a-zA-Z0-9.>])time\(|GetSystemTime|GetLocalTime|gettimeofday' core --include='*.cpp' --include='*.h' | grep -vE '^core/(common/|third_party/)'; then
+  echo "::error::core code reads the OS clock directly: inject mithnah::common::Clock"; rc=1
+fi
+
+[ "$rc" -eq 0 ] && echo "hygiene OK"
+exit "$rc"

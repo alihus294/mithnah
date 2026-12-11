@@ -5,12 +5,14 @@
   "source": "مفاتيح الجنان",
   "fiqh": "shia",
   "category": "dua",
+  "hidden": true,
   "review": {
     "reviewed": false,
     "source": "src/main/shia-content/data/samat.json",
     "notes": [
       "migrate.py: 155 x U+06BE/U+06C1 mapped to U+0647",
-      "U+06CC left untouched: 297 occurrences, see content/review/yeh-review.tsv"
+      "U+06CC left untouched: 297 occurrences, see content/review/yeh-review.tsv",
+      "missing glyph, deck hidden (ruling 12, no font fallback): U+2735 x2; see content/review/missing-glyph-review.tsv"
     ]
   },
   "slides": [

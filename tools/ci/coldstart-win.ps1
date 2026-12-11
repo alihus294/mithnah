@@ -1,0 +1,99 @@
+# Windows platform layer of coldstart.ps1 (dot-sourced; replaced by a stub in the self-test, tools/ci/test/coldstart-stub.ps1).
+# Windows PowerShell 5.1 compatible. Interface (the stub implements the same functions):
+#   Get-OsInfo                                       -> @{ os; build; logical_processors }
+#   Get-StandbyMb                                    -> standby list size in MB, or $null when the counters cannot be read
+#   Invoke-MemList [int]cmd                          -> NTSTATUS of NtSetSystemInformation(SystemMemoryListInformation, cmd); 0 = success
+#   Get-DefenderInfo                                 -> ordered hashtable (available, realtime_protection, ...)
+#   Set-DefenderExclusion [string]path [bool]on      -> $true only when the exclusion list really has / lacks the path afterwards
+#   Invoke-AppLaunch exe args dir capped rate startup timeoutMs -> @{ first_paint_ms_outside; exited; startup = key/value object or $null }
+. (Join-Path $PSScriptRoot 'jobrun.ps1')
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MemList {
+  [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool enable, bool currentThread, out bool previous);
+  [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int infoClass, IntPtr info, int length);
+  // SystemMemoryListInformation = 80. Commands: 2 empty working sets, 3 flush modified list, 4 purge standby list.
+  public static int Command(int cmd) {
+    bool prev; int st = RtlAdjustPrivilege(13 /*SE_PROF_SINGLE_PROCESS_PRIVILEGE*/, true, false, out prev);
+    if (st != 0) return st;
+    IntPtr p = Marshal.AllocHGlobal(4);
+    try { Marshal.WriteInt32(p, cmd); return NtSetSystemInformation(80, p, 4); } finally { Marshal.FreeHGlobal(p); }
+  }
+}
+'@
+
+function Get-OsInfo {
+  $os = Get-CimInstance Win32_OperatingSystem
+  return [ordered]@{ os = $os.Caption; build = $os.BuildNumber; logical_processors = [Environment]::ProcessorCount }
+}
+
+function Get-StandbyMb {
+  try {
+    $sum = 0.0
+    foreach ($n in 'Standby Cache Reserve Bytes', 'Standby Cache Normal Priority Bytes', 'Standby Cache Core Bytes') {
+      $c = New-Object System.Diagnostics.PerformanceCounter('Memory', $n, '', $true)
+      $sum += $c.NextValue()
+    }
+    return [math]::Round($sum / 1MB, 1)
+  } catch { return $null }
+}
+
+function Invoke-MemList([int]$Cmd) { return [MemList]::Command($Cmd) }
+
+function Get-DefenderInfo {
+  $def = [ordered]@{ available = $false }
+  try {
+    $st = Get-MpComputerStatus
+    $def.available = $true
+    $def.realtime_protection = [bool]$st.RealTimeProtectionEnabled
+    $def.antivirus_enabled = [bool]$st.AntivirusEnabled
+    $def.antispyware_signature_version = "$($st.AntispywareSignatureVersion)"
+    $def.engine_version = "$($st.AMEngineVersion)"
+    $def.tamper_protected = "$($st.IsTamperProtected)"
+    $pref = Get-MpPreference
+    $def.exclusion_paths_at_start = @($pref.ExclusionPath)
+    $def.exclusion_processes_at_start = @($pref.ExclusionProcess)
+    $def.disable_realtime_monitoring_pref = "$($pref.DisableRealtimeMonitoring)"
+  } catch { $def.error = $_.Exception.Message }
+  return $def
+}
+
+function Set-DefenderExclusion([string]$Path, [bool]$On) {
+  try {
+    if ($On) { Add-MpPreference -ExclusionPath $Path } else { Remove-MpPreference -ExclusionPath $Path -ErrorAction SilentlyContinue }
+    $paths = @((Get-MpPreference).ExclusionPath)
+    $has = [bool]($paths | Where-Object { $_ -and $Path.StartsWith($_.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) })
+    return ($has -eq $On)
+  } catch { Write-Host "exclusion change failed: $($_.Exception.Message)"; return $false }
+}
+
+function Get-KvFile([string]$Path) {
+  if (-not (Test-Path $Path)) { return $null }
+  $o = [ordered]@{}
+  foreach ($l in (Get-Content $Path)) {
+    $mm = [regex]::Match($l, '^(\w+)=(.*)$')
+    if ($mm.Success) { $v = $mm.Groups[2].Value; if ($v -match '^-?\d+$') { $o[$mm.Groups[1].Value] = [int]$v } else { $o[$mm.Groups[1].Value] = $v } }
+  }
+  return $o
+}
+
+# Process creation -> first paint, measured from outside (the app writes <log>.startup at its first paint).
+function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs) {
+  if (Test-Path $Startup) { Remove-Item $Startup -Force }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $proc = $null
+  if ($Capped) { $null = [JobRun]::StartInJob($Exe, $LaunchArgs, 1, $Rate, 512MB, $Dir) }
+  else { $proc = Start-Process -FilePath $Exe -ArgumentList $LaunchArgs -WorkingDirectory $Dir -PassThru }
+  $firstPaint = $null
+  while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
+    if (Test-Path $Startup) { $firstPaint = $sw.ElapsedMilliseconds; break }
+    Start-Sleep -Milliseconds 20
+  }
+  # let it exit by itself (0.5 s after paint, slower under the cap); then make sure nothing is left running
+  $exited = $false
+  if ($Capped) { $exited = [JobRun]::Wait(60000); if (-not $exited) { [JobRun]::Kill() }; [JobRun]::Close() }
+  else { $exited = $proc.WaitForExit(60000); if (-not $exited) { $proc.Kill() } }
+  return [ordered]@{ first_paint_ms_outside = $firstPaint; exited = $exited; startup = (Get-KvFile $Startup) }
+}

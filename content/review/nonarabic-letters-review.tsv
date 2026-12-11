@@ -406,8 +406,8 @@ salawat-ziarat-imam-kazim	dua	visible	U+06D4	ARABIC FULL STOP	2	.	0		19:ar:37	ٍ
 samara-basement-adaab	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:19	ميں) سرداب كے آداب	
 samara-basement-adaab	dua	visible	U+06BA	ARABIC LETTER NOON GHUNNA	2	ن	2		-1:title:9	(سامره ميں) سرداب كے آ	
 samara-basement-adaab	dua	visible	U+06D4	ARABIC FULL STOP	1	.	0		5:ar:58	صَّالِحِيْنَ۔	
-samat	dua	visible	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0		1:ar:20	مَّ اِنِّیْ ٲَسْٲَلُكَ بِ	
-samat	dua	visible	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
+samat	dua	incomplete	U+0672	ARABIC LETTER ALEF WITH WAVY HAMZA ABOVE	63	ا	0		1:ar:20	مَّ اِنِّیْ ٲَسْٲَلُكَ بِ	
+samat	dua	incomplete	U+06CC	ARABIC LETTER FARSI YEH	297	ي	0	127	1:ar:17	ٰهُمَّ اِنِّیْ ٲَسْٲَلُكَ	sites listed in yeh-review.tsv
 shaban-common	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:11	ماه شعبان كے مشتركه اعما	
 shaban-day3	dua	visible	U+06D4	ARABIC FULL STOP	5	.	0		17:ar:45	لِّ رَمْسِهٖ۔	
 shaban-end	dua	visible	U+06D2	ARABIC LETTER YEH BARREE	2	ي	2		-1:title:16	 ماه شعبان كے اعمال	

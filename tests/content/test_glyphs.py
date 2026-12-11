@@ -7,10 +7,10 @@ import autohide
 import deckio as D
 import glyph_coverage as G
 
-# Known gap, reported to the director (open item): U+2735 EIGHT POINTED PINWHEEL STAR, 2 x in deck "samat"
-# ("✵✵ ..." before the last line). Scheherazade New has no glyph for it. The test pins this exact set, so any NEW
-# missing code point in a visible deck fails the test; remove the entry when the deck text or the font policy is decided.
-KNOWN_MISSING_IN_VISIBLE_DECKS = {0x2735}
+# Ruling 12: no font fallback. U+2735 EIGHT POINTED PINWHEEL STAR (2 x in deck "samat", inline before the last line) has no glyph in
+# Scheherazade New, so migrate.py hides samat (hidden:true + content/review/missing-glyph-review.tsv). The ONLY missing code point of
+# the whole corpus lives in that hidden deck; no visible deck may have any.
+HIDDEN_BY_GLYPH = {"samat": {0x2735}}
 
 
 class FontTests(unittest.TestCase):
@@ -48,20 +48,31 @@ class CoverageTests(unittest.TestCase):
         for cp in (0x0672, 0x06D2, 0x06BA, 0x06D4, 0x06CC):
             self.assertIn(cp, self.have, "U+%04X" % cp)
 
-    def test_visible_decks_have_no_missing_glyph_beyond_the_known_gap(self):
+    def test_visible_decks_have_no_missing_glyph(self):
         visible = [d for d in self.decks if G.is_visible(d)]
-        self.assertEqual(len(visible), 539)
+        self.assertEqual(len(visible), 538)
         cnt, where = G.collect(visible)
         missing, exempted = G.check(cnt, where, self.have)
-        self.assertEqual(set(missing), KNOWN_MISSING_IN_VISIBLE_DECKS)
-        self.assertEqual(where[0x2735], {"samat"})
+        self.assertEqual(missing, {}, "a visible deck would show a box or a fallback font (ruling 12)")
         self.assertEqual(set(exempted), {0x0A}, "only the line feed is exempt")
 
-    def test_hidden_decks_have_no_missing_glyph(self):
+    def test_only_the_known_decks_are_hidden_for_a_missing_glyph(self):
         hidden = [d for d in self.decks if not G.is_visible(d)]
         cnt, where = G.collect(hidden)
         missing, _ = G.check(cnt, where, self.have)
-        self.assertEqual(missing, {})
+        self.assertEqual(set(missing), {0x2735})
+        self.assertEqual(where[0x2735], {"samat"})
+        for did, cps in HIDDEN_BY_GLYPH.items():
+            d = next(x for x in self.decks if x["id"] == did)
+            self.assertIs(d.get("hidden"), True)
+            self.assertTrue(any("missing glyph" in n for n in d["review"]["notes"]))
+
+    def test_default_codepoints_is_hash_checked_and_matches_the_builtin_reader(self):
+        self.assertEqual(G.default_codepoints(), frozenset(self.have))
+
+    def test_missing_sites(self):
+        self.assertEqual(G.missing_sites("ab\u2735c\n\u200c", self.have), [(2, 0x2735)])   # LF and ZWNJ are exempt
+        self.assertEqual(G.missing_sites("", self.have), [])
 
     def test_auto_hidden_decks_are_not_in_the_visible_set(self):
         for d in self.decks:

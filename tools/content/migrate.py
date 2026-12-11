@@ -14,6 +14,16 @@ Outputs:
 The only text change is U+06BE and U+06C1 -> U+0647. Everything else (including
 U+06CC, which is listed for review) is copied untouched. Run with --check to
 verify without writing.
+
+Ruling 12 (phase 3): the display font has no fallback, so a character without a glyph can never be shown.
+  * A LINE (text between line feeds) that consists only of decorative symbols is dropped (the line feed that
+    separated it goes with it); a slide whose `ar` becomes empty is dropped. Every drop is logged in
+    content/review/dropped-decorative-lines.tsv (always written, header only when nothing was dropped).
+    Decorative = no letter, number or mark; every non-space character is a Unicode symbol (S*) outside the Arabic
+    blocks, or one of DECORATIVE_PUNCT. The first slide of a deck is never touched.
+  * A deck with a character that has no glyph in Scheherazade New 4.500 inside real text (an inline symbol) is hidden
+    (`hidden: true`, a note in review.notes) and listed in content/review/missing-glyph-review.tsv.
+    Nothing is edited out of such a deck: a reviewer decides, or the font changes, and the next run un-hides it.
 """
 import argparse
 import collections
@@ -23,6 +33,7 @@ import sys
 import unicodedata
 
 import deckio as D
+import glyph_coverage as G
 import reviews
 
 # Decks known to be unfinished by the owner/director although their text may not
@@ -33,6 +44,14 @@ KNOWN_STUBS = {
     ("ziyarah", "jamia-kabira"): "known stub (director verdict)",
     ("taqib", "asr"): "known stub: only the istighfar step, no content after it",
 }
+
+# Ruling 12: punctuation that is used as ornament when a line has nothing else on it (S* symbols are decorative by category).
+DECORATIVE_PUNCT = frozenset("*\u2022\u00b7\u2027\u2219\u2042\u2055_=~-\u2013\u2014\u2015")
+_ARABIC_BLOCKS = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+DROPPED_HEADER = ["deck", "category", "slide", "field", "line", "codepoints", "text", "slide_dropped"]
+GLYPH_HEADER = ["deck", "category", "slide", "field", "offset", "codepoint", "name", "before", "after"]
+DROPPED_FILE = "dropped-decorative-lines.tsv"
+GLYPH_FILE = "missing-glyph-review.tsv"
 
 JS_DUMP = (
     "const z=require('./ziyarat').ALL,t=require('./taqibat').ALL;"
@@ -80,6 +99,80 @@ def convert_value(v, counter):
     return v
 
 
+def _in_arabic_block(ch):
+    o = ord(ch)
+    return any(lo <= o <= hi for lo, hi in _ARABIC_BLOCKS)
+
+
+def is_decorative_line(line):
+    """True for a non-blank line made only of decorative symbols (ruling 12). Blank lines and lines with any letter,
+    number, mark, ordinary punctuation or Arabic-block symbol (U+FDFD, U+06DE ...) are NOT decorative."""
+    chars = [c for c in line if not (c.isspace() or unicodedata.category(c) in ("Zs", "Cf"))]
+    if not chars:
+        return False
+    return all((unicodedata.category(c)[0] == "S" and not _in_arabic_block(c)) or c in DECORATIVE_PUNCT for c in chars)
+
+
+def _slide_counter(slide):
+    c = collections.Counter()
+    for v in slide.values():
+        if isinstance(v, str):
+            c.update(v)
+    return c
+
+
+def drop_decorative(deck, cat, log):
+    """-> deck with decorative-only lines (and emptied slides) removed. Appends rows to log['dropped'] and the removed
+    characters to log['removed'] (a Counter, used by check_histogram so that exactly the logged drops are allowed)."""
+    new_slides = []
+    for si, slide in enumerate(deck["slides"]):
+        if si == 0:
+            new_slides.append(slide)
+            continue
+        out = collections.OrderedDict()
+        rows = []
+        for k, v in slide.items():
+            if k == "kind" or not isinstance(v, str):
+                out[k] = v
+                continue
+            lines = v.split("\n")
+            keep = []
+            for li, line in enumerate(lines):
+                if is_decorative_line(line):
+                    rows.append([deck["id"], cat, si, k, li,
+                                 " ".join("U+%04X" % ord(c) for c in line if not c.isspace()), line, "no"])
+                else:
+                    keep.append(line)
+            out[k] = "\n".join(keep) if len(keep) != len(lines) else v
+        if not rows:
+            new_slides.append(slide)
+            continue
+        if not out.get("ar", "").strip():
+            for r in rows:
+                r[7] = "yes"
+            log["removed"].update(_slide_counter(slide))
+            log["dropped"].extend(rows)
+            continue
+        log["removed"].update(_slide_counter(slide))
+        log["removed"].subtract(_slide_counter(out))
+        log["dropped"].extend(rows)
+        new_slides.append(out)
+    if len(new_slides) == len(deck["slides"]) and all(a is b for a, b in zip(new_slides, deck["slides"])):
+        return deck
+    res = collections.OrderedDict(deck)
+    res["slides"] = new_slides
+    return res
+
+
+def glyph_sites(deck, have):
+    """-> list of (slide, field, offset, cp, before, after) for characters without a glyph (exempt controls/format excluded)."""
+    out = []
+    for si, field, text in D.iter_text(deck):
+        for i, cp in G.missing_sites(text, have):
+            out.append((si, field, i, cp, text[max(0, i - 12):i], text[i + 1:i + 13]))
+    return out
+
+
 def last_text(deck):
     for s in reversed(deck["slides"]):
         t = s.get("ar", "")
@@ -112,12 +205,23 @@ def incomplete_info(cat, deck):
     return None
 
 
-def build(items):
-    """-> list of (category, output deck dict, stats)."""
+def new_log():
+    return {"dropped": [], "glyph": [], "removed": collections.Counter()}
+
+
+def build(items, log=None, have=None):
+    """-> list of (category, output deck dict, stats).
+
+    log (new_log()) collects the ruling-12 review rows; have = code points of the display font (default: Scheherazade New 4.500)."""
     out = []
+    if log is None:
+        log = new_log()
+    if have is None:
+        have = G.default_codepoints()
     for cat, did, origin, deck in items:
         cnt = [0]
         conv = convert_value(deck, cnt)
+        conv = drop_decorative(conv, cat, log)
         yeh = sum(t.count(D.YEH_FARSI) for _, _, t in D.iter_text(conv))
         notes = []
         if cnt[0]:
@@ -127,11 +231,21 @@ def build(items):
         inc = incomplete_info(cat, conv)
         if inc:
             notes.append("incomplete: %s" % inc[1])
+        dropped = [r for r in log["dropped"] if r[0] == did]
+        if dropped:
+            notes.append("migrate.py: %d decorative-symbol line(s) dropped (ruling 12), see content/review/%s" % (len(dropped), DROPPED_FILE))
+        gsites = glyph_sites(conv, have)
+        if gsites:
+            cps = collections.Counter(cp for _, _, _, cp, _, _ in gsites)
+            notes.append("missing glyph, deck hidden (ruling 12, no font fallback): %s; see content/review/%s" % (
+                ", ".join("U+%04X x%d" % (cp, n) for cp, n in sorted(cps.items())), GLYPH_FILE))
+            for si, field, off, cp, b, a in gsites:
+                log["glyph"].append([did, cat, si, field, off, "U+%04X" % cp, unicodedata.name(chr(cp), "<unnamed>"), b, a])
         new = collections.OrderedDict()
         for k, v in conv.items():
             if k == "slides":
                 new["category"] = cat
-                if inc and inc[0]:
+                if (inc and inc[0]) or gsites:
                     new["hidden"] = True
                 new["review"] = collections.OrderedDict(
                     [("reviewed", False), ("source", origin), ("notes", notes)])
@@ -157,7 +271,12 @@ def ctx(text, a, b, w=12):
     return text[max(0, a - w):a], text[b:b + w]
 
 
-def write_reviews(decks):
+def ruling12_files(log):
+    """-> {file name: bytes} of the two ruling-12 review lists (always both, header only when empty)."""
+    return {DROPPED_FILE: D.tsv_bytes(DROPPED_HEADER, log["dropped"]), GLYPH_FILE: D.tsv_bytes(GLYPH_HEADER, log["glyph"])}
+
+
+def write_reviews(decks, log=None):
     yeh_rows, inc_rows = [], []
     for cat, deck, inc in decks:
         did = deck["id"]
@@ -175,6 +294,9 @@ def write_reviews(decks):
     D.write_tsv(D.REVIEW_DIR / "incomplete.tsv",
                 ["deck", "category", "hidden", "reason", "slides", "last_text_tail"], inc_rows)
     derived = reviews.write([d for _, d, _ in decks])
+    for name, data in ruling12_files(log or new_log()).items():
+        (D.REVIEW_DIR / name).write_bytes(data)
+        derived[name] = data.count(b"\n") - 1
     return len(yeh_rows), len(inc_rows), derived
 
 
@@ -191,9 +313,14 @@ def original_texts(items):
             yield t
 
 
-def check_histogram(items, directory):
-    """Codepoint histogram of all original string fields vs the written decks."""
+def check_histogram(items, directory, removed=None):
+    """Codepoint histogram of all original string fields vs the written decks.
+
+    removed = the characters of the logged ruling-12 drops (log["removed"]): exactly these may be missing from the output."""
     before = histogram(original_texts(items))
+    if removed:
+        before.subtract(removed)
+        before = collections.Counter({k: v for k, v in before.items() if v})
     after = collections.Counter()
     for p in D.deck_files(directory):
         d = D.load_deck(p)
@@ -216,7 +343,8 @@ def check_histogram(items, directory):
     ok = set(diff) <= allowed and total_b == total_a
     exp = before["ه"] + before["ھ"] + before["ہ"]
     ok = ok and after["ه"] == exp and after["ھ"] == 0 and after["ہ"] == 0
-    print("  histogram check: %s" % ("PASS (differs only in U+06BE U+06C1 U+0647)" if ok else "FAIL"))
+    print("  histogram check: %s" % ("PASS (differs only in U+06BE U+06C1 U+0647%s)" % (
+        "; %d characters removed by the logged ruling-12 drops" % sum(removed.values()) if removed else "") if ok else "FAIL"))
     return ok
 
 
@@ -227,7 +355,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     items = load_sources()
-    decks = build(items)
+    log = new_log()
+    decks = build(items, log)
     wanted = {d["id"] + ".json": D.dump_deck(d) for _, d, _ in decks}
 
     D.DECKS_DIR.mkdir(parents=True, exist_ok=True)
@@ -238,8 +367,11 @@ def main(argv=None):
         return 1
     if args.check:
         bad = [n for n, b in wanted.items() if n not in existing or existing[n].read_bytes() != b]
-        print("check: %d decks, %d differ from content/decks" % (len(wanted), len(bad)))
-        return 1 if bad else 0
+        badrev = [n for n, b in ruling12_files(log).items()
+                  if not (D.REVIEW_DIR / n).exists() or (D.REVIEW_DIR / n).read_bytes() != b]
+        print("check: %d decks, %d differ from content/decks; ruling-12 review lists out of date: %s" % (
+            len(wanted), len(bad), badrev or "none"))
+        return 1 if (bad or badrev) else 0
 
     if not args.force:
         reviewed = [n for n, p in existing.items()
@@ -255,13 +387,13 @@ def main(argv=None):
             p.write_bytes(b)
             changed += 1
     D.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    ny, ni, derived = write_reviews(decks)
+    ny, ni, derived = write_reviews(decks, log)
     by_cat = collections.Counter(c for c, _, _ in decks)
     print("migrated %d decks (%s); %d files written/changed" % (
         len(decks), ", ".join("%s %d" % kv for kv in sorted(by_cat.items())), changed))
     print("review lists: yeh-review %d rows, incomplete %d rows, %s" % (
         ny, ni, ", ".join("%s %d rows" % (n[:-4], c) for n, c in sorted(derived.items()))))
-    ok = check_histogram(items, D.DECKS_DIR)
+    ok = check_histogram(items, D.DECKS_DIR, log["removed"])
     return 0 if ok else 1
 
 

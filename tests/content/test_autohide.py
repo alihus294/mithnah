@@ -148,7 +148,7 @@ class RealCorpusTests(unittest.TestCase):
         """The shipped index decides visibility; the check uses an independent regex definition of both patterns."""
         by_id = {d["id"]: d for d in self.decks}
         visible = [r["id"] for r in self.index["decks"] if not r["hidden"]]
-        self.assertEqual(len(visible), 539)
+        self.assertEqual(len(visible), 538)
         for did in visible:
             for si, field, text in D.iter_text(by_id[did]):
                 self.assertEqual(regex_sites(text), 0, "%s slide %d %s" % (did, si, field))
@@ -165,8 +165,10 @@ class RealCorpusTests(unittest.TestCase):
         quran = sorted(k for k, v in hid.items() if v == "pending-quran-text-review")
         self.assertEqual(quran, EXPECTED_HIDDEN)
         self.assertEqual(sorted(k for k, v in hid.items() if v == "incomplete"),
-                         ["al-hujja", "arbaeen", "asr", "jamia-kabira"])
-        self.assertEqual(len(hid), 21)
+                         ["al-hujja", "arbaeen", "asr", "jamia-kabira", "samat"])
+        # samat is hidden by migrate.py for a missing glyph (ruling 12; hidden:true in the file). pack.py/autohide.py have no reason
+        # for it yet, so it ships as "incomplete" (open item for the owner of those two files).
+        self.assertEqual(len(hid), 22)
 
     def test_validate_exits_zero_on_the_corpus(self):
         errors, decks = validate.validate_dir(D.DECKS_DIR)

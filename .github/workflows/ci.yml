@@ -1,12 +1,14 @@
 # Mithnah CI (work orders 1A, F-A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on
 # push with a paths filter. EXTEND the filter when a new top-level build input appears.
-#   linux:        Qt 5.15.2 gcc_64 -> hygiene greps, configure, build, ctest under TZ=UTC / Asia/Baghdad / America/New_York;
-#                 second build with ASan + UBSan -> the same three-zone ctest
-#   content:      content validate/pack/round-trip + tests/content, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
+#   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
+#                 ctest under TZ=UTC / Asia/Baghdad / America/New_York; second build with ASan + UBSan -> the same three-zone ctest
+#   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
+#                 round-trip + tests/content, glyph coverage with both cmap engines, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
 #   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
 #   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, windeployqt + prune,
-#                 font-engine probe in the staged tree, cold first-paint measurement (gated at the end), NSIS installer, W3 PE audit, W1 against
-#                 Qt's PUBLISHED archive hashes, install + footprint regression, uninstall
+#                 font-engine probe in the staged tree, W1 against Qt's PUBLISHED archive hashes, W3 PE audit, NSIS installer, install + footprint
+#                 regression, uninstall; LAST: cold first-paint measurement + gate (ruling 15: gates only when the standby purge is proven, otherwise
+#                 "cold not achieved"), so a problem there can never skip an earlier check
 # Every third-party action is pinned by commit SHA (the comment names the tag the SHA was resolved from on 2026-12-11).
 name: ci
 
@@ -70,29 +72,22 @@ jobs:
           cache: true
           setup-python: false
 
-      - name: Hygiene (no Qt private headers in shipped code, no stray clock reads in core, no tabs-for-LF drift)
+      - name: 'Hygiene (no Qt private/QPA headers or *Private modules in shipped code, no stray clock reads in core) - tools/ci/hygiene.sh'
         run: |
-          # Phase 2 ruling 6: the production exe and core never use Qt private headers (the font-engine probe test is the one place, and lives in tests/).
-          if grep -rnE '#[[:space:]]*include[[:space:]]*[<"]([^>"]*/)?private/|#[[:space:]]*include[[:space:]]*[<"][^>"]*_p\.h[>"]' app core launcher; then
-            echo "::error::private Qt headers are included under app/, core/ or launcher/ (Phase 2 ruling 6)"; exit 1
-          fi
-          # Linking a *Private Qt module only adds the private include path; it is not allowed in shipped targets either (report, do not fail: app/CMakeLists.txt is owned by the app work order).
-          if grep -rnE 'Qt5::[A-Za-z]+Private' app core launcher --include=CMakeLists.txt --include='*.cmake'; then
-            echo "::warning::a shipped target links a Qt *Private module (ruling 6): remove it"
-          fi
-          # Time model: only core/common/clock.cpp reads the OS clock; everything else takes an injected Clock.
-          if grep -rnE 'QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|[^_a-zA-Z]time\(|GetSystemTime|GetLocalTime|gettimeofday' core --include='*.cpp' --include='*.h' | grep -vE '^core/(common/|third_party/)'; then
-            echo "::error::core code reads the OS clock directly: inject mithnah::common::Clock"; exit 1
-          fi
-          echo "hygiene OK"
+          sh tools/ci/test/hygiene.tests.sh
+          sh tools/ci/hygiene.sh
 
-      - name: Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, workflow YAML)
+      - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py
           sh -n tools/ci/ctest-tz.sh
-          for f in tools/ci/*.ps1; do
+          sh -n tools/ci/hygiene.sh
+          sh -n tools/ci/test/hygiene.tests.sh
+          for f in tools/ci/*.ps1 tools/ci/test/*.ps1; do
             PSFILE="$f" pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:PSFILE,[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "$($env:PSFILE) parses"'
           done
+          # coldstart.ps1 with the platform layer stubbed: measurement path, JSON, gate states (pass / fail / cold not achieved / unpainted)
+          pwsh -NoProfile -File tools/ci/test/coldstart.tests.ps1
           python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/ci.yml')); print('ci.yml parses')"
 
       - name: Configure + build (Release)
@@ -126,15 +121,21 @@ jobs:
         with:
           node-version: '20'
 
+      - name: 'Python dependencies (hash-pinned: jsonschema + its closure, fonttools)'
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tools/content/requirements.txt
+
       - name: Checkout line endings (.gitattributes) - nothing in the byte-compared trees may be CRLF
         run: |
           git ls-files --eol content tests/golden remote/protocol | awk '{print $1, $2}' | sort | uniq -c
           if git ls-files --eol content tests/golden remote/protocol | grep -E 'w/(crlf|mixed)'; then echo "::error::CRLF in a byte-compared tree"; exit 1; fi
 
-      - name: Content - validate, migrate --check, pack round trip, python unit tests
+      - name: 'Content - validate (schema, auto-content deck ids, glyph gate, review lists), migrate --check, glyph coverage (both engines), pack round trip, python unit tests'
         run: |
-          python3 tools/content/validate.py content/decks --expect 560
+          python3 tools/content/validate.py content/decks --expect 560 --check-reviews
           python3 tools/content/migrate.py --check
+          python3 tools/content/glyph_coverage.py --engine fonttools
+          python3 tools/content/glyph_coverage.py --engine builtin
           python3 tools/content/pack.py check content/decks
           python3 -m unittest discover -s tests/content
 
@@ -171,6 +172,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.12'
+
+      - name: 'Python dependencies (hash-pinned; win_amd64 wheels)'
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tools/content/requirements.txt
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: 'Checkout state (the check has teeth: autocrlf is on, .gitattributes must still give LF)'
         shell: pwsh
@@ -343,11 +350,6 @@ jobs:
           if (-not (Select-String -Path "$log.startup" -Pattern '^font_engine_request=freetype$' -Quiet)) { throw "staged app did not request the FreeType engine" }
           if (-not (Select-String -Path "$log.startup" -Pattern '^hinting=none$' -Quiet)) { throw "staged app hinting is not none" }
 
-      - name: Cold first paint - 5 runs per leg, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; the gate is the LAST step)
-        shell: powershell
-        run: |
-          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5
-
       - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes
         shell: pwsh
         run: |
@@ -408,11 +410,25 @@ jobs:
           }
           Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250
 
-      - name: Cold start gate - uncapped cold first paint <= 5 s (evaluated last, so a red gate hides none of the evidence above)
-        if: always()
+      # ---- LAST (ruling 15): nothing above can be skipped because of the cold-start measurement or its gate ----
+      - name: 'Cold start - self-test of coldstart.ps1 under Windows PowerShell 5.1 (the shell the measurement runs in; platform layer stubbed)'
+        if: ${{ !cancelled() }}
         shell: powershell
         run: |
-          if (-not (Test-Path out-ci\coldstart\coldstart.json)) { throw "no coldstart.json: the cold start step did not finish" }
+          .\tools\ci\test\coldstart.tests.ps1
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'Cold first paint - 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        shell: powershell
+        run: |
+          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'Cold start gate - uncapped cold first paint <= 5 s, ONLY when the standby purge is proven; otherwise "cold not achieved" (a warning, not a pass)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        shell: powershell
+        run: |
           .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
           if ($LASTEXITCODE) { exit 1 }
 

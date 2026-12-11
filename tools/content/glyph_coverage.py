@@ -126,6 +126,30 @@ def is_visible(deck):
     return not autohide.visibility(deck)[0]
 
 
+_DEFAULT_CMAP = None
+
+
+def default_codepoints():
+    """Code points of the shipped display font (hash-checked, built-in reader: no fontTools needed). Cached.
+
+    Raises ValueError when the font file is not the recorded Scheherazade New 4.500."""
+    global _DEFAULT_CMAP
+    if _DEFAULT_CMAP is None:
+        data = DEFAULT_FONT.read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        if sha != FONT_SHA256:
+            raise ValueError("font %s has SHA-256 %s, expected %s" % (DEFAULT_FONT, sha, FONT_SHA256))
+        _DEFAULT_CMAP = frozenset(cmap_builtin(data))
+    return _DEFAULT_CMAP
+
+
+def missing_sites(text, have):
+    """-> list of (offset, code point) of the characters of one string that need a glyph and have none.
+
+    No system-font fallback exists (ruling 12), so any such character would be drawn as a box (or from another font)."""
+    return [(i, ord(ch)) for i, ch in enumerate(text) if ord(ch) not in have and not exempt(ord(ch))]
+
+
 def collect(decks):
     """-> Counter cp -> count, dict cp -> set of deck ids"""
     cnt, where = collections.Counter(), collections.defaultdict(set)

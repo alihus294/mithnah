@@ -12,6 +12,12 @@ before U+06DD, is hidden with reason pending-quran-text-review (autohide.py). Th
 summary lists every such deck with its number of sites; the sites are in
 content/review/pending-quran-text-review.tsv.
 
+Ruling 11: every deck id that content/data/auto-content.json can select (eventToDeck, weekdayFallback, rules.ramadan.deck)
+must exist in the decks and have the category the entry names; a referenced deck that is hidden is reported as a WARNING
+(the wall would have nothing to show on that occasion). Checked when the decks directory is content/decks (or --auto-content FILE).
+Ruling 12: a deck that is not hidden must not contain a character the display font has no glyph for (there is no fallback
+font). migrate.py hides such decks; this check fails if one is visible anyway.
+
   --write-reviews   rewrite the derived review lists (pending-quran-text-review.tsv, nonarabic-letters-review.tsv)
   --check-reviews   fail when the committed copies of those lists do not match the decks
 """
@@ -23,6 +29,7 @@ from pathlib import Path
 
 import autohide
 import deckio as D
+import glyph_coverage as G
 import reviews
 
 try:
@@ -71,13 +78,68 @@ def validate_dir(directory, schema_path=D.SCHEMA_PATH):
     return errors, decks
 
 
+AUTO_CONTENT = D.REPO / "content" / "data" / "auto-content.json"
+
+
+def auto_content_refs(data):
+    """-> list of (where, kind, id) for every deck the auto-content tables can select."""
+    refs = []
+    for sect in ("eventToDeck", "weekdayFallback"):
+        for key, v in (data.get(sect) or {}).items():
+            refs.append(("%s.%s" % (sect, key), v.get("kind"), v.get("id")))
+    ram = ((data.get("rules") or {}).get("ramadan") or {}).get("deck")
+    if ram:
+        refs.append(("rules.ramadan.deck", ram.get("kind"), ram.get("id")))
+    return refs
+
+
+def check_auto_content(decks, data):
+    """Ruling 11. -> (errors, warnings)."""
+    by_id = {d.get("id"): d for d in decks if isinstance(d, dict)}
+    errors, warnings = [], []
+    refs = auto_content_refs(data)
+    if not refs:
+        errors.append("auto-content: no deck references found (eventToDeck/weekdayFallback/rules.ramadan.deck)")
+    for where, kind, did in refs:
+        d = by_id.get(did)
+        if d is None:
+            errors.append("auto-content %s: deck id %r does not exist" % (where, did))
+            continue
+        if d.get("category") != kind:
+            errors.append("auto-content %s: deck %r is category %r, the entry says kind %r" % (where, did, d.get("category"), kind))
+        if isinstance(d.get("slides"), list) and all(isinstance(s, dict) for s in d["slides"]):
+            hidden, reason = autohide.visibility(d)
+            if hidden:
+                warnings.append("auto-content %s: deck %r is hidden (%s); the wall has nothing to show for it" % (where, did, reason))
+    return errors, warnings
+
+
+def check_glyphs(decks, have):
+    """Ruling 12. -> errors for every deck that is not hidden but has a character without a glyph."""
+    errors = []
+    for d in decks:
+        if not isinstance(d.get("slides"), list) or not all(isinstance(s, dict) for s in d["slides"]):
+            continue
+        if autohide.visibility(d)[0]:
+            continue
+        sites = [(si, f, i, cp) for si, f, t in D.iter_text(d) for i, cp in G.missing_sites(t, have)]
+        if sites:
+            si, f, i, cp = sites[0]
+            errors.append("%s.json: visible deck has %d character(s) without a glyph, first U+%04X at slide %d %s offset %d "
+                          "(no font fallback: run migrate.py, which hides such decks)" % (d["id"], len(sites), cp, si, f, i))
+    return errors
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("directory", nargs="?", default=str(D.DECKS_DIR))
     ap.add_argument("--schema", default=str(D.SCHEMA_PATH))
     ap.add_argument("--expect", type=int, help="fail unless exactly this many decks")
     ap.add_argument("--sites", action="store_true", help="also print every auto-hide site (slide:field:offset, digits, following marks)")
+    ap.add_argument("--auto-content", help="auto-content.json to check against the decks (default: content/data/auto-content.json when the "
+                    "directory is content/decks); '' to skip")
     ap.add_argument("--write-reviews", action="store_true", help="rewrite the derived review lists in content/review")
+    ap.add_argument("--no-glyphs", action="store_true", help="skip the ruling-12 glyph check (decks for other fonts)")
     ap.add_argument("--check-reviews", action="store_true", help="fail if the derived review lists are stale")
     args = ap.parse_args(argv)
 
@@ -89,6 +151,21 @@ def main(argv=None):
         errors += ["review list %s is stale (run validate.py --write-reviews)" % n for n in reviews.stale(decks)]
     if args.expect is not None and len(decks) != args.expect:
         errors.append("expected %d decks, found %d" % (args.expect, len(decks)))
+    warnings = []
+    ac = args.auto_content
+    if ac is None and Path(args.directory).resolve() == D.DECKS_DIR.resolve():
+        ac = str(AUTO_CONTENT)
+    if ac:
+        e, w = check_auto_content(decks, json.loads(Path(ac).read_text(encoding="utf-8")))
+        errors += e
+        warnings += w
+    if not args.no_glyphs:
+        try:
+            errors += check_glyphs(decks, G.default_codepoints())
+        except (OSError, ValueError) as e:
+            errors.append("glyph check impossible: %s" % e)
+    for w in warnings:
+        print("WARNING", w)
     for e in errors[:50]:
         print("ERROR", e)
     if len(errors) > 50:
@@ -113,7 +190,7 @@ def main(argv=None):
     print("slide kinds in schema, none observed: %s" % (", ".join(k for k in D.KINDS if k not in kinds) or "-"))
     if unknown:
         print("kinds outside the legacy set: %s" % unknown)
-    print("%d decks hidden in the file (incomplete text)" % hidden)
+    print("%d decks hidden in the file (incomplete text or a character without a glyph)" % hidden)
     nsites = sum(len(s) for _, s in auto)
     print("auto-hidden, reason %s: %d decks, %d sites (a: digit + combining mark, b: digit + U+06DD)" % (
         autohide.REASON_QURAN, len(auto), nsites))
