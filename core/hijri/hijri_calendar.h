@@ -37,9 +37,10 @@ struct MonthStart {
 };
 
 /// The operator's correction for one Hijri month. deltaDays +1: "today is one day later than shown" (the month began one day earlier
-/// than the data says); -1: the month began one day later. The correction is keyed by its month: it never moves any other month start
-/// except the neighbours that must move to keep every month 29 or 30 days long (see create). So it expires by itself when its month
-/// is over; the app may delete the stored record afterwards, but does not have to.
+/// than the data says); -1: the month began one day later. The correction is keyed by its month: it moves no other month start except
+/// the neighbours that must move to keep every month 29 or 30 days long (see create). When its month is a 30-day month and the
+/// correction is +1 (or a 29-day month and -1), the NEXT month's start moves too, so the effect lasts past the corrected month: the
+/// app must keep the record until correctionSettlesOn(); deleting it earlier makes the wall jump back a day.
 struct MonthCorrection {
     int year = 0;
     int month = 0;
@@ -75,6 +76,11 @@ public:
     common::CivilDate firstDay() const;
     common::CivilDate lastDay() const;
 
+    /// With a non-zero correction: the first civil day from which this calendar gives the same Hijri date as the same calendar
+    /// without the correction, for that day and every later day (lastDay() + 1 if the shift reaches the end of the table). The app
+    /// may drop the stored correction once the local date is on or after this day. nullopt without a correction.
+    std::optional<common::CivilDate> correctionSettlesOn() const;
+
 private:
     HijriCalendar() = default;
     static std::optional<std::size_t> monthIndex(int year, int month);
@@ -83,6 +89,7 @@ private:
     /// starts_[i] = day number of the first day of month i (i = (year - kFirstSupportedYear) * 12 + month - 1); starts_.back() = the
     /// day after the last supported day.
     std::vector<std::int64_t> starts_;
+    std::optional<std::int64_t> correctionSettles_;
 };
 
 }  // namespace mithnah::hijri

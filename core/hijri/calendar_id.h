@@ -29,8 +29,10 @@ const char* calendarIdToString(CalendarId id);
 ///   "intl-islamic" -> jafari        (was identical to the old jafari: ICU `islamic`)
 ///   "islamic"      -> jafari        (the ICU calendar name the old jafari used)
 ///   "astronomical" -> jafari        (named in the old calendars.js header comment for ICU `islamic`)
-///   "islamic-tbla" -> islamic-civil (tabular, astronomical epoch 15 July 622: the same 30-year cycle one day earlier, so those
-///                                    users see dates one day later than before; the operator correction can restore it)
+///   "islamic-tbla" -> islamic-civil (tabular, astronomical epoch 15 July 622: the same 30-year cycle one day earlier, so after
+///                                    the mapping those users see a Hijri day one LESS than before, e.g. 2026-04-19 was 1447/11/3
+///                                    under islamic-tbla and is 1447/11/2 under islamic-civil; an operator correction of +1
+///                                    restores the old day for the current month)
 /// Anything else, including case variants and surrounding spaces, gives nullopt: the caller falls back to jafari and logs it.
 std::optional<ParsedCalendarId> parseCalendarId(const std::string& text);
 

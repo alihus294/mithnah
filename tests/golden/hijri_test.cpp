@@ -158,6 +158,15 @@ private slots:
                     const auto cal = HijriCalendar::create(CalendarId::Jafari, {}, hijri::MonthCorrection{y, m, delta});
                     QVERIFY2(cal.ok(), cal ? "" : cal.error().code.c_str());
                     QCOMPARE(roundTripAll(cal.value()), 0);
+                    // Settling: from correctionSettlesOn() on, the corrected calendar equals the base on every day; the day
+                    // before it still differs (so deleting the record earlier would make the date jump).
+                    const auto settles = cal.value().correctionSettlesOn();
+                    QVERIFY(settles.has_value());
+                    QVERIFY(cal.value().toHijri(common::addDays(*settles, -1)).value() != base.toHijri(common::addDays(*settles, -1)).value());
+                    int differ = 0;
+                    for (common::CivilDate d = *settles; d <= base.lastDay(); d = common::addDays(d, 1))
+                        if (cal.value().toHijri(d).value() != base.toHijri(d).value()) ++differ;
+                    QCOMPARE(differ, 0);
                     ++checked;
                 }
         QCOMPARE(checked, 264);

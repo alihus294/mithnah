@@ -127,6 +127,9 @@ private slots:
         QCOMPARE(cal.monthLength(1447, 1).value(), 29);
         QCOMPARE(cal.fromHijri(HijriDate{1447, 3, 1}).value(), base.fromHijri(HijriDate{1447, 3, 1}).value());
         QCOMPARE(cal.fromHijri(HijriDate{1447, 1, 1}).value(), base.fromHijri(HijriDate{1447, 1, 1}).value());
+        // Absorbed inside Safar: the correction settles on 1 Rabi al-Awwal.
+        QCOMPARE(cal.correctionSettlesOn().value(), base.fromHijri(HijriDate{1447, 3, 1}).value());
+        QVERIFY(!base.correctionSettlesOn().has_value());
     }
 
     // +1 on a 30-day month: the month would get 31 days, so the next start moves one day earlier too, until a 29-day month absorbs it.
@@ -146,6 +149,10 @@ private slots:
         const int ny = m + 2 > 12 ? y + 1 : y;
         const int nm = m + 2 > 12 ? m + 2 - 12 : m + 2;
         QCOMPARE(cal.fromHijri(HijriDate{ny, nm, 1}).value(), base.fromHijri(HijriDate{ny, nm, 1}).value());
+        // The effect outlasts the corrected month: it settles only at the start of month m+2, not at the end of month m.
+        QCOMPARE(cal.correctionSettlesOn().value(), base.fromHijri(HijriDate{ny, nm, 1}).value());
+        const CivilDate nextStart = cal.fromHijri(HijriDate{y, m + 1, 1}).value();
+        QVERIFY(cal.toHijri(nextStart).value() != base.toHijri(nextStart).value());
     }
 
     void correctionMinusOne() {

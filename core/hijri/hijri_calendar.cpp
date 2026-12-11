@@ -110,8 +110,13 @@ common::Result<HijriCalendar> HijriCalendar::create(CalendarId id, const std::ve
         const auto idx = monthIndex(correction->year, correction->month);
         if (!idx)
             return common::Result<HijriCalendar>::failure("hijri.correction_out_of_range", "correction month " + monthText(correction->year, correction->month));
+        const std::vector<std::int64_t> before = cal.starts_;
         const common::Status st = moveStart(cal.starts_, *idx, cal.starts_[*idx] - correction->deltaDays, nullptr, "hijri.correction_conflict");
         if (!st) return st.error();
+        std::size_t last = *idx;  // the last start the correction moved
+        for (std::size_t k = *idx; k < cal.starts_.size(); ++k)
+            if (cal.starts_[k] != before[k]) last = k;
+        cal.correctionSettles_ = last + 1 < cal.starts_.size() ? cal.starts_[last + 1] : cal.starts_.back();
     }
     return cal;
 }
@@ -149,5 +154,10 @@ common::Result<common::CivilDate> HijriCalendar::fromHijri(const HijriDate& date
 
 common::CivilDate HijriCalendar::firstDay() const { return common::civilFromDays(starts_.front()); }
 common::CivilDate HijriCalendar::lastDay() const { return common::civilFromDays(starts_.back() - 1); }
+
+std::optional<common::CivilDate> HijriCalendar::correctionSettlesOn() const {
+    if (!correctionSettles_) return std::nullopt;
+    return common::civilFromDays(*correctionSettles_);
+}
 
 }  // namespace mithnah::hijri
