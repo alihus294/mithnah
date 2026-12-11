@@ -86,7 +86,8 @@ private slots:
         log.info(QStringLiteral("mithnah.auth"),
                  QStringLiteral("pin=1234 pairCode=482913 token=%1 hash=%2 url=http://10.0.0.2:80/#p=%1").arg(token, hex));
         const QByteArray text = slurp(log.currentFilePath());
-        for (const char* secret : {"1234", "482913", "q3J7vX0aB9", hex.toUtf8().constData()})
+        const QByteArray hexBytes = hex.toUtf8();  // a named object: the pointer below must outlive the initializer list
+        for (const char* secret : {"1234", "482913", "q3J7vX0aB9", hexBytes.constData()})
             QVERIFY2(!text.contains(secret), secret);
         QVERIFY(text.contains("[redacted"));
         QVERIFY(text.contains("pin="));  // the key stays so a reader sees what was logged
