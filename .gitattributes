@@ -1,0 +1,43 @@
+# Line endings and binary files (docs/rebuild/CONVENTIONS.md section 11). Why: a Windows checkout (core.autocrlf=true, the default on
+# the GitHub runners and on most operators' machines) must hand the tools byte-identical files: the content pack hashes deck bytes
+# (tools/content/pack.py rawSha256), the golden fixtures carry SHA-256 sums, and the protocol examples are compared byte for byte.
+# Check after editing this file:  git add --renormalize . && git status   (must show nothing modified)
+#                                 git ls-files --eol content tests/golden remote/protocol
+
+# Data that is hashed or compared byte for byte: always LF.
+/content/**                  text eol=lf
+/tests/golden/**             text eol=lf
+/remote/protocol/**          text eol=lf
+/tests/content/**            text eol=lf
+/tests/data/**               text eol=lf
+
+# Binary members of the trees above (listed AFTER them so they win). TZif files have no extension: they are binary.
+/content/tz/**               binary
+*.gz                         binary
+
+# Scripts and build files that run under sh/cmake/python on every platform: LF (a CR in a shebang line breaks the script).
+*.sh                         text eol=lf
+*.py                         text eol=lf
+*.mjs                        text eol=lf
+*.cmake                      text eol=lf
+CMakeLists.txt               text eol=lf
+*.in                         text eol=lf
+.gitattributes               text eol=lf
+/.github/**                  text eol=lf
+/tools/golden/package*.json  text eol=lf
+/tools/protocol/package*.json text eol=lf
+
+# Our C++ sources contain raw Arabic string literals and golden expectations: LF.
+*.cpp                        text eol=lf
+*.h                          text eol=lf
+*.c                          text eol=lf
+
+# Never touched.
+*.png                        binary
+*.ico                        binary
+*.ttf                        binary
+*.otf                        binary
+*.woff                       binary
+*.woff2                      binary
+*.exe                        binary
+*.dll                        binary
