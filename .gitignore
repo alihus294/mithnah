@@ -44,3 +44,7 @@ desktop.ini
 # --- Electron builder output (redundant with dist/ but explicit) ---
 dist/electron-builder/
 *.nupkg
+
+# --- python caches ---
+__pycache__/
+*.pyc
