@@ -75,6 +75,7 @@ jobs:
         run: |
           $hb = (python spikes/arabic/hb15/fetch.py).Trim()
           if ($LASTEXITCODE) { throw "fetch.py failed" }
+          $hb = $hb -replace '\\', '/'      # CMake wants forward slashes
           "HB_SRC=$hb" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "HarfBuzz source: $hb"
 
