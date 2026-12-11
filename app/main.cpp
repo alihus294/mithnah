@@ -103,12 +103,18 @@ public:
         marqueeTimer_.start();
     }
 
+    // Save a PNG of the wall 0.5 s after the first completed paint (not after show(): the first paint can take seconds on a cold machine).
+    void screenshotAfterFirstPaint(const QString& path) { screenshotPath_ = path; }
+
     // Written at exit: how often and how long the wall repainted (explains idle CPU), plus the tick summary.
     void writeExitStats() const {
         if (tickLogPath_.isEmpty()) return;
         QFile f(tickLogPath_ + QStringLiteral(".exit"));
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
-            f.write(QStringLiteral("paints=%1\npaint_total_ms=%2\nticks=%3\nmax_late_ms=%4\n").arg(paintCount_).arg(paintMs_).arg(seq_).arg(maxLate_).toUtf8());
+            f.write(QStringLiteral("paints=%1\npaint_total_ms=%2\nticks=%3\nmax_late_ms=%4\nscreenshot=%5\n")
+                        .arg(paintCount_).arg(paintMs_).arg(seq_).arg(maxLate_)
+                        .arg(screenshotPath_.isEmpty() ? QStringLiteral("none") : (screenshotOk_ ? QStringLiteral("ok") : QStringLiteral("failed")))
+                        .toUtf8());
     }
 
 protected:
@@ -182,6 +188,7 @@ protected:
                 }
             }
             QTimer::singleShot(0, this, [this] { startTicking(); });
+            if (!screenshotPath_.isEmpty()) QTimer::singleShot(500, this, [this] { screenshotOk_ = grab().save(screenshotPath_, "PNG"); });
         }
     }
 
@@ -230,6 +237,8 @@ private:
 
     QFile tickLog_;
     QString tickLogPath_;
+    QString screenshotPath_;
+    bool screenshotOk_ = false;
     bool firstPaintDone_ = false, ticking_ = false;
     qint64 paintCount_ = 0, paintMs_ = 0;
     QElapsedTimer clock_;
@@ -276,7 +285,7 @@ int main(int argc, char** argv) {
 
     // parse(), not process(): process() shows a modal message box on Windows GUI builds when an option is wrong.
     QCommandLineParser cli;
-    QCommandLineOption oShot(QStringLiteral("screenshot"), QStringLiteral("Save a PNG of the wall after ~1.5 s."), QStringLiteral("png"));
+    QCommandLineOption oShot(QStringLiteral("screenshot"), QStringLiteral("Save a PNG of the wall 0.5 s after the first paint."), QStringLiteral("png"));
     QCommandLineOption oExit(QStringLiteral("exit-after"), QStringLiteral("Quit cleanly after N seconds."), QStringLiteral("s"));
     QCommandLineOption oTick(QStringLiteral("tick-log"), QStringLiteral("Write per-tick lateness (ms) CSV (+ .startup and .exit files)."), QStringLiteral("file"));
     QCommandLineOption oSize(QStringLiteral("size"), QStringLiteral("Frameless fixed-size window WxH instead of fullscreen."), QStringLiteral("WxH"));
@@ -301,12 +310,7 @@ int main(int argc, char** argv) {
     }
     g_shownMs = g_process.elapsed();
 
-    if (cli.isSet(oShot)) {
-        const QString path = cli.value(oShot);
-        QTimer::singleShot(1500, &wall, [&wall, path] {
-            if (!wall.grab().save(path, "PNG")) QTextStream(stderr) << "screenshot save failed: " << path << "\n";
-        });
-    }
+    if (cli.isSet(oShot)) wall.screenshotAfterFirstPaint(cli.value(oShot));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &wall, [&wall] { wall.writeExitStats(); });
     if (cli.isSet(oExit)) QTimer::singleShot(int(cli.value(oExit).toDouble() * 1000), &app, &QApplication::quit);
     return app.exec();

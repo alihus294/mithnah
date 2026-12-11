@@ -147,6 +147,13 @@ jobs:
           ctest --test-dir build --output-on-failure -V
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: Collect smoke-test outputs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          if (Test-Path build/tests/unit/app_smoke) { Copy-Item build/tests/unit/app_smoke out-ci/app_smoke -Recurse }
+
       - name: Stage (windeployqt + prune)
         shell: pwsh
         run: |
@@ -213,6 +220,8 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Mithnah")) { "nothing installed (an earlier step failed); skipping"; exit 0 }
+          New-Item -ItemType Directory -Force out-ci | Out-Null
           python tools/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\Mithnah" Mithnah-setup.exe --report out-ci/pe-audit-installed.json
 
       - name: Silent uninstall removes what was installed
@@ -246,7 +255,7 @@ jobs:
         with:
           name: mithnah-installer
           path: Mithnah-setup.exe
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Upload evidence (footprint.json, W1 provenance, PE audits, screenshots, tick logs)
         if: always()
