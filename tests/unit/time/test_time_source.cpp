@@ -1,0 +1,266 @@
+// TimeSource: OS wall clock as truth with UTC from the bundled zone, the fall-back hour, OS offset disagreement, dead CMOS
+// (before build / before last seen), and the ruling-12 correction path (ignore < 2 min, reject before build, confirm at the wall).
+#include <QtTest>
+
+#include <cstdint>
+
+#include "common/civil_date.h"
+#include "common/clock.h"
+#include "time/time_source.h"
+#include "time/zone.h"
+
+using namespace mithnah;
+using namespace mithnah::time;
+
+namespace {
+
+const QString kTzDir = QStringLiteral(MITHNAH_CONTENT_DIR "/tz");
+
+common::UtcMs at(int y, int m, int d, int hh, int mi, int ss = 0) {
+    common::CivilDateTime f;
+    f.date = common::CivilDate{y, m, d};
+    f.hour = hh;
+    f.minute = mi;
+    f.second = ss;
+    return common::utcMsFromUtcFields(f);
+}
+
+Zone zone(const char* name) {
+    common::Result<Zone> z = loadZone(kTzDir, QLatin1String(name));
+    if (!z.ok()) qFatal("load %s", name);
+    return std::move(z).value();
+}
+
+const common::UtcMs kBuild = at(2026, 12, 1, 0, 0);
+
+}  // namespace
+
+class TestTimeSource : public QObject {
+    Q_OBJECT
+private slots:
+    void healthyClockNoWarnings() {
+        common::FakeClock clock(at(2026, 12, 11, 21, 30), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeReading r = ts.read();
+        QCOMPARE(r.utc.ms, at(2026, 12, 11, 21, 30).ms);
+        QCOMPARE(r.wall.date, (common::CivilDate{2026, 12, 12}));
+        QCOMPARE(r.wall.hour, 0);
+        QCOMPARE(r.zoneOffsetSeconds, 10800);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        QVERIFY(store.lastSeen().has_value());
+        QCOMPARE(store.lastSeen()->ms, r.utc.ms);
+    }
+
+    void utcComesFromWallNotFromOsUtc() {
+        // Windows shows 12:00 with a +2 offset, but the mosque is in Baghdad (+3 all year): the wall is the truth, so UTC is
+        // 09:00Z (not the OS's 10:00Z), and the disagreement is reported.
+        common::FakeClock clock(at(2026, 12, 11, 10, 0), 7200);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeReading r = ts.read();
+        QCOMPARE(r.osWall.hour, 12);
+        QCOMPARE(r.utc.ms, at(2026, 12, 11, 9, 0).ms);
+        QCOMPARE(r.wall.hour, 12);
+        QVERIFY(r.warnings & kTimeWarningOsOffsetDisagrees);
+        QVERIFY(!(r.warnings & kTimeWarningBeforeBuild));
+    }
+
+    void stalePCRulesDisagreeOnlyAroundTheChange() {
+        // A Windows 7 PC without updates still applying US DST (-4) while the bundled New York rules say -5 is caught.
+        common::FakeClock clock(at(2026, 12, 11, 15, 0), -14400);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("America/New_York"), kBuild, store);
+        QVERIFY(ts.read().warnings & kTimeWarningOsOffsetDisagrees);
+        clock.setOsOffsetSeconds(-18000);
+        QCOMPARE(ts.read().warnings & kTimeWarningOsOffsetDisagrees, 0u);
+    }
+
+    void fallBackHourDoesNotRunBackwards() {
+        // A correctly configured PC crosses the New York fall-back (2026-11-01 06:00Z). The repeated hour 01:00-02:00 must map
+        // to increasing UTC, with no false "earlier than last seen" or offset warning.
+        common::FakeClock clock(at(2026, 11, 1, 4, 30), -14400);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("America/New_York"), at(2026, 10, 1, 0, 0), store);
+        std::int64_t prev = INT64_MIN;
+        for (int minute = 0; minute <= 180; minute += 5) {
+            const common::UtcMs now = common::plusMs(at(2026, 11, 1, 4, 30), minute * common::kMsPerMinute);
+            clock.setUtc(now);
+            clock.setOsOffsetSeconds(now < at(2026, 11, 1, 6, 0) ? -14400 : -18000);
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, now.ms);
+            QVERIFY(r.utc.ms > prev);
+            prev = r.utc.ms;
+            QVERIFY2(r.warnings == kTimeWarningNone, qPrintable(QString::number(minute)));
+        }
+    }
+
+    void deadCmosBeforeBuild() {
+        // CMOS battery died: the PC booted at 2010-01-01.
+        common::FakeClock clock(at(2010, 1, 1, 0, 5), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeReading r = ts.read();
+        QVERIFY(r.warnings & kTimeWarningBeforeBuild);
+        QVERIFY(!store.lastSeen().has_value());  // a suspect clock never writes the stamp
+    }
+
+    void deadCmosBeforeLastSeen() {
+        common::FakeClock clock(at(2027, 6, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+        const std::int64_t stamp = store.lastSeen()->ms;
+        // Throttled: a read 1 minute later does not write.
+        clock.advanceMs(common::kMsPerMinute);
+        ts.read();
+        QCOMPARE(store.lastSeenWrites, 1);
+        // The clock falls back to a date after the build but before the last-seen stamp.
+        clock.setUtc(at(2027, 1, 1, 0, 0));
+        const TimeReading r = ts.read();
+        QVERIFY(r.warnings & kTimeWarningBeforeLastSeen);
+        QVERIFY(!(r.warnings & kTimeWarningBeforeBuild));
+        QCOMPARE(store.lastSeen()->ms, stamp);
+        // A small step back (Windows time sync by a few minutes) is tolerated.
+        clock.setUtc(common::plusMs(common::UtcMs{stamp}, -3 * common::kMsPerMinute));
+        QCOMPARE(ts.read().warnings & kTimeWarningBeforeLastSeen, 0u);
+        // After 10 minutes of normal running the stamp moves forward.
+        clock.setUtc(common::plusMs(common::UtcMs{stamp}, 11 * common::kMsPerMinute));
+        ts.read();
+        QCOMPARE(store.lastSeen()->ms, stamp + 11 * common::kMsPerMinute);
+    }
+
+    void correctionIgnoredUnderTwoMinutes() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        for (const std::int64_t d : {0LL, 119999LL, -119999LL}) {
+            const TimeProposal p = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), d));
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::IgnoredSmall));
+            QVERIFY(!ts.hasPendingProposal());
+        }
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 120000)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));  // never applied by itself
+    }
+
+    void correctionRejectedBeforeBuildOrOutOfRange() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QCOMPARE(int(ts.proposeFromPhone(at(2025, 1, 1, 0, 0)).outcome), int(ProposalOutcome::RejectedBeforeBuild));
+        QCOMPARE(int(ts.proposeFromPhone(common::UtcMs{INT64_MAX}).outcome), int(ProposalOutcome::RejectedOutOfRange));
+        QCOMPARE(int(ts.proposeFromPhone(common::UtcMs{INT64_MIN}).outcome), int(ProposalOutcome::RejectedBeforeBuild));
+        QCOMPARE(int(ts.proposeFromPhone(at(9000, 1, 1, 0, 0)).outcome), int(ProposalOutcome::RejectedOutOfRange));
+        QVERIFY(!ts.hasPendingProposal());
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
+    void correctionAppliesOnlyAfterWallConfirmation() {
+        // Dead CMOS: the PC says 2010; the phone says 2027-03-01 15:00 Baghdad.
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeBuild);
+        const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+        const TimeProposal p = ts.proposeFromPhone(phone);
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+        QCOMPARE(p.proposedWall.date, (common::CivilDate{2027, 3, 1}));
+        QCOMPARE(p.proposedWall.hour, 15);
+        QCOMPARE(p.deltaMs, phone.ms - at(2010, 1, 1, 0, 0).ms);
+        // Pending changes nothing.
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeBuild);
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+        // Wrong id, then the right one.
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id + 1).error().code), QStringLiteral("time.proposal_mismatch"));
+        clock.advanceMs(30 * common::kMsPerSecond);  // the operator walks to the wall
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        QCOMPARE(store.correctionMs(), p.deltaMs);
+        const TimeReading r = ts.read();
+        QCOMPARE(r.utc.ms, phone.ms + 30 * common::kMsPerSecond);
+        QCOMPARE(r.wall.hour, 15);
+        QCOMPARE(r.correctionMs, p.deltaMs);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("time.no_pending_proposal"));
+    }
+
+    void correctionCanMoveBackAndResetsLastSeen() {
+        // The PC ran far in the future (2031); the stamp was poisoned. Confirming a phone time brings it back and resets the stamp.
+        common::FakeClock clock(at(2031, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        QCOMPARE(store.lastSeen()->ms, at(2031, 1, 1, 0, 0).ms);
+        const TimeProposal p = ts.proposeFromPhone(at(2027, 1, 1, 0, 0));
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+        QVERIFY(p.deltaMs < 0);
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        QCOMPARE(store.lastSeen()->ms, at(2027, 1, 1, 0, 0).ms);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
+    void proposalExpiresAndStoreFailureChangesNothing() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 13, 0));
+        clock.advanceMs(TimeSource::kProposalLifetimeMs + 1);
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(!ts.hasPendingProposal());
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+
+        p = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour));
+        store.failWrites = true;
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("store.write_failed"));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+        QVERIFY(ts.hasPendingProposal());
+        store.failWrites = false;
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        QCOMPARE(store.correctionMs(), common::kMsPerHour);
+
+        // A newer proposal replaces the pending one; discard clears it.
+        const TimeProposal a = ts.proposeFromPhone(common::plusMs(ts.read().utc, 10 * common::kMsPerMinute));
+        const TimeProposal b = ts.proposeFromPhone(common::plusMs(ts.read().utc, 20 * common::kMsPerMinute));
+        QVERIFY(a.id != b.id);
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(a.id).error().code), QStringLiteral("time.proposal_mismatch"));
+        ts.discardProposal();
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(b.id).error().code), QStringLiteral("time.no_pending_proposal"));
+        QCOMPARE(store.correctionMs(), common::kMsPerHour);
+    }
+
+    void corruptStoreValuesAreIgnored() {
+        // A corrupt persisted file must not overflow the arithmetic or shift the time (sanitizer build).
+        class CorruptStore final : public TimeStore {
+        public:
+            std::optional<common::UtcMs> lastSeen() const override { return common::UtcMs{INT64_MIN}; }
+            common::Status setLastSeen(common::UtcMs) override { return {}; }
+            std::int64_t correctionMs() const override { return INT64_MAX; }
+            common::Status setCorrectionMs(std::int64_t) override { return {}; }
+        } store;
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeReading r = ts.read();
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
+        QCOMPARE(r.correctionMs, std::int64_t(0));
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(int(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).outcome), int(ProposalOutcome::NeedsConfirmation));
+    }
+
+    void gapWallIsReported() {
+        // Windows shows 02:30 on the spring-forward night (a time the bundled rules say does not exist).
+        common::CivilDateTime w;
+        w.date = common::CivilDate{2026, 3, 8};
+        w.hour = 2;
+        w.minute = 30;
+        common::FakeClock clock(common::plusMs(common::utcMsFromUtcFields(w), 18000 * common::kMsPerSecond), -18000);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("America/New_York"), at(2026, 1, 1, 0, 0), store);
+        const TimeReading r = ts.read();
+        QCOMPARE(int(r.osWallKind), int(WallKind::Gap));
+        QVERIFY(r.warnings & kTimeWarningOsOffsetDisagrees);
+        QCOMPARE(r.utc.ms, at(2026, 3, 8, 7, 30).ms);
+        QCOMPARE(r.wall.hour, 3);
+    }
+};
+
+QTEST_APPLESS_MAIN(TestTimeSource)
+#include "test_time_source.moc"

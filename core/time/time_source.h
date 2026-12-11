@@ -1,0 +1,144 @@
+// The application's notion of "now" (docs/rebuild/spec/DIRECTOR-VERDICT.md, "Time model"; Phase 2 ruling 12).
+//  - The OS wall clock is the truth: it is what the caretaker sees on the taskbar and can fix. UTC is derived from the OS wall
+//    fields with the BUNDLED zone rules (never the OS zone database).
+//  - The OS offset is never trusted over the bundled rules. It is compared with them (warning on disagreement) and, inside a
+//    fall-back overlap, used only to choose between the two instants the bundled rules allow (otherwise the repeated hour would
+//    run backwards every autumn and raise false warnings).
+//  - Dead CMOS battery: a derived instant earlier than the build time, or earlier than the last-seen stamp, raises a warning.
+//  - A paired phone may propose a correction (time.sync). It never applies by itself: under 2 minutes it is ignored; phone time
+//    earlier than the build time is rejected; otherwise it becomes a pending proposal that changes nothing until the wall
+//    confirms it (a key press at the wall, wired by the app). The confirmed correction is an app-level offset added to the
+//    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
+// QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+#include "common/civil_date.h"
+#include "common/clock.h"
+#include "common/result.h"
+#include "time/zone.h"
+
+namespace mithnah::time {
+
+/// Persistence seam for the two values the time source keeps across restarts. Which file (and how it is written) is decided
+/// by the persistence module; this module only defines the interface.
+class TimeStore {
+public:
+    virtual ~TimeStore() = default;
+    virtual std::optional<common::UtcMs> lastSeen() const = 0;
+    virtual common::Status setLastSeen(common::UtcMs t) = 0;
+    /// Confirmed app-level correction in milliseconds, added to the UTC derived from the OS wall clock. 0 = none.
+    virtual std::int64_t correctionMs() const = 0;
+    virtual common::Status setCorrectionMs(std::int64_t ms) = 0;
+};
+
+/// In-memory store (tests; also a fallback when nothing is persisted).
+class MemoryTimeStore final : public TimeStore {
+public:
+    std::optional<common::UtcMs> lastSeen() const override { return lastSeen_; }
+    common::Status setLastSeen(common::UtcMs t) override {
+        if (failWrites) return common::Status::failure("store.write_failed", "simulated");
+        lastSeen_ = t;
+        ++lastSeenWrites;
+        return {};
+    }
+    std::int64_t correctionMs() const override { return correctionMs_; }
+    common::Status setCorrectionMs(std::int64_t ms) override {
+        if (failWrites) return common::Status::failure("store.write_failed", "simulated");
+        correctionMs_ = ms;
+        return {};
+    }
+    bool failWrites = false;
+    int lastSeenWrites = 0;
+
+private:
+    std::optional<common::UtcMs> lastSeen_;
+    std::int64_t correctionMs_ = 0;
+};
+
+/// Warning bits of a TimeReading.
+enum TimeWarning : unsigned {
+    kTimeWarningNone = 0,
+    kTimeWarningOsOffsetDisagrees = 1u << 0,  ///< Windows' offset differs from the bundled rules at this instant
+    kTimeWarningBeforeBuild = 1u << 1,        ///< the derived time is earlier than this build was made (dead CMOS battery)
+    kTimeWarningBeforeLastSeen = 1u << 2,     ///< the derived time is earlier than a time this PC has already shown
+};
+
+struct TimeReading {
+    common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction
+    common::CivilDateTime wall;         ///< what the app shows: the zone's wall fields at `utc`
+    common::CivilDateTime osWall;       ///< what Windows shows
+    int zoneOffsetSeconds = 0;          ///< bundled-rule offset at `utc`
+    int osOffsetSeconds = 0;            ///< Windows' offset at the same read
+    std::int64_t correctionMs = 0;      ///< confirmed correction in effect
+    WallKind osWallKind = WallKind::Unique;
+    unsigned warnings = kTimeWarningNone;
+};
+
+enum class ProposalOutcome {
+    IgnoredSmall,          ///< |phone - wall| < 2 minutes: nothing to do
+    RejectedBeforeBuild,   ///< phone time earlier than the build time: the phone clock is wrong
+    RejectedOutOfRange,    ///< phone time after year 9999, or a correction of more than 400 years
+    NeedsConfirmation,     ///< pending: show `proposedWall` on the wall and wait for a key press there
+};
+
+struct TimeProposal {
+    ProposalOutcome outcome = ProposalOutcome::IgnoredSmall;
+    std::uint64_t id = 0;                 ///< NeedsConfirmation only; pass to confirmProposal
+    std::int64_t deltaMs = 0;             ///< phone time - current effective time, at the moment the proposal arrived
+    common::CivilDateTime proposedWall;   ///< the phone's time in the mosque's zone (to show at the wall)
+};
+
+class TimeSource {
+public:
+    static constexpr std::int64_t kIgnoreBelowMs = 2 * common::kMsPerMinute;          // ruling 12
+    static constexpr std::int64_t kProposalLifetimeMs = 5 * common::kMsPerMinute;     // assumption, see report
+    static constexpr std::int64_t kLastSeenWriteIntervalMs = 10 * common::kMsPerMinute;
+    static constexpr std::int64_t kLastSeenToleranceMs = 10 * common::kMsPerMinute;   // small OS clock steps back are not a dead CMOS
+
+    /// `buildTime`: when this binary was built (supplied by the app from build metadata). `clock` and `store` must outlive this.
+    TimeSource(const common::Clock& clock, Zone zone, common::UtcMs buildTime, TimeStore& store);
+
+    /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while a dead-CMOS warning is up).
+    TimeReading read();
+
+    /// The mosque's zone changed (settings).
+    void setZone(Zone zone);
+    const Zone& zone() const { return zone_; }
+
+    /// A phone proposed its time (time.sync). Never changes the time by itself. A new proposal replaces a pending one.
+    TimeProposal proposeFromPhone(common::UtcMs phoneUtc);
+    /// The wall confirmed the pending proposal `id` (key press at the wall). Errors: "time.no_pending_proposal",
+    /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
+    common::Status confirmProposal(std::uint64_t id);
+    /// The wall dismissed the pending proposal.
+    void discardProposal();
+    bool hasPendingProposal() const { return pending_.has_value(); }
+
+private:
+    struct Derived {
+        common::UtcMs osDerivedUtc;  // UTC from the OS wall fields, without correction
+        WallKind kind = WallKind::Unique;
+    };
+    Derived deriveFromOs(const common::ClockReading& r) const;
+    std::int64_t storedCorrection() const;
+    std::optional<common::UtcMs> storedLastSeen() const;
+
+    struct Pending {
+        std::uint64_t id = 0;
+        std::int64_t deltaMs = 0;
+        std::int64_t correctionAtProposal = 0;
+        common::UtcMs receivedOsUtc;  // the OS clock's own UTC when the proposal arrived (expiry)
+    };
+
+    const common::Clock& clock_;
+    Zone zone_;
+    common::UtcMs buildTime_;
+    TimeStore& store_;
+    std::optional<Pending> pending_;
+    std::uint64_t nextProposalId_ = 1;
+};
+
+}  // namespace mithnah::time

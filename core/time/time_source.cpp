@@ -1,0 +1,135 @@
+#include "time/time_source.h"
+
+#include <utility>
+
+namespace mithnah::time {
+
+using common::ClockReading;
+using common::Error;
+using common::Status;
+using common::UtcMs;
+
+namespace {
+
+// Values read back from the store come from a file: an absurd one (corrupt file) is ignored rather than allowed to overflow.
+constexpr std::int64_t kMaxAbsCorrectionMs = 400LL * 366 * common::kMsPerDay;
+
+UtcMs validRangeLow() { return common::utcMsFromUtcFields(common::CivilDateTime{common::CivilDate{common::kMinYear, 1, 1}, 0, 0, 0, 0}); }
+UtcMs validRangeHigh() {
+    return common::utcMsFromUtcFields(common::CivilDateTime{common::CivilDate{common::kMaxYear, 12, 31}, 23, 59, 59, 999});
+}
+
+}  // namespace
+
+std::int64_t TimeSource::storedCorrection() const {
+    const std::int64_t c = store_.correctionMs();
+    return (c < -kMaxAbsCorrectionMs || c > kMaxAbsCorrectionMs) ? 0 : c;
+}
+
+std::optional<UtcMs> TimeSource::storedLastSeen() const {
+    const std::optional<UtcMs> s = store_.lastSeen();
+    if (!s || *s < validRangeLow() || *s > validRangeHigh()) return std::nullopt;
+    return s;
+}
+
+TimeSource::TimeSource(const common::Clock& clock, Zone zone, UtcMs buildTime, TimeStore& store)
+    : clock_(clock), zone_(std::move(zone)), buildTime_(buildTime), store_(store) {}
+
+void TimeSource::setZone(Zone zone) { zone_ = std::move(zone); }
+
+TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
+    Derived d;
+    const common::Result<WallMapping> m = zone_.fromWall(r.wall);
+    if (!m.ok()) {
+        // The OS handed us impossible fields: fall back to its own UTC rather than inventing one.
+        d.osDerivedUtc = r.utc;
+        return d;
+    }
+    const WallMapping& w = m.value();
+    d.kind = w.kind;
+    d.osDerivedUtc = w.utc;
+    // Inside a fall-back overlap the bundled rules allow two instants; the OS offset only picks between them.
+    if (w.kind == WallKind::Overlap && r.osOffsetSeconds == w.secondOffsetSeconds && r.osOffsetSeconds != w.offsetSeconds)
+        d.osDerivedUtc = w.secondUtc;
+    return d;
+}
+
+TimeReading TimeSource::read() {
+    const ClockReading r = clock_.read();
+    const Derived d = deriveFromOs(r);
+    TimeReading out;
+    out.osWall = r.wall;
+    out.osOffsetSeconds = r.osOffsetSeconds;
+    out.osWallKind = d.kind;
+    out.correctionMs = storedCorrection();
+    out.utc = common::plusMs(d.osDerivedUtc, out.correctionMs);
+    out.zoneOffsetSeconds = zone_.offsetSecondsAt(out.utc);
+    out.wall = zone_.wallAt(out.utc);
+
+    if (zone_.offsetSecondsAt(d.osDerivedUtc) != r.osOffsetSeconds || d.kind == WallKind::Gap)
+        out.warnings |= kTimeWarningOsOffsetDisagrees;
+    if (out.utc < buildTime_) out.warnings |= kTimeWarningBeforeBuild;
+    const std::optional<UtcMs> seen = storedLastSeen();
+    if (seen && common::diffMs(*seen, out.utc) > kLastSeenToleranceMs) out.warnings |= kTimeWarningBeforeLastSeen;
+
+    // Never let a suspect clock move the stamp; otherwise advance it, throttled to limit writes.
+    const bool suspect = (out.warnings & (kTimeWarningBeforeBuild | kTimeWarningBeforeLastSeen)) != 0;
+    if (!suspect && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
+        (void)store_.setLastSeen(out.utc);  // best effort: a failed write only weakens the next check
+    }
+    return out;
+}
+
+TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
+    TimeProposal p;
+    if (phoneUtc > validRangeHigh()) {
+        p.outcome = ProposalOutcome::RejectedOutOfRange;
+        return p;
+    }
+    if (phoneUtc < buildTime_) {
+        p.outcome = ProposalOutcome::RejectedBeforeBuild;
+        return p;
+    }
+    p.proposedWall = zone_.wallAt(phoneUtc);
+    const ClockReading r = clock_.read();
+    const std::int64_t correction = storedCorrection();
+    const UtcMs current = common::plusMs(deriveFromOs(r).osDerivedUtc, correction);
+    p.deltaMs = common::diffMs(phoneUtc, current);
+    const std::int64_t resulting = correction + p.deltaMs;
+    if (resulting < -kMaxAbsCorrectionMs || resulting > kMaxAbsCorrectionMs) {
+        p.outcome = ProposalOutcome::RejectedOutOfRange;  // more than 400 years off: not a clock to correct
+        return p;
+    }
+    if (p.deltaMs > -kIgnoreBelowMs && p.deltaMs < kIgnoreBelowMs) {
+        p.outcome = ProposalOutcome::IgnoredSmall;
+        return p;
+    }
+    p.outcome = ProposalOutcome::NeedsConfirmation;
+    p.id = nextProposalId_++;
+    pending_ = Pending{p.id, p.deltaMs, correction, r.utc};
+    return p;
+}
+
+Status TimeSource::confirmProposal(std::uint64_t id) {
+    if (!pending_) return Error{"time.no_pending_proposal", "nothing to confirm"};
+    if (pending_->id != id) return Error{"time.proposal_mismatch", "a newer proposal replaced this one"};
+    const ClockReading r = clock_.read();
+    const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
+    if (age < 0 || age > kProposalLifetimeMs) {
+        pending_.reset();
+        return Error{"time.proposal_expired", "proposal too old to apply"};
+    }
+    const std::int64_t newCorrection = pending_->correctionAtProposal + pending_->deltaMs;
+    const Status saved = store_.setCorrectionMs(newCorrection);
+    if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
+    pending_.reset();
+    // The confirmed time is trusted from now on: reset the last-seen stamp to it, even backwards (a clock that ran far into the
+    // future must not leave every correct time looking "too early" forever).
+    const UtcMs now = common::plusMs(deriveFromOs(r).osDerivedUtc, newCorrection);
+    (void)store_.setLastSeen(now);
+    return {};
+}
+
+void TimeSource::discardProposal() { pending_.reset(); }
+
+}  // namespace mithnah::time
