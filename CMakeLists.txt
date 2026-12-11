@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(Mithnah VERSION 0.1.0 LANGUAGES CXX)
+
+# Qt 5.15.2 only (official binaries; see docs/rebuild/CONVENTIONS.md). Qt 6 is not an option: Windows 7 floor.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(MithnahDefaults)
+
+option(MITHNAH_BUILD_TESTS "Build the unit tests (ctest)" ON)
+option(MITHNAH_SANITIZE "Build own code with AddressSanitizer + UndefinedBehaviorSanitizer (Linux only)" OFF)
+
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Widgets)
+if(MITHNAH_BUILD_TESTS)
+  find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
+  enable_testing()
+endif()
+
+add_subdirectory(core)
+add_subdirectory(app)
+add_subdirectory(launcher)
+if(MITHNAH_BUILD_TESTS)
+  add_subdirectory(tests/unit)
+endif()

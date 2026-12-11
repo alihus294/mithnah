@@ -1,0 +1,26 @@
+{
+ "_doc": "Pinned hashes of the Qt 5.15.2 win32_mingw81 archives that supply every shipped Qt/MinGW file. Source: download.qt.io publishes <archive>.sha256 and <archive>.sha1 next to each archive (fetched 2026-12-11). Verified against a fresh download. Update only when Qt re-publishes.",
+ "archives": [
+  {
+   "package": "qt.qt5.5152.win32_mingw81 qtbase",
+   "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt5_5152/qt.qt5.5152.win32_mingw81/5.15.2-0-202011130602qtbase-Windows-Windows_7-Mingw-Windows-Windows_7-X86.7z",
+   "file": "5.15.2-0-202011130602qtbase-Windows-Windows_7-Mingw-Windows-Windows_7-X86.7z",
+   "sha256": "5ef3a377554160d51af661f3e2e36d4c185b72853fe49aeec8cfb0c18067ba2f",
+   "sha1": "13fa4c0b8ba43e915e7122247411f14c97d12c8c"
+  },
+  {
+   "package": "qt.qt5.5152.win32_mingw81 MinGW runtime DLLs",
+   "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt5_5152/qt.qt5.5152.win32_mingw81/5.15.2-0-202011130602i686-8.1.0-release-posix-dwarf-rt_v6-rev0-runtime.7z",
+   "file": "5.15.2-0-202011130602i686-8.1.0-release-posix-dwarf-rt_v6-rev0-runtime.7z",
+   "sha256": "c475acb4ddee342853c04481a2fa8f9a11cb16f998013e85c98944bc78b91654",
+   "sha1": "06cb3d075d8c899ade9a17b2c43c7873a8fdd63f"
+  },
+  {
+   "package": "qt.tools.win32_mingw810 compiler",
+   "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/tools_mingw/qt.tools.win32_mingw810/8.1.0-1-202004170606i686-8.1.0-release-posix-dwarf-rt_v6-rev0.7z",
+   "file": "8.1.0-1-202004170606i686-8.1.0-release-posix-dwarf-rt_v6-rev0.7z",
+   "sha256": "a398cdfbd91df388ea29b8360b27af049ec1d3a805b5816c74e8f9fe030a0a62",
+   "sha1": "bc7ee1743f335430938904d7deb32fe82da14039"
+  }
+ ]
+}

@@ -1,0 +1,257 @@
+# Mithnah CI (work order 1A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on push
+# with a paths filter. EXTEND the filter when a new top-level build input appears (remote/, content/ ...).
+#   linux:   Qt 5.15.2 gcc_64 -> configure, build, ctest; second build with ASan + UBSan -> ctest
+#   windows: Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags, ctest, windeployqt + prune, NSIS installer,
+#            W3 PE audit, W1 against Qt's PUBLISHED archive hashes, install + footprint regression, uninstall
+name: ci
+
+on:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'core/**'
+      - 'app/**'
+      - 'launcher/**'
+      - 'tests/unit/**'
+      - 'tools/env/**'
+      - 'tools/pe-audit/**'
+      - 'tools/ci/**'
+      - 'packaging/nsis/mithnah.nsi'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '5.15.2'
+  AQT_VERSION: '==3.3.0'
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+          # ASan with the runner's default vm.mmap_rnd_bits=32 can die with DEADLYSIGNAL on older toolchains; 28 is the documented workaround.
+          sudo sysctl vm.mmap_rnd_bits=28 || true
+
+      - name: Install Qt 5.15.2 gcc_64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: true
+          setup-python: false
+
+      - name: Tool sanity (python syntax, PowerShell parse of the footprint script)
+        run: |
+          python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py
+          pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile("tools/ci/footprint.ps1",[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "footprint.ps1 parses"'
+
+      - name: Configure + build + ctest (Release)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build -j 4
+          ctest --test-dir build --output-on-failure
+
+      - name: Configure + build + ctest (ASan + UBSan)
+        run: |
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build-asan -j 4
+          ctest --test-dir build-asan --output-on-failure
+
+  windows:
+    # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: false
+          setup-python: false
+
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Toolchain report
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          & "$($mingw.FullName)\bin\g++.exe" -dumpmachine
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query QT_VERSION
+          cmake --version; ninja --version; python --version
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+
+      - name: Configure + build (W2 flags)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build -j 4 --verbose
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: W2 - assert the Win7 compile floor flags were really used on every own translation unit
+        shell: pwsh
+        run: |
+          $cc = Get-Content build/compile_commands.json -Raw | ConvertFrom-Json
+          $need = '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-march=i686', '-msse2', '-Werror', '-Wall', '-Wextra'
+          $units = 'core/src/version.cpp', 'app/main.cpp', 'launcher/main.cpp', 'tests/unit/test_version.cpp'
+          foreach ($u in $units) {
+            $e = $cc | Where-Object { $_.file -replace '\\','/' -like "*/$u" } | Select-Object -First 1
+            if (-not $e) { throw "W2 FAIL: no compile command for $u" }
+            $missing = $need | Where-Object { $e.command -notmatch [regex]::Escape($_) }
+            if ($missing) { throw "W2 FAIL: $u is missing flags: $($missing -join ' ')`n$($e.command)" }
+            "W2 PASS $u"
+          }
+          "W2 PASS: all of [$($need -join ' ')] present on every own compile line"
+
+      - name: ctest (unit tests + app smoke on the real windows platform plugin)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure -V
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Stage (windeployqt + prune)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          New-Item -ItemType Directory stage/app | Out-Null
+          Copy-Item build/launcher/launcher.exe stage/
+          Copy-Item build/app/mithnah.exe stage/app/
+          # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only): deploy normally and prune plugin folders the app does not need
+          # (files stay unmodified). Do NOT pass --release: the official MinGW plugin DLLs carry symbols, so windeployqt classes them
+          # "debug" and --release then finds no platform plugin.
+          windeployqt --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg --dir stage/app stage/app/mithnah.exe
+          if ($LASTEXITCODE) { throw "windeployqt failed" }
+          foreach ($d in 'imageformats','iconengines','generic','bearer','platformthemes','platforminputcontexts') {
+            if (Test-Path "stage/app/$d") { "pruning stage/app/$d"; Remove-Item -Recurse -Force "stage/app/$d" }
+          }
+          # the 3 MinGW runtime DLLs the Qt DLLs and mithnah.exe depend on (windeployqt copies them when the compiler is in PATH)
+          foreach ($d in 'libgcc_s_dw2-1.dll','libstdc++-6.dll','libwinpthread-1.dll') {
+            if (-not (Test-Path "stage/app/$d")) { "copying $d from MinGW"; Copy-Item "$env:MINGW_BIN/$d" stage/app/ }
+          }
+          Get-ChildItem stage -Recurse -File | ForEach-Object { '{0,10:N0}  {1}' -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) }
+          $sz = (Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum
+          "staged bytes: $sz ($([math]::Round($sz/1MB,2)) MB)"
+
+      - name: Launcher forwards arguments and the app's exit code (staged tree)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          $log = "$PWD\out-ci\launcher-run.csv"
+          $p = Start-Process -FilePath "$PWD\stage\launcher.exe" -ArgumentList "--size 800x600 --exit-after 3 --tick-log `"$log`"" -PassThru -Wait
+          "launcher exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "launcher/app exit code $($p.ExitCode)" }
+          Get-Content "$log.startup"
+          if (-not (Select-String -Path "$log.startup" -Pattern '^engine=Freetype$' -Quiet)) { throw "staged app is not using the FreeType engine" }
+          if (-not (Select-String -Path "$log.startup" -Pattern '^hinting=none$' -Quiet)) { throw "staged app hinting is not none" }
+
+      - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --work qt-archives --report out-ci/qt-provenance.json
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: W3 - PE audit of the staged tree
+        shell: pwsh
+        run: python tools/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
+
+      - name: Build installer (NSIS, per-user, lzma solid)
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+          $ver = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Mithnah VERSION ([0-9.]+)').Groups[1].Value
+          if (-not $ver) { throw "cannot read project version" }
+          makensis /V2 "/DSRCDIR=$((Resolve-Path stage).Path)" "/DVERSION=$ver" "/DOUTFILE=$((Get-Location).Path)\Mithnah-setup.exe" packaging/nsis/mithnah.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          '{0:N0} bytes  Mithnah-setup.exe  (version {1})' -f (Get-Item Mithnah-setup.exe).Length, $ver
+          (Get-FileHash Mithnah-setup.exe -Algorithm SHA256).Hash
+
+      - name: Footprint regression - install, run, measure, throttle, contention (tools/ci/footprint.ps1)
+        shell: powershell
+        run: |
+          .\tools\ci\footprint.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\footprint
+
+      - name: W3 - PE audit of the INSTALLED tree and the installer itself
+        if: always()
+        shell: pwsh
+        run: |
+          python tools/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\Mithnah" Mithnah-setup.exe --report out-ci/pe-audit-installed.json
+
+      - name: Silent uninstall removes what was installed
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Mithnah"
+          # _?= runs the uninstaller in place so -Wait really waits (a plain uninstall.exe re-launches a temp copy and returns at once).
+          $p = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList "/S _?=$dir" -PassThru -Wait
+          "uninstaller exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "uninstall exit code $($p.ExitCode)" }
+          foreach ($x in 'app', 'launcher.exe') { if (Test-Path "$dir\$x") { throw "$x still present after uninstall" } }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah') { throw "uninstall registry key still present" }
+          "uninstall PASS"
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path out-ci/footprint/footprint.json) {
+            Copy-Item out-ci/footprint/footprint.json out-ci/ -ErrorAction SilentlyContinue
+            $f = Get-Content out-ci/footprint/footprint.json -Raw | ConvertFrom-Json
+            $md = @("### Footprint (windows-2022)", "", "| check | pass | value | limit |", "|---|---|---|---|")
+            foreach ($c in $f.checks.PSObject.Properties) { $md += "| $($c.Name) | $($c.Value.pass) | $($c.Value.value) | $($c.Value.limit) |" }
+            $md -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+          Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250
+
+      - name: Upload installer
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mithnah-installer
+          path: Mithnah-setup.exe
+          if-no-files-found: error
+
+      - name: Upload evidence (footprint.json, W1 provenance, PE audits, screenshots, tick logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence
+          path: out-ci/
+          if-no-files-found: warn

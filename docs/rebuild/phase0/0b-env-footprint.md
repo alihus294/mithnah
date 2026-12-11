@@ -132,3 +132,24 @@ I did not touch `docs/rebuild/PHASE0-ORDERS.md`; it is untracked and not mine, s
    - The Docker containers run as root, so some files in `out/` are root-owned until chmod'ed (the README suggests `--user`).
    - The WebSocket echo binds to 127.0.0.1 only; it does not cover LAN or firewall behaviour (that is 0c).
    - The 60 s idle sample covers only 12 samples at 5 s spacing.
+
+
+## Phase 1 addendum (work order 1A, director decisions 5 and 6)
+
+**W6 under contention (recorded as the adverse result, not a gate in Phase 0).** The non-gating Phase 0 run put a CPU hog in the same capped
+Job Object as the app (1 core, 10% of one core). Of the 53 ticks logged in 60 s, **32 were more than 250 ms late; max lateness 528 ms, mean
+243 ms** (`tick-throttled-hog.csv`, counted in `review-0a0b0c.md`). The Phase 0 W6 pass (max 3 ms, 597 ticks in 600 s) applies to the app
+running alone under the cap. Source figures: `0b-env-footprint.md` problem 4 above and `review-0a0b0c.md`.
+
+**New criteria (director decisions 5 and 6, `PHASE1-ORDERS.md`), implemented in `tools/ci/footprint.ps1` and run by `.github/workflows/ci.yml`:**
+| Criterion | Where measured | Limit |
+|---|---|---|
+| Tick lateness, app alone under the cap (decision 5, unchanged) | 600 s throttled run, after a 5-tick warm-up | < 250 ms |
+| First paint under the cap (decision 6, separate criterion) | throttled run, from process creation to the `.startup` file appearing, measured OUTSIDE the app | <= 5000 ms |
+| No crash under contention (decision 5) | hog and app share the capped job for 70 s; app then runs 25 s more | app exits 0 |
+| Minute rollover under contention (decision 5) | ticks whose second is :00 while the hog runs | <= 2000 ms late |
+| Recovery when the hog stops (decision 5) | ticks from hog end + 5 s grace on (at least 10 of them) | < 250 ms again |
+
+The cold first paint of the unthrottled install run is recorded in `footprint.json` (`w5.cold_first_paint_ms_outside`) but not gated; Phase 0
+saw 3.8 to 28.4 s there on a fresh runner (problem 2 above). The skeleton app uses system fonts and the FreeType engine; Phase 0 numbers were
+taken with the default engine, so they are re-measured by the first `ci.yml` run rather than carried over.
