@@ -43,9 +43,11 @@ QFont arabicFont(int px, bool bold) {
     return f;
 }
 
+QElapsedTimer g_process;  // started at the top of main(): startup latency is reported separately from tick lateness
+
 class Wall : public QWidget {
 public:
-    Wall(const QString& tickLogPath) : tickLog_(tickLogPath) {
+    Wall(const QString& tickLogPath) : tickLog_(tickLogPath), tickLogPath_(tickLogPath) {
         setWindowTitle(QStringLiteral("hello-wall"));
         setWindowFlags(Qt::FramelessWindowHint);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -55,7 +57,9 @@ public:
             tickLog_.write("seq,expected_ms,actual_ms,late_ms\n");
         }
         clock_.start();
-        scheduleTick();
+        // Ticking starts after the first paint (see paintEvent): the first paint includes the font database / shaping
+        // warm-up, which is a startup cost (reported as <tick-log>.startup), not clock jitter. Fallback if never painted.
+        QTimer::singleShot(10000, this, [this] { startTicking(); });
         marqueeTimer_.setTimerType(Qt::CoarseTimer);
         marqueeTimer_.setInterval(33);
         QObject::connect(&marqueeTimer_, &QTimer::timeout, this, [this] { update(marqueeRect()); });
@@ -110,6 +114,17 @@ protected:
             for (int x = -off; x < w; x += pw)
                 p.drawPixmap(x, strip.top(), marqueePix_);
         }
+        p.end();
+        if (!firstPaintDone_) {
+            firstPaintDone_ = true;
+            const qint64 ms = g_process.elapsed();
+            if (!tickLogPath_.isEmpty()) {
+                QFile f(tickLogPath_ + QStringLiteral(".startup"));
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+                    f.write(QStringLiteral("first_paint_ms=%1\n").arg(ms).toUtf8());
+            }
+            QTimer::singleShot(0, this, [this] { startTicking(); });
+        }
     }
 
 private:
@@ -128,6 +143,12 @@ private:
         mp.setLayoutDirection(Qt::RightToLeft);
         mp.drawText(QRect(0, 0, tw, hgt), Qt::AlignCenter, kMarquee);
         marqueePix_ = pm;
+    }
+
+    void startTicking() {
+        if (ticking_) return;
+        ticking_ = true;
+        scheduleTick();
     }
 
     void scheduleTick() {
@@ -150,6 +171,8 @@ private:
     }
 
     QFile tickLog_;
+    QString tickLogPath_;
+    bool firstPaintDone_ = false, ticking_ = false;
     QElapsedTimer clock_;
     QTimer marqueeTimer_;
     QPixmap marqueePix_;
@@ -160,6 +183,7 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+    g_process.start();
     QApplication app(argc, argv);
     QCommandLineParser cli;
     cli.setApplicationDescription(QStringLiteral("Mithnah hello-wall footprint spike"));

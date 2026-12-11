@@ -132,7 +132,7 @@ jobs:
           }
           $rows | Select-Object path, sha256, origin, match | Format-Table -AutoSize -Wrap | Out-String -Width 250
           New-Item -ItemType Directory -Force out-ci | Out-Null
-          $rows | ConvertTo-Json | Set-Content -Encoding UTF8 out-ci/qt-sha256.json
+          [IO.File]::WriteAllText("$PWD/out-ci/qt-sha256.json", ($rows | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
           if ($bad) { throw "W1 FAIL: $($bad -join ', ')" }
           "W1 PASS: $($rows.Count) files, every Qt/MinGW file byte-identical (SHA-256) to the aqt-installed official 5.15.2 win32_mingw81 / MinGW 8.1.0 files"
 

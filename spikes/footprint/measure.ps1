@@ -125,6 +125,13 @@ function Get-TickStats([string]$Csv) {
     mean_late_ms = [math]::Round((($late | Measure-Object -Average).Average), 2) }
 }
 
+function Get-StartupMs([string]$TickCsv) {
+  # hello-wall writes "first_paint_ms=N" (process start -> first completed paint) next to the tick log.
+  $f = "$TickCsv.startup"
+  if (Test-Path $f) { $m = [regex]::Match((Get-Content $f -Raw), 'first_paint_ms=(\d+)'); if ($m.Success) { return [int]$m.Groups[1].Value } }
+  return $null
+}
+
 function Get-PrivateWsMb([int]$ProcId, [string]$Name) {
   # "Working Set - Private" perf counter (Vista+): the pages only this process uses, resident in RAM.
   try {
@@ -205,7 +212,7 @@ Check 'screenshot_written' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 1
 if (-not $p.WaitForExit(($runFor + 30) * 1000)) { $p.Kill(); Check 'clean_exit' $false 'timeout' 0 } else { Check 'clean_exit' ($p.ExitCode -eq 0) $p.ExitCode 0 }
 $R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct
   private_working_set_mb_samples = $pws; private_working_set_mb_max = $pwsMax; private_working_set_mb_avg = $pwsAvg
-  working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64; websocket = $ws; tick_stats = (Get-TickStats $tickIdle) }
+  working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64; websocket = $ws; first_paint_ms_cold_start = (Get-StartupMs $tickIdle); tick_stats = (Get-TickStats $tickIdle) }
 
 # ---- 3. W6: throttled run in a Job Object (1 core, 10% of one core, 512 MB) ----------------------------------------
 if (-not $SkipThrottle) {
@@ -243,7 +250,7 @@ if (-not $SkipThrottle) {
   Check 'throttled_ticks_logged' ($st -ne $null -and $st.ticks -ge ($ThrottleSeconds * 0.97)) $(if ($st) { $st.ticks } else { 0 }) ([math]::Floor($ThrottleSeconds * 0.97))
   Check 'throttled_tick_max_late_ms' ($st -ne $null -and $st.max_late_ms -ne $null -and $st.max_late_ms -lt $T.tick_late_ms_max) $(if ($st) { $st.max_late_ms } else { $null }) $T.tick_late_ms_max
   $R.w6 = [ordered]@{ job = [ordered]@{ affinity_mask = 1; cpu_hard_cap_rate_1_100_pct_of_total = $rate; logical_processors = $ncpu; process_memory_limit_mb = 512 }
-    calibration_busyloop_cpu_percent_of_one_core = $busyPct; seconds = $ThrottleSeconds; app_cpu_percent_of_one_core = $tpct; tick_stats = $st }
+    calibration_busyloop_cpu_percent_of_one_core = $busyPct; seconds = $ThrottleSeconds; app_cpu_percent_of_one_core = $tpct; first_paint_ms_throttled = (Get-StartupMs $tickThr); tick_stats = $st }
 
   # Strict extra (informational, not gating): the app shares the capped job with a CPU hog.
   if ($HogSeconds -gt 0) {
@@ -267,7 +274,7 @@ $R.thresholds = $T
 $R.checks = $checks
 $R.pass = ($failed.Count -eq 0)
 $R.failed = $failed
-$R | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 (Join-Path $OutDir 'footprint.json')
+[IO.File]::WriteAllText((Join-Path $OutDir 'footprint.json'), ($R | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host ("RESULT: {0}  ({1} checks, failed: {2})" -f $(if ($R.pass) { 'PASS' } else { 'FAIL' }), $checks.Count, ($failed -join ', '))
 if (-not $R.pass) { exit 1 }
 exit 0
