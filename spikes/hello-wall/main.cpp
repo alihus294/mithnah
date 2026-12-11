@@ -43,7 +43,8 @@ QFont arabicFont(int px, bool bold) {
     return f;
 }
 
-QElapsedTimer g_process;  // started at the top of main(): startup latency is reported separately from tick lateness
+QElapsedTimer g_process;
+qint64 shownMs = 0;     // process start -> end of QWidget::show()  // started at the top of main(): startup latency is reported separately from tick lateness
 
 class Wall : public QWidget {
 public:
@@ -73,6 +74,10 @@ protected:
         QPainter p(this);
         p.setClipRegion(ev->region());
         const int w = width(), h = height();
+        QElapsedTimer sec;
+        sec.start();
+        QStringList info;
+        auto mark = [&](const char* name) { if (!firstPaintDone_) info << QStringLiteral("paint_%1_ms=%2").arg(QLatin1String(name)).arg(sec.restart()); };
         QLinearGradient g(0, 0, 0, h);
         g.setColorAt(0, QColor(0x0b, 0x2a, 0x3a));
         g.setColorAt(1, QColor(0x07, 0x14, 0x1c));
@@ -84,6 +89,8 @@ protected:
         p.drawText(QRect(0, h / 20, w, h * 22 / 100), Qt::AlignCenter,
                    QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
 
+        mark("clock");
+
         // Slide card with tashkeel
         const QRect card(w / 10, h * 32 / 100, w * 8 / 10, h * 40 / 100);
         p.setRenderHint(QPainter::Antialiasing);
@@ -94,6 +101,8 @@ protected:
         p.setFont(arabicFont(h * 9 / 100, false));
         p.drawText(card.adjusted(30, 20, -30, -20), Qt::AlignCenter | Qt::TextWordWrap, kSlide);
 
+        mark("slide");
+
         // Tick statistics (drift measurement made visible)
         p.setPen(QColor(0x9a, 0xb0, 0xb8));
         QFont sf = arabicFont(qMax(14, h / 45), false);
@@ -102,6 +111,8 @@ protected:
         p.drawText(QRect(16, h * 74 / 100, w - 32, h * 8 / 100), Qt::AlignLeft | Qt::AlignVCenter,
                    QStringLiteral("ticks %1  last late %2 ms  max late %3 ms")
                        .arg(seq_).arg(lastLate_).arg(maxLate_));
+
+        mark("stats");
 
         // Marquee strip
         const QRect strip = marqueeRect();
@@ -115,13 +126,14 @@ protected:
                 p.drawPixmap(x, strip.top(), marqueePix_);
         }
         p.end();
+        mark("marquee");
         if (!firstPaintDone_) {
             firstPaintDone_ = true;
             const qint64 ms = g_process.elapsed();
             if (!tickLogPath_.isEmpty()) {
                 QFile f(tickLogPath_ + QStringLiteral(".startup"));
                 if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
-                    f.write(QStringLiteral("first_paint_ms=%1\n").arg(ms).toUtf8());
+                    f.write(QStringLiteral("first_paint_ms=%1\nshown_ms=%2\n%3\n").arg(ms).arg(shownMs).arg(info.join(QLatin1Char('\n'))).toUtf8());
             }
             QTimer::singleShot(0, this, [this] { startTicking(); });
         }
@@ -210,6 +222,7 @@ int main(int argc, char** argv) {
         wall.showFullScreen();
     }
 
+    shownMs = g_process.elapsed();
     QWebSocketServer wsServer(QStringLiteral("hello-wall"), QWebSocketServer::NonSecureMode);
     if (cli.isSet(oWs)) {
         const quint16 port = quint16(cli.value(oWs).toUInt());

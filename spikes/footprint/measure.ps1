@@ -139,10 +139,12 @@ function Get-TickStats([string]$Csv) {
 }
 
 function Get-StartupMs([string]$TickCsv) {
-  # hello-wall writes "first_paint_ms=N" (process start -> first completed paint) next to the tick log.
+  # hello-wall writes key=value lines (first_paint_ms, shown_ms, paint_<section>_ms) next to the tick log.
   $f = "$TickCsv.startup"
-  if (Test-Path $f) { $m = [regex]::Match((Get-Content $f -Raw), 'first_paint_ms=(\d+)'); if ($m.Success) { return [int]$m.Groups[1].Value } }
-  return $null
+  if (-not (Test-Path $f)) { return $null }
+  $o = [ordered]@{}
+  foreach ($l in (Get-Content $f)) { $m = [regex]::Match($l, '^(\w+)=(\d+)$'); if ($m.Success) { $o[$m.Groups[1].Value] = [int]$m.Groups[2].Value } }
+  return $o
 }
 
 function Get-PrivateWsMb([int]$ProcId, [string]$Name) {
