@@ -24,6 +24,7 @@ ConfigStore::ConfigStore(storage::DurableFiles& files, const QString& dataDir, c
       files_(files),
       clock_(clock),
       options_(std::move(options)),
+      dataDir_(dataDir),
       configPath_(dataDir + QStringLiteral("/config.json")),
       backupDir_(dataDir + QStringLiteral("/backups")),
       backups_(files, backupDir_, options_.ensureDir),
@@ -144,6 +145,10 @@ common::Status ConfigStore::ensurePreMigrationBackup() {
 }
 
 common::Status ConfigStore::writeMain(const Config& config) {
+    // A fresh install has no data folder yet; storage needs the directory to exist.
+    if (options_.ensureDir && !options_.ensureDir(dataDir_)) {
+        return common::Status::failure(storage::kErrIo, "cannot create data directory " + dataDir_.toStdString());
+    }
     // The pre-migration backup must be durable before the migrated file replaces the old one.
     const common::Status b = ensurePreMigrationBackup();
     if (!b) return b;

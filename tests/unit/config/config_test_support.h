@@ -5,6 +5,7 @@
 #include <QJsonObject>
 
 #include <memory>
+#include <string>
 
 #include "common/clock.h"
 #include "config/config_store.h"
@@ -32,6 +33,12 @@ struct Rig {
     mithnah::storage::DurableFiles files;
     mithnah::config::ConfigStore store;
 };
+
+/// The error code of a result that must have failed ("<ok>" when it succeeded, instead of aborting on .error()).
+template <typename T>
+std::string codeOf(const mithnah::common::Result<T>& r) {
+    return r.ok() ? std::string("<ok>") : r.error().code;
+}
 
 inline QByteArray bytesOf(const mithnah::config::Config& c) { return mithnah::config::serializeConfig(c); }
 

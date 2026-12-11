@@ -65,7 +65,7 @@ private slots:
         const auto clk = clockAt();
         Rig rig(fs, clk);
         QVERIFY(!rig.store.isWritable());
-        QCOMPARE(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("أ"); }).error().code, std::string(kErrNotLoaded));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("أ"); })), std::string(kErrNotLoaded));
         const LoadReport r = rig.store.load();
         QCOMPARE(r.state, LoadState::FirstRun);
         QVERIFY(rig.store.isFirstRun());
@@ -179,8 +179,8 @@ private slots:
         QCOMPARE(rig.store.config().mosqueName, QStringLiteral("مسجد المستقبل"));  // known fields readable
         QVERIFY(!rig.store.isWritable());
         QSignalSpy spy(&rig.store, &ConfigStore::changed);
-        QCOMPARE(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("x"); }).error().code, std::string(kErrReadOnly));
-        QCOMPARE(rig.store.replaceAll(defaultConfig()).error().code, std::string(kErrReadOnly));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("x"); })), std::string(kErrReadOnly));
+        QCOMPARE(codeOf(rig.store.replaceAll(defaultConfig())), std::string(kErrReadOnly));
         QVERIFY(!rig.store.undo().ok());
         QCOMPARE(spy.count(), 0);
         QVERIFY2(!writesHappened(fs), "a newer-schema file must cause no create/write/replace/remove (no backup either)");
@@ -195,7 +195,7 @@ private slots:
         const auto clk = clockAt();
         Rig rig(fs, clk);
         QCOMPARE(rig.store.load().state, LoadState::ReadOnlyNewerSchema);
-        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrReadOnly));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })), std::string(kErrReadOnly));
     }
 
     void transientReadErrorIsUnavailableNeverDefaults() {
@@ -207,7 +207,7 @@ private slots:
         const LoadReport r = rig.store.load();
         QCOMPARE(r.state, LoadState::Unavailable);
         QCOMPARE(r.errorCode, QString::fromLatin1(storage::kErrTransient));
-        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrUnavailable));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })), std::string(kErrUnavailable));
         QCOMPARE(fs.readAll(kConfig).ok(), false);  // still locked
         // The lock goes away: load again finds the data, nothing was lost.
         MemoryFileOps clean;
@@ -240,8 +240,8 @@ private slots:
             c.location.lat = 0;
             c.location.lng = 0;
         });
-        QCOMPARE(r.error().code, std::string(kErrInvalidValue));
-        QVERIFY(QString::fromStdString(r.error().message).contains(QStringLiteral("location")));
+        QCOMPARE(codeOf(r), std::string(kErrInvalidValue));
+        QVERIFY(!r.ok() && QString::fromStdString(r.error().message).contains(QStringLiteral("location")));
         QCOMPARE(rig.store.config().mosqueName, QStringLiteral("قديم"));
         QVERIFY(!writesHappened(fs));
 
@@ -271,8 +271,8 @@ private slots:
         QSignalSpy spy(&rig.store, &ConfigStore::changed);
         fs.injectFailure(MemoryFileOps::Op::Create, QString(), storage::kErrNoSpace, 1);
         const auto r = rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); });
-        QCOMPARE(r.error().code, std::string(kErrSaveFailed));
-        QVERIFY(QString::fromStdString(r.error().message).contains(QLatin1String(storage::kErrNoSpace)));
+        QCOMPARE(codeOf(r), std::string(kErrSaveFailed));
+        QVERIFY(!r.ok() && QString::fromStdString(r.error().message).contains(QLatin1String(storage::kErrNoSpace)));
         QCOMPARE(rig.store.config().mosqueName, QStringLiteral("قديم"));
         QVERIFY(!rig.store.canUndo());
         QCOMPARE(spy.count(), 0);
@@ -308,7 +308,7 @@ private slots:
         Rig rig(fs, clk);
         rig.store.load();
         std::string codeSeen;
-        QThread* t = QThread::create([&]() { codeSeen = rig.store.update([](Config& c) { c.hideAsr = true; }).error().code; });
+        QThread* t = QThread::create([&]() { codeSeen = codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })); });
         t->start();
         QVERIFY(t->wait(10000));
         delete t;
@@ -341,6 +341,53 @@ private slots:
         int replaces = 0;
         for (MemoryFileOps::Op op : fs.log()) replaces += op == MemoryFileOps::Op::Replace;
         QCOMPARE(replaces, 2);  // config.json last-good + config.json; no backup write
+    }
+
+    // A PC switched on once a week must still keep 7 daily backups (one per day it ran), not overwrite one slot forever.
+    void dailyBackupsSurviveSparseDays() {
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        for (int run = 0; run < 9; ++run) {
+            clk.setUtc(common::UtcMs{kT0 + run * 7 * common::kMsPerDay});
+            Rig rig(fs, clk);
+            rig.store.load();
+            QVERIFY(rig.store.update([run](Config& c) { c.mosqueName = QStringLiteral("أسبوع ") + QString::number(run); }).ok());
+        }
+        QStringList days;
+        for (int k = 0; k < kDailyBackups; ++k) {
+            const QString p = QStringLiteral("/data/backups/config.daily-%1.json").arg(k);
+            if (!fs.exists(p)) continue;
+            days.append(QJsonDocument::fromJson(fs.readAll(p).value()).object().value(QStringLiteral("day")).toString());
+        }
+        days.sort();
+        QCOMPARE(days.size(), kDailyBackups);
+        // The 7 newest run days are kept; the 2 oldest were replaced.
+        QCOMPARE(days.first(), QStringLiteral("2026-12-26"));
+        QCOMPARE(days.last(), QStringLiteral("2027-02-06"));
+    }
+
+    // A slot dated in the future (the clock was wrong, then fixed) is replaced first, never kept forever.
+    void futureDatedBackupIsReplacedFirst() {
+        MemoryFileOps fs;
+        auto clk = clockAt(kT0 + 400 * common::kMsPerDay);
+        {
+            Rig rig(fs, clk);
+            rig.store.load();
+            QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("مستقبل"); }).ok());
+        }
+        for (int day = 0; day < kDailyBackups; ++day) {
+            clk.setUtc(common::UtcMs{kT0 + day * common::kMsPerDay});
+            Rig rig(fs, clk);
+            rig.store.load();
+        }
+        QStringList days;
+        for (int k = 0; k < kDailyBackups; ++k) {
+            const QString p = QStringLiteral("/data/backups/config.daily-%1.json").arg(k);
+            if (fs.exists(p)) days.append(QJsonDocument::fromJson(fs.readAll(p).value()).object().value(QStringLiteral("day")).toString());
+        }
+        days.sort();
+        QCOMPARE(days.size(), kDailyBackups);
+        QCOMPARE(days.last(), QStringLiteral("2026-12-18"));  // the future-dated 2028 slot is gone
     }
 
     void migrationTakesBackupFirst() {
@@ -376,7 +423,7 @@ private slots:
         QCOMPARE(rig.store.load().state, LoadState::Loaded);
         QCOMPARE(fs.readAll(kConfig).value(), original);  // not migrated on disk without its backup
         // A change cannot be saved either while the backup cannot be made.
-        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrSaveFailed));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })), std::string(kErrSaveFailed));
         QCOMPARE(fs.readAll(kConfig).value(), original);
     }
 
@@ -390,12 +437,12 @@ private slots:
         const LoadReport r = rig.store.load();
         QCOMPARE(r.state, LoadState::Unavailable);
         QCOMPARE(r.errorCode, QString::fromLatin1(kErrMigration));
-        QCOMPARE(rig.store.update([](Config& c) { c.hideAsr = true; }).error().code, std::string(kErrUnavailable));
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })), std::string(kErrUnavailable));
     }
 
     void productionChainJudgesOldVersionsCorrupt() {
         QCOMPARE(MigrationChain::production().minReadableVersion(), kSchemaVersion);
-        QVERIFY(MigrationChain::production().migrate(QJsonObject{{"schemaVersion", 2}}, 2).error().code == kErrMigration);
+        QVERIFY(codeOf(MigrationChain::production().migrate(QJsonObject{{"schemaVersion", 2}}, 2)) == kErrMigration);
         // A chain with a gap is unusable rather than half-applied.
         const MigrationChain gap({MigrationStep{1, [](const QJsonObject& j) { return common::Result<QJsonObject>(j); }}});
         QCOMPARE(gap.minReadableVersion(), kSchemaVersion);
@@ -419,9 +466,16 @@ private slots:
         ConfigStore again(files, tmp.path(), clk);
         QCOMPARE(again.load().state, LoadState::Loaded);
         QCOMPARE(again.config().mosqueName, QStringLiteral("مسجد على القرص"));
+        // A fresh install: the data folder itself does not exist yet; the first save creates it.
+        const QString fresh = tmp.path() + QStringLiteral("/Mithnah");
+        ConfigStore first(files, fresh, clk);
+        QCOMPARE(first.load().state, LoadState::FirstRun);
+        const auto saved = first.update([](Config& c) { c.mosqueName = QStringLiteral("أول حفظ"); });
+        QVERIFY2(saved.ok(), saved.ok() ? "" : saved.error().code.c_str());
+        QVERIFY(QFile::exists(fresh + QStringLiteral("/config.json")));
         // A backup directory that cannot be created does not block saving the config.
         ConfigStoreOptions o;
-        o.ensureDir = [](const QString&) { return false; };
+        o.ensureDir = [](const QString& d) { return !d.endsWith(QStringLiteral("/backups")) && QDir().mkpath(d); };
         QTemporaryDir tmp2;
         ConfigStore noBackups(files, tmp2.path(), clk, o);
         noBackups.load();

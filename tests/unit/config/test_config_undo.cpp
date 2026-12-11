@@ -48,7 +48,7 @@ private slots:
         QCOMPARE(spy.count(), 1);
         QVERIFY(t.store().undo().ok());
         QCOMPARE(t.store().config().mosqueName, QStringLiteral("الأصل"));
-        QCOMPARE(t.store().undo().error().code, std::string(kErrNothingToUndo));
+        QCOMPARE(codeOf(t.store().undo()), std::string(kErrNothingToUndo));
         // Undo is a normal saved change: a fresh store reads the undone state.
         Rig reread(t.fs, t.clk);
         reread.store.load();
@@ -72,7 +72,7 @@ private slots:
         QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
         QSignalSpy spy(&t.store(), &ConfigStore::changed);
         t.fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrIo, 1);
-        QCOMPARE(t.store().undo().error().code, std::string(kErrSaveFailed));
+        QCOMPARE(codeOf(t.store().undo()), std::string(kErrSaveFailed));
         QVERIFY(t.store().canUndo());
         QCOMPARE(t.store().config().mosqueName, QStringLiteral("أ"));
         QCOMPARE(spy.count(), 0);

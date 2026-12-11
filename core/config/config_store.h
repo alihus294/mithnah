@@ -18,6 +18,9 @@
 //   Unavailable           read failed (transient error past the retries, I/O error, failed migration): defaults shown, every
 //                         change refused (kErrUnavailable) so the newer data on disk is never overwritten; call load() again.
 //
+// Undo never restores onboardingCompleted or features.kioskLock (undo.h). Consequence: if onboarding finishes through update()
+// in the same change as location/method, undoing that entry reverts location/method while onboarding stays completed.
+//
 // Not in this file and never in any signal: the PIN hash, device tokens (secrets.json, 3B). Undo is not PIN-gated here; the caller
 // (settings screen / remote server) decides who may call undo().
 #pragma once
@@ -56,6 +59,7 @@ struct LoadReport {
 
 struct ConfigStoreOptions {
     MigrationChain migrations = MigrationChain::production();
+    /// Creates the data folder (before every save) and backups/ (before every backup). Production: QDir().mkpath.
     EnsureDir ensureDir = defaultEnsureDir();
 };
 
@@ -68,7 +72,8 @@ struct UndoListItem {
 class ConfigStore : public QObject {
     Q_OBJECT
 public:
-    /// `dataDir` holds config.json and backups/. `files` and `clock` must outlive the store.
+    /// `dataDir` holds config.json and backups/; it is created (options.ensureDir) before the first save. `files` and `clock` must
+    /// outlive the store.
     ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& clock,
                 ConfigStoreOptions options = ConfigStoreOptions(), QObject* parent = nullptr);
 
@@ -114,6 +119,7 @@ private:
     storage::DurableFiles& files_;
     const common::Clock& clock_;
     ConfigStoreOptions options_;
+    QString dataDir_;
     QString configPath_;
     QString backupDir_;
     ConfigBackups backups_;
