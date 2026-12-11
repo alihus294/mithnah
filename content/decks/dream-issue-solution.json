@@ -1,0 +1,24 @@
+{
+  "id": "dream-issue-solution",
+  "title": "سترهواں امر۔ بذريعه خواب مشكل كا حل",
+  "subtitle": "باقيات الصالحات",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/dream-issue-solution.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "سترهواں امر۔ بذريعه خواب مشكل كا حل",
+      "subtitle": "باقيات الصالحات"
+    },
+    {
+      "kind": "text",
+      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ مِنْ أَمْرِيْ هٰذَا فَرَجًا وَمَخْرَجًا"
+    }
+  ]
+}

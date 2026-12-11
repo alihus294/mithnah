@@ -1,0 +1,24 @@
+{
+  "id": "rabi-awal-1to14",
+  "title": "پهلي سے چوده ربيع الاول كے اعمال",
+  "subtitle": "الأعمال",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/rabi-awal-1to14.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "پهلي سے چوده ربيع الاول كے اعمال",
+      "subtitle": "الأعمال"
+    },
+    {
+      "kind": "text",
+      "ar": "وَمِنَ النَّاسِ مَنْ يَشْرِيْ نَفْسَهُ ابْتِغَآءَ مَرْضَاتِ اللهِ۔"
+    }
+  ]
+}

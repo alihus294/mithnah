@@ -1,0 +1,30 @@
+{
+  "id": "al-hujja",
+  "title": "زيارة الإمام الحجة عجّل الله فرجه",
+  "subtitle": "زيارة صاحب الزمان",
+  "occasion": "يُزار في كل وقت، وخاصة في سِرداب الغيبة (سامراء) ومسجد الكوفة",
+  "source": "مفاتيح الجنان، زيارات الإمام المهدي عجّل الله فرجه",
+  "fiqh": "shia",
+  "category": "ziyarah",
+  "hidden": true,
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/ziyarat.js",
+    "notes": [
+      "incomplete: text ends in U+2026; known stub (director verdict)"
+    ]
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "زيارة الإمام الحجة",
+      "latin": "Ziyarat al-Hujja",
+      "subtitle": "الإمام المنتظَر محمد بن الحسن عجّل الله فرجه الشريف"
+    },
+    {
+      "kind": "opening",
+      "heading": "السلام",
+      "ar": "السَّلامُ عَلَيْكَ يا حُجَّةَ اللهِ في أَرْضِهِ،\nالسَّلامُ عَلَيْكَ يا عَيْنَ اللهِ في خَلْقِهِ،\nالسَّلامُ عَلَيْكَ يا نُورَ اللهِ الَّذي يَهْتَدي بِهِ الْمُهْتَدُونَ…"
+    }
+  ]
+}

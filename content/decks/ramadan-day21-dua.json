@@ -1,0 +1,36 @@
+{
+  "id": "ramadan-day21-dua",
+  "title": "اكيسويں دن كي دعا",
+  "subtitle": "الأعمال",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/ramadan-day21-dua.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "اكيسويں دن كي دعا",
+      "subtitle": "الأعمال"
+    },
+    {
+      "kind": "text",
+      "ar": "اَللّٰهُمَّ اجْعَلْ لِيْ فِيْهِ اِلٰي مَرْضَاتِكَ دَلِيْلًا"
+    },
+    {
+      "kind": "text",
+      "ar": "وَلَا تَجْعَلْ لِلشَّيْطَانِ فِيْهِ عَلَيَّ سَبِيْلًا"
+    },
+    {
+      "kind": "text",
+      "ar": "وَاجْعَلِ الْجَنَّةَ لِيْ مَنْزِلًا وَمَقِيْلًا"
+    },
+    {
+      "kind": "text",
+      "ar": "يَا قَاضِيَ حَوَائِجِ الطَّالِبِيْنَ۔"
+    }
+  ]
+}

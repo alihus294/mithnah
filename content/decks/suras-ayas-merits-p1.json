@@ -1,0 +1,24 @@
+{
+  "id": "suras-ayas-merits-p1",
+  "title": "امر ايك تا دس۔ سورتوں اور آيات كے خواص",
+  "subtitle": "باقيات الصالحات",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/suras-ayas-merits-p1.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "امر ايك تا دس۔ سورتوں اور آيات كے خواص",
+      "subtitle": "باقيات الصالحات"
+    },
+    {
+      "kind": "text",
+      "ar": "اكْشِفْ عَنِّي الْبَلَاءَ"
+    }
+  ]
+}

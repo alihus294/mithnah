@@ -1,0 +1,24 @@
+{
+  "id": "ayat-return",
+  "title": "چودهواں امر۔ آيۂ بازگشت",
+  "subtitle": "باقيات الصالحات",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/ayat-return.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "چودهواں امر۔ آيۂ بازگشت",
+      "subtitle": "باقيات الصالحات"
+    },
+    {
+      "kind": "text",
+      "ar": "أَلَا اِلَي اللهِ تَصِيْرُ الْاُمُوْر"
+    }
+  ]
+}

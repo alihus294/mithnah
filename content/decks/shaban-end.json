@@ -1,0 +1,28 @@
+{
+  "id": "shaban-end",
+  "title": "آخرِ ماه شعبان كے اعمال",
+  "subtitle": "الأعمال",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/shaban-end.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "آخرِ ماه شعبان كے اعمال",
+      "subtitle": "الأعمال"
+    },
+    {
+      "kind": "text",
+      "ar": "اَللّٰهُمَّ اِنْ لَّمْ تَكُنْ غَفَرْتَ لَنَا فِيْمَا مَضٰي مِنْ شَعْبَانَ"
+    },
+    {
+      "kind": "text",
+      "ar": "فَا غْفِرْ لَنَا فِيْمَا بَقِيَ مِنْهُ"
+    }
+  ]
+}

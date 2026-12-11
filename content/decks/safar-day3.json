@@ -1,0 +1,24 @@
+{
+  "id": "safar-day3",
+  "title": "تيسري صفر كا دن",
+  "subtitle": "الأعمال",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/safar-day3.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "تيسري صفر كا دن",
+      "subtitle": "الأعمال"
+    },
+    {
+      "kind": "text",
+      "ar": "اَللّٰهُمَّ الْعَنْ اٰلَ اَبِيْ سُفْيَانَ"
+    }
+  ]
+}

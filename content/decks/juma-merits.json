@@ -1,0 +1,24 @@
+{
+  "id": "juma-merits",
+  "title": "شب و روزِ جمعه كے فضائل",
+  "subtitle": "الأعمال",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/juma-merits.json",
+    "notes": []
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "شب و روزِ جمعه كے فضائل",
+      "subtitle": "الأعمال"
+    },
+    {
+      "kind": "text",
+      "ar": "سَوْفَ اَسْتَغْفِرُ لَكُمْ رَبّي"
+    }
+  ]
+}

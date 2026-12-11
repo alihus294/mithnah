@@ -1,0 +1,187 @@
+[
+ {
+  "in": "كُمَيْل",
+  "out": "كميل",
+  "note": "tashkeel stripped"
+ },
+ {
+  "in": "كميل",
+  "out": "كميل",
+  "note": "already plain"
+ },
+ {
+  "in": "دُعَاءُ كُمَيْلٍ",
+  "out": "دعاء كميل",
+  "note": "fathatan/dammatan/kasratan"
+ },
+ {
+  "in": "اَللّٰهُمَّ",
+  "out": "اللهم",
+  "note": "superscript alef U+0670 and shadda"
+ },
+ {
+  "in": "اللَّهُمَّ",
+  "out": "اللهم",
+  "note": "fatha/shadda"
+ },
+ {
+  "in": "أَحْمَد",
+  "out": "احمد",
+  "note": "alef hamza above"
+ },
+ {
+  "in": "إِلَى",
+  "out": "الي",
+  "note": "alef hamza below, alef maksura"
+ },
+ {
+  "in": "آمِين",
+  "out": "امين",
+  "note": "alef madda"
+ },
+ {
+  "in": "ٱلْحَمْدُ",
+  "out": "الحمد",
+  "note": "alef wasla U+0671"
+ },
+ {
+  "in": "ٲَسْٲَلُكَ",
+  "out": "اسالك",
+  "note": "alef wavy hamza U+0672 (corpus)"
+ },
+ {
+  "in": "عيسى",
+  "out": "عيسي",
+  "note": "alef maksura -> ya"
+ },
+ {
+  "in": "عيسي",
+  "out": "عيسي",
+  "note": "ya unchanged"
+ },
+ {
+  "in": "الرَّحْمٰنِ الرَّحِیْمِ",
+  "out": "الرحمن الرحيم",
+  "note": "Farsi yeh U+06CC"
+ },
+ {
+  "in": "صَلاة",
+  "out": "صلاه",
+  "note": "ta marbuta -> heh"
+ },
+ {
+  "in": "صلاۃ",
+  "out": "صلاه",
+  "note": "ta marbuta goal U+06C3 -> heh"
+ },
+ {
+  "in": "اَللّٰھُمَّ",
+  "out": "اللهم",
+  "note": "heh doachashmee U+06BE"
+ },
+ {
+  "in": "ہٰذَا",
+  "out": "هذا",
+  "note": "heh goal U+06C1"
+ },
+ {
+  "in": "الۂ",
+  "out": "اله",
+  "note": "heh goal with hamza U+06C2"
+ },
+ {
+  "in": "مُؤْمِن",
+  "out": "مومن",
+  "note": "waw hamza"
+ },
+ {
+  "in": "مَسْئُول",
+  "out": "مسيول",
+  "note": "yeh hamza"
+ },
+ {
+  "in": "سَمَاء",
+  "out": "سماء",
+  "note": "standalone hamza kept"
+ },
+ {
+  "in": "جَزَاءً",
+  "out": "جزاء",
+  "note": "tanwin after hamza removed"
+ },
+ {
+  "in": "مــحمد",
+  "out": "محمد",
+  "note": "tatweel removed"
+ },
+ {
+  "in": "ﷲ",
+  "out": "الله",
+  "note": "U+FDF2 ligature"
+ },
+ {
+  "in": "ﷺ",
+  "out": "صلي الله عليه وسلم",
+  "note": "U+FDFA ligature, folded further"
+ },
+ {
+  "in": "مُحَمَّدٍ ﷺ",
+  "out": "محمد صلي الله عليه وسلم",
+  "note": "word plus ligature"
+ },
+ {
+  "in": "ﷲُ أَكْبَر",
+  "out": "الله اكبر",
+  "note": "ligature with damma"
+ },
+ {
+  "in": "١٤ مرة",
+  "out": "14 مره",
+  "note": "Arabic-Indic digits"
+ },
+ {
+  "in": "۱۴ مرة",
+  "out": "14 مره",
+  "note": "Extended Arabic-Indic digits"
+ },
+ {
+  "in": "14",
+  "out": "14",
+  "note": "ASCII digits unchanged"
+ },
+ {
+  "in": "طَعَامُ الْاَثِيْمِ٤ۖۛۚ۝۴۴",
+  "out": "طعام الاثيم444",
+  "note": "waqf marks and ayah sign removed"
+ },
+ {
+  "in": "  دعاء\n\tالعهد  ",
+  "out": "دعاء العهد",
+  "note": "whitespace collapsed and stripped"
+ },
+ {
+  "in": "Ya Allah",
+  "out": "ya allah",
+  "note": "Latin casefold"
+ },
+ {
+  "in": "کتاب",
+  "out": "كتاب",
+  "note": "Farsi kaf U+06A9"
+ },
+ {
+  "in": "ںور",
+  "out": "نور",
+  "note": "noon ghunna U+06BA"
+ },
+ {
+  "in": "يا‌رب‏",
+  "out": "يارب",
+  "note": "ZWNJ and RLM removed"
+ },
+ {
+  "in": "",
+  "out": "",
+  "note": "empty"
+ }
+]

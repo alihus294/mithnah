@@ -1,0 +1,35 @@
+{
+  "id": "jamia-kabira",
+  "title": "الزيارة الجامعة الكبيرة",
+  "subtitle": "المأثورة عن الإمام الهادي عليه السلام",
+  "occasion": "تُزار بها جميع الأئمة المعصومين عليهم السلام",
+  "source": "مفاتيح الجنان، الزيارات الجامعة",
+  "fiqh": "shia",
+  "category": "ziyarah",
+  "hidden": true,
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/ziyarat.js",
+    "notes": [
+      "incomplete: text ends in U+2026; known stub (director verdict)"
+    ]
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "الزيارة الجامعة الكبيرة",
+      "latin": "Ziyarat al-Jami'a al-Kabira",
+      "subtitle": "للإمام علي بن محمد الهادي عليه السلام"
+    },
+    {
+      "kind": "context",
+      "heading": "فضلها",
+      "ar": "أحسن الزيارات الجامعات وأجمعها للأدب، يُزار بها كل إمام من الأئمة الاثني عشر عليهم السلام."
+    },
+    {
+      "kind": "opening",
+      "heading": "السلام",
+      "ar": "السَّلامُ عَلَيْكُمْ يا أَهْلَ بَيْتِ النُّبُوَّةِ،\nوَمَوْضِعَ الرِّسالَةِ، وَمُخْتَلَفَ الْمَلائِكَةِ،\nوَمَهْبِطَ الْوَحْيِ، وَمَعْدِنَ الرَّحْمَةِ…"
+    }
+  ]
+}

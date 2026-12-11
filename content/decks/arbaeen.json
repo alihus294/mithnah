@@ -1,0 +1,35 @@
+{
+  "id": "arbaeen",
+  "title": "زيارة الأربعين",
+  "subtitle": "المأثورة عن الإمام الصادق عليه السلام",
+  "occasion": "يوم الأربعين — 20 صفر",
+  "source": "مفاتيح الجنان، أعمال يوم الأربعين",
+  "fiqh": "shia",
+  "category": "ziyarah",
+  "hidden": true,
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/ziyarat.js",
+    "notes": [
+      "incomplete: text ends in U+2026; known stub (director verdict)"
+    ]
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "زيارة الأربعين",
+      "latin": "Ziyarat al-Arba'in",
+      "subtitle": "أبا عبد الله الحسين عليه السلام يوم العشرين من صفر"
+    },
+    {
+      "kind": "context",
+      "heading": "فضلها",
+      "ar": "من علامات المؤمن الخمس أن يزور الإمام الحسين عليه السلام في يوم الأربعين، كما روى الإمام الحسن العسكري عليه السلام."
+    },
+    {
+      "kind": "opening",
+      "heading": "السلام",
+      "ar": "السَّلامُ عَلَى وَلِيِّ اللهِ وَحَبيبِهِ،\nالسَّلامُ عَلَى خَلِيلِ اللهِ وَنَجِيبِهِ،\nالسَّلامُ عَلَى صَفِيِّ اللهِ وَابْنِ صَفِيِّهِ…"
+    }
+  ]
+}

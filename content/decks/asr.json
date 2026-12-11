@@ -1,0 +1,28 @@
+{
+  "id": "asr",
+  "title": "تعقيب صلاة العصر",
+  "subtitle": "خاصّ بصلاة العصر",
+  "source": "مفاتيح الجنان، تعقيبات صلاة العصر",
+  "fiqh": "shia",
+  "category": "taqib",
+  "hidden": true,
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/taqibat.js",
+    "notes": [
+      "incomplete: known stub: only the istighfar step, no content after it"
+    ]
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "تعقيب صلاة العصر",
+      "subtitle": "خاصّ بصلاة العصر"
+    },
+    {
+      "kind": "step",
+      "heading": "استغفار سبعين مرة",
+      "ar": "أَسْتَغْفِرُ اللهَ الَّذي لا إِلٰهَ إِلَّا هُوَ الحَيُّ القَيُّومُ،\nوَأَتُوبُ إِلَيْهِ.\n(سبعين مرة)"
+    }
+  ]
+}

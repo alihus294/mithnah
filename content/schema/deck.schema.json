@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mithnah.invalid/schema/deck.schema.json",
+  "title": "Mithnah deck",
+  "description": "One dua / ziyarah / taqib deck (content/decks/<id>.json). The legacy app's slide kinds are title, text, section, context, note, opening, step. The top-level 'source' is the book citation shown to the reader; review.source is the provenance of the file (what it was migrated from).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "source", "fiqh", "category", "review", "slides"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Equals the file name without .json. Unique across all categories."},
+    "title": {"type": "string", "minLength": 1},
+    "subtitle": {"type": "string"},
+    "occasion": {"type": "string", "description": "Ziyarat only: when the ziyarah is read."},
+    "source": {"type": "string", "description": "Book citation (original field, unchanged)."},
+    "fiqh": {"type": "string", "enum": ["shia"]},
+    "category": {"type": "string", "enum": ["dua", "ziyarah", "taqib"], "description": "The old openShia kind."},
+    "hidden": {"type": "boolean", "description": "true = shipped in the pack but not offered to the reader (incomplete text). Absent = visible."},
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewed", "source", "notes"],
+      "properties": {
+        "reviewed": {"type": "boolean", "description": "true only after a religious reviewer approved this exact text."},
+        "source": {"type": "string", "description": "Provenance: the legacy file this deck was migrated from."},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/definitions/slide"}
+    }
+  },
+  "definitions": {
+    "slide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ar"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["title", "text", "section", "context", "note", "opening", "step"]},
+        "ar": {"type": "string", "minLength": 1},
+        "heading": {"type": "string"},
+        "subtitle": {"type": "string"},
+        "latin": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""One-time (but idempotent) migration of the legacy Mithnah decks to content/decks/*.json.
+
+Inputs (never modified):
+  src/main/shia-content/data/*.json   542 dua decks
+  src/main/shia-content/ziyarat.js    12 ziyarah decks   (evaluated with node)
+  src/main/shia-content/taqibat.js     6 taqib decks     (evaluated with node)
+  (tasbih.js is NOT a deck: phrases and counts, no slides; content/data/tasbih.json is work order 1C.)
+
+Outputs:
+  content/decks/<id>.json
+  content/review/{yeh-review,digit-waqf-review,incomplete}.tsv
+
+The only text change is U+06BE and U+06C1 -> U+0647. Everything else (including
+U+06CC, which is listed for review) is copied untouched. Run with --check to
+verify without writing.
+"""
+import argparse
+import collections
+import json
+import subprocess
+import sys
+import unicodedata
+
+import deckio as D
+
+# Decks known to be unfinished by the owner/director although their text may not
+# end in an ellipsis. Keyed by (category, id).
+KNOWN_STUBS = {
+    ("ziyarah", "arbaeen"): "known stub (director verdict)",
+    ("ziyarah", "al-hujja"): "known stub (director verdict)",
+    ("ziyarah", "jamia-kabira"): "known stub (director verdict)",
+    ("taqib", "asr"): "known stub: only the istighfar step, no content after it",
+}
+
+JS_DUMP = (
+    "const z=require('./ziyarat').ALL,t=require('./taqibat').ALL;"
+    "process.stdout.write(JSON.stringify({ziyarah:z,taqib:t}));"
+)
+
+def load_js_decks():
+    r = subprocess.run(["node", "-e", JS_DUMP], cwd=str(D.SRC_CONTENT),
+                       capture_output=True, check=True)
+    return json.loads(r.stdout.decode("utf-8"))
+
+
+def load_sources():
+    """-> list of (category, id, origin_path, deck dict), sorted by (category order, id)."""
+    items = []
+    for p in D.deck_files(D.SRC_DATA):
+        deck = D.load_deck(p)
+        if deck["id"] != p.stem:
+            raise SystemExit("id/filename mismatch: %s" % p)
+        items.append(("dua", deck["id"], "src/main/shia-content/data/%s" % p.name, deck))
+    js = load_js_decks()
+    for cat, origin in (("ziyarah", "src/main/shia-content/ziyarat.js"),
+                        ("taqib", "src/main/shia-content/taqibat.js")):
+        for deck in js[cat]:
+            items.append((cat, deck["id"], origin, deck))
+    ids = collections.Counter(i[1] for i in items)
+    dup = [k for k, v in ids.items() if v > 1]
+    if dup:
+        raise SystemExit("duplicate deck ids across sources: %s" % dup)
+    return items
+
+
+def map_heh(s):
+    return s.translate(D.HEH_MAP)
+
+
+def convert_value(v, counter):
+    if isinstance(v, str):
+        counter[0] += sum(v.count(chr(c)) for c in D.HEH_MAP)
+        return map_heh(v)
+    if isinstance(v, list):
+        return [convert_value(x, counter) for x in v]
+    if isinstance(v, dict):
+        return {k: convert_value(x, counter) for k, x in v.items()}
+    return v
+
+
+def last_text(deck):
+    for s in reversed(deck["slides"]):
+        t = s.get("ar", "")
+        if t.strip():
+            return t.rstrip()
+    return ""
+
+
+def trailing_dots(text):
+    t = text.rstrip()
+    n = 0
+    while t and t[-1] in ".…":
+        n += 1
+        t = t[:-1]
+    return n
+
+
+def incomplete_info(cat, deck):
+    """-> (hidden: bool, reason) or None."""
+    reasons = []
+    if last_text(deck).endswith("…"):
+        reasons.append("text ends in U+2026")
+    stub = KNOWN_STUBS.get((cat, deck["id"]))
+    if stub:
+        reasons.append(stub)
+    if reasons:
+        return True, "; ".join(reasons)
+    if trailing_dots(last_text(deck)) >= 3:
+        return False, "last slide ends in a run of dots (review; NOT hidden)"
+    return None
+
+
+def build(items):
+    """-> list of (category, output deck dict, stats)."""
+    out = []
+    for cat, did, origin, deck in items:
+        cnt = [0]
+        conv = convert_value(deck, cnt)
+        yeh = sum(t.count(D.YEH_FARSI) for _, _, t in D.iter_text(conv))
+        notes = []
+        if cnt[0]:
+            notes.append("migrate.py: %d x U+06BE/U+06C1 mapped to U+0647" % cnt[0])
+        if yeh:
+            notes.append("U+06CC left untouched: %d occurrences, see content/review/yeh-review.tsv" % yeh)
+        inc = incomplete_info(cat, conv)
+        if inc:
+            notes.append("incomplete: %s" % inc[1])
+        new = collections.OrderedDict()
+        for k, v in conv.items():
+            if k == "slides":
+                new["category"] = cat
+                if inc and inc[0]:
+                    new["hidden"] = True
+                new["review"] = collections.OrderedDict(
+                    [("reviewed", False), ("source", origin), ("notes", notes)])
+            new[k] = v
+        out.append((cat, new, inc))
+    return out
+
+
+def yeh_word_final(text, i):
+    """'yes' if no Arabic letter follows text[i] (skipping combining marks and tatweel).
+
+    A review hint only: a word-final U+06CC is the one that can be U+064A or U+0649;
+    a non-final one can only be U+064A.
+    """
+    j = i + 1
+    while j < len(text) and (D.is_mark(text[j]) or text[j] == "\u0640"):
+        j += 1
+    nxt = text[j] if j < len(text) else ""
+    return "no" if (nxt and unicodedata.category(nxt) in ("Lo", "Lm")) else "yes"
+
+
+def ctx(text, a, b, w=12):
+    return text[max(0, a - w):a], text[b:b + w]
+
+
+def write_reviews(decks):
+    yeh_rows, waqf_rows, inc_rows = [], [], []
+    for cat, deck, inc in decks:
+        did = deck["id"]
+        for si, field, text in D.iter_text(deck):
+            for i, ch in enumerate(text):
+                if ch == D.YEH_FARSI:
+                    b, a = ctx(text, i, i + 1)
+                    yeh_rows.append((did, si, field, i, yeh_word_final(text, i), b, a, ""))
+            for o in D.waqf_occurrences(text):
+                b, a = ctx(text, o["start"], o["end"] + len(o["tail"]))
+                waqf_rows.append((
+                    did, si, field, o["start"], o["digits"],
+                    " ".join("%04X" % ord(c) for c in o["moved"]),
+                    " ".join("%04X" % ord(c) for c in o["tail"]),
+                    b + o["digits"] + o["moved"] + o["tail"] + a,
+                    b + o["replacement"] + o["tail"] + a,
+                    "ayah-sign-follows" if text[o["end"]:o["end"] + 1] == "\u06DD" else "",
+                ))
+        if inc:
+            lt = last_text(deck)
+            inc_rows.append((did, cat, "yes" if inc[0] else "no", inc[1],
+                             len(deck["slides"]), lt[-40:]))
+    D.write_tsv(D.REVIEW_DIR / "yeh-review.tsv",
+                ["deck", "slide", "field", "offset", "word_final", "before", "after", "decision"], yeh_rows)
+    D.write_tsv(D.REVIEW_DIR / "digit-waqf-review.tsv",
+                ["deck", "slide", "field", "offset", "digits", "moved_cp", "tail_marks_cp",
+                 "before", "after_transform", "note"], waqf_rows)
+    D.write_tsv(D.REVIEW_DIR / "incomplete.tsv",
+                ["deck", "category", "hidden", "reason", "slides", "last_text_tail"], inc_rows)
+    return len(yeh_rows), len(waqf_rows), len(inc_rows)
+
+
+def histogram(texts):
+    c = collections.Counter()
+    for t in texts:
+        c.update(t)
+    return c
+
+
+def original_texts(items):
+    for _, _, _, deck in items:
+        for _, _, t in D.iter_text(deck):
+            yield t
+
+
+def check_histogram(items, directory):
+    """Codepoint histogram of all original string fields vs the written decks."""
+    before = histogram(original_texts(items))
+    after = collections.Counter()
+    for p in D.deck_files(directory):
+        d = D.load_deck(p)
+        for k in ("review", "category", "hidden"):
+            d.pop(k, None)
+        for _, _, t in D.iter_text(d):
+            after.update(t)
+    diff = {}
+    for cp in set(before) | set(after):
+        if before[cp] != after[cp]:
+            diff[cp] = (before[cp], after[cp])
+    allowed = {"ھ", "ہ", "ه"}
+    print("codepoint histogram, before (legacy) vs after (content/decks), differing codepoints only:")
+    print("  %-8s %-34s %10s %10s %8s" % ("cp", "name", "before", "after", "delta"))
+    for cp in sorted(diff):
+        b, a = diff[cp]
+        print("  U+%04X   %-34s %10d %10d %+8d" % (ord(cp), unicodedata.name(cp, "?"), b, a, a - b))
+    total_b, total_a = sum(before.values()), sum(after.values())
+    print("  total codepoints: before %d, after %d" % (total_b, total_a))
+    ok = set(diff) <= allowed and total_b == total_a
+    exp = before["ه"] + before["ھ"] + before["ہ"]
+    ok = ok and after["ه"] == exp and after["ھ"] == 0 and after["ہ"] == 0
+    print("  histogram check: %s" % ("PASS (differs only in U+06BE U+06C1 U+0647)" if ok else "FAIL"))
+    return ok
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true", help="do not write; verify content/decks matches what would be written")
+    ap.add_argument("--force", action="store_true", help="overwrite decks even if some are marked reviewed:true")
+    args = ap.parse_args(argv)
+
+    items = load_sources()
+    decks = build(items)
+    wanted = {d["id"] + ".json": D.dump_deck(d) for _, d, _ in decks}
+
+    D.DECKS_DIR.mkdir(parents=True, exist_ok=True)
+    existing = {p.name: p for p in D.deck_files(D.DECKS_DIR)}
+    stale = sorted(set(existing) - set(wanted))
+    if stale:
+        print("ERROR: content/decks has files with no legacy source: %s" % stale[:10], file=sys.stderr)
+        return 1
+    if args.check:
+        bad = [n for n, b in wanted.items() if n not in existing or existing[n].read_bytes() != b]
+        print("check: %d decks, %d differ from content/decks" % (len(wanted), len(bad)))
+        return 1 if bad else 0
+
+    if not args.force:
+        reviewed = [n for n, p in existing.items()
+                    if D.load_deck(p).get("review", {}).get("reviewed") is True]
+        if reviewed:
+            print("ERROR: %d decks are marked reviewed:true (first: %s); refusing to overwrite. "
+                  "Use --force to discard review work." % (len(reviewed), reviewed[0]), file=sys.stderr)
+            return 1
+    changed = 0
+    for n, b in wanted.items():
+        p = D.DECKS_DIR / n
+        if not p.exists() or p.read_bytes() != b:
+            p.write_bytes(b)
+            changed += 1
+    D.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    ny, nw, ni = write_reviews(decks)
+    by_cat = collections.Counter(c for c, _, _ in decks)
+    print("migrated %d decks (%s); %d files written/changed" % (
+        len(decks), ", ".join("%s %d" % kv for kv in sorted(by_cat.items())), changed))
+    print("review lists: yeh-review %d rows, digit-waqf-review %d rows, incomplete %d rows" % (ny, nw, ni))
+    ok = check_histogram(items, D.DECKS_DIR)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

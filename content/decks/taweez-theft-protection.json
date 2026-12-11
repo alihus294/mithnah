@@ -1,0 +1,26 @@
+{
+  "id": "taweez-theft-protection",
+  "title": "چور سے بچنے كا تعويذ",
+  "subtitle": "باقيات الصالحات",
+  "source": "مفاتيح الجنان",
+  "fiqh": "shia",
+  "category": "dua",
+  "review": {
+    "reviewed": false,
+    "source": "src/main/shia-content/data/taweez-theft-protection.json",
+    "notes": [
+      "incomplete: last slide ends in a run of dots (review; NOT hidden)"
+    ]
+  },
+  "slides": [
+    {
+      "kind": "title",
+      "ar": "چور سے بچنے كا تعويذ",
+      "subtitle": "باقيات الصالحات"
+    },
+    {
+      "kind": "text",
+      "ar": "قُلِ ادْعُوا اللهَ أَوِ ادْعُوا الرَّحْمٰنَ ...."
+    }
+  ]
+}
