@@ -4,13 +4,16 @@
 // by addDevice() for the pairing reply and is never stored.
 //
 // File (schema 1, written through core/storage writeDurable: temp -> flush -> atomic replace, last-good kept):
-//   {"schema":1,
+//   {"schema":1,"seq":N,                                                                  (write counter)
 //    "pin":{"kdf":"pbkdf2-hmac-sha256","iterations":120000,"salt":"<base64 16 B>","hash":"<base64 32 B>"},   (absent = no PIN)
 //    "pinFailuresUtcMs":[...],                                                                                (rate_limit.h)
 //    "devices":[{"id":"d_<16 hex>","name":"...","tokenSha256":"<base64 32 B>","createdAtUtcMs":N,"lastSeenUtcMs":N}]}
 // Unknown keys are refused (Corrupt): this file is never edited by hand. A higher "schema" is KeepUntouched (never overwritten).
 //
-// Fail closed (CONVENTIONS section 3): only a MISSING file means "no PIN". A file that is corrupt with no intact last-good copy,
+// Fail closed (CONVENTIONS section 3): only a MISSING file means "no PIN". Every change of the PIN or of the device list is written
+// twice ("seq" differs), so <p>.last-good always holds the current PIN and device list too: a corrupt main then falls back to the same state, never
+// to "no PIN", an old PIN or a revoked device. (The attempt log is written once per attempt: a corrupt main can fall back to a log
+// one attempt shorter. Whoever can corrupt the file can also delete it, which is the forgotten-PIN path anyway.) A file that is corrupt with no intact last-good copy,
 // unreadable, or written by a newer version makes the store Unavailable: every PIN gate is denied, no device can pair or resume,
 // and nothing is written. A transient/IO read error is retried on the next call; a corrupt or newer file stays Unavailable until
 // the forgotten-PIN reset (USB marker + wall confirmation, a later phase) replaces it.
@@ -121,6 +124,7 @@ private:
         std::optional<PinHash> pin;
         AttemptLog attempts;
         QVector<DeviceRecord> devices;
+        std::int64_t seq = 0;  ///< +1 on every write (lets saveRotated() write the same state twice)
     };
     enum class LoadState { NotLoaded, Ready, Retryable, Broken };
 
@@ -129,6 +133,8 @@ private:
 
     bool ensureLoaded();
     common::Status save(const Model& next);
+    /// save() and then the same bytes again, so last-good holds this state too (PIN set/clear, device added/removed).
+    common::Status saveRotated(const Model& next);
     PinResult unavailable() const;
     /// One counted attempt against the stored PIN (store must be Ready with a PIN).
     PinResult attempt(const QString& pin);

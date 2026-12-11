@@ -7,8 +7,10 @@
 //   secrets: the PINs, the PIN salt and hash, each device token (text and raw bytes), each token hash;
 //   encodings: raw bytes, hex (both cases), base64, base64url (padded and not).
 // The one designed exception is PairedDevice::token, returned once by addDevice() for the auth.paired reply; it is not an output
-// here. Config (3A), config export and the 3D logger/diagnostics are other work orders: they must add their outputs to this check
-// when they land (reported as an open item).
+// here. The second test runs the same kind of scenario on a real temporary data folder with the 3A ConfigStore (config.json and
+// backups), the 3D logger (Qt messages routed into rotating files) and the 3D diagnostics export to a "USB" folder, and searches
+// every file that is not secrets.json or its storage siblings. There is no config export function yet (3A has none): when one
+// lands it must be added here.
 #include <QtTest>
 
 #include <QJsonArray>
@@ -18,9 +20,17 @@
 #include <QMetaMethod>
 #include <QSignalSpy>
 
+#include <algorithm>
 #include <memory>
 
+#include <QDirIterator>
+#include <QFile>
+#include <QTemporaryDir>
+
 #include "common/clock.h"
+#include "config/config_store.h"
+#include "diagnostics/export.h"
+#include "log/logger.h"
 #include "security/secrets_store.h"
 #include "session/session_store.h"
 #include "storage/memory_file_ops.h"
@@ -224,6 +234,119 @@ private slots:
             }
         }
         qInfo("event=no_leak secrets=%d log_lines=%d outputs=%d files=%d", checked, g_log.size(), outputs.size(), files.size());
+    }
+
+    void noSecretOnDiskWithConfigLogsAndDiagnostics() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString data = tmp.path() + QStringLiteral("/data");
+        const QString usb = tmp.path() + QStringLiteral("/usb");
+        QVERIFY(QDir().mkpath(data) && QDir().mkpath(usb));
+        const QString secretsPath = data + QStringLiteral("/secrets.json");
+
+        common::FakeClock clock{common::UtcMs{kT0}, 3 * 3600};
+        log::LoggerOptions lo;
+        lo.directory = data + QStringLiteral("/logs");
+        lo.minLevel = log::Level::Debug;
+        log::Logger logger(clock, lo);
+        QVERIFY(logger.open().ok());
+        QLoggingCategory::setFilterRules(QStringLiteral("*.debug=true\n*.info=true"));
+        log::installQtMessageHandler(&logger);
+
+        storage::DurableFiles df(storage::platformFileOps());
+        test::SeededRandom rnd("disk");
+        SecretsOptions opts;
+        opts.pinIterations = 64;
+        const QStringList pins = {QStringLiteral("60418275"), QStringLiteral("51203968"), QStringLiteral("80736142")};
+        QStringList tokens;
+        QList<QByteArray> pinMaterial;
+        QStringList outputs;
+        {
+            config::ConfigStore cfg(df, data, clock);
+            cfg.load();
+            QSignalSpy cfgSpy(&cfg, &config::ConfigStore::changed);
+            SecretsStore store(df, secretsPath, clock, rnd, opts);
+            auto spies = spyAll(&store);
+            store.load();
+            session::SessionStore sessions(df, data + QStringLiteral("/session.json"), clock);
+
+            outputs << describe(store.setPin(pins[0], QString()));
+            for (int i = 0; i < 6; ++i) outputs << describe(store.authorize(pins[1]));
+            clock.advanceMs(16 * kMin);
+            outputs << describe(store.setPin(pins[2], pins[0]));
+            for (const QString& path : QDir(data).entryList(QDir::Files)) {
+                if (!path.startsWith(QStringLiteral("secrets.json"))) continue;
+                QFile f(data + QLatin1Char('/') + path);
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                const QJsonObject pin = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("pin")).toObject();
+                pinMaterial << QByteArray::fromBase64(pin.value(QStringLiteral("salt")).toString().toLatin1())
+                            << QByteArray::fromBase64(pin.value(QStringLiteral("hash")).toString().toLatin1());
+            }
+            for (int i = 0; i < 3; ++i) {
+                auto p = store.addDevice(QStringLiteral("هاتف %1").arg(i));
+                QVERIFY(p.ok());
+                tokens << p.value().token;
+                QVERIFY(store.resumeDevice(p.value().token).ok());
+            }
+            QVERIFY(store.revokeDevice(store.devices().at(0).id).ok());
+            outputs << describe(store.resumeDevice(tokens[0]).error());
+            QVERIFY(cfg.update([](config::Config& c) { c.mosqueName = QStringLiteral("مسجد الاختبار"); }).ok());
+            QVERIFY(cfg.update([](config::Config& c) { c.imamName = QStringLiteral("الشيخ"); }).ok());
+            sessions.record(QStringLiteral("kumayl"), 3);
+            sessions.flush();
+            for (const auto& spy : spies) {
+                for (const QList<QVariant>& args : *spy) {
+                    for (const QVariant& a : args) outputs << a.toString();
+                }
+            }
+            for (const QList<QVariant>& args : cfgSpy) {
+                const auto change = args.at(0).value<config::ConfigChange>();
+                outputs << config::summarizeChangesAr(change.fields);
+            }
+            QCOMPARE(cfgSpy.count(), 2);
+        }
+        diagnostics::DiagnosticsRequest req;
+        req.destinationDir = usb;
+        req.logDir = lo.directory;
+        req.configPath = data + QStringLiteral("/config.json");
+        req.appVersion = QStringLiteral("test");
+        req.appRevision = QStringLiteral("test");
+        const auto exported = diagnostics::exportDiagnostics(req, clock);
+        log::removeQtMessageHandler();
+        logger.close();
+        QLoggingCategory::setFilterRules(QString());
+        QVERIFY(exported.ok());
+
+        QList<QByteArray> secrets;
+        for (const QString& p : pins) secrets << p.toUtf8();
+        for (const QByteArray& m : pinMaterial) secrets << encodings(m);
+        for (const QString& t : tokens) {
+            const QByteArray raw = *decodeDeviceToken(t);
+            secrets << t.toLatin1() << encodings(raw) << encodings(deviceTokenHash(raw));
+        }
+        QVERIFY(pinMaterial.size() >= 2);
+
+        // Every file in the data folder and on the "USB stick", except secrets.json and its own storage siblings.
+        QByteArray haystack;
+        QStringList seen;
+        QDirIterator it(tmp.path(), QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            if (QFileInfo(path).fileName().startsWith(QStringLiteral("secrets.json"))) continue;
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            haystack += f.readAll() + '\n';
+            seen << QDir(tmp.path()).relativeFilePath(path);
+        }
+        for (const QString& o : outputs) haystack += o.toUtf8() + '\n';
+        const bool hasLog = std::any_of(seen.begin(), seen.end(), [](const QString& p) { return p.startsWith(QLatin1String("data/logs/")); });
+        const bool hasExportedLog = std::any_of(seen.begin(), seen.end(), [](const QString& p) { return p.startsWith(QLatin1String("usb/")) && p.contains(QLatin1String("/logs/")); });
+        QVERIFY2(hasLog && hasExportedLog && seen.contains(QStringLiteral("data/config.json")), qPrintable(seen.join(QLatin1Char(' '))));
+        QVERIFY2(haystack.contains("event=device.paired"), "the security log lines must have reached the log files");
+        for (const QByteArray& s : secrets) {
+            QVERIFY2(!haystack.contains(s), qPrintable(QStringLiteral("secret leaked: ") + QString::fromLatin1(s.toHex())));
+        }
+        qInfo("event=no_leak_disk secrets=%d files=%d outputs=%d", int(secrets.size()), int(seen.size()), int(outputs.size()));
     }
 };
 

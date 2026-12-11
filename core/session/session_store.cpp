@@ -29,9 +29,12 @@ std::optional<Parsed> parse(const QByteArray& bytes, int* schemaOut) {
     const QJsonValue sv = o.value(QStringLiteral("schema"));
     if (!sv.isDouble()) return std::nullopt;
     const double schema = sv.toDouble();
-    if (schema < 1 || schema != static_cast<double>(static_cast<int>(schema))) return std::nullopt;
-    if (schemaOut) *schemaOut = static_cast<int>(schema);
-    if (static_cast<int>(schema) != kSessionSchema) return std::nullopt;
+    // Range first: an out-of-range float-to-int cast is undefined behaviour ("schema":1e300).
+    if (!(schema >= 1 && schema <= kMaxSafeInteger) || schema != static_cast<double>(static_cast<std::int64_t>(schema))) {
+        return std::nullopt;
+    }
+    if (schemaOut) *schemaOut = schema > kSessionSchema ? kSessionSchema + 1 : static_cast<int>(schema);
+    if (schema != kSessionSchema) return std::nullopt;
 
     Parsed p;
     const QJsonValue deck = o.value(QStringLiteral("deckId"));

@@ -74,12 +74,21 @@ std::optional<SecretsStore::Model> SecretsStore::parse(const QByteArray& bytes, 
     const QJsonValue schemaValue = root.value(kKeySchema);
     if (!schemaValue.isDouble()) return std::nullopt;
     const double schema = schemaValue.toDouble();
-    if (schema != static_cast<double>(static_cast<int>(schema)) || schema < 1) return std::nullopt;
-    if (schemaOut) *schemaOut = static_cast<int>(schema);
-    if (static_cast<int>(schema) != kSecretsSchema) return std::nullopt;
-    if (!onlyKeys(root, {"schema", "pin", "pinFailuresUtcMs", "devices"})) return std::nullopt;
+    // Range first: a float-to-int cast of an out-of-range value is undefined behaviour ("schema":1e300). Any whole number above
+    // ours is a newer version (KeepUntouched); a fraction, zero, negative or non-finite value is damage.
+    if (!(schema >= 1 && schema <= kMaxSafeInteger) || schema != static_cast<double>(static_cast<std::int64_t>(schema))) {
+        return std::nullopt;
+    }
+    if (schemaOut) *schemaOut = schema > kSecretsSchema ? kSecretsSchema + 1 : static_cast<int>(schema);
+    if (schema != kSecretsSchema) return std::nullopt;
+    if (!onlyKeys(root, {"schema", "seq", "pin", "pinFailuresUtcMs", "devices"})) return std::nullopt;
 
     Model m;
+    if (root.contains(QStringLiteral("seq"))) {
+        const std::optional<std::int64_t> seq = msValue(root.value(QStringLiteral("seq")));
+        if (!seq) return std::nullopt;
+        m.seq = *seq;
+    }
     if (root.contains(kKeyPin)) {
         const QJsonValue pv = root.value(kKeyPin);
         if (!pv.isObject()) return std::nullopt;
@@ -148,6 +157,7 @@ storage::Verdict SecretsStore::judge(const QByteArray& bytes) {
 QByteArray SecretsStore::serialize(const Model& m) {
     QJsonObject root;
     root.insert(kKeySchema, kSecretsSchema);
+    root.insert(QStringLiteral("seq"), static_cast<double>(m.seq));
     if (m.pin) {
         QJsonObject p;
         p.insert(QStringLiteral("kdf"), kKdfName);
@@ -220,7 +230,20 @@ bool SecretsStore::ensureLoaded() {
     return load().ok();
 }
 
-common::Status SecretsStore::save(const Model& next) {
+common::Status SecretsStore::saveRotated(const Model& next) {
+    const common::Status s = save(next);
+    if (!s.ok()) return s;
+    // Write the same state once more (only "seq" differs; storage skips byte-identical writes): storage then refreshes <p>.last-good
+    // from the new main, so a later corrupt main falls back to THIS state, not to the one before it (which could be "no PIN", the
+    // old PIN, or a device that was just revoked). If this second write fails the change still stands; last-good lags one step.
+    const common::Status again = save(model_);
+    if (!again.ok()) qCWarning(lcSecurity).noquote().nospace() << "event=secrets.rotate result=failed";
+    return common::Status();
+}
+
+common::Status SecretsStore::save(const Model& nextIn) {
+    Model next = nextIn;
+    next.seq = model_.seq + 1;
     const common::Status s = files_.writeDurable(path_, serialize(next), &SecretsStore::judge);
     if (!s.ok()) {
         qCWarning(lcSecurity).noquote().nospace() << "event=secrets.write result=failed reason=" << s.error().code.c_str();
@@ -312,7 +335,7 @@ PinResult SecretsStore::setPin(const QString& newPin, const QString& currentPin)
     Model next = model_;
     next.pin = h.value();
     next.attempts.failuresUtcMs.clear();
-    if (!save(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
+    if (!saveRotated(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.set result=ok changed=" << hadPin;
     if (!hadPin) emit pinStateChanged(true);
     PinResult r = outcome(PinOutcome::Granted, "");
@@ -328,7 +351,7 @@ PinResult SecretsStore::clearPin(const QString& currentPin) {
     Model next = model_;
     next.pin.reset();
     next.attempts.failuresUtcMs.clear();
-    if (!save(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
+    if (!saveRotated(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.clear result=ok";
     emit pinStateChanged(false);
     return gate;
@@ -339,7 +362,7 @@ PinResult SecretsStore::clearPin(const QString& currentPin) {
 common::Status SecretsStore::pruneInto(Model& next, QVector<QString>& removed) {
     removed = security::pruneExpiredDevices(next.devices, nowMs(clock_));
     if (removed.isEmpty()) return common::Status();
-    return save(next);
+    return saveRotated(next);
 }
 
 void SecretsStore::emitRemoved(const QVector<QString>& removed) {
@@ -386,7 +409,7 @@ common::Result<PairedDevice> SecretsStore::addDevice(const QString& name) {
     const std::int64_t now = nowMs(clock_);
     DeviceRecord rec{id, name, deviceTokenHash(raw), now, now};
     next.devices.append(rec);
-    if (!save(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
+    if (!saveRotated(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
     qCInfo(lcSecurity).noquote().nospace() << "event=device.paired id=" << id << " devices=" << model_.devices.size();
     emit devicesChanged();
     return PairedDevice{publicInfo(rec), encodeDeviceToken(raw)};
@@ -438,7 +461,7 @@ common::Status SecretsStore::revokeDevice(const QString& deviceId) {
     }
     if (index < 0) return common::Error{kErrDeviceUnknown, "no device with that id"};
     next.devices.removeAt(index);
-    if (!save(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
+    if (!saveRotated(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
     qCInfo(lcSecurity).noquote().nospace() << "event=device.removed reason=revoked id=" << deviceId;
     emit deviceRemoved(deviceId);
     emit devicesChanged();

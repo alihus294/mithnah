@@ -214,6 +214,49 @@ private slots:
         QVERIFY(s->authorize(QStringLiteral("4321")).granted());
     }
 
+    void lastGoodAlwaysHoldsTheCurrentState() {
+        // A corrupt main falls back to last-good; that copy must be the CURRENT PIN and device list, never the state before the last
+        // change (which would mean "no PIN" right after the first PIN was set, the old PIN, or a revoked device coming back).
+        Rig rig;
+        auto s = rig.store();
+        const PairedDevice phone = s->addDevice(QStringLiteral("هاتف")).value();
+        QVERIFY(s->setPin(QStringLiteral("1357"), QString()).granted());
+        rig.fs->putDurable(kPath, QByteArray("garbage-1"));
+        auto a = rig.store();
+        QCOMPARE(a->pinState(), PinState::Set);
+        QVERIFY(a->authorize(QStringLiteral("1357")).granted());
+
+        QVERIFY(a->setPin(QStringLiteral("2468"), QStringLiteral("1357")).granted());
+        rig.fs->putDurable(kPath, QByteArray("garbage-2"));
+        auto b = rig.store();
+        QCOMPARE(b->authorize(QStringLiteral("1357")).outcome, PinOutcome::Wrong);
+        QVERIFY(b->authorize(QStringLiteral("2468")).granted());
+
+        QVERIFY(b->revokeDevice(phone.info.id).ok());
+        rig.fs->putDurable(kPath, QByteArray("garbage-3"));
+        auto c = rig.store();
+        QCOMPARE(c->resumeDevice(phone.token).error().code, std::string(kErrAuthFailed));
+        QVERIFY(c->devices().isEmpty());
+
+        QVERIFY(c->clearPin(QStringLiteral("2468")).granted());
+        rig.fs->putDurable(kPath, QByteArray("garbage-4"));
+        QCOMPARE(rig.store()->pinState(), PinState::NotSet);
+    }
+
+    void schemaValuesAreTotal() {
+        // Out-of-range numbers must not reach a float-to-int cast (UBSan would flag it); very large whole numbers are "newer".
+        QCOMPARE(SecretsStore::judge("{\"schema\":1e300}"), storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":-1e300}"), storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":1.5}"), storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":0}"), storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":2147483648}"), storage::Verdict::KeepUntouched);
+        QCOMPARE(SecretsStore::judge("{\"schema\":9007199254740992}"), storage::Verdict::KeepUntouched);
+        QCOMPARE(SecretsStore::judge("{\"schema\":1,\"pin\":{\"kdf\":\"pbkdf2-hmac-sha256\",\"iterations\":1e300,\"salt\":\"\",\"hash\":\"\"}}"),
+                 storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":1,\"pinFailuresUtcMs\":[1e300]}"), storage::Verdict::Corrupt);
+        QCOMPARE(SecretsStore::judge("{\"schema\":1}"), storage::Verdict::Intact);
+    }
+
     void tamperedFieldsAreCorrupt_data() {
         QTest::addColumn<QByteArray>("json");
         const QByteArray salt = QByteArray(16, 'a').toBase64();

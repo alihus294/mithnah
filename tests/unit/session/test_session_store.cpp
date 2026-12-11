@@ -115,6 +115,9 @@ private slots:
         QTest::newRow("string-time") << QByteArray("{\"schema\":1,\"deckId\":\"kumayl\",\"page\":1,\"updatedAtUtcMs\":\"x\"}");
         QTest::newRow("number-deck") << QByteArray("{\"schema\":1,\"deckId\":5,\"page\":1,\"updatedAtUtcMs\":1}");
         QTest::newRow("empty-deck") << QByteArray("{\"schema\":1,\"deckId\":\"\",\"page\":1,\"updatedAtUtcMs\":1}");
+        QTest::newRow("huge-schema") << QByteArray("{\"schema\":1e300,\"deckId\":\"kumayl\",\"page\":1,\"updatedAtUtcMs\":1}");
+        QTest::newRow("huge-page") << QByteArray("{\"schema\":1,\"deckId\":\"kumayl\",\"page\":1e300,\"updatedAtUtcMs\":1}");
+        QTest::newRow("huge-time") << QByteArray("{\"schema\":1,\"deckId\":\"kumayl\",\"page\":1,\"updatedAtUtcMs\":1e300}");
         QTest::newRow("no-schema") << QByteArray("{\"deckId\":\"kumayl\",\"page\":1,\"updatedAtUtcMs\":1}");
     }
     void corrupt() {
@@ -140,6 +143,8 @@ private slots:
         QCOMPARE(d.skip, ResumeSkip::None);
         QCOMPARE(d.point->page, 4);
     }
+
+    void largeWholeSchemaIsNewer() { QCOMPARE(SessionStore::judge("{\"schema\":2147483648}"), storage::Verdict::KeepUntouched); }
 
     void newerSchemaNeverResumesNorOverwritten() {
         Rig rig;
