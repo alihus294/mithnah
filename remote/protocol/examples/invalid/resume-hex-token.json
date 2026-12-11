@@ -1,0 +1,18 @@
+{
+  "description": "Device token in the old 64-hex format.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.resume",
+    "id": "c-auth-resume",
+    "payload": {
+      "deviceToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maxLength",
+      "instancePath": "/payload/deviceToken"
+    }
+  ]
+}

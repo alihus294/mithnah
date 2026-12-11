@@ -1,0 +1,13 @@
+{
+  "description": "Save the announcement text (240 code points max).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "محاضرة ليلة الجمعة بعد صلاة العشاء",
+      "enabled": true
+    }
+  }
+}

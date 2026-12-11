@@ -1,0 +1,20 @@
+{
+  "description": "Page size above 60.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.browse",
+    "id": "c-library-browse",
+    "payload": {
+      "kind": "dua",
+      "offset": 0,
+      "limit": 61
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maximum",
+      "instancePath": "/payload/limit"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "description": "Deck id with a path separator.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "dua",
+      "id": "../secrets"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/id"
+    }
+  ]
+}

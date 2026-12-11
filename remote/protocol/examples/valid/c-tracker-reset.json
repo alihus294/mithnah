@@ -1,0 +1,10 @@
+{
+  "description": "Reset the tracker (after two-tap confirm).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.reset",
+    "id": "c-tracker-reset",
+    "payload": {}
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "description": "deviceName is required.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "402917"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

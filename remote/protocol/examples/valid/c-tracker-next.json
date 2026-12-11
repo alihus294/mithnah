@@ -1,0 +1,10 @@
+{
+  "description": "Next rakah.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.next",
+    "id": "c-tracker-next",
+    "payload": {}
+  }
+}

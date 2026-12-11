@@ -1,0 +1,10 @@
+{
+  "description": "Close the tracker (after two-tap confirm).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.close",
+    "id": "c-tracker-close",
+    "payload": {}
+  }
+}

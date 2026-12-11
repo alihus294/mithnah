@@ -1,0 +1,16 @@
+{
+  "description": "Quit is wall-only: not a client type.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "app.quit",
+    "id": "c-app-quit",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/type"
+    }
+  ]
+}

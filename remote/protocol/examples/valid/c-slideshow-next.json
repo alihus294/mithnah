@@ -1,0 +1,10 @@
+{
+  "description": "Next page.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "c-slideshow-next",
+    "payload": {}
+  }
+}

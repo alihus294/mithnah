@@ -1,0 +1,20 @@
+{
+  "description": "Unknown deck kind (old naming).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.browse",
+    "id": "c-library-browse",
+    "payload": {
+      "kind": "tasbih-zahra",
+      "offset": 0,
+      "limit": 60
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/kind"
+    }
+  ]
+}

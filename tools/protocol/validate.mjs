@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+// Validates the Mithnah remote-control protocol artefacts.
+//
+//   cd tools/protocol && npm ci && node validate.mjs
+//
+// Checks (each one fails closed, exit code 1):
+//   1. remote-protocol.schema.json compiles under JSON Schema 2020-12 (ajv strict mode).
+//   2. Every examples/valid/*.json message validates against its direction's schema.
+//   3. Every examples/invalid/*.json message is rejected, and the rejection contains
+//      every expected {keyword, instancePath} pair listed in the example's "expect".
+//   4. Every client and server message type has at least one valid example.
+//   5. README mapping table: present, non-empty, no empty cell, every message name
+//      it cites exists in the schema, every client type is mapped at least once,
+//      and rows without a message carry an explicit disposition plus a cited decision.
+//   6. README wall-only table: none of its reserved names is a client message type,
+//      and a message using that name is rejected by the client schema.
+//   7. README error-code table equals the schema's ErrorCode enum.
+//
+// Options: --root <dir> (repo root, default ../..), used by the self-test mutations.
+
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, dirname, resolve, basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Ajv2020 from 'ajv/dist/2020.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const argv = process.argv.slice(2);
+const rootIdx = argv.indexOf('--root');
+const ROOT = rootIdx >= 0 ? resolve(argv[rootIdx + 1]) : resolve(here, '..', '..');
+const PROTO = join(ROOT, 'remote', 'protocol');
+const SCHEMA_PATH = join(PROTO, 'remote-protocol.schema.json');
+const README_PATH = join(PROTO, 'README.md');
+
+const failures = [];
+const fail = (msg) => failures.push(msg);
+const out = (msg) => process.stdout.write(msg + '\n');
+
+function finish() {
+  if (failures.length) {
+    out('');
+    for (const f of failures) out('FAIL ' + f);
+    out(`RESULT: FAIL (${failures.length} problem(s))`);
+    process.exit(1);
+  }
+  out('RESULT: PASS');
+  process.exit(0);
+}
+
+function readJson(path) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+// ---------- 1. schema ----------
+if (!existsSync(SCHEMA_PATH)) { fail(`schema missing: ${SCHEMA_PATH}`); finish(); }
+let schema;
+try { schema = readJson(SCHEMA_PATH); } catch (e) { fail(`schema is not JSON: ${e.message}`); finish(); }
+if (schema.$schema !== 'https://json-schema.org/draft/2020-12/schema') fail('schema $schema must be draft 2020-12');
+
+const ajv = new Ajv2020({ strict: true, allErrors: true });
+let validators;
+try {
+  ajv.addSchema(schema);
+  validators = {
+    client: ajv.getSchema(`${schema.$id}#/$defs/ClientMessage`),
+    server: ajv.getSchema(`${schema.$id}#/$defs/ServerMessage`),
+  };
+  if (!validators.client || !validators.server) throw new Error('$defs/ClientMessage or $defs/ServerMessage missing');
+} catch (e) { fail(`schema does not compile: ${e.message}`); finish(); }
+out(`schema compiled: ${schema.$id}`);
+
+const typeEnum = (dir) => {
+  const def = schema.$defs[dir === 'client' ? 'ClientType' : 'ServerType'];
+  return new Set(def && Array.isArray(def.enum) ? def.enum : []);
+};
+const clientTypes = typeEnum('client');
+const serverTypes = typeEnum('server');
+if (!clientTypes.size || !serverTypes.size) fail('$defs/ClientType or $defs/ServerType enum is empty');
+const allTypes = new Set([...clientTypes, ...serverTypes]);
+
+// ---------- 2-4. examples ----------
+const EXAMPLE_KEYS = new Set(['description', 'direction', 'message', 'expect']);
+function loadExamples(kind) {
+  const dir = join(PROTO, 'examples', kind);
+  if (!existsSync(dir)) { fail(`examples dir missing: ${dir}`); return []; }
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+  const res = [];
+  for (const f of files) {
+    const p = join(dir, f);
+    let ex;
+    try { ex = readJson(p); } catch (e) { fail(`${kind}/${f}: not JSON: ${e.message}`); continue; }
+    const extra = Object.keys(ex).filter((k) => !EXAMPLE_KEYS.has(k));
+    if (extra.length) { fail(`${kind}/${f}: unknown wrapper keys ${extra.join(',')}`); continue; }
+    if (typeof ex.description !== 'string' || !ex.description.trim()) { fail(`${kind}/${f}: description required`); continue; }
+    if (ex.direction !== 'client' && ex.direction !== 'server') { fail(`${kind}/${f}: direction must be client|server`); continue; }
+    if (!('message' in ex)) { fail(`${kind}/${f}: message required`); continue; }
+    if (kind === 'invalid') {
+      if (!Array.isArray(ex.expect) || !ex.expect.length) { fail(`${kind}/${f}: expect[] required for invalid examples`); continue; }
+      for (const e of ex.expect) {
+        if (typeof e.keyword !== 'string' || typeof e.instancePath !== 'string') { fail(`${kind}/${f}: each expect needs keyword and instancePath strings`); }
+      }
+    } else if ('expect' in ex) { fail(`${kind}/${f}: valid examples take no expect`); continue; }
+    res.push({ file: `${kind}/${f}`, ...ex });
+  }
+  return res;
+}
+
+const valid = loadExamples('valid');
+const invalid = loadExamples('invalid');
+if (!valid.length) fail('zero valid examples');
+if (!invalid.length) fail('zero invalid examples');
+
+const covered = { client: new Set(), server: new Set() };
+let validPass = 0;
+for (const ex of valid) {
+  const v = validators[ex.direction];
+  if (v(ex.message)) {
+    validPass++;
+    covered[ex.direction].add(ex.message.type);
+    out(`ok   ${ex.file}`);
+  } else {
+    fail(`${ex.file}: expected VALID, got ${JSON.stringify(v.errors.map((e) => ({ k: e.keyword, p: e.instancePath, m: e.message })))}`);
+  }
+}
+
+let invalidPass = 0;
+for (const ex of invalid) {
+  const v = validators[ex.direction];
+  if (v(ex.message)) { fail(`${ex.file}: expected INVALID, but it validated`); continue; }
+  const errs = v.errors;
+  const missing = ex.expect.filter((want) => !errs.some((e) => e.keyword === want.keyword && e.instancePath === want.instancePath));
+  if (missing.length) {
+    fail(`${ex.file}: rejected, but not with the expected error(s) ${JSON.stringify(missing)}; got ${JSON.stringify(errs.map((e) => ({ k: e.keyword, p: e.instancePath })))}`);
+    continue;
+  }
+  invalidPass++;
+  out(`ok   ${ex.file} (rejected: ${ex.expect.map((e) => `${e.keyword}@${e.instancePath || '/'}`).join(', ')})`);
+}
+
+for (const t of clientTypes) if (!covered.client.has(t)) fail(`client type ${t} has no valid example`);
+for (const t of serverTypes) if (!covered.server.has(t)) fail(`server type ${t} has no valid example`);
+
+// ---------- 5-7. README tables ----------
+if (!existsSync(README_PATH)) { fail(`README missing: ${README_PATH}`); finish(); }
+const readme = readFileSync(README_PATH, 'utf8');
+
+function table(name) {
+  const re = new RegExp(`<!-- ${name}:begin -->([\\s\\S]*?)<!-- ${name}:end -->`);
+  const m = re.exec(readme);
+  if (!m) { fail(`README: table markers <!-- ${name}:begin/end --> missing`); return null; }
+  const lines = m[1].split('\n').map((l) => l.trim()).filter((l) => l.startsWith('|'));
+  if (lines.length < 3) { fail(`README: table ${name} has no rows`); return null; }
+  const split = (l) => {
+    // split on unescaped pipes; strip the outer ones
+    const cells = l.replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
+    return cells;
+  };
+  const header = split(lines[0]);
+  if (!/^\|?\s*:?-{3,}/.test(lines[1])) fail(`README: table ${name} has no separator row`);
+  const rows = lines.slice(2).map(split);
+  for (const [i, r] of rows.entries()) {
+    if (r.length !== header.length) fail(`README ${name} row ${i + 1}: ${r.length} cells, header has ${header.length}`);
+  }
+  return { header, rows };
+}
+const isEmptyCell = (c) => c === undefined || c === '' || /^[-—–\s]*$/.test(c);
+const codeTokens = (c) => [...c.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+
+const DISPOSITIONS = new Set(['CLIENT-ONLY', 'NO-MESSAGE']);
+const mapping = table('mapping');
+if (mapping) {
+  const H = mapping.header.map((h) => h.toLowerCase());
+  const col = (n) => H.indexOf(n);
+  const [cSrc, cFn, cMsg, cNotes] = [col('source'), col('function'), col('message(s)'), col('notes')];
+  if ([cSrc, cFn, cMsg, cNotes].some((x) => x < 0)) fail(`README mapping header must have Source, Function, Message(s), Notes; got ${mapping.header.join(' | ')}`);
+  const mappedClient = new Set();
+  const noMessageRows = [];
+  for (const [i, r] of mapping.rows.entries()) {
+    const label = `README mapping row ${i + 1} (${r[cFn]})`;
+    r.forEach((c, j) => { if (isEmptyCell(c)) fail(`${label}: empty cell in column "${mapping.header[j]}"`); });
+    const toks = codeTokens(r[cMsg] || '');
+    if (!toks.length) { fail(`${label}: Message(s) cell names no message in backticks`); continue; }
+    const disp = toks.filter((t) => DISPOSITIONS.has(t));
+    const msgs = toks.filter((t) => !DISPOSITIONS.has(t));
+    for (const t of msgs) {
+      if (!allTypes.has(t)) fail(`${label}: \`${t}\` is not a message type in the schema`);
+      if (clientTypes.has(t)) mappedClient.add(t);
+    }
+    if (disp.length) {
+      if (msgs.length) fail(`${label}: a disposition (${disp.join(',')}) cannot be mixed with message types`);
+      if (!/\b(D\d+|R\d+|verdict|decision)\b/i.test(r[cNotes] || '')) fail(`${label}: ${disp[0]} row must cite a decision (verdict / decision / D# / R#) in Notes`);
+      noMessageRows.push(`${disp[0]}: ${r[cSrc]} :: ${r[cFn]}`);
+    }
+  }
+  for (const t of clientTypes) if (!mappedClient.has(t)) fail(`client type ${t} is not cited by any mapping row`);
+  out(`mapping table: ${mapping.rows.length} rows, ${mapping.rows.length - noMessageRows.length} mapped to messages, ${noMessageRows.length} with an explicit no-message disposition:`);
+  for (const r of noMessageRows) out(`     ${r}`);
+}
+
+const wall = table('wallonly');
+if (wall) {
+  const H = wall.header.map((h) => h.toLowerCase());
+  const cName = H.indexOf('reserved name');
+  if (cName < 0) fail('README wall-only table needs a "Reserved name" column');
+  let n = 0;
+  for (const [i, r] of wall.rows.entries()) {
+    r.forEach((c, j) => { if (isEmptyCell(c)) fail(`README wall-only row ${i + 1}: empty cell in column "${wall.header[j]}"`); });
+    for (const t of codeTokens(r[cName] || '')) {
+      n++;
+      if (clientTypes.has(t)) fail(`wall-only name \`${t}\` is a client message type`);
+      const probe = { v: 1, type: t, id: 'probe-1', payload: {} };
+      if (validators.client(probe)) fail(`wall-only name \`${t}\` is accepted by the client schema`);
+    }
+  }
+  if (!n) fail('README wall-only table names no reserved names');
+  out(`wall-only table: ${n} reserved names, none accepted from the phone`);
+}
+
+const errs = table('errors');
+if (errs) {
+  const H = errs.header.map((h) => h.toLowerCase());
+  const cCode = H.indexOf('code');
+  const readmeCodes = new Set(errs.rows.flatMap((r) => codeTokens(r[cCode] || '')));
+  errs.rows.forEach((r, i) => r.forEach((c, j) => { if (isEmptyCell(c)) fail(`README errors row ${i + 1}: empty cell in column "${errs.header[j]}"`); }));
+  const schemaCodes = new Set((schema.$defs.ErrorCode && schema.$defs.ErrorCode.enum) || []);
+  for (const c of schemaCodes) if (!readmeCodes.has(c)) fail(`error code ${c} is in the schema but not in the README table`);
+  for (const c of readmeCodes) if (!schemaCodes.has(c)) fail(`error code ${c} is in the README table but not in the schema`);
+  out(`error table: ${readmeCodes.size} codes, schema has ${schemaCodes.size}`);
+}
+
+out(`examples: valid ${validPass}/${valid.length} passed, invalid ${invalidPass}/${invalid.length} rejected as expected`);
+out(`types: client ${covered.client.size}/${clientTypes.size} covered, server ${covered.server.size}/${serverTypes.size} covered`);
+finish();

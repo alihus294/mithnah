@@ -1,0 +1,20 @@
+{
+  "description": "Coordinates as strings.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": "26.5",
+      "lng": 50,
+      "source": "manual"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "type",
+      "instancePath": "/payload/lat"
+    }
+  ]
+}

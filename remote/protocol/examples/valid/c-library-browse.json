@@ -1,0 +1,14 @@
+{
+  "description": "Library tab: first page of ziyarat.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.browse",
+    "id": "c-library-browse",
+    "payload": {
+      "kind": "ziyarah",
+      "offset": 0,
+      "limit": 60
+    }
+  }
+}

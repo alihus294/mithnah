@@ -1,0 +1,18 @@
+{
+  "description": "Old tracker/command shape.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.next",
+    "id": "c-tracker-next",
+    "payload": {
+      "action": "next"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "additionalProperties",
+      "instancePath": "/payload"
+    }
+  ]
+}

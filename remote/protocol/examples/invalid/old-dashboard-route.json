@@ -1,0 +1,16 @@
+{
+  "description": "Old REST-style name.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "phone-dashboard",
+    "id": "c-phone-dashboard",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/type"
+    }
+  ]
+}

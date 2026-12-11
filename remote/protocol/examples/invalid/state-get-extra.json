@@ -1,0 +1,18 @@
+{
+  "description": "state.get takes an empty payload.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "state.get",
+    "id": "c-state-get",
+    "payload": {
+      "all": true
+    }
+  },
+  "expect": [
+    {
+      "keyword": "additionalProperties",
+      "instancePath": "/payload"
+    }
+  ]
+}

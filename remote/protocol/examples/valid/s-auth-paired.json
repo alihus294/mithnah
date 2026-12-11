@@ -1,0 +1,16 @@
+{
+  "description": "Reply to a successful auth.pair: the only time the device token is ever sent.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "auth.paired",
+    "id": "s-auth-paired",
+    "re": "c-auth-pair-qr",
+    "payload": {
+      "deviceId": "d_0a1b2c3d4e5f6071",
+      "deviceName": "هاتف الإمام",
+      "deviceToken": "q3Z9xT_0bLk-7mWv2RyHc5JfNp8sDgAeUiOo1KtYrE4",
+      "epoch": "9f1c2a7b3e4d5f60"
+    }
+  }
+}

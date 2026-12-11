@@ -1,0 +1,2335 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mithnah.invalid/remote/protocol/v1/remote-protocol.schema.json",
+  "title": "Mithnah remote-control protocol v1",
+  "description": "Normative message schema between the wall app (server) and the phone page (client). Prose rules (auth state machine, limits, server MUSTs) are in README.md next to this file. A message valid here can still be refused at runtime (auth, rate limits, state).",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/ClientMessage"
+    },
+    {
+      "$ref": "#/$defs/ServerMessage"
+    }
+  ],
+  "$defs": {
+    "ProtocolVersion": {
+      "description": "Envelope version. Only 1 exists. Any other value is answered with error unsupported_version and the connection is closed (4400).",
+      "const": 1
+    },
+    "MsgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "pattern": "^[A-Za-z0-9_-]{1,36}$",
+      "description": "Sender-chosen message id. Client ids are echoed in the server reply field \"re\"."
+    },
+    "Rev": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Monotonic state revision, per server epoch."
+    },
+    "Epoch": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 16,
+      "pattern": "^[a-f0-9]{16}$",
+      "description": "Random id of this server run; a change means the wall app restarted."
+    },
+    "Secret256": {
+      "type": "string",
+      "minLength": 43,
+      "maxLength": 43,
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "256 bits, base64url without padding (43 chars)."
+    },
+    "PairCode": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 6,
+      "pattern": "^[0-9]{6}$",
+      "description": "6-digit fallback pairing code (ASCII digits; the phone page converts Arabic-Indic digits before sending)."
+    },
+    "DeviceId": {
+      "type": "string",
+      "minLength": 18,
+      "maxLength": 18,
+      "pattern": "^d_[a-f0-9]{16}$"
+    },
+    "DeviceName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
+      "description": "Operator-visible device label, e.g. \"هاتف الإمام\"."
+    },
+    "DeckKind": {
+      "enum": [
+        "dua",
+        "ziyarah",
+        "taqib",
+        "tasbih",
+        "custom"
+      ]
+    },
+    "DeckId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9._:-]{1,80}$"
+    },
+    "Rakahs": {
+      "enum": [
+        2,
+        3,
+        4
+      ]
+    },
+    "UtcMs": {
+      "type": "integer",
+      "minimum": 946684800000,
+      "maximum": 4102444800000,
+      "description": "Unix epoch milliseconds, UTC, years 2000..2100."
+    },
+    "LocalHHMM": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 5,
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "HijriDate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "year": {
+          "type": "integer",
+          "minimum": 1300,
+          "maximum": 1700
+        },
+        "month": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      },
+      "required": [
+        "year",
+        "month",
+        "day"
+      ]
+    },
+    "Lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "Lng": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "CityId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "GeoNames geonameid from the bundled offline city database."
+    },
+    "ErrorCode": {
+      "enum": [
+        "bad_json",
+        "bad_envelope",
+        "unsupported_version",
+        "unknown_type",
+        "invalid_payload",
+        "too_large",
+        "auth_required",
+        "auth_failed",
+        "pair_expired",
+        "pair_code_locked",
+        "token_revoked",
+        "already_authenticated",
+        "wall_only",
+        "rate_limited",
+        "not_found",
+        "no_deck",
+        "tracker_closed",
+        "conflict",
+        "confirm_required",
+        "busy",
+        "internal"
+      ]
+    },
+    "PrayerName": {
+      "enum": [
+        "fajr",
+        "sunrise",
+        "dhuhr",
+        "asr",
+        "maghrib",
+        "isha",
+        "midnight"
+      ]
+    },
+    "PrayerTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utcMs": {
+          "$ref": "#/$defs/UtcMs"
+        },
+        "local": {
+          "$ref": "#/$defs/LocalHHMM"
+        }
+      },
+      "required": [
+        "utcMs",
+        "local"
+      ]
+    },
+    "Slideshow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "deck": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/DeckKind"
+                },
+                "id": {
+                  "$ref": "#/$defs/DeckId"
+                },
+                "titleAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+                },
+                "subtitleAr": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 200,
+                  "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "titleAr"
+              ]
+            }
+          ]
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "blanked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active",
+        "deck",
+        "page",
+        "pageCount",
+        "blanked"
+      ],
+      "description": "Pages of the deterministic paginator, not source slides, so wall and phone agree on \"page X of Y\". page is 0-based."
+    },
+    "Tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "open": {
+          "type": "boolean"
+        },
+        "rakahs": {
+          "$ref": "#/$defs/Rakahs"
+        },
+        "phase": {
+          "enum": [
+            "rakah",
+            "tasbih"
+          ]
+        },
+        "rakah": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "displayOnly": {
+          "type": "boolean"
+        },
+        "prayer": {
+          "enum": [
+            "fajr",
+            "dhuhr",
+            "jumuah",
+            "asr",
+            "maghrib",
+            "isha",
+            null
+          ]
+        }
+      },
+      "required": [
+        "open",
+        "rakahs",
+        "phase",
+        "rakah",
+        "displayOnly",
+        "prayer"
+      ]
+    },
+    "Dashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mosque": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "nameAr": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 80,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            },
+            "imamNameAr": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 80,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            }
+          },
+          "required": [
+            "nameAr",
+            "imamNameAr"
+          ]
+        },
+        "clockFormat": {
+          "enum": [
+            "12",
+            "24"
+          ]
+        },
+        "tz": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$"
+        },
+        "serverTimeUtcMs": {
+          "$ref": "#/$defs/UtcMs"
+        },
+        "clockWarning": {
+          "enum": [
+            "none",
+            "tz_mismatch",
+            "clock_behind"
+          ]
+        },
+        "prayer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "unavailable"
+              ]
+            },
+            "date": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 10,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "times": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fajr": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "sunrise": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "dhuhr": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "asr": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "maghrib": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "isha": {
+                  "$ref": "#/$defs/PrayerTime"
+                },
+                "midnight": {
+                  "$ref": "#/$defs/PrayerTime"
+                }
+              },
+              "required": [
+                "fajr",
+                "sunrise",
+                "dhuhr",
+                "asr",
+                "maghrib",
+                "isha",
+                "midnight"
+              ]
+            },
+            "next": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/PrayerName"
+                    },
+                    "utcMs": {
+                      "$ref": "#/$defs/UtcMs"
+                    },
+                    "local": {
+                      "$ref": "#/$defs/LocalHHMM"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "utcMs",
+                    "local"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "date",
+            "next"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "ok"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "times"
+                ],
+                "properties": {
+                  "times": true
+                }
+              },
+              "else": {
+                "properties": {
+                  "times": false
+                }
+              }
+            }
+          ]
+        },
+        "hijri": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "year": {
+              "type": "integer",
+              "minimum": 1300,
+              "maximum": 1700
+            },
+            "month": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "day": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "monthNameAr": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            },
+            "correction": {
+              "enum": [
+                -1,
+                0,
+                1
+              ]
+            },
+            "nightOf": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "year",
+            "month",
+            "day",
+            "monthNameAr",
+            "correction",
+            "nightOf"
+          ]
+        },
+        "eventsToday": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/DeckId"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^[a-z-]+$"
+              },
+              "titleAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "titleAr"
+            ]
+          }
+        },
+        "upcoming": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/DeckId"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^[a-z-]+$"
+              },
+              "titleAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "hijri": {
+                "$ref": "#/$defs/HijriDate"
+              },
+              "daysAway": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 40
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "titleAr",
+              "hijri",
+              "daysAway"
+            ]
+          }
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "nameAr": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 60,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            },
+            "lat": {
+              "$ref": "#/$defs/Lat"
+            },
+            "lng": {
+              "$ref": "#/$defs/Lng"
+            },
+            "cityId": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/CityId"
+                }
+              ]
+            }
+          },
+          "required": [
+            "nameAr",
+            "lat",
+            "lng",
+            "cityId"
+          ]
+        },
+        "method": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[A-Za-z0-9_]+$"
+            },
+            "nameAr": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            }
+          },
+          "required": [
+            "id",
+            "nameAr"
+          ]
+        },
+        "announcement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 240,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text",
+            "enabled"
+          ]
+        },
+        "connection": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 64,
+              "pattern": "^http://[0-9.]+:[0-9]{1,5}/$"
+            }
+          },
+          "required": [
+            "url"
+          ]
+        }
+      },
+      "required": [
+        "mosque",
+        "clockFormat",
+        "tz",
+        "serverTimeUtcMs",
+        "clockWarning",
+        "prayer",
+        "hijri",
+        "eventsToday",
+        "upcoming",
+        "location",
+        "method",
+        "announcement",
+        "connection"
+      ]
+    },
+    "ClientPayload.auth.pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "qr",
+            "code"
+          ]
+        },
+        "pairToken": {
+          "$ref": "#/$defs/Secret256"
+        },
+        "code": {
+          "$ref": "#/$defs/PairCode"
+        },
+        "deviceName": {
+          "$ref": "#/$defs/DeviceName"
+        }
+      },
+      "required": [
+        "method",
+        "deviceName"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "qr"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "pairToken"
+            ],
+            "properties": {
+              "pairToken": true,
+              "code": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "code"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": true,
+              "pairToken": false
+            }
+          }
+        }
+      ]
+    },
+    "ClientPayload.auth.resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceToken": {
+          "$ref": "#/$defs/Secret256"
+        }
+      },
+      "required": [
+        "deviceToken"
+      ]
+    },
+    "ClientPayload.state.get": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "maxProperties": 0
+    },
+    "ClientPayload.slideshow.next": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.slideshow.prev": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.slideshow.first": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.slideshow.last": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.slideshow.close": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.slideshow.goto": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99999
+        },
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": [
+        "page"
+      ]
+    },
+    "ClientPayload.slideshow.blank": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.library.browse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DeckKind"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "kind",
+        "offset",
+        "limit"
+      ]
+    },
+    "ClientPayload.library.search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "kind": {
+          "$ref": "#/$defs/DeckKind"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "query",
+        "offset",
+        "limit"
+      ]
+    },
+    "ClientPayload.library.open": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DeckKind"
+        },
+        "id": {
+          "$ref": "#/$defs/DeckId"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "ClientPayload.tracker.open": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rakahs": {
+          "$ref": "#/$defs/Rakahs"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.tracker.close": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.tracker.next": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.tracker.prev": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.tracker.reset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ifRev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ClientPayload.tracker.setRakahs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rakahs": {
+          "$ref": "#/$defs/Rakahs"
+        }
+      },
+      "required": [
+        "rakahs"
+      ]
+    },
+    "ClientPayload.announcement.set": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "ClientPayload.hijri.correction.set": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "enum": [
+            -1,
+            0,
+            1
+          ]
+        },
+        "forMonth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "year": {
+              "type": "integer",
+              "minimum": 1300,
+              "maximum": 1700
+            },
+            "month": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "year",
+            "month"
+          ]
+        }
+      },
+      "required": [
+        "delta",
+        "forMonth"
+      ]
+    },
+    "ClientPayload.location.searchCities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "query",
+        "limit"
+      ]
+    },
+    "ClientPayload.location.setCity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cityId": {
+          "$ref": "#/$defs/CityId"
+        },
+        "confirmFar": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cityId"
+      ]
+    },
+    "ClientPayload.location.setCoords": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lat": {
+          "$ref": "#/$defs/Lat"
+        },
+        "lng": {
+          "$ref": "#/$defs/Lng"
+        },
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "source": {
+          "enum": [
+            "manual",
+            "gps"
+          ]
+        },
+        "accuracyM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "confirmFar": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lat",
+        "lng",
+        "source"
+      ]
+    },
+    "ClientPayload.time.sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "phoneUtcMs": {
+          "$ref": "#/$defs/UtcMs"
+        }
+      },
+      "required": [
+        "phoneUtcMs"
+      ]
+    },
+    "ClientPayload.device.forget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "maxProperties": 0
+    },
+    "ServerPayload.auth.ok": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "$ref": "#/$defs/DeviceId"
+        },
+        "deviceName": {
+          "$ref": "#/$defs/DeviceName"
+        },
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        }
+      },
+      "required": [
+        "deviceId",
+        "deviceName",
+        "epoch"
+      ]
+    },
+    "ServerPayload.auth.paired": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "$ref": "#/$defs/DeviceId"
+        },
+        "deviceName": {
+          "$ref": "#/$defs/DeviceName"
+        },
+        "deviceToken": {
+          "$ref": "#/$defs/Secret256"
+        },
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        }
+      },
+      "required": [
+        "deviceId",
+        "deviceName",
+        "deviceToken",
+        "epoch"
+      ]
+    },
+    "ServerPayload.ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rev": {
+          "$ref": "#/$defs/Rev"
+        }
+      },
+      "required": []
+    },
+    "ServerPayload.error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "messageAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+        },
+        "retryAfterSec": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "attemptsLeft": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "distanceKm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20040
+        },
+        "currentRev": {
+          "$ref": "#/$defs/Rev"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_./-]+$"
+        }
+      },
+      "required": [
+        "code",
+        "messageAr"
+      ]
+    },
+    "ServerPayload.state.snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        },
+        "rev": {
+          "$ref": "#/$defs/Rev"
+        },
+        "dashboard": {
+          "$ref": "#/$defs/Dashboard"
+        },
+        "slideshow": {
+          "$ref": "#/$defs/Slideshow"
+        },
+        "tracker": {
+          "$ref": "#/$defs/Tracker"
+        }
+      },
+      "required": [
+        "epoch",
+        "rev",
+        "dashboard",
+        "slideshow",
+        "tracker"
+      ]
+    },
+    "ServerPayload.state.dashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        },
+        "rev": {
+          "$ref": "#/$defs/Rev"
+        },
+        "dashboard": {
+          "$ref": "#/$defs/Dashboard"
+        }
+      },
+      "required": [
+        "epoch",
+        "rev",
+        "dashboard"
+      ]
+    },
+    "ServerPayload.state.slideshow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        },
+        "rev": {
+          "$ref": "#/$defs/Rev"
+        },
+        "slideshow": {
+          "$ref": "#/$defs/Slideshow"
+        }
+      },
+      "required": [
+        "epoch",
+        "rev",
+        "slideshow"
+      ]
+    },
+    "ServerPayload.state.tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/Epoch"
+        },
+        "rev": {
+          "$ref": "#/$defs/Rev"
+        },
+        "tracker": {
+          "$ref": "#/$defs/Tracker"
+        }
+      },
+      "required": [
+        "epoch",
+        "rev",
+        "tracker"
+      ]
+    },
+    "ServerPayload.library.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/DeckKind"
+              },
+              "id": {
+                "$ref": "#/$defs/DeckId"
+              },
+              "titleAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "subtitleAr": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "review": {
+                "enum": [
+                  "reviewed",
+                  "unreviewed"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "titleAr",
+              "review"
+            ]
+          }
+        }
+      },
+      "required": [
+        "offset",
+        "total",
+        "items"
+      ]
+    },
+    "ServerPayload.location.cities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cityId": {
+                "$ref": "#/$defs/CityId"
+              },
+              "nameAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "nameEn": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "countryCode": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2,
+                "pattern": "^[A-Z]{2}$"
+              },
+              "adminAr": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 80,
+                "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+              },
+              "lat": {
+                "$ref": "#/$defs/Lat"
+              },
+              "lng": {
+                "$ref": "#/$defs/Lng"
+              },
+              "tz": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$"
+              }
+            },
+            "required": [
+              "cityId",
+              "nameAr",
+              "countryCode",
+              "lat",
+              "lng",
+              "tz"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "ServerPayload.time.synced": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "offsetMs": {
+          "type": "integer",
+          "minimum": -3153600000000,
+          "maximum": 3153600000000
+        },
+        "applied": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "offsetMs",
+        "applied"
+      ]
+    },
+    "ServerPayload.session.closing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "revoked",
+            "forgotten",
+            "server_shutdown",
+            "replaced",
+            "pairing_rotated"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "ClientType": {
+      "description": "Every message the phone may send. Anything else is answered with unknown_type (or wall_only for reserved wall-only names). Deny by default.",
+      "enum": [
+        "auth.pair",
+        "auth.resume",
+        "state.get",
+        "slideshow.next",
+        "slideshow.prev",
+        "slideshow.first",
+        "slideshow.last",
+        "slideshow.close",
+        "slideshow.goto",
+        "slideshow.blank",
+        "library.browse",
+        "library.search",
+        "library.open",
+        "tracker.open",
+        "tracker.close",
+        "tracker.next",
+        "tracker.prev",
+        "tracker.reset",
+        "tracker.setRakahs",
+        "announcement.set",
+        "hijri.correction.set",
+        "location.searchCities",
+        "location.setCity",
+        "location.setCoords",
+        "time.sync",
+        "device.forget"
+      ]
+    },
+    "ServerType": {
+      "enum": [
+        "auth.ok",
+        "auth.paired",
+        "ack",
+        "error",
+        "state.snapshot",
+        "state.dashboard",
+        "state.slideshow",
+        "state.tracker",
+        "library.result",
+        "location.cities",
+        "time.synced",
+        "session.closing"
+      ]
+    },
+    "ClientMessage": {
+      "description": "Phone -> wall. One JSON object per WebSocket text frame.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "type": {
+          "$ref": "#/$defs/ClientType"
+        },
+        "id": {
+          "$ref": "#/$defs/MsgId"
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "payload"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "auth.pair"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.auth.pair"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "auth.resume"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.auth.resume"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "state.get"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.state.get"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.next"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.next"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.prev"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.prev"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.first"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.first"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.last"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.last"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.close"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.close"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.goto"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.goto"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slideshow.blank"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.slideshow.blank"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "library.browse"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.library.browse"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "library.search"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.library.search"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "library.open"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.library.open"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.open"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.open"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.close"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.close"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.next"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.next"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.prev"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.prev"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.reset"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.reset"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tracker.setRakahs"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.tracker.setRakahs"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "announcement.set"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.announcement.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "hijri.correction.set"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.hijri.correction.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location.searchCities"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.location.searchCities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location.setCity"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.location.setCity"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location.setCoords"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.location.setCoords"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "time.sync"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.time.sync"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "device.forget"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ClientPayload.device.forget"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ServerMessage": {
+      "description": "Wall -> phone. \"re\" carries the id of the client message this answers; it is required on direct replies and present on errors and snapshots that answer a request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "$ref": "#/$defs/ProtocolVersion"
+        },
+        "type": {
+          "$ref": "#/$defs/ServerType"
+        },
+        "id": {
+          "$ref": "#/$defs/MsgId"
+        },
+        "re": {
+          "$ref": "#/$defs/MsgId"
+        },
+        "payload": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "payload"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "auth.ok"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.auth.ok"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "auth.paired"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.auth.paired"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ack"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.ack"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "error"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.error"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "state.snapshot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.state.snapshot"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "state.dashboard"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.state.dashboard"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "state.slideshow"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.state.slideshow"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "state.tracker"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.state.tracker"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "library.result"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.library.result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location.cities"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.location.cities"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "time.synced"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.time.synced"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "session.closing"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.session.closing"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "auth.ok",
+                  "auth.paired",
+                  "ack",
+                  "library.result",
+                  "location.cities",
+                  "time.synced"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "re"
+            ],
+            "properties": {
+              "re": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

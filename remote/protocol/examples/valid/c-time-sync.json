@@ -1,0 +1,12 @@
+{
+  "description": "One-tap time sync from the phone clock.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "time.sync",
+    "id": "c-time-sync",
+    "payload": {
+      "phoneUtcMs": 1765440001234
+    }
+  }
+}

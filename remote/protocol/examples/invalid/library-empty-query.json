@@ -1,0 +1,20 @@
+{
+  "description": "Empty search.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.search",
+    "id": "c-library-search",
+    "payload": {
+      "query": "",
+      "offset": 0,
+      "limit": 60
+    }
+  },
+  "expect": [
+    {
+      "keyword": "minLength",
+      "instancePath": "/payload/query"
+    }
+  ]
+}

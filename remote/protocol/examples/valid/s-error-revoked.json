@@ -1,0 +1,14 @@
+{
+  "description": "Device token was revoked on the wall.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-auth-resume",
+    "payload": {
+      "code": "token_revoked",
+      "messageAr": "تم إلغاء اقتران هذا الهاتف — أعد الاقتران من الشاشة"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "description": "Tracker push.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.tracker",
+    "id": "s-state-tracker",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 41,
+      "tracker": {
+        "open": true,
+        "rakahs": 4,
+        "phase": "tasbih",
+        "rakah": 4,
+        "displayOnly": false,
+        "prayer": "isha"
+      }
+    }
+  }
+}

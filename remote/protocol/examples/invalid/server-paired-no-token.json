@@ -1,0 +1,21 @@
+{
+  "description": "auth.paired must carry the device token.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "auth.paired",
+    "id": "s-auth-paired",
+    "re": "c-1",
+    "payload": {
+      "deviceId": "d_0a1b2c3d4e5f6071",
+      "deviceName": "هاتف",
+      "epoch": "9f1c2a7b3e4d5f60"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

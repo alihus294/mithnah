@@ -1,0 +1,15 @@
+{
+  "description": "Location more than 50 km from the current one: ask, never block.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-location-setcity",
+    "payload": {
+      "code": "confirm_required",
+      "messageAr": "الموقع الجديد يبعد ١٢٠ كم — هل أنت متأكد؟",
+      "distanceKm": 120.4
+    }
+  }
+}

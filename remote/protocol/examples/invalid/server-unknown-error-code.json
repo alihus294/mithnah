@@ -1,0 +1,19 @@
+{
+  "description": "Error codes are a closed list.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "payload": {
+      "code": "oops",
+      "messageAr": "خطأ"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/code"
+    }
+  ]
+}

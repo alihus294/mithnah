@@ -1,0 +1,12 @@
+{
+  "description": "Previous page, guarded by the revision the phone last saw.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.prev",
+    "id": "c-slideshow-prev",
+    "payload": {
+      "ifRev": 812
+    }
+  }
+}

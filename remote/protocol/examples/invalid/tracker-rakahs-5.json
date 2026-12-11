@@ -1,0 +1,18 @@
+{
+  "description": "Rakahs are 2, 3 or 4.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.open",
+    "id": "c-tracker-open",
+    "payload": {
+      "rakahs": 5
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/rakahs"
+    }
+  ]
+}

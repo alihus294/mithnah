@@ -1,0 +1,18 @@
+{
+  "description": "Time in seconds, not milliseconds (year 1970).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "time.sync",
+    "id": "c-time-sync",
+    "payload": {
+      "phoneUtcMs": 1765440001
+    }
+  },
+  "expect": [
+    {
+      "keyword": "minimum",
+      "instancePath": "/payload/phoneUtcMs"
+    }
+  ]
+}

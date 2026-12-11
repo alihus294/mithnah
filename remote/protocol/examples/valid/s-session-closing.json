@@ -1,0 +1,12 @@
+{
+  "description": "Sent just before the server closes the socket.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "session.closing",
+    "id": "s-session-closing",
+    "payload": {
+      "reason": "revoked"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Hijri +1 for the current month only.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "hijri.correction.set",
+    "id": "c-hijri-correction-set",
+    "payload": {
+      "delta": 1,
+      "forMonth": {
+        "year": 1447,
+        "month": 6
+      }
+    }
+  }
+}

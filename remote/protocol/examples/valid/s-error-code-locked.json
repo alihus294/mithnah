@@ -1,0 +1,14 @@
+{
+  "description": "Sixth attempt on one code: the code is burnt and the wall shows a new one.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-auth-pair-code",
+    "payload": {
+      "code": "pair_code_locked",
+      "messageAr": "تم إيقاف هذا الرمز — استخدم الرمز الجديد الظاهر على الشاشة"
+    }
+  }
+}

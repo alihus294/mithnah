@@ -1,0 +1,12 @@
+{
+  "description": "Previous rakah.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.prev",
+    "id": "c-tracker-prev",
+    "payload": {
+      "ifRev": 40
+    }
+  }
+}

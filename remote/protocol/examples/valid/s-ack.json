@@ -1,0 +1,13 @@
+{
+  "description": "Command accepted; rev is the state revision that reflects it.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "ack",
+    "id": "s-ack",
+    "re": "c-slideshow-next",
+    "payload": {
+      "rev": 813
+    }
+  }
+}

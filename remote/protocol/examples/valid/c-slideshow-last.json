@@ -1,0 +1,10 @@
+{
+  "description": "Last page.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.last",
+    "id": "c-slideshow-last",
+    "payload": {}
+  }
+}

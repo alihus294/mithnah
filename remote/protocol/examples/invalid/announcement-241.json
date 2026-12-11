@@ -1,0 +1,18 @@
+{
+  "description": "Announcement longer than 240 code points.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "ااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااااا"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maxLength",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

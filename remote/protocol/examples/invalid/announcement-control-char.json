@@ -1,0 +1,18 @@
+{
+  "description": "Control characters are refused.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": "سطر\u0007"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/text"
+    }
+  ]
+}

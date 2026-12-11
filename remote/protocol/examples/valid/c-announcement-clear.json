@@ -1,0 +1,12 @@
+{
+  "description": "Clear the announcement.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "announcement.set",
+    "id": "c-announcement-set",
+    "payload": {
+      "text": ""
+    }
+  }
+}

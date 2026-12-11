@@ -1,0 +1,14 @@
+{
+  "description": "Time sync result.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": -93000,
+      "applied": true
+    }
+  }
+}

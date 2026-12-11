@@ -1,0 +1,16 @@
+{
+  "description": "goto without page.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.goto",
+    "id": "c-slideshow-goto",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

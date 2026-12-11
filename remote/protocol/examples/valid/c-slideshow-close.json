@@ -1,0 +1,12 @@
+{
+  "description": "Close the slideshow (sent only after the two-tap confirm on the phone).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.close",
+    "id": "c-slideshow-close",
+    "payload": {
+      "ifRev": 812
+    }
+  }
+}

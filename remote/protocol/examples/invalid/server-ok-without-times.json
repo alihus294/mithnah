@@ -1,0 +1,79 @@
+{
+  "description": "status ok must carry times.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.dashboard",
+    "id": "s-state-dashboard",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 2,
+      "dashboard": {
+        "mosque": {
+          "nameAr": "مسجد الإمام الحسين عليه السلام",
+          "imamNameAr": "الشيخ أحمد"
+        },
+        "clockFormat": "12",
+        "tz": "Asia/Riyadh",
+        "serverTimeUtcMs": 1765440000000,
+        "clockWarning": "none",
+        "prayer": {
+          "status": "ok",
+          "date": "2025-12-11",
+          "next": null
+        },
+        "hijri": {
+          "year": 1447,
+          "month": 6,
+          "day": 20,
+          "monthNameAr": "جمادى الآخرة",
+          "correction": 0,
+          "nightOf": false
+        },
+        "eventsToday": [
+          {
+            "id": "fatima-zahra-birth",
+            "kind": "wiladah",
+            "titleAr": "ولادة السيدة فاطمة الزهراء عليها السلام"
+          }
+        ],
+        "upcoming": [
+          {
+            "id": "imam-ali-birth",
+            "kind": "wiladah",
+            "titleAr": "ولادة الإمام علي عليه السلام",
+            "hijri": {
+              "year": 1447,
+              "month": 7,
+              "day": 13
+            },
+            "daysAway": 23
+          }
+        ],
+        "location": {
+          "nameAr": "القطيف",
+          "lat": 26.5196,
+          "lng": 50.0115,
+          "cityId": 109435
+        },
+        "method": {
+          "id": "Jafari",
+          "nameAr": "الجعفري (معهد الجيوفيزياء، قم)"
+        },
+        "announcement": {
+          "text": "محاضرة ليلة الجمعة بعد صلاة العشاء",
+          "enabled": true
+        },
+        "connection": {
+          "url": "http://192.168.1.20:3100/"
+        }
+      }
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload/dashboard/prayer"
+    }
+  ]
+}

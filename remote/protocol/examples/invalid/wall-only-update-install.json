@@ -1,0 +1,16 @@
+{
+  "description": "Update install is wall-only.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "update.install",
+    "id": "c-update-install",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/type"
+    }
+  ]
+}

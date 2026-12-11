@@ -1,0 +1,18 @@
+{
+  "description": "Negative page.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.goto",
+    "id": "c-slideshow-goto",
+    "payload": {
+      "page": -1
+    }
+  },
+  "expect": [
+    {
+      "keyword": "minimum",
+      "instancePath": "/payload/page"
+    }
+  ]
+}

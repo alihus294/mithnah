@@ -1,0 +1,12 @@
+{
+  "description": "Change rakahs without opening.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.setRakahs",
+    "id": "c-tracker-setRakahs",
+    "payload": {
+      "rakahs": 3
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Message id with a space.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "bad id",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/id"
+    }
+  ]
+}

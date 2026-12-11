@@ -1,0 +1,14 @@
+{
+  "description": "Phone tried a reserved wall-only name (e.g. app.quit).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-x",
+    "payload": {
+      "code": "wall_only",
+      "messageAr": "هذا الإجراء متاح من شاشة المسجد فقط"
+    }
+  }
+}

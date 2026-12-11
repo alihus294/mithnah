@@ -1,0 +1,15 @@
+{
+  "description": "Command rate exceeded.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-slideshow-next",
+    "payload": {
+      "code": "rate_limited",
+      "messageAr": "طلبات كثيرة — انتظر قليلاً",
+      "retryAfterSec": 2
+    }
+  }
+}

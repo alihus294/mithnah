@@ -1,0 +1,10 @@
+{
+  "description": "Refresh button / reconnect: ask for a full snapshot.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "state.get",
+    "id": "c-state-get",
+    "payload": {}
+  }
+}

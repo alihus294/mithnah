@@ -1,0 +1,20 @@
+{
+  "description": "Latitude out of range.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 91,
+      "lng": 50,
+      "source": "manual"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maximum",
+      "instancePath": "/payload/lat"
+    }
+  ]
+}

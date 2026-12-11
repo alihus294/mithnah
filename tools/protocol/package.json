@@ -1,0 +1,16 @@
+{
+  "name": "mithnah-protocol-validate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Validates remote/protocol examples and the README mapping table against remote-protocol.schema.json",
+  "type": "module",
+  "scripts": {
+    "check": "node validate.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.20.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

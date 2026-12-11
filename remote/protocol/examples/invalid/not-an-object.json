@@ -1,0 +1,15 @@
+{
+  "description": "A JSON array is not a message.",
+  "direction": "client",
+  "message": [
+    1,
+    2,
+    3
+  ],
+  "expect": [
+    {
+      "keyword": "type",
+      "instancePath": ""
+    }
+  ]
+}

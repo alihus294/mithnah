@@ -1,0 +1,16 @@
+{
+  "description": "Message id longer than 36.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "maxLength",
+      "instancePath": "/id"
+    }
+  ]
+}

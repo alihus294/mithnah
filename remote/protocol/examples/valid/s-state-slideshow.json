@@ -1,0 +1,25 @@
+{
+  "description": "Slideshow push after any change, from wall keys or any phone.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.slideshow",
+    "id": "s-state-slideshow",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 813,
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل",
+          "subtitleAr": "مفاتيح الجنان"
+        },
+        "page": 5,
+        "pageCount": 87,
+        "blanked": false
+      }
+    }
+  }
+}

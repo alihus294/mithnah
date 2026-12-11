@@ -1,0 +1,18 @@
+{
+  "description": "Non-boolean on (old app toggled on this).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.blank",
+    "id": "c-slideshow-blank",
+    "payload": {
+      "on": "true"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "type",
+      "instancePath": "/payload/on"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "description": "Coordinates (manual entry or, where the browser allows it, GPS) after the far-move confirmation.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 26.5196,
+      "lng": 50.0115,
+      "nameAr": "القطيف",
+      "source": "gps",
+      "accuracyM": 12,
+      "confirmFar": true
+    }
+  }
+}

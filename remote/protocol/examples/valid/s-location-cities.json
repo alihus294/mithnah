@@ -1,0 +1,24 @@
+{
+  "description": "City search results from the bundled offline database.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.cities",
+    "id": "s-location-cities",
+    "re": "c-location-search",
+    "payload": {
+      "items": [
+        {
+          "cityId": 109435,
+          "nameAr": "القطيف",
+          "nameEn": "Al Qatif",
+          "countryCode": "SA",
+          "adminAr": "المنطقة الشرقية",
+          "lat": 26.5196,
+          "lng": 50.0115,
+          "tz": "Asia/Riyadh"
+        }
+      ]
+    }
+  }
+}

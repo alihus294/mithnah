@@ -1,0 +1,12 @@
+{
+  "description": "First message of every later connection: the stored 256-bit device token.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.resume",
+    "id": "c-auth-resume",
+    "payload": {
+      "deviceToken": "q3Z9xT_0bLk-7mWv2RyHc5JfNp8sDgAeUiOo1KtYrE4"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Toggle blank (no \"on\").",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.blank",
+    "id": "c-slideshow-blank",
+    "payload": {}
+  }
+}

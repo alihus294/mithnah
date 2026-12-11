@@ -1,0 +1,18 @@
+{
+  "description": "PIN change is wall-only.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "pin.set",
+    "id": "c-pin-set",
+    "payload": {
+      "pin": "1234"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/type"
+    }
+  ]
+}

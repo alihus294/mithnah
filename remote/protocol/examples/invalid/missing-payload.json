@@ -1,0 +1,15 @@
+{
+  "description": "payload is required even when empty.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "c-slideshow-next"
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": ""
+    }
+  ]
+}

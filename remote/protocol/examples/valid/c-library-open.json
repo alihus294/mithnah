@@ -1,0 +1,13 @@
+{
+  "description": "Open a deck on the wall.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "library.open",
+    "id": "c-library-open",
+    "payload": {
+      "kind": "dua",
+      "id": "kumayl"
+    }
+  }
+}

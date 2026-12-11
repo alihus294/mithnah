@@ -1,0 +1,13 @@
+{
+  "description": "Unsolicited error (no re), e.g. auth timeout before the connection is closed.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "payload": {
+      "code": "auth_required",
+      "messageAr": "انتهت مهلة الدخول"
+    }
+  }
+}

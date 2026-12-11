@@ -1,0 +1,18 @@
+{
+  "description": "Old slideshow-command shape with index is rejected.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "c-slideshow-next",
+    "payload": {
+      "index": 3
+    }
+  },
+  "expect": [
+    {
+      "keyword": "additionalProperties",
+      "instancePath": "/payload"
+    }
+  ]
+}

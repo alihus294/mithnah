@@ -1,0 +1,22 @@
+{
+  "description": "Hijri correction is -1, 0 or +1.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "hijri.correction.set",
+    "id": "c-hijri-correction-set",
+    "payload": {
+      "delta": 2,
+      "forMonth": {
+        "year": 1447,
+        "month": 6
+      }
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/delta"
+    }
+  ]
+}

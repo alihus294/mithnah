@@ -1,0 +1,14 @@
+{
+  "description": "First message after scanning the wall QR: one-time pair token (taken from the URL fragment, never sent in a URL).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "qr",
+      "pairToken": "Vb6kP2_xQ9mZr-Lc3nWt7HsYd0AeJfGu5oKiR1TyNq8",
+      "deviceName": "هاتف الإمام"
+    }
+  }
+}

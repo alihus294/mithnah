@@ -1,0 +1,15 @@
+{
+  "description": "Wrong 6-digit code; schema-valid message, refused at runtime.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-auth-pair-code",
+    "payload": {
+      "code": "auth_failed",
+      "messageAr": "رمز الاقتران غير صحيح — تبقّى ٤ محاولات",
+      "attemptsLeft": 4
+    }
+  }
+}

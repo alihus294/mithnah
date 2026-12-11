@@ -1,0 +1,17 @@
+{
+  "description": "A token is never a top-level envelope field (auth goes in auth.* payloads only).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.next",
+    "id": "c-slideshow-next",
+    "payload": {},
+    "token": "q3Z9xT_0bLk-7mWv2RyHc5JfNp8sDgAeUiOo1KtYrE4"
+  },
+  "expect": [
+    {
+      "keyword": "additionalProperties",
+      "instancePath": ""
+    }
+  ]
+}

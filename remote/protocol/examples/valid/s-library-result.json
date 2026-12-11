@@ -1,0 +1,29 @@
+{
+  "description": "One library page.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "library.result",
+    "id": "s-library-result",
+    "re": "c-library-search",
+    "payload": {
+      "offset": 0,
+      "total": 2,
+      "items": [
+        {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل",
+          "subtitleAr": "مفاتيح الجنان",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "kumayl-short",
+          "titleAr": "دعاء كميل (مختصر)",
+          "review": "unreviewed"
+        }
+      ]
+    }
+  }
+}

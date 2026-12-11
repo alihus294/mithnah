@@ -1,0 +1,13 @@
+{
+  "description": "Search the bundled offline city list.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.searchCities",
+    "id": "c-location-searchCities",
+    "payload": {
+      "query": "القطيف",
+      "limit": 10
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "description": "ifRev was stale.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-slideshow-close",
+    "payload": {
+      "code": "conflict",
+      "messageAr": "تغيّر العرض — تم التحديث",
+      "currentRev": 815
+    }
+  }
+}

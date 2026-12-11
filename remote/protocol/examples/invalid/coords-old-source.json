@@ -1,0 +1,20 @@
+{
+  "description": "Old source value phone-gps.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 26.5,
+      "lng": 50,
+      "source": "phone-gps"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/source"
+    }
+  ]
+}

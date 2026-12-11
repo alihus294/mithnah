@@ -1,0 +1,128 @@
+{
+  "description": "Full state, sent after auth and in reply to state.get.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "state.snapshot",
+    "id": "s-state-snapshot",
+    "re": "c-state-get",
+    "payload": {
+      "epoch": "9f1c2a7b3e4d5f60",
+      "rev": 812,
+      "dashboard": {
+        "mosque": {
+          "nameAr": "مسجد الإمام الحسين عليه السلام",
+          "imamNameAr": "الشيخ أحمد"
+        },
+        "clockFormat": "12",
+        "tz": "Asia/Riyadh",
+        "serverTimeUtcMs": 1765440000000,
+        "clockWarning": "none",
+        "prayer": {
+          "status": "ok",
+          "date": "2025-12-11",
+          "times": {
+            "fajr": {
+              "utcMs": 1765421400000,
+              "local": "05:50"
+            },
+            "sunrise": {
+              "utcMs": 1765425600000,
+              "local": "07:00"
+            },
+            "dhuhr": {
+              "utcMs": 1765446300000,
+              "local": "12:45"
+            },
+            "asr": {
+              "utcMs": 1765458000000,
+              "local": "16:00"
+            },
+            "maghrib": {
+              "utcMs": 1765467900000,
+              "local": "18:45"
+            },
+            "isha": {
+              "utcMs": 1765471500000,
+              "local": "19:45"
+            },
+            "midnight": {
+              "utcMs": 1765490400000,
+              "local": "01:00"
+            }
+          },
+          "next": {
+            "name": "dhuhr",
+            "utcMs": 1765446300000,
+            "local": "12:45"
+          }
+        },
+        "hijri": {
+          "year": 1447,
+          "month": 6,
+          "day": 20,
+          "monthNameAr": "جمادى الآخرة",
+          "correction": 0,
+          "nightOf": false
+        },
+        "eventsToday": [
+          {
+            "id": "fatima-zahra-birth",
+            "kind": "wiladah",
+            "titleAr": "ولادة السيدة فاطمة الزهراء عليها السلام"
+          }
+        ],
+        "upcoming": [
+          {
+            "id": "imam-ali-birth",
+            "kind": "wiladah",
+            "titleAr": "ولادة الإمام علي عليه السلام",
+            "hijri": {
+              "year": 1447,
+              "month": 7,
+              "day": 13
+            },
+            "daysAway": 23
+          }
+        ],
+        "location": {
+          "nameAr": "القطيف",
+          "lat": 26.5196,
+          "lng": 50.0115,
+          "cityId": 109435
+        },
+        "method": {
+          "id": "Jafari",
+          "nameAr": "الجعفري (معهد الجيوفيزياء، قم)"
+        },
+        "announcement": {
+          "text": "محاضرة ليلة الجمعة بعد صلاة العشاء",
+          "enabled": true
+        },
+        "connection": {
+          "url": "http://192.168.1.20:3100/"
+        }
+      },
+      "slideshow": {
+        "active": true,
+        "deck": {
+          "kind": "dua",
+          "id": "kumayl",
+          "titleAr": "دعاء كميل",
+          "subtitleAr": "مفاتيح الجنان"
+        },
+        "page": 4,
+        "pageCount": 87,
+        "blanked": false
+      },
+      "tracker": {
+        "open": true,
+        "rakahs": 4,
+        "phase": "rakah",
+        "rakah": 2,
+        "displayOnly": false,
+        "prayer": "isha"
+      }
+    }
+  }
+}

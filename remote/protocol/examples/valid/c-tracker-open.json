@@ -1,0 +1,12 @@
+{
+  "description": "Rakah button 4: set rakahs and open in one message.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "tracker.open",
+    "id": "c-tracker-open",
+    "payload": {
+      "rakahs": 4
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Envelope version 2 does not exist.",
+  "direction": "client",
+  "message": {
+    "v": 2,
+    "type": "slideshow.next",
+    "id": "c-slideshow-next",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "const",
+      "instancePath": "/v"
+    }
+  ]
+}

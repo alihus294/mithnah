@@ -1,0 +1,18 @@
+{
+  "description": "Correction must name the month it applies to.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "hijri.correction.set",
+    "id": "c-hijri-correction-set",
+    "payload": {
+      "delta": 1
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

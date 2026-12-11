@@ -1,0 +1,15 @@
+{
+  "description": "Envelope without v.",
+  "direction": "client",
+  "message": {
+    "type": "slideshow.next",
+    "id": "c-slideshow-next",
+    "payload": {}
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": ""
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "description": "Direct replies must carry re.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "ack",
+    "id": "s-ack",
+    "payload": {
+      "rev": 1
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": ""
+    }
+  ]
+}

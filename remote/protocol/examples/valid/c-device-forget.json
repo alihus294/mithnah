@@ -1,0 +1,10 @@
+{
+  "description": "Logout: revoke this phone's own device token.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "device.forget",
+    "id": "c-device-forget",
+    "payload": {}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "First page.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.first",
+    "id": "c-slideshow-first",
+    "payload": {}
+  }
+}

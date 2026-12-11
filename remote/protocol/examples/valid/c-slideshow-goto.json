@@ -1,0 +1,12 @@
+{
+  "description": "Jump to page 10 (0-based 9).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "slideshow.goto",
+    "id": "c-slideshow-goto",
+    "payload": {
+      "page": 9
+    }
+  }
+}

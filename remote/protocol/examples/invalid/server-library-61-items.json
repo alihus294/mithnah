@@ -1,0 +1,388 @@
+{
+  "description": "Library pages hold at most 60 items.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "library.result",
+    "id": "s-library-result",
+    "re": "c-1",
+    "payload": {
+      "offset": 0,
+      "total": 61,
+      "items": [
+        {
+          "kind": "dua",
+          "id": "d0",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d1",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d2",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d3",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d4",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d5",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d6",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d7",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d8",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d9",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d10",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d11",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d12",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d13",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d14",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d15",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d16",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d17",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d18",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d19",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d20",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d21",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d22",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d23",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d24",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d25",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d26",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d27",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d28",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d29",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d30",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d31",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d32",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d33",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d34",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d35",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d36",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d37",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d38",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d39",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d40",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d41",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d42",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d43",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d44",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d45",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d46",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d47",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d48",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d49",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d50",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d51",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d52",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d53",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d54",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d55",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d56",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d57",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d58",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d59",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        },
+        {
+          "kind": "dua",
+          "id": "d60",
+          "titleAr": "دعاء",
+          "review": "reviewed"
+        }
+      ]
+    }
+  },
+  "expect": [
+    {
+      "keyword": "maxItems",
+      "instancePath": "/payload/items"
+    }
+  ]
+}

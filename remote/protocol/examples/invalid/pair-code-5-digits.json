@@ -1,0 +1,20 @@
+{
+  "description": "Fallback code must be 6 digits.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "code",
+      "code": "12345",
+      "deviceName": "هاتف"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "pattern",
+      "instancePath": "/payload/code"
+    }
+  ]
+}

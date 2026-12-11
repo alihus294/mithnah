@@ -1,0 +1,19 @@
+{
+  "description": "qr method without pairToken.",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "auth.pair",
+    "id": "c-auth-pair",
+    "payload": {
+      "method": "qr",
+      "deviceName": "هاتف"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}
