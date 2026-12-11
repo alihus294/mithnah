@@ -65,13 +65,21 @@ jobs:
           Test-Path "$env:QT_ROOT_DIR\include\QtGui\5.15.2\QtGui\private\qtextengine_p.h"
           [System.Environment]::OSVersion.VersionString
 
+      - name: Fetch HarfBuzz 15.0.0 source (SHA-256 checked) for path B
+        shell: pwsh
+        run: |
+          $hb = (python spikes/arabic/hb15/fetch.py).Trim()
+          if ($LASTEXITCODE) { throw "fetch.py failed" }
+          "HB_SRC=$hb" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "HarfBuzz source: $hb"
+
       - name: Build arabic-render
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
           cmake -S spikes/arabic/render -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DHARFBUZZ_SRC="$env:HB_SRC"
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4 --verbose
           if ($LASTEXITCODE) { exit 1 }
@@ -85,15 +93,18 @@ jobs:
           $exe = "build/arabic-render.exe"
           $common = @('--strings', 'spikes/arabic/strings.json', '--fonts', 'spikes/arabic/fonts')
           $pol = @('--policy', 'spikes/arabic/line-box-policy.json')
-          # label, Qt platform argument, hinting
+          # label, Qt platform argument, hinting, shaper (qt = path A: QTextLayout with Qt's bundled HarfBuzz 1.7.4; hb = path B: HarfBuzz 15.0.0 in the app + QGlyphRun)
           $runs = @(
-            @('default-hintdefault', 'windows', 'default'),
-            @('default-hintnone',    'windows', 'none'),
-            @('freetype-hintnone',   'windows:fontengine=freetype', 'none'))
+            @('default-hintdefault',    'windows', 'default', 'qt'),
+            @('default-hintnone',       'windows', 'none',    'qt'),
+            @('freetype-hintnone',      'windows:fontengine=freetype', 'none', 'qt'),
+            @('hb-default-hintdefault', 'windows', 'default', 'hb'),
+            @('hb-default-hintnone',    'windows', 'none',    'hb'),
+            @('hb-freetype-hintnone',   'windows:fontengine=freetype', 'none', 'hb'))
           foreach ($r in $runs) {
             foreach ($policy in @($false, $true)) {
               $label = $r[0] + $(if ($policy) { '-policy' } else { '' })
-              $cmdArgs = @('-platform', $r[1]) + $common + @('--hinting', $r[2], '--out', "out/arabic/windows/$label", '--label', "windows-$label")
+              $cmdArgs = @('-platform', $r[1]) + $common + @('--hinting', $r[2], '--shaper', $r[3], '--out', "out/arabic/windows/$label", '--label', "windows-$label")
               if ($policy) { $cmdArgs += $pol }
               "== $exe $($cmdArgs -join ' ')"
               & $exe @args

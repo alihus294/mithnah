@@ -8,6 +8,9 @@
 #include <QCoreApplication>
 #include <QColor>
 #include <cmath>
+#ifdef USE_APP_HARFBUZZ
+#include <hb.h>
+#endif
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -25,7 +28,10 @@
 #include <QTextLine>
 #include <QTextOption>
 #include <QTextStream>
+#include <QGlyphRun>
+#include <QRawFont>
 #include <private/qfontengine_p.h>
+#include <private/qrawfont_p.h>
 #include <private/qtextengine_p.h>
 
 namespace {
@@ -86,7 +92,7 @@ struct Font {
 };
 
 struct Options {
-    QString strings, fontsDir, out, policy, label = QStringLiteral("run");
+    QString strings, fontsDir, out, policy, shaper = QStringLiteral("qt"), label = QStringLiteral("run");
     bool hintingNone = true;
     int pixelSize = 56;
     int wrapWidth = 1600;
@@ -162,6 +168,184 @@ QJsonObject dumpItems(QTextLayout& tl, QJsonObject* engineInfo, QSet<QString>* m
     return res;
 }
 
+
+#ifdef USE_APP_HARFBUZZ
+// ---------------------------------------------------------------------------------------------------------------------
+// Path B: the application owns the shaper. Qt only itemizes (bidi + script), then every item is shaped by the HarfBuzz linked
+// into this executable (same recipe as the Python reference: kern=on, no language, no context, RTL iff level odd), lines are
+// ordered visually (UAX #9 L2 on the item levels) and drawn with QPainter::drawGlyphRun / QRawFont. Single line, no wrapping.
+struct HbCtx {
+    QByteArray data;
+    hb_blob_t* blob = nullptr;
+    hb_face_t* face = nullptr;
+    hb_font_t* font = nullptr;
+    int upem = 1000;
+    QRawFont raw;
+};
+
+QString hbScriptTag(const QString& qtName) {
+    if (qtName == "Arabic") return "Arab";
+    if (qtName == "Common") return "Zyyy";
+    if (qtName == "Inherited") return "Zinh";
+    if (qtName == "Latin") return "Latn";
+    if (qtName == "Hebrew") return "Hebr";
+    if (qtName == "Syriac") return "Syrc";
+    if (qtName == "Thaana") return "Thaa";
+    return "Zzzz";
+}
+
+// the cluster fix-up loop of QTextEngine::shapeTextWithHarfbuzzNG (qtbase v5.15.2), glyphs in logical order
+void qtClusterMap(const QVector<uint>& clusters, int length, QVector<int>* lc, QVector<int>* cs) {
+    lc->fill(0, length);
+    cs->fill(0, clusters.size());
+    uint lastCluster = ~0u;
+    int strPos = 0, lastGlyphPos = 0;
+    for (int i = 0; i < clusters.size(); ++i) {
+        const uint c = clusters[i];
+        if (lastCluster != c) {
+            (*cs)[i] = 1;
+            while (lastCluster++ < c && strPos < length) (*lc)[strPos++] = lastGlyphPos;
+            lastGlyphPos = i;
+            lastCluster = c;
+        }
+    }
+    while (strPos < length) (*lc)[strPos++] = lastGlyphPos;
+}
+
+struct HbItem {
+    int start, length, level;
+    QVector<uint> glyphs, clusters;
+    QVector<double> adv, offx, offy;
+    double width = 0;
+};
+
+void hbRenderString(const Options& o, HbCtx& hc, const QString& text, QJsonObject& shape, int extraTop, int extraBottom, int extraSide,
+                    QImage* nat, QImage* bands, QJsonArray* lineArr) {
+    const double k = double(o.pixelSize) / hc.upem;
+    QVector<HbItem> items;
+    QJsonArray itemsJson;
+    const QJsonArray qtItems = shape.value("items").toArray();
+    for (const QJsonValue& v : qtItems) {
+        const QJsonObject qi = v.toObject();
+        HbItem it;
+        it.start = qi.value("start").toInt();
+        it.length = qi.value("length").toInt();
+        it.level = qi.value("bidi_level").toInt();
+        const QString sub = text.mid(it.start, it.length);
+        hb_buffer_t* buf = hb_buffer_create();
+        hb_buffer_add_utf16(buf, sub.utf16(), sub.size(), 0, sub.size());
+        hb_buffer_set_direction(buf, it.level % 2 ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+        hb_buffer_set_script(buf, hb_script_from_string(hbScriptTag(qi.value("script").toString()).toLatin1().constData(), -1));
+        const hb_feature_t kern = {HB_TAG('k', 'e', 'r', 'n'), 1, 0, uint(-1)};
+        hb_shape(hc.font, buf, &kern, 1);
+        if (it.level % 2) hb_buffer_reverse(buf);
+        unsigned n = 0;
+        const hb_glyph_info_t* gi = hb_buffer_get_glyph_infos(buf, &n);
+        const hb_glyph_position_t* gp = hb_buffer_get_glyph_positions(buf, &n);
+        for (unsigned i = 0; i < n; ++i) {
+            it.glyphs << gi[i].codepoint;
+            it.clusters << gi[i].cluster;
+            it.adv << gp[i].x_advance * k;
+            it.offx << gp[i].x_offset * k;
+            it.offy << gp[i].y_offset * k;
+            it.width += gp[i].x_advance * k;
+        }
+        hb_buffer_destroy(buf);
+        items << it;
+
+        QVector<int> lc, cs;
+        qtClusterMap(it.clusters, it.length, &lc, &cs);
+        QJsonObject j = qi;   // keeps start/length/script/bidi_level/flags
+        QJsonArray ga, aa, xa, ya, ca, la;
+        for (int i = 0; i < it.glyphs.size(); ++i) { ga << int(it.glyphs[i]); aa << it.adv[i]; xa << it.offx[i]; ya << -it.offy[i]; ca << cs[i]; }
+        for (int c : lc) la << c;
+        j["glyphs"] = ga; j["advances"] = aa; j["offsets_x"] = xa; j["offsets_y"] = ya;   // offsets_y: Qt convention (y down), as in the Qt dump
+        j["cluster_start"] = ca; j["log_clusters"] = la;
+        j["engine_type"] = engineTypeName(QRawFontPrivate::get(hc.raw)->fontEngine->type());
+        j["engine_family"] = hc.raw.familyName();
+        j["fallback_engine_used"] = false;
+        itemsJson << j;
+    }
+    shape["items"] = itemsJson;
+    shape["shaper"] = "app-harfbuzz";
+
+    // visual order of the items: UAX #9 rule L2 on the item levels
+    QVector<int> order(items.size());
+    for (int i = 0; i < order.size(); ++i) order[i] = i;
+    int maxLevel = 0, minOdd = 1000;
+    for (const HbItem& it : items) { maxLevel = qMax(maxLevel, it.level); if (it.level % 2) minOdd = qMin(minOdd, it.level); }
+    for (int lvl = maxLevel; lvl >= minOdd && lvl >= 1; --lvl) {
+        for (int i = 0; i < order.size();) {
+            if (items[order[i]].level < lvl) { ++i; continue; }
+            int j = i;
+            while (j < order.size() && items[order[j]].level >= lvl) ++j;
+            std::reverse(order.begin() + i, order.begin() + j);
+            i = j;
+        }
+    }
+    double total = 0;
+    for (const HbItem& it : items) total += it.width;
+
+    const int ascent = int(std::ceil(hc.raw.ascent())), descent = int(std::ceil(hc.raw.descent()));
+    const int lineH = ascent + descent;
+    const int boxH = lineH + extraTop + extraBottom;
+    const int innerW = qMax(o.wrapWidth, int(std::ceil(total)));
+    const double x0 = innerW - total;       // right aligned in the box [0, innerW]
+
+    auto drawLine = [&](QPainter& p, double ox, double baselineY) {
+        double pen = 0;
+        for (int idx : order) {
+            const HbItem& it = items[idx];
+            QGlyphRun run;
+            run.setRawFont(hc.raw);
+            QVector<quint32> gids;
+            QVector<QPointF> pos;
+            const int n = it.glyphs.size();
+            for (int q = 0; q < n; ++q) {
+                const int g = it.level % 2 ? n - 1 - q : q;      // an RTL item is drawn from its last logical glyph
+                gids << it.glyphs[g];
+                pos << QPointF(pen + it.offx[g], -it.offy[g]);
+                pen += it.adv[g];
+            }
+            run.setGlyphIndexes(gids);
+            run.setPositions(pos);
+            p.drawGlyphRun(QPointF(ox, baselineY), run);
+        }
+    };
+
+    *nat = QImage(innerW + 2 * o.margin, boxH + 2 * o.margin, QImage::Format_Grayscale8);
+    nat->fill(255);
+    {
+        QPainter p(nat);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.setPen(Qt::black);
+        drawLine(p, o.margin + x0, o.margin + extraTop + ascent);
+    }
+    *bands = QImage(innerW + 2 * o.pad, boxH + 2 * o.pad, QImage::Format_Grayscale8);
+    bands->fill(255);
+    {
+        QPainter p(bands);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.setPen(Qt::black);
+        drawLine(p, o.pad + x0, o.pad + extraTop + ascent);
+    }
+    QJsonObject lo;
+    lo["text_start"] = 0;
+    lo["text_length"] = text.size();
+    lo["box_x"] = o.pad - extraSide;
+    lo["box_y"] = o.pad;
+    lo["box_w"] = innerW + 2 * extraSide;
+    lo["box_h"] = boxH;
+    lo["band_y"] = 0;
+    lo["band_h"] = boxH + 2 * o.pad;
+    lo["line_x"] = x0;
+    lo["line_ascent"] = ascent;
+    lo["line_descent"] = descent;
+    lo["natural_width"] = total;
+    lineArr->append(lo);
+}
+#endif  // USE_APP_HARFBUZZ
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -179,12 +363,14 @@ int main(int argc, char** argv) {
         else if (a == "--out") o.out = next();
         else if (a == "--label") o.label = next();
         else if (a == "--policy") o.policy = next();
+        else if (a == "--shaper") o.shaper = next();   // qt (default): QTextLayout + the HarfBuzz 1.7.4 inside Qt;  hb: HarfBuzz linked into this app, drawn with QGlyphRun
         else if (a == "--hinting") o.hintingNone = (next() == "none");
         else if (a == "--size") o.pixelSize = next().toInt();
         else if (a == "--width") o.wrapWidth = next().toInt();
         else { err() << "unknown argument " << a << "\n"; err().flush(); return 2; }
     }
     if (o.strings.isEmpty() || o.fontsDir.isEmpty() || o.out.isEmpty()) {
+        err() << "argc=" << argc << " args=[" << args.join(" | ") << "] strings=" << o.strings << " fonts=" << o.fontsDir << " out=" << o.out << "\n";
         err() << "usage: arabic-render --strings strings.json --fonts DIR --out DIR [--label L] [--hinting none|default] [--size 56] [--width 1600] [--policy line-box-policy.json]\n";
         err().flush();
         return 2;
@@ -208,6 +394,13 @@ int main(int argc, char** argv) {
         ft.font.setKerning(true);
         fonts.append(ft);
     }
+    const bool useHb = o.shaper == "hb";
+#ifndef USE_APP_HARFBUZZ
+    if (useHb) { err() << "this build has no app HarfBuzz (configure with -DHARFBUZZ_SRC=...)\n"; err().flush(); return 2; }
+#endif
+#ifdef USE_APP_HARFBUZZ
+    QMap<QString, HbCtx> hbFonts;
+#endif
     if (fonts.isEmpty()) { err() << "no .ttf in " << o.fontsDir << "\n"; err().flush(); return 3; }
 
     // line-box policy: extra room above/below the QTextLine box, per font, in em (0 when no policy file is given)
@@ -225,6 +418,10 @@ int main(int argc, char** argv) {
     meta["command_line"] = args.join(' ');
     meta["env_QT_QPA_PLATFORM"] = QString::fromLocal8Bit(qgetenv("QT_QPA_PLATFORM"));
     meta["hinting"] = o.hintingNone ? "none" : "default";
+    meta["shaper"] = useHb ? "app-harfbuzz" : "qt-bundled-harfbuzz";
+#ifdef USE_APP_HARFBUZZ
+    meta["app_harfbuzz_version"] = QString::fromLatin1(hb_version_string());
+#endif
     meta["pixel_size"] = o.pixelSize;
     meta["wrap_width"] = o.wrapWidth;
     meta["margin"] = o.margin;
@@ -247,6 +444,30 @@ int main(int argc, char** argv) {
         QDir(o.out).mkpath("png/" + ft.key);
         QJsonObject engineInfo;
         QSet<QString> missing;
+#ifdef USE_APP_HARFBUZZ
+        if (useHb) {
+            HbCtx& hc = hbFonts[ft.key];
+            hc.data = readFile(QDir(o.fontsDir).filePath(ft.file));
+            hc.blob = hb_blob_create(hc.data.constData(), hc.data.size(), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+            hc.face = hb_face_create(hc.blob, 0);
+            hc.font = hb_font_create(hc.face);
+            hc.upem = int(hb_face_get_upem(hc.face));
+            hb_font_set_scale(hc.font, hc.upem, hc.upem);
+            hc.raw = QRawFont(QDir(o.fontsDir).filePath(ft.file), o.pixelSize, o.hintingNone ? QFont::PreferNoHinting : QFont::PreferDefaultHinting);
+            if (!hc.raw.isValid()) { err() << "QRawFont invalid for " << ft.file << "\n"; err().flush(); return 5; }
+            QFontEngine* fe = QRawFontPrivate::get(hc.raw)->fontEngine;
+            QByteArray t = fe->getSfntTable(tag("cmap")) + fe->getSfntTable(tag("GSUB")) + fe->getSfntTable(tag("GPOS"));
+            engineInfo["tables_sha256"] = sha256Hex(t);
+            engineInfo["type"] = engineTypeName(fe->type());
+            engineInfo["type_enum"] = int(fe->type());
+            engineInfo["family"] = fe->fontDef.family;
+            engineInfo["pixel_size"] = fe->fontDef.pixelSize;
+            engineInfo["ascent"] = fe->ascent().toReal();
+            engineInfo["descent"] = fe->descent().toReal();
+            engineInfo["leading"] = fe->leading().toReal();
+            engineInfo["subpixel_positions"] = fe->supportsSubPixelPositions();
+        }
+#endif
         const int extraTop = int(std::ceil(policy.value(ft.key).toObject().value("top_em").toDouble() * o.pixelSize));
         const int extraBottom = int(std::ceil(policy.value(ft.key).toObject().value("bottom_em").toDouble() * o.pixelSize));
         const int extraSide = int(std::ceil(policy.value(ft.key).toObject().value("side_em").toDouble() * o.pixelSize));
@@ -283,34 +504,76 @@ int main(int argc, char** argv) {
                 r["shape"] = d;
             }
 
-            // (2) wrapped layout: natural.png + bands.png
-            QTextLayout tl(text, ft.font);
-            QTextOption opt;
-            opt.setTextDirection(Qt::RightToLeft);
-            opt.setAlignment(Qt::AlignRight | Qt::AlignAbsolute);
-            opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-            tl.setTextOption(opt);
-            QVector<QTextLine> lines;
-            qreal y = 0;
-            tl.beginLayout();
-            for (;;) {
-                QTextLine line = tl.createLine();
-                if (!line.isValid()) break;
-                line.setLineWidth(o.wrapWidth);
-                line.setPosition(QPointF(0, y + extraTop));
-                y += line.height() + extraTop + extraBottom;
-                lines.append(line);
-            }
-            tl.endLayout();
-            const int H = int(y + 0.999);
+            QImage nat, bands;
+            QJsonArray lineArr;
+            if (!useHb) {
+                // (2) wrapped layout: natural.png + bands.png
+                QTextLayout tl(text, ft.font);
+                QTextOption opt;
+                opt.setTextDirection(Qt::RightToLeft);
+                opt.setAlignment(Qt::AlignRight | Qt::AlignAbsolute);
+                opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+                tl.setTextOption(opt);
+                QVector<QTextLine> lines;
+                qreal y = 0;
+                tl.beginLayout();
+                for (;;) {
+                    QTextLine line = tl.createLine();
+                    if (!line.isValid()) break;
+                    line.setLineWidth(o.wrapWidth);
+                    line.setPosition(QPointF(0, y + extraTop));
+                    y += line.height() + extraTop + extraBottom;
+                    lines.append(line);
+                }
+                tl.endLayout();
+                const int H = int(y + 0.999);
 
-            QImage nat(o.wrapWidth + 2 * o.margin, H + 2 * o.margin, QImage::Format_Grayscale8);
-            nat.fill(255);
-            {
-                QPainter p(&nat);
-                p.setRenderHint(QPainter::TextAntialiasing, true);
-                p.setPen(Qt::black);
-                tl.draw(&p, QPointF(o.margin, o.margin));
+                nat = QImage(o.wrapWidth + 2 * o.margin, H + 2 * o.margin, QImage::Format_Grayscale8);
+                nat.fill(255);
+                {
+                    QPainter p(&nat);
+                    p.setRenderHint(QPainter::TextAntialiasing, true);
+                    p.setPen(Qt::black);
+                    tl.draw(&p, QPointF(o.margin, o.margin));
+                }
+                int bandsH = 0;
+                for (const QTextLine& l : lines) bandsH += int(l.height() + 0.999) + extraTop + extraBottom + 2 * o.pad;
+                bands = QImage(o.wrapWidth + 2 * o.pad, bandsH, QImage::Format_Grayscale8);
+                bands.fill(255);
+                {
+                    QPainter p(&bands);
+                    p.setRenderHint(QPainter::TextAntialiasing, true);
+                    p.setPen(Qt::black);
+                    int by = 0;
+                    for (const QTextLine& l : lines) {
+                        const int lh = int(l.height() + 0.999);       // QTextLine height; the line box adds the policy room above/below
+                        const int boxH = lh + extraTop + extraBottom;
+                        // line box = [pad, pad+W] x [by+pad, by+pad+lh]; QTextLine::draw adds the line's own position, so cancel it
+                        l.draw(&p, QPointF(o.pad - l.x(), by + o.pad + extraTop - l.y()));
+                        QJsonObject lo;
+                        lo["text_start"] = l.textStart();
+                        lo["text_length"] = l.textLength();
+                        lo["box_x"] = o.pad - extraSide;
+                        lo["box_y"] = by + o.pad;
+                        lo["box_w"] = o.wrapWidth + 2 * extraSide;
+                        lo["box_h"] = boxH;
+                        lo["band_y"] = by;
+                        lo["band_h"] = boxH + 2 * o.pad;
+                        lo["line_x"] = l.x();
+                        lo["line_ascent"] = l.ascent();
+                        lo["line_descent"] = l.descent();
+                        lo["natural_width"] = l.naturalTextWidth();
+                        lineArr.append(lo);
+                        by += boxH + 2 * o.pad;
+                    }
+                }
+            } else {
+#ifdef USE_APP_HARFBUZZ
+                HbCtx& hc = hbFonts[ft.key];
+                QJsonObject shape = r["shape"].toObject();
+                hbRenderString(o, hc, text, shape, extraTop, extraBottom, extraSide, &nat, &bands, &lineArr);
+                r["shape"] = shape;
+#endif
             }
             const QString natPath = "png/" + ft.key + "/" + id + ".png";
             nat.save(QDir(o.out).filePath(natPath), "PNG");
@@ -318,39 +581,6 @@ int main(int argc, char** argv) {
             r["natural_png"] = natPath;
             r["natural_gray"] = "png/" + ft.key + "/" + id + ".gray.z";
             r["natural_size"] = QJsonArray{nat.width(), nat.height()};
-
-            int bandsH = 0;
-            for (const QTextLine& l : lines) bandsH += int(l.height() + 0.999) + extraTop + extraBottom + 2 * o.pad;
-            QImage bands(o.wrapWidth + 2 * o.pad, bandsH, QImage::Format_Grayscale8);
-            bands.fill(255);
-            QJsonArray lineArr;
-            {
-                QPainter p(&bands);
-                p.setRenderHint(QPainter::TextAntialiasing, true);
-                p.setPen(Qt::black);
-                int by = 0;
-                for (const QTextLine& l : lines) {
-                    const int lh = int(l.height() + 0.999);       // QTextLine height; the line box adds the policy room above/below
-                    const int boxH = lh + extraTop + extraBottom;
-                    // line box = [pad, pad+W] x [by+pad, by+pad+lh]; QTextLine::draw adds the line's own position, so cancel it
-                    l.draw(&p, QPointF(o.pad - l.x(), by + o.pad + extraTop - l.y()));
-                    QJsonObject lo;
-                    lo["text_start"] = l.textStart();
-                    lo["text_length"] = l.textLength();
-                    lo["box_x"] = o.pad - extraSide;
-                    lo["box_y"] = by + o.pad;
-                    lo["box_w"] = o.wrapWidth + 2 * extraSide;
-                    lo["box_h"] = boxH;
-                    lo["band_y"] = by;
-                    lo["band_h"] = boxH + 2 * o.pad;
-                    lo["line_x"] = l.x();
-                    lo["line_ascent"] = l.ascent();
-                    lo["line_descent"] = l.descent();
-                    lo["natural_width"] = l.naturalTextWidth();
-                    lineArr.append(lo);
-                    by += boxH + 2 * o.pad;
-                }
-            }
             const QString bandPath = "png/" + ft.key + "/" + id + ".bands.png";
             bands.save(QDir(o.out).filePath(bandPath), "PNG");
             saveGrayZ(bands, QDir(o.out).filePath("png/" + ft.key + "/" + id + ".bands.gray.z"));
