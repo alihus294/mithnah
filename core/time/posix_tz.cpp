@@ -1,9 +1,9 @@
 #include "time/posix_tz.h"
 
+#include "common/civil_date.h"
+
 #include <algorithm>
 #include <utility>
-
-#include "common/civil_date.h"
 
 namespace mithnah::time {
 

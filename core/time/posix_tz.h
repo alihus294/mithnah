@@ -5,11 +5,11 @@
 // (the opposite sign of the POSIX text). Namespace mithnah::time.
 #pragma once
 
+#include "common/result.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
-
-#include "common/result.h"
 
 namespace mithnah::time {
 

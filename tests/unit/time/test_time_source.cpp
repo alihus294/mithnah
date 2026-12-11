@@ -208,14 +208,18 @@ private slots:
         QVERIFY(!ts.hasPendingProposal());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
 
-        p = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour));
+        // The expired proposal counts as declined: the same time again within 10 minutes does not re-prompt.
+        QCOMPARE(int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome), int(ProposalOutcome::IgnoredSmall));
+
+        p = ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 2 * common::kMsPerHour));
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
         store.failWrites = true;
         QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("store.write_failed"));
         QCOMPARE(store.correctionMs(), std::int64_t(0));
         QVERIFY(ts.hasPendingProposal());
         store.failWrites = false;
         QVERIFY(ts.confirmProposal(p.id).ok());
-        QCOMPARE(store.correctionMs(), common::kMsPerHour);
+        QCOMPARE(store.correctionMs(), 2 * common::kMsPerHour);
 
         // A newer proposal replaces the pending one; discard clears it.
         const TimeProposal a = ts.proposeFromPhone(common::plusMs(ts.read().utc, 10 * common::kMsPerMinute));
@@ -224,7 +228,78 @@ private slots:
         QCOMPARE(QString::fromStdString(ts.confirmProposal(a.id).error().code), QStringLiteral("time.proposal_mismatch"));
         ts.discardProposal();
         QCOMPARE(QString::fromStdString(ts.confirmProposal(b.id).error().code), QStringLiteral("time.no_pending_proposal"));
-        QCOMPARE(store.correctionMs(), common::kMsPerHour);
+        QCOMPARE(store.correctionMs(), 2 * common::kMsPerHour);
+    }
+
+    void declineSuppressesSameTimeForTenMinutes() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const auto phoneAhead = [&](std::int64_t ms) { return common::plusMs(clock.nowUtc(), ms); };
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        ts.discardProposal();
+        clock.advanceMs(5 * common::kMsPerMinute);
+        // same phone clock (still 1 h ahead, +1 min jitter): ignored
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour + common::kMsPerMinute)).outcome), int(ProposalOutcome::IgnoredSmall));
+        // a clearly different time still prompts
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(3 * common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        ts.discardProposal();
+        // after 10 minutes the first time prompts again
+        clock.advanceMs(11 * common::kMsPerMinute);
+        QCOMPARE(int(ts.proposeFromPhone(phoneAhead(common::kMsPerHour)).outcome), int(ProposalOutcome::NeedsConfirmation));
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
+    void acknowledgeClearsLatchedLastSeenWarning() {
+        // Windows ran at 2031 and the stamp was written; the caretaker then fixed the Windows clock by hand. Every reading is now
+        // "before last seen", and a phone sync is within 2 minutes (ignored), so only the wall acknowledgement clears it.
+        common::FakeClock clock(at(2031, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        clock.setUtc(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
+        QCOMPARE(int(ts.proposeFromPhone(clock.nowUtc()).outcome), int(ProposalOutcome::IgnoredSmall));
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
+        QVERIFY(ts.acknowledgeClock().ok());
+        QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
+    void restartKeepsConfirmedCorrection() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        {
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 7));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+        }
+        TimeSource again(clock, zone("Asia/Baghdad"), kBuild, store);  // the app restarted, same persisted store
+        clock.advanceMs(common::kMsPerHour);
+        const TimeReading r = again.read();
+        QCOMPARE(r.correctionMs, 7 * common::kMsPerMinute);
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 13, 7).ms);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+    }
+
+    void deadCmosRebootAfterCorrectionIsDetected() {
+        // Dead battery: corrected from the phone, ran an hour, then a power cut resets the PC clock to the same 2010 boot time.
+        // The stored app-level offset now yields a time 1 h stale; the last-seen stamp catches it.
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        for (int i = 0; i < 6; ++i) {
+            clock.advanceMs(11 * common::kMsPerMinute);
+            QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+        }
+        clock.setUtc(at(2010, 1, 1, 0, 0));  // power cut, CMOS reset
+        TimeSource rebooted(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeReading r = rebooted.read();
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
+        QVERIFY(r.warnings & kTimeWarningBeforeLastSeen);
+        QVERIFY(!(r.warnings & kTimeWarningBeforeBuild));
     }
 
     void corruptStoreValuesAreIgnored() {

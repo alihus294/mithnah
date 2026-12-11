@@ -1,12 +1,12 @@
 #include "time/zone.h"
 
-#include <algorithm>
-#include <limits>
-#include <utility>
-
 #include <QFile>
 #include <QFileInfo>
 #include <QStringList>
+
+#include <algorithm>
+#include <limits>
+#include <utility>
 
 namespace mithnah::time {
 

@@ -12,13 +12,13 @@
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
 
-#include <cstdint>
-#include <optional>
-
 #include "common/civil_date.h"
 #include "common/clock.h"
 #include "common/result.h"
 #include "time/zone.h"
+
+#include <cstdint>
+#include <optional>
 
 namespace mithnah::time {
 
@@ -94,7 +94,8 @@ struct TimeProposal {
 class TimeSource {
 public:
     static constexpr std::int64_t kIgnoreBelowMs = 2 * common::kMsPerMinute;          // ruling 12
-    static constexpr std::int64_t kProposalLifetimeMs = 5 * common::kMsPerMinute;     // assumption, see report
+    static constexpr std::int64_t kProposalLifetimeMs = 60 * common::kMsPerSecond;    // protocol README 4.3: panel times out after 60 s [P]
+    static constexpr std::int64_t kDeclineQuietMs = 10 * common::kMsPerMinute;        // protocol README 4.3: no re-prompt for 10 min [P]
     static constexpr std::int64_t kLastSeenWriteIntervalMs = 10 * common::kMsPerMinute;
     static constexpr std::int64_t kLastSeenToleranceMs = 10 * common::kMsPerMinute;   // small OS clock steps back are not a dead CMOS
 
@@ -113,8 +114,13 @@ public:
     /// The wall confirmed the pending proposal `id` (key press at the wall). Errors: "time.no_pending_proposal",
     /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
     common::Status confirmProposal(std::uint64_t id);
-    /// The wall dismissed the pending proposal.
+    /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes a proposal for nearly the same time
+    /// is answered IgnoredSmall.
     void discardProposal();
+    /// Wall-only (settings, a key press at the wall): the operator states that the time now shown is right, e.g. after fixing the
+    /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), which clears a
+    /// "before last seen" warning that no phone sync could clear (a sync within 2 minutes is ignored). Returns the store's status.
+    common::Status acknowledgeClock();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
 private:
@@ -133,11 +139,18 @@ private:
         common::UtcMs receivedOsUtc;  // the OS clock's own UTC when the proposal arrived (expiry)
     };
 
+    struct Declined {
+        std::int64_t resultingCorrection = 0;  // the correction the declined proposal would have set
+        common::UtcMs atOsUtc;
+    };
+    void decline(common::UtcMs osUtcNow);
+
     const common::Clock& clock_;
     Zone zone_;
     common::UtcMs buildTime_;
     TimeStore& store_;
     std::optional<Pending> pending_;
+    std::optional<Declined> declined_;
     std::uint64_t nextProposalId_ = 1;
 };
 

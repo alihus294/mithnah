@@ -4,17 +4,17 @@
 // database, ICU or Qt's QTimeZone. Namespace mithnah::time.
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
-
-#include <QString>
-
 #include "common/civil_date.h"
 #include "common/result.h"
 #include "time/posix_tz.h"
 #include "time/tzif_reader.h"
+
+#include <QString>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace mithnah::time {
 

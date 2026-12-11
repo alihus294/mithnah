@@ -5,13 +5,13 @@
 // count is rejected, not allocated (this matters on the 32-bit product). Pure C++17, no Qt. Namespace mithnah::time.
 #pragma once
 
+#include "common/result.h"
+#include "time/posix_tz.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
-
-#include "common/result.h"
-#include "time/posix_tz.h"
 
 namespace mithnah::time {
 

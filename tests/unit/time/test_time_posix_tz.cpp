@@ -2,8 +2,11 @@
 // tests/data/tzif.py's footer evaluator and with Python's zoneinfo on the host tz database (both agree).
 #include <QtTest>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include "common/civil_date.h"
 #include "time/posix_tz.h"

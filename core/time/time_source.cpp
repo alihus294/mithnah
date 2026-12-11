@@ -104,6 +104,15 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
         p.outcome = ProposalOutcome::IgnoredSmall;
         return p;
     }
+    // No nagging (protocol README 4.3): within 10 minutes of a decline, a proposal for (nearly) the same time is ignored.
+    if (declined_) {
+        const std::int64_t since = common::diffMs(r.utc, declined_->atOsUtc);
+        const std::int64_t apart = resulting - declined_->resultingCorrection;
+        if (since >= 0 && since <= kDeclineQuietMs && apart > -kIgnoreBelowMs && apart < kIgnoreBelowMs) {
+            p.outcome = ProposalOutcome::IgnoredSmall;
+            return p;
+        }
+    }
     p.outcome = ProposalOutcome::NeedsConfirmation;
     p.id = nextProposalId_++;
     pending_ = Pending{p.id, p.deltaMs, correction, r.utc};
@@ -116,13 +125,14 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     const ClockReading r = clock_.read();
     const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
     if (age < 0 || age > kProposalLifetimeMs) {
-        pending_.reset();
+        decline(r.utc);
         return Error{"time.proposal_expired", "proposal too old to apply"};
     }
     const std::int64_t newCorrection = pending_->correctionAtProposal + pending_->deltaMs;
     const Status saved = store_.setCorrectionMs(newCorrection);
     if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
     pending_.reset();
+    declined_.reset();
     // The confirmed time is trusted from now on: reset the last-seen stamp to it, even backwards (a clock that ran far into the
     // future must not leave every correct time looking "too early" forever).
     const UtcMs now = common::plusMs(deriveFromOs(r).osDerivedUtc, newCorrection);
@@ -130,6 +140,17 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     return {};
 }
 
-void TimeSource::discardProposal() { pending_.reset(); }
+void TimeSource::decline(UtcMs osUtcNow) {
+    if (pending_) declined_ = Declined{pending_->correctionAtProposal + pending_->deltaMs, osUtcNow};
+    pending_.reset();
+}
+
+void TimeSource::discardProposal() { decline(clock_.read().utc); }
+
+Status TimeSource::acknowledgeClock() {
+    pending_.reset();
+    const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, storedCorrection());
+    return store_.setLastSeen(now);
+}
 
 }  // namespace mithnah::time
