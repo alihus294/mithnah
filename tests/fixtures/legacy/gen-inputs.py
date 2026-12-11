@@ -110,6 +110,14 @@ def main():
     a.update({"location": {"lat": -18.1, "lng": -179.99, "name": "Antimeridian"}, "onboardingCompleted": True})
     write("antimeridian", a)
 
+    # The remaining edges: the old app's one unbounded string (location.name, 121 units), the imam list's 16 KB budget (40 names of
+    # 120 characters: len*4 = 480 each, so the old coerce stops after 34), a locationFixedAt one over the new 40-character limit.
+    be = defaults()
+    be.update({"location": {"lat": 33.0, "lng": 44.0, "name": "L" * 121}, "onboardingCompleted": True,
+               "imamList": [("%02d" % i) + "ب" * 118 for i in range(1, 41)], "locationSource": "timezone",
+               "locationFixedAt": "y" * 41})
+    write("bounds-extra", be)
+
     fs = defaults()
     fs["schemaVersion"] = 3
     write("future-schema", fs)

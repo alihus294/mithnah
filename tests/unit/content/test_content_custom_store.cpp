@@ -335,6 +335,27 @@ private slots:
         QCOMPARE(again.items(CustomTab::Duas).at(0).body, body);
     }
 
+    // A lone UTF-16 surrogate cannot be written to a UTF-8 file unchanged: storing it would alter the text silently on the next load.
+    // It is refused (item_invalid), whether typed or imported; the old exporter could produce one ("\\ud83d" in JSON).
+    void loneSurrogateIsRefusedNotAltered() {
+        Fixture f;
+        QVERIFY(f.store->load().ok());
+        const QString lone = QStringLiteral("نص ") + QChar(0xD83D);
+        QCOMPARE(code(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:s"), QStringLiteral("عنوان"), lone))),
+                 QString::fromLatin1(kErrItemInvalid));
+        QCOMPARE(code(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:t"), QStringLiteral("عنوان") + QChar(0xDC00)))),
+                 QString::fromLatin1(kErrItemInvalid));
+        const QString pair = QStringLiteral("نص ") + QString::fromUtf8("\xF0\x9F\x95\x8C");  // a whole pair is fine
+        QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:u"), QStringLiteral("عنوان"), pair)).ok());
+        CustomStore again(*f.files, kPath);
+        QVERIFY(again.load().ok());
+        QCOMPARE(again.items(CustomTab::Duas).at(0).body, pair);
+        common::Result<ImportReport> r = f.store->importLegacyExport(
+            "{\"format\":\"mithnah.custom-content\",\"duas\":[{\"id\":\"custom:x\",\"title_ar\":\"t\",\"body\":\"a\\ud83d\"}]}");
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().entries.at(0).errorCode, QString::fromLatin1(kErrItemInvalid));
+    }
+
     // Power cut after every step of an add: after reboot the store holds the complete old or the complete new list.
     void powerCutDuringAdd() {
         int states = 0;

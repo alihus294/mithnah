@@ -39,6 +39,18 @@ QString jsTrim(const QString& s) {
     return s.mid(begin, end - begin);
 }
 
+// No lone UTF-16 surrogate: one cannot be written to the UTF-8 store file unchanged, so storing it would alter the text silently.
+bool isWellFormedUtf16(const QString& s) {
+    for (int i = 0; i < s.size(); ++i) {
+        if (s[i].isHighSurrogate() && i + 1 < s.size() && s[i + 1].isLowSurrogate()) {
+            ++i;
+        } else if (s[i].isSurrogate()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QJsonObject itemToJson(const CustomItem& it) {
     return QJsonObject{{QStringLiteral("id"), it.id},
                        {QStringLiteral("title"), it.title},
@@ -88,6 +100,10 @@ const char* customTabKey(CustomTab tab) {
 QString defaultCustomSource() { return QStringLiteral("مضاف من القائم"); }
 
 common::Status validateCustomItem(const CustomItem& item) {
+    if (!isWellFormedUtf16(item.id) || !isWellFormedUtf16(item.title) || !isWellFormedUtf16(item.source)
+        || !isWellFormedUtf16(item.body)) {
+        return err(kErrItemInvalid, "custom item text holds a lone UTF-16 surrogate");
+    }
     if (item.id.size() <= 7 || !item.id.startsWith(QLatin1String("custom:")) || item.id.size() > kIdMax) {
         return err(kErrIdInvalid, "custom item id must be \"custom:...\" of at most " + std::to_string(kIdMax) + " units, has "
                                       + std::to_string(item.id.size()));

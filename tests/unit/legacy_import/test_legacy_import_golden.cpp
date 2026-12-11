@@ -17,6 +17,7 @@
 
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_mapping.h"
+#include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
 #include "legacy_import/legacy_config.h"
 
@@ -214,7 +215,7 @@ private slots:
         QCOMPARE(r.value().feature("largeText"), largeTextForced);
     }
 
-    // Totality: byte mutations of a real file either import or fail with a defined code. Run under ASan/UBSan in CI.
+    // Totality: byte mutations of a real file either import (as a valid v3 config) or fail with a defined code. ASan/UBSan in CI.
     void mutationFuzz() {
         const QByteArray base = readFile(kFixtures + QStringLiteral("/out-of-bounds.input.json"));
         QRandomGenerator rng(20261212);
@@ -234,11 +235,12 @@ private slots:
             common::Result<ImportedConfig> r = importLegacyConfig(b, ctx());
             if (r.ok()) {
                 ++imported;
-                const MappedConfig& c = r.value().config;
-                QVERIFY(c.lat >= -90 && c.lat <= 90 && c.lng >= -180 && c.lng <= 180 && !(c.lat == 0 && c.lng == 0));
-                for (int a : c.adjustments) QVERIFY(a >= -60 && a <= 60);
-                QVERIFY(c.maghribDelayMinutes >= 0 && c.maghribDelayMinutes <= 60);
-                QVERIFY(!c.zone.isEmpty());
+                // Every import is a valid schema-v3 config that 3A takes without repairing a single field.
+                common::Result<config::Config> v3 = toConfigV3(r.value().config);
+                QVERIFY2(v3.ok(), v3.ok() ? "" : v3.error().message.c_str());
+                const QJsonObject mapped = mappedConfigToJson(r.value().config);
+                const QJsonObject back = config::configToJson(v3.value());
+                for (const QString& key : mapped.keys()) QVERIFY2(back.value(key) == mapped.value(key), qPrintable(key));
             } else {
                 QVERIFY(codes.contains(r.error().code));
             }

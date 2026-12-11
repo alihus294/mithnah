@@ -4,7 +4,7 @@
 //
 // Limits (the old DuaPicker/openCustom limits, counted like JavaScript String.length = UTF-16 code units = QString::size()):
 //   id "custom:..." <= 80, title <= 200, source <= 120, body <= 20,000, at most 100 items per tab. Title and body are trimmed at
-//   the ends and must not be empty. A value over a limit is REJECTED with its own error code, never cut (the old app sliced silently,
+//   the ends and must not be empty; no field may hold a lone UTF-16 surrogate (it would not survive the UTF-8 file). A value over a limit is REJECTED with its own error code, never cut (the old app sliced silently,
 //   notes-defects.md C.12), and a full tab refuses new items instead of evicting old ones (the old save kept the first 100).
 //
 // Old export files (DuaPicker.jsx exportCustomDuas/importCustomDuas) are imported by importLegacyExport():
@@ -51,7 +51,8 @@ inline constexpr const char kErrNotLoaded[] = "content.not_loaded";          ///
 inline constexpr const char kErrImportTooLarge[] = "content.import_too_large";
 inline constexpr const char kErrImportInvalid[] = "content.import_invalid";  ///< not JSON / not an export / a tab not an array
 inline constexpr const char kErrImportVersion[] = "content.import_version";  ///< an export version this app does not know
-inline constexpr const char kErrItemInvalid[] = "content.item_invalid";      ///< an export entry without id/title_ar/body strings
+inline constexpr const char kErrItemInvalid[] = "content.item_invalid";      ///< an export entry without id/title_ar/body strings,
+                                                                             ///< or text with a lone UTF-16 surrogate
 
 enum class CustomTab { Duas = 0, Ziyarat = 1, Taqibat = 2 };
 inline constexpr std::array<CustomTab, 3> kCustomTabs = {CustomTab::Duas, CustomTab::Ziyarat, CustomTab::Taqibat};
@@ -71,7 +72,8 @@ inline bool operator==(const CustomItem& a, const CustomItem& b) {
 /// The default source of an operator's item (the old app's text).
 QString defaultCustomSource();
 
-/// Checks one item against the limits (title and body as given: trim first, see normalizedItem). The first failing rule's code.
+/// Checks one item against the rules (title and body as given: trim first, see normalizedItem). The first failing rule's code:
+/// kErrItemInvalid (lone surrogate), then id, title, source, body.
 common::Status validateCustomItem(const CustomItem& item);
 /// The item with title and body trimmed at the ends (JavaScript trim) and an empty source replaced by defaultCustomSource().
 CustomItem normalizedItem(CustomItem item);
