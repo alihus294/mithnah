@@ -1,13 +1,13 @@
 # Data files (work order 1C)
 
-Everything under `content/data/`, `content/tz/` and `content/review/events-review.tsv` is generated; do not edit by hand.
+`content/data/*.json`, `content/tz/` and `content/review/cities-ar-review.tsv` are generated; do not edit by hand. `content/review/events-review.tsv` is hand-maintained.
 
 | Output | Generator | Inputs |
 |---|---|---|
 | `content/data/{events,marjas,methods,regions,tasbih,auto-content,aliases,display-order}.json`, `tools/content/legacy-places.json` | `node tools/content/extract-legacy.mjs` (`--check` compares without writing) | old modules under `src/main/` (never edited), adhan 4.4.3 from `tools/golden/node_modules` |
 | `content/data/cities.json`, `content/review/cities-ar-review.tsv` | `python3 tools/content/build-cities.py --dir <geonames cache> [--download]` | GeoNames dumps pinned by SHA-256 in `geonames-sources.json`; `legacy-places.json`; `legacy-geoname-map.json` (hand-reviewed) |
 | `content/tz/**`, `content/tz/manifest.json` | `python3 tools/content/build-tz.py [--check]` (needs docker + image `mithnah-qt`; downloads tzdata/tzcode from data.iana.org, hashes pinned in the script) | zone list = zones of `cities.json` + `tests/golden/tz-offsets.json` + old timezone table + UTC |
-| `content/review/events-review.tsv` | written once by hand-annotated script, kept in sync by a test | `content/data/events.json`, spec notes |
+| `content/review/events-review.tsv` | hand-maintained (no generator); `tests/data/legacy-compare.test.mjs` keeps its ids and month/day equal to `events.json` | `content/data/events.json`, spec notes |
 
 Order: extract-legacy, build-cities, build-tz. Checks: `tests/data/run.sh`.
 
