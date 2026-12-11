@@ -92,7 +92,9 @@ jobs:
           Copy-Item build/hello-wall.exe stage/
           # Qt 5.15's windeployqt has no --skip-plugin-types (Qt 6 only) and --no-plugins aborts ("Unable to find the
           # platform plugin"), so deploy normally and prune plugin folders hello-wall does not need (files stay unmodified).
-          windeployqt --release --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg `
+          & "$env:QT_ROOT_DIR\bin\qmake.exe" -query | Select-String 'INSTALL_(PLUGINS|BINS|PREFIX)|QT_HOST'
+          Get-ChildItem "$env:QT_ROOT_DIR\plugins\platforms" | Select-Object -ExpandProperty Name
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmake "$env:QT_ROOT_DIR\bin\qmake.exe" --release --no-translations --no-opengl-sw --no-angle --no-system-d3d-compiler --no-svg --verbose 2 `
             --dir stage stage/hello-wall.exe
           if ($LASTEXITCODE) { throw "windeployqt failed" }
           foreach ($d in 'imageformats','iconengines','generic','bearer','platformthemes','platforminputcontexts') {
