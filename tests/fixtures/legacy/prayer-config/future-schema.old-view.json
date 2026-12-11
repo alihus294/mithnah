@@ -1,0 +1,3 @@
+{
+  "oracleError": "config schemaVersion=N is newer than this app (expected N). Refusing to load to avoid data loss; the file has been backed up."
+}

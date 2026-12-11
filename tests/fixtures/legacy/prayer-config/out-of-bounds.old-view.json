@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "location": {
+    "lat": 91,
+    "lng": 44,
+    "name": "Nowhere"
+  },
+  "method": "Jafari",
+  "madhab": "Shafi",
+  "fiqh": "shia",
+  "marja": "unknown-marja",
+  "onboardingCompleted": false,
+  "locationAccuracyMeters": 1000001,
+  "locationSource": "satellite",
+  "locationFixedAt": "٢٠٢٦",
+  "calendar": "jafari",
+  "calendarDayOffset": -2,
+  "maghribDelayMinutes": 60,
+  "mosqueName": "مممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممممم",
+  "hideAsr": false,
+  "hideIsha": false,
+  "occasionOverride": "auto",
+  "clockFormat": "24",
+  "adjustmentsMinutes": {
+    "fajr": 61,
+    "sunrise": -61,
+    "dhuhr": 1e+300,
+    "asr": 7,
+    "maghrib": 1,
+    "isha": 3
+  },
+  "announcementText": "عععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععععع",
+  "announcementAutoHideSeconds": 3600,
+  "supportContact": "صصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصصص",
+  "imamName": "إإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإإ",
+  "imamList": [
+    "أحمد",
+    "احمد",
+    "علي"
+  ],
+  "features": {
+    "maghribPivot": true,
+    "announcementBanner": false,
+    "ramadanCountdown": true,
+    "qiblaDisplay": false,
+    "autoContentToday": false,
+    "autoLaunch": false,
+    "kioskLock": false,
+    "settingsPin": true,
+    "configBackup": true,
+    "largeText": true
+  },
+  "settingsPinHashPresent": false
+}

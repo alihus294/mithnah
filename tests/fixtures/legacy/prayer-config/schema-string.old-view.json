@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "location": {
+    "lat": 32.0256,
+    "lng": 44.3269,
+    "name": "Najaf"
+  },
+  "method": "Jafari",
+  "madhab": "Shafi",
+  "fiqh": "shia",
+  "marja": null,
+  "onboardingCompleted": false,
+  "locationAccuracyMeters": null,
+  "locationSource": null,
+  "locationFixedAt": null,
+  "calendar": "jafari",
+  "calendarDayOffset": 0,
+  "maghribDelayMinutes": 0,
+  "mosqueName": "مئذنة",
+  "hideAsr": false,
+  "hideIsha": false,
+  "occasionOverride": "auto",
+  "clockFormat": "12",
+  "adjustmentsMinutes": {
+    "fajr": 0,
+    "sunrise": 0,
+    "dhuhr": 0,
+    "asr": 0,
+    "maghrib": 0,
+    "isha": 0
+  },
+  "announcementText": "",
+  "announcementAutoHideSeconds": 0,
+  "supportContact": "",
+  "imamName": "",
+  "imamList": [],
+  "features": {
+    "maghribPivot": true,
+    "announcementBanner": false,
+    "ramadanCountdown": true,
+    "qiblaDisplay": false,
+    "autoContentToday": false,
+    "autoLaunch": false,
+    "kioskLock": false,
+    "settingsPin": false,
+    "configBackup": true,
+    "largeText": false
+  },
+  "settingsPinHashPresent": false
+}

@@ -1,0 +1,56 @@
+{
+  "config": {
+    "location": {
+      "lat": -90,
+      "lng": -180,
+      "name": "S"
+    },
+    "zone": "America/Argentina/Ushuaia",
+    "method": "Auto",
+    "madhab": "Shafi",
+    "fiqh": "shia",
+    "marja": null,
+    "onboardingCompleted": false,
+    "locationAccuracyMeters": 0,
+    "locationSource": null,
+    "locationFixedAt": null,
+    "calendar": "umm-al-qura",
+    "maghribDelayMinutes": 0,
+    "mosqueName": "مئذنة",
+    "hideAsr": false,
+    "hideIsha": false,
+    "occasionOverride": "normal",
+    "clockFormat": "12",
+    "adjustmentsMinutes": {
+      "fajr": -60,
+      "sunrise": -60,
+      "dhuhr": -60,
+      "asr": -60,
+      "maghrib": -60,
+      "isha": -60
+    },
+    "announcementText": "",
+    "announcementAutoHideSeconds": 0,
+    "supportContact": "",
+    "imamName": "",
+    "imamList": [],
+    "textSize": "large",
+    "features": {
+      "maghribPivot": true,
+      "announcementBanner": false,
+      "ramadanCountdown": true,
+      "qiblaDisplay": false,
+      "autoContentToday": false,
+      "autoLaunch": false,
+      "kioskLock": false,
+      "configBackup": true
+    }
+  },
+  "notices": [
+    {
+      "code": "legacy_import.zone_from_nearest_city",
+      "field": "zone",
+      "detail": "city=3833367 zone=America/Argentina/Ushuaia distanceKm=3912.9"
+    }
+  ]
+}

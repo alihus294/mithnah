@@ -1,0 +1,56 @@
+{
+  "config": {
+    "location": {
+      "lat": -18.1,
+      "lng": -179.99,
+      "name": "Antimeridian"
+    },
+    "zone": "Pacific/Fiji",
+    "method": "Jafari",
+    "madhab": "Shafi",
+    "fiqh": "shia",
+    "marja": null,
+    "onboardingCompleted": true,
+    "locationAccuracyMeters": null,
+    "locationSource": null,
+    "locationFixedAt": null,
+    "calendar": "jafari",
+    "maghribDelayMinutes": 0,
+    "mosqueName": "مئذنة",
+    "hideAsr": false,
+    "hideIsha": false,
+    "occasionOverride": "auto",
+    "clockFormat": "12",
+    "adjustmentsMinutes": {
+      "fajr": 0,
+      "sunrise": 0,
+      "dhuhr": 0,
+      "asr": 0,
+      "maghrib": 0,
+      "isha": 0
+    },
+    "announcementText": "",
+    "announcementAutoHideSeconds": 0,
+    "supportContact": "",
+    "imamName": "",
+    "imamList": [],
+    "textSize": "large",
+    "features": {
+      "maghribPivot": true,
+      "announcementBanner": false,
+      "ramadanCountdown": true,
+      "qiblaDisplay": false,
+      "autoContentToday": false,
+      "autoLaunch": false,
+      "kioskLock": false,
+      "configBackup": true
+    }
+  },
+  "notices": [
+    {
+      "code": "legacy_import.zone_from_nearest_city",
+      "field": "zone",
+      "detail": "city=8740209 zone=Pacific/Fiji distanceKm=158.3"
+    }
+  ]
+}

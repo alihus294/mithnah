@@ -1,0 +1,79 @@
+{
+  "config": {
+    "location": {
+      "lat": 25.3833,
+      "lng": 49.5833,
+      "name": "الأحساء"
+    },
+    "zone": "Asia/Riyadh",
+    "method": "JafariWide",
+    "madhab": "Shafi",
+    "fiqh": "shia",
+    "marja": "sistani",
+    "onboardingCompleted": true,
+    "locationAccuracyMeters": 35,
+    "locationSource": "phone-gps",
+    "locationFixedAt": "2026-03-01T18:20:00.000Z",
+    "calendar": "jafari",
+    "maghribDelayMinutes": 10,
+    "mosqueName": "حسينية الإمام الحسن",
+    "hideAsr": false,
+    "hideIsha": true,
+    "occasionOverride": "auto",
+    "clockFormat": "12",
+    "adjustmentsMinutes": {
+      "fajr": 2,
+      "sunrise": 0,
+      "dhuhr": 3,
+      "asr": 0,
+      "maghrib": 4,
+      "isha": -2
+    },
+    "announcementText": "مجلس العزاء بعد صلاة العشاء",
+    "announcementAutoHideSeconds": 600,
+    "supportContact": "أبو علي 0551234567",
+    "imamName": "الشيخ محمد",
+    "imamList": [
+      "الشيخ محمد",
+      "السيد حسن"
+    ],
+    "textSize": "large",
+    "features": {
+      "maghribPivot": true,
+      "announcementBanner": true,
+      "ramadanCountdown": true,
+      "qiblaDisplay": false,
+      "autoContentToday": false,
+      "autoLaunch": true,
+      "kioskLock": false,
+      "configBackup": true
+    }
+  },
+  "notices": [
+    {
+      "code": "legacy_import.zone_from_nearest_city",
+      "field": "zone",
+      "detail": "city=109571 zone=Asia/Riyadh distanceKm=2.1"
+    },
+    {
+      "code": "legacy_import.calendar_remapped",
+      "field": "calendar",
+      "detail": "intl-islamic->jafari"
+    },
+    {
+      "code": "legacy_import.hijri_offset_dropped",
+      "field": "calendarDayOffset",
+      "detail": "old=1"
+    },
+    {
+      "code": "legacy_import.kiosk_lock_off",
+      "field": "features.kioskLock",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.pin_dropped",
+      "field": "settingsPinHash",
+      "detail": ""
+    }
+  ]
+}

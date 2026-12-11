@@ -1,0 +1,13 @@
+{
+  "location": {
+    "lat": 32.616,
+    "lng": 44.0249,
+    "name": "Karbala"
+  },
+  "method": "Jafari",
+  "mosqueName": "  مسجد الكوفة  ",
+  "features": {
+    "largeText": false,
+    "qiblaDisplay": true
+  }
+}

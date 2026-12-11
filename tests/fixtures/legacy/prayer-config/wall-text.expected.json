@@ -1,0 +1,93 @@
+{
+  "config": {
+    "location": {
+      "lat": 32.0256,
+      "lng": 44.3269,
+      "name": "النجف الأشرف"
+    },
+    "zone": "Asia/Baghdad",
+    "method": "Jafari",
+    "madhab": "Shafi",
+    "fiqh": "shia",
+    "marja": null,
+    "onboardingCompleted": true,
+    "locationAccuracyMeters": null,
+    "locationSource": null,
+    "locationFixedAt": null,
+    "calendar": "jafari",
+    "maghribDelayMinutes": 0,
+    "mosqueName": "مئذنة",
+    "hideAsr": false,
+    "hideIsha": false,
+    "occasionOverride": "auto",
+    "clockFormat": "12",
+    "adjustmentsMinutes": {
+      "fajr": 0,
+      "sunrise": 0,
+      "dhuhr": 0,
+      "asr": 0,
+      "maghrib": 0,
+      "isha": 0
+    },
+    "announcementText": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "announcementAutoHideSeconds": 0,
+    "supportContact": "سطر1 سطر2",
+    "imamName": "الشيخ",
+    "imamList": [
+      "حسن"
+    ],
+    "textSize": "large",
+    "features": {
+      "maghribPivot": true,
+      "announcementBanner": false,
+      "ramadanCountdown": true,
+      "qiblaDisplay": false,
+      "autoContentToday": false,
+      "autoLaunch": false,
+      "kioskLock": false,
+      "configBackup": true
+    }
+  },
+  "notices": [
+    {
+      "code": "legacy_import.zone_from_nearest_city",
+      "field": "zone",
+      "detail": "city=98860 zone=Asia/Baghdad distanceKm=1.8"
+    },
+    {
+      "code": "legacy_import.location_name_replaced",
+      "field": "location.name",
+      "detail": "city=98860"
+    },
+    {
+      "code": "legacy_import.text_dropped",
+      "field": "mosqueName",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.text_cleaned",
+      "field": "announcementText",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.text_cleaned",
+      "field": "supportContact",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.text_cleaned",
+      "field": "imamName",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.text_dropped",
+      "field": "imamList.0",
+      "detail": ""
+    },
+    {
+      "code": "legacy_import.text_cleaned",
+      "field": "imamList.1",
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "format": "mithnah.custom-duas",
+  "version": 1,
+  "exportedAt": "2026-01-02T03:04:05.000Z",
+  "duas": [
+    {
+      "id": "custom:1700000000000-aaa11",
+      "title_ar": "دعاء قديم",
+      "source": "مضاف من القائم",
+      "body": "نص الدعاء القديم"
+    },
+    {
+      "id": "custom:1700000000001-bbb22",
+      "title_ar": "دعاء ثان",
+      "source": "مضاف من القائم",
+      "body": "نص ثان"
+    }
+  ],
+  "ziyarat": [
+    {
+      "id": "custom:1700000000002-ccc33",
+      "title_ar": "لا تستورد",
+      "source": "مضاف من القائم",
+      "body": "لا"
+    }
+  ]
+}

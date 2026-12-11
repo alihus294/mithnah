@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "location": {
+    "lat": -90,
+    "lng": -180,
+    "name": "S"
+  },
+  "method": "Auto",
+  "madhab": "Shafi",
+  "fiqh": "shia",
+  "marja": null,
+  "onboardingCompleted": false,
+  "locationAccuracyMeters": 0,
+  "locationSource": null,
+  "locationFixedAt": null,
+  "calendar": "umm-al-qura",
+  "calendarDayOffset": 0,
+  "maghribDelayMinutes": 0,
+  "mosqueName": "مئذنة",
+  "hideAsr": false,
+  "hideIsha": false,
+  "occasionOverride": "normal",
+  "clockFormat": "12",
+  "adjustmentsMinutes": {
+    "fajr": -60,
+    "sunrise": -60,
+    "dhuhr": -60,
+    "asr": -60,
+    "maghrib": -60,
+    "isha": -60
+  },
+  "announcementText": "",
+  "announcementAutoHideSeconds": 0,
+  "supportContact": "",
+  "imamName": "",
+  "imamList": [],
+  "features": {
+    "maghribPivot": true,
+    "announcementBanner": false,
+    "ramadanCountdown": true,
+    "qiblaDisplay": false,
+    "autoContentToday": false,
+    "autoLaunch": false,
+    "kioskLock": false,
+    "settingsPin": false,
+    "configBackup": true,
+    "largeText": true
+  },
+  "settingsPinHashPresent": false
+}
