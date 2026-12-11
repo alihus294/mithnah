@@ -13,3 +13,5 @@ Order: extract-legacy, build-cities, build-tz. Checks: `tests/data/run.sh`.
 
 GeoNames data is CC BY 4.0: credit "GeoNames (https://www.geonames.org)" wherever the city list is shown or documented.
 GeoNames dumps change daily and old snapshots are not kept; the pinned hashes identify the snapshot used (retrieved 2026-12-11).
+
+City names (ruling 9): the UI shows `ar` when it is not null, else the GeoNames ascii `name`; a search matches both (and the Arabic label of a shortcut that points at the city); rules and reference code in `cityname.py`, vectors in `tests/data/city_search_vectors.json`. `ar` = old app spelling (cities.js, timezone-table.js, SettingsOverlay presets) else a GeoNames Arabic name that passes the Arabic-script filter of `build-cities.py`. `python3 tools/content/cities_size.py` reports the packed size (limit 1,000,000 bytes; trim only above it).

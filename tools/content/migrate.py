@@ -9,7 +9,7 @@ Inputs (never modified):
 
 Outputs:
   content/decks/<id>.json
-  content/review/{yeh-review,digit-waqf-review,incomplete}.tsv
+  content/review/{yeh-review,incomplete,pending-quran-text-review,nonarabic-letters-review}.tsv
 
 The only text change is U+06BE and U+06C1 -> U+0647. Everything else (including
 U+06CC, which is listed for review) is copied untouched. Run with --check to
@@ -23,6 +23,7 @@ import sys
 import unicodedata
 
 import deckio as D
+import reviews
 
 # Decks known to be unfinished by the owner/director although their text may not
 # end in an ellipsis. Keyed by (category, id).
@@ -157,7 +158,7 @@ def ctx(text, a, b, w=12):
 
 
 def write_reviews(decks):
-    yeh_rows, waqf_rows, inc_rows = [], [], []
+    yeh_rows, inc_rows = [], []
     for cat, deck, inc in decks:
         did = deck["id"]
         for si, field, text in D.iter_text(deck):
@@ -165,36 +166,16 @@ def write_reviews(decks):
                 if ch == D.YEH_FARSI:
                     b, a = ctx(text, i, i + 1)
                     yeh_rows.append((did, si, field, i, yeh_word_final(text, i), b, a, ""))
-            for o in D.waqf_occurrences(text):
-                b, a = ctx(text, o["start"], o["end"] + len(o["tail"]))
-                waqf_rows.append((
-                    did, si, field, o["start"], o["digits"],
-                    " ".join("%04X" % ord(c) for c in o["moved"]),
-                    " ".join("%04X" % ord(c) for c in o["tail"]),
-                    b + o["digits"] + o["moved"] + o["tail"] + a,
-                    b + o["replacement"] + o["tail"] + a,
-                    "ayah-sign-follows" if text[o["end"]:o["end"] + 1] == "\u06DD" else "",
-                ))
-            for o in D.waqf_skipped(text):
-                b, a = ctx(text, o["start"], o["end"])
-                waqf_rows.append((
-                    did, si, field, o["start"], o["digits"], "",
-                    " ".join("%04X" % ord(c) for c in o["cluster"]),
-                    b + o["digits"] + o["cluster"] + a, b + o["digits"] + o["cluster"] + a,
-                    "not-moved: a non-waqf mark sits between the digit and the waqf mark",
-                ))
         if inc:
             lt = last_text(deck)
             inc_rows.append((did, cat, "yes" if inc[0] else "no", inc[1],
                              len(deck["slides"]), lt[-40:]))
     D.write_tsv(D.REVIEW_DIR / "yeh-review.tsv",
                 ["deck", "slide", "field", "offset", "word_final", "before", "after", "decision"], yeh_rows)
-    D.write_tsv(D.REVIEW_DIR / "digit-waqf-review.tsv",
-                ["deck", "slide", "field", "offset", "digits", "moved_cp", "tail_marks_cp",
-                 "before", "after_transform", "note"], waqf_rows)
     D.write_tsv(D.REVIEW_DIR / "incomplete.tsv",
                 ["deck", "category", "hidden", "reason", "slides", "last_text_tail"], inc_rows)
-    return len(yeh_rows), len(waqf_rows), len(inc_rows)
+    derived = reviews.write([d for _, d, _ in decks])
+    return len(yeh_rows), len(inc_rows), derived
 
 
 def histogram(texts):
@@ -274,11 +255,12 @@ def main(argv=None):
             p.write_bytes(b)
             changed += 1
     D.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    ny, nw, ni = write_reviews(decks)
+    ny, ni, derived = write_reviews(decks)
     by_cat = collections.Counter(c for c, _, _ in decks)
     print("migrated %d decks (%s); %d files written/changed" % (
         len(decks), ", ".join("%s %d" % kv for kv in sorted(by_cat.items())), changed))
-    print("review lists: yeh-review %d rows, digit-waqf-review %d rows, incomplete %d rows" % (ny, nw, ni))
+    print("review lists: yeh-review %d rows, incomplete %d rows, %s" % (
+        ny, ni, ", ".join("%s %d rows" % (n[:-4], c) for n, c in sorted(derived.items()))))
     ok = check_histogram(items, D.DECKS_DIR)
     return 0 if ok else 1
 

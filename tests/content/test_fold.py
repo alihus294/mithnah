@@ -31,8 +31,8 @@ class FoldTests(unittest.TestCase):
 
     def test_folded_corpus_has_no_marks_or_variants(self):
         import unicodedata
-        bad = set("آأإٱٲىیةھہۃـ")
-        for p in D.deck_files(D.DECKS_DIR)[:60]:
+        bad = set("آأإٱٲىیةھہۃـےں۔")
+        for p in D.deck_files(D.DECKS_DIR):
             for _, _, t in D.iter_text(D.load_deck(p)):
                 f = fold.fold(t)
                 self.assertFalse(bad & set(f), p.name)

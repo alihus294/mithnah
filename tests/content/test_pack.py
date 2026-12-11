@@ -23,7 +23,7 @@ class PackTests(unittest.TestCase):
         self.addCleanup(self.td.cleanup)
         self.src = Path(self.td.name) / "decks"
         self.src.mkdir()
-        # b is out of alphabetical order on purpose; text has a digit+waqf sequence
+        # b is out of alphabetical order on purpose; text has a digit+waqf sequence (b is auto-hidden)
         for d in (mk("b", "م١ۚ"), mk("a", hidden=True), mk("c", category="taqib")):
             (self.src / (d["id"] + ".json")).write_bytes(D.dump_deck(d))
 
@@ -37,23 +37,31 @@ class PackTests(unittest.TestCase):
         for f in D.deck_files(self.src):
             self.assertEqual((out / f.name).read_bytes(), f.read_bytes())
 
-    def test_transform_off_by_default_and_on_by_option(self):
+    def test_no_transform_text_is_verbatim(self):
         pk = Path(self.td.name) / "x.pack"
         pk.write_bytes(pack.build_pack(self.src))
         with open(pk, "rb") as fh:
             idx = pack.read_index(fh)
-            self.assertEqual(idx["transform"], "none")
+            self.assertEqual((idx["flags"], idx["foldVersion"]), (0, 2))
+            self.assertNotIn("transform", idx)
             rec = next(r for r in idx["decks"] if r["id"] == "b")
-            self.assertIn("١ۚ", pack.read_deck_bytes(fh, rec).decode("utf-8"))
-        pk.write_bytes(pack.build_pack(self.src, waqf=True))
-        with open(pk, "rb") as fh:
-            idx = pack.read_index(fh)
-            self.assertEqual((idx["flags"], idx["transform"]), (1, "digit-waqf"))
-            deck = json.loads(pack.read_deck_bytes(fh, next(r for r in idx["decks"] if r["id"] == "b")))
-            self.assertEqual(deck["slides"][1]["ar"], "مۚ١")
-            # unchanged decks stay byte-identical
-            a = pack.read_deck_bytes(fh, next(r for r in idx["decks"] if r["id"] == "a"))
-            self.assertEqual(a, (self.src / "a.json").read_bytes())
+            # the digit + waqf sequence is shipped exactly as in the source (ruling 1: no waqf transform)
+            self.assertIn("\u0661\u06DA", pack.read_deck_bytes(fh, rec).decode("utf-8"))
+            self.assertTrue(rec["hidden"])
+            self.assertEqual(rec["hiddenReason"], "pending-quran-text-review")
+
+    def test_unknown_flags_rejected(self):
+        data = bytearray(pack.build_pack(self.src))
+        data[6] = 1
+        pk = Path(self.td.name) / "f.pack"
+        pk.write_bytes(bytes(data))
+        with open(pk, "rb") as fh, self.assertRaises(ValueError):
+            pack.read_index(fh)
+
+    def test_build_is_deterministic_across_runs_and_dir_order(self):
+        a = pack.build_pack(self.src)
+        self.assertEqual(a, pack.build_pack(self.src))
+        self.assertEqual(hashlib.sha256(a).hexdigest(), hashlib.sha256(pack.build_pack(self.src)).hexdigest())
 
     def test_index_and_lazy_load(self):
         pk = Path(self.td.name) / "x.pack"
@@ -63,6 +71,7 @@ class PackTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in idx["decks"]], ["a", "b", "c"])
             ra = idx["decks"][0]
             self.assertTrue(ra["hidden"])
+            self.assertEqual(ra["hiddenReason"], "incomplete")
             self.assertFalse(ra["reviewed"])
             self.assertEqual(ra["slides"], 2)
             raw = pack.read_deck_bytes(fh, idx["decks"][2])

@@ -1,0 +1,33 @@
+{
+ "note": "Reference vectors for the city display name and search rule of tools/content/cityname.py (phase 2 ruling 9). The C++ port must reproduce them. rows are cities.json rows [id, name, ar|null, cc, lat, lng, zone, pop]; labels = Arabic labels of the shortcuts that point at the row.",
+ "rows": [
+  {"row": [1, "Najaf", "النجف الأشرف", "IQ", 32.0, 44.3, 0, 100], "labels": ["النجف"], "display": "النجف الأشرف", "keys": ["النجف الاشرف", "najaf", "النجف"]},
+  {"row": [2, "Al Hufuf", "الهفوف", "SA", 25.4, 49.6, 0, 100], "labels": ["الأحساء"], "display": "الهفوف", "keys": ["الهفوف", "al hufuf", "الاحساء"]},
+  {"row": [3, "Ha'il", null, "SA", 27.5, 41.7, 0, 100], "labels": [], "display": "Ha'il", "keys": ["hail"]},
+  {"row": [4, "Baqa el Gharbiya", "باقة الغربية", "IL", 32.4, 35.0, 0, 100], "labels": [], "display": "باقة الغربية", "keys": ["باقه الغربيه", "baqa el gharbiya"]},
+  {"row": [5, "Guadalajara-Jalisco", null, "MX", 20.6, -103.3, 0, 100], "labels": [], "display": "Guadalajara-Jalisco", "keys": ["guadalajara jalisco"]},
+  {"row": [6, "Tyre", "صور (مدينة)", "LB", 33.3, 35.2, 0, 100], "labels": [], "display": "صور (مدينة)", "keys": ["صور مدينه", "tyre"]}
+ ],
+ "queries": [
+  {"q": "النجف", "ids": [1]},
+  {"q": "نجف", "ids": [1]},
+  {"q": "najaf", "ids": [1]},
+  {"q": "NAJAF", "ids": [1]},
+  {"q": "الأحساء", "ids": [2]},
+  {"q": "الاحساء", "ids": [2]},
+  {"q": "الهفوف", "ids": [2]},
+  {"q": "al huf", "ids": [2]},
+  {"q": "hail", "ids": [3]},
+  {"q": "Ha'il", "ids": [3]},
+  {"q": "باقة", "ids": [4]},
+  {"q": "باقه", "ids": [4]},
+  {"q": "guadalajara jalisco", "ids": [5]},
+  {"q": "guadalajara-jalisco", "ids": [5]},
+  {"q": "صور", "ids": [6]},
+  {"q": "tyre", "ids": [6]},
+  {"q": "al", "ids": [2, 5]},
+  {"q": "", "ids": []},
+  {"q": "   ", "ids": []},
+  {"q": "zzz", "ids": []}
+ ]
+}

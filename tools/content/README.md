@@ -9,10 +9,14 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 | Tool | What it does |
 |---|---|
 | `migrate.py` | Legacy decks -> `content/decks/*.json` and the three review lists. Idempotent: a second run changes nothing. `--check` writes nothing and compares. Refuses to overwrite decks marked `reviewed:true` unless `--force`. Prints the codepoint histogram before/after. |
-| `validate.py DIR [--expect N]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1). Exit 0 = valid. |
-| `fold.py` | `fold(text)` search folding (rules in the module docstring). Vectors: `tests/content/fold_vectors.json`, meant to be reused by the C++ tests. |
+| `validate.py DIR [--expect N] [--write-reviews] [--check-reviews]` | Schema + semantic checks (id = file name, unique ids, one leading title slide, no U+06BE/U+06C1). Prints the auto-hidden decks with their number of sites (rulings 1-2). Exit 0 = valid. `--write-reviews` rewrites the two derived review lists, `--check-reviews` fails when they are stale. |
+| `autohide.py` | The auto-hide rule: a digit directly followed by an Arabic combining mark (a) or directly before U+06DD (b) hides the deck with reason `pending-quran-text-review`. Evaluated from the text at validate and pack time; deck files are never edited. |
+| `reviews.py` | Derives `pending-quran-text-review.tsv` and `nonarabic-letters-review.tsv` from the decks. |
+| `glyph_coverage.py` | Checks that Scheherazade New has a glyph for every code point of every visible deck (and of the city Arabic names). fontTools if installed (`pip install --user fonttools`), else a built-in cmap reader. |
+| `cityname.py`, `cities_size.py` | City display name (Arabic if present else English), search keys, packed-size check (ruling 9). |
+| `fold.py` | `fold(text)` search folding (rules in the module docstring; fold version 2: U+06D4 folds to `.`). Vectors: `tests/content/fold_vectors.json`, meant to be reused by the C++ tests. |
 | `pack.py` | `pack`, `unpack`, `list`, `check` (pack twice -> same SHA-256, unpack -> byte-exact). |
-| `deckio.py` | Shared helpers: canonical JSON writer, the digit+waqf transform. |
+| `deckio.py` | Shared helpers: canonical JSON writer, TSV writer, text iterator. |
 
 ## What migrate changes
 * Only U+06BE and U+06C1 become U+0647, in every string field. Nothing else is normalised (no NFC, no trimming).
@@ -25,7 +29,8 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`
   (yes = no Arabic letter follows, skipping marks and tatweel; only these can be ى instead of ي), 12 characters before and after,
   empty `decision` column for the reviewer.
-* `digit-waqf-review.tsv`: every digit run directly followed by U+06D6..U+06DC, with before/after the transform. `tail_marks_cp` non-empty = another mark still follows the digit after the transform. Rows noted `not-moved` are digit runs where a non-waqf mark sits before the waqf mark; the transform does not touch them.
+* `pending-quran-text-review.tsv` (derived, `reviews.py`): every site of the auto-hide rule, one row per site: deck, category, slide, field, offset (code points), pattern (`a` digit + combining mark, `b` digit + U+06DD), digits, `follow_cp` (the marks or U+06DD that follow), context, empty `decision`. 17 decks, 264 sites. The 17 decks are hidden until a reviewer decides; the decks are not edited.
+* `nonarabic-letters-review.tsv` (derived): per deck and per letter U+0672, U+06D2, U+06BA, U+06D4, U+06CC: count, what search folds it to, how many are in title fields, word-final count (U+06CC), first site with context, deck state (`visible` or the hide reason). Source text is untouched; the letters are folded for search only (ruling 4).
 * `incomplete.tsv`: decks whose last text ends in U+2026 or are known stubs (`hidden=yes`), plus decks whose last slide ends in a
   run of 3+ dots (`hidden=no`, for the director to decide).
 
@@ -35,13 +40,14 @@ Note: a re-run of `migrate.py` regenerates `yeh-review.tsv`, so a filled-in `dec
 See the module docstring: 32-byte header, per-deck blobs in id order, compressed JSON index at the end. A blob is `qCompress()`
 format (4-byte big-endian length + zlib), so QtCore reads it with `qUncompress()`. Lazy load = read header, read the index, then
 seek to one deck. Deterministic: sorted, no timestamps. The bytes depend on the zlib build; `contentSha256` in the index does not.
-`pack --waqf-transform` (OFF by default) moves waqf marks that directly follow a number to before it; the normative definition is
-`spikes/arabic/transform.py`, implemented in `deckio.waqf_transform` and cross-checked by `tests/content/test_waqf.py`.
+No text transform exists (ruling 1: waqf_transform, the pack flag and test_waqf.py were removed; the spike evidence stays under spikes/arabic). The pack header `flags` is 0 and a reader must reject anything else; the index carries `foldVersion` 2 and, per deck, the effective `hidden` flag and `hiddenReason` (`incomplete` or `pending-quran-text-review`). Deck blobs are the verbatim file bytes.
 
 ## Commands
 ```
 python3 tools/content/migrate.py            # regenerate decks + review lists
-python3 tools/content/validate.py content/decks --expect 560
+python3 tools/content/validate.py content/decks --expect 560 [--check-reviews]
+python3 tools/content/glyph_coverage.py
+python3 tools/content/cities_size.py
 python3 tools/content/pack.py pack content/decks -o build/content.pack
 python3 tools/content/pack.py check content/decks
 python3 -m unittest discover -s tests/content

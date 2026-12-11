@@ -18,10 +18,13 @@ Arabic name rule ("ar"):
   2. else the GeoNames alternate name with isolanguage 'ar' written in Arabic script, not historic, not colloquial,
      vowel marks (tashkeel) removed, ranked: no Persian-only letters (ک ی ھ ...) first, then isPreferredName, then
      not isShortName, then lowest alternateNameId (oldest entry);
-  3. else null (the UI shows the ASCII name).
+  3. else null (the UI shows the ASCII name: ruling 9, Arabic name if present else English).
+Candidate filter (before ranking): NFKC (presentation forms -> letters), bidi marks and stray commas removed, then every
+character must be Arabic-script (U+0600-06FF, 0750-077F, 08A0-08FF), space, ZWNJ or one of ( ) . ' -; a name holding Latin,
+Cyrillic, Thai, Bengali or Devanagari text is rejected (GeoNames data errors) and the next candidate is tried.
 Output rows: [id, name(ascii), ar|null, cc, lat, lng, zoneIndex, population], sorted by population desc then id.
 """
-import argparse, csv, hashlib, io, json, os, re, sys, urllib.request, zipfile
+import argparse, csv, hashlib, io, json, os, re, sys, unicodedata, urllib.request, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,6 +32,11 @@ HERE = REPO / "tools" / "content"
 PERSIAN_ONLY = re.compile(r"[\u06A9\u06AF\u067E\u0686\u0698\u06CC\u06BE\u06C1\u06C0\u06D5]")  # ک گ پ چ ژ ی ھ ہ ۀ ە: not Arabic letters
 TASHKEEL = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")  # harakat, superscript alef, Quranic marks, tatweel
 ARABIC = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
+# Every character of an accepted GeoNames Arabic name: Arabic-script letters/marks/digits, space, ZWNJ and a few
+# punctuation marks. GeoNames 'ar' rows sometimes hold Latin/Cyrillic/Thai/Bengali/Devanagari text or presentation
+# forms (U+FE70..FEFF); those would draw as missing glyphs in Scheherazade New (glyph_coverage.py).
+ALLOWED_AR = re.compile(r"^[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF \u200c().'\-]+$")
+BIDI_MARKS = re.compile("[\u200e\u200f\u061c]")
 COLUMNS = ["id", "name", "ar", "cc", "lat", "lng", "zone", "pop"]
 
 
@@ -132,6 +140,7 @@ def main():
     want = set(rows)
     best = {}  # id -> (rank tuple, name)
     n_alt = 0
+    n_rejected = 0
     with zipfile.ZipFile(paths["alternateNamesV2.zip"]) as z, z.open("alternateNamesV2.txt") as f:
         for line in io.TextIOWrapper(f, encoding="utf-8", newline=""):
             p = line.rstrip("\n").split("\t")
@@ -141,7 +150,12 @@ def main():
             if gid not in want or p[6] == "1" or p[7] == "1" or not ARABIC.search(p[3]):
                 continue
             n_alt += 1
-            nm = TASHKEEL.sub("", p[3]).strip()  # place names are shown without vowel marks
+            nm = unicodedata.normalize("NFKC", p[3])  # presentation forms (U+FE70..FEFF) -> base letters
+            nm = BIDI_MARKS.sub("", nm)
+            nm = TASHKEEL.sub("", nm).strip(" ,\u060c")  # place names are shown without vowel marks; no stray commas
+            if not nm or not ALLOWED_AR.match(nm) or not ARABIC.search(nm):
+                n_rejected += 1
+                continue
             rank = (1 if PERSIAN_ONLY.search(nm) else 0, 0 if p[4] == "1" else 1, 1 if p[5] == "1" else 0, int(p[0]))
             if gid not in best or rank < best[gid][0]:
                 best[gid] = (rank, nm)
@@ -194,7 +208,9 @@ def main():
             "supplements": gmap["supplements"],
         },
         "licence": src["licence"],
-        "arabicNameRule": "legacy curated spelling for places the old app knew; else GeoNames alternate name isolanguage=ar (Arabic script, not historic/colloquial, tashkeel removed; names without Persian-only letters first, then preferred, then not short, then oldest); else null",
+        "arabicNameRule": "legacy curated spelling for places the old app knew; else GeoNames alternate name isolanguage=ar (Arabic script, not historic/colloquial, tashkeel removed; names without Persian-only letters first, then preferred, then not short, then oldest); else null. Only Arabic-script names are accepted (NFKC, bidi marks removed; Latin/Cyrillic/Thai/Bengali/Devanagari text rejected)",
+        "displayRule": "UI shows ar when it is not null, else name (phase 2 ruling 9); reference implementation tools/content/cityname.py",
+        "searchRule": "a query matches a city when each query token is a substring of the folded Arabic name, the folded English name, or the folded Arabic label of a shortcut that points at the city (fold.py + cityname.py); reference vectors tests/data/city_search_vectors.json",
         "columns": COLUMNS,
         "columnNotes": {"name": "GeoNames asciiname", "zone": "index into zones", "pop": "GeoNames population (0 = unknown)", "lat/lng": "decimal degrees, as in GeoNames"},
         "count": len(out_rows),
@@ -209,7 +225,7 @@ def main():
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(text, encoding="utf-8")
     print(f"{a.variant}: base {base_count} + {len(gmap['supplements'])} supplements -> {len(out_rows)} cities, {len(zones)} zones, "
-          f"{len(text.encode('utf-8'))} bytes; arabic: {ar_src}; arabic alt rows used {n_alt}")
+          f"{len(text.encode('utf-8'))} bytes; arabic: {ar_src}; arabic alt rows used {n_alt}, rejected (mixed script / not Arabic): {n_rejected}")
     if a.review:
         Path(a.review).parent.mkdir(parents=True, exist_ok=True)
         with open(a.review, "w", encoding="utf-8", newline="") as f:

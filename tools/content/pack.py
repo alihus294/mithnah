@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic content pack: all decks in one file, an index, lazy per-deck load.
 
-  pack.py pack   content/decks -o content.pack [--waqf-transform] [--no-validate]
+  pack.py pack   content/decks -o content.pack [--no-validate]
   pack.py unpack content.pack  -o outdir
   pack.py list   content.pack
   pack.py check  content/decks           (pack twice, compare SHA-256, unpack, compare bytes)
@@ -9,7 +9,7 @@
 File layout (little-endian unless noted; zlib = standard RFC 1950 stream):
   0   4  magic "MPCK"
   4   2  format version = 1
-  6   2  flags: bit0 = pack-time digit+waqf transform applied
+  6   2  flags = 0 (reserved; a reader must reject a non-zero value)
   8   4  deck count
   12  4  reserved = 0
   16  8  index offset (absolute)
@@ -19,17 +19,21 @@ File layout (little-endian unless noted; zlib = standard RFC 1950 stream):
 A blob is exactly what Qt's qCompress() writes: 4-byte BIG-endian uncompressed
 length, then a zlib stream (level 9). C++ reads one with qUncompress(). The index
 blob decompresses to compact UTF-8 JSON:
-  {"format":1,"flags":n,"foldVersion":1,"transform":"none"|"digit-waqf",
+  {"format":1,"flags":0,"foldVersion":2,
    "contentSha256":hex,"decks":[{"id","category","title","subtitle"?,"titleFolded",
-   "slides","hidden","reviewed","offset","size","rawSize","rawSha256"}, ...]}
-Each deck blob decompresses to the deck JSON bytes (verbatim file bytes; with
---waqf-transform, decks whose text changed are re-serialised with deckio.dump_deck).
+   "slides","hidden","hiddenReason"?,"reviewed","offset","size","rawSize","rawSha256"}, ...]}
+Each deck blob decompresses to the deck JSON bytes, verbatim file bytes. No text transform exists.
+"hidden" in the index is the EFFECTIVE flag: the file's own hidden:true (hiddenReason "incomplete") or the
+auto-hide rule of autohide.py (hiddenReason "pending-quran-text-review": a digit directly followed by an Arabic
+combining mark or directly before U+06DD). The rule is applied here, at pack time, from the deck text, so a pack
+can never offer a matching deck even when it was built with --no-validate. The reader uses the index flag.
 contentSha256 = SHA-256 over, per deck in id order, "<id>\\n<rawSha256>\\n": it does not
 depend on the compressor. The pack bytes are deterministic for one zlib build (no
 timestamps, sorted order); another zlib implementation may produce different
 compressed bytes for the same content.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -39,13 +43,13 @@ import tempfile
 import zlib
 from pathlib import Path
 
+import autohide
 import deckio as D
 import fold
 
 MAGIC = b"MPCK"
 VERSION = 1
-FLAG_WAQF = 1
-FOLD_VERSION = 1
+FOLD_VERSION = 2  # 1 -> 2: U+06D4 folds to "." (phase 2 ruling 4)
 HEADER = struct.Struct("<4sHHIIQQ")
 assert HEADER.size == 32
 
@@ -62,35 +66,12 @@ def quncompress(blob):
     return raw
 
 
-def _map_strings(v, fn):
-    if isinstance(v, str):
-        return fn(v)
-    if isinstance(v, list):
-        return [_map_strings(x, fn) for x in v]
-    if isinstance(v, dict):
-        return {k: _map_strings(x, fn) for k, x in v.items()}
-    return v
-
-
-def transform_deck(deck):
-    """Apply the digit+waqf transform to every text field (not to id or review)."""
-    out = {}
-    for k, v in deck.items():
-        out[k] = v if k in ("id", "review", "category") else _map_strings(v, D.waqf_transform)
-    return out
-
-
-def build_pack(directory, waqf=False):
+def build_pack(directory):
     """-> bytes of the pack."""
     entries = []
     for p in D.deck_files(directory):
         raw = p.read_bytes()
         deck = json.loads(raw.decode("utf-8"))
-        if waqf:
-            t = transform_deck(deck)
-            if t != deck:
-                raw = D.dump_deck(t)
-                deck = t
         entries.append((deck["id"], deck, raw))
     entries.sort(key=lambda e: e[0])
     ids = [e[0] for e in entries]
@@ -108,19 +89,23 @@ def build_pack(directory, waqf=False):
         rec = {"id": did, "category": deck["category"], "title": deck["title"]}
         if "subtitle" in deck:
             rec["subtitle"] = deck["subtitle"]
+        hidden, reason = autohide.visibility(deck)
         rec.update({
             "titleFolded": fold.fold(deck["title"] + " " + deck.get("subtitle", "")),
             "slides": len(deck["slides"]),
-            "hidden": deck.get("hidden") is True,
+            "hidden": hidden,
+        })
+        if hidden:
+            rec["hiddenReason"] = reason
+        rec.update({
             "reviewed": deck["review"]["reviewed"] is True,
             "offset": offset, "size": len(blob), "rawSize": len(raw), "rawSha256": rsha,
         })
         index_decks.append(rec)
         body += blob
         offset += len(blob)
-    flags = FLAG_WAQF if waqf else 0
+    flags = 0
     index = {"format": VERSION, "flags": flags, "foldVersion": FOLD_VERSION,
-             "transform": "digit-waqf" if waqf else "none",
              "contentSha256": content.hexdigest(), "decks": index_decks}
     iblob = qcompress(json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     header = HEADER.pack(MAGIC, VERSION, flags, len(entries), 0, offset, len(iblob))
@@ -133,6 +118,8 @@ def read_index(fh):
     magic, ver, flags, count, _res, ioff, isize = HEADER.unpack(fh.read(HEADER.size))
     if magic != MAGIC or ver != VERSION:
         raise ValueError("not a Mithnah pack (magic %r, version %d)" % (magic, ver))
+    if flags != 0:
+        raise ValueError("unknown pack flags 0x%04x" % flags)
     fh.seek(ioff)
     blob = fh.read(isize)
     if len(blob) != isize:
@@ -176,9 +163,9 @@ def write_atomic(path, data):
             os.unlink(tmp)
 
 
-def check(directory, waqf=False):
-    """pack twice, compare SHA-256; unpack and compare to the source (byte-exact unless waqf)."""
-    a, b = build_pack(directory, waqf), build_pack(directory, waqf)
+def check(directory):
+    """pack twice, compare SHA-256; unpack and compare to the source (byte-exact)."""
+    a, b = build_pack(directory), build_pack(directory)
     sa, sb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
     print("pack run 1 sha256 %s (%d bytes)" % (sa, len(a)))
     print("pack run 2 sha256 %s" % sb)
@@ -193,13 +180,11 @@ def check(directory, waqf=False):
         if set(src) != set(got):
             print("FAIL: file sets differ")
             return False
-        if waqf:
-            diff = sum(1 for n in src if src[n] != got[n])
-            print("unpack: %d decks, %d differ from source (expected: waqf transform)" % (len(got), diff))
-        else:
-            diff = [n for n in src if src[n] != got[n]]
-            print("unpack: %d decks, %d differ from source bytes" % (len(got), len(diff)))
-            ok = ok and not diff
+        diff = [n for n in src if src[n] != got[n]]
+        print("unpack: %d decks, %d differ from source bytes" % (len(got), len(diff)))
+        ok = ok and not diff
+        hid = collections.Counter(r.get("hiddenReason") for r in index["decks"] if r["hidden"])
+        print("index: %d decks, hidden by reason: %s" % (len(index["decks"]), dict(sorted(hid.items())) or "none"))
     print("determinism: %s" % ("PASS" if sa == sb else "FAIL"))
     print("round trip: %s" % ("PASS" if ok else "FAIL"))
     return ok
@@ -211,8 +196,6 @@ def main(argv=None):
     p = sub.add_parser("pack")
     p.add_argument("directory")
     p.add_argument("-o", "--output", required=True)
-    p.add_argument("--waqf-transform", action="store_true",
-                   help="move waqf marks U+06D6..U+06DC that follow a digit to before it (default OFF)")
     p.add_argument("--no-validate", action="store_true")
     u = sub.add_parser("unpack")
     u.add_argument("pack")
@@ -221,7 +204,6 @@ def main(argv=None):
     l.add_argument("pack")
     c = sub.add_parser("check")
     c.add_argument("directory", nargs="?", default=str(D.DECKS_DIR))
-    c.add_argument("--waqf-transform", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd == "pack":
@@ -233,7 +215,7 @@ def main(argv=None):
                     print("ERROR", e, file=sys.stderr)
                 print("refusing to pack: %d validation errors" % len(errors), file=sys.stderr)
                 return 1
-        data = build_pack(a.directory, a.waqf_transform)
+        data = build_pack(a.directory)
         write_atomic(a.output, data)
         print("%s: %d bytes, sha256 %s" % (a.output, len(data), hashlib.sha256(data).hexdigest()))
         return 0
@@ -244,13 +226,14 @@ def main(argv=None):
     if a.cmd == "list":
         with open(a.pack, "rb") as fh:
             index = read_index(fh)
-        print("transform=%s contentSha256=%s" % (index["transform"], index["contentSha256"]))
+        print("foldVersion=%s contentSha256=%s" % (index["foldVersion"], index["contentSha256"]))
         for r in index["decks"]:
             print("%-40s %-8s %5d slides %8d bytes %s%s" % (
-                r["id"], r["category"], r["slides"], r["size"], "hidden " if r["hidden"] else "",
+                r["id"], r["category"], r["slides"], r["size"],
+                ("hidden:%s " % r["hiddenReason"]) if r["hidden"] else "",
                 "reviewed" if r["reviewed"] else ""))
         return 0
-    return 0 if check(a.directory, a.waqf_transform) else 1
+    return 0 if check(a.directory) else 1
 
 
 if __name__ == "__main__":

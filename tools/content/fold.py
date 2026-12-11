@@ -11,6 +11,9 @@ fold(text) =
        ya forms  ى U+0649, Farsi yeh U+06CC, yeh barree U+06D2/U+06D3, U+06D0, U+06CD, U+06CE -> ي U+064A
        ta marbuta U+0629 and heh variants U+06BE U+06C1 U+06C2 U+06C3 U+06D5 U+06C0 -> ه U+0647
        kaf forms U+06A9 U+06AA -> ك U+0643;  noon ghunna U+06BA -> ن U+0646
+       Arabic full stop U+06D4 (Urdu) -> '.' U+002E
+     (U+0672, U+06D2, U+06BA, U+06D4 and Farsi yeh U+06CC are non-Arabic letters kept untouched in the deck
+     source and folded here only: phase 2 ruling 4.)
   4. digits U+0660-0669, U+06F0-06F9 -> ASCII 0-9
   5. casefold (Latin), runs of whitespace -> one space, strip.
 Idempotent. Ordinary punctuation is kept.
@@ -33,6 +36,7 @@ for _c in (0x0629, 0x06BE, 0x06C1, 0x06C2, 0x06C3, 0x06D5, 0x06C0):
 FOLD_MAP[0x06A9] = 0x0643
 FOLD_MAP[0x06AA] = 0x0643
 FOLD_MAP[0x06BA] = 0x0646
+FOLD_MAP[0x06D4] = 0x002E
 for _i in range(10):
     FOLD_MAP[0x0660 + _i] = 0x30 + _i
     FOLD_MAP[0x06F0 + _i] = 0x30 + _i

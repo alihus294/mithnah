@@ -183,5 +183,25 @@
   "in": "",
   "out": "",
   "note": "empty"
+ },
+ {
+  "in": "سُبْحَانَ اللّٰهِ۔",
+  "out": "سبحان الله.",
+  "note": "Arabic full stop U+06D4 -> '.' (phase 2 ruling 4, fold version 2)"
+ },
+ {
+  "in": "ہے",
+  "out": "هي",
+  "note": "yeh barree U+06D2 -> ya, heh goal U+06C1 -> heh"
+ },
+ {
+  "in": "ٲںٲے۔",
+  "out": "اناي.",
+  "note": "ruling-4 letters U+0672 U+06BA U+06D2 U+06D4 together"
+ },
+ {
+  "in": "ٲٰیٓ",
+  "out": "اي",
+  "note": "Farsi yeh U+06CC followed by marks"
  }
 ]
