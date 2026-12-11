@@ -114,3 +114,26 @@ def waqf_transform(text):
         pos = o["end"]
     parts.append(text[pos:])
     return "".join(parts)
+
+
+def waqf_skipped(text):
+    """Digit runs whose mark cluster contains a waqf mark that does NOT directly follow
+    the digits (another mark sits in between). The transform leaves these alone; they are
+    listed for review. Returns dicts: start, end, digits, cluster."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] not in DIGITS:
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] in DIGITS:
+            j += 1
+        k = j
+        while k < n and is_mark(text[k]):
+            k += 1
+        cl = text[j:k]
+        if cl and cl[0] not in WAQF_MARKS and any(c in WAQF_MARKS for c in cl):
+            out.append({"start": i, "end": k, "digits": text[i:j], "cluster": cl})
+        i = max(k, j)
+    return out

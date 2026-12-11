@@ -175,6 +175,14 @@ def write_reviews(decks):
                     b + o["replacement"] + o["tail"] + a,
                     "ayah-sign-follows" if text[o["end"]:o["end"] + 1] == "\u06DD" else "",
                 ))
+            for o in D.waqf_skipped(text):
+                b, a = ctx(text, o["start"], o["end"])
+                waqf_rows.append((
+                    did, si, field, o["start"], o["digits"], "",
+                    " ".join("%04X" % ord(c) for c in o["cluster"]),
+                    b + o["digits"] + o["cluster"] + a, b + o["digits"] + o["cluster"] + a,
+                    "not-moved: a non-waqf mark sits between the digit and the waqf mark",
+                ))
         if inc:
             lt = last_text(deck)
             inc_rows.append((did, cat, "yes" if inc[0] else "no", inc[1],

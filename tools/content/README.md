@@ -25,9 +25,11 @@ Requirements: Python 3.8+ and `pip install jsonschema` (validate/pack). `node` i
 * `yeh-review.tsv`: every U+06CC, untouched. Columns: deck, slide (-1 = deck-level field), field, offset (code points), `word_final`
   (yes = no Arabic letter follows, skipping marks and tatweel; only these can be ى instead of ي), 12 characters before and after,
   empty `decision` column for the reviewer.
-* `digit-waqf-review.tsv`: every digit run directly followed by U+06D6..U+06DC, with before/after the transform.
+* `digit-waqf-review.tsv`: every digit run directly followed by U+06D6..U+06DC, with before/after the transform. `tail_marks_cp` non-empty = another mark still follows the digit after the transform. Rows noted `not-moved` are digit runs where a non-waqf mark sits before the waqf mark; the transform does not touch them.
 * `incomplete.tsv`: decks whose last text ends in U+2026 or are known stubs (`hidden=yes`), plus decks whose last slide ends in a
   run of 3+ dots (`hidden=no`, for the director to decide).
+
+Note: a re-run of `migrate.py` regenerates `yeh-review.tsv`, so a filled-in `decision` column is lost; copy the decisions into the decks (or a separate file) before re-running.
 
 ## Pack format (`pack.py`)
 See the module docstring: 32-byte header, per-deck blobs in id order, compressed JSON index at the end. A blob is `qCompress()`
