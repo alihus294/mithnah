@@ -1,0 +1,7 @@
+{
+  "name": "mithnah-remote-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Spike 0c Playwright e2e (runs inside mcr.microsoft.com/playwright:v1.66.0-jammy)",
+  "dependencies": { "playwright": "1.66.0" }
+}

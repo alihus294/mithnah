@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مثناة - جهاز التحكم</title>
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; background: #0e2a24; color: #f3efe0; padding: 16px; box-sizing: border-box; max-width: 100vw; overflow-x: hidden; }
+  h1 { font-size: 1.3rem; margin: 0 0 12px; }
+  #state { display: inline-block; padding: 4px 12px; border-radius: 12px; background: #444; font-size: .95rem; }
+  #state[data-state="open"] { background: #1f7a4d; }
+  #state[data-state="connecting"], #state[data-state="reconnecting"] { background: #8a6d1f; }
+  #state[data-state="unauthorized"], #state[data-state="needs-token"] { background: #8a2a2a; }
+  form { display: flex; gap: 8px; margin-top: 16px; }
+  input { flex: 1; min-width: 0; font-size: 1rem; padding: 10px; border-radius: 8px; border: 1px solid #5c7a70; background: #153b32; color: inherit; }
+  button { font-size: 1rem; padding: 10px 16px; border-radius: 8px; border: 0; background: #d4af37; color: #1b1b1b; }
+  button:disabled { opacity: .5; }
+  #log { margin-top: 16px; font-size: .95rem; line-height: 1.6; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>جهاز التحكم عن بُعد</h1>
+<div>الحالة: <span id="state" data-state="connecting">جارٍ الاتصال</span></div>
+<form id="f" autocomplete="off">
+  <input id="msg" type="text" placeholder="رسالة تجريبية" aria-label="رسالة تجريبية">
+  <button id="send" type="submit" disabled>إرسال</button>
+</form>
+<div id="log" aria-live="polite"></div>
+<script>
+(function () {
+  "use strict";
+  var LABELS = { connecting: "جارٍ الاتصال", open: "متصل", reconnecting: "إعادة الاتصال", unauthorized: "رمز غير صحيح", "needs-token": "لا يوجد رمز" };
+  var stateEl = document.getElementById("state"), logEl = document.getElementById("log"), sendBtn = document.getElementById("send");
+
+  // Token comes from the URL fragment (never sent to the server in the HTTP request) or, as a fallback, the query string.
+  function readToken() {
+    var m = /[#&?]t=([^&]+)/.exec(location.hash) || /[?&]t=([^&]+)/.exec(location.search);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  var token = readToken();
+
+  var ws = null, attempt = 0, nextId = 1, pending = {}, timer = null, stopped = false;
+  var api = { state: "connecting", reconnects: 0, opens: 0, sent: 0, received: 0, lastClose: null };
+
+  function setState(s) {
+    api.state = s;
+    stateEl.setAttribute("data-state", s);
+    stateEl.textContent = LABELS[s] || s;
+    sendBtn.disabled = s !== "open";
+  }
+
+  function failPending(reason) {
+    var ids = Object.keys(pending);
+    for (var i = 0; i < ids.length; i++) { pending[ids[i]].reject(new Error(reason)); delete pending[ids[i]]; }
+  }
+
+  function connect() {
+    if (stopped) return;
+    if (!token) { setState("needs-token"); stopped = true; return; }
+    setState(attempt === 0 ? "connecting" : "reconnecting");
+    var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+    var authed = false;
+    ws = new WebSocket(url);
+    var mine = ws;
+    mine.onopen = function () { mine.send(JSON.stringify({ type: "auth", token: token })); };
+    mine.onmessage = function (ev) {
+      api.received++;
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (!authed) {
+        if (m.type === "authed") { authed = true; attempt = 0; api.opens++; if (api.opens > 1) api.reconnects++; setState("open"); }
+        return;
+      }
+      if (m.id !== undefined && pending[m.id]) { var p = pending[m.id]; delete pending[m.id]; p.resolve(m); }
+    };
+    mine.onclose = function (ev) {
+      api.lastClose = { code: ev.code, reason: ev.reason, authed: authed };
+      failPending("closed");
+      if (mine !== ws) return;
+      if (ev.code === 1008 && !authed) { setState("unauthorized"); stopped = true; return; }  // wrong token: do not hammer the server
+      var delay = Math.min(250 * Math.pow(2, attempt), 3000);
+      attempt++;
+      setState("reconnecting");
+      timer = setTimeout(connect, delay);
+    };
+    mine.onerror = function () { /* onclose follows */ };
+  }
+
+  // request(): send {type, id, ...} and resolve with the reply carrying the same id.
+  function request(obj) {
+    return new Promise(function (resolve, reject) {
+      if (!ws || ws.readyState !== 1 || api.state !== "open") { reject(new Error("not open")); return; }
+      var id = nextId++;
+      var o = {}; for (var k in obj) o[k] = obj[k];
+      o.id = id;
+      pending[id] = { resolve: resolve, reject: reject };
+      api.sent++;
+      ws.send(JSON.stringify(o));
+    });
+  }
+
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = document.getElementById("msg"), text = input.value;
+    request({ type: "echo", data: text }).then(function (r) {
+      var d = document.createElement("div");
+      d.className = "reply";
+      d.textContent = "الرد: " + r.data;
+      logEl.insertBefore(d, logEl.firstChild);
+      while (logEl.childNodes.length > 20) logEl.removeChild(logEl.lastChild);
+    }, function () {});
+    input.value = "";
+  });
+
+  api.request = request;
+  api.token = function () { return token; };
+  window.mithnahRemote = api;
+  connect();
+})();
+</script>
+</body>
+</html>
