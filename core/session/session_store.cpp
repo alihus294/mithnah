@@ -1,0 +1,145 @@
+#include "session/session_store.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLoggingCategory>
+
+#include <algorithm>
+#include <utility>
+
+namespace mithnah::session {
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcSession, "mithnah.session")
+
+constexpr double kMaxSafeInteger = 9007199254740992.0;
+
+struct Parsed {
+    QString deckId;
+    int page = 0;
+    std::int64_t updatedAtUtcMs = 0;
+};
+
+std::optional<Parsed> parse(const QByteArray& bytes, int* schemaOut) {
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return std::nullopt;
+    const QJsonObject o = doc.object();
+    const QJsonValue sv = o.value(QStringLiteral("schema"));
+    if (!sv.isDouble()) return std::nullopt;
+    const double schema = sv.toDouble();
+    if (schema < 1 || schema != static_cast<double>(static_cast<int>(schema))) return std::nullopt;
+    if (schemaOut) *schemaOut = static_cast<int>(schema);
+    if (static_cast<int>(schema) != kSessionSchema) return std::nullopt;
+
+    Parsed p;
+    const QJsonValue deck = o.value(QStringLiteral("deckId"));
+    if (deck.isString()) {
+        p.deckId = deck.toString();
+        if (p.deckId.isEmpty() || p.deckId.size() > kDeckIdMaxChars) return std::nullopt;
+    } else if (!deck.isNull()) {
+        return std::nullopt;
+    }
+    const QJsonValue page = o.value(QStringLiteral("page"));
+    if (!page.isDouble()) return std::nullopt;
+    const double pg = page.toDouble();
+    if (!(pg >= 0 && pg <= 1000000) || pg != static_cast<double>(static_cast<int>(pg))) return std::nullopt;
+    p.page = static_cast<int>(pg);
+    const QJsonValue at = o.value(QStringLiteral("updatedAtUtcMs"));
+    if (!at.isDouble()) return std::nullopt;
+    const double t = at.toDouble();
+    if (!(t >= 0 && t <= kMaxSafeInteger) || t != static_cast<double>(static_cast<std::int64_t>(t))) return std::nullopt;
+    p.updatedAtUtcMs = static_cast<std::int64_t>(t);
+    return p;
+}
+
+}  // namespace
+
+SessionStore::SessionStore(storage::DurableFiles& files, QString path, const common::Clock& clock)
+    : files_(files), path_(std::move(path)), clock_(clock) {}
+
+storage::Verdict SessionStore::judge(const QByteArray& bytes) {
+    int schema = 0;
+    if (parse(bytes, &schema)) return storage::Verdict::Intact;
+    return schema > kSessionSchema ? storage::Verdict::KeepUntouched : storage::Verdict::Corrupt;
+}
+
+common::Status SessionStore::writeNow() {
+    const std::int64_t now = clock_.nowUtc().ms;
+    QJsonObject o;
+    o.insert(QStringLiteral("schema"), kSessionSchema);
+    o.insert(QStringLiteral("deckId"), deckId_.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(deckId_));
+    o.insert(QStringLiteral("page"), deckId_.isEmpty() ? 0 : page_);
+    o.insert(QStringLiteral("updatedAtUtcMs"), static_cast<double>(now));
+    // The attempt counts for the throttle even when it fails, so a failing disk is not hammered on every page turn.
+    lastWriteUtcMs_ = now;
+    const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &SessionStore::judge);
+    if (s.ok()) {
+        pending_ = false;
+    } else {
+        qCWarning(lcSession).noquote().nospace() << "event=session.write result=failed reason=" << s.error().code.c_str();
+    }
+    return s;
+}
+
+std::int64_t SessionStore::msUntilFlushDue() const {
+    if (!pending_) return -1;
+    if (!lastWriteUtcMs_) return 0;
+    const std::int64_t elapsed = clock_.nowUtc().ms - *lastWriteUtcMs_;
+    if (elapsed < 0) return 0;  // clock went back: do not wait an unknown time
+    return std::max<std::int64_t>(0, kSessionWriteIntervalMs - elapsed);
+}
+
+common::Status SessionStore::record(const QString& deckId, int page) {
+    if (deckId.size() > kDeckIdMaxChars) return common::Error{"session.invalid", "deck id too long"};
+    deckId_ = deckId;
+    page_ = std::max(0, page);
+    pending_ = true;
+    return flushIfDue();
+}
+
+common::Status SessionStore::flushIfDue() {
+    if (!pending_) return common::Status();
+    if (msUntilFlushDue() > 0) return common::Status();
+    return writeNow();
+}
+
+common::Status SessionStore::flush() {
+    if (!pending_) return common::Status();
+    return writeNow();
+}
+
+ResumeDecision SessionStore::resume(const DeckLookup& lookup) {
+    ResumeDecision d;
+    const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SessionStore::judge);
+    if (!r.ok()) {
+        d.skip = r.error().code == storage::kErrNotFound ? ResumeSkip::NoSession : ResumeSkip::Unreadable;
+    } else if (r.value().readOnly) {
+        d.skip = ResumeSkip::Unreadable;
+    } else {
+        const std::optional<Parsed> p = parse(r.value().bytes, nullptr);
+        const std::int64_t age = clock_.nowUtc().ms - (p ? p->updatedAtUtcMs : 0);
+        if (!p) {
+            d.skip = ResumeSkip::Unreadable;
+        } else if (p->deckId.isEmpty()) {
+            d.skip = ResumeSkip::NoSession;
+        } else if (age < 0) {
+            d.skip = ResumeSkip::FromFuture;
+        } else if (age >= kResumeMaxAgeMs) {
+            d.skip = ResumeSkip::Stale;
+        } else {
+            const std::optional<int> pages = lookup ? lookup(p->deckId) : std::nullopt;
+            if (!pages || *pages <= 0) {
+                d.skip = ResumeSkip::DeckMissing;
+            } else {
+                d.point = ResumePoint{p->deckId, std::min(p->page, *pages - 1)};
+                d.skip = ResumeSkip::None;
+            }
+        }
+    }
+    qCInfo(lcSession).noquote().nospace() << "event=session.resume skip=" << static_cast<int>(d.skip);
+    return d;
+}
+
+}  // namespace mithnah::session
