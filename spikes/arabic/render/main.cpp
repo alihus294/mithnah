@@ -478,7 +478,12 @@ int main(int argc, char** argv) {
     meta["line_box"] = o.lineBox;
     meta["set"] = o.setName;
     meta["strings_file"] = QFileInfo(o.strings).fileName();
-    meta["strings_sha256"] = sha256Hex(readFile(o.strings));
+    {
+        // hash of the strings file with CRLF normalised to LF: a Windows checkout with autocrlf must give the same value as Linux
+        QByteArray sb = readFile(o.strings);
+        sb.replace("\r\n", "\n");
+        meta["strings_sha256"] = sha256Hex(sb);
+    }
     root["meta"] = meta;
 
     QJsonArray fontOut;
