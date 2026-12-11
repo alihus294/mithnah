@@ -18,6 +18,6 @@ if(TARGET mithnah)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/app_smoke.cmake)
   # LeakSanitizer is off for this one test only: Qt 5.15's offscreen platform plugin and fontconfig never free their screens/caches at
   # exit (verified: every reported leak had only libQt5*/libqoffscreen/libfontconfig frames). The unit tests keep leak detection on.
-  set_tests_properties(app_smoke PROPERTIES TIMEOUT 120
+  set_tests_properties(app_smoke PROPERTIES TIMEOUT 150
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1")
 endif()

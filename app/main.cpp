@@ -105,6 +105,8 @@ public:
 
     // Save a PNG of the wall 0.5 s after the first completed paint (not after show(): the first paint can take seconds on a cold machine).
     void screenshotAfterFirstPaint(const QString& path) { screenshotPath_ = path; }
+    // Quit N seconds after the first completed paint (tests: the first paint can take 20 s on a cold Windows machine).
+    void quitAfterFirstPaint(double seconds) { quitAfterPaintMs_ = int(seconds * 1000); }
 
     // Written at exit: how often and how long the wall repainted (explains idle CPU), plus the tick summary.
     void writeExitStats() const {
@@ -188,6 +190,7 @@ protected:
                 }
             }
             QTimer::singleShot(0, this, [this] { startTicking(); });
+            if (quitAfterPaintMs_ > 0) QTimer::singleShot(quitAfterPaintMs_, qApp, &QCoreApplication::quit);
             if (!screenshotPath_.isEmpty()) QTimer::singleShot(500, this, [this] { screenshotOk_ = grab().save(screenshotPath_, "PNG"); });
         }
     }
@@ -238,6 +241,7 @@ private:
     QFile tickLog_;
     QString tickLogPath_;
     QString screenshotPath_;
+    int quitAfterPaintMs_ = 0;
     bool screenshotOk_ = false;
     bool firstPaintDone_ = false, ticking_ = false;
     qint64 paintCount_ = 0, paintMs_ = 0;
@@ -289,7 +293,8 @@ int main(int argc, char** argv) {
     QCommandLineOption oExit(QStringLiteral("exit-after"), QStringLiteral("Quit cleanly after N seconds."), QStringLiteral("s"));
     QCommandLineOption oTick(QStringLiteral("tick-log"), QStringLiteral("Write per-tick lateness (ms) CSV (+ .startup and .exit files)."), QStringLiteral("file"));
     QCommandLineOption oSize(QStringLiteral("size"), QStringLiteral("Frameless fixed-size window WxH instead of fullscreen."), QStringLiteral("WxH"));
-    cli.addOptions({oShot, oExit, oTick, oSize});
+    QCommandLineOption oExitPaint(QStringLiteral("exit-after-first-paint"), QStringLiteral("Quit cleanly N seconds after the first paint."), QStringLiteral("s"));
+    cli.addOptions({oShot, oExit, oExitPaint, oTick, oSize});
     if (!cli.parse(app.arguments())) {
         QTextStream(stderr) << cli.errorText() << "\n";
         return 2;
@@ -310,6 +315,7 @@ int main(int argc, char** argv) {
     }
     g_shownMs = g_process.elapsed();
 
+    if (cli.isSet(oExitPaint)) wall.quitAfterFirstPaint(cli.value(oExitPaint).toDouble());
     if (cli.isSet(oShot)) wall.screenshotAfterFirstPaint(cli.value(oShot));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &wall, [&wall] { wall.writeExitStats(); });
     if (cli.isSet(oExit)) QTimer::singleShot(int(cli.value(oExit).toDouble() * 1000), &app, &QApplication::quit);

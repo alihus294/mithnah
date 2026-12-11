@@ -1,11 +1,11 @@
 # ctest driver: cmake -DAPP=<mithnah exe> -DWORK=<dir> -P app_smoke.cmake
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
-set(args --size 800x600 --exit-after 6 --tick-log "${WORK}/tick.csv" --screenshot "${WORK}/shot.png")
+set(args --size 800x600 --exit-after-first-paint 3 --tick-log "${WORK}/tick.csv" --screenshot "${WORK}/shot.png")
 if(UNIX)
   list(APPEND args -platform offscreen)
 endif()
-execute_process(COMMAND "${APP}" ${args} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 90)
+execute_process(COMMAND "${APP}" ${args} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 140)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "app exited with '${rc}'\nstdout: ${out}\nstderr: ${err}")
 endif()

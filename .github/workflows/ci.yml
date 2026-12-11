@@ -182,7 +182,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
           $log = "$PWD\out-ci\launcher-run.csv"
-          $p = Start-Process -FilePath "$PWD\stage\launcher.exe" -ArgumentList "--size 800x600 --exit-after 3 --tick-log `"$log`"" -PassThru -Wait
+          $p = Start-Process -FilePath "$PWD\stage\launcher.exe" -ArgumentList "--size 800x600 --exit-after-first-paint 2 --tick-log `"$log`"" -PassThru -Wait
           "launcher exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "launcher/app exit code $($p.ExitCode)" }
           Get-Content "$log.startup"
