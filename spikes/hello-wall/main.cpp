@@ -67,10 +67,20 @@ public:
         marqueeTimer_.start();
     }
 
+    // Written at exit: how often and how long the wall repainted (explains idle CPU), plus the tick summary.
+    void writeExitStats() const {
+        if (tickLogPath_.isEmpty()) return;
+        QFile f(tickLogPath_ + QStringLiteral(".exit"));
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+            f.write(QStringLiteral("paints=%1\npaint_total_ms=%2\nticks=%3\nmax_late_ms=%4\n").arg(paintCount_).arg(paintMs_).arg(seq_).arg(maxLate_).toUtf8());
+    }
+
 protected:
     void resizeEvent(QResizeEvent*) override { marqueePix_ = QPixmap(); }
 
     void paintEvent(QPaintEvent* ev) override {
+        QElapsedTimer whole;
+        whole.start();
         QPainter p(this);
         p.setClipRegion(ev->region());
         const int w = width(), h = height();
@@ -127,6 +137,8 @@ protected:
         }
         p.end();
         mark("marquee");
+        ++paintCount_;
+        paintMs_ += whole.elapsed();
         if (!firstPaintDone_) {
             firstPaintDone_ = true;
             const qint64 ms = g_process.elapsed();
@@ -185,6 +197,7 @@ private:
     QFile tickLog_;
     QString tickLogPath_;
     bool firstPaintDone_ = false, ticking_ = false;
+    qint64 paintCount_ = 0, paintMs_ = 0;
     QElapsedTimer clock_;
     QTimer marqueeTimer_;
     QPixmap marqueePix_;
@@ -244,6 +257,7 @@ int main(int argc, char** argv) {
             if (!wall.grab().save(path, "PNG")) QTextStream(stderr) << "screenshot save failed: " << path << "\n";
         });
     }
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &wall, [&wall] { wall.writeExitStats(); });
     if (cli.isSet(oExit)) QTimer::singleShot(int(cli.value(oExit).toDouble() * 1000), &app, &QApplication::quit);
     return app.exec();
 }

@@ -28,6 +28,11 @@ docker run --rm -v "$PWD":/src mithnah-qt bash -c \
 Qt Widgets, QPainter software rendering: fullscreen frameless wall with a ticking clock (per-tick lateness measured against the
 wall-clock second boundary), scrolling Arabic marquee, one Arabic slide with tashkeel, localhost WebSocket echo server.
 
+Tick semantics: the second-aligned clock timer starts right after the **first completed paint** (font/shaping warm-up is a startup cost,
+not clock jitter). `--tick-log x.csv` also writes `x.csv.startup` (`first_paint_ms`, `shown_ms`, per-section first-paint times) and,
+at exit, `x.csv.exit` (`paints`, `paint_total_ms`, `ticks`, `max_late_ms`). The measurement script gates W6 on ticks after a 5-tick
+warm-up and reports the raw maximum (including the startup transient) next to it.
+
 Flags: `--screenshot <png>` (taken after 1.5 s), `--exit-after <s>`, `--tick-log <csv>` (`seq,expected_ms,actual_ms,late_ms`),
 `--ws-port <p>` (echo on 127.0.0.1), `--size WxH` (fixed frameless window instead of fullscreen; used for the 1080p measurements).
 

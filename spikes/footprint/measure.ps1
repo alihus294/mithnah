@@ -143,12 +143,12 @@ function Get-TickStats([string]$Csv, [int]$WarmupTicks = 0) {
     mean_late_ms = [math]::Round((($late | Measure-Object -Average).Average), 2) }
 }
 
-function Get-StartupMs([string]$TickCsv) {
-  # hello-wall writes key=value lines (first_paint_ms, shown_ms, paint_<section>_ms) next to the tick log.
-  $f = "$TickCsv.startup"
-  if (-not (Test-Path $f)) { return $null }
+function Get-KvFile([string]$Path) {
+  # hello-wall writes key=value lines next to the tick log: <log>.startup (first_paint_ms, shown_ms, paint_<section>_ms)
+  # and <log>.exit (paints, paint_total_ms, ticks, max_late_ms).
+  if (-not (Test-Path $Path)) { return $null }
   $o = [ordered]@{}
-  foreach ($l in (Get-Content $f)) { $m = [regex]::Match($l, '^(\w+)=(\d+)$'); if ($m.Success) { $o[$m.Groups[1].Value] = [int]$m.Groups[2].Value } }
+  foreach ($l in (Get-Content $Path)) { $mm = [regex]::Match($l, '^(\w+)=(\d+)$'); if ($mm.Success) { $o[$mm.Groups[1].Value] = [int]$mm.Groups[2].Value } }
   return $o
 }
 
@@ -200,7 +200,9 @@ $R.install = [ordered]@{ installer_bytes = (Get-Item $Installer).Length; install
 $shot = Join-Path $OutDir 'screenshot.png'
 $tickIdle = Join-Path $OutDir 'tick-idle.csv'
 $warm = 10
-$runFor = $warm + $IdleSeconds + 8
+# Cold start on a fresh runner can take 30+ s to first paint, so the app lives long enough for: cold start + warm-up + the
+# whole sampling window + slack. The sampling window only starts after first paint and is checked to be fully inside the app's life.
+$runFor = 90 + $warm + $IdleSeconds + 40
 $args1 = "--size 1920x1080 --ws-port $WsPort --screenshot `"$shot`" --tick-log `"$tickIdle`" --exit-after $runFor"
 $p = Start-Process -FilePath $exe -ArgumentList $args1 -WorkingDirectory $InstallDir -PassThru
 $null = $p.Handle
@@ -208,7 +210,10 @@ Start-Sleep -Seconds 1
 Check 'app_started' (-not $p.HasExited) (-not $p.HasExited) $true
 $ws = Test-WsEcho $WsPort
 Check 'websocket_roundtrip' $ws.ok $ws.detail 'echo equals sent'
-Start-Sleep -Seconds ([math]::Max(1, $warm - [int]$ws.seconds_until_ok - 1))
+# wait for first paint (the app starts ticking right after it), then warm up
+$fpDeadline = (Get-Date).AddSeconds(90)
+while (-not (Test-Path "$tickIdle.startup") -and (Get-Date) -lt $fpDeadline -and -not $p.HasExited) { Start-Sleep -Milliseconds 500 }
+Start-Sleep -Seconds $warm
 if (Test-Path $shot) { Write-Host "app screenshot: $((Get-Item $shot).Length) bytes" }
 $null = Save-Desktop (Join-Path $OutDir 'desktop.png')
 $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
@@ -225,6 +230,8 @@ $p.Refresh()
 $cpuPct = [math]::Round((($cpu1 - $cpu0).TotalSeconds / ($t1 - $t0).TotalSeconds) * 100, 3)
 $pwsMax = if ($pws.Count) { ($pws | Measure-Object -Maximum).Maximum } else { $null }
 $pwsAvg = if ($pws.Count) { [math]::Round(($pws | Measure-Object -Average).Average, 2) } else { $null }
+$aliveAtEnd = -not $p.HasExited
+Check 'idle_window_process_alive_throughout' ($aliveAtEnd -and $pws.Count -ge ($IdleSeconds / 5 - 1)) "alive=$aliveAtEnd samples=$($pws.Count)" 'alive, >= 11 samples'
 $ws64 = [math]::Round($p.WorkingSet64 / 1MB, 2); $pm64 = [math]::Round($p.PrivateMemorySize64 / 1MB, 2)
 Check 'private_working_set_mb_max' ($pwsMax -ne $null -and $pwsMax -le $T.private_ws_mb_max) $pwsMax $T.private_ws_mb_max
 Check 'idle_cpu_percent_of_one_core' ($cpuPct -le $T.idle_cpu_pct_max) $cpuPct $T.idle_cpu_pct_max
@@ -232,7 +239,7 @@ Check 'screenshot_written' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 1
 if (-not $p.WaitForExit(($runFor + 30) * 1000)) { $p.Kill(); Check 'clean_exit' $false 'timeout' 0 } else { Check 'clean_exit' ($p.ExitCode -eq 0) $p.ExitCode 0 }
 $R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct
   private_working_set_mb_samples = $pws; private_working_set_mb_max = $pwsMax; private_working_set_mb_avg = $pwsAvg
-  working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64; websocket = $ws; first_paint_ms_cold_start = (Get-StartupMs $tickIdle); tick_stats = (Get-TickStats $tickIdle) }
+  working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64; websocket = $ws; startup_cold_start = (Get-KvFile "$tickIdle.startup"); exit_stats = (Get-KvFile "$tickIdle.exit"); tick_stats = (Get-TickStats $tickIdle) }
 
 # ---- 3. W6: throttled run in a Job Object (1 core, 10% of one core, 512 MB) ----------------------------------------
 if (-not $SkipThrottle) {
@@ -270,7 +277,7 @@ if (-not $SkipThrottle) {
   Check 'throttled_ticks_logged' ($st -ne $null -and $st.ticks -ge ($ThrottleSeconds * 0.97)) $(if ($st) { $st.ticks } else { 0 }) ([math]::Floor($ThrottleSeconds * 0.97))
   Check 'throttled_tick_max_late_ms' ($st -ne $null -and $st.max_late_ms -ne $null -and $st.max_late_ms -lt $T.tick_late_ms_max) $(if ($st) { $st.max_late_ms } else { $null }) $T.tick_late_ms_max
   $R.w6 = [ordered]@{ job = [ordered]@{ affinity_mask = 1; cpu_hard_cap_rate_1_100_pct_of_total = $rate; logical_processors = $ncpu; process_memory_limit_mb = 512 }
-    calibration_busyloop_cpu_percent_of_one_core = $busyPct; seconds = $ThrottleSeconds; app_cpu_percent_of_one_core = $tpct; first_paint_ms_throttled = (Get-StartupMs $tickThr); tick_stats = $st }
+    calibration_busyloop_cpu_percent_of_one_core = $busyPct; seconds = $ThrottleSeconds; app_cpu_percent_of_one_core = $tpct; startup_throttled = (Get-KvFile "$tickThr.startup"); exit_stats = (Get-KvFile "$tickThr.exit"); tick_stats = $st }
 
   # Strict extra (informational, not gating): the app shares the capped job with a CPU hog.
   if ($HogSeconds -gt 0) {
