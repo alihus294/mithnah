@@ -127,14 +127,19 @@ function Test-WsEcho([int]$Port, [int]$TimeoutS = 40) {
   return $r
 }
 
-function Get-TickStats([string]$Csv) {
+function Get-TickStats([string]$Csv, [int]$WarmupTicks = 0) {
+  # WarmupTicks: ticks 1..N are startup transient (first paint / font warm-up, plus the cap catching up under the job
+  # throttle). Both the raw maximum and the post-warm-up maximum are reported; gates use the post-warm-up value.
   if (-not (Test-Path $Csv)) { return $null }
-  $rows = Import-Csv $Csv
-  $late = @($rows | ForEach-Object { [double]$_.late_ms })
-  if ($late.Count -eq 0) { return @{ ticks = 0; max_late_ms = $null } }
+  $rows = @(Import-Csv $Csv)
+  $all = @($rows | ForEach-Object { [double]$_.late_ms })
+  if ($all.Count -eq 0) { return @{ ticks = 0; max_late_ms = $null } }
+  $late = if ($WarmupTicks -gt 0 -and $all.Count -gt $WarmupTicks) { @($all[$WarmupTicks..($all.Count - 1)]) } else { $all }
   $sorted = $late | Sort-Object
-  return [ordered]@{ ticks = $late.Count; max_late_ms = ($late | Measure-Object -Maximum).Maximum
-    min_late_ms = ($late | Measure-Object -Minimum).Minimum; p99_late_ms = $sorted[[math]::Min($sorted.Count - 1, [math]::Floor($sorted.Count * 0.99))]
+  return [ordered]@{ ticks = $all.Count; warmup_ticks_excluded = $WarmupTicks
+    max_late_ms_including_warmup = ($all | Measure-Object -Maximum).Maximum; first_tick_late_ms = $all[0]
+    max_late_ms = ($late | Measure-Object -Maximum).Maximum; min_late_ms = ($late | Measure-Object -Minimum).Minimum
+    p99_late_ms = $sorted[[math]::Min($sorted.Count - 1, [math]::Floor($sorted.Count * 0.99))]
     mean_late_ms = [math]::Round((($late | Measure-Object -Average).Average), 2) }
 }
 
@@ -260,7 +265,7 @@ if (-not $SkipThrottle) {
   $tt1 = Get-Date
   try { $tpct = [math]::Round((($tp.TotalProcessorTime - $tc0).TotalSeconds / ($tt1 - $tt0).TotalSeconds) * 100, 3) } catch { $tpct = $null }
   [JobRun]::Close()
-  $st = Get-TickStats $tickThr
+  $st = Get-TickStats $tickThr 5
   Check 'throttled_clean_exit_after_run' ($exited -and $tcode -eq 0) $tcode 0
   Check 'throttled_ticks_logged' ($st -ne $null -and $st.ticks -ge ($ThrottleSeconds * 0.97)) $(if ($st) { $st.ticks } else { 0 }) ([math]::Floor($ThrottleSeconds * 0.97))
   Check 'throttled_tick_max_late_ms' ($st -ne $null -and $st.max_late_ms -ne $null -and $st.max_late_ms -lt $T.tick_late_ms_max) $(if ($st) { $st.max_late_ms } else { $null }) $T.tick_late_ms_max
