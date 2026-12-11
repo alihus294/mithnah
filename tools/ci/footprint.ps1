@@ -208,10 +208,17 @@ $null = Save-Desktop (Join-Path $OutDir 'desktop.png')
 $startup = Get-KvFile "$tickIdle.startup"
 Check 'font_engine_is_freetype' ($startup -ne $null -and $startup.engine -eq 'Freetype') $(if ($startup) { $startup.engine } else { $null }) 'Freetype'
 Check 'font_hinting_is_none' ($startup -ne $null -and $startup.hinting -eq 'none') $(if ($startup) { $startup.hinting } else { $null }) 'none'
-# Fresh Process object for the CPU readings: the object returned by Start-Process -PassThru read 0 over a 60 s window in CI run 48833115468
-# although the app painted ~22 times per second (the throttled run, which uses GetProcessById, measured 0.68%).
-$cpuProc = [Diagnostics.Process]::GetProcessById($p.Id)
-$cpu0 = $cpuProc.TotalProcessorTime; $t0 = Get-Date
+# CPU time is read three independent ways: a single counter read 0 over a 60 s window in CI runs 48833115468 and 48836764922 although the
+# app painted ~22 times per second (the throttled run, which uses GetProcessById, measured 0.68%). The gate uses the largest delta, and a
+# window with no CPU time in ANY reading fails 'idle_cpu_measurement_is_live' instead of passing as 0%.
+function Get-CpuReadings([int]$ProcId) {
+  $o = [ordered]@{}
+  try { $o.dotnet_fresh_s = [Diagnostics.Process]::GetProcessById($ProcId).TotalProcessorTime.TotalSeconds } catch { $o.dotnet_fresh_s = $null }
+  try { $o.get_process_cpu_s = [double](Get-Process -Id $ProcId -ErrorAction Stop).CPU } catch { $o.get_process_cpu_s = $null }
+  try { $w = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcId" -ErrorAction Stop; $o.cim_s = ([double]$w.KernelModeTime + [double]$w.UserModeTime) / 1e7 } catch { $o.cim_s = $null }
+  return $o
+}
+$cpuA = Get-CpuReadings $p.Id; $t0 = Get-Date
 $pws = @()
 $end = $t0.AddSeconds($IdleSeconds)
 while ((Get-Date) -lt $end) {
@@ -220,9 +227,13 @@ while ((Get-Date) -lt $end) {
   Start-Sleep -Seconds 5
   $p.Refresh()
 }
-$cpuProc.Refresh(); $cpu1 = $cpuProc.TotalProcessorTime; $t1 = Get-Date
+$cpuB = Get-CpuReadings $p.Id; $t1 = Get-Date
 $p.Refresh()
-$cpuPct = [math]::Round((($cpu1 - $cpu0).TotalSeconds / ($t1 - $t0).TotalSeconds) * 100, 3)
+$winS = ($t1 - $t0).TotalSeconds
+$cpuDeltas = [ordered]@{}
+foreach ($k in $cpuA.Keys) { if ($cpuA[$k] -ne $null -and $cpuB[$k] -ne $null) { $cpuDeltas[$k] = [math]::Round($cpuB[$k] - $cpuA[$k], 4) } }
+$cpuMaxS = if ($cpuDeltas.Count) { ($cpuDeltas.Values | Measure-Object -Maximum).Maximum } else { 0 }
+$cpuPct = [math]::Round(($cpuMaxS / $winS) * 100, 3)
 $pwsMax = if ($pws.Count) { ($pws | Measure-Object -Maximum).Maximum } else { $null }
 $pwsAvg = if ($pws.Count) { [math]::Round(($pws | Measure-Object -Average).Average, 2) } else { $null }
 $aliveAtEnd = -not $p.HasExited
@@ -230,10 +241,10 @@ Check 'idle_window_process_alive_throughout' ($aliveAtEnd -and $pws.Count -ge ($
 $ws64 = [math]::Round($p.WorkingSet64 / 1MB, 2); $pm64 = [math]::Round($p.PrivateMemorySize64 / 1MB, 2)
 Check 'private_working_set_mb_max' ($pwsMax -ne $null -and $pwsMax -le $T.private_ws_mb_max) $pwsMax $T.private_ws_mb_max
 Check 'idle_cpu_percent_of_one_core' ($cpuPct -le $T.idle_cpu_pct_max) $cpuPct $T.idle_cpu_pct_max
-Check 'idle_cpu_measurement_is_live' (($cpu1 - $cpu0).TotalMilliseconds -gt 0) (($cpu1 - $cpu0).TotalMilliseconds) '> 0 ms of CPU time over the window (a frozen counter must not pass as 0%)'
+Check 'idle_cpu_measurement_is_live' ($cpuMaxS -gt 0) (($cpuDeltas.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)s" }) -join ' ') '> 0 s in some reading (a frozen counter must not pass as 0%)'
 Check 'screenshot_written' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 10000) $(if (Test-Path $shot) { (Get-Item $shot).Length } else { 0 }) '>10000 bytes'
 if (-not $p.WaitForExit(($runFor + 30) * 1000)) { $p.Kill(); Check 'clean_exit' $false 'timeout' 0 } else { Check 'clean_exit' ($p.ExitCode -eq 0) $p.ExitCode 0 }
-$R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct
+$R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct; idle_cpu_readings_start = $cpuA; idle_cpu_readings_end = $cpuB; idle_cpu_deltas_s = $cpuDeltas
   private_working_set_mb_samples = $pws; private_working_set_mb_max = $pwsMax; private_working_set_mb_avg = $pwsAvg
   working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64
   cold_first_paint_ms_outside = $coldFirstPaintMs; startup_cold_start = $startup; exit_stats = (Get-KvFile "$tickIdle.exit"); tick_stats = (Get-TickStats $tickIdle) }
