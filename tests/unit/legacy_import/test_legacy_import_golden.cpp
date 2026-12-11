@@ -150,7 +150,8 @@ private slots:
     void corruptInputs_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("empty") << QByteArray();
-        QTest::newRow("garbage") << QByteArray("\x00\xff\x13 not json", 14);
+        static const char kGarbage[] = "\x00\xff\x13 not json";
+        QTest::newRow("garbage") << QByteArray(kGarbage, int(sizeof(kGarbage)) - 1);
         QTest::newRow("null top") << QByteArray("null");
         QTest::newRow("array top") << QByteArray("[]");
         QTest::newRow("number top") << QByteArray("5");
