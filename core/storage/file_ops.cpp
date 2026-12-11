@@ -1,0 +1,50 @@
+// Error classification shared by both platforms. Kept free of <windows.h> (Win32 codes are written as their documented values, see
+// winerror.h) so the Windows mapping is compiled and tested on Linux too.
+#include "file_ops.h"
+
+#include <cerrno>
+
+namespace mithnah::storage::detail {
+
+const char* classifyWin32Error(unsigned long code) {
+    switch (code) {
+        case 2:     // ERROR_FILE_NOT_FOUND
+        case 3:     // ERROR_PATH_NOT_FOUND
+            return kErrNotFound;
+        case 5:     // ERROR_ACCESS_DENIED: on a file we own this is almost always an antivirus/indexer handle or a pending delete
+        case 32:    // ERROR_SHARING_VIOLATION
+        case 33:    // ERROR_LOCK_VIOLATION
+        case 303:   // ERROR_DELETE_PENDING
+        case 1224:  // ERROR_USER_MAPPED_FILE
+            return kErrTransient;
+        case 39:    // ERROR_HANDLE_DISK_FULL
+        case 112:   // ERROR_DISK_FULL
+            return kErrNoSpace;
+        default:
+            return kErrIo;
+    }
+}
+
+const char* classifyErrno(int err) {
+    switch (err) {
+        case ENOENT:
+        case ENOTDIR:
+            return kErrNotFound;
+        case EINTR:
+        case EAGAIN:
+        case EBUSY:
+#ifdef ETXTBSY
+        case ETXTBSY:
+#endif
+            return kErrTransient;
+        case ENOSPC:
+#ifdef EDQUOT
+        case EDQUOT:
+#endif
+            return kErrNoSpace;
+        default:
+            return kErrIo;
+    }
+}
+
+}  // namespace mithnah::storage::detail

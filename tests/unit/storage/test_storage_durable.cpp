@@ -1,0 +1,347 @@
+// DurableFiles behaviour on the in-memory file system: transient-error retry with backoff (never treated as corruption), corrupt
+// main -> last-good + aside copy (idempotent, never deleted), keep-untouched files, last-good rotation, and the OS error mapping.
+#include <QtTest>
+
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include "storage/atomic_file.h"
+#include "storage/memory_file_ops.h"
+
+using namespace mithnah;
+using namespace mithnah::storage;
+using Op = MemoryFileOps::Op;
+
+namespace {
+
+const QString kPath = QStringLiteral("/data/config.json");
+const QString kLastGood = QStringLiteral("/data/config.json.last-good");
+const QString kTmp = QStringLiteral("/data/config.json.tmp");
+
+Verdict jsonCheck(const QByteArray& b) {
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(b, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return Verdict::Corrupt;
+    if (doc.object().value(QStringLiteral("future")).toBool()) return Verdict::KeepUntouched;
+    return Verdict::Intact;
+}
+
+QByteArray doc(const char* v) { return QByteArray("{\"v\":\"") + v + "\"}"; }
+const QByteArray kTorn = QByteArrayLiteral("{\"v\":\"tor");
+
+QByteArray fileOf(MemoryFileOps& fs, const QString& path) {
+    common::Result<QByteArray> r = fs.readAll(path);
+    return r ? r.value() : QByteArrayLiteral("<missing>");
+}
+
+}  // namespace
+
+class TestStorageDurable : public QObject {
+    Q_OBJECT
+private slots:
+    // --- transient errors -------------------------------------------------------------------------------------------------------
+    void transientReadIsRetriedWithBackoff() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 3);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().bytes, doc("main"));
+        QVERIFY(r.value().source == Copy::Main);
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100, 200}));
+    }
+
+    void exhaustedTransientReadIsNotCorruption() {
+        // The main file stays locked: report transient. Never fall back to the older last-good, never copy aside.
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.putDurable(kLastGood, doc("older"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 100);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrTransient));
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100, 200, 400}));
+        QCOMPARE(fs.paths(), (QVector<QString>{kPath, kLastGood}));
+    }
+
+    void transientReadOfLastGoodIsNotCorruption() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, doc("good"));
+        fs.injectFailure(Op::ReadAll, kLastGood, kErrTransient, 100);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrTransient));
+    }
+
+    void backoffIsCapped() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 6);
+        RetryPolicy p;
+        p.attempts = 8;
+        p.initialDelayMs = 50;
+        p.maxDelayMs = 300;
+        DurableFiles df(fs, p);
+        QVERIFY(df.readDurable(kPath).ok());
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100, 200, 300, 300, 300}));
+    }
+
+    void transientWriteStepsAreRetried_data() {
+        QTest::addColumn<int>("op");
+        QTest::addColumn<QString>("path");
+        QTest::newRow("create temp") << int(Op::Create) << kTmp;
+        QTest::newRow("write temp") << int(Op::Write) << kTmp;
+        QTest::newRow("flush temp") << int(Op::Flush) << kTmp;
+        QTest::newRow("close temp") << int(Op::Close) << kTmp;
+        QTest::newRow("replace main") << int(Op::Replace) << kPath;
+        QTest::newRow("sync dir") << int(Op::SyncDir) << QStringLiteral("/data");
+        QTest::newRow("replace last-good") << int(Op::Replace) << kLastGood;
+        QTest::newRow("read main") << int(Op::ReadAll) << kPath;
+    }
+    void transientWriteStepsAreRetried() {
+        QFETCH(int, op);
+        QFETCH(QString, path);
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("old"));
+        fs.injectFailure(static_cast<Op>(op), path, kErrTransient, 2);
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY2(s.ok(), s.ok() ? "" : s.error().message.c_str());
+        QCOMPARE(fileOf(fs, kPath), doc("new"));
+        QCOMPARE(fileOf(fs, kLastGood), doc("old"));
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100}));
+    }
+
+    void exhaustedTransientReplaceLeavesOldMain() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("old"));
+        fs.injectFailure(Op::Replace, kPath, kErrTransient, 100);
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrTransient));
+        QCOMPARE(fileOf(fs, kPath), doc("old"));
+        QVERIFY(!fs.exists(kTmp));  // the failed temp file is cleaned up
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().bytes, doc("old"));
+    }
+
+    void exhaustedTransientMainReadBlocksWrite() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("old"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 100);
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrTransient));
+        QVERIFY(!fs.log().contains(Op::Create));  // nothing was written
+    }
+
+    void permanentErrorsAreNotRetried() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("old"));
+        fs.injectFailure(Op::Write, kTmp, kErrNoSpace, 1);
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrNoSpace));
+        QVERIFY(fs.pauses().isEmpty());
+        QCOMPARE(fileOf(fs, kPath), doc("old"));
+    }
+
+    // --- corrupt files ----------------------------------------------------------------------------------------------------------
+    void corruptMainFallsBackAndIsCopiedAside() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, doc("good"));
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().bytes, doc("good"));
+        QVERIFY(r.value().source == Copy::LastGood);
+        QCOMPARE(r.value().mainIssue, QString::fromLatin1(kErrCorrupt));
+        QCOMPARE(r.value().corruptAside, QStringLiteral("/data/config.json.corrupt-1"));
+        QCOMPARE(fileOf(fs, QStringLiteral("/data/config.json.corrupt-1")), kTorn);
+        QCOMPARE(fileOf(fs, kPath), kTorn);  // reading never changes the main file
+
+        // A restart loop reads the same corrupt file again: no second copy.
+        common::Result<DurableRead> again = df.readDurable(kPath, jsonCheck);
+        QCOMPARE(again.value().corruptAside, QStringLiteral("/data/config.json.corrupt-1"));
+        QVERIFY(!fs.exists(QStringLiteral("/data/config.json.corrupt-2")));
+
+        // Different corrupt bytes get the next number; the first copy stays.
+        fs.putDurable(kPath, QByteArrayLiteral("\x00\x01garbage"));
+        common::Result<DurableRead> third = df.readDurable(kPath, jsonCheck);
+        QCOMPARE(third.value().corruptAside, QStringLiteral("/data/config.json.corrupt-2"));
+        QCOMPARE(fileOf(fs, QStringLiteral("/data/config.json.corrupt-1")), kTorn);
+    }
+
+    void writeOverCorruptMainKeepsLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, doc("good"));
+        DurableFiles df(fs);
+        QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck).ok());
+        QCOMPARE(fileOf(fs, kPath), doc("new"));
+        QCOMPARE(fileOf(fs, kLastGood), doc("good"));  // the corrupt main was NOT promoted
+        QCOMPARE(fileOf(fs, QStringLiteral("/data/config.json.corrupt-1")), kTorn);
+        QVERIFY(df.writeDurable(kPath, doc("newer"), jsonCheck).ok());
+        QCOMPARE(fileOf(fs, kLastGood), doc("new"));
+        QVERIFY(fs.exists(QStringLiteral("/data/config.json.corrupt-1")));  // never deleted
+    }
+
+    void noIntactCopy() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, QByteArrayLiteral("also bad"));
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrCorrupt));
+        QVERIFY(fs.exists(QStringLiteral("/data/config.json.corrupt-1")));
+    }
+
+    void corruptMainWithoutLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, kTorn);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrCorrupt));
+    }
+
+    void missingEverything() {
+        MemoryFileOps fs;
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrNotFound));
+        QVERIFY(fs.paths().isEmpty());
+    }
+
+    void missingMainUsesLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kLastGood, doc("good"));
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QVERIFY(r.value().source == Copy::LastGood);
+        QCOMPARE(r.value().mainIssue, QString::fromLatin1(kErrNotFound));
+        QVERIFY(r.value().corruptAside.isEmpty());
+    }
+
+    void unreadableMainUsesLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.putDurable(kLastGood, doc("good"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrIo, 1);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().bytes, doc("good"));
+        QCOMPARE(r.value().mainIssue, QString::fromLatin1(kErrIo));
+        QVERIFY(fs.pauses().isEmpty());
+    }
+
+    void asideCopiesAreBounded() {
+        MemoryFileOps fs;
+        for (int n = 1; n <= DurableFiles::kMaxCorruptAsides; ++n)
+            fs.putDurable(DurableFiles::corruptAsidePath(kPath, n), QByteArray::number(n));
+        fs.putDurable(kPath, kTorn);
+        fs.putDurable(kLastGood, doc("good"));
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QVERIFY(r.value().corruptAside.isEmpty());
+        QCOMPARE(fs.paths().size(), DurableFiles::kMaxCorruptAsides + 2);
+    }
+
+    // --- keep-untouched, payload check, last-good rotation ----------------------------------------------------------------------
+    void keepUntouchedIsReadOnly() {
+        MemoryFileOps fs;
+        const QByteArray future = QByteArrayLiteral("{\"future\":true,\"schema\":9}");
+        fs.putDurable(kPath, future);
+        DurableFiles df(fs);
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+        QVERIFY(r.ok());
+        QVERIFY(r.value().readOnly);
+        QCOMPARE(r.value().bytes, future);
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrReadOnly));
+        QCOMPARE(fileOf(fs, kPath), future);
+        QVERIFY(!fs.exists(kLastGood));
+    }
+
+    void invalidPayloadIsRefused() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("old"));
+        DurableFiles df(fs);
+        common::Status s = df.writeDurable(kPath, kTorn, jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(kErrInvalidPayload));
+        QCOMPARE(fs.steps(), 0);
+    }
+
+    void lastGoodFollowsThePreviousSave() {
+        MemoryFileOps fs;
+        DurableFiles df(fs);
+        QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck).ok());
+        QVERIFY(!fs.exists(kLastGood));
+        QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck).ok());
+        QCOMPARE(fileOf(fs, kLastGood), doc("a"));
+        QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck).ok());
+        QCOMPARE(fileOf(fs, kPath), doc("c"));
+        QCOMPARE(fileOf(fs, kLastGood), doc("b"));
+        QVERIFY(!fs.exists(kTmp));
+        QVERIFY(!fs.exists(DurableFiles::tempPath(kLastGood)));
+    }
+
+    void savingTheSameBytesWritesNothing() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("same"));
+        DurableFiles df(fs);
+        fs.resetCounters();
+        QVERIFY(df.writeDurable(kPath, doc("same"), jsonCheck).ok());
+        QCOMPARE(fs.log(), (QVector<Op>{Op::ReadAll}));
+    }
+
+    void writeOrderIsTempFlushCloseReplaceSync() {
+        MemoryFileOps fs;
+        DurableFiles df(fs);
+        QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck).ok());
+        QCOMPARE(fs.log(), (QVector<Op>{Op::ReadAll, Op::Create, Op::Write, Op::Flush, Op::Close, Op::Replace, Op::SyncDir}));
+    }
+
+    // --- OS error mapping (both platforms' tables, tested everywhere) -----------------------------------------------------------
+    void win32Classification() {
+        QCOMPARE(std::string(detail::classifyWin32Error(2)), std::string(kErrNotFound));
+        QCOMPARE(std::string(detail::classifyWin32Error(3)), std::string(kErrNotFound));
+        QCOMPARE(std::string(detail::classifyWin32Error(5)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyWin32Error(32)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyWin32Error(33)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyWin32Error(303)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyWin32Error(1224)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyWin32Error(39)), std::string(kErrNoSpace));
+        QCOMPARE(std::string(detail::classifyWin32Error(112)), std::string(kErrNoSpace));
+        QCOMPARE(std::string(detail::classifyWin32Error(23)), std::string(kErrIo));  // ERROR_CRC: a bad sector is not transient
+    }
+
+    void errnoClassification() {
+        QCOMPARE(std::string(detail::classifyErrno(ENOENT)), std::string(kErrNotFound));
+        QCOMPARE(std::string(detail::classifyErrno(EAGAIN)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyErrno(EBUSY)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyErrno(EINTR)), std::string(kErrTransient));
+        QCOMPARE(std::string(detail::classifyErrno(ENOSPC)), std::string(kErrNoSpace));
+        QCOMPARE(std::string(detail::classifyErrno(EIO)), std::string(kErrIo));
+        QCOMPARE(std::string(detail::classifyErrno(EACCES)), std::string(kErrIo));
+    }
+};
+
+QTEST_APPLESS_MAIN(TestStorageDurable)
+#include "test_storage_durable.moc"

@@ -60,7 +60,7 @@ tools/     build-time scripts and tools; never shipped.
 
 | You create | What happens |
 |---|---|
-| `core/<module>/CMakeLists.txt` | picked up when `<module>` is one of `prayer time hijri events` (or `third_party/fdlibm`). It must define the target `mithnah_<module>` (`fdlibm` for the vendored C); `mithnah_core` links it automatically. |
+| `core/<module>/CMakeLists.txt` | picked up for EVERY directory `core/<module>/` that has one (glob, sorted, `CONFIGURE_DEPENDS`; work order 3-0), so `storage`, `config`, `security`, `session`, `legacy_import`, `content`, `log`, `errors`, `diagnostics` plug in with no edit to `core/CMakeLists.txt`. The name must be lower_snake and the file must define the target `mithnah_<module>` (`mithnah_legacy_import` for `legacy_import`), otherwise configure stops with an error; `mithnah_core` links it automatically. Not modules: `common` (added first, target `mithnah_common`), `include`, `src` (the version unit) and `third_party/` (vendored code, listed by name in `core/CMakeLists.txt` with its own target, e.g. `third_party/fdlibm` -> `fdlibm`). |
 | `tests/unit/<module>/CMakeLists.txt` | every `tests/unit/*/` directory that has one is added. |
 | `tests/golden/CMakeLists.txt` | added when present (tests that read the committed fixtures). |
 
