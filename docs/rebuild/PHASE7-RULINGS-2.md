@@ -86,3 +86,11 @@ I read the "Interfaces" and "Open items" sections of both wave 1b reports. No bu
 
 53. **Wave 2 starts now,** in parallel with CR-1's re-check: 7-INT commit 1 (rulings 2, 37, 43 and the new interfaces, including the mandatory `retryIfDue` timer and `applicationDirPath()`) plus U1. No objection.
 54. **Rulings 45, 49 and 50 form wave 2b:** F7-A continued and F7-B continued, after wave 2 and before wave 3. None of them is needed before wave 2. Ruling 50 must land before 7-INT commit 3. CR-2 reviews wave 2b; ruling 51 rides with P's current fixes.
+
+# Ruling 55 (phase gate, after CI 49035303899)
+
+55. **Phase gate changed to a differential; approved as proposed, with these exact limits.**
+   - **Cold:** median of (launcher − control) for entry-to-painted over the 10 pairs ≤ 100 ms. The 200 ms absolute cold limit is withdrawn; cold absolute numbers are printed, not gated.
+   - **Warm:** launcher entry-to-painted ≤ 100 ms, slowest run (absolute).
+   - **Reason, and why it holds on a weak PC:** the smallest possible program takes 480 ms cold in the same phases, so that time is Windows paging in its own window and drawing code after the purge, not ours. The launcher is no slower than the control in any phase, and its own cost is bounded by the size cap, the import allowlist and the warm limit.
+   - Rulings 39 (size, imports, warm splash ≤ 100 ms) and 40 (1000 ms alarm on process-start-to-painted) stay as they are. Owner: P, gate change only.
