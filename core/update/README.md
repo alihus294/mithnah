@@ -75,7 +75,10 @@ WinINet client as well on Windows).
 - `choosePackage` prefers a delta. If its staging fails with `update.wrong_base`, call it again with `DeltaPolicy::FullOnly`.
 - Stage only after the app has given its healthy signal: until then the launcher may still be using or deleting `update\staging\`
   (`launcher/README.md` sections 1 and 3).
-- `bad-versions.txt` also lists packages that failed to build three times. Read `last-result.txt` after a start and delete it.
+- `bad-versions.txt` also lists packages whose files did not match, and packages that failed to build in three separately armed attempts. So
+  arm a staged update at most once per quiet window: an app that re-arms right after a failed try uses the three attempts up in one night.
+- An update can stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), or an unreadable
+  `bad-versions.txt`. Try again at the next quiet window. Read `last-result.txt` after a start and delete it.
 - `VerifyContext::installedAppDir` is the running app's own folder (`applicationDirPath()`): during a blocked rollback that is `app.old\`.
 - `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).

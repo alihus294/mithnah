@@ -2,7 +2,9 @@
 
 `launcher.exe` is the small Win32 supervisor that sits next to `app\` in the install folder. It holds the single-instance lock, paints an
 instant splash, reads the app's files ahead, starts `app\mithnah.exe`, watches its heartbeat, restarts it after a crash or hang with
-backoff, applies staged updates when the app arms them, confirms or rolls them back. No Qt, fully static, system DLLs only (kernel32, user32, gdi32, msvcrt).
+backoff, applies staged updates when the app arms them, confirms or rolls them back. No Qt, fully static, system DLLs only: kernel32, user32, gdi32, and msvcrt, the
+C runtime every MinGW exe starts with. Any other DLL would have to be loaded at run time, after the first paint of the splash; today there is none
+(`run_wine.sh` fails on any other import).
 
 ```
 launcher/core/   portable C++17 logic, no Qt, no OS calls: SHA-512, manifest/journal formats, UpdateApplier, Supervisor.
@@ -90,12 +92,20 @@ R\update\staging\files\<path>    payload files of the NEW tree, at their manifes
   - the version is **not newer** than the one in `app\.mithnah-tree`: the same (`staging.same_version`), older, or not `N.N.N`
     (`staging.not_newer`). Compared number by number (1.10.0 > 1.9.0). An `app\` without a readable tree file has no known version and
     counts as older than anything;
-  - a file is missing or its hash differs in both places (`staging.hash_mismatch`);
-  - building `app.new\` did not finish 3 times (`build.io`): the version is also **marked bad**, or the app would stage the same package
-    again every night. An attempt counts when it starts, so a power cut or a full disk counts too; attempts belong to one version;
+  - a file is missing or its hash differs in both places, or the finished `app.new\` is not exactly what the manifest says
+    (`staging.hash_mismatch`): the version is **marked bad at once**. A file that cannot be *read* is a failed attempt (next line), not a mismatch;
+  - building `app.new\` failed in 3 separately armed attempts (`build.io`): the version is also **marked bad**, or the app would stage the same
+    package again every night. An attempt is one arming by the app (section 3b): it counts when the build starts, so a power cut counts too, but
+    however often the launcher tries again with the same marker, it counts once. Attempts belong to one version;
   - swapping it in fails 8 times (`build.io`; not marked bad: a blocked rename is not the package's fault).
 
-  The first two, and whether three builds already failed, are checked at every start, armed or not: they only throw a useless folder away.
+  The first two, and whether three attempts already failed, are checked at every start, armed or not: they only throw a useless folder away.
+- The launcher **postpones** an update (deletes the marker, leaves `staging\` as it is, starts the app; nothing is counted, no `last-result.txt`;
+  `event=update.postponed reason=...` in the log) when:
+  - it is not armed (`not_armed`, section 3b);
+  - the volume of `R` has less free space than **twice the size of the complete new tree** (the sum of the sizes in `staging.txt`, also for a
+    delta, because `app.new\` is always a complete tree), or the free space cannot be found out (`disk_space`). Checked before every build;
+  - `bad-versions.txt` is there but cannot be read (`bad_versions_unreadable`, section 7).
 - `launcher.exe` itself is never updated by this mechanism (installer only).
 
 ## 3b. Armed marker (`R\update\armed`, written by the app, checked by the launcher)
@@ -180,17 +190,19 @@ version <new version>
 previous <version of app\ before the update, or "unknown">
 attempts <n>
 reason <code, or "-">            (the rollback reason, written with phase rollback)
+marker <utc_ms> <uptime_ms>      (optional, phase build: the armed marker the last attempt was counted for)
+restored yes                     (optional, phase rollback: the settings are back and are never restored again)
 ```
 
 Apply (`UpdateApplier::apply`) and its recovery (`UpdateApplier::recover`, run at every launcher start before anything else):
 
 | Phase written | Then | Recovery when found at start |
 |---|---|---|
-| `build` (attempts+1; needs a valid marker, section 3b) | delete `app.new\`; copy+verify every file into `app.new\`; write `app.new\.mithnah-tree` last; take the snapshot | `app\` is untouched. Armed: start again from `build` (after 3 attempts: refuse and mark bad). Not armed: delete `app.new\`, start the app, keep the attempts |
+| `build` (attempts+1 if the marker is another one than the last time; needs a valid marker, section 3b, and room, section 3) | delete `app.new\`; copy+verify every file into `app.new\`; write `app.new\.mithnah-tree` last; take the snapshot | `app\` is untouched. Armed: start again from `build` (after 3 counted attempts: refuse and mark bad). Not armed: delete `app.new\`, start the app, keep the attempts |
 | `swap` | re-verify `app.new\` from disk; delete `app.old\`; rename `app\`->`app.old\`; rename `app.new\`->`app\` | by disk state. `app\` missing: first rename `app.old\` back (undo). Then, `app.new\` present: refuse if `app\` is not older or after 8 attempts; drop `app.new\` and start over if `staging\` is gone or holds another version; not armed -> start the app, everything stays for the next arming; armed -> attempts+1, take the snapshot again (the old version may have run since), re-verify `app.new\`, continue (a partly deleted `app.old\` is just deleted again; it is never a rollback source in this phase). `app.new\` gone and `app\` present -> both renames done |
-| `trial` (attempts+1 at every start of the new version) | delete `staging\`; start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. If `app\` names another version (reinstalled over a leftover journal): drop the journal |
+| `trial` (attempts+1 at every start of the new version) | delete `staging\`; start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. If `app\` names another version (reinstalled over a leftover journal): drop the journal and the snapshot |
 | healthy | write `last-result.txt` `confirmed`; delete `journal.txt` (the commit point); delete `snapshot\` | before the commit point: another trial start, snapshot intact |
-| `rollback` | restore the snapshot, then rename `snapshot\`->`snapshot.tmp\` (used up: never restored twice); add the version to `bad-versions.txt`; delete `staging\` (unless it already holds another version); write `last-result.txt` `rolled-back`; then, last, if `app.old\` is present: delete `app.failed\`, rename `app\`->`app.failed\`, `app.old\`->`app\`; delete `journal.txt`, then `snapshot.tmp\`, `app.failed\` | every step is idempotent or marks itself done: run them all again. Nothing is renamed before the data is back; a later step that fails does not keep the trees from being renamed, only the journal from being deleted |
+| `rollback` | restore the snapshot; write the journal again with `restored yes`; add the version to `bad-versions.txt`; delete `staging\` (unless it already holds another version); write `last-result.txt` `rolled-back`; then, last, if `app.old\` is present: delete `app.failed\`, rename `app\`->`app.failed\`, `app.old\`->`app\`; delete `journal.txt`, then `snapshot\`, `app.failed\` | every step is idempotent or marks itself done: run them all again. No tree is renamed before `restored yes` is on disk; a later step that fails does not keep the trees from being renamed, only the journal from being deleted. If `app\` is another install (below): drop the journal and the snapshot |
 
 Invariant (checked after every single file-system operation by the fault-injection tests): **`app\` or `app.old\` is always a complete
 tree that matches a known manifest**. A failed rename (sharing violation: antivirus, an open handle) is retried a bounded number of times by
@@ -209,6 +221,17 @@ launcher remembers the failure for as long as it runs; after a restart of the PC
 folder is `applicationDirPath()`, never a fixed `R\app`. The installer adds a firewall rule for each of `app\mithnah.exe` and
 `app.old\mithnah.exe`, so phones connect either way.
 
+**Settings are restored once.** The old version may run while a rollback is blocked, and what the operator saves then must survive. A power cut
+before `restored yes` is written repeats the whole restore, which is harmless: no app has run since it began. After that line nothing is ever
+copied back. If the line itself cannot be written, `snapshot\` is renamed to `snapshot.tmp\` instead (never read), so there is nothing left to
+restore. Only if the restore itself fails, or both the line and that rename, is it repeated after the old version ran (section 11).
+
+**Leftover journal.** The installer deletes `update\` and the `app.*` folders, but goes on if an open file keeps one of them. So a `trial` or
+`rollback` journal is believed only if it fits `app\`: that must be the version on trial, or, in a rollback, the `previous` version with
+`app.old\` gone and `restored yes` written (the launcher's own finished renames). Any other known version was installed since: the journal and the
+snapshot are dropped, `app\` and the settings stay. An `app\` without a readable tree file is taken for the version on trial; the installer always
+writes that file. If the version that failed is itself installed again over such leftovers, they cannot be told apart and it is rolled back.
+
 A journal that cannot be parsed is handled conservatively: if `app\` is missing and `app.old\` exists, `app.old\` is renamed back; `app.new\`
 is deleted; the journal is deleted.
 
@@ -223,7 +246,10 @@ mithnah-bad-versions 1          mithnah-update-result 1
                                                   staging.bad_version, staging.same_version, staging.not_newer, build.io
                                                   ("-" when confirmed)
 ```
-6B must not stage a version listed in `bad-versions.txt`. The app may show/log `last-result.txt` and delete it. A refused
+6B must not stage a version listed in `bad-versions.txt`. No file means an empty list, and so does text that is not such a list. A file that is
+there but **cannot be read** (locked, bad sector) is neither empty nor written over: no update is applied on that start (section 3), and a
+rollback puts the old version back as usual but stays open, trying again at each start, until it could add the failed version.
+ The app may show/log `last-result.txt` and delete it. A refused
 `staging.txt` that cannot be parsed is reported with version `unknown` (its version line is not trusted).
 
 ## 8. Restart policy
@@ -238,7 +264,7 @@ Flags starting with `--launcher-` are the launcher's own; every other argument i
 
 | Flag | |
 |---|---|
-| `--launcher-splash-timing=<file>` | append `splash_painted_ms=<ms from launcher process creation to the splash being painted>` (cold-start gate hook, ruling 1). Env `MITHNAH_SPLASH_TIMING=<file>` does the same. |
+| `--launcher-splash-timing=<file>` | once the splash is painted, append three lines, each a whole number of ms from the creation of the launcher process: `main_entry_ms=` (first statement of `wWinMain`), `window_created_ms=`, `splash_painted_ms=`. A phase that could not be measured has no line. The format is owned by the contract at the top of `tools/ci/coldstart.ps1` (start gates). Env `MITHNAH_SPLASH_TIMING=<file>` does the same. |
 | `--launcher-splash-only` | paint the splash, write the timing, exit 0 (measures the splash without starting the app) |
 | `--launcher-data-dir=<dir>` | data folder override |
 | `--launcher-no-restart` | run the app once and return its exit code (CI and diagnostics) |
@@ -255,3 +281,17 @@ After the splash is painted and any apply is done, a worker thread reads the fil
 (`FILE_FLAG_SEQUENTIAL_SCAN`) so that the loader then finds them in the cache: first `mithnah.exe`, the top-level `*.dll` and
 `platforms\`, then the rest. The app is started when the first group is read (or after 3 s); the rest continues in the background at low
 priority. The thread is cancelled and joined before any update step touches `app\`.
+
+## 11. Accepted limits (PHASE7-RULINGS-1 rulings 7, 9 and 10)
+
+- **A healthy version whose confirmation is blocked.** If `journal.txt` cannot be deleted or rewritten at three starts in a row, a healthy new version is
+  rolled back and marked bad like one that failed.
+- **A restore that fails.** If the snapshot cannot be copied back (full disk, locked `config.json`), the old version runs meanwhile with the settings the
+  failed version left, and the restore is repeated at the next start: what the operator saved in between is lost. The same if neither
+  `restored yes` nor the rename that replaces it can be written.
+- **Odd file names.** The path rules of section 2 accept a few names Windows treats specially (`CON .txt`, `CONIN$`, 8.3 aliases like `MITHNA~1.EXE`).
+  6B refuses them before anything is staged (`core/update/path_rules.h`).
+- **Long paths.** No `\\?\` support: a path over 259 characters cannot be built. `mkupdate.py` keeps package paths short enough (section 2).
+- **Marker and a dead battery**: the last sentence of "Why two clocks" in section 3b.
+- **Bad at once.** The hash of a delta's unchanged file is taken from `app\`. If that installed file is damaged, the new version is marked bad although
+  the package is fine, and a full package of the same version is then refused too; the next version, or the installer, gets past it.
