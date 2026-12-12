@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Launcher integration test (work order 6A): the REAL launcher.exe supervising a fake app\\mithnah.exe (fake_app.cpp) in a temporary
+install folder. Runs natively on Windows (ctest on the Windows CI runner) or under Wine (run_wine.sh, mithnah-launcher-wine image).
+
+    python3 -I run_scenarios.py --launcher launcher.exe --fake-app fake_app.exe --stopper stop_launcher.exe [--wine] [--work DIR]
+
+Scenarios: normal run + argument forwarding + exit code, crash restart with backoff, hang kill + restart, single instance, full update
+confirmed, update rolled back (config snapshot restored, version marked bad), delta update, stop request, splash timing hook.
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ARGS = None
+FAILS = []
+
+
+def check(cond, what):
+    print(("PASS  " if cond else "FAIL  ") + what, flush=True)
+    if not cond:
+        FAILS.append(what)
+
+
+def winpath(p):
+    p = os.path.abspath(p)
+    if ARGS.wine:
+        return "Z:" + p.replace("/", "\\")
+    return p
+
+
+def run_launcher(root, extra, timeout=60, background=False):
+    cmd = ([ARGS.wine_bin] if ARGS.wine else []) + [os.path.join(root, "launcher.exe"),
+                                                     "--launcher-data-dir=" + winpath(os.path.join(root, "data")),
+                                                     "--launcher-backoff-scale=10"] + extra
+    if background:
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.monotonic()
+    p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+    return p.returncode, time.monotonic() - t0
+
+
+def tree_manifest(files, version, header="mithnah-tree 1", base=None):
+    lines = [header, "version " + version]
+    if base:
+        lines.append("base " + base)
+    for rel in sorted(files):
+        data = files[rel]
+        lines.append("file %s %d %s" % (hashlib.sha512(data).hexdigest(), len(data), rel))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def version_files(version, **ini):
+    cfg = {"version": version, "mode": "healthy", "run_ms": "1500", "exit": "0"}
+    cfg.update(ini)
+    with open(ARGS.fake_app, "rb") as f:
+        exe = f.read()
+    return {"mithnah.exe": exe, "fakeapp.ini": "".join("%s=%s\n" % kv for kv in cfg.items()).encode(),
+            "res/data.bin": (version * 100).encode()}
+
+
+def write_tree(d, files, version):
+    for rel, data in files.items():
+        p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(os.path.join(d, ".mithnah-tree"), "wb") as f:
+        f.write(tree_manifest(files, version))
+
+
+def stage(root, files, version, base_files=None, base=None):
+    st = os.path.join(root, "update", "staging.tmp")
+    shutil.rmtree(st, ignore_errors=True)
+    os.makedirs(os.path.join(st, "files"))
+    for rel, data in files.items():
+        if base_files is not None and base_files.get(rel) == data:
+            continue  # delta: unchanged file not shipped
+        p = os.path.join(st, "files", *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    with open(os.path.join(st, "staging.txt"), "wb") as f:
+        f.write(tree_manifest(files, version, "mithnah-staging 1", base))
+    os.rename(st, os.path.join(root, "update", "staging"))
+
+
+def tree_version(d):
+    try:
+        with open(os.path.join(d, ".mithnah-tree")) as f:
+            return f.read().splitlines()[1].split(" ", 1)[1]
+    except OSError:
+        return None
+
+
+def tree_ok(d, files):
+    """Exact payload + manifest, computed independently of the launcher."""
+    have = {}
+    for dp, _, fns in os.walk(d):
+        for fn in fns:
+            rel = os.path.relpath(os.path.join(dp, fn), d).replace(os.sep, "/")
+            with open(os.path.join(dp, fn), "rb") as f:
+                have[rel] = f.read()
+    want = dict(files)
+    want[".mithnah-tree"] = have.get(".mithnah-tree", b"")
+    return have == want
+
+
+def runs(root):
+    try:
+        with open(os.path.join(root, "data", "fakeapp", "runs.log")) as f:
+            return [l for l in f.read().splitlines() if l.startswith("start ")]
+    except OSError:
+        return []
+
+
+def read(p):
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def fresh_install(name, files, version):
+    root = os.path.join(ARGS.work, name)
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(os.path.join(root, "update"))
+    os.makedirs(os.path.join(root, "data"))
+    shutil.copy(ARGS.launcher, os.path.join(root, "launcher.exe"))
+    write_tree(os.path.join(root, "app"), files, version)
+    with open(os.path.join(root, "data", "config.json"), "w") as f:
+        f.write('{"original": true}')
+    return root
+
+
+def main():
+    global ARGS
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--launcher", required=True)
+    ap.add_argument("--fake-app", required=True)
+    ap.add_argument("--stopper", required=True)
+    ap.add_argument("--wine", action="store_true")
+    ap.add_argument("--wine-bin", default="wine")
+    ap.add_argument("--work", default=None)
+    ARGS = ap.parse_args()
+    ARGS.work = ARGS.work or tempfile.mkdtemp(prefix="launcher-it-")
+    os.makedirs(ARGS.work, exist_ok=True)
+
+    v1 = version_files("1.0.0", run_ms="800")
+
+    # 1. normal run: arguments forwarded, exit code 0 returned, environment present
+    root = fresh_install("s1-normal", v1, "1.0.0")
+    rc, secs = run_launcher(root, ["--size", "800x600", "--tick-log", 'C:\\a b\\log.csv'])
+    r = runs(root)
+    check(rc == 0, "s1 launcher exit code 0 (got %s, %.1fs)" % (rc, secs))
+    check(len(r) == 1 and "launcher=1" in r[0], "s1 one start, contract env present: %s" % r)
+    check(len(r) == 1 and r[0].endswith('args=--size 800x600 --tick-log "C:\\a b\\log.csv"'), "s1 arguments forwarded verbatim")
+    check("event=launcher.exit code=0" in read(os.path.join(root, "update", "launcher.log")), "s1 launcher.log written")
+
+    # 2. crash restart with backoff: first 2 starts crash, the third runs and quits
+    root = fresh_install("s2-crash", version_files("1.0.0", run_ms="800", bad_first="2"), "1.0.0")
+    rc, secs = run_launcher(root, [])
+    r = runs(root)
+    log = read(os.path.join(root, "update", "launcher.log"))
+    check(rc == 0 and len(r) == 3, "s2 crashed twice, restarted, then quit (rc=%s starts=%d)" % (rc, len(r)))
+    check("event=backoff ms=100 failures=1" in log and "event=backoff ms=200 failures=2" in log, "s2 backoff 100, 200 ms (scaled 10%)")
+
+    # 3. hang: first start stops beating; killed after --launcher-hang-ms and restarted
+    root = fresh_install("s3-hang", version_files("1.0.0", run_ms="800", bad_first="1", bad_mode="hang"), "1.0.0")
+    rc, secs = run_launcher(root, ["--launcher-hang-ms=1500"])
+    r = runs(root)
+    check(rc == 0 and len(r) == 2, "s3 hung app killed and restarted (rc=%s starts=%d, %.1fs)" % (rc, len(r), secs))
+    check("reason=hang" in read(os.path.join(root, "update", "launcher.log")), "s3 logged reason=hang")
+
+    # 4. single instance: a second launcher exits 0 at once while the first runs
+    root = fresh_install("s4-single", version_files("1.0.0", run_ms="5000"), "1.0.0")
+    first = run_launcher(root, [], background=True)
+    time.sleep(2.0)
+    rc, secs = run_launcher(root, [], timeout=30)
+    check(rc == 0 and secs < 10, "s4 second launcher exits 0 at once (rc=%s, %.1fs)" % (rc, secs))
+    first.wait(timeout=60)
+    check(first.returncode == 0 and len(runs(root)) == 1, "s4 only one app started (starts=%d)" % len(runs(root)))
+
+    # 5. full update, confirmed by healthy
+    root = fresh_install("s5-update", v1, "1.0.0")
+    v2 = version_files("2.0.0", run_ms="800")
+    stage(root, v2, "2.0.0")
+    rc, secs = run_launcher(root, [])
+    check(rc == 0, "s5 rc 0")
+    check(tree_version(os.path.join(root, "app")) == "2.0.0" and tree_ok(os.path.join(root, "app"), v2), "s5 app\\ is exactly 2.0.0")
+    check(tree_ok(os.path.join(root, "app.old"), v1), "s5 app.old\\ is exactly 1.0.0")
+    check("result confirmed\nversion 2.0.0" in read(os.path.join(root, "update", "last-result.txt")), "s5 last-result confirmed")
+    check(not os.path.exists(os.path.join(root, "update", "staging")) and not os.path.exists(os.path.join(root, "update", "journal.txt")),
+          "s5 staging and journal gone")
+
+    # 6. update that never reports healthy: rolled back, config restored, version marked bad (continues from s5's install)
+    v3 = version_files("3.0.0", mode="nohealthy", config_write='{"migrated by": "3.0.0"}')
+    stage(root, v3, "3.0.0")
+    rc, secs = run_launcher(root, ["--launcher-trial-ms=2500"])
+    check(rc == 0, "s6 rc 0 (%.1fs)" % secs)
+    check(tree_ok(os.path.join(root, "app"), v2) and tree_version(os.path.join(root, "app")) == "2.0.0", "s6 app\\ rolled back to 2.0.0")
+    check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', "s6 config.json restored from the snapshot")
+    check("3.0.0" in read(os.path.join(root, "update", "bad-versions.txt")), "s6 3.0.0 in bad-versions.txt")
+    check("result rolled-back\nversion 3.0.0\nreason trial.no_healthy" in read(os.path.join(root, "update", "last-result.txt")),
+          "s6 last-result rolled-back trial.no_healthy")
+    check([l.split()[1] for l in runs(root)][-2:] == ["version=3.0.0", "version=2.0.0"], "s6 3.0.0 ran once, then 2.0.0")
+    check(not os.path.exists(os.path.join(root, "app.failed")) and not os.path.exists(os.path.join(root, "update", "snapshot")),
+          "s6 no leftovers")
+    # the bad version is refused if staged again
+    stage(root, v3, "3.0.0")
+    rc, _ = run_launcher(root, [])
+    check(rc == 0 and "reason staging.bad_version" in read(os.path.join(root, "update", "last-result.txt")), "s6 re-staged bad version refused")
+
+    # 7. delta update: only changed files shipped, unchanged mithnah.exe taken from app\
+    v4 = version_files("4.0.0", run_ms="800")
+    v4["res/data.bin"] = v2["res/data.bin"]  # unchanged
+    stage(root, v4, "4.0.0", base_files=v2, base="2.0.0")
+    shipped = sorted(os.listdir(os.path.join(root, "update", "staging", "files")))
+    rc, _ = run_launcher(root, [])
+    check(shipped == ["fakeapp.ini"], "s7 delta ships only the changed file: %s" % shipped)
+    check(rc == 0 and tree_ok(os.path.join(root, "app"), v4) and tree_version(os.path.join(root, "app")) == "4.0.0", "s7 app\\ is exactly 4.0.0")
+
+    # 8. stop request (installer): the app gets its quit event and exits 0, the launcher exits 0
+    root = fresh_install("s8-stop", version_files("1.0.0", run_ms="60000"), "1.0.0")
+    first = run_launcher(root, [], background=True)
+    time.sleep(2.5)
+    subprocess.run(([ARGS.wine_bin] if ARGS.wine else []) + [ARGS.stopper], timeout=30)
+    try:
+        first.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        first.kill()
+    check(first.returncode == 0, "s8 launcher exits 0 after the stop request (rc=%s)" % first.returncode)
+    check("quit-event version=1.0.0" in read(os.path.join(root, "data", "fakeapp", "runs.log")), "s8 app saw its quit event")
+
+    # 9. splash timing hook
+    root = fresh_install("s9-splash", v1, "1.0.0")
+    timing = os.path.join(root, "splash-timing.txt")
+    rc, secs = run_launcher(root, ["--launcher-splash-only", "--launcher-splash-timing=" + winpath(timing)])
+    t = read(timing)
+    check(rc == 0 and t.startswith("splash_painted_ms="), "s9 splash timing written: %r (wall %.2fs incl. %s)" % (t.strip(), secs,
+                                                                                                         "wine" if ARGS.wine else "process"))
+    check(not runs(root), "s9 splash-only starts no app")
+
+    print("RESULT: %s (%d failed)" % ("PASS" if not FAILS else "FAIL", len(FAILS)))
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
