@@ -144,7 +144,23 @@ def frames(h):
 
 
 def messages(h):
-    """Bad text messages after auth: an error each, nothing runs, the connection stays (until the tenth)."""
+    # Before auth: the refusal AND the close code must both reach the phone, on every platform (nothing is left unread, so no reset).
+    for text, want in ((msg("state.get"), ("auth_required", 4401)), (msg("tracker.open"), ("auth_required", 4401)), (msg("pin.set"), ("auth_required", 4401)),
+                       ("{", ("bad_json", 4400)), ("[]", ("bad_envelope", 4400)), (msg("auth.resume"), ("invalid_payload", 4400)),
+                       (msg("auth.resume", {"deviceToken": "A" * 43}), ("auth_failed", 4401)),
+                       (msg("auth.pair", {"method": "qr", "pairToken": "A" * 43, "deviceName": "x"}), ("pair_expired", 4401))):
+        w = h.ws(new_ip())
+        w.text(text)
+        codes, code = w.ended()
+        check("pre-auth refusal %r" % text[:60], (codes, code) == ([want[0]], want[1]), (codes, code))
+        w.close()
+    w, device, _ = h.pair(new_ip())
+    h.cmd("device.revoke", id=device)
+    r = w.recv()
+    check("revoked: told why, then 4403", r and r["type"] == "session.closing" and r["payload"]["reason"] == "revoked" and w.recv() is None and w.code == 4403, (r, w.code))
+    w.close()
+
+    # After auth: an error each, nothing runs, the connection stays (until the tenth).
     cases = [("", "bad_json"), ("{", "bad_json"), ("\0", "bad_json"), ('{"v":1,"v":1,"type":"tracker.open","id":"a","payload":{}}', "bad_json"),
              ('{"v":1,"type":"tracker.open","id":"a","payload":{"rakahs":2,"rakahs":3}}', "bad_json"),
              ('{"v":1,"type":"announcement.set","id":"a","payload":{"text":"\\ud800"}}', "bad_json"),

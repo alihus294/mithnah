@@ -30,7 +30,9 @@ public:
             if (const auto bad = checkServerMessage(bytes)) schemaErrors << *bad;
             inbox.append(QJsonDocument::fromJson(bytes).object());
         });
-        connect(&socket_, &QWebSocket::disconnected, this, [this] { closed = true; });
+        // QWebSocket parses what it received in a queued slot but emits disconnected directly. When the last message and the end of the
+        // connection arrive together (always on Windows), disconnected comes first and the message and close code a moment later.
+        connect(&socket_, &QWebSocket::disconnected, this, [this] { QTimer::singleShot(50, this, [this] { closed = true; }); });
         socket_.open(QUrl(QString(url).replace(QLatin1String("http"), QLatin1String("ws")) + QStringLiteral("ws")));
     }
     bool connected() {
