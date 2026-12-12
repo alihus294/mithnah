@@ -144,7 +144,8 @@ private slots:
         // more input, a second submit and a click on "stop" meanwhile do nothing
         QVERIFY(!d.dlg->pad()->typeCharacter(QStringLiteral("9")));
         QVERIFY(!d.dlg->submitPin(QStringLiteral("2468")));
-        d.dlg->handleKey(new QKeyEvent(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier));
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        d.dlg->handleKey(&enter);
         QCOMPARE(started, 1);
         QCOMPARE(d.quits, 0);
         security::PinResult ok;
