@@ -147,6 +147,8 @@ def flood(h, run, rnd):
     for t in threads:
         t.start()
     time.sleep(1.0)
+    # The non-readers use the victim's token: on a slow machine they may still be knocking after a second, and would never get in once it is revoked.
+    wait_until(lambda: tally["pings"], 30)
     h.cmd("device.revoke", id=victim_id)  # while its connections are busy
     for step in range(10):
         h.cmd("wall", do="next")
