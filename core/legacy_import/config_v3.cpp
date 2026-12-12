@@ -42,8 +42,12 @@ common::Result<LegacyExportImport> importLegacyExport(const QByteArray& bytes, c
     out.config = std::move(mapped).value();
     out.config.updateAuto = current.updateAuto;
     if (out.config.calendar == current.calendar) out.config.hijriCorrection = current.hijriCorrection;
+    // The lock belongs to this wall's PIN, and the PIN is not imported: an old file neither switches it on nor opens a locked wall.
+    out.config.features.kioskLock = current.features.kioskLock;
     for (const Notice& n : imported.value().notices) {
-        if (n.code != QLatin1String(kNoticePinDropped) && n.code != QLatin1String(kNoticeKioskLockOff)) out.notices.push_back(n);
+        if (n.code == QLatin1String(kNoticePinDropped)) continue;
+        if (n.code == QLatin1String(kNoticeKioskLockOff) && current.features.kioskLock) continue;  // it was on there and is on here
+        out.notices.push_back(n);
     }
     return out;
 }

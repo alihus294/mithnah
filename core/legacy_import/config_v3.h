@@ -28,13 +28,14 @@ bool isLegacyExport(const QJsonObject& json);
 struct LegacyExportImport {
     /// For ConfigStore::replaceAll().
     config::Config config;
-    /// What did not come over unchanged (errors.h), for the operator. Never kNoticePinDropped / kNoticeKioskLockOff: the PIN of this
-    /// wall is not touched by an import.
+    /// What did not come over unchanged (errors.h), for the operator. Never kNoticePinDropped: the PIN of this wall is not
+    /// touched by an import. kNoticeKioskLockOff: the lock was on in the file and is off on this wall.
     std::vector<Notice> notices;
 };
 
 /// The bytes of such a file -> a valid v3 config, through the same mapping as the first-run import. `current` is the wall's config:
-/// what the old app did not know is kept from it (updateAuto, and the Hijri month correction when the calendar stays the same).
+/// what the old app did not know is kept from it (updateAuto, and the Hijri month correction when the calendar stays the same), and so is
+/// features.kioskLock, which goes with this wall's PIN.
 /// "settingsPinHash" is ignored: neither the result nor an error message holds any of it. Works on bytes only; the operator's file is
 /// not written. Like every import, the caller decides about onboardingCompleted.
 /// Errors: kErrCorrupt (not JSON, or not a settings file of the old app), kErrTooLarge, kErrFutureSchema, config::kErrInvalidValue.

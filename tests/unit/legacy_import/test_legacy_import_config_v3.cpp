@@ -89,12 +89,21 @@ private slots:
         QCOMPARE(config::validateConfig(c), QStringList());
         // The PIN hash appears nowhere: not in the config, not in the notices.
         QString all = QString::fromUtf8(config::serializeConfig(c));
+        bool kioskNotice = false;
         for (const auto& n : r.value().notices) {
             all += n.code + n.field + n.detail;
             QVERIFY(n.code != QLatin1String(legacy_import::kNoticePinDropped));
-            QVERIFY(n.code != QLatin1String(legacy_import::kNoticeKioskLockOff));
+            kioskNotice = kioskNotice || n.code == QLatin1String(legacy_import::kNoticeKioskLockOff);
         }
         QVERIFY(!all.contains(QStringLiteral("67d27b6b")) && !all.contains(QStringLiteral("settingsPinHash")));
+
+        // The old wall had the kiosk lock on. Here it follows this wall: off stays off and is said, on stays on (a file must not unlock it).
+        QVERIFY(!c.features.kioskLock && kioskNotice);
+        config::Config lockedWall = current;
+        lockedWall.features.kioskLock = true;
+        const auto onLocked = legacy_import::importLegacyExport(bytes, ctx, lockedWall);
+        QVERIFY(onLocked.ok() && onLocked.value().config.features.kioskLock);
+        for (const auto& n : onLocked.value().notices) QVERIFY(n.code != QLatin1String(legacy_import::kNoticeKioskLockOff));
 
         // The month correction survives only under the calendar it was made for.
         current.calendar = c.calendar;
