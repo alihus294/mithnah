@@ -29,7 +29,8 @@ namespace {
 
 QString g_contentDir;
 library::LibraryWiring g_wiring;
-void wireSlides(shell::FeatureHost& host) { slideshow::wireSlideshow(host); }
+slideshow::SlideshowWiring g_slides;
+void wireSlides(shell::FeatureHost& host) { g_slides = slideshow::wireSlideshow(host); }
 void wire(shell::FeatureHost& host) {
     library::ContentPaths p;
     p.dir = g_contentDir;
@@ -593,6 +594,58 @@ private slots:
         QVERIFY(*n > 0);
         QCOMPARE(*n, *svc().pageCount(*lib()->rowAt(0)));
         lib()->grab();   // painting never computes anything
+    }
+
+    // --- slideshow integration (font scale prefs, crash-resume) --------------------------------------------------------------------------------
+    void fontScaleIsRememberedAcrossRestarts() {
+        startWall();
+        QCOMPARE(g_slides.settings->fontScale(), 1.0);
+        QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
+        f.key(Qt::Key_Equal, Qt::ControlModifier);
+        QCOMPARE(g_slides.settings->fontScale(), 1.15);
+        QCOMPARE(library::parsePrefs(readFile(dataPath(QStringLiteral("ui-prefs.json")))).fontScale, 1.15);
+        f.rt.reset();
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        g_wiring.service->ensureLoaded();
+        QCOMPARE(g_slides.settings->fontScale(), 1.15);
+    }
+    void crashResumeReopensTheDeckOnItsPage() {
+        startWall();
+        QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
+        const int pages = st().slideshow().pageCount();
+        QVERIFY(pages >= 2);
+        st().slideshowNext();
+        QCOMPARE(st().slideshow().page(), 1);
+        QVERIFY(f.rt->session().flush().ok());
+        f.rt.reset();                    // "crash": no clean close of the deck
+        f.clock.advanceMs(60 * 1000);    // one minute later
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        QVERIFY(!st().slideshow().active());   // nothing before the library has loaded
+        g_wiring.service->ensureLoaded();
+        QVERIFY(st().slideshow().active());
+        QCOMPARE(st().slideshow().snapshot().deck.title, QStringLiteral("دعاء رقم 3"));
+        QCOMPARE(st().slideshow().page(), 1);
+        QVERIFY(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+    void staleSessionDoesNotResume() {
+        startWall();
+        QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
+        QVERIFY(f.rt->session().flush().ok());
+        f.rt.reset();
+        f.clock.advanceMs(31LL * 60 * 1000);
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        g_wiring.service->ensureLoaded();
+        QVERIFY(!st().slideshow().active());
+    }
+    void closedDeckDoesNotResume() {
+        startWall();
+        QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
+        st().slideshowClose();
+        QVERIFY(f.rt->session().flush().ok());
+        f.rt.reset();
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        g_wiring.service->ensureLoaded();
+        QVERIFY(!st().slideshow().active());
     }
 
     // --- strings -------------------------------------------------------------------------------------------------------------------------------

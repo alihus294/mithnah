@@ -1,9 +1,12 @@
 #include "slideshow/slideshow_wiring.h"
 
 #include <QPointer>
+
+#include <memory>
 #include <QTimer>
 
 #include "appstate/app_state.h"
+#include "library/library_service.h"
 #include "slideshow/slideshow_overlay.h"
 #include "slideshow/text_paginator.h"
 
@@ -83,6 +86,33 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     });
 
     new SessionRecorder(host, window);
+
+    // The library feature (registered before this one: directory order) owns the prefs file and the deck library. Without it the slideshow
+    // still works: the font scale simply is not remembered and there is no crash-resume.
+    if (auto* lib = library::LibraryService::find(window)) {
+        settings->setPersist([&host, lib](double v) {
+            const common::Status st = lib->saveFontScale(v);
+            if (!st.ok()) host.errors().show(st.error());
+        });
+        auto resumed = std::make_shared<bool>(false);
+        auto onLoaded = [&host, settings, lib, resumed] {
+            if (settings->adoptFontScale(lib->savedFontScale()) && host.state.slideshow().active()) host.state.repaginateSlideshow();
+            if (*resumed) return;
+            *resumed = true;
+            // Crash-resume (DIRECTOR-VERDICT): a deck that was open less than 30 minutes ago comes back on its page. Not when something already
+            // opened a deck (the phone was faster than the library load).
+            if (host.state.slideshow().active()) return;
+            const session::ResumeDecision d = host.session.resume([lib](const QString& id) { return lib->pageCountById(id); });
+            if (!d.point) {
+                host.logger.info(QStringLiteral("session"), QStringLiteral("no resume (reason %1)").arg(static_cast<int>(d.skip)));
+                return;
+            }
+            if (!lib->openById(d.point->deckId, d.point->page))
+                host.logger.warning(QStringLiteral("session"), QStringLiteral("resume of %1 failed").arg(d.point->deckId));
+        };
+        QObject::connect(lib, &library::LibraryService::loaded, window, onLoaded);
+        if (lib->isLoaded()) onLoaded();
+    }
     return w;
 }
 
