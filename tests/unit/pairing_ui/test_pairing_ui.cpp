@@ -1,0 +1,360 @@
+// Work order 4-4, pairing: the QR code (finder patterns, quiet zone, crisp pixels, capacity), the PIN gate in front of the secrets, the
+// hotspot / stopped states, and that no secret reaches disk.
+#include <QDirIterator>
+#include <QImage>
+#include <QPainter>
+#include <QSignalSpy>
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "pairing/backend.h"
+#include "pairing/feature.h"
+#include "pairing/pairing_overlay.h"
+#include "pairing/qr_code.h"
+#include "pairing/strings_ar.h"
+#include "settings_fixture.h"
+#include "text/arabic_digits.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using namespace mithnah::pairing;
+using testutil::SettingsFixture;
+
+namespace {
+
+const char kToken[] = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-aBcDe";  // 43 characters like a real token (not a real secret)
+
+class FakeBackend : public PairingBackend {
+public:
+    PairingState state() const override { return st; }
+    common::Status open() override {
+        ++opens;
+        if (!openResult.ok()) return openResult;
+        st.open = true;
+        return common::Status();
+    }
+    void close() override {
+        ++closes;
+        st.open = false;
+    }
+    void openHotspotSettings() override { ++hotspot; }
+    void setState(const PairingState& s) {
+        st = s;
+        emit changed();
+    }
+    PairingState st;
+    common::Status openResult;
+    int opens = 0, closes = 0, hotspot = 0;
+};
+
+PairingState lanState() {
+    PairingState s;
+    s.network = PairingState::Network::Lan;
+    s.open = true;
+    s.pairingUrl = QStringLiteral("http://192.168.1.20:3100/#p=") + QString::fromLatin1(kToken);
+    s.addresses = QStringList{QStringLiteral("http://192.168.1.20:3100")};
+    s.code = QStringLiteral("482937");
+    s.attemptsLeft = 5;
+    return s;
+}
+
+struct PairingFixture : SettingsFixture {
+    FakeBackend backend;
+    void startPairing() {
+        start({{"pairing", &mithnah::app::registerFeature_pairing}, {"settings", &mithnah::app::registerFeature_settings}});
+        hub = win().findChild<settings::SettingsHub*>();
+        ph = win().findChild<PairingHub*>();
+        ph->setBackend(&backend);
+    }
+    PairingOverlay* openPairing() { return qobject_cast<PairingOverlay*>(ov().open(QString::fromLatin1(shell::ids::kPairing))); }
+    PairingHub* ph = nullptr;
+};
+
+bool anyFileContains(const QString& dir, const QByteArray& needle) {
+    QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile f(it.next());
+        if (f.open(QIODevice::ReadOnly) && f.readAll().contains(needle)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+class TestPairingUi : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+    }
+
+    void stringTableIsInOrderWithGlyphs() {
+        QCOMPARE(stringCount(), static_cast<int>(Str::kCount));
+        for (int i = 0; i < stringCount(); ++i) {
+            QCOMPARE(static_cast<int>(stringIdAt(i)), i);
+            QVERIFY(!str(static_cast<Str>(i)).isEmpty());
+        }
+        QStringList all = allStrings();
+        all << PairingOverlay::groupedCode(QStringLiteral("482937")) << text::ltrIsolate(QStringLiteral("192.168.1.20:3100"));
+        for (const QString& s : all) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            QVERIFY2(t.stats().missing == 0, qPrintable(s));
+            QVERIFY2(t.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(s));
+        }
+    }
+
+    // ---- the QR code ------------------------------------------------------------------------------------------------------------------
+
+    void qrHasTheThreeFinderPatternsAndTimingLines() {
+        const auto q = QrCode::encode(lanState().pairingUrl);
+        QVERIFY(q);
+        const int n = q->size();
+        QCOMPARE((n - 17) % 4, 0);
+        QVERIFY2(q->version() >= 3 && q->version() <= 8, "a LAN URL with a 43 character token is a small code");
+        auto finder = [&](int ox, int oy) {
+            for (int d = 0; d < 7; ++d) {  // outer ring dark
+                if (!q->dark(ox + d, oy) || !q->dark(ox + d, oy + 6) || !q->dark(ox, oy + d) || !q->dark(ox + 6, oy + d)) return false;
+            }
+            for (int d = 1; d < 6; ++d) {  // inner ring light
+                if (q->dark(ox + d, oy + 1) || q->dark(ox + d, oy + 5) || q->dark(ox + 1, oy + d) || q->dark(ox + 5, oy + d)) return false;
+            }
+            return q->dark(ox + 3, oy + 3) && q->dark(ox + 2, oy + 2) && q->dark(ox + 4, oy + 4);
+        };
+        QVERIFY(finder(0, 0));
+        QVERIFY(finder(n - 7, 0));
+        QVERIFY(finder(0, n - 7));
+        // timing pattern alternates on row 6 and column 6 between the finders
+        for (int i = 8; i < n - 8; ++i) {
+            QCOMPARE(q->dark(i, 6), i % 2 == 0);
+            QCOMPARE(q->dark(6, i), i % 2 == 0);
+        }
+        QVERIFY(!q->dark(-1, 0) && !q->dark(0, n));
+    }
+
+    void qrIsDeterministicAndDependsOnTheText() {
+        const auto a = QrCode::encode(QStringLiteral("http://10.0.0.5:3100/#p=aaaa"));
+        const auto b = QrCode::encode(QStringLiteral("http://10.0.0.5:3100/#p=aaaa"));
+        const auto c = QrCode::encode(QStringLiteral("http://10.0.0.5:3100/#p=aaab"));
+        QVERIFY(a && b && c);
+        bool same = a->size() == b->size(), differs = false;
+        for (int y = 0; y < a->size() && same; ++y)
+            for (int x = 0; x < a->size(); ++x) same = same && a->dark(x, y) == b->dark(x, y);
+        QVERIFY(same);
+        for (int y = 0; y < std::min(a->size(), c->size()); ++y)
+            for (int x = 0; x < std::min(a->size(), c->size()); ++x) differs = differs || a->dark(x, y) != c->dark(x, y);
+        QVERIFY(differs);
+    }
+
+    void qrRefusesEmptyAndTooLongText() {
+        QVERIFY(!QrCode::encode(QString()));
+        QVERIFY(!QrCode::encode(QString(8000, QLatin1Char('x'))));
+        QVERIFY(QrCode::encode(QString(1000, QLatin1Char('x'))));
+    }
+
+    void qrIsDrawnDarkOnWhiteWithQuietZoneAndCrispPixels() {
+        const auto q = QrCode::encode(lanState().pairingUrl);
+        QVERIFY(q);
+        const int ms = q->moduleSizeFor(600);
+        QVERIFY(ms >= 3);
+        QCOMPARE(q->moduleSizeFor(10), 1);  // never below one pixel
+        const int side = q->pixelSide(ms);
+        QVERIFY(side <= 600);
+        QImage img(side + 20, side + 20, QImage::Format_RGB32);
+        img.fill(QColor(0x10, 0x30, 0x20));  // a dark theme background around the card
+        QPainter p(&img);
+        const QRect r = q->paint(&p, QPoint(10, 10), ms);
+        p.end();
+        QCOMPARE(r, QRect(10, 10, side, side));
+        // the card (quiet zone) is white all the way around the modules
+        for (int i = 0; i < QrCode::kQuietModules * ms; ++i) {
+            QCOMPARE(img.pixelColor(10 + i, 10 + side / 2), QColor(Qt::white));
+            QCOMPARE(img.pixelColor(10 + side / 2, 10 + i), QColor(Qt::white));
+            QCOMPARE(img.pixelColor(10 + side - 1 - i, 10 + side / 2), QColor(Qt::white));
+        }
+        // the first module (top-left finder corner) is black, one pixel inside it too
+        const int o = 10 + QrCode::kQuietModules * ms;
+        QCOMPARE(img.pixelColor(o, o), QColor(Qt::black));
+        QCOMPARE(img.pixelColor(o + ms - 1, o + ms - 1), QColor(Qt::black));
+        // nothing but black and white inside the card (no antialiasing, no grey edges)
+        for (int y = 10; y < 10 + side; ++y)
+            for (int x = 10; x < 10 + side; ++x) {
+                const QRgb c = img.pixel(x, y) & 0xffffff;
+                QVERIFY2(c == 0xffffff || c == 0x000000, "grey pixel inside the code");
+            }
+        // and every module is the size asked for: sample each module centre against the model
+        for (int y = 0; y < q->size(); ++y)
+            for (int x = 0; x < q->size(); ++x) {
+                const QRgb c = img.pixel(o + x * ms + ms / 2, o + y * ms + ms / 2) & 0xffffff;
+                QCOMPARE(c == 0x000000, q->dark(x, y));
+            }
+    }
+
+    // ---- the screen -----------------------------------------------------------------------------------------------------------------------
+
+    void withoutAPinItOpensPairingAndShowsTheQrOfTheUrl() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        QVERIFY(!o->isLocked());
+        QCOMPARE(f.backend.opens, 1);
+        QVERIFY(f.backend.st.open);
+        const auto& q = o->qr();
+        QVERIFY(q);
+        const auto expected = QrCode::encode(f.backend.st.pairingUrl);
+        QCOMPARE(q->size(), expected->size());
+        for (int y = 0; y < q->size(); ++y)
+            for (int x = 0; x < q->size(); ++x) QCOMPARE(q->dark(x, y), expected->dark(x, y));
+        QVERIFY(f.backend.st.pairingUrl.contains(QStringLiteral("/#p=")));  // the token rides in the fragment
+        QCOMPARE(PairingOverlay::groupedCode(QStringLiteral("482937")), text::ltrIsolate(QStringLiteral("٤٨٢ ٩٣٧")));
+        f.ov().closeTop();
+        QCOMPARE(f.backend.closes, 1);  // closing the screen closes pairing: the secrets are forgotten at once
+    }
+
+    void theQrFollowsARotatedToken() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        PairingOverlay* o = f.openPairing();
+        const auto first = *o->qr();
+        PairingState s = lanState();
+        s.pairingUrl = QStringLiteral("http://192.168.1.20:3100/#p=ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210_-AbCdE");
+        f.backend.setState(s);
+        bool differs = false;
+        for (int y = 0; y < first.size() && !differs; ++y)
+            for (int x = 0; x < first.size(); ++x) differs = differs || first.dark(x, y) != o->qr()->dark(x, y);
+        QVERIFY(differs);
+    }
+
+    void withAPinNothingOpensUntilTheRightPinAndAWrongOneNeverDoes() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o->isLocked());
+        QCOMPARE(f.backend.opens, 0);  // no secrets exist while the gate is shut
+        QVERIFY(!o->qr());
+        o->submitGatePin(QStringLiteral("1357"));
+        QVERIFY(o->isLocked());
+        QCOMPARE(f.backend.opens, 0);
+        o->submitGatePin(QStringLiteral("2468"));
+        QVERIFY(!o->isLocked());
+        QCOMPARE(f.backend.opens, 1);
+        QVERIFY(o->qr());
+    }
+
+    void openingTenTimesCountsNoAttemptAndAnUnreadableStoreKeepsItShut() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        for (int i = 0; i < 10; ++i) {
+            QVERIFY(f.openPairing()->isLocked());
+            f.ov().closeTop();
+        }
+        QVERIFY(f.openPairing());
+        f.openPairing()->submitGatePin(QStringLiteral("2468"));
+        QVERIFY(!f.openPairing()->isLocked());
+        PairingFixture g;
+        g.start({{"pairing", &mithnah::app::registerFeature_pairing}}, [](const QString& dir) {
+            QFile secrets(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(secrets.open(QIODevice::WriteOnly));
+            secrets.write("{ broken");
+        });
+        g.ph = g.win().findChild<PairingHub*>();
+        g.ph->setBackend(&g.backend);
+        PairingOverlay* o = g.openPairing();
+        QVERIFY(o->isLocked());
+        QCOMPARE(g.backend.opens, 0);
+    }
+
+    void gateWorksWithRealKeysAndEscClosesOneLayer() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        f.ov().toggle(QString::fromLatin1(shell::ids::kPairing));
+        PairingOverlay* o = qobject_cast<PairingOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kPairing)));
+        QVERIFY(o);
+        f.typeAscii(QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        QVERIFY(!o->isLocked());
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+        QCOMPARE(f.backend.closes, 1);
+    }
+
+    void offlineExplainsTheHotspotAndEnterOpensItsSettings() {
+        PairingFixture f;
+        f.startPairing();
+        PairingState s;
+        s.network = PairingState::Network::Offline;
+        f.backend.st = s;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(!o->qr());
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.backend.hotspot, 1);
+        // when a LAN appears the same screen shows the code
+        PairingState lan = lanState();
+        f.backend.setState(lan);
+        QVERIFY(o->qr());
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.backend.hotspot, 1);  // Enter does nothing on a screen that has a code
+    }
+
+    void aStoppedServerShowsAMessageNotAnError() {
+        PairingFixture f;
+        f.startPairing();
+        PairingBackend* null = nullptr;
+        Q_UNUSED(null);
+        f.ph->setBackend(nullptr);  // back to the null backend: a stopped server
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(!o->isLocked());
+        QCOMPARE(o->state().network, PairingState::Network::Stopped);
+        QVERIFY(o->error().isEmpty());
+        QVERIFY(!o->qr());
+    }
+
+    void aFailedOpenShowsAFriendlyLineWithoutTheCode() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.openResult = common::Status::failure("pairing.random_failed", "secret=XYZ");
+        f.backend.st.network = PairingState::Network::Lan;
+        PairingOverlay* o = f.openPairing();
+        QCOMPARE(o->error(), str(Str::OpenFailed));
+        QVERIFY(!o->error().contains(QStringLiteral("XYZ")));
+    }
+
+    void whenTheServerClosesPairingTheScreenCloses() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        PairingState s = f.backend.st;
+        s.open = false;  // the 10 minutes ran out
+        f.backend.setState(s);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+    }
+
+    void noSecretReachesTheDisk() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        QVERIFY(f.openPairing());
+        f.win().toasts()->dismissCurrent();
+        f.ov().closeTop();
+        QVERIFY(!anyFileContains(f.dir.path(), QByteArray(kToken)));
+        QVERIFY(!anyFileContains(f.dir.path(), QByteArray("482937")));
+    }
+};
+
+QTEST_MAIN(TestPairingUi)
+#include "test_pairing_ui.moc"

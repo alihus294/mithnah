@@ -1,0 +1,71 @@
+// What the pairing screen needs from the phone remote (5A, remote/server: RemoteServer::openPairing/closePairing/pairing()/pairingUrl()/
+// urls(), PairingView), as a small interface of our own: this module must not link the server (the server is another work order and the exe
+// wires them in Phase 7). Phase 7 implements PairingBackend over the real RemoteServer and installs it with PairingHub::setBackend().
+//
+// Secrets: `pairingUrl` carries the one-time token in its fragment ("...#p=<token>"); it and `code` are never logged, never written to
+// disk, never put in a toast or an error message (the log has no hook here at all).
+#pragma once
+
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+
+#include "common/result.h"
+
+namespace mithnah::pairing {
+
+struct PairingState {
+    /// What the network offers the phone: Lan (a private address was found), Hotspot (the Windows mobile hotspot range), Offline (no private
+    /// address: the screen explains the hotspot), Stopped (the server is not running: it could not bind a port, or remote control is off).
+    enum class Network { Stopped, Offline, Lan, Hotspot };
+    Network network = Network::Stopped;
+    bool open = false;              ///< pairing secrets exist right now
+    QString pairingUrl;             ///< "http://192.168.1.20:3100/#p=<token>" (the QR); empty when not open or no address
+    QStringList addresses;          ///< "http://192.168.1.20:3100" for people who type the address
+    QString code;                   ///< six ASCII digits (shown grouped, in Arabic-Indic digits)
+    int attemptsLeft = 0;
+    qint64 codeBlockedForMs = 0;    ///< > 0: the code is locked after too many wrong tries; it rotates by itself
+    QString lastPairedDevice;       ///< the name of the phone paired most recently since the screen opened (empty: none yet)
+};
+
+class PairingBackend : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual PairingState state() const = 0;
+    /// Opens (or reopens) pairing with fresh secrets. Fails when the server is stopped or the random source fails.
+    virtual common::Status open() = 0;
+    virtual void close() = 0;
+    /// Windows: ms-settings:network-mobilehotspot. Elsewhere: nothing.
+    virtual void openHotspotSettings() = 0;
+signals:
+    void changed();
+};
+
+/// The default until Phase 7 installs the real one: a stopped server.
+class NullPairingBackend final : public PairingBackend {
+    Q_OBJECT
+public:
+    using PairingBackend::PairingBackend;
+    PairingState state() const override { return PairingState(); }
+    common::Status open() override { return common::Status::failure("pairing.server_stopped", "no phone remote is installed"); }
+    void close() override {}
+    void openHotspotSettings() override {}
+};
+
+class PairingHub : public QObject {
+    Q_OBJECT
+public:
+    explicit PairingHub(QObject* parent = nullptr);
+    PairingBackend* backend() const { return backend_ ? backend_.data() : &null_; }
+    void setBackend(PairingBackend* backend);
+signals:
+    void backendChanged();
+
+private:
+    mutable NullPairingBackend null_;
+    QPointer<PairingBackend> backend_;
+};
+
+}  // namespace mithnah::pairing

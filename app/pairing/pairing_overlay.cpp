@@ -1,0 +1,218 @@
+#include "pairing/pairing_overlay.h"
+
+#include <QMouseEvent>
+#include <QPainter>
+
+#include <algorithm>
+
+#include "pairing/strings_ar.h"
+#include "settings/kit.h"
+#include "text/arabic_digits.h"
+
+namespace mithnah::pairing {
+
+namespace kit = mithnah::settings::kit;
+
+PairingOverlay::PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kPairing), kPairingLevel, parent),
+      host_(host),
+      hub_(hub),
+      gate_(&host.secrets),
+      panel_(new settings::PinEntryPanel(&host.theme, this)) {
+    setFocusPolicy(Qt::StrongFocus);
+    keys_.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("hotspot"), str(Str::KeyHotspot));
+    panel_->setTexts(str(Str::GateTitle), str(Str::GateText), str(Str::GateHint));
+    connect(panel_, &settings::PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
+    connect(panel_, &settings::PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
+    connect(panel_, &settings::PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
+    connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
+    connect(hub_, &PairingHub::backendChanged, this, [this] { watchBackend(); update(); });
+    watchBackend();
+    applyGate(gate_.probe());
+}
+
+void PairingOverlay::watchBackend() {
+    disconnect(backendConn_);
+    backendConn_ = connect(hub_->backend(), &PairingBackend::changed, this, [this] { onBackendChanged(); });
+}
+
+void PairingOverlay::applyGate(const settings::GateStatus& s) {
+    gateStatus_ = s;
+    open_ = s.open();
+    if (open_) {
+        panel_->hide();
+        openPairing();
+    } else {
+        panel_->setMessage(s.message);
+        panel_->setMode(s.kind == settings::GateStatus::Kind::Unavailable ? settings::PinEntryPanel::Mode::Unavailable : settings::PinEntryPanel::Mode::Entry);
+        panel_->clearPin();
+        panel_->setGeometry(rect());
+        panel_->show();
+    }
+    update();
+}
+
+void PairingOverlay::submitGatePin(const QString& pin) {
+    if (open_) return;
+    applyGate(gate_.attempt(pin));
+}
+
+void PairingOverlay::openPairing() {
+    error_.clear();
+    const common::Status s = hub_->backend()->open();
+    if (!s.ok()) {
+        // "server stopped" is shown as the stopped state; any other failure as a plain message (never the code or the secrets)
+        if (s.error().code != "pairing.server_stopped") error_ = str(Str::OpenFailed);
+        return;
+    }
+    opened_ = true;
+    sawOpen_ = state().open;
+}
+
+void PairingOverlay::onBackendChanged() {
+    const PairingState st = state();
+    if (st.open) sawOpen_ = true;
+    if (opened_ && sawOpen_ && !st.open) {  // the server closed pairing (ten minutes, or it stopped): the screen has nothing to show
+        opened_ = false;
+        emit closeRequested();
+        return;
+    }
+    update();
+}
+
+void PairingOverlay::aboutToClose() {
+    if (opened_) {
+        opened_ = false;
+        hub_->backend()->close();
+    }
+    qr_.reset();
+    qrUrl_.clear();
+}
+
+const std::optional<QrCode>& PairingOverlay::qr() {
+    // no code while the gate is shut or pairing is closed: a backend may still carry a stale URL, and a locked screen must show nothing
+    const PairingState st = state();
+    const QString url = (open_ && st.open) ? st.pairingUrl : QString();
+    if (url != qrUrl_) {
+        qrUrl_ = url;
+        qr_ = url.isEmpty() ? std::nullopt : QrCode::encode(url);
+    }
+    return qr_;
+}
+
+QString PairingOverlay::groupedCode(const QString& code) {
+    if (code.size() != 6) return text::ltrIsolate(text::toArabicIndic(code));
+    return text::ltrIsolate(text::toArabicIndic(code.left(3) + QLatin1Char(' ') + code.mid(3)));
+}
+
+void PairingOverlay::openHotspotSettings() { hub_->backend()->openHotspotSettings(); }
+
+bool PairingOverlay::handleKey(QKeyEvent* e) {
+    if (!open_) {
+        panel_->handleKey(e);
+        return true;
+    }
+    return shell::Overlay::handleKey(e);
+}
+
+bool PairingOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("hotspot")) {
+        if (state().network == PairingState::Network::Offline) openHotspotSettings();
+        return true;
+    }
+    return false;
+}
+
+void PairingOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
+
+void PairingOverlay::mousePressEvent(QMouseEvent* e) {
+    if (!open_) return;
+    const kit::Look look(&host_.theme, window()->size());
+    const int margin = look.px(theme::space::k6);
+    const int btnH = kit::linePitch(look, theme::type::kBody) + look.px(26);
+    const QRect close(margin, height() - margin - btnH, look.px(300), btnH);
+    if (close.contains(e->pos())) {
+        emit closeRequested();
+        return;
+    }
+    if (state().network == PairingState::Network::Offline) {
+        const QRect hotspot(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH);
+        if (hotspot.contains(e->pos())) openHotspotSettings();
+    }
+}
+
+void PairingOverlay::paintEvent(QPaintEvent*) {
+    const kit::Look look(&host_.theme, window()->size());
+    QPainter p(this);
+    p.fillRect(rect(), look.pal.bgBase);
+    if (!open_) return;
+    p.setRenderHint(QPainter::Antialiasing);
+    const PairingState st = state();
+    const int margin = look.px(theme::space::k6);
+    const int btnH = kit::linePitch(look, theme::type::kBody) + look.px(26);
+    const QRect content(margin, margin, width() - 2 * margin, height() - 3 * margin - btnH);
+    const QRect closeBtn(margin, height() - margin - btnH, look.px(300), btnH);
+    auto block = [&](QRect* r, int* y, const QString& s, double px, const QColor& c, Qt::Alignment a = Qt::AlignRight) {
+        const int h = kit::blockHeight(s, kit::style(look, px, c, a), r->width());
+        kit::drawBlock(&p, QRect(r->left(), *y, r->width(), h), s, kit::style(look, px, c, a));
+        *y += h + look.px(10);
+    };
+
+    using N = PairingState::Network;
+    if (st.network == N::Lan || st.network == N::Hotspot) {
+        const int gap = look.px(theme::space::k6);
+        const int qrSide = std::min(content.height(), content.width() * 2 / 5);
+        const QRect qrArea(content.left(), content.top() + (content.height() - qrSide) / 2, qrSide, qrSide);
+        QRect text(content.left() + qrSide + gap, content.top(), content.width() - qrSide - gap, content.height());
+        int y = text.top();
+        block(&text, &y, str(Str::Title), theme::type::kHeading * 0.8, look.pal.textPrimary);
+        block(&text, &y, str(Str::StepScan), theme::type::kBody, look.pal.textSecondary);
+        block(&text, &y, str(Str::StepType), theme::type::kBody, look.pal.textSecondary);
+        y += look.px(14);
+        if (!st.addresses.isEmpty()) {
+            const int lh = kit::linePitch(look, theme::type::kBody);
+            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
+            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), text::ltrIsolate(st.addresses.first()), kit::style(look, theme::type::kBody, look.pal.accentBright, Qt::AlignLeft));
+            y += lh + look.px(10);
+        }
+        if (!st.code.isEmpty()) {
+            const int lh = kit::linePitch(look, theme::type::kHeading);
+            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
+            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), groupedCode(st.code), kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignLeft));
+            y += lh + look.px(10);
+        }
+        if (st.codeBlockedForMs > 0) block(&text, &y, str(Str::CodeLocked), theme::type::kSmall, look.pal.dangerText);
+        else if (st.attemptsLeft > 0 && !st.code.isEmpty()) block(&text, &y, str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), theme::type::kSmall, look.pal.textMuted);
+        if (!st.lastPairedDevice.isEmpty()) block(&text, &y, str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
+        block(&text, &y, str(Str::CodeNote), theme::type::kSmall, look.pal.textFaint);
+        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+        // the QR (dark on white), centred in its area, whole pixels per module
+        if (const auto& q = qr()) {
+            const int ms = q->moduleSizeFor(qrSide);
+            const int side = q->pixelSide(ms);
+            q->paint(&p, QPoint(qrArea.left() + (qrSide - side) / 2, qrArea.top() + (qrSide - side) / 2), ms);
+        } else if (!st.pairingUrl.isEmpty()) {
+            QRect r = qrArea;
+            int yy = r.top();
+            block(&r, &yy, str(Str::QrTooLong), theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter);
+        }
+    } else if (st.network == N::Offline) {
+        QRect text = content;
+        int y = text.top();
+        block(&text, &y, str(Str::OfflineTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
+        block(&text, &y, str(Str::OfflineText), theme::type::kBody, look.pal.textSecondary);
+        block(&text, &y, str(Str::OfflineFirewall), theme::type::kBody, look.pal.textMuted);
+        block(&text, &y, str(Str::HotspotNote), theme::type::kSmall, look.pal.textFaint);
+        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+        kit::drawButton(&p, look, QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH), str(Str::HotspotButton), kit::ButtonKind::Primary, true);
+    } else {
+        QRect text = content;
+        int y = text.top();
+        block(&text, &y, str(Str::StoppedTitle), theme::type::kHeading * 0.8, look.pal.textPrimary);
+        block(&text, &y, str(Str::StoppedText), theme::type::kBody, look.pal.textSecondary);
+        if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
+    }
+    kit::drawButton(&p, look, closeBtn, str(Str::Close), kit::ButtonKind::Normal, false);
+}
+
+}  // namespace mithnah::pairing

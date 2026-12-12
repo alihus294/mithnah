@@ -1,0 +1,123 @@
+#include "help/help_content.h"
+
+#include "help/strings_ar.h"
+#include "settings/settings_model.h"
+#include "shell/overlay.h"
+#include "text/arabic_digits.h"
+
+namespace mithnah::help {
+
+HelpHub::HelpHub(QObject* parent) : QObject(parent) { setObjectName(QStringLiteral("helpHub")); }
+
+QString keyLabel(const shell::KeyBinding& b) {
+    QString name = shell::KeyMap::keyName(b);
+    name.replace(QStringLiteral("Return"), QStringLiteral("Enter"));
+    return name;
+}
+
+QVector<KeyRow> rowsOf(const QVector<shell::KeyBinding>& bindings) {
+    QVector<KeyRow> rows;
+    for (const shell::KeyBinding& b : bindings) {
+        bool merged = false;
+        for (KeyRow& r : rows) {
+            if (r.action == b.action && r.description == b.descriptionAr) {
+                const QString k = keyLabel(b);
+                if (!r.keys.split(QStringLiteral(" / ")).contains(k)) r.keys += QStringLiteral(" / ") + k;
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) rows.push_back({keyLabel(b), b.descriptionAr, b.action});
+    }
+    return rows;
+}
+
+QString overlayTitle(const QString& id) {
+    namespace ids = shell::ids;
+    if (id == QLatin1String(ids::kSettings) || id.startsWith(QLatin1String("settings."))) return str(Str::TitleSettings);
+    if (id == QLatin1String(ids::kLibrary)) return str(Str::TitleLibrary);
+    if (id == QLatin1String(ids::kFavourites)) return str(Str::TitleFavourites);
+    if (id == QLatin1String(ids::kTracker)) return str(Str::TitleTracker);
+    if (id == QLatin1String(ids::kHelp)) return str(Str::SectionHelp);
+    if (id == QLatin1String(ids::kPairing)) return str(Str::TitlePairing);
+    if (id == QLatin1String(ids::kSlideshow)) return str(Str::TitleSlideshow);
+    if (id == QLatin1String(ids::kOnboarding)) return str(Str::TitleOnboarding);
+    if (id == QLatin1String(ids::kMenu)) return str(Str::TitleMenu);
+    if (id == QLatin1String(ids::kQuit)) return str(Str::TitleQuit);
+    if (id == QLatin1String("location-picker")) return str(Str::TitlePicker);
+    if (id == QLatin1String("time-confirm")) return str(Str::TitleConfirm);
+    return id;
+}
+
+namespace {
+
+QString sourceLabel(const config::Config& c) {
+    if (!c.locationSource) return str(Str::SrcUnknown);
+    const QString s = *c.locationSource;
+    if (s == QLatin1String("gps")) return str(Str::SrcGps);
+    if (s == QLatin1String("phone-gps")) return str(Str::SrcPhoneGps);
+    if (s == QLatin1String("manual")) return str(Str::SrcManual);
+    if (s == QLatin1String("timezone")) return str(Str::SrcTimezone);
+    if (s == QLatin1String("city")) return str(Str::SrcCity);
+    if (s == QLatin1String("phone")) return str(Str::SrcPhone);
+    if (s == QLatin1String("import")) return str(Str::SrcImport);
+    return str(Str::SrcUnknown);
+}
+
+QString accuracyLabel(int meters) {
+    const QString m = text::ltrIsolate(text::toArabicIndic(QString::number(meters)));
+    const Str grade = meters <= 50 ? Str::AccExcellent : meters <= 200 ? Str::AccGood : meters <= 1000 ? Str::AccFair : Str::AccWeak;
+    return str(grade) + QStringLiteral(" (") + m + QStringLiteral(" م)");
+}
+
+QString calendarLabel(const QString& id) {
+    if (id == QLatin1String("jafari")) return str(Str::CalJafari);
+    if (id == QLatin1String("umm-al-qura")) return str(Str::CalUmmAlQura);
+    if (id == QLatin1String("islamic-civil")) return str(Str::CalCivil);
+    return id;
+}
+
+}  // namespace
+
+HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c) {
+    HelpContent out;
+    // 1. open overlays, top first; help itself is last (its scroll keys)
+    QStringList ids = overlays.openIds();
+    QStringList order;
+    for (int i = ids.size() - 1; i >= 0; --i)
+        if (ids[i] != QLatin1String(shell::ids::kHelp)) order << ids[i];
+    for (const QString& id : order) {
+        shell::Overlay* o = overlays.find(id);
+        const shell::KeyMap* map = o ? o->keyMap() : nullptr;
+        if (!map || map->isEmpty()) continue;
+        out.sections.push_back({overlayTitle(id), id, rowsOf(map->bindings())});
+    }
+    // 2. closed features that registered a map
+    for (const KeySource& s : hub.sources()) {
+        const shell::KeyMap* map = s.map ? s.map() : nullptr;
+        if (!map || map->isEmpty()) continue;
+        out.sections.push_back({s.title, QString(), rowsOf(map->bindings())});
+    }
+    // 3. the F-keys
+    out.sections.push_back({str(Str::SectionGlobal), QString(), rowsOf(router.globalBindings())});
+    if (shell::Overlay* h = overlays.find(QString::fromLatin1(shell::ids::kHelp))) {
+        if (const shell::KeyMap* map = h->keyMap()) out.sections.push_back({str(Str::SectionHelp), QString::fromLatin1(shell::ids::kHelp), rowsOf(map->bindings())});
+    }
+
+    // the mosque's settings, read now
+    auto add = [&](Str label, const QString& value) { out.config.push_back({str(label), value.isEmpty() ? str(Str::CfgNone) : value}); };
+    add(Str::CfgMosque, c.mosqueName);
+    add(Str::CfgImam, c.imamName);
+    add(Str::CfgMethod, settings::methodNameAr(c.method));
+    add(Str::CfgZone, text::ltrIsolate(c.zone));
+    add(Str::CfgCoords, text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1, %2").arg(c.location.lat, 0, 'f', 4).arg(c.location.lng, 0, 'f', 4))));
+    add(Str::CfgSource, sourceLabel(c));
+    if (c.locationAccuracyMeters) add(Str::CfgAccuracy, accuracyLabel(*c.locationAccuracyMeters));
+    add(Str::CfgCalendar, calendarLabel(c.calendar));
+    add(Str::CfgHijri, !c.hijriCorrection ? str(Str::HijriNone) : (c.hijriCorrection->deltaDays > 0 ? str(Str::HijriLater) : str(Str::HijriEarlier)));
+    add(Str::CfgClock, c.clockFormat == QLatin1String("24") ? str(Str::Clock24) : str(Str::Clock12));
+    out.supportContact = c.supportContact;
+    return out;
+}
+
+}  // namespace mithnah::help

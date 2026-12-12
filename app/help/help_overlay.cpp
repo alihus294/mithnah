@@ -1,0 +1,149 @@
+#include "help/help_overlay.h"
+
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
+
+#include <algorithm>
+
+#include "help/strings_ar.h"
+#include "text/arabic_digits.h"
+
+namespace mithnah::help {
+
+namespace kit = mithnah::settings::kit;
+
+HelpOverlay::HelpOverlay(shell::FeatureHost& host, HelpHub* hub, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kHelp), shell::level::kHelp, parent), host_(host), hub_(hub) {
+    keys_.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyScroll));
+    keys_.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyScroll));
+    keys_.add({Qt::Key_PageUp}, QStringLiteral("pageUp"), str(Str::KeyPage));
+    keys_.add({Qt::Key_PageDown}, QStringLiteral("pageDown"), str(Str::KeyPage));
+    keys_.add({Qt::Key_Home}, QStringLiteral("first"), str(Str::KeyEnds));
+    keys_.add({Qt::Key_End}, QStringLiteral("last"), str(Str::KeyEnds));
+    connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
+    connect(&host_.config, &config::ConfigStore::changed, this, [this] { refresh(); });
+    // another screen opened on top of the F1 level would be hidden behind this one: help gives way
+    connect(&host_.overlays(), &shell::OverlayManager::opened, this, [this](const QString& id) {
+        if (id != QLatin1String(shell::ids::kHelp)) emit closeRequested();
+    });
+    refresh();
+}
+
+void HelpOverlay::refresh() {
+    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config());
+    update();
+}
+
+bool HelpOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("up")) scrollBy(-height() / 12);
+    else if (a == QLatin1String("down")) scrollBy(height() / 12);
+    else if (a == QLatin1String("pageUp")) scrollBy(-height() * 3 / 4);
+    else if (a == QLatin1String("pageDown")) scrollBy(height() * 3 / 4);
+    else if (a == QLatin1String("first")) scrollBy(-1000000);
+    else if (a == QLatin1String("last")) scrollBy(1000000);
+    else return false;
+    return true;
+}
+
+void HelpOverlay::scrollBy(int delta) {
+    scroll_ = std::clamp(scroll_ + delta, 0, std::max(0, maxScroll_));
+    update();
+}
+
+void HelpOverlay::wheelEvent(QWheelEvent* e) {
+    scrollBy(-e->angleDelta().y() / 2);
+    e->accept();
+}
+
+void HelpOverlay::mousePressEvent(QMouseEvent*) { emit closeRequested(); }
+
+QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) const {
+    QVector<Line> out;
+    const int keyW = width * 28 / 100;
+    const int gap = look.px(16);
+    auto add = [&](Line::Kind k, const QString& a, const QString& b, int h) {
+        Line l;
+        l.kind = k;
+        l.a = a;
+        l.b = b;
+        l.height = h;
+        out.push_back(l);
+    };
+    add(Line::Kind::Title, str(Str::Title), str(Str::Subtitle),
+        kit::linePitch(look, theme::type::kTitle) + kit::blockHeight(str(Str::Subtitle), kit::style(look, theme::type::kSmall, look.pal.textMuted), width) + look.px(10));
+    for (const Section& s : content_.sections) {
+        add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, 34) + look.px(20));
+        for (const KeyRow& r : s.rows) {
+            const int dh = kit::blockHeight(r.description, kit::style(look, 34, look.pal.textPrimary), width - keyW - gap);
+            add(Line::Kind::Key, r.keys, r.description, std::max(dh, kit::linePitch(look, 32) + look.px(12)) + look.px(10));
+        }
+    }
+    add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, 34) + look.px(20));
+    for (const InfoRow& r : content_.config) add(Line::Kind::Info, r.label, r.value, kit::linePitch(look, 34) + look.px(10));
+    const QString support = content_.supportContact.isEmpty() ? str(Str::SupportNone) : str(Str::SupportTitle) + QStringLiteral(" ") + text::ltrIsolate(content_.supportContact);
+    add(Line::Kind::Callout, support, QString(), kit::blockHeight(support, kit::style(look, 36, look.pal.textPrimary, Qt::AlignHCenter), width - 4 * look.px(16)) + 4 * look.px(16));
+    return out;
+}
+
+void HelpOverlay::paintEvent(QPaintEvent*) {
+    const kit::Look look(&host_.theme, window()->size());
+    QPainter p(this);
+    p.fillRect(rect(), look.pal.bgBase);
+    p.setRenderHint(QPainter::Antialiasing);
+    const int margin = look.px(theme::space::k6);
+    const int W = std::min(width() - 2 * margin, look.px(1500));
+    const int x0 = (width() - W) / 2;
+    const QVector<Line> ls = lines(W, look);
+    int total = 0;
+    for (const Line& l : ls) total += l.height;
+    maxScroll_ = std::max(0, total + 2 * margin - height());
+    scroll_ = std::clamp(scroll_, 0, maxScroll_);
+    p.setClipRect(rect());
+    int y = margin - scroll_;
+    const int keyW = W * 28 / 100;
+    const int gap = look.px(16);
+    for (const Line& l : ls) {
+        const QRect r(x0, y, W, l.height);
+        y += l.height;
+        if (r.bottom() < 0 || r.top() > height()) continue;
+        switch (l.kind) {
+            case Line::Kind::Title:
+                kit::drawLine(&p, QRect(x0, r.top(), W, kit::linePitch(look, theme::type::kTitle)), l.a, kit::style(look, theme::type::kTitle, look.pal.textPrimary, Qt::AlignHCenter));
+                kit::drawBlock(&p, QRect(x0, r.top() + kit::linePitch(look, theme::type::kTitle), W, l.height), l.b, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+                break;
+            case Line::Kind::Section:
+                kit::drawLine(&p, r.adjusted(0, look.px(10), 0, 0), l.a, kit::style(look, 34, look.pal.accent, Qt::AlignRight));
+                p.setPen(QPen(look.pal.divider, 2));
+                p.drawLine(r.left(), r.bottom() - 2, r.right(), r.bottom() - 2);
+                break;
+            case Line::Kind::Key: {
+                const QRect cap(r.right() - keyW, r.top(), keyW, std::min(r.height() - look.px(10), kit::linePitch(look, 32) + look.px(12)));
+                p.setPen(QPen(look.pal.hairlineBright, 2));
+                p.setBrush(look.pal.bgSurface);
+                p.drawRoundedRect(cap, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
+                kit::drawLine(&p, cap.adjusted(look.px(8), 0, -look.px(8), 0), text::ltrIsolate(l.a), kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+                kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
+                break;
+            }
+            case Line::Kind::Info:
+                kit::drawLine(&p, r, l.a, kit::style(look, 34, look.pal.textMuted, Qt::AlignRight));
+                kit::drawLine(&p, r, l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignLeft));
+                break;
+            case Line::Kind::Callout:
+                kit::drawCard(&p, look, r, false);
+                kit::drawBlock(&p, r.adjusted(look.px(16) * 2, look.px(16) * 2, -look.px(16) * 2, 0), l.a, kit::style(look, 36, look.pal.accentBright, Qt::AlignHCenter));
+                break;
+        }
+    }
+    if (maxScroll_ > 0) {
+        const double frac = double(height()) / (total + 2 * margin);
+        const int bh = std::max(look.px(40), int(height() * frac));
+        const int by = int((height() - bh) * (double(scroll_) / maxScroll_));
+        p.setPen(Qt::NoPen);
+        p.setBrush(look.pal.hairlineBright);
+        p.drawRoundedRect(QRect(look.px(6), by, look.px(8), bh), 4, 4);
+    }
+}
+
+}  // namespace mithnah::help

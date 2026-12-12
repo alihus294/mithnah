@@ -1,0 +1,250 @@
+// Work order 4-4, help: every row is generated from the same key tables the handlers use (no hand-written key row), bound keys appear and
+// vanish with the code, and the glyphs of every row exist in the bundled font.
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "help/feature.h"
+#include "help/help_content.h"
+#include "help/help_overlay.h"
+#include "help/strings_ar.h"
+#include "settings_fixture.h"
+#include "text/arabic_digits.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using namespace mithnah::help;
+using testutil::SettingsFixture;
+
+namespace {
+
+struct HelpFixture : SettingsFixture {
+    void startHelp() {
+        start({{"help", &mithnah::app::registerFeature_help}, {"settings", &mithnah::app::registerFeature_settings}});
+        hub = win().findChild<settings::SettingsHub*>();
+        hh = win().findChild<HelpHub*>();
+    }
+    HelpOverlay* openHelp() { return qobject_cast<HelpOverlay*>(ov().open(QString::fromLatin1(shell::ids::kHelp))); }
+    HelpHub* hh = nullptr;
+};
+
+const Section* sectionFor(const HelpContent& c, const QString& overlayId) {
+    for (const Section& s : c.sections)
+        if (s.overlayId == overlayId) return &s;
+    return nullptr;
+}
+
+bool hasRow(const Section& s, const QString& description) {
+    for (const KeyRow& r : s.rows)
+        if (r.description == description) return true;
+    return false;
+}
+
+}  // namespace
+
+class TestHelpUi : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+    }
+
+    void stringTableIsInOrderWithGlyphs() {
+        QCOMPARE(stringCount(), static_cast<int>(Str::kCount));
+        for (int i = 0; i < stringCount(); ++i) {
+            QCOMPARE(static_cast<int>(stringIdAt(i)), i);
+            QVERIFY(!str(static_cast<Str>(i)).isEmpty());
+        }
+        for (const QString& s : allStrings()) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            QVERIFY2(t.stats().missing == 0, qPrintable(s));
+        }
+    }
+
+    void rowsMergeKeysOfOneActionAndNeverInventAny() {
+        QVector<shell::KeyBinding> b = {
+            {Qt::Key_Left, Qt::NoModifier, QStringLiteral("more"), QStringLiteral("زيادة")},
+            {Qt::Key_Right, Qt::NoModifier, QStringLiteral("less"), QStringLiteral("إنقاص")},
+            {Qt::Key_Return, Qt::NoModifier, QStringLiteral("go"), QStringLiteral("تنفيذ")},
+            {Qt::Key_Enter, Qt::NoModifier, QStringLiteral("go"), QStringLiteral("تنفيذ")},
+            {Qt::Key_Space, Qt::NoModifier, QStringLiteral("go"), QStringLiteral("تنفيذ")},
+        };
+        const QVector<KeyRow> rows = rowsOf(b);
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows[0].keys, QStringLiteral("Left"));
+        QCOMPARE(rows[2].action, QStringLiteral("go"));
+        QStringList parts = rows[2].keys.split(QStringLiteral(" / "));
+        QVERIFY(parts.contains(QStringLiteral("Enter")));  // Return is shown as Enter
+        QVERIFY(parts.contains(QStringLiteral("Space")));
+        QVERIFY(!rows[2].keys.contains(QStringLiteral("Return")));
+        QCOMPARE(overlayTitle(QStringLiteral("settings")), str(Str::TitleSettings));
+        QCOMPARE(overlayTitle(QStringLiteral("settings.choice")), str(Str::TitleSettings));
+        QCOMPARE(overlayTitle(QStringLiteral("never-heard-of-it")), QStringLiteral("never-heard-of-it"));
+    }
+
+    void helpListsTheGlobalKeysExactlyAsTheRouterHasThem() {
+        HelpFixture f;
+        f.startHelp();
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        const Section* global = nullptr;
+        for (const Section& s : h->content().sections)
+            if (s.title == str(Str::SectionGlobal)) global = &s;
+        QVERIFY(global);
+        const QVector<shell::KeyBinding>& bindings = f.win().keys()->globalBindings();
+        QVERIFY(bindings.size() >= 4);
+        int found = 0;
+        for (const shell::KeyBinding& b : bindings) {
+            bool ok = false;
+            for (const KeyRow& r : global->rows)
+                if (r.description == b.descriptionAr && r.keys.contains(keyLabel(b))) ok = true;
+            QVERIFY2(ok, qPrintable(b.action));
+            ++found;
+        }
+        QCOMPARE(found, bindings.size());
+        QStringList keys;
+        for (const KeyRow& r : global->rows) keys << r.keys;
+        for (const QString& k : {QStringLiteral("F1"), QStringLiteral("F3"), QStringLiteral("F4"), QStringLiteral("F5")}) QVERIFY2(keys.contains(k), qPrintable(k));
+    }
+
+    void aKeyBoundLaterAppearsAndAKeyOfAnOpenOverlayIsListedFromItsOwnMap() {
+        HelpFixture f;
+        f.startHelp();
+        f.win().keys()->bindToggle(Qt::Key_F9, QStringLiteral("nothing"), QStringLiteral("مفتاح جديد للاختبار"));
+        settings::SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        HelpOverlay* h = f.openHelp();
+        // the settings screen is open: its section is listed, built from ITS key map
+        const Section* sec = sectionFor(h->content(), QStringLiteral("settings"));
+        QVERIFY2(sec, "an open overlay with a key map gets a section");
+        QCOMPARE(sec->title, str(Str::TitleSettings));
+        const QVector<shell::KeyBinding>& real = s->keyMap()->bindings();
+        QVERIFY(!real.isEmpty());
+        for (const shell::KeyBinding& b : real) {
+            bool ok = false;
+            for (const KeyRow& r : sec->rows)
+                if (r.description == b.descriptionAr && r.keys.contains(keyLabel(b)) && r.action == b.action) ok = true;
+            QVERIFY2(ok, qPrintable(b.action));
+        }
+        // and nothing else: the count of actions equals the map's distinct (action, description) pairs
+        QSet<QString> distinct;
+        for (const shell::KeyBinding& b : real) distinct.insert(b.action + QLatin1Char('|') + b.descriptionAr);
+        QCOMPARE(sec->rows.size(), distinct.size());
+        // the F9 binding made after the feature registered is in the global section
+        bool f9 = false;
+        for (const Section& g : h->content().sections)
+            if (hasRow(g, QStringLiteral("مفتاح جديد للاختبار"))) f9 = true;
+        QVERIFY(f9);
+    }
+
+    void aClosedFeatureAddsItsMapThroughTheHub() {
+        HelpFixture f;
+        f.startHelp();
+        shell::KeyMap map;
+        map.add({Qt::Key_B}, QStringLiteral("blank"), QStringLiteral("إخفاء الشاشة"));
+        f.hh->addSource({QStringLiteral("العرض"), [&map] { return &map; }});
+        HelpOverlay* h = f.openHelp();
+        bool seen = false;
+        for (const Section& s : h->content().sections)
+            if (s.title == QStringLiteral("العرض") && hasRow(s, QStringLiteral("إخفاء الشاشة"))) seen = true;
+        QVERIFY(seen);
+        // a source that has nothing to say adds no section
+        f.hh->addSource({QStringLiteral("فارغ"), [] { return static_cast<const shell::KeyMap*>(nullptr); }});
+        f.ov().closeTop();
+        h = f.openHelp();
+        for (const Section& s : h->content().sections) QVERIFY(s.title != QStringLiteral("فارغ"));
+    }
+
+    void everyRowHasItsGlyphsInTheBundledFont() {
+        HelpFixture f;
+        f.startHelp();
+        f.openSettings();
+        HelpOverlay* h = f.openHelp();
+        int rows = 0;
+        for (const Section& s : h->content().sections) {
+            QVERIFY(text::layoutText(s.title, text::uiStyle(40), 4000).stats().missing == 0);
+            for (const KeyRow& r : s.rows) {
+                for (const QString& t : {r.keys, r.description}) {
+                    const text::LaidText laid = text::layoutText(text::ltrIsolate(t), text::uiStyle(40), 4000);
+                    QVERIFY2(laid.stats().missing == 0, qPrintable(t));
+                    QVERIFY2(laid.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(t));
+                }
+                ++rows;
+            }
+        }
+        QVERIFY(rows >= 8);
+        for (const InfoRow& r : h->content().config) {
+            QVERIFY2(text::layoutText(r.label, text::uiStyle(40), 4000).stats().missing == 0, qPrintable(r.label));
+            QVERIFY2(text::layoutText(r.value, text::uiStyle(40), 4000).stats().missing == 0, qPrintable(r.value));
+        }
+    }
+
+    void configRowsAndSupportContactFollowTheConfig() {
+        HelpFixture f;
+        f.startHelp();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("مسجد الهدى");
+                    c.imamName.clear();
+                    c.supportContact = QStringLiteral("0770 000 0000");
+                    c.locationSource = QStringLiteral("city");
+                    c.locationAccuracyMeters = 150;
+                    c.clockFormat = QStringLiteral("24");
+                    c.method = QStringLiteral("Tehran");
+                }).ok());
+        HelpOverlay* h = f.openHelp();
+        auto value = [&](Str label) {
+            for (const InfoRow& r : h->content().config)
+                if (r.label == str(label)) return r.value;
+            return QString(QStringLiteral("<missing>"));
+        };
+        QCOMPARE(value(Str::CfgMosque), QStringLiteral("مسجد الهدى"));
+        QCOMPARE(value(Str::CfgImam), str(Str::CfgNone));
+        QCOMPARE(value(Str::CfgMethod), settings::methodNameAr(QStringLiteral("Tehran")));
+        QCOMPARE(value(Str::CfgSource), str(Str::SrcCity));
+        QVERIFY(value(Str::CfgAccuracy).startsWith(str(Str::AccGood)));  // 150 m
+        QCOMPARE(value(Str::CfgClock), str(Str::Clock24));
+        QCOMPARE(h->content().supportContact, QStringLiteral("0770 000 0000"));
+        // a change while help is open shows at once
+        QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("اسم آخر"); }, config::Origin::Phone).ok());
+        QCOMPARE(value(Str::CfgMosque), QStringLiteral("اسم آخر"));
+    }
+
+    void f1TogglesEscClosesAndAnotherScreenOpeningMakesWayForIt() {
+        HelpFixture f;
+        f.startHelp();
+        f.key(Qt::Key_F1);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
+        f.key(Qt::Key_F1);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
+        f.key(Qt::Key_F1);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
+        f.key(Qt::Key_F1);
+        f.key(Qt::Key_F3);  // settings opens; help would be hidden behind it otherwise
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
+    }
+
+    void scrollKeysMoveAndStayInRange() {
+        HelpFixture f;
+        f.startHelp();
+        HelpOverlay* h = f.openHelp();
+        f.win().repaint();
+        QCOMPARE(h->scroll(), 0);
+        f.key(Qt::Key_End);
+        f.win().repaint();
+        const int end = h->scroll();
+        QVERIFY(end >= 0);
+        f.key(Qt::Key_Down);
+        f.win().repaint();
+        QVERIFY(h->scroll() >= end);  // clamped, never beyond the end
+        f.key(Qt::Key_Home);
+        QCOMPARE(h->scroll(), 0);
+        f.key(Qt::Key_PageDown);
+        f.key(Qt::Key_PageUp);
+        QCOMPARE(h->scroll(), 0);
+    }
+};
+
+QTEST_MAIN(TestHelpUi)
+#include "test_help_ui.moc"
