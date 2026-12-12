@@ -2,14 +2,15 @@
 // CSPRNG, sent to the phone once as 43 characters of unpadded base64url. secrets.json keeps only SHA-256 of the 32 DECODED token
 // bytes (not of the text), a random device id ("d_" + 16 hex, never derived from the token), the name, and two instants.
 //
-// Limits (work order 3B): at most kMaxDevices records; a record unused for kDeviceIdleExpiryMs is removed (sliding expiry: every
-// successful resume moves lastSeen forward). NOTE: remote/protocol/README.md still has the provisional [P] numbers 16 devices and
-// 180 days; this module follows the work order and the director has been told about the difference.
+// Limits (phase 7, decision 6; remote/protocol/README.md 3.2): at most kMaxDevices records and no expiry by time, because the clock of a
+// wall with a dead CMOS battery jumps by years. Pairing one more evicts the least recently used device. "Recently used" is the ORDER of
+// the records (least recent first), never a comparison of instants; createdAt and lastSeen are for showing only.
 //
 // Pure logic over a QVector<DeviceRecord>; SecretsStore persists it.
 #pragma once
 
 #include <QByteArray>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -22,9 +23,8 @@
 namespace mithnah::security {
 
 inline constexpr int kMaxDevices = 8;
-inline constexpr std::int64_t kDeviceIdleExpiryMs = 90LL * 24 * 60 * 60 * 1000;
-/// lastSeen is written to disk only when it moved by at least this much (sliding expiry needs day precision, not a disk write on
-/// every phone reconnect). The in-memory value is always exact.
+/// lastSeen is written to disk only when it moved by at least this much (a day is precise enough for a list; no disk write on every
+/// phone reconnect). The in-memory value is always exact.
 inline constexpr std::int64_t kDeviceLastSeenPersistMs = 24LL * 60 * 60 * 1000;
 inline constexpr int kDeviceTokenBytes = 32;
 inline constexpr int kDeviceTokenChars = 43;
@@ -58,8 +58,9 @@ QByteArray deviceTokenHash(const QByteArray& raw);
 bool isValidDeviceId(const QString& id);
 bool isValidDeviceName(const QString& name);
 
-/// Removes records unused for kDeviceIdleExpiryMs; returns their ids. lastSeen in the future (clock rollback) is not expired.
-QVector<QString> pruneExpiredDevices(QVector<DeviceRecord>& devices, std::int64_t nowUtcMs);
+/// Index of the record that has to go when one more device is paired: nullopt while there is room, else the least recently used (the
+/// first) one that is not in `inUse` (ids with an open connection), or the first of all when every device is connected.
+std::optional<int> deviceToEvict(const QVector<DeviceRecord>& devices, const QSet<QString>& inUse);
 
 /// Index of the record whose hash equals SHA-256(decoded token), or nullopt. Compares against EVERY record with a constant-time
 /// compare and no early exit, so the time does not reveal which record (or how much of a hash) matched.

@@ -43,18 +43,12 @@ bool isValidDeviceName(const QString& name) {
     return name.toUcs4().size() <= kDeviceNameMaxChars;
 }
 
-QVector<QString> pruneExpiredDevices(QVector<DeviceRecord>& devices, std::int64_t nowUtcMs) {
-    QVector<QString> removed;
-    QVector<DeviceRecord> kept;
-    for (const DeviceRecord& d : devices) {
-        if (nowUtcMs - d.lastSeenUtcMs >= kDeviceIdleExpiryMs) {
-            removed.append(d.id);
-        } else {
-            kept.append(d);
-        }
+std::optional<int> deviceToEvict(const QVector<DeviceRecord>& devices, const QSet<QString>& inUse) {
+    if (devices.size() < kMaxDevices) return std::nullopt;
+    for (int i = 0; i < devices.size(); ++i) {
+        if (!inUse.contains(devices.at(i).id)) return i;
     }
-    devices = kept;
-    return removed;
+    return 0;
 }
 
 std::optional<int> findDeviceByToken(const QVector<DeviceRecord>& devices, const QString& token) {

@@ -3,6 +3,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 
 #include "remote/server/address_watch.h"
 #include "remote/server/city_directory.h"
@@ -204,11 +205,29 @@ private slots:
         QCOMPARE(d.upgrade ? 101 : d.status, status);
         if (!d.upgrade) {
             QVERIFY(d.response.contains("\r\nConnection: close\r\n"));
+            const QByteArray ws = d.status == 200 ? " ws://" + head->headers.value("host").toLower() : QByteArray();  // never for a refused Host
             QVERIFY(d.response.contains("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
-                                        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"));
+                                        "connect-src 'self'" + ws + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"));
             QVERIFY(d.response.contains("X-Content-Type-Options: nosniff\r\n") && d.response.contains("Referrer-Policy: no-referrer\r\n") && d.response.contains("Cache-Control: no-store\r\n"));
         }
         if (d.upgrade) QVERIFY(!routeRequest(*head, {"127.0.0.1:3100"}, assets, true).upgrade);  // bytes before the 101
+    }
+
+    // Phase 7: the page tests run against a mock wall with its own copy of the policy. One wall, one string.
+    void cspOfTheWallAndOfThePageTestsAreTheSame() {
+        const QString mock = QString::fromUtf8(readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/e2e/harness/mock-wall.mjs")));
+        const auto m = QRegularExpression(QStringLiteral("export const CSP = \"([^\"]+)\";")).match(mock);
+        QVERIFY2(m.hasMatch(), "mock-wall.mjs has no CSP constant in the expected form");
+        QVERIFY(m.captured(1).contains(QStringLiteral("connect-src 'self' ws://{host};")));
+        const WebAssets assets = WebAssets::embedded();
+        for (const char* host : {"192.168.1.20:3100", "127.0.0.1:3100", "localhost:3100"}) {
+            const auto head = parseHttpHead(QByteArray("GET / HTTP/1.1\r\nHost: ") + host, 64);
+            QVERIFY(head.has_value());
+            const HttpDecision d = routeRequest(*head, {"192.168.1.20:3100", "127.0.0.1:3100", "localhost:3100"}, assets, false);
+            QCOMPARE(d.status, 200);
+            const QByteArray want = "\r\nContent-Security-Policy: " + m.captured(1).toLatin1().replace("{host}", host) + "\r\n";
+            QVERIFY2(d.response.contains(want), d.response.left(700).constData());
+        }
     }
 
     void addresses() {

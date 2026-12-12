@@ -46,7 +46,7 @@ test('zero external requests: a full tour of every tab, command and screen stays
 test('the page response carries the CSP and the other S9 headers, and the page runs under them', async ({ page, wall }) => {
   const res = await page.goto(wall.url);
   const h = res.headers();
-  expect(h['content-security-policy']).toBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  expect(h['content-security-policy']).toBe(`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://${new URL(wall.url).host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
   expect(h['x-content-type-options']).toBe('nosniff');
   expect(h['referrer-policy']).toBe('no-referrer');
   expect(h['cache-control']).toBe('no-store');

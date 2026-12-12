@@ -85,6 +85,7 @@ struct SecretsOptions {
 struct PairedDevice {
     DeviceInfo info;
     QString token;
+    std::optional<DeviceInfo> evicted;  ///< the device that had to go because kMaxDevices were paired: tell the operator its name
 };
 
 class SecretsStore : public QObject {
@@ -106,17 +107,20 @@ public:
     /// How long the lockout still lasts (0 = none). Not an attempt.
     std::int64_t pinLockedForMs();
 
-    /// Pairs a new device. Errors: kErrDeviceName, kErrDeviceLimit (after expired records are pruned), kErrUnavailable, kErrStorage,
-    /// storage::kErrTransient (file busy: try again shortly, ruling 7).
-    common::Result<PairedDevice> addDevice(const QString& name);
-    /// The device whose token this is (and slides its expiry). Errors: kErrAuthFailed (unknown, malformed, revoked or expired:
+    /// Pairs a new device. With kMaxDevices paired already, deviceToEvict() goes in the same save: deviceRemoved() is emitted for it
+    /// before this returns, and PairedDevice::evicted names it. `inUse`: ids with an open connection, evicted only when all have one.
+    /// Errors (nothing changed): kErrDeviceName, kErrUnavailable, kErrStorage, storage::kErrTransient (file busy: try again shortly,
+    /// ruling 7).
+    common::Result<PairedDevice> addDevice(const QString& name, const QSet<QString>& inUse = QSet<QString>());
+    /// What addDevice(…, inUse) would evict now; empty while there is room. Errors: kErrUnavailable, storage::kErrTransient.
+    common::Result<std::optional<DeviceInfo>> evictionCandidate(const QSet<QString>& inUse);
+    /// The device whose token this is; it becomes the most recently used one. Errors: kErrAuthFailed (unknown, malformed or revoked:
     /// indistinguishable on purpose), kErrUnavailable.
     common::Result<DeviceInfo> resumeDevice(const QString& token);
+    /// Sorted by the time of pairing (by id when equal), so the list does not move when a phone reconnects.
     QVector<DeviceInfo> devices();
     /// Removes a device (wall revoke, or device.forget). Errors: kErrDeviceUnknown, kErrUnavailable, kErrStorage, storage::kErrTransient.
     common::Status revokeDevice(const QString& deviceId);
-    /// Removes expired devices now (the server also calls this periodically); returns their ids.
-    common::Result<QVector<QString>> pruneExpiredDevices();
 
     /// The validator handed to core/storage for secrets.json (also used by tests).
     static storage::Verdict judge(const QByteArray& bytes);
@@ -131,14 +135,14 @@ public:
 signals:
     void pinStateChanged(bool pinSet);
     void devicesChanged();
-    /// Emitted for each removed device (revoked or expired); the server closes its connections in the same turn.
+    /// Emitted for each removed device (revoked or evicted); the server closes its connections in the same turn.
     void deviceRemoved(const QString& deviceId);
 
 private:
     struct Model {
         std::optional<PinHash> pin;
         AttemptLog attempts;
-        QVector<DeviceRecord> devices;
+        QVector<DeviceRecord> devices;  ///< least recently used first (device_tokens.h)
         std::int64_t seq = 0;  ///< +1 on every write (lets saveRotated() write the same state twice)
     };
     enum class LoadState { NotLoaded, Ready, Retryable, Broken };
@@ -156,8 +160,6 @@ private:
     PinResult unavailable() const;
     /// One counted attempt against the stored PIN (store must be Ready with a PIN).
     PinResult attempt(const QString& pin);
-    common::Status pruneInto(Model& next, QVector<QString>& removed);
-    void emitRemoved(const QVector<QString>& removed);
 
     storage::DurableFiles& files_;
     QString path_;
@@ -170,6 +172,8 @@ private:
     /// model_.attempts holds a failure the disk does not: nothing is checked before it is saved (see the file comment).
     bool attemptsUnsaved_ = false;
     QHash<QString, std::int64_t> lastSeenOnDisk_;
+    QVector<QString> orderOnDisk_;
+    QSet<QString> resumedThisRun_;
     std::int64_t lastLoadAtMs_ = 0;
     std::int64_t retryDelayMs_ = 0;
 };

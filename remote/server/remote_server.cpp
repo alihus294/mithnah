@@ -39,7 +39,6 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     : QObject(parent), deps_(deps), options_(withDefaults(std::move(options))), assets_(WebAssets::embedded()), ipLimiter_(options_.limits),
       pairing_(deps.random, options_.limits) {
     connect(&addressTimer_, &QTimer::timeout, this, &RemoteServer::checkAddresses);
-    connect(&deviceTimer_, &QTimer::timeout, this, [this] { (void)deps_.secrets.pruneExpiredDevices(); });
     pairingTimer_.setSingleShot(true);
     connect(&pairingTimer_, &QTimer::timeout, this, &RemoteServer::runPairingTick);
     timeProposalTimer_.setSingleShot(true);
@@ -70,8 +69,27 @@ QTcpServer* RemoteServer::listenOn(const QHostAddress& address, quint16 port, bo
         return nullptr;
     }
     connect(listener, &QTcpServer::newConnection, this, [this, listener] { acceptFrom(listener); });
+    connect(listener, &QTcpServer::acceptError, this, [this, listener] { acceptFailed(listener); });
     listeners_.insert(address, listener);
     return listener;
+}
+
+// Qt stops listening for good after one failed accept() (QTcpServer::pauseAccepting), for example when the process is out of handles
+// for a moment: without this no phone could connect until the app restarts. The socket engine also keeps reporting that first error
+// after every later connection it did accept, so an error that comes with a new connection is stale: go on at once. A real one waits
+// a little, because the waiting connection would fail again in a tight loop.
+void RemoteServer::acceptFailed(QTcpServer* listener) {
+    const bool stale = acceptedAtError_ && *acceptedAtError_ != stats_.accepted;
+    acceptedAtError_ = stats_.accepted;
+    if (!stale) {
+        if (stats_.acceptErrors++ % 100 == 0) {  // one line per ten seconds at most
+            qCWarning(lcRemote).noquote().nospace() << "event=remote.accept result=failed error=" << static_cast<int>(listener->serverError())
+                                                    << " open=" << connections_.size() << " count=" << stats_.acceptErrors;
+        }
+    }
+    QTimer::singleShot(stale ? 0 : options_.limits.acceptRetryMs, listener, [listener] {
+        if (listener->isListening()) listener->resumeAccepting();
+    });
 }
 
 void RemoteServer::closeListeners() {
@@ -130,7 +148,6 @@ common::Status RemoteServer::start() {
     addressesChanged();
     refreshDashboard();
     addressTimer_.start(options_.limits.addressPollMs);
-    deviceTimer_.start(options_.limits.deviceExpiryPollMs);
     return bound;
 }
 
@@ -138,7 +155,6 @@ void RemoteServer::stop() {
     if (!running_) return;
     running_ = false;
     addressTimer_.stop();
-    deviceTimer_.stop();
     pairingTimer_.stop();
     if (pairing_.isOpen()) {
         pairing_.close();
@@ -506,11 +522,12 @@ void RemoteServer::storeFailure(ConnectionId id, const common::Error& error, con
     refuseAuth(id, ErrorCode::Busy, re, x, close_code::kAuth, Counted::No);
 }
 
-RemoteServer::Room RemoteServer::findRoom(const QString& deviceId) const {
+RemoteServer::Room RemoteServer::findRoom(const QString& deviceId, const QString& leaving) const {
     QMap<QString, QVector<ConnectionId>> byDevice;  // ids ascending = oldest accepted first
     int total = 0;
     for (const Connection* c : connections_) {
         if (c->closing() || c->phase() != Connection::Phase::Authed) continue;
+        if (!leaving.isEmpty() && c->deviceId() == leaving) continue;
         byDevice[c->deviceId()].append(c->id());
         ++total;
     }
@@ -553,14 +570,12 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
         refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
         return;
     }
-    // 8b, before any secret is compared. Removing expired devices can close connections of theirs, never this one.
-    const common::Result<QVector<QString>> pruned = deps_.secrets.pruneExpiredDevices();
-    if (!pruned.ok()) {
-        storeFailure(id, pruned.error(), frame.id);
-        return;
-    }
-    if (deps_.secrets.devices().size() >= security::kMaxDevices) {
-        refuseAuth(id, ErrorCode::Busy, frame.id, ErrorExtras(), close_code::kAuth, Counted::No);
+    // 8b, before any secret is compared: the store can be used. Whom this pairing would evict is only looked up here; nothing happens to
+    // that device unless every later step succeeds (a wrong code must not cost another phone its pairing).
+    const QSet<QString> connected = connectedDevices();
+    const common::Result<std::optional<security::DeviceInfo>> leaving = deps_.secrets.evictionCandidate(connected);
+    if (!leaving.ok()) {
+        storeFailure(id, leaving.error(), frame.id);
         return;
     }
     if (method == QLatin1String("code")) {
@@ -590,7 +605,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
         return;
     }
     // 8e: nothing is consumed and no device is created unless there is room
-    const Room room = findRoom(QString());
+    const Room room = findRoom(QString(), leaving.value() ? leaving.value()->id : QString());
     if (!room.available) {
         ++stats_.serverFull;
         ErrorExtras x;
@@ -600,7 +615,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
     }
     // 8f and 9. The record is written first: if the disk refuses, the secrets stay valid and the operator simply tries again. All of
     // this happens in one event-loop turn, so nobody can use the secrets in between.
-    const common::Result<security::PairedDevice> added = deps_.secrets.addDevice(frame.payload.value(QStringLiteral("deviceName")).toString());
+    const common::Result<security::PairedDevice> added = deps_.secrets.addDevice(frame.payload.value(QStringLiteral("deviceName")).toString(), connected);
     if (!added.ok()) {
         storeFailure(id, added.error(), frame.id);
         return;
@@ -614,6 +629,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
     qCInfo(lcRemote).noquote().nospace() << "event=remote.paired id=" << added.value().info.id;
     completeAuth(id, frame.id, "auth.paired", added.value().info, added.value().token);
     emit pairingChanged();
+    if (const auto& evicted = added.value().evicted) emit deviceEvicted(evicted->id, evicted->name);
     emit devicePaired(added.value().info.id, added.value().info.name);
 }
 
@@ -720,7 +736,6 @@ void RemoteServer::declineTimeProposal(quint64 id) {
 void RemoteServer::tick() {
     runPairingTick();
     if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
-    (void)deps_.secrets.pruneExpiredDevices();
 }
 
 }  // namespace mithnah::remote

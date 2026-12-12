@@ -68,7 +68,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 |---|---|---|---|---|
 | Pair token | 256 bits from the CSPRNG, base64url (43 chars) | **2 min** [D], one use | QR code, **in the URL fragment only** [R10]: `http://<ip>:<port>/#p=<pairToken>`. Browsers do not send the fragment in HTTP requests. The page reads it, removes it at once with `history.replaceState`, and sends it in `auth.pair` | Server memory only |
 | Pair code | 6 decimal digits, uniform (CSPRNG, rejection sampling) | **2 min** [D], its own timer (it can rotate without the token, 3.2); **5 attempts per code** [D] | Shown on the wall, typed by the operator, sent in `auth.pair` | Server memory only |
-| Device token | 256 bits from the CSPRNG [D], base64url (43 chars) | Until revoked on the wall or forgotten by the phone. **[P]** It also expires after 180 days unused | Sent to the phone exactly once, in `auth.paired`; then only inside `auth.resume` | Server: `secrets.json` keeps only `SHA-256(token)`, never the token [D]. A fast hash is enough for a 256-bit random value. Phone: `localStorage`, so the phone stays paired across browser restarts |
+| Device token | 256 bits from the CSPRNG [D], base64url (43 chars) | Until revoked on the wall, forgotten by the phone, or evicted because a ninth device was paired (3.2). It never expires by time (phase 7, decision 6): the clock of a wall with a dead battery jumps by years | Sent to the phone exactly once, in `auth.paired`; then only inside `auth.resume` | Server: `secrets.json` keeps only `SHA-256(token)`, never the token [D]. A fast hash is enough for a 256-bit random value. Phone: `localStorage`, so the phone stays paired across browser restarts |
 
 **[D] [R10]** A token is never placed in a URL, a query string, a command line, an environment variable, a log line, a config export or a diagnostics bundle, with exactly one exception, allowed by ruling 10:
 - The pair token, and only the pair token, MAY travel in the URL **fragment** `#p=<pairToken>` of the QR code. It MUST NOT appear in a path or a query string, ever.
@@ -99,7 +99,7 @@ The pair token and the pair code are **separate secrets with separate rotation**
 - A wrong or expired pair token gets `pair_expired`. It counts for the per-IP limiter (3.4) only: not against `attemptsLeft` and not for the global code trip.
 - When the token expires, both secrets rotate (the QR and the code on the wall are always issued together after a token rotation). When only the code expires, only the code rotates.
 - Comparisons of pair token, code and device-token hash MUST be constant-time.
-- **[P]** At most 16 paired devices. Pairing a 17th gets `busy` ("remove a device in settings"). This check runs **before** any secret is compared or consumed.
+- At most **8** paired devices (phase 7, decision 6). Pairing a ninth evicts the **least recently used** one, in the same write that creates the new record: its connections close at once (`session.closing {reason:"revoked"}`, 4403), its token answers `auth_failed` from then on, and the wall shows which device was removed. Nothing is evicted unless the pairing succeeds. "Recently used" is the order in which the devices last authenticated, kept as an order and never computed from clock times; a device with an open connection is only chosen when all eight have one. The order is written to disk at most once per device and day, and once per device after the wall starts.
 - Residual risk (accepted): one LAN host can still use its 5 per-IP failures to lock and rotate the **code** about once per 10 minutes. The QR path stays usable throughout, and the operator pairs with the QR in the normal case.
 
 ### 3.3 Connection state machine (one per TCP connection)
@@ -131,7 +131,7 @@ The pair token and the pair code are **separate secrets with separate rotation**
 6. Type is not `auth.pair` or `auth.resume` (a schema-valid command, an unknown name **or a reserved wall-only name**): `auth_required`, close 4401. The `wall_only` reply of section 5 applies only after auth; before auth, this step wins.
 7. Payload against the schema: `invalid_payload` with `field`, close 4400.
 8. The auth itself, in this order:
-   - `auth.pair`: (a) pairing CLOSED → `pair_expired`. (b) Device limit reached → `busy` (3.2). (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a wrong, used or expired token → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets and rotate them.
+   - `auth.pair`: (a) pairing CLOSED → `pair_expired`. (b) The device store cannot be read now → `busy`. (There is no refusal for the device limit: 3.2.) (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a wrong, used or expired token → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets and rotate them.
    - `auth.resume`: (a) token hash matches no record → `auth_failed`. (b) Connection capacity has no room → `server_full`.
    - Every refusal in step 8 closes 4401, except `server_full` (close 4503).
 9. Success: the device record is created (pair) or `lastSeenAt` updated (resume), any eviction from the capacity rule runs, `auth.paired` or `auth.ok` is sent, then `state.snapshot`.
@@ -141,12 +141,12 @@ The pair token and the pair code are **separate secrets with separate rotation**
 - **Global code trip (3.4):** counts **only** a wrong code in `auth.pair {method:"code"}`. It does not count `auth.resume` failures, wrong or expired pair tokens, malformed messages, timeouts or anything else.
 - **`attemptsLeft`:** counts only a wrong code against the current code.
 
-An `auth.resume` whose token matches no record always gets `auth_failed`. The server deletes revoked and expired records (no tombstones), so it cannot and does not say why.
+An `auth.resume` whose token matches no record always gets `auth_failed`. The server deletes revoked and evicted records (no tombstones), so it cannot and does not say why.
 
 **Connection-bound auth [R11] (normative).** "Every WebSocket message requires the token" [D] is met by binding auth to the connection:
 - A connection becomes AUTHED only through one successful `auth.pair` or `auth.resume`, and stays bound to that one `deviceId` for its whole life. No other message carries a token, and the server MUST refuse every non-auth message on a connection that is not AUTHED (step 6).
 - Before every command on an AUTHED connection, the server MUST look up the connection's `deviceId` in the live device table. If the device is gone, it MUST refuse with `token_revoked` and close 4403, and nothing is executed.
-- Revoking a device on the wall (or its 180-day expiry, or `device.forget`) MUST close **all** of that device's open connections **in the same event-loop turn** as the removal: `session.closing {reason:"revoked"}` (or `forgotten`), then close 4403. No message from that device is processed after the turn in which it was removed.
+- Revoking a device on the wall (or its eviction by a ninth pairing, or `device.forget`) MUST close **all** of that device's open connections **in the same event-loop turn** as the removal: `session.closing {reason:"revoked"}` (or `forgotten`), then close 4403. No message from that device is processed after the turn in which it was removed.
 - So no message is ever executed for a token that is no longer valid.
 
 **Post-auth evaluation order (normative).** For each frame on an AUTHED connection:
@@ -229,7 +229,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `library.result` | Reply to browse or search | `offset`, `total`, `items` ≤ 60 (`kind`, `id`, `titleAr`, `subtitleAr?`, `review`) |
 | `location.cities` | Reply to `location.searchCities` | `items` ≤ 20 |
 | `time.synced` | Reply to `time.sync` | `offsetMs` (phone minus wall), `outcome`: `ignored` (\|offset\| < 2 min), `wall_confirm` (the wall now asks) or `suppressed` (a proposal was declined in the last 10 min; section 4.3). There is no `applied` |
-| `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked` (wall revoked or token expired), `forgotten` (after `device.forget`), `server_shutdown`, `replaced`, `evicted` (section 3.3) |
+| `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked` (removed on the wall, or evicted by the pairing of a ninth device), `forgotten` (after `device.forget`), `server_shutdown`, `replaced`, `evicted` (section 3.3) |
 
 `dashboard` carries prayer times as `{utcMs, local:"HH:MM"}`, with `local` in the mosque's time zone. The phone therefore needs no time-zone data, and it formats 12/24 h itself from `clockFormat`. `serverTimeUtcMs` lets the phone run its countdown against the wall's clock and not its own. The pairing code and the settings PIN are never part of any push. The old `connection.pin` leak is gone: the schema rejects it, as `examples/invalid/server-snapshot-pin-leak.json` shows.
 
@@ -282,10 +282,10 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `invalid_payload` | Payload breaks the schema; `field` names the first bad field | As `bad_json` |
 | `too_large` | Message over the size limit (Qt closes with 1009) | Closed |
 | `auth_required` | Non-auth message before auth (including an unknown or reserved wall-only name; 3.3 step 6), or auth timeout | Close 4401 |
-| `auth_failed` | Wrong pair code (`attemptsLeft` set), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and expired tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
+| `auth_failed` | Wrong pair code (`attemptsLeft` set), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and evicted tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
 | `pair_expired` | No pairing open, pair token expired, rotated or wrong | Close 4401 |
 | `pair_code_locked` | 5 wrong attempts on this code; the wall now shows a new one | Close 4401 |
-| `token_revoked` | Only on an **authenticated** connection: its device record disappeared (revoked on the wall, or expired) and the per-command live check caught it, or the revocation itself is being announced | Close 4403 |
+| `token_revoked` | Only on an **authenticated** connection: its device record disappeared (revoked on the wall, or evicted) and the per-command live check caught it, or the revocation itself is being announced | Close 4403 |
 | `already_authenticated` | Second auth message on an authenticated connection | Stays |
 | `wall_only` | Reserved wall-only name (section 5), on an authenticated connection only | Stays |
 | `rate_limited` | Section 7.2 limit hit; `retryAfterSec` set; nothing executed | Stays, unless abuse (4429) or pre-auth (4401) |
@@ -294,7 +294,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding, update applying), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or device limit reached (pre-auth `auth.pair`, 3.2) | After auth: stays. Pre-auth: close 4401 |
+| `busy` | Wall cannot take remote changes now (onboarding, update applying), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |
@@ -312,7 +312,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | Server to client message | 128 KiB or less. **Measured** worst cases of schema-valid messages (compact UTF-8, every string at its maximum with four-byte code points): `library.result` 105,592 bytes, `location.cities` 23,062, `state.snapshot` 18,153, `error` 1,143. A realistic snapshot (`examples/valid/s-state-snapshot.json`) is 1,866 bytes | [P] |
 | Strings | Per schema: announcement 240, device name 40, search 80, deck id 80, message id 36 | Must-keep (240) / [P] |
 | Library page | 60 items | Old `LIB_PAGE_SIZE` |
-| Paired devices | 16 | [P] |
+| Paired devices | 8, no expiry by time; a ninth evicts the least recently used | phase 7, decision 6 |
 
 ### 7.2 Rate limits (per authenticated connection, token bucket; nothing executes when refused)
 
@@ -352,9 +352,11 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 - **S8 Origin and Host checks** on every request, before any routing:
   - `Host` MUST equal `<bound private IPv4>:<port>`, `127.0.0.1:<port>` or `localhost:<port>` (DNS-rebinding guard). Otherwise the reply is 421 or 400.
   - On upgrade, `Origin` MUST be present and equal `http://` + the validated Host. Otherwise the reply is 403 with no handshake.
-- **S9 CSP** on the page: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- **S9 CSP** on the page: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://<validated Host>; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
   - No inline script.
+  - `ws://<validated Host>` is the request's own `Host` value, only after it passed the allow-list (S8), for browsers whose `'self'` does not cover `ws://`. Error responses, which run nothing, carry `connect-src 'self'` alone.
   - `connect-src` MUST NOT contain a bare `ws:` or `wss:` scheme (the 0c spike did; that is not allowed here).
+  - The page tests' mock wall repeats this string (`tests/e2e/harness/mock-wall.mjs`); `test_remote_units` compares the two.
   - The page then reaches only its own server. See open item 3.
 - **S10 Binding [D].** Listen only on private IPv4 interface addresses (10/8, 172.16/12, 192.168/16) and loopback. Re-bind when the address changes (the old 8 s IP watcher behaviour) and push the new `connection.url`.
 - **S11 Deny by default.** One dispatch table maps each `ClientType` to a handler. There is no reflection and no generic "set config key". Wall-only actions (section 5) have no remote handler.
@@ -404,7 +406,7 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 | 22 | MK remote | Announcement editing | `announcement.set` `state.dashboard` | 240 code points |
 | 23 | MK remote | Tracker controls (rakahs 2/3/4) | `tracker.open` `tracker.setRakahs` `state.tracker` | rakahs limited to 2/3/4 by the schema |
 | 24 | MK remote | Same-origin POST check | `NO-MESSAGE` | No POST API remains; replaced by verdict "Origin and Host are checked on upgrade" (S8) |
-| 25 | MK remote | CSP | `NO-MESSAGE` | Page header, decision 8 "CSP connect-src self" (S9) |
+| 25 | MK remote | CSP | `NO-MESSAGE` | Page header, decision 8 "CSP connect-src self", plus the wall's own `ws://` address since phase 7 (S9) |
 | 26 | V | Hijri correction | `hijri.correction.set` `state.dashboard` | Current month only (verdict) |
 | 27 | V | Location by city | `location.searchCities` `location.cities` `location.setCity` | Offline city DB |
 | 28 | V | Location by coordinates | `location.setCoords` | 50 km confirm via `confirm_required` |
@@ -463,8 +465,8 @@ Sources: the "Must keep" list of `docs/rebuild/spec/spec-content-slideshow-remot
 
 1. **Resolved by ruling 10.** The one-use pair token MAY travel in the QR's URL fragment `#p=`; section 3.1 is normative.
 2. **Resolved by ruling 11.** Connection-bound auth is allowed; section 3.3 ("Connection-bound auth") is normative.
-3. **CSP `connect-src 'self'` and `ws:`.** CSP Level 3 makes `'self'` match `ws://` on the same host and port. I have not verified that on the oldest phone browsers we target (older iOS Safari). If a real-device test shows the socket is blocked, the fallback is to add the exact `ws://<validated Host>` (never a bare scheme). This needs the real-device check that 0c also still owes.
-4. **All [P] numbers** in sections 3 and 7. Every number marked [P] in those sections needs approval or a change: the 180-day idle expiry, 16 devices, 2 connections per device, 10-minute pairing screen, auth backoff 5 per 10 min / 30 s to 15 min, global trip 30 per 10 min, 8 KiB message cap, the rate buckets, 512 KiB write cap, 4 pre-auth per IP, and the abuse thresholds.
+3. **CSP `connect-src 'self'` and `ws:`.** CSP Level 3 makes `'self'` match `ws://` on the same host and port. I have not verified that on the oldest phone browsers we target (older iOS Safari). Phase 7 therefore adds the exact `ws://<validated Host>` (never a bare scheme). It still needs the real-device check that 0c also owes.
+4. **All [P] numbers** in sections 3 and 7. Every number marked [P] in those sections needs approval or a change: 2 connections per device, 10-minute pairing screen, auth backoff 5 per 10 min / 30 s to 15 min, global trip 30 per 10 min, 8 KiB message cap, the rate buckets, 512 KiB write cap, 4 pre-auth per IP, and the abuse thresholds.
 5. **What a confirmed `time.sync` changes.** Ruling 12 fixed *when* a correction applies (never by itself; section 4.3). Still open is *what* it changes: setting the Windows clock needs elevation, which a per-user app does not have. 1D proposes that the app stores an offset, uses it for display and prayer state, shows it in settings and clears it when Windows' clock is fixed (the `core/time` confirmed path of work order 2B).
 6. **Time zone for `location.setCoords`.** 1D proposes taking it from the nearest bundled city, with the 50 km confirm. A coordinate far from every city (sea, desert) needs a rule.
 7. **Custom duas from the phone.** The old app had `openCustom` (title/body) on the wall only. It is not in the phone-allowed list, so it is not in v1. Opening an existing custom dua (`kind: custom`) is allowed.

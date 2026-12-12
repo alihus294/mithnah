@@ -9,6 +9,13 @@
 #include <QTemporaryDir>
 #include <QWebSocket>
 
+#ifdef Q_OS_LINUX
+#include <netinet/in.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include "fake_wall.h"
 #include "remote/server/address_watch.h"
 #include "remote/server/protocol.h"
@@ -725,19 +732,98 @@ private slots:
         OK_OUTGOING(w);
     }
 
-    void deviceLimit() {
+    // Decision 6: a ninth phone takes the place of the least recently used one, the wall is told which, and nothing is lost on a wrong try.
+    void ninthDeviceEvictsTheLeastRecentlyUsed() {
         Wall w;
-        for (int i = 0; i < security::kMaxDevices; ++i) QVERIFY(w->secrets().addDevice(QStringLiteral("هاتف %1").arg(i)).ok());
-        w->server().openPairing();
-        const PairingView v = w->server().pairing();
-        Phone p(w.url());
-        QVERIFY(p.connected());
-        // Even a wrong code: the limit comes first and no try is used up.
-        QCOMPARE(codeOf(p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", wrongFor(v.code)}, {"deviceName", "x"}})), QStringLiteral("busy"));
-        QVERIFY(p.waitClosed());
-        QCOMPARE(w->server().pairing().attemptsLeft, 5);
-        QCOMPARE(w->server().stats().authFailures, quint64(0));
+        std::vector<Paired> d;
+        for (int i = 0; i < security::kMaxDevices; ++i) d.push_back(pair(w, QStringLiteral("هاتف %1").arg(i)));
+        QCOMPARE(w->secrets().devices().size(), security::kMaxDevices);
+        QSignalSpy evicted(&w->server(), &RemoteServer::deviceEvicted);
+        QSignalSpy paired(&w->server(), &RemoteServer::devicePaired);
+        if (!w->server().pairing().open) w->server().openPairing();
+        {  // a wrong code evicts nobody
+            Phone p(w.url());
+            QVERIFY(p.connected());
+            QCOMPARE(codeOf(p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", wrongFor(w->server().pairing().code)}, {"deviceName", "x"}})), QStringLiteral("auth_failed"));
+            QCOMPARE(w->secrets().devices().size(), security::kMaxDevices);
+            QCOMPARE(evicted.count(), 0);
+        }
+        // All eight are connected (8 connections, the cap): the first paired goes, its connection makes the room.
+        const Paired ninth = pair(w, QStringLiteral("التاسع"));
+        QVERIFY(!ninth.token.isEmpty());
+        QVERIFY(d[0].phone->waitClosed());
+        QCOMPARE(d[0].phone->code(), 4403);
+        QCOMPARE(d[0].phone->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("revoked"));
+        QCOMPARE(evicted.count(), 1);
+        QCOMPARE(evicted.at(0).at(0).toString(), d[0].deviceId);
+        QCOMPARE(evicted.at(0).at(1).toString(), QStringLiteral("هاتف 0"));
+        QCOMPARE(paired.count(), 1);
+        for (int i = 1; i < security::kMaxDevices; ++i) QVERIFY(!d[static_cast<size_t>(i)].phone->closed);
+        QJsonObject reply;
+        resume(w, d[0].token, &reply);
+        QCOMPARE(codeOf(reply), QStringLiteral("auth_failed"));
+        // A phone that is not connected goes before one that is, though it was used later.
+        d[5].phone->socket().close();
+        QVERIFY(QTest::qWaitFor([&] { return !w->server().connectedDevices().contains(d[5].deviceId); }, kWaitMs));
+        QVERIFY(!pair(w, QStringLiteral("العاشر")).token.isEmpty());
+        QCOMPARE(evicted.count(), 2);
+        QCOMPARE(evicted.at(1).at(0).toString(), d[5].deviceId);
+        QVERIFY(!d[1].phone->closed);
+        OK_OUTGOING(w);
     }
+
+#ifdef Q_OS_LINUX
+    // One accept() that fails (the process is out of handles for a moment) made Qt stop listening for good.
+    void listenerSurvivesAnAcceptError() {
+        Wall w;
+        const auto ask = [&](int fd) {
+            const QByteArray get = "GET / HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(w->server().port()) + "\r\n\r\n";
+            return ::send(fd, get.constData(), static_cast<size_t>(get.size()), MSG_NOSIGNAL) == get.size();
+        };
+        const auto answered = [](int fd) {
+            char buffer[64] = {};
+            return QTest::qWaitFor([&] { return ::recv(fd, buffer, sizeof buffer - 1, MSG_DONTWAIT) > 0; }, 3000) && QByteArray(buffer).startsWith("HTTP/1.1 200");
+        };
+        const auto dial = [&] {  // the kernel completes the connection: no event loop, no accept needed
+            const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+            sockaddr_in to = {};
+            to.sin_family = AF_INET;
+            to.sin_port = htons(w->server().port());
+            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            return fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&to), sizeof to) == 0 ? fd : -1;
+        };
+        QTest::qWait(50);
+        const int first = dial();
+        const int second = dial();
+        QVERIFY(first >= 0 && second >= 0);
+        const int spare = ::dup(first);  // the lowest free descriptor
+        ::close(spare);
+        struct rlimit old = {};
+        QCOMPARE(::getrlimit(RLIMIT_NOFILE, &old), 0);
+        struct rlimit none = old;
+        none.rlim_cur = static_cast<rlim_t>(spare);
+        QCOMPARE(::setrlimit(RLIMIT_NOFILE, &none), 0);
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 500) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        const quint64 accepted = w->server().stats().accepted;
+        QCOMPARE(::setrlimit(RLIMIT_NOFILE, &old), 0);
+        QCOMPARE(accepted, quint64(0));  // the failure really happened
+        QVERIFY(ask(first) && answered(first));
+        QVERIFY(ask(second) && answered(second));
+        // Later connections are not slowed down by the old error.
+        t.restart();
+        for (int i = 0; i < 10; ++i) {
+            const int fd = dial();
+            QVERIFY(fd >= 0 && ask(fd) && answered(fd));
+            ::close(fd);
+        }
+        QVERIFY2(t.elapsed() < 900, qPrintable(QStringLiteral("10 requests took %1 ms").arg(t.elapsed())));
+        QVERIFY(w->server().stats().acceptErrors >= 2 && w->server().stats().acceptErrors < 20);
+        ::close(first);
+        ::close(second);
+    }
+#endif
 
     void preAuthCapPerIp() {
         Wall w;

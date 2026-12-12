@@ -48,7 +48,7 @@ struct RemoteLimits {
     // S10
     int addressPollMs = 8000;
     int portAttempts = 10;
-    int deviceExpiryPollMs = 60 * 60 * 1000;
+    int acceptRetryMs = 100;  ///< after the OS refused to hand over a connection (out of handles)
 };
 
 }  // namespace mithnah::remote

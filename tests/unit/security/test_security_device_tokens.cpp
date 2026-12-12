@@ -91,15 +91,20 @@ private slots:
         QVERIFY(!isValidDeviceName(QStringLiteral("a‮b")));
     }
 
-    void slidingExpiry() {
+    // Decision 6: the order of the records decides, whatever their instants say.
+    void leastRecentlyUsedIsTheFirstRecord() {
         QVector<DeviceRecord> devs;
-        devs.append(rec(QStringLiteral("d_0000000000000001"), QByteArray(32, '\x01'), kT0));
-        devs.append(rec(QStringLiteral("d_0000000000000002"), QByteArray(32, '\x02'), kT0 + 10 * kDay));
-        devs.append(rec(QStringLiteral("d_0000000000000003"), QByteArray(32, '\x03'), kT0 + 400 * kDay));  // future (rollback)
-        QVERIFY(pruneExpiredDevices(devs, kT0 + 90 * kDay - 1).isEmpty());
-        const QVector<QString> gone = pruneExpiredDevices(devs, kT0 + 90 * kDay);
-        QCOMPARE(gone, QVector<QString>{QStringLiteral("d_0000000000000001")});
-        QCOMPARE(devs.size(), 2);
+        QSet<QString> connected;
+        for (int i = 0; i < kMaxDevices; ++i) {
+            QVERIFY(!deviceToEvict(devs, {}).has_value());
+            const QString id = QStringLiteral("d_000000000000000%1").arg(i);
+            devs.append(rec(id, QByteArray(32, static_cast<char>(i + 1)), kT0 - i * 400 * kDay));  // the first has the NEWEST lastSeen
+        }
+        QCOMPARE(deviceToEvict(devs, {}).value(), 0);
+        connected << devs[0].id << devs[1].id;
+        QCOMPARE(deviceToEvict(devs, connected).value(), 2);
+        for (const DeviceRecord& d : devs) connected << d.id;
+        QCOMPARE(deviceToEvict(devs, connected).value(), 0);
     }
 };
 

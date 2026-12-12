@@ -61,7 +61,7 @@ struct RemoteOptions {
 
 /// Counters for tests and the diagnostics page. No secret, no address.
 struct RemoteStats {
-    quint64 accepted = 0, refusedPerIp = 0, evictedPreAuth = 0, httpResponses = 0, upgrades = 0;
+    quint64 accepted = 0, acceptErrors = 0, refusedPerIp = 0, evictedPreAuth = 0, httpResponses = 0, upgrades = 0;
     quint64 authOk = 0, authFailures = 0, authTimeouts = 0, ipBackoffs = 0;
     quint64 evictedAuthed = 0, replacedAuthed = 0, serverFull = 0;
     quint64 commandsRun = 0, refusedMessages = 0, outgoingInvalid = 0;
@@ -131,6 +131,9 @@ signals:
     /// The pairing view changed (opened, rotated, code try used up, closed).
     void pairingChanged();
     void devicePaired(const QString& deviceId, const QString& deviceName);
+    /// The device limit was reached: pairing the new one removed this one, the least recently used. The wall has to say so. Comes just
+    /// before devicePaired of the same pairing; the removed phone's connections are already closing (`revoked`).
+    void deviceEvicted(const QString& deviceId, const QString& deviceName);
     /// Show, replace or (when timeProposal() is empty) hide the panel.
     void timeProposalChanged();
 
@@ -150,6 +153,7 @@ private:
     void closeListeners();
     void addressesChanged();
     void acceptFrom(QTcpServer* listener);
+    void acceptFailed(QTcpServer* listener);
     void enforcePreAuthTotal();
     QVector<QHostAddress> wantedAddresses() const;
 
@@ -187,7 +191,8 @@ private:
         bool replaced = false;         ///< closeFirst is this device's own oldest connection
         qint64 retryInMs = 0;
     };
-    Room findRoom(const QString& deviceId) const;
+    /// `leaving`: a device whose connections are about to be closed and do not count (empty: none).
+    Room findRoom(const QString& deviceId, const QString& leaving = QString()) const;
     void storeFailure(ConnectionId id, const common::Error& error, const QString& re);
     void onDeviceRemoved(const QString& deviceId);
     void schedulePairingTick();
@@ -268,8 +273,8 @@ private:
     QSet<QByteArray> allowedHosts_;
     QString lastUrl_;
     QTimer addressTimer_;
-    QTimer deviceTimer_;
 
+    std::optional<quint64> acceptedAtError_;  ///< stats_.accepted at the last accept error
     QHash<ConnectionId, Connection*> connections_;
     ConnectionId nextId_ = 1;
     quint64 nextMessageId_ = 1;

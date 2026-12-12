@@ -34,6 +34,7 @@ struct HttpDecision {
 /// client may not send frames before the 101.
 HttpDecision routeRequest(const HttpHead& head, const QSet<QByteArray>& allowedHosts, const WebAssets& assets, bool trailingBytes);
 
+/// The page and its files (200) carry `connect-src 'self' ws://<the validated Host>`; errors, which run nothing, `connect-src 'self'`.
 /// A complete error response (also used for a head that could not be parsed or is too large).
 QByteArray errorResponse(int status, bool headOnly = false, const QByteArray& extraHeaders = QByteArray());
 

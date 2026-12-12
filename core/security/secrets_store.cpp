@@ -206,6 +206,7 @@ common::Status SecretsStore::load() {
         if (code == storage::kErrNotFound) {
             model_ = Model();
             lastSeenOnDisk_.clear();
+            orderOnDisk_.clear();
             state_ = LoadState::Ready;
             qCInfo(lcSecurity).noquote().nospace() << "event=secrets.load result=missing";
             return common::Status();
@@ -237,7 +238,11 @@ common::Status SecretsStore::load() {
     }
     model_ = *m;
     lastSeenOnDisk_.clear();
-    for (const DeviceRecord& d : model_.devices) lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
+    orderOnDisk_.clear();
+    for (const DeviceRecord& d : model_.devices) {
+        lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
+        orderOnDisk_.append(d.id);
+    }
     state_ = LoadState::Ready;
     qCInfo(lcSecurity).noquote().nospace() << "event=secrets.load result=ok source=" 
                                                << (r.value().source == storage::Copy::Main ? "main" : "last_good")
@@ -274,7 +279,11 @@ common::Status SecretsStore::writeOnce(const Model& nextIn) {
     model_ = next;
     attemptsUnsaved_ = false;  // every model saved carries the current attempt log
     lastSeenOnDisk_.clear();
-    for (const DeviceRecord& d : model_.devices) lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
+    orderOnDisk_.clear();
+    for (const DeviceRecord& d : model_.devices) {
+        lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
+        orderOnDisk_.append(d.id);
+    }
     return common::Status();
 }
 
@@ -414,40 +423,21 @@ PinResult SecretsStore::clearPin(const QString& currentPin) {
 
 // --- devices --------------------------------------------------------------------------------------------------------------------
 
-common::Status SecretsStore::pruneInto(Model& next, QVector<QString>& removed) {
-    removed = security::pruneExpiredDevices(next.devices, nowMs(clock_));
-    if (removed.isEmpty()) return common::Status();
-    return saveRotated(next);
-}
-
-void SecretsStore::emitRemoved(const QVector<QString>& removed) {
-    if (removed.isEmpty()) return;
-    for (const QString& id : removed) {
-        qCInfo(lcSecurity).noquote().nospace() << "event=device.removed reason=expired id=" << id;
-        emit deviceRemoved(id);
-    }
-    emit devicesChanged();
-}
-
-common::Result<QVector<QString>> SecretsStore::pruneExpiredDevices() {
+common::Result<std::optional<DeviceInfo>> SecretsStore::evictionCandidate(const QSet<QString>& inUse) {
     if (!ensureLoaded()) return common::Error{unavailableCode_, "secrets unavailable"};
-    Model next = model_;
-    QVector<QString> removed;
-    const common::Status s = pruneInto(next, removed);
-    if (!s.ok()) return s.error();
-    emitRemoved(removed);
-    return removed;
+    const std::optional<int> index = deviceToEvict(model_.devices, inUse);
+    return index ? std::optional<DeviceInfo>(publicInfo(model_.devices.at(*index))) : std::nullopt;
 }
 
-common::Result<PairedDevice> SecretsStore::addDevice(const QString& name) {
+common::Result<PairedDevice> SecretsStore::addDevice(const QString& name, const QSet<QString>& inUse) {
     if (!ensureLoaded()) return common::Error{unavailableCode_, "secrets unavailable"};
     if (!isValidDeviceName(name)) return common::Error{kErrDeviceName, "device name is not valid wall text of 1-40 chars"};
     Model next = model_;
-    QVector<QString> removed;
-    const common::Status pruned = pruneInto(next, removed);
-    if (!pruned.ok()) return pruned.error();
-    emitRemoved(removed);
-    if (next.devices.size() >= kMaxDevices) return common::Error{kErrDeviceLimit, "device limit reached"};
+    std::optional<DeviceInfo> evicted;
+    if (const std::optional<int> index = deviceToEvict(next.devices, inUse)) {
+        evicted = publicInfo(next.devices.at(*index));
+        next.devices.removeAt(*index);
+    }
 
     const QByteArray raw = random_.bytes(kDeviceTokenBytes);
     if (raw.size() != kDeviceTokenBytes) return common::Error{kErrInternal, "random source returned too few bytes"};
@@ -468,36 +458,35 @@ common::Result<PairedDevice> SecretsStore::addDevice(const QString& name) {
     const common::Status saved = saveRotated(next);
     if (!saved.ok()) return saved.error();
     qCInfo(lcSecurity).noquote().nospace() << "event=device.paired id=" << id << " devices=" << model_.devices.size();
+    if (evicted) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=device.removed reason=evicted id=" << evicted->id;
+        emit deviceRemoved(evicted->id);
+    }
     emit devicesChanged();
-    return PairedDevice{publicInfo(rec), encodeDeviceToken(raw)};
+    return PairedDevice{publicInfo(rec), encodeDeviceToken(raw), evicted};
 }
 
 common::Result<DeviceInfo> SecretsStore::resumeDevice(const QString& token) {
     if (!ensureLoaded()) return common::Error{unavailableCode_, "secrets unavailable"};
     Model next = model_;
-    QVector<QString> removed;
-    const common::Status pruned = pruneInto(next, removed);
-    if (pruned.ok()) {
-        emitRemoved(removed);
-    } else {
-        // Could not persist the removal: still never accept an expired record.
-        next = model_;
-        security::pruneExpiredDevices(next.devices, nowMs(clock_));
-    }
     const std::optional<int> index = findDeviceByToken(next.devices, token);
     if (!index) {
         qCInfo(lcSecurity).noquote().nospace() << "event=device.resume result=auth_failed";
         return common::Error{kErrAuthFailed, "token matches no device"};
     }
-    DeviceRecord& d = next.devices[*index];
+    DeviceRecord d = next.devices.takeAt(*index);
     const std::int64_t now = nowMs(clock_);
     if (now > d.lastSeenUtcMs) d.lastSeenUtcMs = now;  // never moves back (clock rollback)
+    next.devices.append(d);                            // the most recently used one, whatever the clock says
     const DeviceInfo info = publicInfo(d);
-    if (d.lastSeenUtcMs - lastSeenOnDisk_.value(d.id, 0) >= kDeviceLastSeenPersistMs) {
-        if (!save(next).ok()) model_.devices = next.devices;  // the in-memory expiry still slides
-    } else {
-        model_.devices = next.devices;
-    }
+    // Written when a day has passed, and once per device and start of the app when its place in the order changed: a clock that stands
+    // in the past never moves lastSeen, and the order must not depend on it. At most one save per device and day or start.
+    QVector<QString> order;
+    for (const DeviceRecord& r : next.devices) order.append(r.id);
+    const bool dayPassed = d.lastSeenUtcMs - lastSeenOnDisk_.value(d.id, 0) >= kDeviceLastSeenPersistMs;
+    const bool firstThisRun = !resumedThisRun_.contains(d.id);
+    if (!(dayPassed || (firstThisRun && order != orderOnDisk_)) || save(next).ok()) resumedThisRun_.insert(d.id);
+    model_.devices = next.devices;  // also when the disk refused: tried again at the next resume
     qCInfo(lcSecurity).noquote().nospace() << "event=device.resume result=ok id=" << info.id;
     return info;
 }
@@ -506,6 +495,10 @@ QVector<DeviceInfo> SecretsStore::devices() {
     QVector<DeviceInfo> out;
     if (!ensureLoaded()) return out;
     for (const DeviceRecord& d : model_.devices) out.append(publicInfo(d));
+    // The records are kept by use; a list on the screen must not jump when a phone reconnects.
+    std::sort(out.begin(), out.end(), [](const DeviceInfo& a, const DeviceInfo& b) {
+        return a.createdAtUtcMs != b.createdAtUtcMs ? a.createdAtUtcMs < b.createdAtUtcMs : a.id < b.id;
+    });
     return out;
 }
 

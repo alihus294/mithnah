@@ -164,9 +164,13 @@ private slots:
             QVERIFY(store.revokeDevice(store.devices().at(1).id).ok());
             outputs << describe(store.revokeDevice(QStringLiteral("d_0000000000000000")).error());
             clock.advanceMs(91LL * 24 * 60 * kMin);
-            auto pruned = store.pruneExpiredDevices();
-            QVERIFY(pruned.ok());
-            outputs << pruned.value().toList();
+            for (int i = 0; i <= kMaxDevices; ++i) {  // the last ones evict
+                auto p = store.addDevice(QStringLiteral("هاتف جديد"));
+                QVERIFY(p.ok());
+                tokens << p.value().token;
+                outputs << describe(p.value().info);
+                if (p.value().evicted) outputs << describe(*p.value().evicted);
+            }
             sessions.flush();
             sessions.resume([](const QString&) { return std::optional<int>(10); });
 
@@ -200,7 +204,7 @@ private slots:
             secrets << encodings(deviceTokenHash(raw));
         }
         QVERIFY(pinMaterial.size() == 6);
-        QCOMPARE(tokens.size(), 3);
+        QCOMPARE(tokens.size(), 3 + kMaxDevices + 1);
 
         // Files that are not secrets.json (or its own temp/last-good/aside copies).
         QList<QByteArray> files;
@@ -287,6 +291,7 @@ private slots:
                 QVERIFY(p.ok());
                 tokens << p.value().token;
                 QVERIFY(store.resumeDevice(p.value().token).ok());
+                clock.advanceMs(1);  // devices() is sorted by the time of pairing
             }
             QVERIFY(store.revokeDevice(store.devices().at(0).id).ok());
             outputs << describe(store.resumeDevice(tokens[0]).error());

@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
 const require = createRequire(import.meta.url);
 
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const schema = JSON.parse(readFileSync(join(repo, 'remote', 'protocol', 'remote-protocol.schema.json'), 'utf8'));
 const ajv = new Ajv2020({ strict: true, allErrors: true, unicodeRegExp: true });
@@ -201,7 +201,7 @@ export class MockWall {
   _http(req, res) {
     this.httpRequests.push({ method: req.method, url: req.url });
     const headers = {
-      'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': CSP.replace('{host}', req.headers.host), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Cache-Control': 'no-store', Connection: 'close',
     };
     const end = (code, body = '', extra = {}) => { res.writeHead(code, { ...headers, 'Content-Type': 'text/plain; charset=utf-8', ...extra }); res.end(body); };

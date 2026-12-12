@@ -1,6 +1,6 @@
 // SecretsStore on the in-memory file system: the PIN gates (is-set is never an attempt; change/clear need the current PIN; fail
 // closed), the persistent lockout (survives a restart and a clock rollback; a wrong guess is durable before its answer, across a power cut at
-// any step), the unavailable states (corrupt, newer schema, transient), and paired devices (limit, revoke, sliding expiry).
+// any step), the unavailable states (corrupt, newer schema, transient), and paired devices (limit, eviction, revoke).
 #include <QtTest>
 
 #include <QJsonArray>
@@ -430,8 +430,8 @@ private slots:
                  const auto r = s->revokeDevice(phone.info.id);
                  return !r.ok() && r.error().code == storage::kErrTransient;
              }},
-            {"pruneExpiredDevices", [&] {
-                 const auto r = s->pruneExpiredDevices();
+            {"evictionCandidate", [&] {
+                 const auto r = s->evictionCandidate({});
                  return lockedBeforeLoad ? (!r.ok() && r.error().code == storage::kErrTransient) : r.ok();
              }},
             {"retryIfDue", [&] { return !s->retryIfDue(); }},
@@ -767,52 +767,113 @@ private slots:
         QVERIFY(!rig.fs->exists(kPath));
     }
 
-    void limitOfEightPrunesExpiredFirst() {
-        Rig rig;
-        auto s = rig.store();
+    // Decision 6: no expiry by time, and the ninth device takes the place of the least recently used one.
+    static QVector<PairedDevice> pairEight(SecretsStore& s) {
         QVector<PairedDevice> devs;
-        for (int i = 0; i < kMaxDevices; ++i) {
-            auto p = s->addDevice(QStringLiteral("هاتف %1").arg(i));
-            QVERIFY(p.ok());
-            devs.append(p.value());
-            rig.clock.advanceMs(kDay);
-        }
-        QCOMPARE(s->addDevice(QStringLiteral("زائد")).error().code, std::string(kErrDeviceLimit));
-        QCOMPARE(s->devices().size(), kMaxDevices);
-        // The first device goes unused for 90 days (counted from its pairing); the others keep resuming.
-        rig.clock.setUtc(common::UtcMs{kT0 + 90 * kDay - 1});
-        for (int i = 1; i < kMaxDevices; ++i) QVERIFY(s->resumeDevice(devs.at(i).token).ok());
-        rig.clock.advanceMs(1);
-        QSignalSpy removed(s.get(), &SecretsStore::deviceRemoved);
-        auto p = s->addDevice(QStringLiteral("جديد"));
-        QVERIFY(p.ok());
-        QCOMPARE(removed.count(), 1);
-        QCOMPARE(removed.at(0).at(0).toString(), devs.at(0).info.id);
-        QCOMPARE(s->resumeDevice(devs.at(0).token).error().code, std::string(kErrAuthFailed));
+        for (int i = 0; i < kMaxDevices; ++i) devs.append(s.addDevice(QStringLiteral("هاتف %1").arg(i)).value());
+        return devs;
+    }
+    static QVector<QString> idsOf(SecretsStore& s) {
+        QVector<QString> out;
+        for (const DeviceInfo& d : s.devices()) out.append(d.id);
+        return out;
     }
 
-    void slidingExpiryAndCoarseLastSeenWrites() {
+    void devicesNeverExpire() {
         Rig rig;
         auto s = rig.store();
-        const PairedDevice d = s->addDevice(QStringLiteral("هاتف")).value();
-        // Reconnects within a day do not write the file.
+        const QVector<PairedDevice> devs = pairEight(*s);
+        rig.clock.advanceMs(10000 * kDay);
+        auto later = rig.store();
+        QCOMPARE(later->devices().size(), kMaxDevices);
+        for (const PairedDevice& d : devs) QVERIFY(later->resumeDevice(d.token).ok());
+        rig.clock.setUtc(common::UtcMs{kT0 - 9000 * kDay});  // dead CMOS battery
+        auto back = rig.store();
+        for (const PairedDevice& d : devs) QVERIFY(back->resumeDevice(d.token).ok());
+        QCOMPARE(back->devices().size(), kMaxDevices);
+    }
+
+    void ninthDeviceEvictsTheLeastRecentlyUsed() {
+        Rig rig;
+        auto s = rig.store();
+        const QVector<PairedDevice> devs = pairEight(*s);
+        QVERIFY(s->resumeDevice(devs.at(0).token).ok());  // 1 is now the least recent
+        QSignalSpy removed(s.get(), &SecretsStore::deviceRemoved);
+        QCOMPARE(s->evictionCandidate({}).value()->id, devs.at(1).info.id);
+        QCOMPARE(removed.count(), 0);  // asking changes nothing
+        auto p = s->addDevice(QStringLiteral("جديد"));
+        QVERIFY(p.ok());
+        QVERIFY(p.value().evicted.has_value());
+        QCOMPARE(p.value().evicted->id, devs.at(1).info.id);
+        QCOMPARE(p.value().evicted->name, QStringLiteral("هاتف 1"));
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(removed.at(0).at(0).toString(), devs.at(1).info.id);
+        QCOMPARE(s->devices().size(), kMaxDevices);
+        QCOMPARE(s->resumeDevice(devs.at(1).token).error().code, std::string(kErrAuthFailed));
+        // Connected devices are spared while another one can go; with all connected the order decides.
+        QSet<QString> connected{devs.at(2).info.id, devs.at(3).info.id};
+        QCOMPARE(s->addDevice(QStringLiteral("ثان"), connected).value().evicted->id, devs.at(4).info.id);
+        for (const DeviceInfo& d : s->devices()) connected.insert(d.id);
+        QCOMPARE(s->addDevice(QStringLiteral("ثالث"), connected).value().evicted->id, devs.at(2).info.id);
+        // and the disk agrees, last-good included
+        QCOMPARE(idsOf(*rig.store()), idsOf(*s));
+        rig.fs->putDurable(kPath, QByteArray("garbage"));
+        QCOMPARE(rig.store()->resumeDevice(devs.at(1).token).error().code, std::string(kErrAuthFailed));
+    }
+
+    void evictionThatCannotBeSavedChangesNothing() {
+        Rig rig;
+        auto s = rig.store();
+        const QVector<PairedDevice> devs = pairEight(*s);
+        QSignalSpy removed(s.get(), &SecretsStore::deviceRemoved);
+        rig.fs->injectFailure(Op::Replace, kPath, storage::kErrTransient, 1);
+        QCOMPARE(s->addDevice(QStringLiteral("جديد")).error().code, std::string(storage::kErrTransient));
+        QCOMPARE(removed.count(), 0);
+        for (const PairedDevice& d : devs) QVERIFY(s->resumeDevice(d.token).ok());
+    }
+
+    // The order must survive restarts with the clock standing years in the past, where lastSeen never moves.
+    void recencyDoesNotDependOnTheClock() {
+        Rig rig;
+        QVector<PairedDevice> devs;
+        {
+            auto s = rig.store();
+            devs = pairEight(*s);
+        }
+        rig.clock.setUtc(common::UtcMs{kT0 - 3000 * kDay});
+        {
+            auto s = rig.store();
+            QVERIFY(s->resumeDevice(devs.at(0).token).ok());
+            QVERIFY(s->resumeDevice(devs.at(1).token).ok());
+        }
+        rig.clock.setUtc(common::UtcMs{kT0 - 3000 * kDay});  // every start begins at the same wrong date
+        auto s = rig.store();
+        QCOMPARE(s->addDevice(QStringLiteral("جديد")).value().evicted->id, devs.at(2).info.id);
+        QVERIFY(s->resumeDevice(devs.at(0).token).ok());
+        // The list on the screen stays in the order of pairing within one clock era.
+        auto order = idsOf(*s);
+        QVERIFY(s->resumeDevice(devs.at(5).token).ok());
+        QCOMPARE(idsOf(*s), order);
+    }
+
+    void coarseDeviceWrites() {
+        Rig rig;
+        auto s = rig.store();
+        const PairedDevice a = s->addDevice(QStringLiteral("أ")).value();
+        const PairedDevice b = s->addDevice(QStringLiteral("ب")).value();
+        // First use after pairing: the order changes once for each, then reconnects within a day write nothing.
+        QVERIFY(s->resumeDevice(a.token).ok());
+        QVERIFY(s->resumeDevice(b.token).ok());
         rig.fs->resetCounters();
         for (int i = 0; i < 20; ++i) {
             rig.clock.advanceMs(kMin);
-            QVERIFY(s->resumeDevice(d.token).ok());
+            QVERIFY(s->resumeDevice(i % 2 ? a.token : b.token).ok());
         }
         QVERIFY(!rig.fs->log().contains(Op::Create));
-        // Used every 80 days: never expires, and the persisted lastSeen moves (a restart keeps the device).
-        for (int k = 1; k <= 3; ++k) {
-            rig.clock.setUtc(common::UtcMs{kT0 + k * 80 * kDay});
-            auto fresh = rig.store();
-            QVERIFY2(fresh->resumeDevice(d.token).ok(), qPrintable(QStringLiteral("k=%1").arg(k)));
-        }
-        // Then 90 days unused: gone, also after a restart.
-        rig.clock.setUtc(common::UtcMs{kT0 + 240 * kDay + 90 * kDay});
-        auto late = rig.store();
-        QCOMPARE(late->resumeDevice(d.token).error().code, std::string(kErrAuthFailed));
-        QCOMPARE(rig.store()->devices().size(), 0);
+        rig.clock.advanceMs(kDay);
+        QVERIFY(s->resumeDevice(a.token).ok());
+        QVERIFY(rig.fs->log().contains(Op::Create));
+        QCOMPARE(rig.store()->devices().at(0).lastSeenUtcMs, kT0 + 20 * kMin + kDay);
     }
 
     void lastSeenNeverMovesBack() {

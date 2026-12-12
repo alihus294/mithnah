@@ -6,14 +6,17 @@ namespace mithnah::remote {
 
 namespace {
 
-// S9. `connect-src 'self'` covers ws:// to the same host and port (CSP level 3); no bare ws: scheme, no inline script.
-constexpr char kSecurityHeaders[] =
-    "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
-    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
-    "X-Content-Type-Options: nosniff\r\n"
-    "Referrer-Policy: no-referrer\r\n"
-    "Cache-Control: no-store\r\n"
-    "Connection: close\r\n";
+// S9. `connect-src 'self'` covers ws:// to the same host and port only in CSP level 3; older phone browsers (iOS Safari is the suspect,
+// not verified on a device) may block the socket with it alone. So the socket's own address is named too: `wsSource` is
+// " ws://<host:port>" with a Host value that passed the allow-list, or empty. Never a bare ws: scheme, no inline script.
+QByteArray securityHeaders(const QByteArray& wsSource) {
+    return "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+           "connect-src 'self'" + wsSource + "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
+           "X-Content-Type-Options: nosniff\r\n"
+           "Referrer-Policy: no-referrer\r\n"
+           "Cache-Control: no-store\r\n"
+           "Connection: close\r\n";
+}
 
 const char* reasonOf(int status) {
     switch (status) {
@@ -29,11 +32,12 @@ const char* reasonOf(int status) {
     }
 }
 
-QByteArray response(int status, const QByteArray& contentType, const QByteArray& body, bool headOnly, const QByteArray& extraHeaders) {
+QByteArray response(int status, const QByteArray& contentType, const QByteArray& body, bool headOnly, const QByteArray& extraHeaders,
+                    const QByteArray& wsSource) {
     QByteArray r = "HTTP/1.1 " + QByteArray::number(status) + ' ' + reasonOf(status) + "\r\n";
     r += "Content-Type: " + contentType + "\r\n";
     r += "Content-Length: " + QByteArray::number(body.size()) + "\r\n";
-    r += kSecurityHeaders;
+    r += securityHeaders(wsSource);
     r += extraHeaders + "\r\n";
     if (!headOnly) r += body;
     return r;
@@ -67,7 +71,7 @@ bool listHasToken(const QByteArray& value, const QByteArray& token) {
 }  // namespace
 
 QByteArray errorResponse(int status, bool headOnly, const QByteArray& extraHeaders) {
-    return response(status, "text/plain; charset=utf-8", QByteArray::number(status) + ' ' + reasonOf(status) + '\n', headOnly, extraHeaders);
+    return response(status, "text/plain; charset=utf-8", QByteArray::number(status) + ' ' + reasonOf(status) + '\n', headOnly, extraHeaders, QByteArray());
 }
 
 std::optional<HttpHead> parseHttpHead(const QByteArray& raw, int maxHeaderLines) {
@@ -147,7 +151,7 @@ HttpDecision routeRequest(const HttpHead& head, const QSet<QByteArray>& allowedH
     if (asset == nullptr) return refuse(404);
     HttpDecision d;
     d.status = 200;
-    d.response = response(200, asset->contentType, asset->body, headOnly, QByteArray());
+    d.response = response(200, asset->contentType, asset->body, headOnly, QByteArray(), " ws://" + host);
     return d;
 }
 

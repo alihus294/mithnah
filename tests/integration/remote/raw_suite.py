@@ -36,8 +36,8 @@ def http(h):
         return body
 
     body = status("index", get + "\r\n", 200)
-    check("csp", b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" in body)
-    check("no bare ws: in csp", b"ws:" not in body.split(b"\r\n\r\n")[0])
+    check("csp", b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://127.0.0.1:%d; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" % h.port in body)
+    check("no bare ws: in csp", body.split(b"\r\n\r\n")[0].count(b"ws:") == 1)  # the one above, with its address
     head = status("head", get.replace("GET", "HEAD") + "\r\n", 200)
     check("head has no body", head.endswith(b"\r\n\r\n"))
     status("unknown", "GET /x HTTP/1.1\r\n" + host + "\r\n", 404)
@@ -48,7 +48,8 @@ def http(h):
     for m in ("PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT"):
         status(m, m + " / HTTP/1.1\r\n" + host + "\r\n", 405)
     status("no host", "GET / HTTP/1.1\r\n\r\n", 400)
-    status("foreign host", "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n", 421)
+    foreign = status("foreign host", "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n", 421)
+    check("a refused host is not echoed", b"evil" not in foreign and b"ws:" not in foreign)
     status("rebinding host with port", "GET / HTTP/1.1\r\nHost: evil.example:%d\r\n\r\n" % h.port, 421)
     status("two hosts", get + host + "\r\n", 400)
     status("folded", get + "X: a\r\n b\r\n\r\n", 400)
