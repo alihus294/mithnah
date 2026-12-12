@@ -429,6 +429,8 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"security.device_name", 7011},
         {"security.device_unknown", 7012},
         {"security.auth_failed", 7013},
+        {"security.pin_check_stale", 7014},
+        {"security.pin_check_busy", 7015},
         {"session.invalid", 7020},
         {"legacy_import.too_large", 8001},
         {"legacy_import.corrupt", 8002},

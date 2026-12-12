@@ -36,7 +36,8 @@ bool isValidPinFormat(const QString& pin);
 common::Result<PinHash> makePinHash(const QString& pin, RandomSource& random, int iterations = kPinIterations);
 
 /// True only when `pin` has a valid format and its PBKDF2 equals `stored.hash` (constant-time compare). A malformed stored
-/// record (bounds above) is never a match: fail closed.
+/// record (bounds above) is never a match: fail closed. Touches nothing but its arguments: a worker thread may run it on copies
+/// (SecretsStore::beginPinCheck).
 bool pinMatches(const QString& pin, const PinHash& stored);
 
 /// True when every field of a stored record is inside the bounds above.
@@ -46,6 +47,8 @@ bool isWellFormed(const PinHash& stored);
 inline constexpr const char kErrPinFormat[] = "security.pin_format";        ///< the new PIN is not 4-8 ASCII digits
 inline constexpr const char kErrPinWrong[] = "security.pin_wrong";          ///< wrong PIN (one failed attempt was counted)
 inline constexpr const char kErrPinLocked[] = "security.pin_locked";        ///< too many wrong PINs; retry after the wait
+inline constexpr const char kErrPinCheckStale[] = "security.pin_check_stale";  ///< the PIN state changed during the check: enter it again
+inline constexpr const char kErrPinCheckBusy[] = "security.pin_check_busy";    ///< another PIN check is still running
 inline constexpr const char kErrPinNotSet[] = "security.pin_not_set";       ///< clearing a PIN that is not set
 inline constexpr const char kErrUnavailable[] = "security.unavailable";     ///< secrets.json unreadable/corrupt: denied (fail closed)
 inline constexpr const char kErrReadOnly[] = "security.read_only";          ///< secrets.json written by a newer version: denied

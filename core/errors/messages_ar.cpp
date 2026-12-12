@@ -154,6 +154,10 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("حدّث القائمة وحاول مرة أخرى."));
     add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى اقترانه"),
         QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
+    add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرمز مرة أخرى"),
+        QStringLiteral("تغيّرت حالة الرمز أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
+    add("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرمز. انتظر لحظة"),
+        QStringLiteral("يوجد تحقق آخر لم ينتهِ بعد. حاول مرة أخرى بعد ثوانٍ."));
 
     add("session.invalid", 7020, QStringLiteral("تعذّر حفظ موضع العرض الحالي"),
         QStringLiteral("لن يُستأنف العرض من هذا الموضع بعد إعادة التشغيل. ابدأ العرض من جديد."));

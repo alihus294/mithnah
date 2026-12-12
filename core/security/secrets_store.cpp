@@ -69,6 +69,12 @@ PinResult outcome(PinOutcome o, const char* code) {
     return r;
 }
 
+PinResult granted() {
+    PinResult r = outcome(PinOutcome::Granted, "");
+    r.attemptsLeft = kPinMaxFailures;
+    return r;
+}
+
 }  // namespace
 
 SecretsStore::SecretsStore(storage::DurableFiles& files, QString path, const common::Clock& clock, RandomSource& random,
@@ -200,6 +206,7 @@ common::Status SecretsStore::load() {
     storage::ReadOptions opts;
     opts.retry = noWait();  // ruling 7; and never serveDegraded: authorisation never rests on a copy that may be stale
     lastLoadAtMs_ = nowMs(clock_);
+    runningCheck_.reset();  // its hash belongs to the file as it was read before
     const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SecretsStore::judge, opts);
     if (!r.ok()) {
         const std::string& code = r.error().code;
@@ -302,9 +309,12 @@ common::Status SecretsStore::save(const Model& next) {
 
 common::Status SecretsStore::saveRotated(const Model& next) { return save(next); }
 
-PinResult SecretsStore::unavailable() const {
-    return outcome(PinOutcome::Unavailable, unavailableCode_.empty() ? kErrUnavailable : unavailableCode_.c_str());
+std::string SecretsStore::unavailableCode() const {
+    if (state_ == LoadState::Ready) return std::string();
+    return unavailableCode_.empty() ? std::string(kErrUnavailable) : unavailableCode_;
 }
+
+PinResult SecretsStore::unavailable() const { return outcome(PinOutcome::Unavailable, unavailableCode().c_str()); }
 
 // --- PIN ------------------------------------------------------------------------------------------------------------------------
 
@@ -323,6 +333,51 @@ std::int64_t SecretsStore::pinLockedForMs() {
 
 PinResult SecretsStore::attempt(const QString& pin) {
     const std::int64_t now = nowMs(clock_);
+    if (const std::optional<PinResult> denied = admit(now)) return *denied;
+    return settle(pinMatches(pin, *model_.pin), now);
+}
+
+PinCheckStart SecretsStore::beginPinCheck() {
+    PinCheckStart out;
+    if (!ensureLoaded()) {
+        out.immediate = unavailable();
+        return out;
+    }
+    if (!model_.pin) {
+        out.immediate = granted();
+        return out;
+    }
+    const std::int64_t now = nowMs(clock_);
+    const std::int64_t age = now - checkStartedAtMs_;
+    // A negative age is a clock set back: it must not keep the place taken until the clock has caught up.
+    if (!runningCheck_.expired() && age >= 0 && age < kPinCheckMaxMs) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.check result=busy";
+        out.immediate = outcome(PinOutcome::Busy, kErrPinCheckBusy);
+        return out;
+    }
+    out.immediate = admit(now);
+    if (out.immediate) return out;
+    PinCheckJob job{*model_.pin, std::make_shared<const int>(0)};
+    runningCheck_ = job.ticket;
+    checkStartedAtMs_ = now;
+    out.job = std::move(job);
+    return out;
+}
+
+PinResult SecretsStore::finishPinCheck(const PinCheckJob& job, bool matched) {
+    const auto tryAgain = [] {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.check result=stale";
+        return outcome(PinOutcome::TryAgain, kErrPinCheckStale);
+    };
+    if (!job.ticket || runningCheck_.lock() != job.ticket) return tryAgain();
+    runningCheck_.reset();
+    // Once more: another check may have left a failure that is not on the disk, and a clock set back can bring a lockout back.
+    const std::int64_t now = nowMs(clock_);
+    if (const std::optional<PinResult> denied = admit(now)) return denied->outcome == PinOutcome::Locked ? tryAgain() : *denied;
+    return settle(matched, now);
+}
+
+std::optional<PinResult> SecretsStore::admit(std::int64_t now) {
     Model next = model_;
     const bool reanchored = normalizeAttempts(next.attempts, now);
     const std::int64_t wait = lockedForMs(next.attempts, now);
@@ -344,7 +399,11 @@ PinResult SecretsStore::attempt(const QString& pin) {
             return outcome(PinOutcome::StorageError, caughtUp.error().code.c_str());
         }
     }
-    if (pinMatches(pin, *model_.pin)) {
+    return std::nullopt;
+}
+
+PinResult SecretsStore::settle(bool matched, std::int64_t now) {
+    if (matched) {
         // The log is cleared when it holds anything at all, failures older than the window included: a clock that jumps back would
         // make them count again. If that cannot be saved the gate still opens; the file then counts too many, never too few.
         if (!model_.attempts.failuresUtcMs.isEmpty()) {
@@ -352,14 +411,13 @@ PinResult SecretsStore::attempt(const QString& pin) {
             cleared.attempts.failuresUtcMs.clear();
             if (!save(cleared).ok()) model_.attempts.failuresUtcMs.clear();
         }
-        PinResult r = outcome(PinOutcome::Granted, "");
-        r.attemptsLeft = kPinMaxFailures;
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.attempt result=granted";
-        return r;
+        return granted();
     }
     // Wrong: the caller hears it only after the failure is durable.
-    next = model_;
+    Model next = model_;
     recordFailure(next.attempts, now);
+    if (lockedForMs(next.attempts, now) > 0) runningCheck_.reset();  // a lockout ends the check that is running beside this one
     const common::Status counted = save(next);
     if (!counted.ok()) {
         model_.attempts = next.attempts;
@@ -376,11 +434,7 @@ PinResult SecretsStore::attempt(const QString& pin) {
 
 PinResult SecretsStore::authorize(const QString& pin) {
     if (!ensureLoaded()) return unavailable();
-    if (!model_.pin) {
-        PinResult r = outcome(PinOutcome::Granted, "");
-        r.attemptsLeft = kPinMaxFailures;
-        return r;
-    }
+    if (!model_.pin) return granted();
     return attempt(pin);
 }
 
@@ -399,11 +453,10 @@ PinResult SecretsStore::setPin(const QString& newPin, const QString& currentPin)
     next.attempts.failuresUtcMs.clear();
     const common::Status saved = saveRotated(next);
     if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
+    runningCheck_.reset();  // it compares with the old PIN
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.set result=ok changed=" << hadPin;
     if (!hadPin) emit pinStateChanged(true);
-    PinResult r = outcome(PinOutcome::Granted, "");
-    r.attemptsLeft = kPinMaxFailures;
-    return r;
+    return granted();
 }
 
 PinResult SecretsStore::clearPin(const QString& currentPin) {
@@ -416,6 +469,7 @@ PinResult SecretsStore::clearPin(const QString& currentPin) {
     next.attempts.failuresUtcMs.clear();
     const common::Status saved = saveRotated(next);
     if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
+    runningCheck_.reset();
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.clear result=ok";
     emit pinStateChanged(false);
     return gate;

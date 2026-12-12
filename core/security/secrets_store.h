@@ -29,6 +29,18 @@
 // save is durable. If it cannot be saved the answer is StorageError, the guess is counted in memory, and no further PIN is checked
 // until the log has been written: a locked or full disk never gives more than that one guess per start of the app.
 //
+// PIN check off the UI thread (phase 7 rulings 4 and 67; PBKDF2 takes about a second on a slow PC):
+//   main    PinCheckStart s = store.beginPinCheck();   s.immediate: the answer, no PIN is looked at (no PIN set, locked out, busy ...)
+//   worker  bool ok = pinMatches(pin, hash);           hash = a copy of s.job->hash; the worker sees nothing else and never the store
+//   main    PinResult r = store.finishPinCheck(*s.job, ok);
+// It is authorize() in two halves: both run the same admit() and settle(), so lockout, counting and saving cannot differ. Counting
+// happens in finish only; the process killed in between costs whoever guesses a full restart per guess (accepted, rulings 32 and 67).
+//   One at a time: a second begin answers Busy. A check ends at its finish, when every copy of its job is gone (a closed dialog that drops
+//   the job frees the place at once), or after kPinCheckMaxMs when somebody keeps a job for ever: the next begin then takes over.
+//   Stale: a changed or removed PIN, a lockout caused by another check, every load() and a begin that took over. finish then answers
+//   TryAgain whatever `matched` says: nothing is granted, counted or written. So does a second finish of the same job.
+//   The USB PIN reset has to end in load(), which is what makes a running check stale.
+//
 // Main thread only (CONVENTIONS section 6). Signals carry no secret.
 #pragma once
 
@@ -38,6 +50,7 @@
 #include <QVector>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -67,6 +80,8 @@ enum class PinOutcome {
     NotSet,       ///< clearPin with no PIN set
     Unavailable,  ///< store unavailable (see file comment); code storage.transient when it is only busy (retry scheduled)
     StorageError, ///< the failure log or the change could not be saved: denied, nothing changed
+    TryAgain,     ///< finishPinCheck: the check is stale (see the file comment); nothing was granted or counted
+    Busy,         ///< beginPinCheck: another check is running; nothing was counted
 };
 
 struct PinResult {
@@ -75,6 +90,18 @@ struct PinResult {
     int attemptsLeft = 0;           ///< attempts left before the lockout
     std::string code;               ///< error code from pin.h, empty when Granted
     bool granted() const { return outcome == PinOutcome::Granted; }
+};
+
+/// A PIN check in progress. Keep it on the main thread for finishPinCheck and give the worker a copy of `hash` only.
+struct PinCheckJob {
+    PinHash hash;                       ///< salt, hash and iteration count to check against
+    std::shared_ptr<const int> ticket;  ///< which check this is; the check is over when the last copy is gone
+};
+
+/// Exactly one of the two is set.
+struct PinCheckStart {
+    std::optional<PinResult> immediate;
+    std::optional<PinCheckJob> job;
 };
 
 struct SecretsOptions {
@@ -104,6 +131,15 @@ public:
     PinResult setPin(const QString& newPin, const QString& currentPin);
     /// Removes the PIN; `currentPin` must pass authorize() (counted).
     PinResult clearPin(const QString& currentPin);
+    /// authorize() without PBKDF2 on this thread; see the file comment for the order of calls. Nothing is counted here.
+    PinCheckStart beginPinCheck();
+    /// The second half: `matched` is what pinMatches(pin, job.hash) said. Counts, clears and saves as authorize() does.
+    PinResult finishPinCheck(const PinCheckJob& job, bool matched);
+    /// A job kept longer than this no longer keeps others out (PBKDF2 at kPinIterations on a throttled PC takes about 1 s).
+    static constexpr std::int64_t kPinCheckMaxMs = 60000;
+    /// Why the store is Unavailable, as of the last read (no new read, no attempt): storage.transient (busy, retried), kErrReadOnly (written
+    /// by a newer version) or kErrUnavailable. Empty when it is usable.
+    std::string unavailableCode() const;
     /// How long the lockout still lasts (0 = none). Not an attempt.
     std::int64_t pinLockedForMs();
 
@@ -160,6 +196,10 @@ private:
     PinResult unavailable() const;
     /// One counted attempt against the stored PIN (store must be Ready with a PIN).
     PinResult attempt(const QString& pin);
+    /// Before any PIN is looked at: the lockout, and a failure that is not on the disk yet. Empty: go on. Store Ready with a PIN.
+    std::optional<PinResult> admit(std::int64_t now);
+    /// After the PIN was looked at: clears or counts, and saves.
+    PinResult settle(bool matched, std::int64_t now);
 
     storage::DurableFiles& files_;
     QString path_;
@@ -171,6 +211,9 @@ private:
     Model model_;
     /// model_.attempts holds a failure the disk does not: nothing is checked before it is saved (see the file comment).
     bool attemptsUnsaved_ = false;
+    /// The ticket of the check between begin and finish. reset() makes that check stale.
+    std::weak_ptr<const int> runningCheck_;
+    std::int64_t checkStartedAtMs_ = 0;
     QHash<QString, std::int64_t> lastSeenOnDisk_;
     QVector<QString> orderOnDisk_;
     QSet<QString> resumedThisRun_;

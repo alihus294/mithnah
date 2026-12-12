@@ -143,6 +143,16 @@ private slots:
             outputs << describe(store.setPin(pins[3], QString()));
             harvestPinMaterial();
             outputs << QString::number(static_cast<int>(store.pinState())) << QString::number(store.pinLockedForMs());
+            {  // the check in two halves: wrong, busy, stale, granted
+                PinCheckStart a = store.beginPinCheck();
+                QVERIFY(a.job.has_value());
+                outputs << describe(*store.beginPinCheck().immediate);
+                outputs << describe(store.finishPinCheck(*a.job, pinMatches(pins[1], a.job->hash)));
+                outputs << describe(store.finishPinCheck(*a.job, true));
+                a = store.beginPinCheck();
+                QVERIFY(store.finishPinCheck(*a.job, pinMatches(pins[3], a.job->hash)).granted());
+                outputs << QString::fromStdString(store.unavailableCode());
+            }
 
             for (int i = 0; i < 3; ++i) {
                 auto p = store.addDevice(QStringLiteral("هاتف %1").arg(i));

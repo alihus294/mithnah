@@ -34,6 +34,22 @@ constexpr std::int64_t kDay = 24LL * 60 * kMin;
 constexpr std::int64_t kT0 = 1767225600000LL;  // 2026-01-01T00:00Z
 constexpr int kTestIterations = 50;              // keeps the ASan run fast; the count itself is tested in test_security_pin
 
+#ifdef MITHNAH_TWO_STEP_PIN_CHECK
+/// The same tests with every authorize() done the way the app does it off the UI thread: begin, pinMatches() on a copy, finish.
+class Store final : public SecretsStore {
+public:
+    using SecretsStore::SecretsStore;
+    PinResult authorize(const QString& pin) {
+        const PinCheckStart start = beginPinCheck();
+        if (start.immediate) return *start.immediate;
+        const PinHash copy = start.job->hash;
+        return finishPinCheck(*start.job, pinMatches(pin, copy));
+    }
+};
+#else
+using Store = SecretsStore;
+#endif
+
 SecretsOptions fastOptions() {
     SecretsOptions o;
     o.pinIterations = kTestIterations;
@@ -47,8 +63,8 @@ struct Rig {
     test::SeededRandom rnd{"rig"};
     std::unique_ptr<storage::DurableFiles> df = std::make_unique<storage::DurableFiles>(*fs);
 
-    std::unique_ptr<SecretsStore> store() {
-        auto s = std::make_unique<SecretsStore>(*df, kPath, clock, rnd, fastOptions());
+    std::unique_ptr<Store> store() {
+        auto s = std::make_unique<Store>(*df, kPath, clock, rnd, fastOptions());
         s->load();
         return s;
     }
@@ -377,8 +393,8 @@ private slots:
         }
         SleepingFileOps sleepy(*rig.fs);
         storage::DurableFiles files(sleepy);  // the production default RetryPolicy (5 tries, up to 750 ms of pauses)
-        auto make = [&] { return std::make_unique<SecretsStore>(files, kPath, rig.clock, rig.rnd, fastOptions()); };
-        std::unique_ptr<SecretsStore> s = make();
+        auto make = [&] { return std::make_unique<Store>(files, kPath, rig.clock, rig.rnd, fastOptions()); };
+        std::unique_ptr<Store> s = make();
         if (lockedBeforeLoad) {
             rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
             rig.fs->resetCounters();
@@ -504,7 +520,7 @@ private slots:
         }
         SleepingFileOps sleepy(*rig.fs);
         storage::DurableFiles files(sleepy);
-        SecretsStore s(files, kPath, rig.clock, rig.rnd, fastOptions());
+        Store s(files, kPath, rig.clock, rig.rnd, fastOptions());
         QVERIFY(s.load().ok());
         const QByteArray mainBefore = rig.fs->readAll(kPath).value();
         rig.fs->injectFailure(Op::Replace, kPath, storage::kErrTransient, 1000000);
@@ -607,7 +623,7 @@ private slots:
         test::SeededRandom rnd{"timing"};
         SecretsOptions o;
         o.pinIterations = 1;  // the disk, not PBKDF2 (test_security_pbkdf2 measures that)
-        SecretsStore s(files, dir.filePath(QStringLiteral("secrets.json")), clock, rnd, o);
+        Store s(files, dir.filePath(QStringLiteral("secrets.json")), clock, rnd, o);
         QVERIFY(s.load().ok());
         QVERIFY(s.setPin(QStringLiteral("4321"), QString()).granted());
         constexpr int kRuns = 20;
@@ -717,7 +733,7 @@ private slots:
                 storage::DurableFiles df(*state);
                 common::FakeClock clock{common::UtcMs{kT0}};
                 test::SeededRandom rnd("reboot");
-                SecretsStore after(df, kPath, clock, rnd, fastOptions());
+                Store after(df, kPath, clock, rnd, fastOptions());
                 QVERIFY2(after.load().ok(), qPrintable(QStringLiteral("cut %1: store did not load").arg(cut)));
                 QCOMPARE(after.pinState(), PinState::Set);
                 const QJsonArray fa = QJsonDocument::fromJson(state->readAll(kPath).value()).object()
