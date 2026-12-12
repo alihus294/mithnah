@@ -165,6 +165,12 @@ common::Result<std::string> Win32FileSystem::sha512File(const std::string& path,
     return h.finishHex();
 }
 
+common::Result<std::uint64_t> Win32FileSystem::freeBytes(const std::string& path) {
+    ULARGE_INTEGER available;  // for this user: a disk quota counts
+    if (!GetDiskFreeSpaceExW(toWin(path).c_str(), &available, nullptr, nullptr)) return osError("free space", path, GetLastError()).error();
+    return static_cast<std::uint64_t>(available.QuadPart);
+}
+
 common::Status Win32FileSystem::makeDirectories(const std::string& path) {
     const std::wstring w = toWin(path);
     for (std::size_t i = 1; i <= w.size(); ++i) {

@@ -69,6 +69,8 @@ struct ArmClock {
 inline constexpr std::int64_t kArmedMaxAgeMs = 10 * 60 * 1000;
 
 Result<ArmedMarker> parseArmedMarker(const std::string& text);
+/// What tells one arming from the next: both times, "<utc_ms> <uptime_ms>".
+std::string markerId(const ArmedMarker& marker);
 /// "" if the marker allows applying `stagedVersion` now, else why not (for the log): version | future | stale. BOTH clocks must say that
 /// the marker is 0..10 minutes old, so a PC clock that was set back, set forward or lost its battery can only ever refuse.
 std::string armedRefusal(const ArmedMarker& marker, const std::string& stagedVersion, const ArmClock& now);
@@ -81,13 +83,15 @@ struct Journal {
     std::string previous = "unknown";
     int attempts = 0;
     std::string reason = "-";  ///< rollback reason (README section 7 codes)
+    std::string marker;        ///< build: the armed marker (markerId()) that `attempts` was last counted for; "" = none
+    bool restored = false;     ///< rollback: the data folder is back as it was; never restored a second time
 };
 
 Result<Journal> parseJournal(const std::string& text);
 std::string serializeJournal(const Journal& j);
 const char* phaseName(Phase p);
 
-/// bad-versions.txt. A missing or unparsable file reads as an empty list (the list only ever adds safety).
+/// bad-versions.txt. Text that is not such a list reads as an empty one. (A file that cannot be READ is another matter: README section 7.)
 std::vector<std::string> parseBadVersions(const std::string& text);
 std::string serializeBadVersions(const std::vector<std::string>& versions);
 

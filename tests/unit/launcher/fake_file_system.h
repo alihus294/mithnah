@@ -43,6 +43,9 @@ public:
     std::vector<std::string> opLog;
     std::function<void(const std::string&)> afterOp;
     std::string failPrefix;  // every mutating operation whose description starts with this fails (persistent I/O error)
+    std::set<std::string> unreadable;             // these files are there but cannot be read (locked, bad sector)
+    std::uint64_t freeSpace = 1ull << 40;         // what freeBytes() answers; kFreeUnknown: an error
+    static constexpr std::uint64_t kFreeUnknown = ~0ull;
     std::set<std::string> failOps;  // the same for whole descriptions, several at once
 
     void revive() {
@@ -75,15 +78,21 @@ public:
     common::Result<std::string> readFile(const std::string& p) override {
         auto it = files.find(p);
         if (it == files.end()) return common::Error{"fake.not_found", p};
+        if (unreadable.count(p)) return common::Error{"fake.unreadable", p};
         return it->second;
     }
     common::Result<std::string> sha512File(const std::string& p, unsigned long long* size) override {
         auto it = files.find(p);
         if (it == files.end()) return common::Error{"fake.not_found", p};
+        if (unreadable.count(p)) return common::Error{"fake.unreadable", p};
         Sha512 h;
         h.update(it->second.data(), it->second.size());
         *size = it->second.size();
         return h.finishHex();
+    }
+    common::Result<std::uint64_t> freeBytes(const std::string&) override {
+        if (freeSpace == kFreeUnknown) return common::Error{"fake.free_space", "unknown"};
+        return freeSpace;
     }
 
     // ---------------- mutating ----------------

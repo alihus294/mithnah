@@ -151,6 +151,8 @@ Result<ArmedMarker> parseArmedMarker(const std::string& text) {
     return m;
 }
 
+std::string markerId(const ArmedMarker& marker) { return std::to_string(marker.utcMs) + " " + std::to_string(marker.uptimeMs); }
+
 std::string armedRefusal(const ArmedMarker& marker, const std::string& stagedVersion, const ArmClock& now) {
     if (marker.version != stagedVersion) return "version";
     const std::int64_t wallAge = now.utcMs - marker.utcMs;
@@ -226,7 +228,7 @@ const char* phaseName(Phase p) {
 
 Result<Journal> parseJournal(const std::string& text) {
     std::vector<std::string> lines;
-    if (!splitLines(text, &lines) || lines.size() != 6 || lines[0] != "mithnah-journal 1")
+    if (!splitLines(text, &lines) || lines.size() < 6 || lines.size() > 8 || lines[0] != "mithnah-journal 1")
         return Error{kErrJournal, "bad journal header or line count"};
     Journal j;
     std::string phase, attempts;
@@ -245,13 +247,25 @@ Result<Journal> parseJournal(const std::string& text) {
     for (char c : j.reason)
         if (!((c >= 'a' && c <= 'z') || c == '.' || c == '_' || c == '-')) return Error{kErrJournal, "bad reason"};
     j.attempts = std::stoi(attempts);
+    std::size_t i = 6;  // the optional lines, in this order
+    if (i < lines.size() && keyValue(lines[i], "marker", &j.marker)) {
+        const std::size_t space = j.marker.find(' ');
+        if (space == std::string::npos || !allDigits(j.marker.substr(0, space)) || !allDigits(j.marker.substr(space + 1)))
+            return Error{kErrJournal, "bad marker"};
+        ++i;
+    }
+    if (i < lines.size() && lines[i] == "restored yes") {
+        j.restored = true;
+        ++i;
+    }
+    if (i != lines.size()) return Error{kErrJournal, "unknown line"};
     return j;
 }
 
 std::string serializeJournal(const Journal& j) {
     return std::string("mithnah-journal 1\nphase ") + phaseName(j.phase) + "\nversion " + j.version + "\nprevious " + j.previous +
            "\nattempts " + std::to_string(j.attempts) +
-           "\nreason " + j.reason + "\n";
+           "\nreason " + j.reason + "\n" + (j.marker.empty() ? "" : "marker " + j.marker + "\n") + (j.restored ? "restored yes\n" : "");
 }
 
 std::vector<std::string> parseBadVersions(const std::string& text) {

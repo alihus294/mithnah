@@ -404,6 +404,9 @@ private slots:
         const bool unparsed = mutation == "header" || mutation == "traversal" || mutation == "dircase";
         QCOMPARE(fs.files[kRoot + "/update/last-result.txt"],
                  serializeLastResult({"rejected", unparsed ? "unknown" : mutation == "unordered" ? "1.1.x" : "1.1.0", reason.toStdString()}));
+        // A package whose files do not match its manifest is marked bad at once; a text that cannot be parsed names no version to mark.
+        const std::string badList = fs.files.count(kRoot + "/update/bad-versions.txt") ? fs.files[kRoot + "/update/bad-versions.txt"] : "";
+        QCOMPARE(badList, mutation == "bad" || mutation == "hash" || mutation == "missing" ? serializeBadVersions({"1.1.0"}) : std::string());
         QVERIFY(!fs.exists(kRoot + "/update/armed"));
         QVERIFY(!fs.exists(st));
         QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
@@ -429,22 +432,29 @@ private slots:
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.1.0"));
     }
 
-    // A persistent I/O error while building: three attempts, then the update is refused and app/ stays as it was.
-    void persistentBuildErrorIsRefusedAfterThreeAttempts() {
+    // A persistent I/O error while building. An attempt is one arming by the app, however often the launcher tries within it: after three
+    // separate ones the version is marked bad, refused, and app/ stays as it was.
+    void persistentBuildErrorIsRefusedAfterThreeArmings() {
         Checker c;
         c.context = "build-io";
         FakeFileSystem fs;
         putInstall(fs, StagingKind::Full);
         fs.afterOp = [&](const std::string& op) { c.invariant(fs, op); };
         fs.failPrefix = "cp " + kRoot + "/update/staging/files/platforms";
-        int errors = 0;
-        for (int i = 0; i < 4; ++i) {
-            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
-            Result<LaunchMode> m = a.prepareLaunch();
-            if (!m) ++errors;
-            else QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+        auto start = [&] { return UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch(); };
+        for (int window = 1; window <= 2; ++window) {
+            fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0", 1000 * window, 1000 * window);
+            for (int tries = 0; tries < 10; ++tries) QVERIFY(!start().ok());
+            QCOMPARE(parseJournal(fs.files[kRoot + "/update/journal.txt"]).value().attempts, window);
+            // The app runs, the marker is used up: the next start is not an attempt.
+            fs.files.erase(kRoot + "/update/armed");
+            QCOMPARE(int(start().value()), int(LaunchMode::Normal));
+            QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+            QVERIFY(fs.files.count(kRoot + "/update/staging/staging.txt"));
         }
-        QCOMPARE(errors, 3);
+        fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0", 3000, 3000);
+        QVERIFY(!start().ok());
+        QCOMPARE(int(start().value()), int(LaunchMode::Normal));
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         QVERIFY(fs.files[kRoot + "/update/last-result.txt"].find("reason build.io") != std::string::npos);
         QVERIFY(!fs.exists(kRoot + "/app.new"));
@@ -453,31 +463,163 @@ private slots:
         fs.failPrefix.clear();
         putStaging(fs, kV2, StagingKind::Full);
         fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
-        UpdateApplier again(fs, kRoot, kData, {}, test::armNow);
-        QCOMPARE(int(again.prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(int(start().value()), int(LaunchMode::Normal));
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         QVERIFY(fs.files[kRoot + "/update/last-result.txt"].find("reason staging.bad_version") != std::string::npos);
         QVERIFY2(c.failures.empty(), c.failures.empty() ? "" : c.failures.front().c_str());
     }
 
-    // The attempts belong to one version: two failed builds of 1.1.0 do not count against the 1.2.0 the app staged instead.
+    // The attempts belong to one version: two failed armings of 1.1.0 do not count against the 1.2.0 the app staged instead.
     void buildAttemptsAreCountedPerVersion() {
         FakeFileSystem fs;
         putInstall(fs, StagingKind::Full);
         fs.failPrefix = "cp " + kRoot + "/update/staging/files/platforms";
-        auto start = [&] { return UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch(); };
-        QVERIFY(!start().ok());
-        QVERIFY(!start().ok());
+        auto start = [&](const char* version, int second) {
+            fs.files[kRoot + "/update/armed"] = test::armedText(version, 1000 * second, 1000 * second);
+            return UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+        };
+        QVERIFY(!start("1.1.0", 9).ok());
+        QVERIFY(!start("1.1.0", 8).ok());
         fs.files.erase(kRoot + "/update/staging/staging.txt");
         putStaging(fs, Version{"1.2.0", kV2.files}, StagingKind::Full);
-        fs.files[kRoot + "/update/armed"] = test::armedText("1.2.0");
-        QVERIFY(!start().ok());
-        QVERIFY(!start().ok());
+        QVERIFY(!start("1.2.0", 7).ok());
+        QVERIFY(!start("1.2.0", 6).ok());
         fs.failPrefix.clear();
-        Result<LaunchMode> m = start();
+        Result<LaunchMode> m = start("1.2.0", 5);
         QVERIFY(m.ok());
         QCOMPARE(int(m.value()), int(LaunchMode::Trial));
         QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+    }
+
+    // Ruling 7: without room for twice the new tree nothing is built and nothing is counted; with exactly that much the update is applied.
+    void needsRoomForTwiceThePackage_data() {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("failedBefore");
+        QTest::newRow("full") << int(StagingKind::Full) << false;
+        QTest::newRow("delta: the whole new tree counts") << int(StagingKind::Delta) << false;
+        QTest::newRow("full, after a counted failure") << int(StagingKind::Full) << true;
+    }
+    void needsRoomForTwiceThePackage() {
+        QFETCH(int, kind);
+        QFETCH(bool, failedBefore);
+        std::uint64_t size = 0;
+        for (const auto& f : kV2.files) size += f.second.size();
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind(kind));
+        auto start = [&](int second) {
+            fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0", 1000 * second, 1000 * second);
+            return UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+        };
+        if (failedBefore) {
+            fs.failPrefix = "cp ";
+            QVERIFY(!start(50).ok());
+            fs.failPrefix.clear();
+        }
+        auto want = fs.files;
+        want.erase(kRoot + "/update/armed");
+        for (std::uint64_t free : {std::uint64_t(0), 2 * size - 1, FakeFileSystem::kFreeUnknown}) {
+            fs.freeSpace = free;
+            for (int i = 0; i < 5; ++i) {
+                Result<LaunchMode> m = start(40 - i);
+                QVERIFY(m.ok());
+                QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+                QCOMPARE(fs.files, want);  // still staged, no attempt counted, no last-result, the marker used up
+            }
+        }
+        fs.freeSpace = 2 * size;
+        QCOMPARE(int(start(1).value()), int(LaunchMode::Trial));
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.1.0"));
+    }
+
+    // A file that cannot be read is not a file that is wrong: the attempt failed, the package is not marked bad for it.
+    void unreadablePackageFileIsNotAMismatch() {
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.unreadable.insert(kRoot + "/update/staging/files/mithnah.exe");
+        QVERIFY(!UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+        fs.unreadable.clear();
+        QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Trial));
+    }
+
+    // The copy in app.new/ differs from the manifest although its source matched: marked bad at once as well.
+    void damagedCopyIsAMismatch() {
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.afterOp = [&](const std::string& op) {
+            if (op.compare(0, 3, "cp ") == 0 && op.find("/app.new/same.txt") != std::string::npos) fs.files[kRoot + "/app.new/same.txt"] = "damaged";
+        };
+        QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrHashMismatch}));
+        QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+        QVERIFY(settled(fs));
+    }
+
+    // N5: bad-versions.txt is there but cannot be read. It may name this very version: nothing is applied on that start, whether the update
+    // is to be built or its swap resumed, and the list is never written over.
+    void unreadableBadListAppliesNothing_data() {
+        QTest::addColumn<bool>("swapPending");
+        QTest::addColumn<bool>("spent");
+        QTest::newRow("staged") << false << false;
+        QTest::newRow("swap to be resumed") << true << false;
+        QTest::newRow("three attempts used up") << false << true;
+    }
+    void unreadableBadListAppliesNothing() {
+        QFETCH(bool, swapPending);
+        QFETCH(bool, spent);
+        const std::string list = kRoot + "/update/bad-versions.txt";
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.files[list] = serializeBadVersions({"1.0.5"});
+        auto start = [&] { return UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch(); };
+        if (swapPending) {
+            fs.failPrefix = "mv " + kRoot + "/app " + kRoot + "/app.old";
+            QVERIFY(!start().ok());
+            fs.failPrefix.clear();
+        }
+        if (spent) {
+            Journal j;
+            j.version = "1.1.0";
+            j.attempts = UpdateApplier::kMaxBuildAttempts;
+            fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
+        }
+        fs.unreadable.insert(list);
+        auto want = fs.files;
+        want.erase(kRoot + "/update/armed");
+        for (int i = 0; i < 3; ++i) {
+            fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
+            Result<LaunchMode> m = start();
+            QVERIFY(m.ok());
+            QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+            QCOMPARE(fs.files, want);
+        }
+        fs.unreadable.clear();
+        fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
+        QCOMPARE(int(start().value()), int(spent ? LaunchMode::Normal : LaunchMode::Trial));
+        QCOMPARE(parseBadVersions(fs.files[list]), spent ? (std::vector<std::string>{"1.0.5", "1.1.0"}) : std::vector<std::string>{"1.0.5"});
+    }
+
+    // N5 in a rollback: the old version is back at once, but the rollback stays open until the failed version could be added to the list.
+    void unreadableBadListInARollback() {
+        const std::string list = kRoot + "/update/bad-versions.txt";
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.files[list] = serializeBadVersions({"1.0.5"});
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        QVERIFY(a.prepareLaunch().ok());
+        fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+        fs.unreadable.insert(list);
+        QVERIFY(!a.rollback("trial.crash").ok());
+        QVERIFY(!a.prepareLaunch().ok());
+        QCOMPARE(fs.files[list], serializeBadVersions({"1.0.5"}));
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+        QVERIFY(!a.mustStartOldTree());
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-original"));
+        fs.unreadable.clear();
+        QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(parseBadVersions(fs.files[list]), (std::vector<std::string>{"1.0.5", "1.1.0"}));
+        QVERIFY(settled(fs));
     }
 
     // README section 3b: the staged update is applied only with a marker for this version that both clocks call 0..10 minutes old.
@@ -618,7 +760,7 @@ private slots:
     // The installer put 2.0.0 in place but could not delete update/ (an open handle): nothing left there may bring an older version back.
     void leftoversNeverDowngradeAFreshInstall_data() {
         QTest::addColumn<QString>("phase");
-        for (const char* p : {"build", "swap", "trial"}) QTest::newRow(p) << p;
+        for (const char* p : {"build", "swap", "trial", "rollback", "rollback, settings were back"}) QTest::newRow(p) << p;
     }
     void leftoversNeverDowngradeAFreshInstall() {
         QFETCH(QString, phase);
@@ -627,11 +769,13 @@ private slots:
         putInstall(fs, StagingKind::Full);  // staged and armed 1.1.0
         putTree(fs, kRoot + "/app", fresh);
         putTree(fs, kRoot + "/app.new", kV2);
+        fs.files[kRoot + "/update/snapshot/config.json"] = "settings of the version before";
         Journal j;
         j.version = "1.1.0";
         j.previous = "1.0.0";
         j.attempts = phase == "trial" ? UpdateApplier::kMaxTrialStarts : 1;  // the trial would be rolled back at once
-        j.phase = phase == "build" ? Phase::Build : phase == "swap" ? Phase::Swap : Phase::Trial;
+        j.phase = phase == "build" ? Phase::Build : phase == "swap" ? Phase::Swap : phase == "trial" ? Phase::Trial : Phase::Rollback;
+        j.restored = phase.endsWith("were back");
         fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
         for (int i = 0; i < 3; ++i) {
             Result<LaunchMode> m = UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
@@ -639,8 +783,52 @@ private slots:
             QCOMPARE(int(m.value()), int(LaunchMode::Normal));
             QCOMPARE(fs.files[kRoot + "/app/.mithnah-tree"], serializeTree(manifestOf(fresh)));
             QVERIFY(fs.files[kRoot + "/app/mithnah.exe"] == fresh.files.at("mithnah.exe"));
+            QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-original"));
         }
         QVERIFY(settled(fs));
+    }
+
+    // N3 where the installer put the PREVIOUS version (1.0.0) back over a blocked rollback of 1.1.0: our own renames never leave app.old/
+    // behind, nor the settings still to be restored, so neither the tree nor the settings are touched.
+    void leftoverRollbackAfterReinstallingThePreviousVersion() {
+        for (int state = 0; state < 4; ++state) {
+            const bool oldTreeLeft = state & 1, restored = state & 2;
+            FakeFileSystem fs;
+            putTree(fs, kRoot + "/app", kV1);
+            if (oldTreeLeft) putTree(fs, kRoot + "/app.old", kV0);
+            fs.files[kData + "/config.json"] = "new settings";
+            fs.files[kRoot + "/update/snapshot/config.json"] = "old settings";
+            Journal j;
+            j.phase = Phase::Rollback;
+            j.version = "1.1.0";
+            j.previous = "1.0.0";
+            j.attempts = 1;
+            j.reason = "trial.crash";
+            j.restored = restored;
+            fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QVERIFY(!a.mustStartOldTree());
+            QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Normal));
+            QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+            QCOMPARE(fs.files[kData + "/config.json"], std::string("new settings"));
+            QVERIFY(settled(fs));
+        }
+    }
+
+    // A leftover journal that cannot even be deleted: the fresh install is started, never the stale app.old/.
+    void undeletableForeignJournalStartsTheFreshInstall() {
+        FakeFileSystem fs;
+        putTree(fs, kRoot + "/app", Version{"2.0.0", kV1.files});
+        putTree(fs, kRoot + "/app.old", kV0);
+        Journal j;
+        j.phase = Phase::Rollback;
+        j.version = "1.1.0";
+        j.previous = "1.0.0";
+        fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
+        fs.failPrefix = "rm " + kRoot + "/update/journal.txt";
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        QVERIFY(!a.prepareLaunch().ok());
+        QVERIFY(!a.mustStartOldTree());
     }
 
     // app/ without a tree file (an installer that does not write it) has no known version: an update is applied, not refused.
@@ -873,6 +1061,10 @@ private slots:
         QTest::newRow("bad-versions.txt") << "write /inst/update/bad-versions.txt";
         QTest::newRow("last-result.txt") << "write /inst/update/last-result.txt";
         QTest::newRow("journal") << "rm /inst/update/journal.txt";
+        QTest::newRow("snapshot") << "mv /inst/update/snapshot";
+        QTest::newRow("first rename") << "mv /inst/app /inst/app.failed";
+        QTest::newRow("second rename") << "mv /inst/app.old /inst/app";
+        QTest::newRow("every rename") << "mv ";
     }
     void resumedRollbackRestoresTheSnapshotOnce() {
         QFETCH(QString, blocked);
@@ -882,9 +1074,12 @@ private slots:
         QVERIFY(a.prepareLaunch().ok());
         fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
         fs.failPrefix = blocked.toStdString();
-        QVERIFY(!a.rollback("trial.crash").ok());
+        const bool finished = a.rollback("trial.crash").ok();
+        QCOMPARE(finished, blocked == "mv /inst/update/snapshot");  // the journal records the restore, the snapshot need not be renamed
         QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-original"));
         fs.files[kData + "/config.json"] = "cfg-changed-after-rollback";
+        for (int i = 0; i < 3; ++i) (void)UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-changed-after-rollback"));
         fs.failPrefix.clear();
         UpdateApplier b(fs, kRoot, kData, {}, test::armNow);
         QVERIFY(b.prepareLaunch().ok());
@@ -892,6 +1087,46 @@ private slots:
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         QVERIFY(settled(fs));
         QVERIFY(!fs.exists(kRoot + "/update/snapshot") && !fs.exists(kRoot + "/update/snapshot.tmp"));
+    }
+
+    // N4 at every step: operation k of a rollback fails, and the same operation keeps failing for three more starts. From the moment the
+    // settings are back and a start of the old version is allowed, what the operator saves survives to the end.
+    void operatorSettingsSurviveEveryFailedStep() {
+        FakeFileSystem trial;
+        putInstall(trial, StagingKind::Full);
+        QVERIFY(UpdateApplier(trial, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        trial.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+        trial.files[kData + "/secrets.json"] = "secrets-migrated-by-1.1.0";
+        trial.ops = 0;
+        trial.opLog.clear();
+        FakeFileSystem probe = trial;
+        QVERIFY(UpdateApplier(probe, kRoot, kData, {}, test::armNow).rollback("trial.crash").ok());
+        int edited = 0;
+        for (int k = 0; k < probe.ops; ++k) {
+            const std::string op = probe.opLog[static_cast<std::size_t>(k)];
+            for (bool once : {true, false}) {
+                FakeFileSystem fs = trial;
+                fs.faultAt = k;
+                fs.fault = Fault::FailOnce;
+                (void)UpdateApplier(fs, kRoot, kData, {}, test::armNow).rollback("trial.crash");
+                std::string operatorSaved;
+                for (int start = 0; start < 5; ++start) {
+                    if (!once) fs.failOps = start < 3 ? std::set<std::string>{op} : std::set<std::string>{};
+                    if (fs.files[kData + "/config.json"] == "cfg-original" && fs.files[kData + "/secrets.json"] == "secrets-original") {
+                        operatorSaved = "saved by the operator";
+                        fs.files[kData + "/config.json"] = operatorSaved;
+                        ++edited;
+                    }
+                    Result<LaunchMode> m = UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+                    if (m && m.value() == LaunchMode::Trial) (void)UpdateApplier(fs, kRoot, kData, {}, test::armNow).rollback("trial.crash");
+                    if (!operatorSaved.empty())
+                        QVERIFY2(fs.files[kData + "/config.json"] == operatorSaved, (op + (once ? " failed once" : " kept failing")).c_str());
+                }
+                QVERIFY2(!operatorSaved.empty() && settled(fs), op.c_str());
+                QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+            }
+        }
+        QVERIFY(edited >= 2 * probe.ops);
     }
 
     // A swap that stays blocked is given up after a bounded number of tries (every start would otherwise re-verify and wait again).

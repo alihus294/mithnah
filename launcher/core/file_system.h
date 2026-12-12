@@ -2,6 +2,7 @@
 // Every mutating call is one fault-injection point in the tests (tests/unit/launcher/fake_file_system.h).
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,8 @@ public:
     virtual common::Result<std::string> readFile(const std::string& path) = 0;
     /// SHA-512 of the file's bytes as 128 lowercase hex, and its size.
     virtual common::Result<std::string> sha512File(const std::string& path, unsigned long long* size) = 0;
+    /// Bytes this user may still write on the volume that holds the directory `path`.
+    virtual common::Result<std::uint64_t> freeBytes(const std::string& path) = 0;
 
     // ---- mutating ----
     /// Creates `path` and missing parents. OK if it exists.

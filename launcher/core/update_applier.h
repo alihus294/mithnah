@@ -45,7 +45,7 @@ public:
     /// app/ is gone and app.old/ is there (one way to get to mustStartOldTree()).
     bool onlyOldTreeLeft();
 
-    static constexpr int kMaxBuildAttempts = 3;
+    static constexpr int kMaxBuildAttempts = 3;  ///< each one armed separately by the app
     static constexpr int kMaxSwapAttempts = 8;  ///< more than build: a blocked rename is usually a handle that closes soon
     static constexpr int kMaxTrialStarts = 3;
 
@@ -72,11 +72,16 @@ private:
     Result<LaunchMode> reject(const std::string& version, const std::string& reason);
     Result<LaunchMode> repairWithoutJournal();
     void cleanLeftovers();
-    bool armedFor(const std::string& version);
+    Result<LaunchMode> rejectBad(const std::string& version, const std::string& reason);
+    LaunchMode postpone(const std::string& version, const std::string& why);
+    bool foreignJournal(const Journal& j);
+    bool armedFor(const std::string& version, std::string* marker);
+    bool roomToBuild(const TreeManifest& m);
     void disarm();
     std::string stagedVersion();
+    Result<std::vector<std::string>> readBadVersions();
     Status markBad(const std::string& version);
-    Status restoreSnapshot();
+    Status restoreSnapshot(Journal* j);
     bool alreadyConfirmed(const std::string& version);
 
     Status writeJournal(const Journal& j);

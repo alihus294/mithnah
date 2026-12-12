@@ -147,6 +147,19 @@ private slots:
         j.phase = Phase::Rollback;
         j.reason = "trial.no_healthy";
         QCOMPARE(parseJournal(serializeJournal(j)).value().reason, std::string("trial.no_healthy"));
+        QVERIFY(!parseJournal(serializeJournal(j)).value().restored);
+        j.restored = true;
+        back = parseJournal(serializeJournal(j));
+        QVERIFY(back.ok() && back.value().restored && back.value().marker.empty());
+        j.marker = "1900000000000 86400000";
+        back = parseJournal(serializeJournal(j));
+        QVERIFY(back.ok() && back.value().restored);
+        QCOMPARE(back.value().marker, j.marker);
+        const std::string plain = "mithnah-journal 1\nphase rollback\nversion 1\nprevious unknown\nattempts 0\nreason -\n";
+        QVERIFY(parseJournal(plain).ok());
+        for (const char* tail : {"restored no\n", "restored yes\nrestored yes\n", "restored yes\nmarker 1 2\n", "marker 1\n", "marker 1 2 3\n",
+                                 "marker x 2\n", "marker 1 2\nmarker 1 2\n", "other 1\n", "marker 1 2\nrestored yes\nother 1\n"})
+            QVERIFY2(!parseJournal(plain + tail).ok(), tail);
         for (const char* bad : {"", "mithnah-journal 2\nphase build\nversion 1\nprevious unknown\nattempts 0\nreason -\n",
                                 "mithnah-journal 1\nphase swim\nversion 1\nprevious unknown\nattempts 0\nreason -\n",
                                 "mithnah-journal 1\nphase build\nversion 1\nprevious unknown\nattempts x\nreason -\n",

@@ -16,6 +16,7 @@ public:
     common::Result<std::vector<std::string>> listFiles(const std::string& dir, bool recursive) override;
     common::Result<std::string> readFile(const std::string& path) override;
     common::Result<std::string> sha512File(const std::string& path, unsigned long long* size) override;
+    common::Result<std::uint64_t> freeBytes(const std::string& path) override;
     common::Status makeDirectories(const std::string& path) override;
     common::Status removeTree(const std::string& path) override;
     common::Status rename(const std::string& from, const std::string& to) override;
