@@ -9,6 +9,7 @@
 
 #include "errors/catalogue.h"
 #include "shell/paint_util.h"
+#include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
 
 namespace mithnah::shell {
@@ -19,21 +20,24 @@ QuitDialog::QuitDialog(security::SecretsStore* secrets, theme::ThemeController* 
       theme_(theme),
       quitNow_(std::move(quitNow)),
       pad_(new PinPad(theme, this)) {
+    checker_ = [secrets](const QString& pin, std::function<void(const security::PinResult&)> done) { done(secrets->authorize(pin)); };
     connect(pad_, &PinPad::changed, this, [this](int) { update(); });
     refreshMode();
 }
 
 void QuitDialog::refreshMode() {
     message_.clear();
+    checking_ = false;
+    pad_->setChecking(false);
     pad_->clear();
     switch (secrets_->pinState()) {
         case security::PinState::NotSet: mode_ = Mode::Confirm; break;
         case security::PinState::Set: mode_ = Mode::Pin; break;
         case security::PinState::Unavailable: {
             mode_ = Mode::Unavailable;
-            // authorize() on an unavailable store is denied without counting anything and says why (storage.transient: busy, retry)
-            const security::PinResult r = secrets_->authorize(QString());
-            message_ = errors::describe(r.code).title;
+            // the reason comes from queries that cannot reach a PIN check: authorize(QString()) here could count an empty PIN as a wrong
+            // attempt when the store became readable in between (FIX-QUEUE 4)
+            message_ = secretsUnavailableMessage(secrets_);
             break;
         }
     }
@@ -53,6 +57,18 @@ void QuitDialog::confirmStop() {
     }
     quitting_ = true;
     quitNow_();
+}
+
+void QuitDialog::aboutToClose() {
+    closed_ = true;
+    checking_ = false;
+}
+
+void QuitDialog::finishCheck(const security::PinResult& r) {
+    if (closed_ || !checking_) return;   // the dialog was closed (or reset) while the check ran: nothing may quit the app now
+    checking_ = false;
+    pad_->setChecking(false);
+    applyResult(r);
 }
 
 void QuitDialog::applyResult(const security::PinResult& r) {
@@ -84,10 +100,17 @@ void QuitDialog::applyResult(const security::PinResult& r) {
 }
 
 bool QuitDialog::submitPin(const QString& rawPin) {
-    if (mode_ != Mode::Pin || quitting_) return false;
+    if (mode_ != Mode::Pin || quitting_ || checking_ || closed_) return false;
     const QString pin = PinPad::normalizeDigits(rawPin);
     if (pin.size() < security::kPinMinDigits) return false;
-    applyResult(secrets_->authorize(pin));
+    checking_ = true;
+    pad_->setChecking(true);
+    message_ = strings::pinChecking();
+    if (isVisible()) repaint();   // the first paint of "checking" must reach the screen before a synchronous check holds the thread
+    QPointer<QuitDialog> self(this);
+    checker_(pin, [self](const security::PinResult& r) {
+        if (self) self->finishCheck(r);
+    });
     return quitting_;
 }
 
@@ -117,6 +140,7 @@ bool QuitDialog::handleKey(QKeyEvent* e) {
             update();
             return true;
         case Mode::Pin:
+            if (checking_) return true;   // modal, and busy: Esc is the router's and still closes the dialog
             if (e->key() == Qt::Key_Backspace) pad_->backspace();
             else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) submitPin(pad_->pin());
             else if (!e->text().isEmpty()) pad_->typeCharacter(e->text());

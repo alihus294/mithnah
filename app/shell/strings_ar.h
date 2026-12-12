@@ -29,6 +29,7 @@ QString cancel();                    // إلغاء
 QString tryAgain();
 QString wrongPinAttemptsLeft(int attemptsLeft);
 QString lockedForMinutes(int minutes);
+QString pinChecking();               // جارٍ التحقق من الرمز… (shown while the PIN is being checked)
 QString backspaceLabel();
 QString supportCodeLabel();          // رمز الدعم
 QString toastDismiss();

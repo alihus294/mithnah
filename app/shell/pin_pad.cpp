@@ -25,8 +25,14 @@ QString PinPad::normalizeDigits(const QString& text) {
     return out;
 }
 
+void PinPad::setChecking(bool checking) {
+    if (checking_ == checking) return;
+    checking_ = checking;
+    update();
+}
+
 void PinPad::clear() {
-    if (pin_.isEmpty()) return;
+    if (checking_ || pin_.isEmpty()) return;
     pin_.clear();
     emit changed(0);
     update();
@@ -34,7 +40,7 @@ void PinPad::clear() {
 
 bool PinPad::typeCharacter(const QString& text) {
     const QString d = normalizeDigits(text);
-    if (d.size() != 1 || text.size() != 1 || pin_.size() >= kMaxDigits) return false;
+    if (checking_ || d.size() != 1 || text.size() != 1 || pin_.size() >= kMaxDigits) return false;
     pin_ += d;
     emit changed(pin_.size());
     update();
@@ -46,7 +52,7 @@ void PinPad::pressDigit(int digit) {
 }
 
 void PinPad::backspace() {
-    if (pin_.isEmpty()) return;
+    if (checking_ || pin_.isEmpty()) return;
     pin_.chop(1);
     emit changed(pin_.size());
     update();
@@ -67,6 +73,7 @@ void PinPad::paintEvent(QPaintEvent*) {
     const theme::Metrics m = theme_->metrics(window()->size());
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    if (checking_) p.setOpacity(0.45);
     // dots: kMaxDigits slots, filled for the typed digits
     const QRect d = dotsRect();
     const int r = std::max(6, d.height() / 6);
@@ -99,6 +106,7 @@ void PinPad::paintEvent(QPaintEvent*) {
 }
 
 void PinPad::mousePressEvent(QMouseEvent* e) {
+    if (checking_) return;
     for (int row = 0; row < 4; ++row) {
         for (int col = 0; col < 3; ++col) {
             if (!cellRect(row, col).contains(e->pos())) continue;

@@ -13,6 +13,8 @@
 
 #include <QString>
 
+#include <QPointer>
+
 #include <functional>
 
 #include "security/secrets_store.h"
@@ -36,13 +38,21 @@ public:
 
     /// Confirm mode: the "stop" button.
     void confirmStop();
-    /// Pin mode: checks `pin` now (the "stop" button, Enter). Returns true when the app is quitting.
+    /// Pin mode: checks `pin` (the "stop" button, Enter). While a check runs the pad ignores input and the dialog says "checking"; a second
+    /// submit is ignored. Returns true when the app is quitting (always false while an asynchronous check is still running).
     bool submitPin(const QString& pin);
+    bool checking() const { return checking_; }
+
+    /// How a PIN is checked: calls `done` exactly once, now or later (from the main thread), with the outcome. The default is
+    /// SecretsStore::authorize(), synchronous. A result that arrives after the dialog was closed is dropped (it never quits the app).
+    using PinChecker = std::function<void(const QString& pin, std::function<void(const security::PinResult&)> done)>;
+    void setPinChecker(PinChecker checker) { checker_ = std::move(checker); }
     /// Unavailable mode: reads the store again; the dialog changes mode when it became usable.
     void retry();
 
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
+    void aboutToClose() override;
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -57,6 +67,7 @@ private:
     Layout computeLayout() const;
     void refreshMode();
     void applyResult(const security::PinResult& result);
+    void finishCheck(const security::PinResult& result);
     void activatePrimary();
 
     security::SecretsStore* secrets_;
@@ -67,6 +78,9 @@ private:
     QString message_;
     bool stopSelected_ = false;  ///< Confirm mode: which button Enter activates (cancel by default)
     bool quitting_ = false;
+    bool checking_ = false;   ///< a PIN check is running: input is ignored
+    bool closed_ = false;     ///< aboutToClose() ran: a late result is dropped
+    PinChecker checker_;
 };
 
 }  // namespace mithnah::shell

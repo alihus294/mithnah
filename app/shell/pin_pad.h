@@ -23,6 +23,10 @@ public:
     bool typeCharacter(const QString& text);
     void pressDigit(int digit);
     void backspace();
+    /// While the PIN is being checked (PBKDF2 takes about a second on a weak PC): the pad ignores digits, backspace, clicks and clear() and
+    /// is painted dimmed. The owner shows the plain "checking" line and ends the state with setChecking(false).
+    void setChecking(bool checking);
+    bool checking() const { return checking_; }
 
     /// ASCII, Arabic-Indic (U+0660..) and extended Arabic-Indic (U+06F0..) digits to ASCII; other characters are dropped.
     static QString normalizeDigits(const QString& text);
@@ -42,6 +46,7 @@ private:
 
     theme::ThemeController* theme_;
     QString pin_;
+    bool checking_ = false;
 };
 
 }  // namespace mithnah::shell

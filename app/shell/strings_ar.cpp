@@ -29,6 +29,7 @@ QString wrongPinAttemptsLeft(int attemptsLeft) {
 QString lockedForMinutes(int minutes) {
     return QStringLiteral("انتظر ") + text::arabicIndicNumber(minutes) + QStringLiteral(" دقيقة ثم حاول من جديد");
 }
+QString pinChecking() { return QStringLiteral("جارٍ التحقق من الرمز… انتظر قليلاً"); }
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
@@ -37,7 +38,7 @@ QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
-            quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), backspaceLabel(), supportCodeLabel(),
+            quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinChecking(), backspaceLabel(), supportCodeLabel(),
             toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
