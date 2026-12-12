@@ -5,13 +5,14 @@
  Steps (every line prints PASS or FAIL; exit 1 when any FAIL):
    1  clean start (an earlier install, e.g. the footprint step's, is uninstalled first); %APPDATA%\Mithnah\config.json seeded with a sentinel
    2  install with /S /FIREWALL: files, Run value (quoted launcher path), uninstall key, Start Menu shortcut, install-info.ini;
-      the firewall rule: exactly one rule named "Mithnah remote (local network)", inbound, allow, RemoteIP LocalSubnet, TCP, program app\mithnah.exe,
+      the firewall rules: exactly TWO rules named "Mithnah remote (local network)" (PHASE7-RULINGS-1 ruling 8), one for program app\mithnah.exe and one
+      for app.old\mithnah.exe (a rolled-back update runs the old version in place from there), each inbound, allow, RemoteIP LocalSubnet, TCP,
       all profiles. A hosted runner is an elevated admin without UAC, so "ok" is expected: with -RequireFirewall anything else FAILS, without it
       "declined/unconfirmed" is a warning (that is exactly the graceful-decline path: the install itself must still succeed).
-   3  upgrade over the existing install: stale file in app\ and leftovers (app.old, app.new, app.failed, update\) removed; still exactly one rule,
+   3  upgrade over the existing install: stale file in app\ and leftovers (app.old, app.new, app.failed, update\) removed; still exactly two rules (no duplicates),
       one Run value
    4  upgrade while launcher.exe and mithnah.exe RUN: both stopped, install completes
-   5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, firewall rule gone; %APPDATA%\Mithnah survives byte for byte
+   5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, BOTH firewall rules gone; %APPDATA%\Mithnah survives byte for byte
    6  custom folders (/D=, a space in the path): a non-empty folder that is not ours (a foreign file; the user's own app\ and update\) is REFUSED with
       exit code 3 and nothing in it changes; an empty, a new and an earlier-install-of-ours folder are accepted (marker .mithnah-install written);
       an upgrade there keeps the user's files; uninstall removes only ours and the marker; an uninstall.exe copied into a foreign folder removes nothing
@@ -58,6 +59,11 @@ function Get-FirewallRules {
   $o = (& "$env:SystemRoot\System32\netsh.exe" advfirewall firewall show rule name="$rule" verbose 2>&1 | Out-String)
   return $o
 }
+# One text block per rule: the part of netsh's listing after each "Rule Name:" line (the label is localized, the rule name is ours and is not).
+function Get-RuleBlocks([string]$Text) {
+  $parts = [regex]::Split($Text, '(?im)^.*' + [regex]::Escape($rule) + '.*$')
+  return @($parts | Select-Object -Skip 1)
+}
 function Get-RuleCount([string]$Text) { return ([regex]::Matches($Text, [regex]::Escape($rule))).Count }
 function Get-Sha([string]$Path) { return (Get-FileHash -Algorithm SHA256 $Path).Hash }
 function Wait-Gone([string]$Path, [int]$Seconds) { for ($i = 0; $i -lt $Seconds * 2; $i++) { if (-not (Test-Path $Path)) { return $true }; Start-Sleep -Milliseconds 500 }; return (-not (Test-Path $Path)) }
@@ -88,11 +94,21 @@ function Assert-Rule([string]$label) {
   Write-Host "INFO  ${label}: install-info.ini firewall=$fw"
   if ($fw -eq 'ok') {
     $t = Get-FirewallRules
-    Check "${label}: exactly one firewall rule named '$rule'" ((Get-RuleCount $t) -eq 1)
-    Check "${label}: rule is inbound + allow + enabled" (($t -match '(?im)^\s*Enabled:\s+Yes') -and ($t -match '(?im)^\s*Direction:\s+In') -and ($t -match '(?im)^\s*Action:\s+Allow'))
-    Check "${label}: rule remote address is LocalSubnet" ($t -match '(?im)^\s*RemoteIP:\s+LocalSubnet')
-    Check "${label}: rule is for app\mithnah.exe" ($t.ToLowerInvariant().Contains((Join-Path $inst 'app\mithnah.exe').ToLowerInvariant()))
-    Check "${label}: rule covers every profile" ($t -match '(?im)^\s*Profiles:\s+Domain,Private,Public')
+    $blocks = @(Get-RuleBlocks $t)
+    Check "${label}: exactly two firewall rules named '$rule' (one per program: app\mithnah.exe and app.old\mithnah.exe; got $(Get-RuleCount $t))" ((Get-RuleCount $t) -eq 2 -and $blocks.Count -eq 2)
+    $wantPrograms = @((Join-Path $inst 'app\mithnah.exe'), (Join-Path $inst 'app.old\mithnah.exe'))
+    foreach ($prog in $wantPrograms) {
+      $b = @($blocks | Where-Object { $_ -match ('(?im)^\s*Program:\s+' + [regex]::Escape($prog) + '\s*$') })
+      Check "${label}: a rule for $prog (exactly one)" ($b.Count -eq 1)
+      if ($b.Count -eq 1) {
+        $x = $b[0]
+        $short = if ($prog -like '*\app.old\mithnah.exe') { 'app.old\mithnah.exe' } else { 'app\mithnah.exe' }
+        Check "${label}: rule for $short is inbound + allow + enabled + TCP" (($x -match '(?im)^\s*Enabled:\s+Yes') -and ($x -match '(?im)^\s*Direction:\s+In') -and ($x -match '(?im)^\s*Action:\s+Allow') -and ($x -match '(?im)^\s*Protocol:\s+TCP'))
+        Check "${label}: rule for ${short}: remote address LocalSubnet" ($x -match '(?im)^\s*RemoteIP:\s+LocalSubnet')
+        Check "${label}: rule for $short covers every profile" ($x -match '(?im)^\s*Profiles:\s+Domain,Private,Public')
+      }
+    }
+    Check "${label}: no other program is named in a rule of that name" (@($blocks | ForEach-Object { if ($_ -match '(?im)^\s*Program:\s+(.+?)\s*$') { $Matches[1] } } | Where-Object { $wantPrograms -notcontains $_ }).Count -eq 0)
   } elseif ($RequireFirewall) {
     Check "${label}: firewall rule added (got '$fw'; this runner is an elevated admin, so 'ok' is expected)" $false
   } else {
@@ -153,7 +169,7 @@ Check 'uninstall: install marker gone' (-not (Test-Path (Join-Path $inst '.mithn
 Check 'uninstall: Run value gone' (-not ((Get-Item $runKey).Property -contains 'Mithnah'))
 Check 'uninstall: uninstall key gone' (-not (Test-Path $unKey))
 Check 'uninstall: Start Menu shortcut gone' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk')))
-Check "uninstall: firewall rule gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
+Check "uninstall: both firewall rules gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0)
 Check 'uninstall: %APPDATA%\Mithnah survives byte for byte' ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 
 # ---- 6 -------------------------------------------------------------------------------------------------------------------------------

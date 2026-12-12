@@ -22,6 +22,10 @@
 #      exit code 3 and nothing in it changes; an empty, a new and an earlier-install-of-ours folder are accepted (marker .mithnah-install written);
 #      an upgrade there keeps the user's files; uninstall removes only ours (and the marker); an uninstall.exe copied into a foreign folder removes nothing
 # Not provable under Wine: the UAC prompt and its decline (ShellExecute "runas"), the real Windows Firewall, the Arabic installer UI.
+#   The two firewall rules (app\mithnah.exe and app.old\mithnah.exe, PHASE7-RULINGS-1 ruling 8) are therefore asserted elsewhere: the real rules on
+#   the Windows runner (installer_lifecycle.ps1), the netsh command lines of the installer source on every platform (test/test_nsis_firewall.py).
+#   Here, sections 4 and 5 only prove that the longer elevated command line (2 deletes + 2 adds; 2 deletes in the uninstaller) does not break
+#   the install or the uninstall.
 set -uo pipefail
 
 if [ "${1:-}" != "--inner" ]; then

@@ -11,7 +11,8 @@
 ;     COMPLETELY before the new files go in (an overlay would leave stale DLLs and defeat the trimmed DLL set), leftovers of an
 ;     interrupted update (app.new, app.old, app.failed, update\) are removed, the install folder of the previous install is reused.
 ;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
-;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe, remote
+;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe AND for
+;     app.old\mithnah.exe (two rules of the same name: a rolled-back update runs the old version in place from app.old\), remote
 ;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
@@ -198,23 +199,31 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-; Adds (after deleting) the firewall rule. Out: $Tmp = ok | declined | unconfirmed
+; Adds (after deleting) the firewall rules. Out: $Tmp = ok | declined | unconfirmed
+; TWO rules with the same name, one per program path: app\mithnah.exe (the running version) and app.old\mithnah.exe (PHASE7-RULINGS-1 ruling 8):
+; after a rolled-back update the launcher starts the old version IN PLACE from app.old\ (launcher/README.md section 6), and the firewall
+; matches rules by program path, so without the second rule the phone remote would be silently blocked until the next successful update.
+; Both are deleted by name + program first, so an upgrade never duplicates them. Both are removed by the uninstaller.
 Function AddFirewallRule
   ; cmd /c ""netsh" ... delete ... & "netsh" ... add ..." - the whole line sits in one more pair of quotes, which cmd strips.
   StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
+  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app.old\mithnah.exe" >nul 2>&1'
   StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="$INSTDIR\app\mithnah.exe" description="Mithnah phone remote on the local network only"'
+  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="$INSTDIR\app.old\mithnah.exe" description="Mithnah phone remote on the local network only (the previous version, used after a rolled-back update)"'
   StrCpy $0 '"$0"'
   Call RunElevatedCmd
   ${If} ${Errors}
     StrCpy $Tmp "declined"
     Return
   ${EndIf}
-  ; Reading the rule needs no elevation on current Windows; if the read itself is refused the outcome stays honest ("unconfirmed").
-  nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose'
+  ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest ("unconfirmed").
+  ; "find /c" prints how many lines of netsh's listing hold our (ASCII, never localized) rule name = how many rules exist: both must be there.
+  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}""'
+  nsExec::ExecToStack '$0'
   Pop $1
   Pop $2
   ${If} $1 == 0
-  ${AndIf} $2 != ""
+  ${AndIf} $2 >= 2
     StrCpy $Tmp "ok"
   ${Else}
     StrCpy $Tmp "unconfirmed"
@@ -359,7 +368,9 @@ Section "Uninstall"
 SectionEnd
 
 Function un.RemoveFirewallRule
+  ; both rules (app\ and app.old\), one elevated command line
   StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
+  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app.old\mithnah.exe" >nul 2>&1'
   StrCpy $0 '"$0"'
   Call un.RunElevatedCmd
 FunctionEnd
