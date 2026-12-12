@@ -12,7 +12,9 @@
       one Run value
    4  upgrade while launcher.exe and mithnah.exe RUN: both stopped, install completes
    5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, firewall rule gone; %APPDATA%\Mithnah survives byte for byte
-   6  a custom folder with a space and a foreign file in it (/D=): only our files are removed on uninstall
+   6  custom folders (/D=, a space in the path): a non-empty folder that is not ours (a foreign file; the user's own app\ and update\) is REFUSED with
+      exit code 3 and nothing in it changes; an empty, a new and an earlier-install-of-ours folder are accepted (marker .mithnah-install written);
+      an upgrade there keeps the user's files; uninstall removes only ours and the marker; an uninstall.exe copied into a foreign folder removes nothing
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
@@ -69,6 +71,8 @@ function Assert-Installed([string]$label) {
   Check "${label}: app\mithnah.exe" (Test-Path (Join-Path $inst 'app\mithnah.exe'))
   Check "${label}: app\platforms\qwindows.dll" (Test-Path (Join-Path $inst 'app\platforms\qwindows.dll'))
   Check "${label}: uninstall.exe" (Test-Path (Join-Path $inst 'uninstall.exe'))
+  Check "${label}: install marker .mithnah-install" (Test-Path (Join-Path $inst '.mithnah-install'))
+  Check "${label}: content next to the exe (pack, data, time zones) and the licence notices are installed" ((@('app\content\content.pack', 'app\content\data\regions.json', 'app\content\data\cities.json', 'app\content\tz\manifest.json', 'app\content\tz\Asia\Baghdad', 'app\licenses\Qt-LGPL-3.0.txt', 'app\licenses\Source-offer.txt', 'app\licenses\NOTICES.txt') | Where-Object { -not ((Test-Path (Join-Path $inst $_)) -and ((Get-Item (Join-Path $inst $_)).Length -gt 0)) }).Count -eq 0)
   Check "${label}: stale file in app\ removed (no overlay)" (-not (Test-Path (Join-Path $inst 'app\stale-qt-plugin.dll')))
   Check "${label}: app.old, app.new, app.failed and update\ (stale journal) removed" (-not ((Test-Path (Join-Path $inst 'app.old')) -or (Test-Path (Join-Path $inst 'app.new')) -or (Test-Path (Join-Path $inst 'app.failed')) -or (Test-Path (Join-Path $inst 'update'))))
   $run = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mithnah
@@ -145,6 +149,7 @@ $left | ForEach-Object { try { $_.Kill() } catch {} }
 $rc = Invoke-Uninstall $inst '/FIREWALL'
 Check "uninstall /S /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check 'uninstall: app\ and launcher.exe gone' ((Wait-Gone (Join-Path $inst 'app') 20) -and -not (Test-Path (Join-Path $inst 'launcher.exe')))
+Check 'uninstall: install marker gone' (-not (Test-Path (Join-Path $inst '.mithnah-install')))
 Check 'uninstall: Run value gone' (-not ((Get-Item $runKey).Property -contains 'Mithnah'))
 Check 'uninstall: uninstall key gone' (-not (Test-Path $unKey))
 Check 'uninstall: Start Menu shortcut gone' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Mithnah.lnk')))
@@ -152,20 +157,79 @@ Check "uninstall: firewall rule gone" ((Get-RuleCount (Get-FirewallRules)) -eq 0
 Check 'uninstall: %APPDATA%\Mithnah survives byte for byte' ((Test-Path "$data\config.json") -and ((Get-Sha "$data\config.json") -eq $script:dataSha))
 
 # ---- 6 -------------------------------------------------------------------------------------------------------------------------------
-$custom = Join-Path $env:RUNNER_TEMP 'Test Folder\Mithnah'
-if (-not $env:RUNNER_TEMP) { $custom = Join-Path ([IO.Path]::GetTempPath()) 'Test Folder\Mithnah' }
-$null = New-Item -ItemType Directory -Force $custom
-'mine' | Out-File (Join-Path $custom 'not-ours.txt')
+# Custom folders (/D=, a space in the path). A non-empty folder that is not ours is refused with exit code 3 and nothing in it changes (the installer
+# removes app\ and update\ of an install folder as a whole: in somebody else's folder that would be data loss); an empty, a new and an
+# earlier-install-of-ours folder are accepted; the installer writes the marker .mithnah-install first.
+$base = $env:RUNNER_TEMP
+if (-not $base) { $base = [IO.Path]::GetTempPath() }
+$custom = Join-Path $base 'Test Folder\Mithnah'
+$foreign = Join-Path $base 'Somebody Else'
+$runBefore = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mithnah
+function Read-Text([string]$Path) { if (Test-Path $Path) { return ((Get-Content $Path -Raw) -replace "\s+$", '') } else { return $null } }
+function Reset-Custom { Remove-Item -Recurse -Force (Split-Path $custom -Parent) -ErrorAction SilentlyContinue }
+
+# 6a. a foreign file, no marker: refused, nothing changed
+Reset-Custom; $null = New-Item -ItemType Directory -Force $custom
+'mine' | Out-File -Encoding ascii (Join-Path $custom 'not-ours.txt')
 $rc = Invoke-Setup $Installer "/S /D=$custom"
-Check "custom folder with a space: install exit code 0 (rc=$rc)" ($rc -eq 0)
-Check 'custom folder: launcher.exe and app\mithnah.exe there' ((Test-Path (Join-Path $custom 'launcher.exe')) -and (Test-Path (Join-Path $custom 'app\mithnah.exe')))
+Check "custom folder with a foreign file: installer refuses (rc=$rc, want 3)" ($rc -eq 3)
+Check 'custom folder refused: nothing installed (no launcher.exe, app\, uninstall.exe, marker, install-info.ini)' (-not ((Test-Path (Join-Path $custom 'launcher.exe')) -or (Test-Path (Join-Path $custom 'app')) -or (Test-Path (Join-Path $custom 'uninstall.exe')) -or (Test-Path (Join-Path $custom '.mithnah-install')) -or (Test-Path (Join-Path $custom 'install-info.ini'))))
+Check 'custom folder refused: the foreign file is untouched' ((Read-Text (Join-Path $custom 'not-ours.txt')) -eq 'mine')
+Check 'custom folder refused: Run value not changed' (((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mithnah) -eq $runBefore)
+Check 'custom folder refused: no uninstall key points into it' (-not ((Test-Path $unKey) -and ((Get-ItemProperty $unKey).InstallLocation -eq $custom)))
+
+# 6b. the user's own app\ and update\ folders (the ones an upgrade removes): refused, the files survive
+Reset-Custom; $null = New-Item -ItemType Directory -Force (Join-Path $custom 'app'), (Join-Path $custom 'update')
+'precious' | Out-File -Encoding ascii (Join-Path $custom 'app\thesis.docx'); 'precious' | Out-File -Encoding ascii (Join-Path $custom 'update\notes.txt')
+$rc = Invoke-Setup $Installer "/S /D=$custom"
+Check "custom folder holding the user's own app\ and update\: refused (rc=$rc, want 3)" ($rc -eq 3)
+Check 'custom folder refused: app\thesis.docx and update\notes.txt survive' (((Read-Text (Join-Path $custom 'app\thesis.docx')) -eq 'precious') -and ((Read-Text (Join-Path $custom 'update\notes.txt')) -eq 'precious'))
+
+# 6c. an existing empty folder: installed, marker written
+Reset-Custom; $null = New-Item -ItemType Directory -Force $custom
+$rc = Invoke-Setup $Installer "/S /D=$custom"
+Check "empty custom folder: install exit code 0 (rc=$rc)" ($rc -eq 0)
+Check 'empty custom folder: launcher.exe and app\mithnah.exe there' ((Test-Path (Join-Path $custom 'launcher.exe')) -and (Test-Path (Join-Path $custom 'app\mithnah.exe')))
+Check 'empty custom folder: marker .mithnah-install written' ((Read-Text (Join-Path $custom '.mithnah-install')) -match '^mithnah-install 1\s+version \S+$')
 $run = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mithnah
-Check "custom folder: Run value points into it (got: $run)" ($run -eq ('"' + (Join-Path $custom 'launcher.exe') + '"'))
+Check "empty custom folder: Run value points into it (got: $run)" ($run -eq ('"' + (Join-Path $custom 'launcher.exe') + '"'))
+
+# 6d. our folder (marker) with the user's files added: the upgrade works and the user's files stay
+'mine' | Out-File -Encoding ascii (Join-Path $custom 'not-ours.txt')
+$null = New-Item -ItemType Directory -Force (Join-Path $custom 'Documents'); 'precious' | Out-File -Encoding ascii (Join-Path $custom 'Documents\a.txt')
+'old' | Out-File (Join-Path $custom 'app\stale-qt-plugin.dll')
+$rc = Invoke-Setup $Installer "/S /D=$custom"
+Check "our custom folder with foreign files: upgrade exit code 0 (rc=$rc)" ($rc -eq 0)
+Check 'our custom folder: stale file in app\ removed, foreign files untouched' ((-not (Test-Path (Join-Path $custom 'app\stale-qt-plugin.dll'))) -and ((Read-Text (Join-Path $custom 'not-ours.txt')) -eq 'mine') -and ((Read-Text (Join-Path $custom 'Documents\a.txt')) -eq 'precious'))
+
+# 6e. an earlier install of ours (before the marker existed: launcher.exe + app\mithnah.exe + uninstall.exe): accepted, marker written
+Remove-Item -Force (Join-Path $custom '.mithnah-install')
+$rc = Invoke-Setup $Installer "/S /D=$custom"
+Check "earlier install of ours without a marker: accepted (rc=$rc)" ($rc -eq 0)
+Check 'earlier install of ours: the marker is written now' (Test-Path (Join-Path $custom '.mithnah-install'))
+
+# 6f. uninstall: ours and the marker go, the user's files stay
 $rc = Invoke-Uninstall $custom ''
-Check 'custom folder: our files removed' ((Wait-Gone (Join-Path $custom 'app') 20) -and -not (Test-Path (Join-Path $custom 'launcher.exe')) -and -not (Test-Path (Join-Path $custom 'uninstall.exe')))
-Check 'custom folder: the foreign file is still there' (Test-Path (Join-Path $custom 'not-ours.txt'))
-Check 'custom folder: user data still intact' ((Get-Sha "$data\config.json") -eq $script:dataSha)
-Remove-Item -Recurse -Force (Split-Path $custom -Parent) -ErrorAction SilentlyContinue
+Check 'custom folder uninstall: launcher.exe, app\, uninstall.exe and the marker removed' ((Wait-Gone (Join-Path $custom 'app') 20) -and -not ((Test-Path (Join-Path $custom 'launcher.exe')) -or (Test-Path (Join-Path $custom 'uninstall.exe')) -or (Test-Path (Join-Path $custom '.mithnah-install'))))
+Check 'custom folder uninstall: the foreign files are still there' (((Read-Text (Join-Path $custom 'not-ours.txt')) -eq 'mine') -and ((Read-Text (Join-Path $custom 'Documents\a.txt')) -eq 'precious'))
+Check 'custom folder uninstall: user data still intact' ((Get-Sha "$data\config.json") -eq $script:dataSha)
+
+# 6g. a folder that does not exist yet: created; an empty folder is gone again after the uninstall
+Reset-Custom
+$rc = Invoke-Setup $Installer "/S /D=$custom"
+Check "new custom folder: install exit code 0 (rc=$rc)" ($rc -eq 0)
+
+# 6h. an uninstall.exe copied into somebody else's folder removes nothing there
+Remove-Item -Recurse -Force $foreign -ErrorAction SilentlyContinue
+$null = New-Item -ItemType Directory -Force (Join-Path $foreign 'app')
+'precious' | Out-File -Encoding ascii (Join-Path $foreign 'app\keep.txt'); 'precious' | Out-File -Encoding ascii (Join-Path $foreign 'readme.txt')
+Copy-Item (Join-Path $custom 'uninstall.exe') (Join-Path $foreign 'uninstall.exe')
+$rc = Invoke-Uninstall $custom ''
+Check 'new custom folder: uninstall removed our files' (Wait-Gone (Join-Path $custom 'launcher.exe') 20)
+$rc = Invoke-Uninstall $foreign ''
+Check "uninstall.exe in a foreign folder: the foreign app\keep.txt and readme.txt survive" (((Read-Text (Join-Path $foreign 'app\keep.txt')) -eq 'precious') -and ((Read-Text (Join-Path $foreign 'readme.txt')) -eq 'precious'))
+Remove-Item -Recurse -Force $foreign -ErrorAction SilentlyContinue
+Reset-Custom
 Remove-Item -Force "$data\config.json" -ErrorAction SilentlyContinue
 
 $results | ConvertTo-Json -Depth 3 | Out-File -Encoding utf8 (Join-Path $OutDir 'installer-lifecycle.json')

@@ -16,6 +16,11 @@
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
 ;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
+;   * A custom folder (/D=<folder>) is accepted only when it does not exist, is empty, or already is ours: it holds our marker file
+;     (.mithnah-install, written first thing by this installer) or the registry says we installed there, or it has the shape of an earlier
+;     install of ours (launcher.exe + app\mithnah.exe + uninstall.exe). Any other non-empty folder is refused BEFORE anything is stopped,
+;     removed or written: exit code 3, a message (interactive), nothing changed. The default folder is exempt (it may hold the previous
+;     Electron-era install, whose files are left alone: this installer only ever removes app\, app.new, app.old, app.failed, update\).
 ;   * Uninstall: removes only what this installer put down (never RMDir /r on $INSTDIR, the user may have chosen a shared folder with /D=),
 ;     removes the Run value, the shortcut and the uninstall key, and NEVER touches %APPDATA%\Mithnah (config, secrets, content, logs).
 ; The launcher's working folders (launcher/README.md section 1): app.new, app.old, app.failed and update\ (staging, journal, snapshot,
@@ -42,6 +47,8 @@ Unicode true
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define FW_RULE "Mithnah remote (local network)"
+; Written into the install folder before anything else is touched; its presence is what makes a non-empty folder "ours" on the next run.
+!define MARKER ".mithnah-install"
 
 Name "Mithnah"
 OutFile "${OUTFILE}"
@@ -68,6 +75,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define TXT_FW_ASK "لاستخدام الهاتف في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
 !define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد، وعند ربط الهاتف قد يسألك ويندوز عن السماح بالاتصال، فاختر «السماح»."
 !define TXT_CANNOT_CLOSE "تعذّر إغلاق Mithnah. أغلقه ثم أعد المحاولة."
+!define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم أعد المحاولة."
 !define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
 
 Page instfiles
@@ -137,8 +145,57 @@ Var Tmp
 !insertmacro StopMithnahMacro ""
 !insertmacro StopMithnahMacro "un."
 
+; Decides whether $INSTDIR may be installed into. Out: $Tmp = ok | refused. Nothing is changed here.
+;   ok: the folder does not exist or is empty; it is the default folder; it holds our marker; the registry says it is the folder of
+;       our earlier install; or it looks like an earlier install of ours (before the marker existed).
+Function CheckInstallDir
+  Push $0
+  Push $1
+  StrCpy $Tmp "ok"
+  ${IfNot} ${FileExists} "$INSTDIR\*.*"
+    Goto done
+  ${EndIf}
+  ${If} "$INSTDIR" == "$LOCALAPPDATA\Programs\Mithnah"
+    Goto done
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${MARKER}"
+    Goto done
+  ${EndIf}
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} "$0" == "$INSTDIR"
+    Goto done
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\launcher.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\app\mithnah.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+    Goto done
+  ${EndIf}
+  FindFirst $0 $1 "$INSTDIR\*.*"
+  ${DoWhile} $1 != ""
+    ${If} $1 != "."
+    ${AndIf} $1 != ".."
+      StrCpy $Tmp "refused"
+      ${Break}
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  done:
+  Pop $1
+  Pop $0
+FunctionEnd
+
 Function .onInit
   ${GetParameters} $InstArgs
+  Call CheckInstallDir
+  ${If} $Tmp == "refused"
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP|MB_RIGHT|MB_RTLREADING "${TXT_FOLDER_REFUSED}"
+    ${EndIf}
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
 FunctionEnd
 
 ; Adds (after deleting) the firewall rule. Out: $Tmp = ok | declined | unconfirmed
@@ -165,6 +222,11 @@ Function AddFirewallRule
 FunctionEnd
 
 Section "Install"
+  ; The marker comes first: from here on this folder is ours, so an interrupted install can be repeated.
+  CreateDirectory "$INSTDIR"
+  FileOpen $0 "$INSTDIR\${MARKER}" w
+  FileWrite $0 "mithnah-install 1$\r$\nversion ${VERSION}$\r$\n"
+  FileClose $0
   Call StopMithnah
 
   ; app\ goes as a whole; so do the folders an interrupted update may have left.
@@ -254,6 +316,12 @@ Section "Uninstall"
   ; Remove only what we installed. User data in %APPDATA%\Mithnah stays.
   Delete "$SMPROGRAMS\Mithnah.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "Mithnah"
+  ; The folders below are removed as a whole, so only in a folder that is ours (marker, or the launcher we installed): an uninstall.exe that was
+  ; copied into somebody else's folder removes nothing there.
+  ${IfNot} ${FileExists} "$INSTDIR\${MARKER}"
+  ${AndIfNot} ${FileExists} "$INSTDIR\launcher.exe"
+    Goto un_folders_done
+  ${EndIf}
   Push $0
   StrCpy $0 "$INSTDIR\app"
   Call un.RemoveTree
@@ -266,6 +334,7 @@ Section "Uninstall"
   StrCpy $0 "$INSTDIR\update"
   Call un.RemoveTree
   Pop $0
+  un_folders_done:
 
   ; The firewall rule needs elevation to remove (one UAC prompt). /FIREWALL on the command line: always try (the rule may have been added by an
   ; earlier run whose state file is gone, and deleting a rule that does not exist is harmless). Otherwise only when this installation added it
@@ -284,6 +353,7 @@ Section "Uninstall"
   Delete "$INSTDIR\install-info.ini"
   Delete "$INSTDIR\launcher.exe"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\${MARKER}"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

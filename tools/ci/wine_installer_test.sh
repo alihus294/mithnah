@@ -18,18 +18,21 @@
 #   4  /S /FIREWALL: the install still succeeds and install-info.ini records an outcome (Wine has no real firewall: the outcome value is
 #      reported, not judged; the rule itself is asserted on the Windows runner, see tools/ci/installer_lifecycle.ps1)
 #   5  uninstall (silent): files, Run value, shortcut, uninstall key gone; %APPDATA%\Mithnah survives byte for byte
-#   6  custom folder with a space and a foreign file in it (/D=): install works, uninstall removes only our files and leaves the foreign file
+#   6  custom folders (/D=, with a space in the path): a non-empty folder that is not ours (a foreign file; the user's own app\ and update\) is REFUSED with
+#      exit code 3 and nothing in it changes; an empty, a new and an earlier-install-of-ours folder are accepted (marker .mithnah-install written);
+#      an upgrade there keeps the user's files; uninstall removes only ours (and the marker); an uninstall.exe copied into a foreign folder removes nothing
 # Not provable under Wine: the UAC prompt and its decline (ShellExecute "runas"), the real Windows Firewall, the Arabic installer UI.
 set -uo pipefail
 
 if [ "${1:-}" != "--inner" ]; then
-  new=""; old=""; outdir="out/wine-installer"; expect_tree=0
+  new=""; old=""; outdir="out/wine-installer"; expect_tree=0; only_custom=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --new) new="$(readlink -f "$2")"; shift 2;;
       --old) old="$(readlink -f "$2")"; shift 2;;
       --outdir) outdir="$2"; shift 2;;
       --expect-tree) expect_tree=1; shift;;
+      --only-custom-folder) only_custom=1; shift;;
       *) echo "unknown argument $1" >&2; exit 2;;
     esac
   done
@@ -38,7 +41,7 @@ if [ "${1:-}" != "--inner" ]; then
   mounts=(-v "$new":/in/new.exe:ro)
   [ -n "$old" ] && mounts+=(-v "$old":/in/old.exe:ro)
   here="$(cd "$(dirname "$0")" && pwd)"
-  exec docker run --rm -e EXPECT_TREE="$expect_tree" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$here":/ci:ro "${mounts[@]}" -v "$outdir":/out mithnah-wine \
+  exec docker run --rm -e EXPECT_TREE="$expect_tree" -e ONLY_CUSTOM="$only_custom" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$here":/ci:ro "${mounts[@]}" -v "$outdir":/out mithnah-wine \
     bash -c 'xvfb-run -a -s "-screen 0 1280x800x24" bash /ci/wine_installer_test.sh --inner; rc=$?; chown -R "$HOST_UID:$HOST_GID" /out; exit $rc'
 fi
 
@@ -90,6 +93,10 @@ assert_installed() {  # assert_installed <label> <expected version>
   check "$l: app/mithnah.exe"                      test -f "$INST/app/mithnah.exe"
   check "$l: app/platforms/qwindows.dll"           test -f "$INST/app/platforms/qwindows.dll"
   check "$l: uninstall.exe"                        test -f "$INST/uninstall.exe"
+  check "$l: install marker .mithnah-install"      test -f "$INST/.mithnah-install"
+  if [ "${EXPECT_TREE:-0}" = 1 ]; then   # the real staged tree (a stand-in tree has no content)
+    check "$l: content next to the exe (pack, data, time zones) and the licence notices are installed" bash -c "[ -s '$INST/app/content/content.pack' ] && [ -s '$INST/app/content/data/regions.json' ] && [ -s '$INST/app/content/data/cities.json' ] && [ -s '$INST/app/content/tz/manifest.json' ] && [ -s '$INST/app/content/tz/Asia/Baghdad' ] && [ -s '$INST/app/licenses/Qt-LGPL-3.0.txt' ] && [ -s '$INST/app/licenses/Source-offer.txt' ] && [ -s '$INST/app/licenses/NOTICES.txt' ]"
+  fi
   check "$l: stale file in app/ removed (no overlay)" test ! -e "$INST/app/stale-qt-plugin.dll"
   if [ "${EXPECT_TREE:-0}" = 1 ]; then
     check "$l: app/.mithnah-tree names version $v" bash -c "tr -d '\r' < '$INST/app/.mithnah-tree' | sed -n 1,2p | tr '\n' ' ' | grep -qx 'mithnah-tree 1 version $v '"
@@ -134,6 +141,93 @@ print(m.group(1).decode('utf-16le') if m else '')
 PY
 )"
 [ -n "$NEWVER" ] && pass "installer under test reports ProductVersion $NEWVER" || { bad "cannot read ProductVersion from the installer"; NEWVER="?"; }
+
+# ---- 6. custom folders (/D=): refused when somebody else's, accepted when empty / new / ours (defined here, called last; --only-custom-folder calls it alone) -----
+section_custom_folders() {
+  # /D= must be the LAST argument and must NOT be quoted, even with a space in it: Wine would quote an argv word that holds a space, so the
+  # command line is handed over verbatim through cmd (start /wait makes cmd wait for the installer and hands its exit code on).
+  custom_install() {  # custom_install <windows path> [extra args before /D=]
+    local dir="$1"; shift
+    timeout 240 wine cmd /c "start /wait Z:\\in\\new.exe /S $* /D=$dir" >>"$LOG" 2>&1
+  }
+  custom_uninstall() {  # custom_uninstall <unix folder holding uninstall.exe>
+    timeout 120 wine "$1/uninstall.exe" /S >>"$LOG" 2>&1
+    for _ in $(seq 1 30); do [ -e "$1/uninstall.exe" ] || break; sleep 1; done
+  }
+  CUSTOM_WIN='C:\Test Folder\Mithnah'
+  CUSTOM="$(winepath -u "$CUSTOM_WIN")"
+  rm -rf "$CUSTOM"
+  run_before="$(regval "$RUNKEY" Mithnah)"
+
+  # 6a. a non-empty folder that is not ours (a foreign file): refused, nothing changed
+  mkdir -p "$CUSTOM"; echo mine > "$CUSTOM/not-ours.txt"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "custom folder with a foreign file: installer refuses (rc=$rc, want 3)" test $rc -eq 3
+  check "custom folder refused: nothing installed (no launcher.exe, app, uninstall.exe, marker)" bash -c "[ ! -e '$CUSTOM/launcher.exe' ] && [ ! -e '$CUSTOM/app' ] && [ ! -e '$CUSTOM/uninstall.exe' ] && [ ! -e '$CUSTOM/.mithnah-install' ] && [ ! -e '$CUSTOM/install-info.ini' ]"
+  check "custom folder refused: the foreign file is untouched" test "$(cat "$CUSTOM/not-ours.txt")" = mine
+  check "custom folder refused: Run value not changed" test "$(regval "$RUNKEY" Mithnah)" = "$run_before"
+  check "custom folder refused: no uninstall key written for it" bash -c "[ \"\$(wine reg query '$UNKEY' /v InstallLocation 2>/dev/null | tr -d '\r' | grep -c 'Test Folder')\" = 0 ]"
+
+  # 6b. the user's own folder called app\ (the installer removes app\ on an upgrade): refused, and the user's file in it survives
+  rm -rf "$CUSTOM"; mkdir -p "$CUSTOM/app" "$CUSTOM/update"; echo precious > "$CUSTOM/app/thesis.docx"; echo precious > "$CUSTOM/update/notes.txt"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "custom folder holding the user's own app\\ and update\\: refused (rc=$rc, want 3)" test $rc -eq 3
+  check "custom folder refused: app\\thesis.docx and update\\notes.txt survive" bash -c "[ \"\$(cat '$CUSTOM/app/thesis.docx')\" = precious ] && [ \"\$(cat '$CUSTOM/update/notes.txt')\" = precious ]"
+
+  # 6c. an existing EMPTY folder: installed; the marker is written
+  rm -rf "$CUSTOM"; mkdir -p "$CUSTOM"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "empty custom folder: install rc=0 (rc=$rc)" test $rc -eq 0
+  check "empty custom folder: launcher.exe and app/mithnah.exe there" bash -c "[ -f '$CUSTOM/launcher.exe' ] && [ -f '$CUSTOM/app/mithnah.exe' ]"
+  check "empty custom folder: marker .mithnah-install written (names the version)" bash -c "tr -d '\r' < '$CUSTOM/.mithnah-install' | grep -qx 'mithnah-install 1' && tr -d '\r' < '$CUSTOM/.mithnah-install' | grep -qx 'version $NEWVER'"
+  check "empty custom folder: Run value points into it" test "$(regval "$RUNKEY" Mithnah)" = "\"$CUSTOM_WIN\\launcher.exe\""
+
+  # 6d. our folder again (marker) with the user's files added: upgrade works, the user's files stay
+  echo mine > "$CUSTOM/not-ours.txt"; mkdir -p "$CUSTOM/Documents"; echo precious > "$CUSTOM/Documents/a.txt"
+  echo old > "$CUSTOM/app/stale-qt-plugin.dll"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "our custom folder with a foreign file: upgrade rc=0 (rc=$rc)" test $rc -eq 0
+  check "our custom folder: stale file in app/ removed, foreign files untouched" bash -c "[ ! -e '$CUSTOM/app/stale-qt-plugin.dll' ] && [ \"\$(cat '$CUSTOM/not-ours.txt')\" = mine ] && [ \"\$(cat '$CUSTOM/Documents/a.txt')\" = precious ]"
+
+  # 6e. an install of ours from before the marker existed (launcher.exe + app\mithnah.exe + uninstall.exe, no marker): accepted
+  rm -f "$CUSTOM/.mithnah-install"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "earlier install of ours without a marker: accepted (rc=$rc)" test $rc -eq 0
+  check "earlier install of ours: the marker is written now" test -f "$CUSTOM/.mithnah-install"
+
+  # 6f. uninstall: our files and the marker go, the user's files stay
+  custom_uninstall "$CUSTOM"
+  check "custom folder uninstall: launcher.exe, app\\, uninstall.exe and the marker removed" bash -c "[ ! -e '$CUSTOM/launcher.exe' ] && [ ! -e '$CUSTOM/app' ] && [ ! -e '$CUSTOM/uninstall.exe' ] && [ ! -e '$CUSTOM/.mithnah-install' ]"
+  check "custom folder uninstall: the foreign files are still there" bash -c "[ \"\$(cat '$CUSTOM/not-ours.txt')\" = mine ] && [ \"\$(cat '$CUSTOM/Documents/a.txt')\" = precious ]"
+  check "custom folder uninstall: user data still intact" data_intact
+
+  # 6g. a folder that does not exist yet: created and installed; an empty folder is removed again by the uninstall
+  rm -rf "$CUSTOM"
+  custom_install "$CUSTOM_WIN"; rc=$?
+  check "new custom folder: install rc=0 (rc=$rc)" test $rc -eq 0
+  custom_uninstall "$CUSTOM"
+  check "new custom folder: uninstall leaves nothing behind" test ! -e "$CUSTOM"
+
+  # 6h. an uninstall.exe copied into somebody else's folder removes nothing there
+  FOREIGN_WIN='C:\Somebody Else'
+  FOREIGN="$(winepath -u "$FOREIGN_WIN")"
+  rm -rf "$FOREIGN"; mkdir -p "$FOREIGN/app"; echo precious > "$FOREIGN/app/keep.txt"; echo precious > "$FOREIGN/readme.txt"
+  rm -rf "$CUSTOM"; custom_install "$CUSTOM_WIN"; cp "$CUSTOM/uninstall.exe" "$FOREIGN/uninstall.exe"
+  custom_uninstall "$CUSTOM"; sleep 1
+  timeout 120 wine "$FOREIGN/uninstall.exe" /S >>"$LOG" 2>&1
+  for _ in $(seq 1 15); do [ -e "$FOREIGN/uninstall.exe" ] || break; sleep 1; done
+  check "uninstall.exe in a foreign folder: the foreign app\\keep.txt and readme.txt survive" bash -c "[ \"\$(cat '$FOREIGN/app/keep.txt')\" = precious ] && [ \"\$(cat '$FOREIGN/readme.txt')\" = precious ]"
+  rm -rf "$FOREIGN" "$CUSTOM"
+}
+
+if [ "${ONLY_CUSTOM:-0}" = 1 ]; then
+  echo "NOTE  --only-custom-folder: only section 6 (the /D= rules) runs"
+  seed_user_data
+  section_custom_folders
+  echo
+  if [ $fail -eq 0 ]; then echo "RESULT: PASS (wine installer, custom folder rules)"; else echo "RESULT: FAIL (installer log: $LOG)"; fi
+  exit $fail
+fi
 
 # ---- 1. [old ->] new --------------------------------------------------------------------------------------------------------------
 seed_user_data
@@ -208,21 +302,7 @@ check "uninstall: uninstall key gone"            bash -c "! wine reg query '$UNK
 check "uninstall: Start Menu shortcut gone"      test -z "$(find "$WINEPREFIX/drive_c" -iname Mithnah.lnk | head -1)"
 check "uninstall: %APPDATA%\\Mithnah survives byte for byte" data_intact
 
-# ---- 6. custom folder with a space and a foreign file ---------------------------------------------------------------------------------
-CUSTOM_WIN='C:\Test Folder\Mithnah'
-CUSTOM="$(winepath -u "$CUSTOM_WIN")"
-mkdir -p "$CUSTOM"; echo mine > "$CUSTOM/not-ours.txt"
-# /D= must be the LAST argument and must NOT be quoted, even with a space in it: Wine would quote an argv word that holds a space, so the
-# command line is handed over verbatim through cmd (start /wait makes cmd wait for the installer).
-timeout 240 wine cmd /c "start /wait Z:\\in\\new.exe /S /D=$CUSTOM_WIN" >>"$LOG" 2>&1; rc=$?
-check "custom folder: install rc=0 (rc=$rc)" test $rc -eq 0
-check "custom folder: launcher.exe and app/mithnah.exe there" bash -c "[ -f '$CUSTOM/launcher.exe' ] && [ -f '$CUSTOM/app/mithnah.exe' ]"
-check "custom folder: Run value points into it"  test "$(regval "$RUNKEY" Mithnah)" = "\"$CUSTOM_WIN\\launcher.exe\""
-timeout 120 wine "$CUSTOM/uninstall.exe" /S >>"$LOG" 2>&1
-for _ in $(seq 1 60); do [ -e "$CUSTOM/launcher.exe" ] || break; sleep 1; done
-check "custom folder: our files removed"         bash -c "[ ! -e '$CUSTOM/launcher.exe' ] && [ ! -e '$CUSTOM/app' ] && [ ! -e '$CUSTOM/uninstall.exe' ]"
-check "custom folder: the foreign file is still there" test -f "$CUSTOM/not-ours.txt"
-check "custom folder: user data still intact"    data_intact
+section_custom_folders
 
 echo
 if [ $fail -eq 0 ]; then echo "RESULT: PASS (wine installer lifecycle)"; else echo "RESULT: FAIL (see FAIL lines above; installer log: $LOG)"; fi
