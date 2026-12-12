@@ -289,7 +289,7 @@ jobs:
             $f = $e.file -replace '\\', '/'
             $files += $f
             $need = $platform
-            if ($f -notmatch '/core/third_party/') { $need = $platform + $warn }   # vendored code keeps its upstream warning level
+            if ($f -notmatch '/(core|app)/third_party/') { $need = $platform + $warn }   # vendored code keeps its upstream warning level
             $missing = $need | Where-Object { $e.command -notmatch ('(^| )' + [regex]::Escape($_) + '( |$)') }
             if ($missing) { "W2 FAIL: $f is missing: $($missing -join ' ')"; $bad++ }
             $n++
@@ -300,7 +300,7 @@ jobs:
             if (-not ($files | Where-Object { $_ -like "*/$u" })) { "W2 FAIL: no compile command for $u"; $bad++ }
           }
           if ($bad) { throw "W2 FAIL: $bad problem(s) in $n compile commands" }
-          "W2 PASS: all $n compile commands carry [$($platform -join ' ')] (+ [$($warn -join ' ')] outside core/third_party)"
+          "W2 PASS: all $n compile commands carry [$($platform -join ' ')] (+ [$($warn -join ' ')] outside core/third_party and app/third_party)"
 
       - name: W2 - PE headers of every built executable are exactly Windows 7 (OS/subsystem 6.1, i386, DEP, ASLR)
         shell: pwsh

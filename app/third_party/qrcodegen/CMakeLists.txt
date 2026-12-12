@@ -3,3 +3,5 @@
 add_library(qrcodegen STATIC qrcodegen.c)
 target_include_directories(qrcodegen PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 mithnah_third_party_defaults(qrcodegen)
+# Plain C: no moc. Without this AUTOMOC adds a generated file outside any third_party folder, which the W2 flag check then refuses.
+set_target_properties(qrcodegen PROPERTIES AUTOMOC OFF)
