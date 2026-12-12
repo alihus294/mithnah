@@ -1,0 +1,726 @@
+#include "remote/server/remote_server.h"
+
+#include <QCryptographicHash>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QLoggingCategory>
+#include <QMap>
+
+#include <algorithm>
+#include <limits>
+#include <memory>
+
+#include "remote/server/wire.h"
+#include "security/pin.h"
+
+Q_LOGGING_CATEGORY(lcRemote, "mithnah.remote")
+
+namespace mithnah::remote {
+
+namespace {
+
+std::function<qint64()> steadyClock() {
+    auto timer = std::make_shared<QElapsedTimer>();
+    timer->start();
+    return [timer] { return timer->elapsed(); };
+}
+
+RemoteOptions withDefaults(RemoteOptions o) {
+    if (!o.addresses) o.addresses = localPrivateAddresses;
+    if (!o.monotonicMs) o.monotonicMs = steadyClock();
+    return o;
+}
+
+constexpr unsigned kAllTopics = 0x7;
+
+}  // namespace
+
+RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObject* parent)
+    : QObject(parent), deps_(deps), options_(withDefaults(std::move(options))), assets_(WebAssets::embedded()), ipLimiter_(options_.limits),
+      pairing_(deps.random, options_.limits) {
+    connect(&addressTimer_, &QTimer::timeout, this, &RemoteServer::checkAddresses);
+    connect(&deviceTimer_, &QTimer::timeout, this, [this] { (void)deps_.secrets.pruneExpiredDevices(); });
+    pairingTimer_.setSingleShot(true);
+    connect(&pairingTimer_, &QTimer::timeout, this, &RemoteServer::runPairingTick);
+    timeProposalTimer_.setSingleShot(true);
+    connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireTimeProposal);
+    // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
+    connect(&deps_.state, &appstate::AppState::changed, this, [this](int topic, qint64) { onTopicChanged(topic); }, Qt::DirectConnection);
+    connect(&deps_.secrets, &security::SecretsStore::deviceRemoved, this, &RemoteServer::onDeviceRemoved, Qt::DirectConnection);
+    connect(&deps_.config, &config::ConfigStore::changed, this, [this](const config::ConfigChange&) { refreshDashboard(); }, Qt::DirectConnection);
+}
+
+RemoteServer::~RemoteServer() {
+    stop();
+    // The connections are children, but they must go while this object is still whole.
+    const QList<Connection*> left = findChildren<Connection*>(QString(), Qt::FindDirectChildrenOnly);
+    connections_.clear();
+    qDeleteAll(left);
+}
+
+// --- listening ------------------------------------------------------------------------------------------------------------------------------
+
+QVector<QHostAddress> RemoteServer::wantedAddresses() const { return rankPrivateAddresses(options_.addresses()); }
+
+QTcpServer* RemoteServer::listenOn(const QHostAddress& address, quint16 port, bool& inUse) {
+    auto* listener = new QTcpServer(this);
+    if (!listener->listen(address, port)) {
+        inUse = listener->serverError() == QAbstractSocket::AddressInUseError;
+        delete listener;
+        return nullptr;
+    }
+    connect(listener, &QTcpServer::newConnection, this, [this, listener] { acceptFrom(listener); });
+    listeners_.insert(address, listener);
+    return listener;
+}
+
+void RemoteServer::closeListeners() {
+    for (QTcpServer* l : qAsConst(listeners_)) {
+        l->close();
+        l->deleteLater();
+    }
+    listeners_.clear();
+    bound_.clear();
+    allowedHosts_.clear();
+}
+
+common::Status RemoteServer::bindAll(const QVector<QHostAddress>& addresses) {
+    const QHostAddress loopback(QHostAddress::LocalHost);
+    for (int attempt = 0; attempt < options_.limits.portAttempts; ++attempt) {
+        closeListeners();
+        bool inUse = false;
+        const int candidate = options_.port == 0 ? 0 : options_.port + attempt;
+        if (candidate > 65535) break;
+        const QTcpServer* first = listenOn(loopback, static_cast<quint16>(candidate), inUse);
+        if (first == nullptr) continue;
+        port_ = first->serverPort();
+        bool portTaken = false;
+        for (const QHostAddress& a : addresses) {
+            inUse = false;
+            if (listenOn(a, port_, inUse) != nullptr) bound_.append(a);
+            else if (inUse) portTaken = true;  // the port must be the same everywhere; an address that vanished meanwhile is skipped
+        }
+        if (portTaken) continue;
+        qCInfo(lcRemote).noquote().nospace() << "event=remote.listen result=ok port=" << port_ << " private_addresses=" << bound_.size();
+        return common::Status();
+    }
+    closeListeners();
+    qCWarning(lcRemote) << "event=remote.listen result=failed";
+    return common::Error{"remote.listen_failed", "no port could be bound"};
+}
+
+void RemoteServer::addressesChanged() {
+    allowedHosts_.clear();
+    const QByteArray port = ':' + QByteArray::number(port_);
+    if (listening()) {
+        allowedHosts_.insert("127.0.0.1" + port);
+        allowedHosts_.insert("localhost" + port);
+        for (const QHostAddress& a : qAsConst(bound_)) allowedHosts_.insert(a.toString().toLatin1() + port);
+    }
+    if (url() == lastUrl_) return;
+    lastUrl_ = url();
+    refreshDashboard();
+    emit urlChanged();
+}
+
+common::Status RemoteServer::start() {
+    if (running_) return common::Status();
+    running_ = true;
+    const common::Status bound = bindAll(wantedAddresses());
+    addressesChanged();
+    refreshDashboard();
+    addressTimer_.start(options_.limits.addressPollMs);
+    deviceTimer_.start(options_.limits.deviceExpiryPollMs);
+    return bound;
+}
+
+void RemoteServer::stop() {
+    if (!running_) return;
+    running_ = false;
+    addressTimer_.stop();
+    deviceTimer_.stop();
+    pairingTimer_.stop();
+    if (pairing_.isOpen()) {
+        pairing_.close();
+        emit pairingChanged();
+    }
+    if (pendingTime_) {
+        deps_.time.discardProposal();
+        endTimeProposal();
+    }
+    closeListeners();
+    lastUrl_.clear();
+    const QList<ConnectionId> ids = connections_.keys();
+    for (const ConnectionId id : ids) {
+        Connection* c = find(id);
+        if (c == nullptr) continue;
+        if (c->phase() == Connection::Phase::Authed) closeSession(id, "server_shutdown", close_code::kShutdown);
+        else c->abortNow();
+    }
+}
+
+void RemoteServer::checkAddresses() {
+    if (!running_) return;
+    const QVector<QHostAddress> wanted = wantedAddresses();
+    if (!listening()) {
+        if (bindAll(wanted).ok()) addressesChanged();
+        return;
+    }
+    if (wanted == bound_) return;
+    const QVector<QHostAddress> before = bound_;
+    for (const QHostAddress& a : before) {
+        if (wanted.contains(a)) continue;
+        if (QTcpServer* l = listeners_.take(a)) {
+            l->close();
+            l->deleteLater();
+        }
+        bound_.removeAll(a);
+        const QList<ConnectionId> ids = connections_.keys();
+        for (const ConnectionId id : ids) {
+            Connection* c = find(id);
+            if (c != nullptr && c->local() == a) c->abortNow();  // the address is gone: no close frame can arrive
+        }
+    }
+    bool portTaken = false;
+    for (const QHostAddress& a : wanted) {
+        if (listeners_.contains(a)) continue;
+        bool inUse = false;
+        if (listenOn(a, port_, inUse) != nullptr) bound_.append(a);
+        portTaken = portTaken || inUse;
+    }
+    bound_ = rankPrivateAddresses(bound_);
+    // Another program holds our port on the only address phones can use: move everything to another port. Otherwise the address is
+    // simply tried again at the next poll.
+    if (portTaken && bound_.isEmpty()) (void)bindAll(wanted);
+    addressesChanged();
+}
+
+QString RemoteServer::url() const { return urls().value(0); }
+
+QStringList RemoteServer::urls() const {
+    QStringList out;
+    if (!listening()) return out;
+    for (const QHostAddress& a : bound_) out << QStringLiteral("http://%1:%2/").arg(a.toString()).arg(port_);
+    if (out.isEmpty()) out << QStringLiteral("http://127.0.0.1:%1/").arg(port_);
+    return out;
+}
+
+void RemoteServer::acceptFrom(QTcpServer* listener) {
+    while (QTcpSocket* socket = listener->nextPendingConnection()) {
+        ++stats_.accepted;
+        const QHostAddress ip = socket->peerAddress();
+        int fromIp = 0;
+        for (const Connection* c : qAsConst(connections_)) {
+            if (c->phase() != Connection::Phase::Authed && c->peer() == ip) ++fromIp;
+        }
+        if (fromIp >= options_.limits.maxPreAuthPerIp) {
+            ++stats_.refusedPerIp;
+            socket->abort();
+            socket->deleteLater();
+            continue;
+        }
+        const ConnectionId id = nextId_++;
+        connections_.insert(id, new Connection(id, socket, *this, options_.limits, this));
+        enforcePreAuthTotal();
+    }
+}
+
+void RemoteServer::enforcePreAuthTotal() {
+    while (true) {
+        QHash<QHostAddress, QVector<ConnectionId>> byIp;
+        int total = 0;
+        for (const Connection* c : qAsConst(connections_)) {
+            if (c->phase() == Connection::Phase::Authed) continue;
+            byIp[c->peer()].append(c->id());
+            ++total;
+        }
+        if (total <= options_.limits.maxPreAuthTotal) return;
+        ConnectionId victim = 0;
+        int most = 0;
+        for (const QVector<ConnectionId>& ids : qAsConst(byIp)) {
+            const ConnectionId oldest = *std::min_element(ids.begin(), ids.end());
+            if (ids.size() > most || (ids.size() == most && oldest < victim)) {
+                most = ids.size();
+                victim = oldest;
+            }
+        }
+        ++stats_.evictedPreAuth;
+        connections_.value(victim)->abortNow();  // removes itself from the table (connectionGone)
+    }
+}
+
+// --- ConnectionHost -------------------------------------------------------------------------------------------------------------------------
+
+Connection* RemoteServer::find(ConnectionId id) const {
+    Connection* c = connections_.value(id, nullptr);
+    return c == nullptr || c->closing() ? nullptr : c;
+}
+
+HttpDecision RemoteServer::connectionHead(ConnectionId, const std::optional<HttpHead>& head, bool trailingBytes) {
+    HttpDecision d;
+    if (head) {
+        d = routeRequest(*head, allowedHosts_, assets_, trailingBytes);
+    } else {
+        d.status = 400;
+        d.response = errorResponse(400);
+    }
+    if (d.upgrade) ++stats_.upgrades;
+    else ++stats_.httpResponses;
+    return d;
+}
+
+void RemoteServer::connectionText(ConnectionId id, const QString& text) {
+    const Connection* c = find(id);
+    if (c == nullptr) return;
+    if (c->phase() == Connection::Phase::PreAuth) preAuthText(id, text);
+    else if (c->phase() == Connection::Phase::Authed) authedText(id, text);
+}
+
+void RemoteServer::connectionAuthTimeout(ConnectionId id) {
+    if (find(id) == nullptr) return;
+    ++stats_.authTimeouts;
+    refuseAuth(id, ErrorCode::AuthRequired, QString(), ErrorExtras(), close_code::kAuth, Counted::Yes);
+}
+
+void RemoteServer::connectionViolation(ConnectionId id) { countFailure(id); }
+
+void RemoteServer::connectionWritable(ConnectionId id) {
+    if (holdPushes_ == 0) flushPushes(id);
+}
+
+void RemoteServer::connectionGone(ConnectionId id) {
+    if (Connection* c = connections_.take(id)) c->deleteLater();
+}
+
+// --- sending --------------------------------------------------------------------------------------------------------------------------------
+
+void RemoteServer::send(ConnectionId id, const char* type, const QJsonObject& payload, const QString& re) {
+    Connection* c = find(id);
+    if (c == nullptr) return;
+    QJsonObject o;
+    o.insert(QStringLiteral("v"), kProtocolVersion);
+    o.insert(QStringLiteral("type"), QString::fromLatin1(type));
+    o.insert(QStringLiteral("id"), QStringLiteral("s%1").arg(nextMessageId_++));
+    if (!re.isEmpty()) o.insert(QStringLiteral("re"), re);
+    o.insert(QStringLiteral("payload"), payload);
+    const QByteArray bytes = QJsonDocument(o).toJson(QJsonDocument::Compact);
+    if (options_.checkOutgoing) {
+        if (const auto where = checkServerMessage(bytes)) {
+            ++stats_.outgoingInvalid;
+            qCCritical(lcRemote).noquote().nospace() << "event=remote.outgoing_invalid type=" << type << " at=" << *where;
+        }
+    }
+    c->sendText(QString::fromUtf8(bytes));
+}
+
+void RemoteServer::sendError(ConnectionId id, ErrorCode code, const QString& re, const ErrorExtras& x) {
+    QJsonObject p;
+    p.insert(QStringLiteral("code"), QString::fromLatin1(codeName(code)));
+    p.insert(QStringLiteral("messageAr"), messageAr(code));
+    if (x.retryAfterSec) p.insert(QStringLiteral("retryAfterSec"), *x.retryAfterSec);
+    if (x.attemptsLeft) p.insert(QStringLiteral("attemptsLeft"), *x.attemptsLeft);
+    if (x.distanceKm) p.insert(QStringLiteral("distanceKm"), *x.distanceKm);
+    if (x.currentRev) p.insert(QStringLiteral("currentRev"), *x.currentRev);
+    if (!x.field.isEmpty()) p.insert(QStringLiteral("field"), x.field);
+    send(id, "error", p, re);
+}
+
+void RemoteServer::sendSnapshot(ConnectionId id, const QString& re) {
+    Connection* c = find(id);
+    if (c == nullptr) return;
+    c->session.dirtyTopics = 0;  // the snapshot carries every topic as of now
+    const appstate::AppSnapshot s = deps_.state.snapshot();
+    QJsonObject p;
+    p.insert(QStringLiteral("epoch"), s.epoch);
+    p.insert(QStringLiteral("rev"), s.rev);
+    p.insert(QStringLiteral("dashboard"), dashboard());
+    p.insert(QStringLiteral("slideshow"), slideshowJson(s.slideshow));
+    p.insert(QStringLiteral("tracker"), trackerJson(s.tracker));
+    send(id, "state.snapshot", p, re);
+}
+
+void RemoteServer::closeSession(ConnectionId id, const char* reason, int closeCode) {
+    QJsonObject p;
+    p.insert(QStringLiteral("reason"), QString::fromLatin1(reason));
+    send(id, "session.closing", p);
+    if (Connection* c = find(id)) c->closeWith(closeCode);
+}
+
+void RemoteServer::onTopicChanged(int topic) {
+    for (Connection* c : qAsConst(connections_)) {
+        if (!c->closing() && c->phase() == Connection::Phase::Authed) c->session.dirtyTopics |= (1u << topic) & kAllTopics;
+    }
+    if (holdPushes_ == 0) flushPushes();
+}
+
+void RemoteServer::flushPushes() {
+    const QList<ConnectionId> ids = connections_.keys();  // a send can end a connection and change the table
+    for (const ConnectionId id : ids) flushPushes(id);
+}
+
+void RemoteServer::flushPushes(ConnectionId id) {
+    for (int t = 0; t < 3; ++t) {
+        Connection* c = find(id);
+        if (c == nullptr || c->phase() != Connection::Phase::Authed || !c->canPush()) return;  // what is left goes out on connectionWritable
+        if ((c->session.dirtyTopics & (1u << t)) == 0) continue;
+        c->session.dirtyTopics &= ~(1u << t);
+        // The newest state, with the rev of that topic's last change: an older unsent version was never queued, so it is replaced.
+        const auto topic = static_cast<appstate::Topic>(t);
+        const char* type = "state.dashboard";
+        QJsonObject body;
+        if (topic == appstate::Topic::Dashboard) {
+            body = dashboard();
+        } else if (topic == appstate::Topic::Slideshow) {
+            type = "state.slideshow";
+            body = slideshowJson(deps_.state.slideshow().snapshot());
+        } else {
+            type = "state.tracker";
+            body = trackerJson(deps_.state.tracker().snapshot());
+        }
+        QJsonObject p;
+        p.insert(QStringLiteral("epoch"), deps_.state.epoch());
+        p.insert(QStringLiteral("rev"), deps_.state.topicRev(topic));
+        p.insert(QString::fromLatin1(appstate::topicName(topic)), body);
+        send(id, type, p);
+    }
+}
+
+QJsonObject RemoteServer::dashboard() const {
+    QJsonObject d = deps_.wall.dashboard();
+    QJsonObject connection;
+    const QString address = url();
+    connection.insert(QStringLiteral("url"), address.isEmpty() ? QStringLiteral("http://127.0.0.1:%1/").arg(port_) : address);
+    d.insert(QStringLiteral("connection"), connection);
+    return d;
+}
+
+void RemoteServer::refreshDashboard() {
+    QJsonObject d = dashboard();
+    d.remove(QStringLiteral("serverTimeUtcMs"));  // moves by itself; not a change
+    QByteArray bytes = QJsonDocument(d).toJson(QJsonDocument::Compact);
+    bytes += QByteArray::number(clockChanges_);
+    (void)deps_.state.dashboardChanged(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256));
+}
+
+QSet<QString> RemoteServer::connectedDevices() const {
+    QSet<QString> out;
+    for (const Connection* c : connections_) {
+        if (!c->closing() && c->phase() == Connection::Phase::Authed) out.insert(c->deviceId());
+    }
+    return out;
+}
+
+// --- pairing ----------------------------------------------------------------------------------------------------------------------------------
+
+void RemoteServer::schedulePairingTick() {
+    const qint64 due = pairing_.nextTickInMs(now());
+    if (due < 0) pairingTimer_.stop();
+    else pairingTimer_.start(static_cast<int>(qMin<qint64>(due + 1, std::numeric_limits<int>::max())));
+}
+
+void RemoteServer::runPairingTick() {
+    const bool changed = pairing_.tick(now());
+    schedulePairingTick();
+    if (changed) emit pairingChanged();
+}
+
+bool RemoteServer::openPairing() {
+    const bool open = pairing_.open(now());
+    schedulePairingTick();
+    emit pairingChanged();
+    return open;
+}
+
+void RemoteServer::closePairing() {
+    if (!pairing_.isOpen()) return;
+    pairing_.close();
+    schedulePairingTick();
+    emit pairingChanged();
+}
+
+PairingView RemoteServer::pairing() const { return pairing_.view(now()); }
+
+QString RemoteServer::pairingUrl() const {
+    const PairingView v = pairing();
+    return v.open && listening() ? url() + QStringLiteral("#p=") + v.token : QString();
+}
+
+// --- auth (README 3.3, "pre-auth evaluation order"; step numbers below are that list's) -----------------------------------------------------
+
+void RemoteServer::countFailure(ConnectionId id) {
+    const Connection* c = connections_.value(id, nullptr);  // also while closing: the failure is the reason it closes
+    if (c == nullptr) return;
+    ++stats_.authFailures;
+    if (ipLimiter_.failure(c->peer(), now())) {
+        ++stats_.ipBackoffs;
+        qCInfo(lcRemote) << "event=remote.auth_backoff";
+    }
+}
+
+void RemoteServer::refuseAuth(ConnectionId id, ErrorCode code, const QString& re, const ErrorExtras& extras, int closeCode, Counted counted) {
+    if (counted == Counted::Yes) countFailure(id);
+    sendError(id, code, re, extras);
+    if (Connection* c = find(id)) c->closeWith(closeCode);
+}
+
+void RemoteServer::preAuthText(ConnectionId id, const QString& text) {
+    const Connection* c = find(id);  // step 1 (closing) was checked by the caller; step 2 (size) is QWebSocket's
+    if (c == nullptr) return;
+    // 3
+    const qint64 blocked = ipLimiter_.blockedForMs(c->peer(), now());
+    if (blocked > 0) {
+        ErrorExtras x;
+        x.retryAfterSec = secondsCeil(blocked);
+        refuseAuth(id, ErrorCode::RateLimited, QString(), x, close_code::kAuth, Counted::No);
+        return;
+    }
+    // 4, 5
+    const ClientFrame frame = parseClientFrame(text);
+    if (frame.refused) {
+        refuseAuth(id, *frame.refused, frame.id, ErrorExtras(), close_code::kBadMessage, Counted::Yes);
+        return;
+    }
+    // 6: every other type, known, reserved or unknown, gets the same answer, and its payload is never looked at
+    if (classifyType(frame.type) != TypeClass::Auth) {
+        refuseAuth(id, ErrorCode::AuthRequired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
+        return;
+    }
+    // 7
+    if (const auto field = checkClientPayload(frame.type, frame.payload)) {
+        ErrorExtras x;
+        x.field = *field;
+        refuseAuth(id, ErrorCode::InvalidPayload, frame.id, x, close_code::kBadMessage, Counted::Yes);
+        return;
+    }
+    // 8, 9
+    if (frame.type == QLatin1String("auth.pair")) authPair(id, frame);
+    else authResume(id, frame);
+}
+
+void RemoteServer::storeFailure(ConnectionId id, const common::Error& error, const QString& re) {
+    // secrets.json is locked, unreadable or full: closed, with "try again shortly" (phase 4-6 ruling 7). The phone did nothing wrong.
+    ErrorExtras x;
+    const std::int64_t due = deps_.secrets.retryDueInMs();
+    x.retryAfterSec = secondsCeil(due > 0 ? due : 1000);
+    qCWarning(lcRemote).noquote().nospace() << "event=remote.auth result=store_error code=" << QString::fromStdString(error.code);
+    refuseAuth(id, ErrorCode::Busy, re, x, close_code::kAuth, Counted::No);
+}
+
+RemoteServer::Room RemoteServer::findRoom(const QString& deviceId) const {
+    QMap<QString, QVector<ConnectionId>> byDevice;  // ids ascending = oldest accepted first
+    int total = 0;
+    for (const Connection* c : connections_) {
+        if (c->closing() || c->phase() != Connection::Phase::Authed) continue;
+        byDevice[c->deviceId()].append(c->id());
+        ++total;
+    }
+    for (QVector<ConnectionId>& ids : byDevice) std::sort(ids.begin(), ids.end());
+    Room room;
+    const QVector<ConnectionId> own = deviceId.isEmpty() ? QVector<ConnectionId>() : byDevice.value(deviceId);
+    if (own.size() >= options_.limits.maxAuthedPerDevice) {
+        room.available = true;
+        room.closeFirst = own.first();
+        room.replaced = true;
+        return room;
+    }
+    if (total < options_.limits.maxAuthed) {
+        room.available = true;
+        return room;
+    }
+    // Full (ruling 12): the oldest idle connection of the device holding the most. A tie goes to the device whose oldest idle
+    // connection was accepted first. Devices holding fewer are never looked at.
+    int most = 0;
+    for (const QVector<ConnectionId>& ids : qAsConst(byDevice)) most = qMax(most, ids.size());
+    qint64 soonest = std::numeric_limits<qint64>::max();
+    for (const QVector<ConnectionId>& ids : qAsConst(byDevice)) {
+        if (ids.size() != most) continue;
+        for (const ConnectionId id : ids) {
+            const qint64 untilIdle = options_.limits.idleMs - (now() - connections_.value(id)->session.lastMessageMs);
+            soonest = qMin(soonest, untilIdle);
+            if (untilIdle <= 0 && (room.closeFirst == 0 || id < room.closeFirst)) room.closeFirst = id;
+        }
+    }
+    room.available = room.closeFirst != 0;
+    room.retryInMs = qMax<qint64>(soonest, 1);
+    return room;
+}
+
+void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
+    runPairingTick();
+    const QString method = frame.payload.value(QStringLiteral("method")).toString();
+    // 8a
+    if (!pairing_.isOpen()) {
+        refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
+        return;
+    }
+    // 8b, before any secret is compared. Removing expired devices can close connections of theirs, never this one.
+    const common::Result<QVector<QString>> pruned = deps_.secrets.pruneExpiredDevices();
+    if (!pruned.ok()) {
+        storeFailure(id, pruned.error(), frame.id);
+        return;
+    }
+    if (deps_.secrets.devices().size() >= security::kMaxDevices) {
+        refuseAuth(id, ErrorCode::Busy, frame.id, ErrorExtras(), close_code::kAuth, Counted::No);
+        return;
+    }
+    if (method == QLatin1String("code")) {
+        // 8c
+        const qint64 blocked = pairing_.codeBlockedForMs(now());
+        if (blocked > 0) {
+            ErrorExtras x;
+            x.retryAfterSec = secondsCeil(blocked);
+            refuseAuth(id, ErrorCode::RateLimited, frame.id, x, close_code::kAuth, Counted::No);
+            return;
+        }
+        // 8d
+        const Pairing::CodeResult result = pairing_.tryCode(frame.payload.value(QStringLiteral("code")).toString(), now());
+        if (result != Pairing::CodeResult::Match) {
+            ErrorExtras x;
+            if (result == Pairing::CodeResult::Wrong) x.attemptsLeft = pairing_.attemptsLeft();
+            const qint64 tripped = pairing_.codeBlockedForMs(now());
+            if (tripped > 0) x.retryAfterSec = secondsCeil(tripped);
+            schedulePairingTick();
+            refuseAuth(id, result == Pairing::CodeResult::Wrong ? ErrorCode::AuthFailed : ErrorCode::PairCodeLocked, frame.id, x,
+                       close_code::kAuth, Counted::Yes);
+            emit pairingChanged();
+            return;
+        }
+    } else if (!pairing_.tokenMatches(frame.payload.value(QStringLiteral("pairToken")).toString())) {
+        refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
+        return;
+    }
+    // 8e: nothing is consumed and no device is created unless there is room
+    const Room room = findRoom(QString());
+    if (!room.available) {
+        ++stats_.serverFull;
+        ErrorExtras x;
+        x.retryAfterSec = secondsCeil(room.retryInMs);
+        refuseAuth(id, ErrorCode::ServerFull, frame.id, x, close_code::kServerFull, Counted::No);
+        return;
+    }
+    // 8f and 9. The record is written first: if the disk refuses, the secrets stay valid and the operator simply tries again. All of
+    // this happens in one event-loop turn, so nobody can use the secrets in between.
+    const common::Result<security::PairedDevice> added = deps_.secrets.addDevice(frame.payload.value(QStringLiteral("deviceName")).toString());
+    if (!added.ok()) {
+        storeFailure(id, added.error(), frame.id);
+        return;
+    }
+    pairing_.consume(now());
+    schedulePairingTick();
+    if (room.closeFirst != 0 && find(room.closeFirst) != nullptr) {
+        ++stats_.evictedAuthed;
+        closeSession(room.closeFirst, "evicted", close_code::kReplaced);
+    }
+    qCInfo(lcRemote).noquote().nospace() << "event=remote.paired id=" << added.value().info.id;
+    completeAuth(id, frame.id, "auth.paired", added.value().info, added.value().token);
+    emit pairingChanged();
+    emit devicePaired(added.value().info.id, added.value().info.name);
+}
+
+void RemoteServer::authResume(ConnectionId id, const ClientFrame& frame) {
+    const common::Result<security::DeviceInfo> device = deps_.secrets.resumeDevice(frame.payload.value(QStringLiteral("deviceToken")).toString());
+    if (!device.ok()) {
+        if (device.error().code == security::kErrAuthFailed) {
+            refuseAuth(id, ErrorCode::AuthFailed, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
+        } else {
+            storeFailure(id, device.error(), frame.id);
+        }
+        return;
+    }
+    const Room room = findRoom(device.value().id);
+    if (!room.available) {
+        ++stats_.serverFull;
+        ErrorExtras x;
+        x.retryAfterSec = secondsCeil(room.retryInMs);
+        refuseAuth(id, ErrorCode::ServerFull, frame.id, x, close_code::kServerFull, Counted::No);
+        return;
+    }
+    if (room.closeFirst != 0) {
+        ++(room.replaced ? stats_.replacedAuthed : stats_.evictedAuthed);
+        closeSession(room.closeFirst, room.replaced ? "replaced" : "evicted", close_code::kReplaced);
+    }
+    completeAuth(id, frame.id, "auth.ok", device.value(), QString());
+}
+
+void RemoteServer::completeAuth(ConnectionId id, const QString& re, const char* type, const security::DeviceInfo& device, const QString& token) {
+    Connection* c = find(id);
+    if (c == nullptr) return;  // the phone left meanwhile; its record stays and can be removed in settings
+    ++stats_.authOk;
+    ipLimiter_.success(c->peer());
+    c->becomeAuthed(device.id);
+    c->session.lastMessageMs = now();
+    QJsonObject p;
+    p.insert(QStringLiteral("deviceId"), device.id);
+    p.insert(QStringLiteral("deviceName"), device.name);
+    if (!token.isEmpty()) p.insert(QStringLiteral("deviceToken"), token);
+    p.insert(QStringLiteral("epoch"), deps_.state.epoch());
+    send(id, type, p, re);
+    sendSnapshot(id, QString());
+}
+
+void RemoteServer::closeDevice(const QString& deviceId, const char* reason) {
+    const QList<ConnectionId> ids = connections_.keys();
+    for (const ConnectionId id : ids) {
+        const Connection* c = find(id);
+        if (c != nullptr && c->phase() == Connection::Phase::Authed && c->deviceId() == deviceId) closeSession(id, reason, close_code::kRevoked);
+    }
+}
+
+void RemoteServer::onDeviceRemoved(const QString& deviceId) {
+    if (deviceId == forgetting_) return;  // cmdDeviceForget sends its ack first, then closes them (same turn)
+    closeDevice(deviceId, "revoked");
+}
+
+// --- time confirmation (README 4.3) ---------------------------------------------------------------------------------------------------------
+
+std::optional<TimeProposalView> RemoteServer::timeProposal() const {
+    if (!pendingTime_) return std::nullopt;
+    const qint64 age = now() - pendingTime_->receivedMs;
+    TimeProposalView v;
+    v.id = pendingTime_->id;
+    v.deviceId = pendingTime_->deviceId;
+    v.deviceName = pendingTime_->deviceName;
+    v.proposedUtc = common::plusMs(pendingTime_->phoneUtc, age);
+    v.offsetMs = pendingTime_->offsetMs;
+    v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - age);
+    return v;
+}
+
+void RemoteServer::endTimeProposal() {
+    timeProposalTimer_.stop();
+    pendingTime_.reset();
+    emit timeProposalChanged();
+}
+
+void RemoteServer::expireTimeProposal() {
+    if (!pendingTime_) return;
+    deps_.time.discardProposal();
+    endTimeProposal();
+}
+
+common::Status RemoteServer::confirmTimeProposal(quint64 id) {
+    const common::Status applied = deps_.time.confirmProposal(id);
+    if (!applied.ok()) {
+        if (applied.error().code == "time.proposal_expired") endTimeProposal();
+        return applied;
+    }
+    qCInfo(lcRemote).noquote().nospace() << "event=time.confirmed device=" << (pendingTime_ ? pendingTime_->deviceId : QString())
+                                         << " offset_ms=" << (pendingTime_ ? pendingTime_->offsetMs : 0);
+    ++clockChanges_;
+    endTimeProposal();
+    refreshDashboard();
+    return applied;
+}
+
+void RemoteServer::declineTimeProposal(quint64 id) {
+    if (!pendingTime_ || pendingTime_->id != id) return;
+    expireTimeProposal();
+}
+
+void RemoteServer::tick() {
+    runPairingTick();
+    if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    (void)deps_.secrets.pruneExpiredDevices();
+}
+
+}  // namespace mithnah::remote

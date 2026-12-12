@@ -1,0 +1,280 @@
+"""Malformed and hostile input against the real server over raw sockets (README S15; the cases of the Phase 0 spike, adapted to the
+protocol). Usage: raw_suite.py <remote-testhost>. Exit code 0 = every check passed, the server exited cleanly, no sanitizer report."""
+import itertools
+import json
+import socket
+import sys
+import time
+
+from wsraw import Host, frame, msg, wait_until
+
+checks, failed = 0, []
+_ip = itertools.count(1)
+
+
+def new_ip():
+    """A fresh 'LAN host' per case: the per-address limiter must not leak from one case into the next."""
+    n = next(_ip)
+    return "127.1.%d.%d" % (n // 250, n % 250 + 1)
+
+
+def check(name, ok, detail=""):
+    global checks
+    checks += 1
+    if not ok:
+        failed.append(name)
+        print("FAIL  %s  %s" % (name, detail), flush=True)
+
+
+def http(h):
+    host = "Host: 127.0.0.1:%d\r\n" % h.port
+    get = "GET / HTTP/1.1\r\n" + host
+
+    def status(name, raw, want):
+        got, body = h.http(raw if isinstance(raw, bytes) else raw.encode("latin-1"), new_ip())
+        check("http " + name, got in (want if isinstance(want, tuple) else (want,)), "got %s" % got)
+        return body
+
+    body = status("index", get + "\r\n", 200)
+    check("csp", b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" in body)
+    check("no bare ws: in csp", b"ws:" not in body.split(b"\r\n\r\n")[0])
+    head = status("head", get.replace("GET", "HEAD") + "\r\n", 200)
+    check("head has no body", head.endswith(b"\r\n\r\n"))
+    status("unknown", "GET /x HTTP/1.1\r\n" + host + "\r\n", 404)
+    status("traversal", "GET /../../etc/passwd HTTP/1.1\r\n" + host + "\r\n", 404)
+    status("query", "GET /?token=abc HTTP/1.1\r\n" + host + "\r\n", 400)
+    status("post", "POST / HTTP/1.1\r\n" + host + "Content-Length: 3\r\n\r\nabc", (405, 413))
+    status("post big body", b"POST / HTTP/1.1\r\n" + host.encode() + b"Content-Length: 60000\r\n\r\n" + b"x" * 60000, (405, 413))
+    for m in ("PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT"):
+        status(m, m + " / HTTP/1.1\r\n" + host + "\r\n", 405)
+    status("no host", "GET / HTTP/1.1\r\n\r\n", 400)
+    status("foreign host", "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n", 421)
+    status("rebinding host with port", "GET / HTTP/1.1\r\nHost: evil.example:%d\r\n\r\n" % h.port, 421)
+    status("two hosts", get + host + "\r\n", 400)
+    status("folded", get + "X: a\r\n b\r\n\r\n", 400)
+    status("bare lf", "GET / HTTP/1.1\nHost: 127.0.0.1:%d\r\n\r\n" % h.port, 400)
+    status("nul", "GET /\0 HTTP/1.1\r\n" + host + "\r\n", 400)
+    status("tls hello", b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\r\n\r\n", 400)
+    status("smuggling", get + "Content-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n", 400)
+    status("pipelined", (get + "\r\n") * 5, 200)
+    status("64 header lines", get + "X: y\r\n" * 63 + "\r\n", 200)
+    status("65 header lines", get + "X: y\r\n" * 64 + "\r\n", (400, 431))
+    pad = 8192 - len(get) - len("X: \r\n\r\n")
+    status("head of 8192 bytes", get + "X: " + "a" * pad + "\r\n\r\n", 200)
+    status("head of 8193 bytes", get + "X: " + "a" * (pad + 1) + "\r\n\r\n", 431)
+    status("endless head", get + "X: " + "a" * 60000, 431)
+
+    for name, override, want in (("no origin", {"Origin": None}, 403), ("foreign origin", {"Origin": "http://evil.example"}, 403), ("null origin", {"Origin": "null"}, 403),
+                                 ("origin of another port", {"Origin": "http://127.0.0.1:1"}, 403), ("foreign host", {"Host": "evil.example"}, 421),
+                                 ("version 8", {"Sec_WebSocket_Version": "8"}, 400), ("bad key", {"Sec_WebSocket_Key": "x"}, 400), ("no key", {"Sec_WebSocket_Key": None}, 400),
+                                 ("no connection header", {"Connection": "close"}, 400), ("h2c", {"Upgrade": "h2c"}, 400)):
+        status("upgrade " + name, h.upgrade_bytes(**override), want)
+    status("upgrade with token in the query", h.upgrade_bytes("/ws?token=abc"), 400)
+    status("upgrade elsewhere", h.upgrade_bytes("/"), 404)
+    status("bytes before the 101", h.upgrade_bytes() + frame(1, msg("state.get")), 400)
+
+    # One byte at a time, fast enough.
+    s = h.tcp(new_ip())
+    for b in (get + "\r\n").encode():
+        s.sendall(bytes([b]))
+    check("http byte by byte", s.recv(20).startswith(b"HTTP/1.1 200"))
+    s.close()
+    # Slower than the head timer (1.2 s with --fast): dripping does not extend it.
+    s = h.tcp(new_ip())
+    start = time.time()
+    try:
+        while time.time() - start < 6:
+            s.sendall(b"G")
+            time.sleep(0.1)
+    except OSError:
+        pass
+    check("dripped head is cut", time.time() - start < 3, "%.1f s" % (time.time() - start))
+    s.close()
+
+
+BAD_FRAMES = [
+    ("reserved opcode 3", frame(3, "x"), (1002,)),
+    ("reserved opcode 11", frame(11, "x"), (1002,)),
+    ("rsv1", frame(1, "{}", rsv=4), (1002,)),
+    ("fragmented ping", frame(9, "x", fin=False), (1002,)),
+    ("ping of 126 bytes", frame(9, "x" * 126), (1002,)),
+    ("continuation without a start", frame(0, "x"), (1002,)),
+    ("text inside a fragmented text", frame(1, "a", fin=False) + frame(1, "b"), (1002,)),
+    ("bad utf-8", frame(1, b"\xff\xfe"), (1007,)),
+    ("utf-8 surrogate", frame(1, b"\xed\xa0\x80"), (1007,)),
+    ("binary", frame(2, b"\0\1"), (1003,)),
+    ("frame of 8193 bytes", frame(1, "x" * 8193), (1009,)),
+    ("announced 2^62 bytes", frame(1, "x", length=1 << 62), (1009,)),
+    ("announced 2^63 bytes", frame(1, "x", length=1 << 63), (1002, 1009)),
+    ("fragments over 8 KiB", frame(1, "x" * 5000, fin=False) + frame(0, "x" * 5000), (1009,)),
+    ("10000 empty fragments then junk", frame(1, "", fin=False) + frame(0, "", fin=False) * 10000 + frame(3), (1002,)),
+    ("close with one byte", frame(8, "x"), (1002,)),
+    ("close with code 1", frame(8, b"\0\1"), (1002,)),
+]
+
+
+def frames(h):
+    for where in ("pre-auth", "authed"):
+        for name, data, want in BAD_FRAMES:
+            ip = new_ip()
+            if where == "authed":
+                w, _, _ = h.pair(ip)
+            else:
+                w = h.ws(ip)
+            before = h.cmd("status")["stats"]["commandsRun"]
+            try:
+                w.send(data)
+            except OSError:
+                pass
+            codes, code = w.ended()
+            # None: the close frame was lost because the server closed with our bytes still unread (a TCP reset). Still closed.
+            check("%s: %s" % (where, name), code in want + (None,), "close %s, errors %s" % (code, codes))
+            w.close()
+            check("%s: %s ran nothing" % (where, name), h.cmd("status")["stats"]["commandsRun"] == before)
+            if where == "authed":
+                h.cmd("device.revokeAll")
+    # A message may come in fragments with a ping in between.
+    w, _, _ = h.pair(new_ip())
+    t = msg("state.get", id_="frag")
+    w.send(frame(1, t[:10], fin=False) + frame(9, "ping") + frame(0, t[10:]))
+    r = w.recv()
+    check("fragmented message works", r and r.get("re") == "frag", r)
+    w.close()
+    h.cmd("device.revokeAll")
+
+
+def messages(h):
+    """Bad text messages after auth: an error each, nothing runs, the connection stays (until the tenth)."""
+    cases = [("", "bad_json"), ("{", "bad_json"), ("\0", "bad_json"), ('{"v":1,"v":1,"type":"tracker.open","id":"a","payload":{}}', "bad_json"),
+             ('{"v":1,"type":"tracker.open","id":"a","payload":{"rakahs":2,"rakahs":3}}', "bad_json"),
+             ('{"v":1,"type":"announcement.set","id":"a","payload":{"text":"\\ud800"}}', "bad_json"),
+             ("[" * 4000 + "]" * 4000, "bad_envelope"), ("[" * 8000, "bad_json"), ('{"a":' * 1300 + "1" + "}" * 1300, "bad_envelope"),
+             ('{"v":1,"type":"tracker.open","id":"a"}', "bad_envelope"), ('{"v":1,"type":"tracker.open","id":"a","payload":{},"token":"x"}', "bad_envelope"),
+             (msg("tracker.open", {"rakahs": 5}), "invalid_payload"), (msg("tracker.open", {"rakahs": "3"}), "invalid_payload"),
+             (msg("library.open", {"kind": "dua", "id": "../../secrets"}), "invalid_payload"), (msg("library.open", {"kind": "dua", "id": "a/b"}), "invalid_payload"),
+             (msg("announcement.set", {"text": "‮م"}), "invalid_payload"), (msg("announcement.set", {"text": "x" * 241}), "invalid_payload"),
+             (msg("state.snapshot"), "unknown_type"), (msg("__proto__"), ("unknown_type", "bad_envelope")), (msg("x" * 5000), ("unknown_type", "bad_envelope"))]
+    ip = new_ip()
+    for i in range(0, len(cases), 8):
+        w, _, _ = h.pair(ip)
+        rev = h.cmd("status")["rev"]
+        for text, want in cases[i:i + 8]:
+            w.text(text)
+            r = w.recv()
+            got = r and r["type"] == "error" and r["payload"]["code"]
+            check("message %r" % text[:50], got in (want if isinstance(want, tuple) else (want,)), "got %s" % got)
+        r = w.ask("state.get")
+        check("the connection survives 8 bad messages", r and r["type"] == "state.snapshot", r)
+        check("bad messages changed nothing", h.cmd("status")["rev"] == rev)
+        w.close()
+        h.cmd("device.revokeAll")
+
+
+def nonreaders(h):
+    """Runs with the real timers: the 15 s ping timer cannot be what drops them within a few seconds."""
+    # An authenticated phone that only sends pings and never reads: the answers are made inside QWebSocket, so only the byte limit stops it.
+    base = h.cmd("status")["connections"]
+    for name, data in (("pings", frame(9, "x" * 125) * 200), ("commands", frame(1, msg("library.browse", {"kind": "dua", "offset": 0, "limit": 60})))):
+        w, _, token = h.pair(new_ip())
+        w.close()
+        w = h.ws(new_ip(), rcvbuf=4096, timeout=3)
+        w.text(msg("auth.resume", {"deviceToken": token}))
+        check("non-reader (%s) authenticated" % name, wait_until(lambda: h.cmd("status")["connections"] == base + 1))
+        rss = h.rss_kb()
+        start, sent, peak = time.time(), 0, rss or 0
+        try:
+            while time.time() - start < 12:
+                w.send(data)
+                peak = max(peak, h.rss_kb() or 0)
+                sent += len(data)
+                if name == "commands":  # let the token bucket refill without waiting; the ping timer stays real
+                    h.cmd("clock.advance", ms=200)
+        except OSError:
+            pass
+        check("non-reader (%s) is dropped" % name, wait_until(lambda: h.cmd("status")["connections"] == base, 3) and time.time() - start < 15, "after %d bytes, %.1f s" % (sent, time.time() - start))
+        grown = peak - (rss or 0)
+        if h.sanitized:  # freed memory stays in ASan's quarantine, so its RSS says nothing about the queue
+            print("          non-reader (%s): %d KiB sent; memory not judged in a sanitizer build" % (name, sent // 1024))
+        else:
+            print("          non-reader (%s): %d KiB sent, server memory grew by %d KiB" % (name, sent // 1024, grown))
+            check("non-reader (%s) memory" % name, grown < 8 * 1024, "%d KiB" % grown)  # 512 KiB queue plus copies; 0c grew by 12 MB
+        w.close()
+        h.cmd("device.revokeAll")
+
+
+def slow(h):
+    base = h.cmd("status")["connections"]
+    # A phone whose radio vanished: no pong, no FIN.
+    w, _, _ = h.pair(new_ip())
+    start = time.time()
+    check("silent phone is dropped", wait_until(lambda: h.cmd("status")["connections"] == base, 6))
+    check("but not at once", time.time() - start > 0.7, "%.2f s" % (time.time() - start))
+    w.close()
+    h.cmd("device.revokeAll")
+
+    # Refused, told to close, but never reads, answers or closes: gone after the linger time.
+    stuck = []
+    for _ in range(4):
+        w = h.ws("127.2.0.1")
+        w.text("{")
+        stuck.append(w)
+    check("closing connections do not linger", wait_until(lambda: h.cmd("status")["connections"] == base, 6))
+    for w in stuck:
+        w.close()
+
+    # Upgraded and silent; the auth time runs from accept.
+    w = h.ws(new_ip())
+    codes, code = w.ended()
+    check("auth timeout", codes == ["auth_required"] and code == 4401, (codes, code))
+    # Pings do not extend it.
+    w = h.ws(new_ip())
+    start = time.time()
+    try:
+        while time.time() - start < 6:
+            w.send(frame(9, "x"))
+            time.sleep(0.05)
+    except OSError:
+        pass
+    check("pings do not extend the auth time", time.time() - start < 3, "%.1f s" % (time.time() - start))
+    w.close()
+
+
+def secrets(h):
+    """No token, code or PIN in the log; no pair secret in anything a phone receives."""
+    w, _, token = h.pair(new_ip())
+    p = h.cmd("status")["pairing"]
+    snapshot = json.dumps(w.ask("state.get"))
+    for s in (token, p["token"], p["code"]):
+        check("secret not in a snapshot", s not in snapshot)
+    w.close()
+    log = "".join(h.log)
+    for s in (token, p["token"]):
+        check("secret not in the log", s not in log)
+    h.cmd("device.revokeAll")
+
+
+def main():
+    exe = sys.argv[1]
+    for args, groups in ((("--fast",), (http, frames, messages, slow, secrets)), ((), (nonreaders,))):
+        h = Host(exe, *args)
+        try:
+            for group in groups:
+                start = time.time()
+                group(h)
+                check("alive after " + group.__name__, h.p.poll() is None and h.http(("GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % h.port).encode(), new_ip())[0] == 200)
+                print("%-10s %.1f s" % (group.__name__, time.time() - start), flush=True)
+                h.cmd("pairing.close")
+        except (OSError, TypeError, AssertionError) as e:  # TypeError: an answer was None because the connection had ended
+            check("suite ran to the end", False, repr(e))
+            wait_until(lambda: h.p.poll() is not None, 5)
+        rc, bad = h.stop()
+        check("clean exit", rc == 0, "rc=%s" % rc)
+        first = h.log.index(bad[0]) if bad else 0
+        check("no sanitizer report, no invalid outgoing message", not bad, "\n" + "".join(h.log[first:first + 60]))
+    print("raw suite: %d checks, %d failed" % (checks, len(failed)))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    socket.setdefaulttimeout(60)
+    sys.exit(main())

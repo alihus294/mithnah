@@ -1,0 +1,804 @@
+// The remote server over real sockets, against real core objects (README 3.3, 4, 7, 8; S15). One FakeWall per test; its clock is moved
+// by hand, so nothing here waits for a real minute.
+#include <QtTest>
+
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QWebSocket>
+
+#include "fake_wall.h"
+#include "remote/server/address_watch.h"
+#include "remote/server/protocol.h"
+
+using namespace mithnah;
+using namespace mithnah::remote;
+using testhost::FakeWall;
+
+namespace {
+
+constexpr int kWaitMs = 5000;
+
+/// A phone: one WebSocket to the server, everything it received, and how it was closed.
+class Phone : public QObject {
+public:
+    explicit Phone(const QString& url) : socket_(url.left(url.size() - 1)) {  // the Origin header: the page's own address
+        connect(&socket_, &QWebSocket::textMessageReceived, this, [this](const QString& m) {
+            const QByteArray bytes = m.toUtf8();
+            if (const auto bad = checkServerMessage(bytes)) schemaErrors << *bad;
+            inbox.append(QJsonDocument::fromJson(bytes).object());
+        });
+        connect(&socket_, &QWebSocket::disconnected, this, [this] { closed = true; });
+        socket_.open(QUrl(QString(url).replace(QLatin1String("http"), QLatin1String("ws")) + QStringLiteral("ws")));
+    }
+    bool connected() {
+        return QTest::qWaitFor([this] { return closed || socket_.state() == QAbstractSocket::ConnectedState; }, kWaitMs) && !closed;
+    }
+    bool waitClosed() {
+        return QTest::qWaitFor([this] { return closed; }, kWaitMs);
+    }
+    int code() const { return static_cast<int>(socket_.closeCode()); }
+    void sendRaw(const QString& text) { socket_.sendTextMessage(text); }
+    QString send(const QString& type, const QJsonObject& payload = {}) {
+        const QString id = QStringLiteral("c%1").arg(++next_);
+        const QJsonObject o{{"v", 1}, {"type", type}, {"id", id}, {"payload", payload}};
+        sendRaw(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+        return id;
+    }
+    /// Sends and waits for the one direct reply. Empty when the connection ended without one.
+    QJsonObject ask(const QString& type, const QJsonObject& payload = {}) {
+        const QString id = send(type, payload);
+        QJsonObject reply;
+        (void)QTest::qWaitFor([&] { return (reply = replyTo(id), !reply.isEmpty()) || closed; }, kWaitMs);
+        return reply;
+    }
+    QJsonObject replyTo(const QString& id) const {
+        for (const QJsonObject& m : inbox) {
+            if (m.value(QStringLiteral("re")).toString() == id) return m;
+        }
+        return {};
+    }
+    /// The last message of a type; waits until at least `count` arrived.
+    QJsonObject waitFor(const QString& type, int count = 1) {
+        (void)QTest::qWaitFor([&] { return received(type) >= count || closed; }, kWaitMs);
+        for (int i = inbox.size() - 1; i >= 0; --i) {
+            if (inbox.at(i).value(QStringLiteral("type")) == type) return inbox.at(i).value(QStringLiteral("payload")).toObject();
+        }
+        return {};
+    }
+    int received(const QString& type) const {
+        int n = 0;
+        for (const QJsonObject& m : inbox) n += m.value(QStringLiteral("type")) == type ? 1 : 0;
+        return n;
+    }
+    QStringList types() const {
+        QStringList out;
+        for (const QJsonObject& m : inbox) out << m.value(QStringLiteral("type")).toString();
+        return out;
+    }
+    QWebSocket& socket() { return socket_; }
+
+    QVector<QJsonObject> inbox;
+    QStringList schemaErrors;
+    bool closed = false;
+
+private:
+    QWebSocket socket_;
+    int next_ = 0;
+};
+
+QString codeOf(const QJsonObject& reply) {
+    const QJsonObject p = reply.value(QStringLiteral("payload")).toObject();
+    return reply.value(QStringLiteral("type")) == QLatin1String("error") ? p.value(QStringLiteral("code")).toString() : reply.value(QStringLiteral("type")).toString();
+}
+QJsonObject payloadOf(const QJsonObject& reply) { return reply.value(QStringLiteral("payload")).toObject(); }
+
+struct Wall {
+    QTemporaryDir dir;
+    std::unique_ptr<FakeWall> wall;
+    QVector<QHostAddress> addresses;
+
+    explicit Wall(const RemoteLimits& limits = RemoteLimits()) : limits_(limits) { start(); }
+    void start(quint16 port = 0) {
+        wall.reset();
+        testhost::WallOptions o;
+        o.dataDir = dir.path();
+        o.contentDir = QStringLiteral(MITHNAH_CONTENT_DIR);
+        o.remote.port = port;
+        o.remote.limits = limits_;
+        o.remote.addresses = [this] { return addresses; };
+        QString error;
+        wall = FakeWall::create(o, error);
+        if (!wall) qFatal("%s", qPrintable(error));
+    }
+    FakeWall* operator->() const { return wall.get(); }
+    QString url() const { return wall->server().url(); }
+
+private:
+    RemoteLimits limits_;
+};
+
+/// A paired phone, snapshot received. Opens the pairing screen when needed.
+struct Paired {
+    std::unique_ptr<Phone> phone;
+    QString deviceId;
+    QString token;
+};
+Paired pair(Wall& w, const QString& name = QStringLiteral("هاتف")) {
+    if (!w->server().pairing().open) w->server().openPairing();
+    Paired p;
+    p.phone = std::make_unique<Phone>(w.url());
+    if (!p.phone->connected()) return p;
+    const QJsonObject r = p.phone->ask(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", w->server().pairing().token}, {"deviceName", name}});
+    p.deviceId = payloadOf(r).value(QStringLiteral("deviceId")).toString();
+    p.token = payloadOf(r).value(QStringLiteral("deviceToken")).toString();
+    p.phone->waitFor(QStringLiteral("state.snapshot"));
+    return p;
+}
+std::unique_ptr<Phone> resume(Wall& w, const QString& token, QJsonObject* reply = nullptr) {
+    auto p = std::make_unique<Phone>(w.url());
+    if (!p->connected()) return p;
+    const QJsonObject r = p->ask(QStringLiteral("auth.resume"), {{"deviceToken", token}});
+    if (reply != nullptr) *reply = r;
+    if (codeOf(r) == QLatin1String("auth.ok")) p->waitFor(QStringLiteral("state.snapshot"));
+    return p;
+}
+
+RemoteLimits noIpLimit() {
+    RemoteLimits l;
+    l.ipFailures = 1000000;
+    return l;
+}
+RemoteLimits fastTimers() {
+    RemoteLimits l;
+    l.headTimeoutMs = 400;
+    l.authTimeoutMs = 400;
+    l.closeLingerMs = 400;
+    l.pingIntervalMs = 150;
+    return l;
+}
+
+QString wrongFor(const QString& code) { return code == QLatin1String("000000") ? QStringLiteral("000001") : QStringLiteral("000000"); }
+
+#define OK_OUTGOING(w) QCOMPARE((w)->server().stats().outgoingInvalid, quint64(0))
+
+}  // namespace
+
+class TestRemoteServer : public QObject {
+    Q_OBJECT
+private slots:
+    void pairByQrThenResumeAfterRestart() {
+        Wall w;
+        const QString url = w->server().url();
+        QVERIFY(w->server().openPairing());
+        const QString token = w->server().pairing().token;
+        QCOMPARE(w->server().pairingUrl(), url + QStringLiteral("#p=") + token);
+        QSignalSpy paired(&w->server(), &RemoteServer::devicePaired);
+        const Paired p = pair(w, QStringLiteral("هاتف الإمام"));
+        QCOMPARE(p.phone->types(), (QStringList{"auth.paired", "state.snapshot"}));
+        QCOMPARE(p.token.size(), 43);
+        QCOMPARE(paired.size(), 1);
+        QCOMPARE(paired.at(0).at(1).toString(), QStringLiteral("هاتف الإمام"));
+        QVERIFY(w->server().pairing().token != token);  // one QR, one phone
+        const QJsonObject snapshot = p.phone->waitFor(QStringLiteral("state.snapshot"));
+        QCOMPARE(snapshot.value(QStringLiteral("dashboard"))[QStringLiteral("connection")][QStringLiteral("url")].toString(), url);
+
+        // The used token pairs nobody else.
+        Phone second(url);
+        QVERIFY(second.connected());
+        QCOMPARE(codeOf(second.ask(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", token}, {"deviceName", "x"}})), QStringLiteral("pair_expired"));
+        QVERIFY(second.waitClosed());
+        QCOMPARE(second.code(), 4401);
+
+        const QString epoch = w->state().epoch();
+        const quint16 port = w->server().port();
+        QVERIFY(p.phone->socket().state() == QAbstractSocket::ConnectedState);
+        w->server().stop();
+        QVERIFY(p.phone->waitClosed());
+        QCOMPARE(p.phone->code(), 1001);
+        QCOMPARE(p.phone->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("server_shutdown"));
+        w.start(port);
+        QJsonObject reply;
+        const auto again = resume(w, p.token, &reply);
+        QCOMPARE(codeOf(reply), QStringLiteral("auth.ok"));
+        QCOMPARE(payloadOf(reply).value(QStringLiteral("deviceId")).toString(), p.deviceId);
+        QVERIFY(payloadOf(reply).value(QStringLiteral("epoch")).toString() != epoch);
+        QVERIFY(!payloadOf(reply).contains(QStringLiteral("deviceToken")));
+        OK_OUTGOING(w);
+    }
+
+    void pairByCode() {
+        Wall w(noIpLimit());
+        QVERIFY(w->server().openPairing());
+        const PairingView before = w->server().pairing();
+        const auto attempt = [&](const QString& code, int* closeCode = nullptr) {
+            Phone p(w.url());
+            if (!p.connected()) return QJsonObject();
+            const QJsonObject r = p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", code}, {"deviceName", "هاتف"}});
+            if (codeOf(r) != QLatin1String("auth.paired")) p.waitClosed();
+            if (closeCode != nullptr) *closeCode = p.code();
+            return r;
+        };
+        for (int left = 4; left >= 1; --left) {
+            int closeCode = 0;
+            const QJsonObject r = attempt(wrongFor(before.code), &closeCode);
+            QCOMPARE(codeOf(r), QStringLiteral("auth_failed"));
+            QCOMPARE(payloadOf(r).value(QStringLiteral("attemptsLeft")).toInt(-1), left);
+            QCOMPARE(closeCode, 4401);
+        }
+        QCOMPARE(codeOf(attempt(wrongFor(before.code))), QStringLiteral("pair_code_locked"));
+        QCOMPARE(w->server().pairing().token, before.token);  // the QR is not touched
+        QCOMPARE(w->server().pairing().attemptsLeft, 5);
+        QCOMPARE(codeOf(attempt(w->server().pairing().code)), QStringLiteral("auth.paired"));
+        // The global trip: 31 wrong codes in ten minutes (5 so far), then even the right code waits while the QR works.
+        for (int i = 0; i < 26; ++i) (void)attempt(wrongFor(w->server().pairing().code));
+        const QJsonObject tripped = attempt(w->server().pairing().code);
+        QCOMPARE(codeOf(tripped), QStringLiteral("rate_limited"));
+        QVERIFY(payloadOf(tripped).value(QStringLiteral("retryAfterSec")).toInt() >= 55);
+        QVERIFY(!pair(w).token.isEmpty());
+        w->advance(60000);
+        QCOMPARE(codeOf(attempt(w->server().pairing().code)), QStringLiteral("auth.paired"));
+        OK_OUTGOING(w);
+    }
+
+    /// S15: every client type before auth gets auth_required, 4401, and nothing changes. So do wall-only and unknown names.
+    void authMatrix_data() {
+        QTest::addColumn<QString>("type");
+        QStringList types = RemoteServer::dispatchedTypes() + wallOnlyTypes();
+        types << QStringLiteral("no.such") << QStringLiteral("AUTH.PAIR") << QStringLiteral("state.snapshot");
+        QVERIFY(types.size() > 40);
+        for (const QString& t : types) QTest::newRow(qPrintable(t)) << t;
+    }
+    void authMatrix() {
+        static Wall w(noIpLimit());
+        QFETCH(QString, type);
+        // With the schema-valid example payload where there is one: it must be the missing auth that refuses it.
+        QJsonObject payload;
+        const QDir dir(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/examples/valid"));
+        for (const QString& f : dir.entryList({QStringLiteral("c-*.json")})) {
+            QFile file(dir.filePath(f));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QJsonObject m = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("message")).toObject();
+            if (m.value(QStringLiteral("type")) == type) payload = m.value(QStringLiteral("payload")).toObject();
+        }
+        const qint64 rev = w->state().rev();
+        const quint64 run = w->server().stats().commandsRun;
+        Phone p(w.url());
+        QVERIFY(p.connected());
+        const QJsonObject r = p.ask(type, payload);
+        QCOMPARE(codeOf(r), QStringLiteral("auth_required"));
+        // Whatever follows on the closing connection is ignored too.
+        p.send(QStringLiteral("state.get"));
+        QVERIFY(p.waitClosed());
+        QCOMPARE(p.code(), 4401);
+        QCOMPARE(p.inbox.size(), 1);
+        QCOMPARE(w->state().rev(), rev);
+        QCOMPARE(w->server().stats().commandsRun, run);
+        QVERIFY(!w->server().timeProposal().has_value());
+        OK_OUTGOING(w);
+    }
+
+    void preAuthRefusals_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<int>("close");
+        const auto row = [](const char* n, const char* text, const char* code, int close) { QTest::newRow(n) << QString::fromUtf8(text) << QString::fromLatin1(code) << close; };
+        const QByteArray token(43, 'A');
+        row("not json", "hello", "bad_json", 4400);
+        row("duplicate", R"({"v":1,"type":"auth.resume","id":"a","id":"b","payload":{}})", "bad_json", 4400);
+        row("array", "[]", "bad_envelope", 4400);
+        row("version", R"({"v":2,"type":"auth.resume","id":"a","payload":{}})", "unsupported_version", 4400);
+        row("bad payload", R"({"v":1,"type":"auth.resume","id":"a","payload":{}})", "invalid_payload", 4400);
+        row("unknown token", "{\"v\":1,\"type\":\"auth.resume\",\"id\":\"a\",\"payload\":{\"deviceToken\":\"" + token + "\"}}", "auth_failed", 4401);
+        row("pairing closed", "{\"v\":1,\"type\":\"auth.pair\",\"id\":\"a\",\"payload\":{\"method\":\"qr\",\"pairToken\":\"" + token + "\",\"deviceName\":\"x\"}}", "pair_expired", 4401);
+    }
+    void preAuthRefusals() {
+        static Wall w(noIpLimit());
+        QFETCH(QString, text);
+        QFETCH(QString, code);
+        QFETCH(int, close);
+        const quint64 failures = w->server().stats().authFailures;
+        Phone p(w.url());
+        QVERIFY(p.connected());
+        p.sendRaw(text);
+        QVERIFY(p.waitClosed());
+        QCOMPARE(p.inbox.size(), 1);
+        QCOMPARE(codeOf(p.inbox.first()), code);
+        QCOMPARE(p.code(), close);
+        QCOMPARE(w->server().stats().authFailures, failures + 1);
+        OK_OUTGOING(w);
+    }
+
+    void sizeLimitAndBinary() {
+        Wall w(noIpLimit());
+        const Paired p = pair(w);
+        // Exactly 8192 bytes is a message (valid JSON, padded); one more is not.
+        const QString valid = QStringLiteral(R"({"v":1,"type":"state.get","id":"big","payload":{}})");
+        p.phone->sendRaw(valid + QString(8192 - valid.size(), QLatin1Char(' ')));
+        QVERIFY(QTest::qWaitFor([&] { return !p.phone->replyTo(QStringLiteral("big")).isEmpty(); }, kWaitMs));
+        p.phone->sendRaw(QString(8193, QLatin1Char(' ')));
+        QVERIFY(p.phone->waitClosed());
+
+        quint64 failures = w->server().stats().authFailures;
+        Phone large(w.url());
+        QVERIFY(large.connected());
+        large.sendRaw(QString(8193, QLatin1Char(' ')));
+        QVERIFY(large.waitClosed());
+        QTRY_COMPARE(w->server().stats().authFailures, failures + 1);
+
+        Phone binary(w.url());
+        QVERIFY(binary.connected());
+        binary.socket().sendBinaryMessage("x");
+        QVERIFY(binary.waitClosed());
+        QCOMPARE(binary.code(), 1003);
+        QTRY_COMPARE(w->server().stats().authFailures, failures + 2);
+    }
+
+    void ipBackoffBlocksEvenTheRightToken() {
+        Wall w;
+        const Paired p = pair(w);
+        for (int i = 0; i < 5; ++i) {
+            Phone bad(w.url());
+            QVERIFY(bad.connected());
+            QCOMPARE(codeOf(bad.ask(QStringLiteral("state.get"))), QStringLiteral("auth_required"));
+            QVERIFY(bad.waitClosed());
+        }
+        QJsonObject r;
+        auto blocked = resume(w, p.token, &r);
+        QVERIFY(r.isEmpty());  // the frame is not parsed, so the refusal cannot say which message it answers
+        QVERIFY(blocked->waitClosed());
+        QCOMPARE(blocked->code(), 4401);
+        QCOMPARE(codeOf(blocked->inbox.first()), QStringLiteral("rate_limited"));
+        QVERIFY(payloadOf(blocked->inbox.first()).value(QStringLiteral("retryAfterSec")).toInt() >= 25);
+        // A connection that is already authenticated is not affected.
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("state.get"))), QStringLiteral("state.snapshot"));
+        w->advance(31000);
+        resume(w, p.token, &r);
+        QCOMPARE(codeOf(r), QStringLiteral("auth.ok"));
+        OK_OUTGOING(w);
+    }
+
+    void authTimeout() {
+        Wall w(fastTimers());
+        Phone p(w.url());
+        QVERIFY(p.connected());
+        QVERIFY(p.waitClosed());
+        QCOMPARE(p.code(), 4401);
+        QCOMPARE(codeOf(p.inbox.first()), QStringLiteral("auth_required"));
+        QCOMPARE(w->server().stats().authTimeouts, quint64(1));
+    }
+
+    /// S13, S14: one reply, then the push, and every other phone gets the push too.
+    void commandsAndPushes() {
+        Wall w;
+        const Paired a = pair(w);
+        const Paired b = pair(w);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("slideshow.next"))), QStringLiteral("no_deck"));
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.next"))), QStringLiteral("tracker_closed"));
+        a.phone->inbox.clear();
+        const QJsonObject opened = a.phone->ask(QStringLiteral("library.open"), {{"kind", "dua"}, {"id", "kumayl"}});
+        QCOMPARE(codeOf(opened), QStringLiteral("ack"));
+        const qint64 rev = static_cast<qint64>(payloadOf(opened).value(QStringLiteral("rev")).toDouble());
+        QCOMPARE(a.phone->waitFor(QStringLiteral("state.slideshow")).value(QStringLiteral("rev")).toDouble(), double(rev));
+        QCOMPARE(a.phone->types(), (QStringList{"ack", "state.slideshow"}));
+        const QJsonObject seen = b.phone->waitFor(QStringLiteral("state.slideshow"));
+        QCOMPARE(seen.value(QStringLiteral("slideshow"))[QStringLiteral("deck")][QStringLiteral("id")].toString(), QStringLiteral("kumayl"));
+
+        // The wall's own key press reaches the phones as well (old defect 9).
+        QVERIFY(w->state().slideshowNext().applied());
+        QCOMPARE(b.phone->waitFor(QStringLiteral("state.slideshow"), 2).value(QStringLiteral("slideshow"))[QStringLiteral("page")].toInt(), 1);
+        // A stale phone gets a conflict and nothing happens.
+        const QJsonObject stale = a.phone->ask(QStringLiteral("slideshow.close"), {{"ifRev", double(rev)}});
+        QCOMPARE(codeOf(stale), QStringLiteral("conflict"));
+        QCOMPARE(payloadOf(stale).value(QStringLiteral("currentRev")).toDouble(), double(w->state().topicRev(appstate::Topic::Slideshow)));
+        QVERIFY(w->state().slideshow().snapshot().active);
+
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("slideshow.goto"), {{"page", 9999}})), QStringLiteral("ack"));  // clamped
+        const auto s = w->state().slideshow().snapshot();
+        QCOMPARE(s.page, s.pageCount - 1);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("slideshow.blank"), {{"on", true}})), QStringLiteral("ack"));
+        QVERIFY(w->state().slideshow().snapshot().blanked);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("slideshow.first"))), QStringLiteral("ack"));
+        QVERIFY(!w->state().slideshow().snapshot().blanked);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("slideshow.close"))), QStringLiteral("ack"));
+
+        for (const char* id : {"hidden-dua", "no-such", "custom-999"}) {
+            QCOMPARE(codeOf(a.phone->ask(QStringLiteral("library.open"), {{"kind", QString::fromLatin1(id).startsWith(QLatin1String("custom")) ? "custom" : "dua"}, {"id", id}})), QStringLiteral("not_found"));
+        }
+        w->advance(5000);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("library.open"), {{"kind", "custom"}, {"id", "custom-1733900000000"}})), QStringLiteral("ack"));
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("library.open"), {{"kind", "tasbih"}, {"id", "tasbih-zahra"}})), QStringLiteral("ack"));
+
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.open"), {{"rakahs", 3}})), QStringLiteral("ack"));
+        QCOMPARE(b.phone->waitFor(QStringLiteral("state.tracker")).value(QStringLiteral("tracker"))[QStringLiteral("rakahs")].toInt(), 3);
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.next"))), QStringLiteral("ack"));
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.setRakahs"), {{"rakahs", 4}})), QStringLiteral("ack"));
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.reset"))), QStringLiteral("ack"));
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("tracker.close"))), QStringLiteral("ack"));
+        QVERIFY(a.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    void library() {
+        Wall w;
+        const Paired p = pair(w);
+        const QJsonObject first = payloadOf(p.phone->ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 60}}));
+        QCOMPARE(first.value(QStringLiteral("items")).toArray().size(), 60);
+        QCOMPARE(first.value(QStringLiteral("total")).toInt(), 73);  // the hidden one is not counted
+        const QJsonObject rest = payloadOf(p.phone->ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 60}, {"limit", 60}}));
+        QCOMPARE(rest.value(QStringLiteral("items")).toArray().size(), 13);
+        const QJsonObject found = payloadOf(p.phone->ask(QStringLiteral("library.search"), {{"query", "كميل"}, {"offset", 0}, {"limit", 10}}));
+        QCOMPARE(found.value(QStringLiteral("items")).toArray().size(), 1);
+        OK_OUTGOING(w);
+    }
+
+    void settings() {
+        Wall w;
+        const Paired p = pair(w);
+        const auto text = QStringLiteral("محاضرة الليلة");
+        p.phone->inbox.clear();
+        const QJsonObject r = p.phone->ask(QStringLiteral("announcement.set"), {{"text", QStringLiteral("  ") + text + QLatin1Char(' ')}, {"enabled", true}});
+        QCOMPARE(codeOf(r), QStringLiteral("ack"));
+        QCOMPARE(w->config().config().announcementText, text);
+        QVERIFY(w->config().config().features.announcementBanner);
+        const QJsonObject push = p.phone->waitFor(QStringLiteral("state.dashboard"));
+        QCOMPARE(push.value(QStringLiteral("dashboard"))[QStringLiteral("announcement")][QStringLiteral("text")].toString(), text);
+        QCOMPARE(push.value(QStringLiteral("rev")).toDouble(), payloadOf(r).value(QStringLiteral("rev")).toDouble());
+        QCOMPARE(p.phone->types().first(), QStringLiteral("ack"));
+
+        w->advance(10000);
+        const HijriMonth month = *w->currentHijriMonth();
+        const QJsonObject now{{"year", month.year}, {"month", month.month}};
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", now}})), QStringLiteral("ack"));
+        QCOMPARE(w->config().config().hijriCorrection->deltaDays, 1);
+        const QJsonObject other{{"year", month.year}, {"month", month.month % 12 + 1}};
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("hijri.correction.set"), {{"delta", -1}, {"forMonth", other}})), QStringLiteral("conflict"));
+        QCOMPARE(w->config().config().hijriCorrection->deltaDays, 1);
+
+        w->advance(10000);
+        const QJsonArray cities = payloadOf(p.phone->ask(QStringLiteral("location.searchCities"), {{"query", "كربلاء"}, {"limit", 5}})).value(QStringLiteral("items")).toArray();
+        QVERIFY(!cities.isEmpty());
+        const int karbala = cities.first()[QStringLiteral("cityId")].toInt();
+        const QJsonObject far = p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", karbala}});
+        QCOMPARE(codeOf(far), QStringLiteral("confirm_required"));
+        const double km = payloadOf(far).value(QStringLiteral("distanceKm")).toDouble();
+        QVERIFY2(km > 50 && km < 120, qPrintable(QString::number(km)));
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", karbala}, {"confirmFar", true}})), QStringLiteral("ack"));
+        QCOMPARE(w->config().config().locationSource, QStringLiteral("phone"));
+        QCOMPARE(payloadOf(p.phone->ask(QStringLiteral("state.get"))).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("cityId")].toInt(), karbala);
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", 1}})), QStringLiteral("not_found"));
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCoords"), {{"lat", 35.6892}, {"lng", 51.389}, {"source", "manual"}, {"confirmFar", true}})), QStringLiteral("ack"));
+        QCOMPARE(w->config().config().zone, QStringLiteral("Asia/Tehran"));
+        OK_OUTGOING(w);
+    }
+
+    void busyWall() {
+        Wall w;
+        const Paired p = pair(w);
+        w->setAccepting(false);
+        const qint64 rev = w->state().rev();
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("tracker.open"))), QStringLiteral("busy"));
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("announcement.set"), {{"text", "x"}})), QStringLiteral("busy"));
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", 1800000000000.0}})), QStringLiteral("busy"));
+        QCOMPARE(w->state().rev(), rev);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 1}})), QStringLiteral("library.result"));
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("state.get"))), QStringLiteral("state.snapshot"));
+        QVERIFY(p.phone->waitFor(QStringLiteral("state.snapshot")).contains(QStringLiteral("rev")));
+    }
+
+    void timeSync() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto sync = [&](qint64 offset) {
+            w->advance(10000);  // one per ten seconds
+            return p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}});
+        };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("ignored"));
+        QVERIFY(!w->server().timeProposal());
+        const QJsonObject early = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", 1767225600000.0}});
+        QCOMPARE(codeOf(early), QStringLiteral("rate_limited"));
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", 1767225600000.0}})), QStringLiteral("time_too_early"));
+
+        // A key press at the wall applies it, and the phones see the new time.
+        const QJsonObject asked = sync(3600000);
+        QCOMPARE(outcome(asked), QStringLiteral("wall_confirm"));
+        QVERIFY(qAbs(payloadOf(asked).value(QStringLiteral("offsetMs")).toDouble() - 3600000) < 3000);
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->deviceName, QStringLiteral("هاتف الوقت"));
+        const qint64 before = w->timeSource().read().utc.ms;
+        w->advance(20000);
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - before - 20000) < 3000);  // nothing applied by itself
+        p.phone->inbox.clear();
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - before - 20000 - 3600000) < 5000);
+        QVERIFY(!p.phone->waitFor(QStringLiteral("state.dashboard")).isEmpty());
+        QVERIFY(!w->server().timeProposal());
+
+        // A newer proposal replaces the pending one; a decline silences the panel for ten minutes, from any device.
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+        const quint64 firstId = w->server().timeProposal()->id;
+        QCOMPARE(outcome(sync(7200000)), QStringLiteral("wall_confirm"));
+        const quint64 secondId = w->server().timeProposal()->id;
+        QVERIFY(secondId != firstId);
+        QVERIFY(!w->server().confirmTimeProposal(firstId).ok());
+        w->server().declineTimeProposal(firstId);
+        QVERIFY(w->server().timeProposal());
+        w->server().declineTimeProposal(secondId);
+        QVERIFY(!w->server().timeProposal());
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
+        QVERIFY(!w->server().timeProposal());
+        w->advance(600000);
+        // Sixty seconds without a key press count as a decline.
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+        w->advance(60000);
+        QVERIFY(!w->server().timeProposal());
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
+        OK_OUTGOING(w);
+    }
+
+    void afterAuthRefusals() {
+        Wall w;
+        const Paired p = pair(w);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("auth.resume"), {{"deviceToken", p.token}})), QStringLiteral("already_authenticated"));
+        for (const QString& t : wallOnlyTypes()) {
+            w->advance(1000);
+            QCOMPARE(codeOf(p.phone->ask(t)), QStringLiteral("wall_only"));
+        }
+        w->advance(120000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("no.such"))), QStringLiteral("unknown_type"));
+        const QJsonObject bad = p.phone->ask(QStringLiteral("slideshow.goto"), {{"page", -1}});
+        QCOMPARE(codeOf(bad), QStringLiteral("invalid_payload"));
+        QCOMPARE(payloadOf(bad).value(QStringLiteral("field")).toString(), QStringLiteral("page"));
+        // S12: the tenth bad message within a minute closes the connection.
+        for (int i = 0; i < 7; ++i) QCOMPARE(codeOf(p.phone->ask(QStringLiteral("no.such"))), QStringLiteral("unknown_type"));
+        QVERIFY(!p.phone->closed);
+        p.phone->sendRaw(QStringLiteral("{"));
+        QVERIFY(p.phone->waitClosed());
+        QCOMPARE(p.phone->code(), 4400);
+        // unsupported_version ends it at once.
+        const auto again = resume(w, p.token);
+        again->sendRaw(QStringLiteral(R"({"v":2,"type":"state.get","id":"v","payload":{}})"));
+        QVERIFY(again->waitClosed());
+        QCOMPARE(again->code(), 4400);
+        QCOMPARE(codeOf(again->replyTo(QStringLiteral("v"))), QStringLiteral("unsupported_version"));
+        OK_OUTGOING(w);
+    }
+
+    void rateLimits() {
+        Wall w;
+        const Paired p = pair(w);
+        w->advance(5000);
+        int limited = 0;
+        for (int i = 0; i < 8; ++i) limited += codeOf(p.phone->ask(QStringLiteral("library.search"), {{"query", "دعاء"}, {"offset", 0}, {"limit", 1}})) == QLatin1String("rate_limited") ? 1 : 0;
+        QVERIFY2(limited >= 2 && limited <= 3, qPrintable(QString::number(limited)));
+        const qint64 rev = w->state().rev();
+        w->advance(5000);
+        p.phone->inbox.clear();
+        for (int i = 0; i < 60; ++i) p.phone->send(QStringLiteral("tracker.setRakahs"), {{"rakahs", i % 2 == 0 ? 2 : 3}});
+        QVERIFY(QTest::qWaitFor([&] { return p.phone->received(QStringLiteral("ack")) + p.phone->received(QStringLiteral("error")) >= 60; }, kWaitMs));
+        QVERIFY(p.phone->received(QStringLiteral("ack")) >= 20);
+        QVERIFY(p.phone->received(QStringLiteral("ack")) <= 40);  // burst 20 plus 10 per second of real time
+        QCOMPARE(w->state().rev() - rev, qint64(p.phone->received(QStringLiteral("ack"))));  // a refused one did nothing
+        QVERIFY(!p.phone->closed);
+        for (int i = 0; i < 200; ++i) p.phone->send(QStringLiteral("state.get"));
+        QVERIFY(p.phone->waitClosed());
+        QCOMPARE(p.phone->code(), 4429);
+        OK_OUTGOING(w);
+    }
+
+    void revokedOnTheWall() {
+        Wall w;
+        const Paired a = pair(w);
+        const auto second = resume(w, a.token);
+        const Paired other = pair(w);
+        // A command that is already on its way when the device goes must not run.
+        a.phone->send(QStringLiteral("tracker.open"));
+        QVERIFY(w->secrets().revokeDevice(a.deviceId).ok());
+        QCOMPARE(w->server().connectedDevices(), QSet<QString>{other.deviceId});  // same turn
+        for (Phone* p : {a.phone.get(), second.get()}) {
+            QVERIFY(p->waitClosed());
+            QCOMPARE(p->code(), 4403);
+            QCOMPARE(p->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("revoked"));
+        }
+        QVERIFY(!w->state().tracker().snapshot().open);
+        QVERIFY(!other.phone->closed);
+        QJsonObject r;
+        resume(w, a.token, &r);
+        QCOMPARE(codeOf(r), QStringLiteral("auth_failed"));
+        OK_OUTGOING(w);
+    }
+
+    void deviceForget() {
+        Wall w;
+        const Paired a = pair(w);
+        const auto second = resume(w, a.token);
+        a.phone->inbox.clear();
+        QCOMPARE(codeOf(a.phone->ask(QStringLiteral("device.forget"))), QStringLiteral("ack"));
+        for (Phone* p : {a.phone.get(), second.get()}) {
+            QVERIFY(p->waitClosed());
+            QCOMPARE(p->code(), 4403);
+            QCOMPARE(p->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("forgotten"));
+        }
+        QCOMPARE(a.phone->types(), (QStringList{"ack", "session.closing"}));
+        QVERIFY(w->secrets().devices().isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// README 3.3 "Connection capacity": replaced, evicted, server_full.
+    void capacity() {
+        Wall w;
+        std::vector<Paired> d;
+        for (int i = 0; i < 4; ++i) d.push_back(pair(w, QStringLiteral("هاتف %1").arg(i + 1)));
+        std::vector<std::unique_ptr<Phone>> extra;
+        for (int i = 0; i < 4; ++i) extra.push_back(resume(w, d.at(i).token));
+        QCOMPARE(w->server().stats().authOk, quint64(8));
+
+        // The same device a third time: its oldest goes.
+        const auto third = resume(w, d.at(0).token);
+        QVERIFY(d.at(0).phone->waitClosed());
+        QCOMPARE(d.at(0).phone->code(), 4409);
+        QCOMPARE(d.at(0).phone->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("replaced"));
+        QVERIFY(!extra.at(0)->closed);
+
+        // A new device while nobody is idle: refused, and nothing is consumed.
+        w->server().openPairing();
+        const QString token = w->server().pairing().token;
+        Phone newcomer(w.url());
+        QVERIFY(newcomer.connected());
+        const QJsonObject full = newcomer.ask(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", token}, {"deviceName", "جديد"}});
+        QCOMPARE(codeOf(full), QStringLiteral("server_full"));
+        QVERIFY(payloadOf(full).value(QStringLiteral("retryAfterSec")).toInt() >= 1);
+        QVERIFY(newcomer.waitClosed());
+        QCOMPARE(newcomer.code(), 4503);
+        QCOMPARE(w->server().pairing().token, token);
+        QCOMPARE(w->secrets().devices().size(), 4);
+
+        // After a minute all are idle except device 2's first connection: the tie goes to the device whose oldest idle connection was
+        // accepted first (device 3), and that connection is the one evicted.
+        w->advance(59000);
+        (void)d.at(1).phone->ask(QStringLiteral("state.get"));
+        w->advance(2000);
+        const Paired fifth = pair(w, QStringLiteral("جديد"));
+        QVERIFY(!fifth.token.isEmpty());
+        QVERIFY(d.at(2).phone->waitClosed());
+        QCOMPARE(d.at(2).phone->code(), 4409);
+        QCOMPARE(d.at(2).phone->waitFor(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("evicted"));
+        QVERIFY(!d.at(1).phone->closed && !extra.at(1)->closed && !extra.at(2)->closed);
+        OK_OUTGOING(w);
+    }
+
+    void deviceLimit() {
+        Wall w;
+        for (int i = 0; i < security::kMaxDevices; ++i) QVERIFY(w->secrets().addDevice(QStringLiteral("هاتف %1").arg(i)).ok());
+        w->server().openPairing();
+        const PairingView v = w->server().pairing();
+        Phone p(w.url());
+        QVERIFY(p.connected());
+        // Even a wrong code: the limit comes first and no try is used up.
+        QCOMPARE(codeOf(p.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", wrongFor(v.code)}, {"deviceName", "x"}})), QStringLiteral("busy"));
+        QVERIFY(p.waitClosed());
+        QCOMPARE(w->server().pairing().attemptsLeft, 5);
+        QCOMPARE(w->server().stats().authFailures, quint64(0));
+    }
+
+    void preAuthCapPerIp() {
+        Wall w;
+        std::vector<std::unique_ptr<QTcpSocket>> idle;
+        for (int i = 0; i < 4; ++i) {
+            idle.push_back(std::make_unique<QTcpSocket>());
+            idle.back()->connectToHost(QHostAddress(QHostAddress::LocalHost), w->server().port());
+            QVERIFY(QTest::qWaitFor([&] { return idle.back()->state() == QAbstractSocket::ConnectedState; }, kWaitMs));
+        }
+        QTRY_COMPARE(w->server().stats().accepted, quint64(4));
+        Phone fifth(w.url());
+        QVERIFY(!fifth.connected());
+        QTRY_COMPARE(w->server().stats().refusedPerIp, quint64(1));
+        for (const auto& s : idle) QCOMPARE(s->state(), QAbstractSocket::ConnectedState);
+        idle.clear();
+        QTRY_VERIFY([&] { Phone p(w.url()); return p.connected(); }());
+    }
+
+    /// S6: a phone that stops reading costs a bounded amount of memory, pushes are replaced, and when it reads again it ends at the
+    /// newest state.
+    void coalescedPushes() {
+        Wall w;
+        const Paired p = pair(w);
+        QVERIFY(w->state().openDeck(w->library().open(content::DeckKind::Ziyarah, QStringLiteral("ashura")).value()).applied());
+        QTcpSocket raw;
+        raw.setReadBufferSize(1024);
+        raw.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 4096);
+        const QByteArray host = "127.0.0.1:" + QByteArray::number(w->server().port());
+        raw.connectToHost(QHostAddress(QHostAddress::LocalHost), w->server().port());
+        QVERIFY(QTest::qWaitFor([&] { return raw.state() == QAbstractSocket::ConnectedState; }, kWaitMs));
+        raw.write("GET /ws HTTP/1.1\r\nHost: " + host + "\r\nOrigin: http://" + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg==\r\n\r\n");
+        QVERIFY(QTest::qWaitFor([&] { return raw.peek(1024).contains("\r\n\r\n"); }, kWaitMs));
+        const QByteArray auth = "{\"v\":1,\"type\":\"auth.resume\",\"id\":\"r\",\"payload\":{\"deviceToken\":\"" + p.token.toLatin1() + "\"}}" + QByteArray(40, ' ');  // over 125 bytes
+        QByteArray frame("\x81", 1);
+        frame += static_cast<char>(0x80 | 126);
+        frame += static_cast<char>(auth.size() >> 8);
+        frame += static_cast<char>(auth.size() & 0xFF);
+        frame += QByteArray(4, '\0') + auth;  // zero mask
+        raw.write(frame);
+        QTRY_COMPARE(w->server().stats().authOk, quint64(2));
+        constexpr int kChanges = 20000;
+        for (int i = 0; i < kChanges; ++i) {
+            QVERIFY((i % 2 == 0 ? w->state().slideshowNext() : w->state().slideshowPrev()).applied());
+            if (i % 50 == 0) QCoreApplication::processEvents();
+        }
+        QCOMPARE(w->server().connectedDevices().size(), 1);
+        QVERIFY(!p.phone->closed);
+        QVERIFY(w->state().slideshowLast().applied());
+        const qint64 last = w->state().rev();
+        // Read everything now.
+        raw.setReadBufferSize(0);
+        QByteArray all;
+        const QByteArray newest = "\"rev\":" + QByteArray::number(last);
+        QVERIFY(QTest::qWaitFor([&] { all += raw.readAll(); return all.contains(newest); }, kWaitMs * 2));
+        const int pushes = all.count("state.slideshow");
+        QVERIFY2(pushes > 5 && pushes < kChanges / 2, qPrintable(QString::number(pushes)));
+        QCOMPARE(raw.state(), QAbstractSocket::ConnectedState);
+    }
+
+    void answeringPhoneStays() {
+        Wall w(fastTimers());
+        const Paired p = pair(w);
+        QTest::qWait(600);  // four ping intervals: QWebSocket answers pings (the silent one is in raw_suite.py)
+        QVERIFY(!p.phone->closed);
+        QCOMPARE(w->server().connectedDevices().size(), 1);
+    }
+
+    void addressChange() {
+        const QVector<QHostAddress> real = rankPrivateAddresses(localPrivateAddresses());
+        if (real.isEmpty()) QSKIP("this machine has no private IPv4 address");
+        Wall w;
+        QVERIFY(w.url().startsWith(QLatin1String("http://127.0.0.1:")));
+        const Paired local = pair(w);
+        local.phone->inbox.clear();
+        QSignalSpy changed(&w->server(), &RemoteServer::urlChanged);
+        w.addresses = {real.first(), QHostAddress(QStringLiteral("8.8.8.8"))};
+        w->server().checkAddresses();
+        const QString url = QStringLiteral("http://%1:%2/").arg(real.first().toString()).arg(w->server().port());
+        QCOMPARE(w.url(), url);
+        QCOMPARE(w->server().urls(), QStringList{url});
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(local.phone->waitFor(QStringLiteral("state.dashboard")).value(QStringLiteral("dashboard"))[QStringLiteral("connection")][QStringLiteral("url")].toString(), url);
+        const auto lan = resume(w, local.token);
+        QVERIFY(!lan->closed && lan->received(QStringLiteral("state.snapshot")) == 1);
+        // The address goes away: its connections go, loopback stays.
+        w.addresses.clear();
+        w->server().checkAddresses();
+        QVERIFY(lan->waitClosed());
+        QVERIFY(!local.phone->closed);
+        QCOMPARE(changed.size(), 2);
+        OK_OUTGOING(w);
+    }
+
+    void portFallback() {
+        QTcpServer taken;
+        QVERIFY(taken.listen(QHostAddress(QHostAddress::LocalHost), 0));
+        if (taken.serverPort() > 65000) QSKIP("no room above this port");
+        Wall w;
+        w.start(taken.serverPort());
+        QVERIFY(w->server().port() > taken.serverPort());
+        QVERIFY(w->server().port() < taken.serverPort() + 10);
+    }
+
+    void destroyedWithOpenConnections() {
+        auto w = std::make_unique<Wall>();
+        const Paired p = pair(*w);
+        Phone waiting(w->url());
+        QVERIFY(waiting.connected());
+        waiting.send(QStringLiteral("state.get"));
+        w->wall.reset();  // no stop(), no event loop in between
+        QVERIFY(p.phone->waitClosed());
+        QVERIFY(waiting.waitClosed());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestRemoteServer)
+#include "test_remote_server.moc"

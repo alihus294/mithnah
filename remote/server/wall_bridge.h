@@ -1,0 +1,38 @@
+// What the server needs from the app and core does not have: the assembled dashboard, the current Hijri month and "not now". The app
+// implements it in Phase 7 (next to the wall code that computes the same values); the testhost has a fake. Everything that changes
+// state does NOT go through here: the server calls AppState and ConfigStore itself (README S13).
+// Called on the main thread, synchronously; implementations must not block and must not call back into the server.
+#pragma once
+
+#include <QJsonObject>
+#include <QString>
+
+#include <optional>
+
+namespace mithnah::remote {
+
+struct HijriMonth {
+    int year = 0;
+    int month = 0;
+};
+
+class WallBridge {
+public:
+    virtual ~WallBridge() = default;
+
+    /// $defs/Dashboard without `connection` (the server adds its own address). Computed from the live config on every call. Strings
+    /// must fit the schema: pass names through wireText(), whose limits are tighter than the config's.
+    virtual QJsonObject dashboard() const = 0;
+
+    /// The month a correction would apply to: the month of today's date in the uncorrected calendar ("base month", README 4.1).
+    /// nullopt: not known (no valid date), the phone gets `busy`.
+    virtual std::optional<HijriMonth> currentHijriMonth() const = 0;
+
+    /// False while remote changes must wait (onboarding, an update being applied): every mutating command gets `busy`.
+    virtual bool acceptsRemoteChanges() const = 0;
+};
+
+/// `text` made safe for a server-originated string of the schema: control characters dropped, cut to `maxCodePoints`.
+QString wireText(const QString& text, int maxCodePoints);
+
+}  // namespace mithnah::remote

@@ -1,0 +1,296 @@
+// The phone remote's server (work order 5A): one port for the embedded page and the WebSocket, pairing, device auth, command dispatch
+// and state pushes, exactly as remote/protocol/README.md says. QtCore + QtNetwork + QtWebSockets; main thread only.
+//
+// The app (Phase 7) builds it next to AppState, SecretsStore, ConfigStore, LibraryIndex and TimeSource, gives it a WallBridge, calls
+// start(), and connects its signals to the pairing screen and the time-confirmation panel. After anything that may change the
+// dashboard (the minute tick, the next prayer, a clock warning) it calls refreshDashboard(); config changes and the server's own
+// address are followed automatically.
+//
+// Revisions, epoch and the slideshow/tracker rules live in AppState; the server never keeps its own copy of the state. A command runs
+// with pushes held back, its direct reply goes out, then the pushes it caused (S14).
+#pragma once
+
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QString>
+#include <QTcpServer>
+#include <QTimer>
+#include <QVector>
+
+#include <functional>
+#include <optional>
+
+#include "appstate/app_state.h"
+#include "common/result.h"
+#include "config/config_store.h"
+#include "content/library_index.h"
+#include "remote/server/address_watch.h"
+#include "remote/server/city_directory.h"
+#include "remote/server/connection.h"
+#include "remote/server/limits.h"
+#include "remote/server/pairing.h"
+#include "remote/server/protocol.h"
+#include "remote/server/wall_bridge.h"
+#include "security/secrets_store.h"
+#include "time/time_source.h"
+
+namespace mithnah::remote {
+
+/// What the server works on. Everything outlives the server.
+struct RemoteDeps {
+    appstate::AppState& state;
+    security::SecretsStore& secrets;
+    config::ConfigStore& config;
+    const content::LibraryIndex& library;
+    const CityDirectory& cities;
+    time::TimeSource& time;
+    WallBridge& wall;
+    security::RandomSource& random;
+};
+
+struct RemoteOptions {
+    quint16 port = 3100;                  ///< 0: any free port (tests)
+    RemoteLimits limits;
+    AddressProvider addresses;            ///< default: localPrivateAddresses
+    std::function<qint64()> monotonicMs;  ///< default: a QElapsedTimer
+    /// Tests: every outgoing frame is checked against the schema; a violation is reported through qCritical and counted.
+    bool checkOutgoing = false;
+};
+
+/// Counters for tests and the diagnostics page. No secret, no address.
+struct RemoteStats {
+    quint64 accepted = 0, refusedPerIp = 0, evictedPreAuth = 0, httpResponses = 0, upgrades = 0;
+    quint64 authOk = 0, authFailures = 0, authTimeouts = 0, ipBackoffs = 0;
+    quint64 evictedAuthed = 0, replacedAuthed = 0, serverFull = 0;
+    quint64 commandsRun = 0, refusedMessages = 0, outgoingInvalid = 0;
+};
+
+/// The time-confirmation panel (README 4.3).
+struct TimeProposalView {
+    quint64 id = 0;
+    QString deviceId;
+    QString deviceName;
+    common::UtcMs proposedUtc;   ///< the phone's time, running on since the message arrived
+    qint64 offsetMs = 0;         ///< phone minus wall when it arrived
+    qint64 expiresInMs = 0;
+};
+
+class RemoteServer final : public QObject, private ConnectionHost {
+    Q_OBJECT
+public:
+    RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObject* parent = nullptr);
+    ~RemoteServer() override;
+
+    /// Binds loopback and every private address to one port (the first free one from `port` on, portAttempts tries). Error
+    /// "remote.listen_failed": no port worked; the address watch keeps trying.
+    common::Status start();
+    /// Tells every phone (`session.closing`, 1001), closes everything and stops listening. Also called by the destructor.
+    void stop();
+    bool listening() const { return !listeners_.isEmpty(); }
+    quint16 port() const { return port_; }
+    /// http://<best private address>:<port>/ ; loopback when the PC has no private address. Empty before start().
+    QString url() const;
+    /// One per private address, best first.
+    QStringList urls() const;
+
+    // --- pairing screen (the wall gates opening it with the settings PIN, not the server) ------------------------------------------------
+    bool openPairing();
+    void closePairing();
+    PairingView pairing() const;
+    /// The QR content: url() + "#p=" + token; empty while closed. Never log it.
+    QString pairingUrl() const;
+
+    // --- time-confirmation panel ----------------------------------------------------------------------------------------------------------
+    std::optional<TimeProposalView> timeProposal() const;
+    /// A key press at the wall. Errors: those of TimeSource::confirmProposal.
+    common::Status confirmTimeProposal(quint64 id);
+    void declineTimeProposal(quint64 id);
+
+    // --- state ---------------------------------------------------------------------------------------------------------------------------------
+    /// Rebuilds the dashboard and, when it differs from the last one, gives it a revision and pushes it.
+    void refreshDashboard();
+    /// The full $defs/Dashboard as sent to phones.
+    QJsonObject dashboard() const;
+
+    /// Devices with an open connection now (the settings list).
+    QSet<QString> connectedDevices() const;
+    const RemoteStats& stats() const { return stats_; }
+    /// Every connection the server still owns, in any phase (tests: it must return to what it was).
+    int openConnections() const { return connections_.size(); }
+    /// The names in the dispatch table (a test compares them with $defs/ClientType).
+    static QStringList dispatchedTypes();
+    /// Runs the time-driven work now (address watch excluded). Tests with a fake monotonic clock call it after advancing.
+    void tick();
+    /// Re-reads the addresses now instead of at the next poll.
+    void checkAddresses();
+
+signals:
+    void urlChanged();
+    /// The pairing view changed (opened, rotated, code try used up, closed).
+    void pairingChanged();
+    void devicePaired(const QString& deviceId, const QString& deviceName);
+    /// Show, replace or (when timeProposal() is empty) hide the panel.
+    void timeProposalChanged();
+
+private:
+    // ConnectionHost
+    HttpDecision connectionHead(ConnectionId id, const std::optional<HttpHead>& head, bool trailingBytes) override;
+    void connectionText(ConnectionId id, const QString& text) override;
+    void connectionAuthTimeout(ConnectionId id) override;
+    void connectionViolation(ConnectionId id) override;
+    void connectionWritable(ConnectionId id) override;
+    void connectionGone(ConnectionId id) override;
+
+    // listening
+    common::Status bindAll(const QVector<QHostAddress>& addresses);
+    /// nullptr on failure; `inUse` says whether another program holds the port.
+    QTcpServer* listenOn(const QHostAddress& address, quint16 port, bool& inUse);
+    void closeListeners();
+    void addressesChanged();
+    void acceptFrom(QTcpServer* listener);
+    void enforcePreAuthTotal();
+    QVector<QHostAddress> wantedAddresses() const;
+
+    // sending
+    struct ErrorExtras {
+        std::optional<int> retryAfterSec;
+        std::optional<int> attemptsLeft;
+        std::optional<double> distanceKm;
+        std::optional<qint64> currentRev;
+        QString field;
+    };
+    Connection* find(ConnectionId id) const;  ///< nullptr when unknown or closing
+    void send(ConnectionId id, const char* type, const QJsonObject& payload, const QString& re = QString());
+    void sendError(ConnectionId id, ErrorCode code, const QString& re, const ErrorExtras& extras);
+    void sendError(ConnectionId id, ErrorCode code, const QString& re = QString()) { sendError(id, code, re, ErrorExtras()); }
+    void sendSnapshot(ConnectionId id, const QString& re);
+    void closeSession(ConnectionId id, const char* reason, int closeCode);
+    void onTopicChanged(int topic);
+    void flushPushes();
+    void flushPushes(ConnectionId id);
+
+    // auth
+    enum class Counted { Yes, No };
+    void preAuthText(ConnectionId id, const QString& text);
+    void refuseAuth(ConnectionId id, ErrorCode code, const QString& re, const ErrorExtras& extras, int closeCode, Counted counted);
+    /// One pre-auth failure of the connection's address (also for a connection that is already closing).
+    void countFailure(ConnectionId id);
+    void closeDevice(const QString& deviceId, const char* reason);
+    void authPair(ConnectionId id, const ClientFrame& frame);
+    void authResume(ConnectionId id, const ClientFrame& frame);
+    void completeAuth(ConnectionId id, const QString& re, const char* type, const security::DeviceInfo& device, const QString& token);
+    struct Room {
+        bool available = false;
+        ConnectionId closeFirst = 0;   ///< 0: nothing has to go
+        bool replaced = false;         ///< closeFirst is this device's own oldest connection
+        qint64 retryInMs = 0;
+    };
+    Room findRoom(const QString& deviceId) const;
+    void storeFailure(ConnectionId id, const common::Error& error, const QString& re);
+    void onDeviceRemoved(const QString& deviceId);
+    void schedulePairingTick();
+    void runPairingTick();
+
+    // commands (commands.cpp)
+    struct Reply {
+        bool ok = true;
+        // success
+        const char* type = "ack";
+        QJsonObject payload;
+        // refusal
+        ErrorCode code = ErrorCode::Internal;
+        ErrorExtras extras;
+        bool sent = false;  ///< the handler replied by itself
+    };
+    struct Command {
+        ConnectionId id = 0;
+        QString messageId;
+        QString deviceId;
+        QJsonObject payload;
+    };
+    using Handler = Reply (RemoteServer::*)(const Command&);
+    enum class Rate { None, Search, Settings, TimeSync };
+    struct Entry {
+        const char* type;
+        Handler handler;
+        Rate rate;
+        bool mutating;  ///< `busy` while the wall does not accept remote changes
+    };
+    static const QVector<Entry>& table();
+    void authedText(ConnectionId id, const QString& text);
+    /// Counts a refused message; true when the connection was closed for abuse.
+    bool countRefused(ConnectionId id, bool badMessage);
+    static Reply refusal(ErrorCode code, const ErrorExtras& extras = ErrorExtras());
+    static Reply ofResult(const appstate::CommandResult& r);
+    Reply changeConfig(const char* field, const std::function<void(config::Config&)>& edit);
+    Reply moveLocation(const Command& c, double lat, double lng, const QString& name, const QString& zone, const char* field);
+
+    Reply cmdStateGet(const Command& c);
+    Reply cmdSlideNext(const Command& c);
+    Reply cmdSlidePrev(const Command& c);
+    Reply cmdSlideFirst(const Command& c);
+    Reply cmdSlideLast(const Command& c);
+    Reply cmdSlideGoto(const Command& c);
+    Reply cmdSlideBlank(const Command& c);
+    Reply cmdSlideClose(const Command& c);
+    Reply cmdLibraryBrowse(const Command& c);
+    Reply cmdLibrarySearch(const Command& c);
+    Reply cmdLibraryOpen(const Command& c);
+    Reply cmdTrackerOpen(const Command& c);
+    Reply cmdTrackerClose(const Command& c);
+    Reply cmdTrackerNext(const Command& c);
+    Reply cmdTrackerPrev(const Command& c);
+    Reply cmdTrackerReset(const Command& c);
+    Reply cmdTrackerSetRakahs(const Command& c);
+    Reply cmdAnnouncement(const Command& c);
+    Reply cmdHijriCorrection(const Command& c);
+    Reply cmdSearchCities(const Command& c);
+    Reply cmdSetCity(const Command& c);
+    Reply cmdSetCoords(const Command& c);
+    Reply cmdTimeSync(const Command& c);
+    Reply cmdDeviceForget(const Command& c);
+
+    void endTimeProposal();
+    void expireTimeProposal();
+    qint64 now() const { return options_.monotonicMs(); }
+
+    RemoteDeps deps_;
+    RemoteOptions options_;
+    WebAssets assets_;
+    RemoteStats stats_;
+
+    bool running_ = false;
+    quint16 port_ = 0;
+    QHash<QHostAddress, QTcpServer*> listeners_;
+    QVector<QHostAddress> bound_;       ///< private addresses in use, best first
+    QSet<QByteArray> allowedHosts_;
+    QString lastUrl_;
+    QTimer addressTimer_;
+    QTimer deviceTimer_;
+
+    QHash<ConnectionId, Connection*> connections_;
+    ConnectionId nextId_ = 1;
+    quint64 nextMessageId_ = 1;
+    int holdPushes_ = 0;
+
+    IpLimiter ipLimiter_;
+    Pairing pairing_;
+    QTimer pairingTimer_;
+    QString forgetting_;               ///< the device whose own device.forget is running
+
+    struct PendingTime {
+        quint64 id = 0;
+        QString deviceId;
+        QString deviceName;
+        common::UtcMs phoneUtc;
+        qint64 offsetMs = 0;
+        qint64 receivedMs = 0;
+    };
+    std::optional<PendingTime> pendingTime_;
+    QTimer timeProposalTimer_;
+    int clockChanges_ = 0;             ///< part of the dashboard fingerprint: a confirmed time must reach the phones
+};
+
+}  // namespace mithnah::remote

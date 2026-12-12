@@ -1,0 +1,121 @@
+#include "remote/server/protocol.h"
+
+#include "remote/server/schema_validator.h"
+#include "remote/server/strict_json.h"
+
+namespace mithnah::remote {
+
+namespace {
+
+struct CodeRow {
+    ErrorCode code;
+    const char* name;
+    const char* ar;
+};
+
+// Same order as the enum (checked by the unit test against $defs/ErrorCode).
+constexpr CodeRow kCodes[] = {
+    {ErrorCode::BadJson, "bad_json", "تعذّر فهم الطلب. حدّث الصفحة ثم أعد المحاولة."},
+    {ErrorCode::BadEnvelope, "bad_envelope", "تعذّر فهم الطلب. حدّث الصفحة ثم أعد المحاولة."},
+    {ErrorCode::UnsupportedVersion, "unsupported_version", "صفحة الهاتف قديمة. أغلقها ثم افتحها من جديد."},
+    {ErrorCode::UnknownType, "unknown_type", "هذا الطلب غير معروف. حدّث الصفحة ثم أعد المحاولة."},
+    {ErrorCode::InvalidPayload, "invalid_payload", "القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة."},
+    {ErrorCode::TooLarge, "too_large", "الطلب أكبر من المسموح."},
+    {ErrorCode::AuthRequired, "auth_required", "يلزم اقتران الهاتف بالشاشة أولاً."},
+    {ErrorCode::AuthFailed, "auth_failed", "لم يُقبل الاقتران. افتح شاشة الاقتران في المسجد وأعد المحاولة."},
+    {ErrorCode::PairExpired, "pair_expired", "انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة."},
+    {ErrorCode::PairCodeLocked, "pair_code_locked", "كثرت المحاولات الخاطئة. أدخل الرمز الجديد الظاهر على الشاشة."},
+    {ErrorCode::TokenRevoked, "token_revoked", "أُلغي اقتران هذا الهاتف من شاشة المسجد."},
+    {ErrorCode::AlreadyAuthenticated, "already_authenticated", "هذا الهاتف مقترن بالفعل."},
+    {ErrorCode::WallOnly, "wall_only", "هذا الإجراء متاح من شاشة المسجد فقط."},
+    {ErrorCode::RateLimited, "rate_limited", "طلبات كثيرة متتابعة. انتظر قليلاً ثم أعد المحاولة."},
+    {ErrorCode::NotFound, "not_found", "العنصر المطلوب غير موجود."},
+    {ErrorCode::NoDeck, "no_deck", "لا يوجد عرض مفتوح على الشاشة الآن."},
+    {ErrorCode::TrackerClosed, "tracker_closed", "متابعة الركعات مغلقة على الشاشة الآن."},
+    {ErrorCode::Conflict, "conflict", "تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم أعد المحاولة."},
+    {ErrorCode::ConfirmRequired, "confirm_required", "الموقع الجديد بعيد عن الموقع الحالي. أكّد التغيير إن كان صحيحاً."},
+    {ErrorCode::Busy, "busy", "الشاشة مشغولة الآن. أعد المحاولة بعد قليل."},
+    {ErrorCode::TimeTooEarly, "time_too_early", "وقت الهاتف غير صحيح. اضبط ساعة الهاتف أولاً."},
+    {ErrorCode::ServerFull, "server_full", "عدد الهواتف المتصلة بلغ الحد. أعد المحاولة بعد قليل."},
+    {ErrorCode::Internal, "internal", "حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم."},
+};
+static_assert(sizeof(kCodes) / sizeof(kCodes[0]) == static_cast<std::size_t>(kErrorCodeCount), "one row per ErrorCode");
+
+bool isMessageId(const QJsonValue& v) { return v.isString() && !SchemaValidator::builtIn().check(QStringLiteral("MsgId"), v); }
+
+}  // namespace
+
+const char* codeName(ErrorCode code) { return kCodes[static_cast<int>(code)].name; }
+QString messageAr(ErrorCode code) { return QString::fromUtf8(kCodes[static_cast<int>(code)].ar); }
+
+ClientFrame parseClientFrame(const QString& text) {
+    ClientFrame f;
+    const StrictJson json = parseStrictJson(text, kMaxClientDepth);
+    if (!json.ok) {
+        f.refused = ErrorCode::BadJson;
+        return f;
+    }
+    const QJsonObject o = json.value.toObject();
+    if (isMessageId(o.value(QStringLiteral("id")))) f.id = o.value(QStringLiteral("id")).toString();
+    const QJsonValue v = o.value(QStringLiteral("v"));
+    const QJsonValue type = o.value(QStringLiteral("type"));
+    const QJsonValue payload = o.value(QStringLiteral("payload"));
+    // Exactly the four members (a fifth one, such as `token`, makes the count differ), each of the right JSON type.
+    if (!json.value.isObject() || json.tooDeep || o.size() != 4 || !v.isDouble() || !type.isString() || f.id.isEmpty() || !payload.isObject()) {
+        f.refused = ErrorCode::BadEnvelope;
+        return f;
+    }
+    if (SchemaValidator::builtIn().check(QStringLiteral("ProtocolVersion"), v)) {
+        f.refused = ErrorCode::UnsupportedVersion;
+        return f;
+    }
+    f.type = type.toString();
+    f.payload = payload.toObject();
+    return f;
+}
+
+const QStringList& wallOnlyTypes() {
+    static const QStringList kTypes = {
+        QStringLiteral("pin.set"), QStringLiteral("pin.change"), QStringLiteral("pin.clear"), QStringLiteral("pin.verify"),
+        QStringLiteral("config.import"), QStringLiteral("config.export"), QStringLiteral("app.quit"), QStringLiteral("kiosk.unlock"),
+        QStringLiteral("update.check"), QStringLiteral("update.install"), QStringLiteral("pairing.open"), QStringLiteral("device.list"),
+        QStringLiteral("device.revoke"), QStringLiteral("config.set"), QStringLiteral("pin.reset"), QStringLiteral("diagnostics.export")};
+    return kTypes;
+}
+
+TypeClass classifyType(const QString& type) {
+    static const QStringList kClientTypes = SchemaValidator::builtIn().enumStrings(QStringLiteral("ClientType"));
+    if (type == QLatin1String("auth.pair") || type == QLatin1String("auth.resume")) return TypeClass::Auth;
+    if (kClientTypes.contains(type)) return TypeClass::Command;
+    return wallOnlyTypes().contains(type) ? TypeClass::WallOnly : TypeClass::Unknown;
+}
+
+std::optional<QString> checkClientPayload(const QString& type, const QJsonObject& payload) {
+    const std::optional<Violation> v = SchemaValidator::builtIn().check(QStringLiteral("ClientPayload.") + type, payload);
+    if (!v) return std::nullopt;
+    return v->path;
+}
+
+std::optional<ErrorCode> checkClientMessage(const QByteArray& utf8) {
+    if (!parseStrictJsonUtf8(utf8, kMaxClientDepth).ok) return ErrorCode::BadJson;
+    const ClientFrame f = parseClientFrame(QString::fromUtf8(utf8));
+    if (f.refused) return f.refused;
+    switch (classifyType(f.type)) {
+        case TypeClass::WallOnly: return ErrorCode::WallOnly;
+        case TypeClass::Unknown: return ErrorCode::UnknownType;
+        case TypeClass::Auth:
+        case TypeClass::Command: break;
+    }
+    if (checkClientPayload(f.type, f.payload)) return ErrorCode::InvalidPayload;
+    return std::nullopt;
+}
+
+std::optional<QString> checkServerMessage(const QByteArray& utf8) {
+    const StrictJson json = parseStrictJsonUtf8(utf8, 16);
+    if (!json.ok || json.tooDeep) return QString::fromLatin1(json.ok ? "too deep" : json.error);
+    const std::optional<Violation> v = SchemaValidator::builtIn().check(QStringLiteral("ServerMessage"), json.value);
+    if (!v) return std::nullopt;
+    return v->path.isEmpty() ? QStringLiteral("(message)") : v->path;
+}
+
+}  // namespace mithnah::remote

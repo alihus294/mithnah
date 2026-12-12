@@ -1,0 +1,255 @@
+// The C++ validator against the protocol contract: every example file, the strict JSON rules, and drift between the code's tables and the
+// schema / README (order 5A check 1; README S12).
+#include <QtTest>
+
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+
+#include "remote/protocol/time_sync_reply.h"
+#include "remote/server/protocol.h"
+#include "remote/server/remote_server.h"
+#include "remote/server/schema_validator.h"
+#include "remote/server/strict_json.h"
+
+using namespace mithnah::remote;
+
+namespace {
+
+QByteArray readAll(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) qFatal("cannot read %s", qPrintable(path));
+    return f.readAll();
+}
+
+const QString kProtocolDir = QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/");
+
+struct Example {
+    QString file;
+    QByteArray frame;
+    bool client = true;
+    QJsonObject whole;
+};
+
+QVector<Example> examples(const QString& folder) {
+    QVector<Example> out;
+    const QDir dir(kProtocolDir + QStringLiteral("examples/") + folder);
+    for (const QString& name : dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
+        Example e;
+        e.file = name;
+        e.whole = QJsonDocument::fromJson(readAll(dir.filePath(name))).object();
+        e.client = e.whole.value(QStringLiteral("direction")) == QLatin1String("client");
+        if (e.whole.contains(QStringLiteral("raw"))) {
+            e.frame = e.whole.value(QStringLiteral("raw")).toString().toUtf8();
+        } else {
+            const QJsonValue m = e.whole.value(QStringLiteral("message"));
+            // Through an array, so that a message that is not an object stays what it is.
+            e.frame = QJsonDocument(QJsonArray{m}).toJson(QJsonDocument::Compact);
+            e.frame = e.frame.mid(1, e.frame.size() - 2);
+        }
+        out.append(e);
+    }
+    return out;
+}
+
+/// The frame the README means when a command carries `payload`.
+QByteArray frame(const QByteArray& type, const QByteArray& payload) { return "{\"v\":1,\"type\":\"" + type + "\",\"id\":\"t1\",\"payload\":" + payload + "}"; }
+
+QByteArray named(const std::optional<ErrorCode>& e) { return e ? QByteArray(codeName(*e)) : QByteArray("ok"); }
+
+}  // namespace
+
+class TestRemoteProtocol : public QObject {
+    Q_OBJECT
+private slots:
+    void validExamples_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<bool>("client");
+        const QVector<Example> all = examples(QStringLiteral("valid"));
+        QVERIFY(all.size() >= 60);
+        for (const Example& e : all) QTest::newRow(qPrintable(e.file)) << e.frame << e.client;
+    }
+    void validExamples() {
+        QFETCH(QByteArray, bytes);
+        QFETCH(bool, client);
+        if (client) QCOMPARE(named(checkClientMessage(bytes)), QByteArray("ok"));
+        else QCOMPARE(checkServerMessage(bytes).value_or(QStringLiteral("ok")), QStringLiteral("ok"));
+    }
+
+    void invalidExamples_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<bool>("client");
+        QTest::addColumn<bool>("strictJson");
+        const QVector<Example> all = examples(QStringLiteral("invalid"));
+        QVERIFY(all.size() >= 60);
+        for (const Example& e : all) {
+            const bool strict = e.file.startsWith(QLatin1String("dup-")) || e.file.contains(QLatin1String("surrogate"));
+            QTest::newRow(qPrintable(e.file)) << e.frame << e.client << strict;
+        }
+    }
+    void invalidExamples() {
+        QFETCH(QByteArray, bytes);
+        QFETCH(bool, client);
+        QFETCH(bool, strictJson);
+        if (!client) {
+            QVERIFY(checkServerMessage(bytes).has_value());
+            return;
+        }
+        const auto refused = checkClientMessage(bytes);
+        QVERIFY(refused.has_value());
+        if (strictJson) QCOMPARE(named(refused), QByteArray("bad_json"));
+        else QVERIFY(*refused != ErrorCode::BadJson || !QJsonDocument::fromJson(bytes).isObject());
+    }
+
+    /// The staged checks (JSON, envelope, type, payload) must accept exactly what the one-piece $defs/ClientMessage accepts.
+    void stagedCheckEqualsTheSchema() {
+        for (const QString& folder : {QStringLiteral("valid"), QStringLiteral("invalid")}) {
+            for (const Example& e : examples(folder)) {
+                if (!e.client) continue;
+                const StrictJson json = parseStrictJsonUtf8(e.frame, 64);
+                const bool whole = json.ok && !SchemaValidator::builtIn().check(QStringLiteral("ClientMessage"), json.value).has_value();
+                QVERIFY2(whole == !checkClientMessage(e.frame).has_value(), qPrintable(e.file));
+            }
+        }
+    }
+
+    void frames_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QByteArray>("expected");
+        const auto row = [](const char* name, const QByteArray& bytes, const char* expected) { QTest::newRow(name) << bytes << QByteArray(expected); };
+        row("empty", "", "bad_json");
+        row("text after", frame("state.get", "{}") + "x", "bad_json");
+        row("trailing comma", "{\"v\":1,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{},}", "bad_json");
+        row("single quotes", "{'v':1}", "bad_json");
+        row("comment", "/**/" + frame("state.get", "{}"), "bad_json");
+        row("bom", "\xEF\xBB\xBF" + frame("state.get", "{}"), "bad_json");
+        row("bad utf8", "{\"v\":1,\"type\":\"state.get\",\"id\":\"\xFF\",\"payload\":{}}", "bad_json");
+        row("overlong utf8", "{\"v\":1,\"type\":\"state.get\",\"id\":\"\xC0\xAF\",\"payload\":{}}", "bad_json");
+        row("utf8 surrogate", "{\"v\":1,\"type\":\"state.get\",\"id\":\"\xED\xA0\x80\",\"payload\":{}}", "bad_json");
+        row("raw newline in string", "{\"v\":1,\"type\":\"state.get\",\"id\":\"a\nb\",\"payload\":{}}", "bad_json");
+        row("leading zero", "{\"v\":01,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "bad_json");
+        row("plus", "{\"v\":+1,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "bad_json");
+        row("NaN", "{\"v\":NaN,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "bad_json");
+        row("dup after unescape", "{\"v\":1,\"type\":\"state.get\",\"t\\u0079pe\":\"app.quit\",\"id\":\"a\",\"payload\":{}}", "bad_json");
+        row("dup nested", frame("slideshow.goto", "{\"page\":1,\"page\":2}"), "bad_json");
+        row("dup in unknown payload", frame("state.get", "{\"a\":{\"b\":1,\"b\":1}}"), "bad_json");
+        row("unfinished", "{\"v\":1", "bad_json");
+        row("array", "[]", "bad_envelope");
+        row("null", "null", "bad_envelope");
+        row("number", "7", "bad_envelope");
+        row("deep", frame("state.get", QByteArray(2000, '[').replace("[", "{\"a\":") + "1" + QByteArray(2000, '}')), "bad_envelope");
+        row("deep brackets", QByteArray(8000, '['), "bad_json");
+        row("v 2", "{\"v\":2,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "unsupported_version");
+        row("v string", "{\"v\":\"1\",\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "bad_envelope");
+        row("v 1.0 is 1", "{\"v\":1.0,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{}}", "ok");
+        row("no id", "{\"v\":1,\"type\":\"state.get\",\"payload\":{}}", "bad_envelope");
+        row("empty id", "{\"v\":1,\"type\":\"state.get\",\"id\":\"\",\"payload\":{}}", "bad_envelope");
+        row("id newline", "{\"v\":1,\"type\":\"state.get\",\"id\":\"a\\n\",\"payload\":{}}", "bad_envelope");
+        row("id 37", "{\"v\":1,\"type\":\"state.get\",\"id\":\"" + QByteArray(37, 'a') + "\",\"payload\":{}}", "bad_envelope");
+        row("payload array", "{\"v\":1,\"type\":\"state.get\",\"id\":\"a\",\"payload\":[]}", "bad_envelope");
+        row("type number", "{\"v\":1,\"type\":5,\"id\":\"a\",\"payload\":{}}", "bad_envelope");
+        row("token field", "{\"v\":1,\"type\":\"state.get\",\"id\":\"a\",\"payload\":{},\"token\":\"x\"}", "bad_envelope");
+        row("unknown", frame("state.gett", "{}"), "unknown_type");
+        row("case", frame("State.Get", "{}"), "unknown_type");
+        row("goto float", frame("slideshow.goto", "{\"page\":1.5}"), "invalid_payload");
+        row("goto 2.0", frame("slideshow.goto", "{\"page\":2.0}"), "ok");
+        row("goto huge", frame("slideshow.goto", "{\"page\":1e999}"), "invalid_payload");
+        row("goto null", frame("slideshow.goto", "{\"page\":null}"), "invalid_payload");
+        row("goto true", frame("slideshow.goto", "{\"page\":true}"), "invalid_payload");
+        row("extra member", frame("slideshow.next", "{\"index\":3}"), "invalid_payload");
+        row("code newline", frame("auth.pair", "{\"method\":\"code\",\"code\":\"123456\\n\",\"deviceName\":\"a\"}"), "invalid_payload");
+        row("code ok", frame("auth.pair", "{\"method\":\"code\",\"code\":\"123456\",\"deviceName\":\"a\"}"), "ok");
+        row("deck id newline", frame("library.open", "{\"kind\":\"dua\",\"id\":\"kumayl\\n\"}"), "invalid_payload");
+        row("announcement 240 astral", frame("announcement.set", "{\"text\":\"" + QByteArray("a") + QString::fromUtf8("\xF0\x9F\x95\x8C").repeated(239).toUtf8() + "\"}"), "ok");
+        row("announcement 241 astral", frame("announcement.set", "{\"text\":\"" + QByteArray("a") + QString::fromUtf8("\xF0\x9F\x95\x8C").repeated(240).toUtf8() + "\"}"), "invalid_payload");
+    }
+    void frames() {
+        QFETCH(QByteArray, bytes);
+        QFETCH(QByteArray, expected);
+        const auto refused = checkClientMessage(bytes);
+        QCOMPARE(named(refused), expected);
+    }
+
+    void fieldNames() {
+        const auto field = [](const char* type, const QJsonObject& payload) { return checkClientPayload(QString::fromLatin1(type), payload).value_or(QStringLiteral("(valid)")); };
+        QCOMPARE(field("slideshow.goto", {{"page", -1}}), QStringLiteral("page"));
+        QCOMPARE(field("slideshow.goto", {}), QStringLiteral("page"));
+        QCOMPARE(field("hijri.correction.set", {{"delta", 1}, {"forMonth", QJsonObject{{"year", 1355}, {"month", 1}}}}), QStringLiteral("forMonth.year"));
+        QCOMPARE(field("slideshow.next", {{"index", 1}}), QStringLiteral("index"));
+        // A name made of anything unusual is not echoed back.
+        const QString odd = field("slideshow.next", {{QStringLiteral("<b>x</b>"), 1}});
+        QVERIFY2(!odd.contains(QLatin1Char('<')), qPrintable(odd));
+    }
+
+    void errorCodesMatchTheSchema() {
+        const QStringList wire = SchemaValidator::builtIn().enumStrings(QStringLiteral("ErrorCode"));
+        QCOMPARE(wire.size(), kErrorCodeCount);
+        QStringList mine;
+        for (int i = 0; i < kErrorCodeCount; ++i) {
+            const auto code = static_cast<ErrorCode>(i);
+            mine << QString::fromLatin1(codeName(code));
+            const QString text = messageAr(code);
+            QVERIFY(!text.isEmpty() && text.size() <= 200);
+            QVERIFY2(!text.contains(QRegularExpression(QStringLiteral("[A-Za-z0-9_]"))), codeName(code));
+        }
+        QCOMPARE(QSet<QString>(mine.begin(), mine.end()), QSet<QString>(wire.begin(), wire.end()));
+    }
+
+    /// S11: the dispatch table plus the two auth types are exactly $defs/ClientType.
+    void dispatchTableMatchesTheSchema() {
+        QStringList mine = RemoteServer::dispatchedTypes();
+        for (const QString& t : mine) QCOMPARE(static_cast<int>(classifyType(t)), static_cast<int>(TypeClass::Command));
+        mine << QStringLiteral("auth.pair") << QStringLiteral("auth.resume");
+        QStringList wire = SchemaValidator::builtIn().enumStrings(QStringLiteral("ClientType"));
+        mine.sort();
+        wire.sort();
+        QCOMPARE(mine, wire);
+        for (const QString& t : wire) QVERIFY2(SchemaValidator::builtIn().hasDefinition(QStringLiteral("ClientPayload.") + t), qPrintable(t));
+    }
+
+    void wallOnlyNamesMatchTheReadme() {
+        const QString readme = QString::fromUtf8(readAll(kProtocolDir + QStringLiteral("README.md")));
+        const int from = readme.indexOf(QStringLiteral("<!-- wallonly:begin -->"));
+        const int to = readme.indexOf(QStringLiteral("<!-- wallonly:end -->"));
+        QVERIFY(from > 0 && to > from);
+        QSet<QString> names;
+        auto it = QRegularExpression(QStringLiteral("`([a-z]+\\.[A-Za-z.]+)`")).globalMatch(readme.mid(from, to - from));
+        while (it.hasNext()) names.insert(it.next().captured(1));
+        names.remove(QStringLiteral("device.forget"));  // named in a "why" cell, not reserved
+        const QStringList mine = wallOnlyTypes();
+        QCOMPARE(QSet<QString>(mine.begin(), mine.end()), names);
+        for (const QString& n : names) QCOMPARE(static_cast<int>(classifyType(n)), static_cast<int>(TypeClass::WallOnly));
+    }
+
+    void timeSyncOutcomesAreSchemaValues() {
+        using mithnah::time::ProposalOutcome;
+        for (const ProposalOutcome o : {ProposalOutcome::IgnoredSmall, ProposalOutcome::NeedsConfirmation, ProposalOutcome::Suppressed}) {
+            const auto r = timeSyncReply(o);
+            QVERIFY(r.synced);
+            const QByteArray offset = o == ProposalOutcome::IgnoredSmall ? "-5" : "3600000";
+            const QByteArray reply = "{\"v\":1,\"type\":\"time.synced\",\"id\":\"s1\",\"re\":\"c1\",\"payload\":{\"offsetMs\":" + offset + ",\"outcome\":\"" + r.value + "\"}}";
+            QCOMPARE(checkServerMessage(reply).value_or(QStringLiteral("ok")), QStringLiteral("ok"));
+        }
+        for (const ProposalOutcome o : {ProposalOutcome::RejectedBeforeBuild, ProposalOutcome::RejectedOutOfRange}) QVERIFY(!timeSyncReply(o).synced);
+    }
+
+    void schemaCompilerRefusesWhatItDoesNotKnow() {
+        QVERIFY(!SchemaValidator::compile("{").ok());
+        QVERIFY(!SchemaValidator::compile("{\"$defs\":{\"A\":{\"type\":\"string\",\"contentMediaType\":\"x\"}}}").ok());
+        QVERIFY(!SchemaValidator::compile("{\"$defs\":{\"A\":{\"$ref\":\"#/$defs/B\"}}}").ok());
+        QVERIFY(SchemaValidator::builtIn().check(QStringLiteral("NoSuchDefinition"), QJsonValue(1)).has_value());
+    }
+
+    /// Ruling 6: the settings PIN is never accepted from the network, so nothing under remote/server may even name the PIN gate.
+    void noPathToThePinGate() {
+        const QDir dir(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/server"));
+        const QStringList files = dir.entryList({QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files);
+        QVERIFY(files.size() > 20);
+        const QRegularExpression gate(QStringLiteral("\\b(authorize|setPin|clearPin|pinState|PinState|PinResult|hashPin|verifyPin|importSettings|exportSettings)\\b"));
+        for (const QString& f : files) QVERIFY2(!QString::fromUtf8(readAll(dir.filePath(f))).contains(gate), qPrintable(f));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestRemoteProtocol)
+#include "test_remote_protocol.moc"
