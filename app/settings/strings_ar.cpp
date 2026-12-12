@@ -1,0 +1,244 @@
+#include "settings/strings_ar.h"
+
+#include "text/arabic_digits.h"
+
+namespace mithnah::settings {
+
+namespace {
+
+struct Entry {
+    Str id;
+    const char* utf8;
+};
+
+// Order is the enumerator order (the unit test checks every index). Wording follows the old app where the spec quotes it
+// (spec-renderer-2.md: labels of the settings table, «كل التغييرات تُحفظ فوراً»); new texts are plain and short for elderly operators.
+const Entry kTable[] = {
+    {Str::Title, "الإعدادات"},
+    {Str::Subtitle, "كل التغييرات تُحفظ فوراً"},
+    {Str::TabBasics, "الأساسية"},
+    {Str::TabPrayer, "الصلاة"},
+    {Str::TabLocation, "الموقع"},
+    {Str::TabAdvanced, "متقدّم"},
+    {Str::Close, "إغلاق"},
+    {Str::Cancel, "إلغاء"},
+    {Str::Save, "حفظ"},
+    {Str::Back, "رجوع"},
+    {Str::Next, "التالي"},
+    {Str::Yes, "نعم"},
+    {Str::Retry, "إعادة المحاولة"},
+    {Str::ChooseHere, "اختيار هذا المجلد"},
+
+    {Str::GateTitle, "الإعدادات مُقفلة"},
+    {Str::GateText, "أدخل رمز PIN لفتح الإعدادات"},
+    {Str::GateHint, "٤ إلى ٨ أرقام"},
+    {Str::GateOpen, "فتح"},
+    {Str::GateUnavailable, "تعذّر التحقق من الرمز الآن"},
+
+    {Str::MosqueName, "اسم المسجد"},
+    {Str::Logo, "شعار المسجد"},
+    {Str::LogoChoose, "اختيار شعار (صورة PNG)"},
+    {Str::LogoRemove, "إزالة الشعار"},
+    {Str::LogoSet, "مضبوط"},
+    {Str::LogoNotSet, "غير مضبوط"},
+    {Str::Imam, "الإمام الحالي"},
+    {Str::ImamList, "قائمة الأئمة"},
+    {Str::ImamAdd, "إضافة إمام"},
+    {Str::ImamNone, "بدون"},
+    {Str::ImamRemoveTitle, "حذف إمام"},
+    {Str::ImamRemoveText, "هل تريد حذف «%1» من القائمة؟"},
+    {Str::ImamRemoveYes, "نعم، حذف"},
+    {Str::ImamListEmpty, "القائمة فارغة"},
+    {Str::Clock, "نظام عرض الساعة"},
+    {Str::Clock12, "١٢ ساعة (ص / م)"},
+    {Str::Clock24, "٢٤ ساعة"},
+    {Str::TextSize, "حجم الخط"},
+    {Str::TextNormal, "عادي"},
+    {Str::TextLarge, "كبير"},
+    {Str::TextXLarge, "كبير جداً"},
+    {Str::Occasion, "وضع المناسبة"},
+    {Str::OccAuto, "تلقائي"},
+    {Str::OccNormal, "عادي"},
+    {Str::OccShahadah, "شهادة"},
+    {Str::OccWiladah, "ولادة"},
+    {Str::OccEid, "عيد"},
+    {Str::Banner, "شريط الإعلانات"},
+    {Str::BannerText, "نص الإعلان"},
+    {Str::BannerHide, "إخفاء الإعلان تلقائياً"},
+    {Str::BannerHideNever, "لا يُخفى"},
+    {Str::BannerHide30s, "بعد ٣٠ ثانية"},
+    {Str::BannerHide1m, "بعد دقيقة"},
+    {Str::BannerHide2m, "بعد دقيقتين"},
+    {Str::BannerHide5m, "بعد ٥ دقائق"},
+    {Str::BannerHide10m, "بعد ١٠ دقائق"},
+    {Str::BannerHide30m, "بعد ٣٠ دقيقة"},
+    {Str::BannerHide1h, "بعد ساعة"},
+    {Str::TextNone, "لا شيء"},
+
+    {Str::Method, "طريقة الحساب"},
+    {Str::Calendar, "التقويم الهجري"},
+    {Str::CalJafari, "جعفري"},
+    {Str::CalUmmAlQura, "أم القرى"},
+    {Str::CalCivil, "مدني (حسابي)"},
+    {Str::HijriCorrection, "تصحيح الشهر الهجري الحالي"},
+    {Str::HijriNone, "بدون تصحيح"},
+    {Str::HijriEarlier, "اليوم الهجري أقل بيوم"},
+    {Str::HijriLater, "اليوم الهجري أكثر بيوم"},
+    {Str::HijriHint, "يُستعمل عند اختلاف رؤية الهلال عن التقويم"},
+    {Str::Adjust, "تعديل أوقات الصلاة (بالدقائق)"},
+    {Str::AdjustHint, "اليسار يزيد الدقائق واليمين ينقصها"},
+    {Str::Fajr, "الفجر"},
+    {Str::Sunrise, "الشروق"},
+    {Str::Dhuhr, "الظهر"},
+    {Str::Asr, "العصر"},
+    {Str::Maghrib, "المغرب"},
+    {Str::Isha, "العشاء"},
+    {Str::MaghribPivot, "احتساب المناسبات من المغرب إلى المغرب"},
+    {Str::Minutes, "دقيقة"},
+
+    {Str::LocName, "اسم الموقع"},
+    {Str::LocCoords, "الإحداثيات"},
+    {Str::LocZone, "المنطقة الزمنية"},
+    {Str::LocPick, "اختيار مدينة أو إدخال إحداثيات"},
+    {Str::LocDefaultWarning, "الموقع الحالي افتراضي — اختر موقع مسجدك"},
+    {Str::LocHint, "تحدد المدينة أوقات الصلاة والمنطقة الزمنية"},
+    {Str::LocDone, "تم حفظ الموقع"},
+
+    {Str::Features, "الميزات"},
+    {Str::AutoLaunch, "تشغيل التطبيق مع ويندوز"},
+    {Str::KioskLock, "قفل التطبيق (لا يُغلق بدون PIN)"},
+    {Str::AutoContent, "فتح دعاء اليوم تلقائياً عند الإقلاع"},
+    {Str::Qibla, "عرض اتجاه القبلة"},
+    {Str::Ramadan, "عدّاد الإفطار في رمضان"},
+    {Str::ConfigBackup, "النسخ الاحتياطي للإعدادات"},
+    {Str::PinHeader, "رمز الحماية (PIN)"},
+    {Str::PinStatus, "الحالة"},
+    {Str::PinOn, "مفعّل"},
+    {Str::PinOff, "غير مفعّل"},
+    {Str::PinUnavailable, "غير متاح الآن"},
+    {Str::PinSetAction, "تعيين رمز"},
+    {Str::PinChangeAction, "تغيير الرمز"},
+    {Str::PinClearAction, "إزالة الرمز"},
+    {Str::PinHint, "الرمز يمنع فتح الإعدادات وإغلاق التطبيق وإقران الجوالات"},
+    {Str::SupportContact, "جهة الدعم (رقم أو اسم)"},
+    {Str::DevicesHeader, "الأجهزة المقترنة"},
+    {Str::DevicesNone, "لا توجد أجهزة مقترنة"},
+    {Str::DeviceConnected, "متصل الآن"},
+    {Str::DeviceLastSeen, "آخر اتصال: %1"},
+    {Str::RevokeTitle, "إلغاء الاقتران"},
+    {Str::RevokeText, "هل تريد إلغاء اقتران «%1»؟ لن يستطيع التحكم حتى تقرنه من جديد."},
+    {Str::RevokeYes, "نعم، إلغاء الاقتران"},
+    {Str::RevokeDone, "تم إلغاء الاقتران"},
+    {Str::UndoHeader, "آخر التغييرات"},
+    {Str::UndoNone, "لا توجد تغييرات للتراجع عنها"},
+    {Str::UndoLast, "تراجع عن آخر تغيير"},
+    {Str::UndoToast, "تم الحفظ"},
+    {Str::UndoToastAction, "تراجع"},
+    {Str::UndoDone, "تم التراجع عن التغيير"},
+    {Str::BackupHeader, "النسخ الاحتياطي"},
+    {Str::Export, "تصدير الإعدادات إلى ملف"},
+    {Str::Import, "استيراد الإعدادات من ملف"},
+    {Str::ImportTitle, "استيراد الإعدادات"},
+    {Str::ImportText, "ستحل الإعدادات الموجودة في الملف محل الإعدادات الحالية. هل تريد المتابعة؟"},
+    {Str::ImportYes, "نعم، استيراد"},
+    {Str::ExportDone, "تم حفظ الإعدادات في الملف %1"},
+    {Str::ImportDone, "تم استيراد الإعدادات"},
+    {Str::ImportInvalid, "الملف ليس نسخة إعدادات صالحة"},
+    {Str::ImportNewer, "الملف من نسخة أحدث من التطبيق"},
+    {Str::ImportOld, "الملف من نسخة أقدم ولا يمكن استيراده"},
+    {Str::ImportTooBig, "حجم الملف كبير جداً"},
+    {Str::DiagHeader, "التشخيص"},
+    {Str::DiagExport, "حفظ ملفات التشخيص على USB"},
+    {Str::DiagText, "ملفات تساعد الدعم الفني ولا تحتوي أي رمز سري"},
+    {Str::DiagDone, "تم حفظ ملفات التشخيص في %1"},
+    {Str::UpdHeader, "تحديث التطبيق"},
+    {Str::UpdVersion, "الإصدار الحالي: %1"},
+    {Str::UpdDisabled, "التحديث غير مُعدّ على هذا الجهاز"},
+    {Str::UpdIdle, "لم يُفحص بعد"},
+    {Str::UpdChecking, "جاري الفحص"},
+    {Str::UpdUpToDate, "التطبيق محدّث"},
+    {Str::UpdDownloading, "جاري تحميل التحديث %1٪"},
+    {Str::UpdReady, "التحديث %1 جاهز، ويُثبَّت في وقت هادئ"},
+    {Str::UpdFailed, "تعذّر فحص التحديث"},
+    {Str::UpdCheckNow, "افحص الآن"},
+    {Str::UpdInstallNow, "تثبيت التحديث الآن"},
+    {Str::SettingsKeysHint, "الأسهم للتنقل، Enter للتغيير، PgUp وPgDn بين الأقسام"},
+
+    {Str::FlowCurrentTitle, "الرمز الحالي"},
+    {Str::FlowCurrentText, "أدخل رمز PIN الحالي"},
+    {Str::FlowNewTitle, "رمز جديد"},
+    {Str::FlowNewText, "أدخل رمزاً جديداً من ٤ إلى ٨ أرقام"},
+    {Str::FlowConfirmTitle, "تأكيد الرمز"},
+    {Str::FlowConfirmText, "أعد إدخال الرمز الجديد"},
+    {Str::FlowMismatch, "الرمزان غير متطابقين، حاول من جديد"},
+    {Str::FlowSetDone, "تم حفظ الرمز"},
+    {Str::FlowChangedDone, "تم تغيير الرمز"},
+    {Str::FlowClearedDone, "تمت إزالة الرمز"},
+    {Str::FlowClearTitle, "إزالة الرمز"},
+    {Str::FlowClearText, "أدخل رمز PIN الحالي لإزالته"},
+    {Str::FlowSetTitle, "تعيين رمز"},
+
+    {Str::FcTitleImport, "اختر ملف الإعدادات"},
+    {Str::FcTitleLogo, "اختر صورة الشعار (PNG)"},
+    {Str::FcTitleFolderExport, "اختر مجلداً لحفظ الإعدادات"},
+    {Str::FcTitleFolderDiag, "اختر فلاشة USB أو مجلداً"},
+    {Str::FcUseFolder, "حفظ في هذا المجلد"},
+    {Str::FcParent, "المجلد الأعلى"},
+    {Str::FcRoots, "أجهزة التخزين"},
+    {Str::FcEmpty, "لا توجد ملفات مناسبة هنا"},
+    {Str::FcFolder, "مجلد"},
+    {Str::FcNoRoots, "لم يُعثر على فلاشة أو قرص"},
+    {Str::LogoNotPng, "الملف ليس PNG صالحاً"},
+    {Str::LogoTooBig, "حجم الصورة يتجاوز ٢ ميجا — اختر صورة أصغر"},
+    {Str::LogoSaved, "تم حفظ الشعار"},
+    {Str::LogoRemoved, "تمت إزالة الشعار"},
+
+    {Str::TimeTitle, "ضبط الوقت من الجوال"},
+    {Str::TimeText, "الجوال «%1» يقترح تصحيح الوقت"},
+    {Str::TimeNow, "الوقت الحالي"},
+    {Str::TimeProposed, "الوقت المقترح"},
+    {Str::TimeApply, "نعم، اضبط الوقت"},
+    {Str::TimeDecline, "لا، اترك الوقت"},
+    {Str::TimeApplied, "تم ضبط الوقت"},
+
+    {Str::ErrLocked, "الإعدادات مُقفلة"},
+    {Str::ErrSave, "تعذّر حفظ التغيير"},
+    {Str::ErrTooLong, "النص طويل جداً"},
+    {Str::ErrFile, "تعذّر قراءة الملف أو كتابته"},
+
+    {Str::KeyUp, "الصف السابق"},
+    {Str::KeyDown, "الصف التالي"},
+    {Str::KeyMore, "زيادة القيمة أو تفعيلها أو الخيار التالي"},
+    {Str::KeyLess, "إنقاص القيمة أو إيقافها أو الخيار السابق"},
+    {Str::KeyActivate, "فتح الخيار أو تنفيذ الإجراء"},
+    {Str::KeyNextTab, "القسم التالي"},
+    {Str::KeyPrevTab, "القسم السابق"},
+    {Str::KeyFirst, "أول الصفوف"},
+    {Str::KeyLast, "آخر الصفوف"},
+};
+
+constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));
+
+}  // namespace
+
+QString str(Str id) {
+    const int i = static_cast<int>(id);
+    if (i < 0 || i >= kEntries || kTable[i].id != id) return QString();  // a table out of order shows nothing, and the test fails
+    return QString::fromUtf8(kTable[i].utf8);
+}
+
+int stringCount() { return kEntries; }
+Str stringIdAt(int index) { return kTable[index].id; }
+
+QStringList allStrings() {
+    QStringList out;
+    for (int i = 0; i < kEntries; ++i) {
+        QString s = QString::fromUtf8(kTable[i].utf8);
+        s.replace(QStringLiteral("%1"), mithnah::text::toArabicIndic(QStringLiteral("10")));
+        s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
+        out << s;
+    }
+    return out;
+}
+
+}  // namespace mithnah::settings

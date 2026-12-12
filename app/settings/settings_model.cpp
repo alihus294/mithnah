@@ -1,0 +1,708 @@
+#include "settings/settings_model.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QSaveFile>
+
+#include <algorithm>
+
+#include "config/migrations.h"
+#include "diagnostics/export.h"
+#include "errors/catalogue.h"
+#include "hijri/calendar_id.h"
+#include "hijri/hijri_calendar.h"
+#include "text/arabic_digits.h"
+
+namespace mithnah::settings {
+
+namespace {
+
+using config::Config;
+
+struct MethodName {
+    const char* id;
+    const char* ar;
+};
+// content/data/methods.json "ar" (tests/unit/settings_ui compares every name with the file, so a rename there cannot drift unseen)
+const MethodName kMethods[] = {
+    {"Auto", "تلقائي — من موقع GPS"},
+    {"Jafari", "الجعفري — مؤسسة ليوا للأبحاث (قم)"},
+    {"JafariWide", "الجعفري — تقويم الأحساء والقطيف (الفجر الفلكي ١٨°)"},
+    {"QatifShia", "جمعية الفلك بالقطيف — الرصد الميداني"},
+    {"Tehran", "الجعفري — مؤسسة الجيوفيزياء (طهران)"},
+    {"UmmAlQura", "أم القرى (مكة المكرمة)"},
+    {"MuslimWorldLeague", "رابطة العالم الإسلامي"},
+    {"Egyptian", "الهيئة المصرية العامة للمساحة"},
+    {"Karachi", "جامعة العلوم الإسلامية، كراتشي"},
+    {"Dubai", "الإمارات — دبي"},
+    {"Qatar", "قطر"},
+    {"Kuwait", "الكويت"},
+    {"Singapore", "مجلس العلماء الإسلامي — سنغافورة"},
+    {"Turkey", "رئاسة الشؤون الدينية — تركيا"},
+    {"NorthAmerica", "الجمعية الإسلامية لأمريكا الشمالية"},
+    {"MoonsightingCommittee", "لجنة رؤية الهلال العالمية"},
+};
+
+constexpr Str kPrayerLabels[6] = {Str::Fajr, Str::Sunrise, Str::Dhuhr, Str::Asr, Str::Maghrib, Str::Isha};
+
+Choice ch(const char* id, Str label) { return Choice{QString::fromLatin1(id), str(label)}; }
+
+QString signedNumber(int v) {
+    // Arabic-Indic digits after a hyphen would reorder inside right-to-left text ("3-"): isolate the number as left-to-right
+    return text::ltrIsolate(text::toArabicIndic(QString::number(v)));
+}
+
+QVector<Choice> clockChoices(const ModelEnv&, const Config&) { return {ch("12", Str::Clock12), ch("24", Str::Clock24)}; }
+QVector<Choice> textSizeChoices(const ModelEnv&, const Config&) {
+    return {ch("normal", Str::TextNormal), ch("large", Str::TextLarge), ch("x-large", Str::TextXLarge)};
+}
+QVector<Choice> occasionChoices(const ModelEnv&, const Config&) {
+    return {ch("auto", Str::OccAuto), ch("normal", Str::OccNormal), ch("shahadah", Str::OccShahadah), ch("wiladah", Str::OccWiladah),
+            ch("eid", Str::OccEid)};
+}
+QVector<Choice> hideChoices(const ModelEnv&, const Config&) {
+    return {ch("0", Str::BannerHideNever),  ch("30", Str::BannerHide30s),   ch("60", Str::BannerHide1m),
+            ch("120", Str::BannerHide2m),   ch("300", Str::BannerHide5m),   ch("600", Str::BannerHide10m),
+            ch("1800", Str::BannerHide30m), ch("3600", Str::BannerHide1h)};
+}
+QVector<Choice> methodChoices(const ModelEnv&, const Config&) {
+    QVector<Choice> v;
+    for (const MethodName& m : kMethods) v.push_back({QString::fromLatin1(m.id), QString::fromUtf8(m.ar)});
+    return v;
+}
+QVector<Choice> calendarChoices(const ModelEnv&, const Config&) {
+    return {ch("jafari", Str::CalJafari), ch("umm-al-qura", Str::CalUmmAlQura), ch("islamic-civil", Str::CalCivil)};
+}
+QVector<Choice> hijriChoices(const ModelEnv&, const Config&) {
+    return {ch("none", Str::HijriNone), ch("earlier", Str::HijriEarlier), ch("later", Str::HijriLater)};
+}
+QVector<Choice> imamChoices(const ModelEnv&, const Config& c) {
+    QVector<Choice> v;
+    v.push_back({QString(), str(Str::ImamNone)});
+    for (const QString& n : c.imamList) v.push_back({n, n});
+    return v;
+}
+
+/// The Hijri month `today` falls in under the operator's calendar WITHOUT any correction (the month a correction would belong to).
+std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config& c) {
+    const auto parsed = hijri::parseCalendarId(c.calendar.toStdString());
+    const hijri::CalendarId id = parsed ? parsed->id : hijri::CalendarId::Jafari;
+    const auto cal = hijri::HijriCalendar::create(id);
+    if (!cal.ok()) return std::nullopt;
+    const auto h = cal.value().toHijri(env.clock->osWallFields().date);
+    if (!h.ok()) return std::nullopt;
+    return h.value();
+}
+
+SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab = Tab::Advanced) {
+    SettingDef d;
+    d.id = QString::fromLatin1(id);
+    d.tab = tab;
+    d.kind = RowKind::Toggle;
+    d.label = label;
+    d.leafKeys = QStringList{QString::fromLatin1(leaf)};
+    d.getBool = [member](const Config& c) { return c.features.*member; };
+    d.setBool = [member](Config& c, bool v) { c.features.*member = v; };
+    return d;
+}
+
+SettingDef choiceDef(const char* id, Tab tab, Str label, const char* leaf, std::function<QVector<Choice>(const ModelEnv&, const Config&)> choices,
+                     std::function<QString(const ModelEnv&, const Config&)> current,
+                     std::function<void(const ModelEnv&, Config&, const QString&)> set) {
+    SettingDef d;
+    d.id = QString::fromLatin1(id);
+    d.tab = tab;
+    d.kind = RowKind::Choice;
+    d.label = label;
+    d.leafKeys = QStringList{QString::fromLatin1(leaf)};
+    d.choices = std::move(choices);
+    d.current = std::move(current);
+    d.setChoice = std::move(set);
+    return d;
+}
+
+SettingDef textDef(const char* id, Tab tab, Str label, const char* leaf, int maxChars, std::function<QString(const Config&)> get,
+                   std::function<void(Config&, const QString&)> set) {
+    SettingDef d;
+    d.id = QString::fromLatin1(id);
+    d.tab = tab;
+    d.kind = RowKind::Text;
+    d.label = label;
+    d.leafKeys = QStringList{QString::fromLatin1(leaf)};
+    d.maxChars = maxChars;
+    d.getText = std::move(get);
+    d.setText = std::move(set);
+    return d;
+}
+
+std::vector<SettingDef> buildDefinitions() {
+    std::vector<SettingDef> v;
+    auto bannerOn = [](const Config& c) { return c.features.announcementBanner; };
+
+    v.push_back(textDef("mosqueName", Tab::Basics, Str::MosqueName, "mosqueName", config::kMaxMosqueName,
+                        [](const Config& c) { return c.mosqueName; }, [](Config& c, const QString& s) { c.mosqueName = s; }));
+    v.push_back(choiceDef("imamName", Tab::Basics, Str::Imam, "imamName", imamChoices, [](const ModelEnv&, const Config& c) { return c.imamName; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.imamName = id; }));
+    v.push_back(choiceDef("clockFormat", Tab::Basics, Str::Clock, "clockFormat", clockChoices,
+                          [](const ModelEnv&, const Config& c) { return c.clockFormat; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.clockFormat = id; }));
+    v.push_back(choiceDef("textSize", Tab::Basics, Str::TextSize, "textSize", textSizeChoices, [](const ModelEnv&, const Config& c) { return c.textSize; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.textSize = id; }));
+    v.push_back(choiceDef("occasionOverride", Tab::Basics, Str::Occasion, "occasionOverride", occasionChoices,
+                          [](const ModelEnv&, const Config& c) { return c.occasionOverride; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.occasionOverride = id; }));
+    v.push_back(toggleDef("feature.announcementBanner", Str::Banner, &config::Features::announcementBanner, "features.announcementBanner", Tab::Basics));
+    {
+        SettingDef d = textDef("announcementText", Tab::Basics, Str::BannerText, "announcementText", config::kMaxAnnouncement,
+                               [](const Config& c) { return c.announcementText; }, [](Config& c, const QString& s) { c.announcementText = s; });
+        d.visible = bannerOn;
+        v.push_back(d);
+    }
+    {
+        SettingDef d = choiceDef("announcementAutoHideSeconds", Tab::Basics, Str::BannerHide, "announcementAutoHideSeconds", hideChoices,
+                                 [](const ModelEnv&, const Config& c) { return QString::number(c.announcementAutoHideSeconds); },
+                                 [](const ModelEnv&, Config& c, const QString& id) { c.announcementAutoHideSeconds = id.toInt(); });
+        d.visible = bannerOn;
+        v.push_back(d);
+    }
+
+    v.push_back(choiceDef("method", Tab::Prayer, Str::Method, "method", methodChoices, [](const ModelEnv&, const Config& c) { return c.method; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.method = id; }));
+    v.push_back(choiceDef("calendar", Tab::Prayer, Str::Calendar, "calendar", calendarChoices, [](const ModelEnv&, const Config& c) { return c.calendar; },
+                          [](const ModelEnv&, Config& c, const QString& id) { c.calendar = id; }));
+    v.push_back(choiceDef(
+        "hijriCorrection", Tab::Prayer, Str::HijriCorrection, "hijriCorrection", hijriChoices,
+        [](const ModelEnv& env, const Config& c) -> QString {
+            if (!c.hijriCorrection) return QStringLiteral("none");
+            const auto base = baseHijriMonth(env, c);
+            if (!base || base->y != c.hijriCorrection->year || base->m != c.hijriCorrection->month) return QStringLiteral("none");
+            return c.hijriCorrection->deltaDays > 0 ? QStringLiteral("later") : QStringLiteral("earlier");
+        },
+        [](const ModelEnv& env, Config& c, const QString& id) {
+            if (id == QLatin1String("none")) {
+                c.hijriCorrection.reset();
+                return;
+            }
+            const auto base = baseHijriMonth(env, c);
+            if (!base) return;  // no correction can be built for a date outside the calendar: the store keeps the old one
+            c.hijriCorrection = config::HijriCorrection{base->y, base->m, id == QLatin1String("later") ? 1 : -1};
+        }));
+    for (int i = 0; i < 6; ++i) {
+        SettingDef d;
+        d.id = QStringLiteral("adjust.") + QString::fromLatin1(config::kPrayerKeys[i]);
+        d.tab = Tab::Prayer;
+        d.kind = RowKind::Stepper;
+        d.label = kPrayerLabels[i];
+        d.leafKeys = QStringList{QStringLiteral("adjustmentsMinutes.") + QString::fromLatin1(config::kPrayerKeys[i])};
+        d.min = config::kMinAdjustment;
+        d.max = config::kMaxAdjustment;
+        d.getInt = [i](const Config& c) { return c.adjustmentsMinutes[static_cast<size_t>(i)]; };
+        d.setInt = [i](Config& c, int x) { c.adjustmentsMinutes[static_cast<size_t>(i)] = x; };
+        v.push_back(d);
+    }
+    v.push_back(toggleDef("feature.maghribPivot", Str::MaghribPivot, &config::Features::maghribPivot, "features.maghribPivot", Tab::Prayer));
+
+    v.push_back(textDef("location.name", Tab::Location, Str::LocName, "location.name", config::kMaxLocationName,
+                        [](const Config& c) { return c.location.name; }, [](Config& c, const QString& s) { c.location.name = s; }));
+
+    v.push_back(toggleDef("feature.autoLaunch", Str::AutoLaunch, &config::Features::autoLaunch, "features.autoLaunch"));
+    v.push_back(toggleDef("feature.kioskLock", Str::KioskLock, &config::Features::kioskLock, "features.kioskLock"));
+    v.push_back(toggleDef("feature.autoContentToday", Str::AutoContent, &config::Features::autoContentToday, "features.autoContentToday"));
+    v.push_back(toggleDef("feature.qiblaDisplay", Str::Qibla, &config::Features::qiblaDisplay, "features.qiblaDisplay"));
+    v.push_back(toggleDef("feature.ramadanCountdown", Str::Ramadan, &config::Features::ramadanCountdown, "features.ramadanCountdown"));
+    v.push_back(toggleDef("feature.configBackup", Str::ConfigBackup, &config::Features::configBackup, "features.configBackup"));
+    v.push_back(textDef("supportContact", Tab::Advanced, Str::SupportContact, "supportContact", config::kMaxSupportContact,
+                        [](const Config& c) { return c.supportContact; }, [](Config& c, const QString& s) { c.supportContact = s; }));
+    return v;
+}
+
+common::Status fail(const char* code, const char* what) { return common::Status::failure(code, what); }
+
+}  // namespace
+
+QString methodNameAr(const QString& id) {
+    for (const MethodName& m : kMethods)
+        if (id == QLatin1String(m.id)) return QString::fromUtf8(m.ar);
+    return id;
+}
+
+QStringList methodIds() {
+    QStringList l;
+    for (const MethodName& m : kMethods) l << QString::fromLatin1(m.id);
+    return l;
+}
+
+const std::vector<SettingDef>& SettingsModel::definitions() {
+    static const std::vector<SettingDef> defs = buildDefinitions();
+    return defs;
+}
+
+SettingsModel::SettingsModel(ModelEnv env, QObject* parent) : QObject(parent), env_(std::move(env)) {}
+
+const SettingDef* SettingsModel::findDef(const QString& id) const {
+    for (const SettingDef& d : definitions())
+        if (d.id == id) return &d;
+    return nullptr;
+}
+
+common::Status SettingsModel::locked() const {
+    if (unlocked_) return common::Status();
+    return fail(codes::kLocked, "settings model used before the PIN gate opened it");
+}
+
+common::Status SettingsModel::apply(const std::function<void(Config&)>& edit) {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    const auto r = env_.config->update(edit, config::Origin::Wall);
+    if (!r.ok()) return common::Status::failure(r.error().code, r.error().message);
+    return common::Status();
+}
+
+// ---- rows ------------------------------------------------------------------------------------------------------------------------
+
+Row SettingsModel::rowFromDef(const SettingDef& d, const Config& c) const {
+    Row r;
+    r.id = d.id;
+    r.kind = d.kind;
+    r.label = str(d.label);
+    switch (d.kind) {
+        case RowKind::Toggle: r.on = d.getBool(c); break;
+        case RowKind::Choice: {
+            const QString cur = d.current(env_, c);
+            r.value = cur;
+            for (const Choice& x : d.choices(env_, c))
+                if (x.id == cur) r.value = x.label;
+            break;
+        }
+        case RowKind::Stepper:
+            r.step = d.getInt(c);
+            r.min = d.min;
+            r.max = d.max;
+            r.value = signedNumber(r.step);
+            break;
+        case RowKind::Text: r.value = d.getText(c); break;
+        default: break;
+    }
+    return r;
+}
+
+QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const {
+    auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
+    QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
+    if (withTime) s += QStringLiteral(" %1:%2").arg(two(t.hour)).arg(two(t.minute));
+    return text::ltrIsolate(text::toArabicIndic(s));
+}
+
+bool SettingsModel::isDefaultLocation(const Config& c) {
+    const Config d = config::defaultConfig();
+    // The old test compared the NAME with one Arabic spelling (defect 16): a real Najaf mosque always saw the warning and a fresh
+    // install never did. The truth is "nobody chose a location yet": no recorded source and the default coordinates.
+    return !c.locationSource && c.location.lat == d.location.lat && c.location.lng == d.location.lng;
+}
+
+QVector<Row> SettingsModel::rows(Tab tab) const {
+    const Config& c = env_.config->config();
+    QVector<Row> out;
+    auto D = [&](const char* id) {
+        const SettingDef* d = findDef(QString::fromLatin1(id));
+        if (d && (!d->visible || d->visible(c))) out.push_back(rowFromDef(*d, c));
+    };
+    auto header = [&](Str s) {
+        Row r;
+        r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
+        r.kind = RowKind::Header;
+        r.label = str(s);
+        out.push_back(r);
+    };
+    auto info = [&](const QString& id, const QString& label, const QString& value, const QString& hint = QString()) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Info;
+        r.label = label;
+        r.value = value;
+        r.hint = hint;
+        out.push_back(r);
+    };
+    auto action = [&](const QString& id, const QString& label, bool enabled = true, bool danger = false, const QString& value = QString()) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Action;
+        r.label = label;
+        r.value = value;
+        r.enabled = enabled;
+        r.danger = danger;
+        out.push_back(r);
+    };
+
+    switch (tab) {
+        case Tab::Basics: {
+            D("mosqueName");
+            action(QStringLiteral("logo.choose"), str(Str::LogoChoose), true, false, hasLogo() ? str(Str::LogoSet) : str(Str::LogoNotSet));
+            if (hasLogo()) action(QStringLiteral("logo.remove"), str(Str::LogoRemove), true, true);
+            D("imamName");
+            action(QStringLiteral("imam.list"), str(Str::ImamList), true, false, text::toArabicIndic(QString::number(c.imamList.size())));
+            D("clockFormat");
+            D("textSize");
+            D("occasionOverride");
+            D("feature.announcementBanner");
+            D("announcementText");
+            D("announcementAutoHideSeconds");
+            break;
+        }
+        case Tab::Prayer: {
+            D("method");
+            D("calendar");
+            D("hijriCorrection");
+            info(QStringLiteral("hijri.hint"), QString(), QString(), str(Str::HijriHint));
+            header(Str::Adjust);
+            info(QStringLiteral("adjust.hint"), QString(), QString(), str(Str::AdjustHint));
+            for (const char* k : config::kPrayerKeys) D((QStringLiteral("adjust.") + QString::fromLatin1(k)).toLatin1().constData());
+            D("feature.maghribPivot");
+            break;
+        }
+        case Tab::Location: {
+            if (isDefaultLocation(c)) info(QStringLiteral("loc.warning"), QString(), QString(), str(Str::LocDefaultWarning));
+            D("location.name");
+            info(QStringLiteral("loc.coords"), str(Str::LocCoords),
+                 text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1, %2").arg(c.location.lat, 0, 'f', 4).arg(c.location.lng, 0, 'f', 4))));
+            info(QStringLiteral("loc.zone"), str(Str::LocZone), c.zone);
+            action(QStringLiteral("loc.pick"), str(Str::LocPick), true);
+            info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
+            break;
+        }
+        case Tab::Advanced: {
+            header(Str::Features);
+            for (const char* id : {"feature.autoLaunch", "feature.kioskLock", "feature.autoContentToday", "feature.qiblaDisplay",
+                                   "feature.ramadanCountdown", "feature.configBackup"})
+                D(id);
+            addAdvancedSpecials(out);
+            break;
+        }
+    }
+    return out;
+}
+
+void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
+    const Config& c = env_.config->config();
+    auto header = [&](Str s) {
+        Row r;
+        r.id = QStringLiteral("header.") + QString::number(static_cast<int>(s));
+        r.kind = RowKind::Header;
+        r.label = str(s);
+        out.push_back(r);
+    };
+    auto info = [&](const QString& id, const QString& label, const QString& value, const QString& hint = QString()) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Info;
+        r.label = label;
+        r.value = value;
+        r.hint = hint;
+        out.push_back(r);
+    };
+    auto action = [&](const QString& id, const QString& label, bool enabled = true, bool danger = false, const QString& value = QString()) {
+        Row r;
+        r.id = id;
+        r.kind = RowKind::Action;
+        r.label = label;
+        r.value = value;
+        r.enabled = enabled;
+        r.danger = danger;
+        out.push_back(r);
+    };
+
+    // --- PIN: the state is the secrets store's, read now, never a config flag (old defect 3: the toggle lied) ---
+    header(Str::PinHeader);
+    switch (env_.secrets->pinState()) {
+        case security::PinState::NotSet:
+            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinOff));
+            action(QStringLiteral("pin.set"), str(Str::PinSetAction));
+            break;
+        case security::PinState::Set:
+            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinOn));
+            action(QStringLiteral("pin.change"), str(Str::PinChangeAction));
+            action(QStringLiteral("pin.clear"), str(Str::PinClearAction), true, true);
+            break;
+        case security::PinState::Unavailable:
+            info(QStringLiteral("pin.status"), str(Str::PinStatus), str(Str::PinUnavailable));
+            break;
+    }
+    info(QStringLiteral("pin.hint"), QString(), QString(), str(Str::PinHint));
+    if (const SettingDef* d = findDef(QStringLiteral("supportContact"))) out.push_back(rowFromDef(*d, c));
+
+    // --- phones ---
+    header(Str::DevicesHeader);
+    const QVector<security::DeviceInfo> devices = env_.secrets->devices();
+    const QSet<QString> connected = env_.hub->services.connectedDevices ? env_.hub->services.connectedDevices() : QSet<QString>();
+    if (devices.isEmpty()) {
+        info(QStringLiteral("devices.none"), QString(), QString(), str(Str::DevicesNone));
+    } else {
+        for (const security::DeviceInfo& d : devices) {
+            Row r;
+            r.id = QStringLiteral("device:") + d.id;
+            r.kind = RowKind::Action;
+            r.label = d.name;
+            r.danger = true;
+            if (connected.contains(d.id)) {
+                r.value = str(Str::DeviceConnected);
+            } else {
+                const common::UtcMs local = common::plusMs(common::UtcMs{d.lastSeenUtcMs}, static_cast<std::int64_t>(env_.clock->osOffsetSeconds()) * 1000);
+                r.value = str(Str::DeviceLastSeen).arg(formatWall(common::utcFieldsFromUtcMs(local), false));
+            }
+            out.push_back(r);
+        }
+    }
+
+    // --- undo list ---
+    header(Str::UndoHeader);
+    const QVector<config::UndoListItem> undo = env_.config->undoList();
+    if (undo.isEmpty()) {
+        info(QStringLiteral("undo.none"), QString(), QString(), str(Str::UndoNone));
+    } else {
+        int n = 0;
+        for (const config::UndoListItem& u : undo) {
+            if (++n > 5) break;
+            info(QStringLiteral("undo.item.") + QString::number(n), QString(), QString(), u.summariesAr.join(QStringLiteral(" · ")));
+        }
+        action(QStringLiteral("undo.last"), str(Str::UndoLast));
+    }
+
+    // --- backup, diagnostics ---
+    header(Str::BackupHeader);
+    action(QStringLiteral("backup.export"), str(Str::Export), c.features.configBackup);
+    action(QStringLiteral("backup.import"), str(Str::Import), c.features.configBackup);
+    header(Str::DiagHeader);
+    info(QStringLiteral("diag.hint"), QString(), QString(), str(Str::DiagText));
+    action(QStringLiteral("diag.export"), str(Str::DiagExport));
+
+    // --- update ---
+    header(Str::UpdHeader);
+    const UpdateStatus us = env_.hub->update()->status();
+    const QString version = !us.currentVersion.isEmpty() ? us.currentVersion : env_.hub->services.appVersion;
+    if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
+    using P = UpdateStatus::Phase;
+    switch (us.phase) {
+        case P::Disabled: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDisabled)); break;
+        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdIdle)); break;
+        case P::Checking: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdChecking)); break;
+        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdUpToDate)); break;
+        case P::Downloading:
+            info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
+            break;
+        case P::Ready:
+            info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdReady).arg(text::ltrIsolate(us.version)));
+            break;
+        case P::Failed:
+            info(QStringLiteral("update.status"), QString(), QString(),
+                 us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
+            break;
+    }
+    if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
+    if (us.phase == P::Ready) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+}
+
+const Row* SettingsModel::findRow(const QString& rowId) const {
+    for (int t = 0; t < kTabCount; ++t) {
+        for (const Row& r : rows(static_cast<Tab>(t))) {
+            if (r.id == rowId) {
+                lastFound_ = r;
+                return &lastFound_;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// ---- data-driven writes ----------------------------------------------------------------------------------------------------------
+
+QVector<Choice> SettingsModel::choices(const QString& rowId) const {
+    const SettingDef* d = findDef(rowId);
+    return d && d->choices ? d->choices(env_, env_.config->config()) : QVector<Choice>();
+}
+
+QString SettingsModel::currentChoice(const QString& rowId) const {
+    const SettingDef* d = findDef(rowId);
+    return d && d->current ? d->current(env_, env_.config->config()) : QString();
+}
+
+common::Status SettingsModel::setChoice(const QString& rowId, const QString& choiceId) {
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->setChoice) return fail(codes::kUnknownRow, "no such choice row");
+    bool known = false;
+    for (const Choice& x : d->choices(env_, env_.config->config())) known = known || x.id == choiceId;
+    if (!known) return fail(codes::kUnknownRow, "value is not one of the choices");
+    return apply([&](Config& c) { d->setChoice(env_, c, choiceId); });
+}
+
+common::Status SettingsModel::setBool(const QString& rowId, bool on) {
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->setBool) return fail(codes::kUnknownRow, "no such toggle row");
+    return apply([&](Config& c) { d->setBool(c, on); });
+}
+
+common::Status SettingsModel::toggle(const QString& rowId) {
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->getBool) return fail(codes::kUnknownRow, "no such toggle row");
+    return setBool(rowId, !d->getBool(env_.config->config()));
+}
+
+common::Status SettingsModel::setStep(const QString& rowId, int value) {
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->setInt) return fail(codes::kUnknownRow, "no such stepper row");
+    const int v = std::clamp(value, d->min, d->max);
+    return apply([&](Config& c) { d->setInt(c, v); });
+}
+
+common::Status SettingsModel::setText(const QString& rowId, const QString& t) {
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->setText) return fail(codes::kUnknownRow, "no such text row");
+    if (t.size() > d->maxChars) return common::Status::failure(config::kErrInvalidValue, "text too long");
+    return apply([&](Config& c) { d->setText(c, t); });
+}
+
+TextSpec SettingsModel::textSpec(const QString& rowId) const {
+    TextSpec s;
+    const SettingDef* d = findDef(rowId);
+    if (!d || !d->getText) return s;
+    s.title = str(d->label);
+    s.initial = d->getText(env_.config->config());
+    s.maxChars = d->maxChars;
+    return s;
+}
+
+// ---- imams -----------------------------------------------------------------------------------------------------------------------
+
+QStringList SettingsModel::imams() const { return env_.config->config().imamList; }
+
+common::Status SettingsModel::addImam(const QString& name) {
+    const QString n = name.trimmed();
+    if (n.isEmpty()) return common::Status();
+    return apply([&](Config& c) {
+        if (c.imamList.size() < config::kMaxImamList) c.imamList.push_back(n);  // normalize drops a duplicate; the 41st is refused here
+    });
+}
+
+common::Status SettingsModel::removeImam(const QString& name) {
+    return apply([&](Config& c) {
+        c.imamList.removeAll(name);
+        // removing the current imam falls back to the first remaining name, or none (old behaviour, spec-renderer-2 imam row)
+        if (c.imamName == name) c.imamName = c.imamList.isEmpty() ? QString() : c.imamList.first();
+    });
+}
+
+common::Status SettingsModel::undo() {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    const auto r = env_.config->undo();
+    if (!r.ok()) return common::Status::failure(r.error().code, r.error().message);
+    return common::Status();
+}
+
+// ---- logo ------------------------------------------------------------------------------------------------------------------------
+
+QString SettingsModel::logoPath() const { return env_.dataDir + QStringLiteral("/logo.png"); }
+bool SettingsModel::hasLogo() const { return QFileInfo::exists(logoPath()); }
+
+common::Status SettingsModel::setLogo(const QString& pngFile) {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    QFile in(pngFile);
+    if (!in.open(QIODevice::ReadOnly)) return fail(codes::kFile, "cannot open the logo file");
+    if (in.size() > kMaxLogoBytes) return fail(codes::kLogoTooBig, "logo larger than 2 MB");
+    const QByteArray bytes = in.readAll();
+    static const char magic[8] = {char(0x89), 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    if (bytes.size() < 8 || bytes.left(8) != QByteArray(magic, 8)) return fail(codes::kLogoNotPng, "not a PNG");
+    QDir().mkpath(env_.dataDir);
+    QSaveFile out(logoPath());
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return fail(codes::kFile, "cannot write the logo");
+    return common::Status();
+}
+
+common::Status SettingsModel::removeLogo() {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    if (hasLogo() && !QFile::remove(logoPath())) return fail(codes::kFile, "cannot remove the logo");
+    return common::Status();
+}
+
+// ---- backup ----------------------------------------------------------------------------------------------------------------------
+
+common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
+    if (!unlocked_) return common::Result<QString>::failure(codes::kLocked, "export before the gate opened");
+    const common::CivilDateTime t = env_.clock->osWallFields();
+    auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
+    const QString stamp = QStringLiteral("%1%2%3-%4%5%6").arg(t.date.y, 4, 10, QLatin1Char('0')).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute)).arg(two(t.second));
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), QStringLiteral("mithnah.config-export"));
+    root.insert(QStringLiteral("formatVersion"), 1);
+    root.insert(QStringLiteral("exportedAt"), stamp);
+    root.insert(QStringLiteral("config"), config::configToJson(env_.config->config()));
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (!QFileInfo(dir).isDir()) return common::Result<QString>::failure(codes::kFile, "destination folder missing");
+    QString path = dir + QStringLiteral("/mithnah-settings-") + stamp + QStringLiteral(".json");
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return common::Result<QString>::failure(codes::kFile, "cannot write the export");
+    return path;
+}
+
+common::Status SettingsModel::importConfig(const QString& file) {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly)) return fail(codes::kFile, "cannot open the import file");
+    if (in.size() > config::kMaxFileBytes) return fail(codes::kImportTooBig, "import file too large");
+    const QByteArray bytes = in.readAll();
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) return fail(codes::kImportInvalid, "not a JSON object");
+    QJsonObject cfg = doc.object();
+    const QString format = cfg.value(QStringLiteral("format")).toString();
+    if (!format.isEmpty()) {
+        if (format != QLatin1String("mithnah.config-export") && format != QLatin1String("mithnah.config-backup")) return fail(codes::kImportInvalid, "unknown format");
+        if (!cfg.value(QStringLiteral("config")).isObject()) return fail(codes::kImportInvalid, "no config member");
+        cfg = cfg.value(QStringLiteral("config")).toObject();
+    }
+    const std::optional<double> ver = config::schemaVersionOf(cfg);
+    if (!ver) return fail(codes::kImportInvalid, "no schemaVersion");
+    if (*ver > config::kSchemaVersion) return fail(codes::kImportNewer, "written by a newer version");
+    const config::MigrationChain chain = config::MigrationChain::production();
+    if (*ver < chain.minReadableVersion()) return fail(codes::kImportOld, "too old to migrate");
+    if (*ver < config::kSchemaVersion) {
+        const auto m = chain.migrate(cfg, static_cast<int>(*ver));
+        if (!m.ok()) return fail(codes::kImportOld, "migration failed");
+        cfg = m.value();
+    }
+    Config next = config::parseConfig(cfg).config;
+    const Config& now = env_.config->config();
+    // an import never sends the wall back to the first-run screen, and a lock without a PIN could not be opened again
+    if (now.onboardingCompleted) next.onboardingCompleted = true;
+    if (env_.secrets->pinState() != security::PinState::Set) next.features.kioskLock = false;
+    const auto r = env_.config->replaceAll(next, config::Origin::Import);
+    if (!r.ok()) return common::Status::failure(r.error().code, r.error().message);
+    return common::Status();
+}
+
+// ---- phones, diagnostics ---------------------------------------------------------------------------------------------------------
+
+common::Status SettingsModel::revokeDevice(const QString& deviceId) {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    return env_.secrets->revokeDevice(deviceId);
+}
+
+QString SettingsModel::deviceName(const QString& deviceId) const {
+    for (const security::DeviceInfo& d : env_.secrets->devices())
+        if (d.id == deviceId) return d.name;
+    return QString();
+}
+
+common::Result<QString> SettingsModel::exportDiagnostics(const QString& dir) const {
+    if (!unlocked_) return common::Result<QString>::failure(codes::kLocked, "diagnostics before the gate opened");
+    diagnostics::DiagnosticsRequest req;
+    req.destinationDir = dir;
+    req.logDir = env_.dataDir + QStringLiteral("/logs");
+    req.configPath = env_.config->configPath();
+    req.appVersion = env_.hub->services.appVersion;
+    req.appRevision = env_.hub->services.appRevision;
+    const auto r = diagnostics::exportDiagnostics(req, *env_.clock);
+    if (!r.ok()) return common::Result<QString>::failure(r.error().code, r.error().message);
+    return r.value().folder;
+}
+
+}  // namespace mithnah::settings

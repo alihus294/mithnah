@@ -1,0 +1,356 @@
+#include "settings/dialogs.h"
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
+
+#include <algorithm>
+
+#include "settings/kit.h"
+#include "settings/strings_ar.h"
+
+namespace mithnah::settings {
+
+// ---- ListDialog ------------------------------------------------------------------------------------------------------------------
+
+ListDialog::ListDialog(const QString& id, theme::ThemeController* theme, const QString& title, QWidget* parent)
+    : shell::Overlay(id, shell::level::kModal, parent), theme_(theme), title_(title) {
+    keys_.add({Qt::Key_Up}, QStringLiteral("up"), QString());
+    keys_.add({Qt::Key_Down}, QStringLiteral("down"), QString());
+    keys_.add({Qt::Key_Home}, QStringLiteral("home"), QString());
+    keys_.add({Qt::Key_End}, QStringLiteral("end"), QString());
+    keys_.add({Qt::Key_PageUp}, QStringLiteral("pgup"), QString());
+    keys_.add({Qt::Key_PageDown}, QStringLiteral("pgdn"), QString());
+    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("choose"), QString());
+    connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+}
+
+void ListDialog::setTitle(const QString& title) {
+    title_ = title;
+    update();
+}
+void ListDialog::setFooter(const QString& footer) {
+    footer_ = footer;
+    update();
+}
+
+void ListDialog::setItems(const QVector<ListItem>& items, int selected) {
+    items_ = items;
+    selected_ = items_.isEmpty() ? 0 : std::clamp(selected, 0, static_cast<int>(items_.size()) - 1);
+    first_ = 0;
+    ensureVisible();
+    update();
+}
+
+void ListDialog::select(int index) {
+    if (items_.isEmpty()) return;
+    selected_ = std::clamp(index, 0, static_cast<int>(items_.size()) - 1);
+    ensureVisible();
+    update();
+}
+
+void ListDialog::choose(int index) {
+    if (index < 0 || index >= items_.size() || !items_[index].enabled) return;
+    selected_ = index;
+    const bool close = onChoose ? onChoose(index) : true;
+    if (close) {
+        chosen_ = true;
+        emit closeRequested();
+    } else {
+        update();
+    }
+}
+
+bool ListDialog::onAction(const QString& a) {
+    const Layout l = computeLayout();
+    const int page = std::max(1, l.visibleRows - 1);
+    if (a == QLatin1String("up")) select(selected_ - 1);
+    else if (a == QLatin1String("down")) select(selected_ + 1);
+    else if (a == QLatin1String("home")) select(0);
+    else if (a == QLatin1String("end")) select(static_cast<int>(items_.size()) - 1);
+    else if (a == QLatin1String("pgup")) select(selected_ - page);
+    else if (a == QLatin1String("pgdn")) select(selected_ + page);
+    else if (a == QLatin1String("choose")) choose(selected_);
+    return true;  // a modal swallows everything else
+}
+
+void ListDialog::aboutToClose() {
+    if (!chosen_ && onCancel) {
+        auto cb = onCancel;
+        onCancel = nullptr;
+        cb();
+    }
+}
+
+ListDialog::Layout ListDialog::computeLayout() const {
+    const kit::Look look(theme_, window()->size());
+    Layout l;
+    const int pad = look.px(theme::space::k5);
+    const int cardW = std::min(width() - 2 * pad, look.px(1100));
+    const int inner = cardW - 2 * pad;
+    int y = pad;
+    const int titleH = kit::blockHeight(title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter), inner);
+    l.title = QRect(pad, y, inner, titleH);
+    y += titleH;
+    const int footerH = kit::blockHeight(footer_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), inner);
+    l.footer = QRect(pad, y, inner, footerH);
+    y += footerH + pad / 2;
+    l.rowHeight = kit::linePitch(look, 36) + look.px(12);
+    const int buttonH = kit::linePitch(look, theme::type::kBody) + look.px(24);
+    const int maxCardH = height() - 2 * look.px(theme::space::k4);
+    const int roomForList = maxCardH - y - buttonH - pad - pad / 2;
+    l.visibleRows = std::max(1, std::min(static_cast<int>(items_.size()), roomForList / l.rowHeight));
+    if (items_.isEmpty()) l.visibleRows = 0;
+    const int listH = l.visibleRows * l.rowHeight;
+    l.list = QRect(pad, y, inner, listH);
+    y += listH + pad / 2;
+    l.cancel = QRect(pad + inner / 4, y, inner / 2, buttonH);
+    y += buttonH + pad;
+    l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
+    return l;
+}
+
+void ListDialog::ensureVisible() {
+    if (items_.isEmpty() || width() <= 0) return;
+    const Layout l = computeLayout();
+    if (l.visibleRows <= 0) return;
+    if (selected_ < first_) first_ = selected_;
+    if (selected_ >= first_ + l.visibleRows) first_ = selected_ - l.visibleRows + 1;
+    first_ = std::clamp(first_, 0, std::max(0, static_cast<int>(items_.size()) - l.visibleRows));
+}
+
+void ListDialog::resizeEvent(QResizeEvent*) { ensureVisible(); }
+
+void ListDialog::paintEvent(QPaintEvent*) {
+    const kit::Look look(theme_, window()->size());
+    const Layout l = computeLayout();
+    QPainter p(this);
+    p.fillRect(rect(), look.pal.scrim);
+    kit::drawCard(&p, look, l.card);
+    const QPoint o = l.card.topLeft();
+    kit::drawBlock(&p, l.title.translated(o), title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.footer.translated(o), footer_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+    const int pad = look.px(12);
+    for (int i = 0; i < l.visibleRows; ++i) {
+        const int idx = first_ + i;
+        if (idx >= items_.size()) break;
+        const ListItem& it = items_[idx];
+        const QRect r = QRect(l.list.left(), l.list.top() + i * l.rowHeight, l.list.width(), l.rowHeight).translated(o);
+        if (idx == selected_) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(look.pal.bgSurface);
+            p.drawRoundedRect(r.adjusted(0, 2, 0, -2), look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
+            kit::drawFocusRing(&p, look, r.adjusted(0, 2, 0, -2));
+        }
+        const QColor c = !it.enabled ? look.pal.textFaint : it.danger ? look.pal.dangerText : look.pal.textPrimary;
+        const int detailW = it.detail.isEmpty() ? 0 : r.width() / 3;
+        kit::drawLine(&p, QRect(r.left() + pad + detailW, r.top(), r.width() - 2 * pad - detailW, r.height()), it.label,
+                      kit::style(look, 36, c, Qt::AlignRight));
+        if (detailW) kit::drawLine(&p, QRect(r.left() + pad, r.top(), detailW, r.height()), it.detail, kit::style(look, 28, look.pal.textMuted, Qt::AlignLeft));
+    }
+    kit::drawButton(&p, look, l.cancel.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
+}
+
+void ListDialog::mousePressEvent(QMouseEvent* e) {
+    const Layout l = computeLayout();
+    const QPoint pt = e->pos() - l.card.topLeft();
+    if (l.cancel.contains(pt)) {
+        emit closeRequested();
+        return;
+    }
+    if (l.list.contains(pt)) {
+        const int idx = first_ + (pt.y() - l.list.top()) / std::max(1, l.rowHeight);
+        if (idx >= 0 && idx < items_.size()) choose(idx);
+    }
+}
+
+void ListDialog::wheelEvent(QWheelEvent* e) {
+    const int steps = e->angleDelta().y() / 120;
+    if (steps != 0) select(selected_ - steps);
+    e->accept();
+}
+
+// ---- TextDialog ------------------------------------------------------------------------------------------------------------------
+
+TextDialog::TextDialog(const QString& id, theme::ThemeController* theme, const QString& title, const QString& hint, const QString& initial,
+                       int maxChars, QWidget* parent)
+    : shell::Overlay(id, shell::level::kModal, parent), theme_(theme), title_(title), hint_(hint), edit_(new QLineEdit(initial, this)) {
+    edit_->setMaxLength(maxChars);
+    edit_->setFrame(false);
+    edit_->setLayoutDirection(Qt::RightToLeft);
+    edit_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    connect(edit_, &QLineEdit::returnPressed, this, [this] { submit(); });
+    connect(edit_, &QLineEdit::textChanged, this, [this] {
+        if (!error_.isEmpty()) {
+            error_.clear();
+            update();
+        }
+    });
+    connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+    placeEdit();
+}
+
+void TextDialog::submit() {
+    const QString v = edit_->text();
+    if (validate) {
+        const QString err = validate(v);
+        if (!err.isEmpty()) {
+            error_ = err;
+            update();
+            return;
+        }
+    }
+    accepted_ = true;
+    if (onAccept) onAccept(v);
+    emit closeRequested();
+}
+
+void TextDialog::aboutToClose() {
+    if (!accepted_ && onCancel) {
+        auto cb = onCancel;
+        onCancel = nullptr;
+        cb();
+    }
+}
+
+TextDialog::Layout TextDialog::computeLayout() const {
+    const kit::Look look(theme_, window()->size());
+    Layout l;
+    const int pad = look.px(theme::space::k5);
+    const int cardW = std::min(width() - 2 * pad, look.px(1100));
+    const int inner = cardW - 2 * pad;
+    int y = pad;
+    auto place = [&](QRect* r, const QString& s, double design) {
+        const int h = kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner);
+        *r = QRect(pad, y, inner, h);
+        y += h;
+    };
+    place(&l.title, title_, theme::type::kTitle * 0.75);
+    place(&l.hint, hint_, theme::type::kSmall);
+    y += pad / 2;
+    const int fieldH = kit::linePitch(look, 40) + look.px(16);
+    l.field = QRect(pad, y, inner, fieldH);
+    y += fieldH;
+    place(&l.error, error_, theme::type::kSmall);
+    y += pad / 2;
+    const int bh = kit::linePitch(look, theme::type::kBody) + look.px(24);
+    const int bw = (inner - pad) / 2;
+    l.cancel = QRect(pad + inner - bw, y, bw, bh);  // RTL: cancel at the right
+    l.save = QRect(pad, y, bw, bh);
+    y += bh + pad;
+    l.card = QRect((width() - cardW) / 2, std::max(0, std::min((height() - y) / 3, height() - y)), cardW, y);
+    return l;
+}
+
+void TextDialog::placeEdit() {
+    if (width() <= 0) return;
+    const kit::Look look(theme_, window()->size());
+    const Layout l = computeLayout();
+    edit_->setFont(text::makeFont(kit::style(look, 40, look.pal.textPrimary)));
+    QPalette pal = edit_->palette();
+    pal.setColor(QPalette::Base, look.pal.bgInset);
+    pal.setColor(QPalette::Text, look.pal.textPrimary);
+    pal.setColor(QPalette::Highlight, look.pal.primaryDim);
+    pal.setColor(QPalette::HighlightedText, look.pal.textPrimary);
+    edit_->setPalette(pal);
+    edit_->setGeometry(l.field.translated(l.card.topLeft()).adjusted(look.px(10), look.px(4), -look.px(10), -look.px(4)));
+}
+
+void TextDialog::resizeEvent(QResizeEvent*) { placeEdit(); }
+
+void TextDialog::showEvent(QShowEvent*) {
+    placeEdit();
+    edit_->setFocus(Qt::OtherFocusReason);
+    edit_->selectAll();
+}
+
+void TextDialog::paintEvent(QPaintEvent*) {
+    const kit::Look look(theme_, window()->size());
+    const Layout l = computeLayout();
+    placeEdit();
+    QPainter p(this);
+    p.fillRect(rect(), look.pal.scrim);
+    kit::drawCard(&p, look, l.card);
+    const QPoint o = l.card.topLeft();
+    kit::drawBlock(&p, l.title.translated(o), title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.hint.translated(o), hint_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(look.pal.bgInset);
+    p.setPen(QPen(edit_->hasFocus() ? look.pal.accentBright : look.pal.hairlineBright, 3));
+    p.drawRoundedRect(l.field.translated(o), look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
+    kit::drawBlock(&p, l.error.translated(o), error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter));
+    kit::drawButton(&p, look, l.cancel.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
+    kit::drawButton(&p, look, l.save.translated(o), str(Str::Save), kit::ButtonKind::Primary, false);
+}
+
+void TextDialog::mousePressEvent(QMouseEvent* e) {
+    const Layout l = computeLayout();
+    const QPoint pt = e->pos() - l.card.topLeft();
+    if (l.cancel.contains(pt)) emit closeRequested();
+    else if (l.save.contains(pt)) submit();
+    else edit_->setFocus(Qt::MouseFocusReason);
+}
+
+// ---- PinFlowDialog ---------------------------------------------------------------------------------------------------------------
+
+PinFlowDialog::PinFlowDialog(security::SecretsStore* secrets, theme::ThemeController* theme, PinFlow::Kind kind, QWidget* parent)
+    : shell::Overlay(dialog_ids::kPin, shell::level::kModal, parent), secrets_(secrets), flow_(secrets, kind), panel_(new PinEntryPanel(theme, this)) {
+    connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submit(pin); });
+    connect(panel_, &PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
+    connect(panel_, &PinEntryPanel::retryRequested, this, [this] { emit closeRequested(); });
+    refresh();
+}
+
+void PinFlowDialog::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
+
+void PinFlowDialog::refresh() {
+    panel_->setGeometry(rect());
+    panel_->clearPin();
+    const PinFlow::Stage st = flow_.stage();
+    QString title, text;
+    switch (st) {
+        case PinFlow::Stage::Current:
+            title = flow_.kind() == PinFlow::Kind::Clear ? str(Str::FlowClearTitle) : str(Str::FlowCurrentTitle);
+            text = flow_.kind() == PinFlow::Kind::Clear ? str(Str::FlowClearText) : str(Str::FlowCurrentText);
+            break;
+        case PinFlow::Stage::New:
+            title = flow_.kind() == PinFlow::Kind::Set ? str(Str::FlowSetTitle) : str(Str::FlowNewTitle);
+            text = str(Str::FlowNewText);
+            break;
+        case PinFlow::Stage::Confirm:
+            title = str(Str::FlowConfirmTitle);
+            text = str(Str::FlowConfirmText);
+            break;
+        case PinFlow::Stage::Done:
+        case PinFlow::Stage::Failed:
+            title = str(Str::PinHeader);
+            break;
+    }
+    panel_->setTexts(title, text, str(Str::GateHint));
+    panel_->setMessage(flow_.message());
+    panel_->setPrimaryLabel(st == PinFlow::Stage::Confirm ? str(Str::Save) : str(Str::Next));
+    panel_->setMode(st == PinFlow::Stage::Failed ? PinEntryPanel::Mode::Unavailable : PinEntryPanel::Mode::Entry);
+}
+
+void PinFlowDialog::submit(const QString& pin) {
+    const PinFlow::Stage st = flow_.submit(pin);
+    if (flow_.finished()) {
+        if (!reported_ && onFinished) {
+            reported_ = true;
+            onFinished(st, st == PinFlow::Stage::Done ? flow_.doneText() : flow_.message());
+        }
+        if (st == PinFlow::Stage::Done) {
+            emit closeRequested();
+            return;
+        }
+    }
+    refresh();
+}
+
+bool PinFlowDialog::handleKey(QKeyEvent* e) {
+    panel_->handleKey(e);
+    return true;  // modal: nothing else gets a key
+}
+
+}  // namespace mithnah::settings

@@ -1,0 +1,100 @@
+// What the settings screens need from the rest of the application and the core does not (yet) have: the update state, the
+// time-confirmation proposal of a phone, the list of connected phones, the places files can be picked from. Plain interfaces, so the
+// Phase 7 wiring is a small adapter over the real objects and tests pass fakes; registerFeature_settings() installs "unavailable"
+// null objects, so the screens always work (the update panel then says that updating is not set up).
+//
+// None of these gives a secret to the UI: no PIN hash, no device token, no pairing secret.
+#pragma once
+
+#include <QObject>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+
+#include "common/civil_date.h"
+#include "common/result.h"
+
+namespace mithnah::settings {
+
+/// The update panel (settings, tab "advanced"). The state machine itself is Phase 7 wiring over core/update; this is what the panel shows.
+struct UpdateStatus {
+    enum class Phase {
+        Disabled,     ///< no updater wired (or updates switched off): the panel says so and shows no button
+        Idle,         ///< nothing known yet
+        Checking,
+        UpToDate,
+        Downloading,  ///< `percent` is meaningful
+        Ready,        ///< `version` is staged; installs at a quiet moment or on request
+        Failed,       ///< `errorCode` is an update.* code (the panel shows its catalogue text)
+    };
+    Phase phase = Phase::Disabled;
+    QString currentVersion;
+    QString version;        ///< the new version (Downloading, Ready)
+    int percent = 0;        ///< 0..100
+    std::string errorCode;
+};
+
+class UpdateBackend : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual UpdateStatus status() const = 0;
+    virtual void checkNow() = 0;
+    /// Asks for the staged update to be applied at the next quiet moment now (the wall confirmed it; the app exits with code 75 when quiet).
+    virtual void installNow() = 0;
+signals:
+    void changed();
+};
+
+/// A pending time proposal from a paired phone (core/time TimeSource + remote/server RemoteServer::timeProposal()).
+struct TimeProposalInfo {
+    std::uint64_t id = 0;
+    QString deviceName;
+    common::CivilDateTime proposedWall;  ///< the phone's time in the mosque's zone
+    common::CivilDateTime currentWall;   ///< what the wall shows now
+    std::int64_t offsetMs = 0;           ///< phone minus wall
+};
+
+class TimeProposalBackend : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    virtual std::optional<TimeProposalInfo> current() const = 0;
+    /// A key press at the wall: apply the correction. The error is shown through the error catalogue.
+    virtual common::Status confirm(std::uint64_t id) = 0;
+    virtual void decline(std::uint64_t id) = 0;
+signals:
+    /// A proposal arrived, was replaced, timed out or was answered.
+    void changed();
+};
+
+/// The default backends: nothing wired.
+class NullUpdateBackend final : public UpdateBackend {
+public:
+    UpdateStatus status() const override { return UpdateStatus(); }
+    void checkNow() override {}
+    void installNow() override {}
+};
+class NullTimeProposalBackend final : public TimeProposalBackend {
+public:
+    std::optional<TimeProposalInfo> current() const override { return std::nullopt; }
+    common::Status confirm(std::uint64_t) override { return common::Status::failure("time.no_pending_proposal", "no backend"); }
+    void decline(std::uint64_t) override {}
+};
+
+/// Everything else the settings screens ask of the environment.
+struct SettingsServices {
+    QString appVersion;
+    QString appRevision;
+    /// Where the in-app file chooser starts: the drives and folders the operator may pick from (a USB stick first). Default: mounted
+    /// volumes, then the data folder.
+    std::function<QStringList()> fileRoots;
+    /// Phones with an open connection right now (RemoteServer::connectedDevices()); empty without a server.
+    std::function<QSet<QString>()> connectedDevices;
+};
+
+}  // namespace mithnah::settings

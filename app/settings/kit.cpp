@@ -1,0 +1,95 @@
+#include "settings/kit.h"
+
+#include <QHash>
+
+#include <algorithm>
+
+namespace mithnah::settings::kit {
+
+int Look::textPx(double design) const { return std::max(10, static_cast<int>(m.textPx(design))); }
+
+text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt::Alignment align) {
+    text::TextStyle s = text::uiStyle(look.textPx(designPx), color);
+    s.align = align;
+    return s;
+}
+
+int linePitch(const Look& look, double designPx) {
+    static QHash<int, int> cache;  // pitch by pixel size: a pure function of the bundled font, so caching is safe
+    const int px = look.textPx(designPx);
+    auto it = cache.constFind(px);
+    if (it != cache.constEnd()) return it.value();
+    const text::LaidText t = text::layoutText(QStringLiteral("ا"), text::uiStyle(px), 1000, 1);
+    const int h = static_cast<int>(t.height());
+    cache.insert(px, h);
+    return h;
+}
+
+void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
+    if (s.isEmpty() || rect.width() <= 0) return;
+    const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
+    t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - t.height()) / 2.0));
+}
+
+int drawBlock(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
+    if (s.isEmpty() || rect.width() <= 0) return 0;
+    const text::LaidText t = text::layoutText(s, st, rect.width());
+    t.paint(p, rect.topLeft());
+    return static_cast<int>(t.height());
+}
+
+int blockHeight(const QString& s, const text::TextStyle& st, int width) {
+    if (s.isEmpty() || width <= 0) return 0;
+    return static_cast<int>(text::layoutText(s, st, width).height());
+}
+
+void drawFocusRing(QPainter* p, const Look& look, const QRect& r) {
+    p->save();
+    p->setBrush(Qt::NoBrush);
+    p->setPen(QPen(look.pal.accentBright, std::max(3, look.px(4))));
+    p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+    p->restore();
+}
+
+void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised) {
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setBrush(raised ? look.pal.bgRaised : look.pal.bgSurface);
+    p->setPen(QPen(look.pal.hairline, 2));
+    p->drawRoundedRect(r, look.m.px(theme::radius::kLg), look.m.px(theme::radius::kLg));
+    p->restore();
+}
+
+void drawButton(QPainter* p, const Look& look, const QRect& r, const QString& label, ButtonKind kind, bool focused, bool enabled,
+                double designPx) {
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    QColor fill = look.pal.bgSurface;
+    if (kind == ButtonKind::Primary) fill = look.pal.primaryDeep;
+    if (kind == ButtonKind::Danger) fill = look.pal.danger;
+    p->setBrush(fill);
+    p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
+    p->drawRoundedRect(r.adjusted(1, 1, -1, -1), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+    text::TextStyle st = style(look, designPx, enabled ? look.pal.textPrimary : look.pal.textFaint, Qt::AlignHCenter);
+    drawLine(p, r.adjusted(look.px(8), 0, -look.px(8), 0), label, st);
+    p->restore();
+}
+
+void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled) {
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    const double rad = r.height() / 2.0;
+    p->setPen(QPen(focused ? look.pal.accentBright : look.pal.hairlineBright, focused ? std::max(3, look.px(4)) : 2));
+    p->setBrush(on ? look.pal.primaryDim : look.pal.bgInset);
+    p->drawRoundedRect(r, rad, rad);
+    const int d = r.height() - look.px(12);
+    const int pad = (r.height() - d) / 2;
+    // on = thumb at the left end (the end of an RTL row), off = at the right end
+    const QRect thumb(on ? r.left() + pad : r.right() - pad - d + 1, r.top() + pad, d, d);
+    p->setPen(Qt::NoPen);
+    p->setBrush(enabled ? look.pal.textPrimary : look.pal.textFaint);
+    p->drawEllipse(thumb);
+    p->restore();
+}
+
+}  // namespace mithnah::settings::kit

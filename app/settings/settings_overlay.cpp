@@ -1,0 +1,660 @@
+#include "settings/settings_overlay.h"
+
+#include <QDir>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPolygon>
+#include <QWheelEvent>
+
+#include <algorithm>
+
+#include "errors/catalogue.h"
+#include "settings/file_chooser.h"
+#include "text/arabic_digits.h"
+
+namespace mithnah::settings {
+
+namespace {
+
+constexpr int kStepFlushMs = 400;
+
+Str tabLabel(Tab t) {
+    switch (t) {
+        case Tab::Basics: return Str::TabBasics;
+        case Tab::Prayer: return Str::TabPrayer;
+        case Tab::Location: return Str::TabLocation;
+        case Tab::Advanced: return Str::TabAdvanced;
+    }
+    return Str::TabBasics;
+}
+
+bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
+
+}  // namespace
+
+SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kSettings), shell::level::kSettings, parent),
+      host_(host),
+      hub_(hub),
+      gate_(&host.secrets),
+      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir}),
+      panel_(new PinEntryPanel(&host.theme, this)) {
+    keys_.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyUp));
+    keys_.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyDown));
+    keys_.add({Qt::Key_Left}, QStringLiteral("more"), str(Str::KeyMore));
+    keys_.add({Qt::Key_Right}, QStringLiteral("less"), str(Str::KeyLess));
+    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), str(Str::KeyActivate));
+    keys_.add({Qt::Key_PageDown}, QStringLiteral("nextTab"), str(Str::KeyNextTab));
+    keys_.add({Qt::Key_PageUp}, QStringLiteral("prevTab"), str(Str::KeyPrevTab));
+    keys_.add({Qt::Key_Home}, QStringLiteral("first"), str(Str::KeyFirst));
+    keys_.add({Qt::Key_End}, QStringLiteral("last"), str(Str::KeyLast));
+
+    panel_->setTexts(str(Str::GateTitle), str(Str::GateText), str(Str::GateHint));
+    connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
+    connect(panel_, &PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
+    connect(panel_, &PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
+
+    stepTimer_.setSingleShot(true);
+    stepTimer_.setInterval(kStepFlushMs);
+    connect(&stepTimer_, &QTimer::timeout, this, [this] { flushPending(); });
+    connect(&host_.config, &config::ConfigStore::changed, this, [this] { update(); });
+    connect(&host_.config, &config::ConfigStore::stateChanged, this, [this] { update(); });
+    connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
+    connect(&host_.secrets, &security::SecretsStore::devicesChanged, this, [this] { update(); });
+    connect(&host_.secrets, &security::SecretsStore::pinStateChanged, this, [this] { update(); });
+    connect(hub_, &SettingsHub::updateBackendChanged, this, [this] { update(); });
+    connect(hub_->update(), &UpdateBackend::changed, this, [this] { update(); });
+
+    applyGate(gate_.probe());
+}
+
+void SettingsOverlay::applyGate(const GateStatus& s) {
+    gate_status_ = s;
+    open_ = s.open();
+    if (open_) {
+        model_.unlock();
+        panel_->hide();
+        ensureFocus(currentRows());
+    } else {
+        panel_->setMessage(s.message);
+        panel_->setMode(s.kind == GateStatus::Kind::Unavailable ? PinEntryPanel::Mode::Unavailable : PinEntryPanel::Mode::Entry);
+        panel_->clearPin();
+        panel_->setGeometry(rect());
+        panel_->show();
+    }
+    update();
+}
+
+void SettingsOverlay::submitGatePin(const QString& pin) {
+    if (open_) return;
+    applyGate(gate_.attempt(pin));
+}
+
+// ---- rows and focus --------------------------------------------------------------------------------------------------------------
+
+QVector<Row> SettingsOverlay::currentRows() const {
+    if (!open_) return {};
+    QVector<Row> rows = model_.rows(tab_);
+    if (!pendingId_.isEmpty()) {
+        for (Row& r : rows) {
+            if (r.id == pendingId_ && r.kind == RowKind::Stepper) {
+                r.step = pendingValue_;
+                r.value = text::ltrIsolate(text::toArabicIndic(QString::number(pendingValue_)));
+            }
+        }
+    }
+    return rows;
+}
+
+void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
+    for (const Row& r : rows)
+        if (r.id == focusId_ && r.focusable()) return;
+    focusId_.clear();
+    for (const Row& r : rows) {
+        if (r.focusable()) {
+            focusId_ = r.id;
+            return;
+        }
+    }
+}
+
+void SettingsOverlay::moveFocus(int delta) {
+    const QVector<Row> rows = currentRows();
+    QVector<int> idx;
+    int cur = -1;
+    for (int i = 0; i < rows.size(); ++i) {
+        if (!rows[i].focusable()) continue;
+        if (rows[i].id == focusId_) cur = idx.size();
+        idx.push_back(i);
+    }
+    if (idx.isEmpty()) return;
+    const int next = std::clamp(cur < 0 ? 0 : cur + delta, 0, static_cast<int>(idx.size()) - 1);
+    focusId_ = rows[idx[next]].id;
+    update();
+}
+
+void SettingsOverlay::focusRow(const QString& rowId) {
+    focusId_ = rowId;
+    update();
+}
+
+void SettingsOverlay::setTab(Tab tab) {
+    if (!open_ || tab == tab_) return;
+    flushPending();
+    tab_ = tab;
+    scroll_ = 0;
+    focusId_.clear();
+    ensureFocus(currentRows());
+    update();
+}
+
+// ---- keys ------------------------------------------------------------------------------------------------------------------------
+
+bool SettingsOverlay::handleKey(QKeyEvent* e) {
+    if (!open_) {
+        panel_->handleKey(e);
+        return true;  // the gate swallows every key (Esc and the global keys never get here: the router handles them first)
+    }
+    return shell::Overlay::handleKey(e);
+}
+
+bool SettingsOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("up")) moveFocus(-1);
+    else if (a == QLatin1String("down")) moveFocus(1);
+    else if (a == QLatin1String("more")) adjustRow(focusId_, +1);
+    else if (a == QLatin1String("less")) adjustRow(focusId_, -1);
+    else if (a == QLatin1String("activate")) activateRow(focusId_);
+    else if (a == QLatin1String("nextTab")) setTab(static_cast<Tab>(std::min(kTabCount - 1, static_cast<int>(tab_) + 1)));
+    else if (a == QLatin1String("prevTab")) setTab(static_cast<Tab>(std::max(0, static_cast<int>(tab_) - 1)));
+    else if (a == QLatin1String("first")) moveFocus(-1000);
+    else if (a == QLatin1String("last")) moveFocus(1000);
+    else return false;
+    return true;
+}
+
+bool SettingsOverlay::requestClose() {
+    flushPending();
+    return true;
+}
+
+void SettingsOverlay::aboutToClose() { flushPending(); }
+
+// ---- results ---------------------------------------------------------------------------------------------------------------------
+
+void SettingsOverlay::postInfo(const QString& key, const QString& title) {
+    shell::ToastSpec t;
+    t.key = key;
+    t.kind = shell::ToastSpec::Kind::Info;
+    t.title = title;
+    t.durationMs = 5000;
+    host_.toasts().post(t);
+}
+
+void SettingsOverlay::present(const common::Error& e) {
+    struct Local {
+        const char* code;
+        Str text;
+    };
+    static const Local local[] = {
+        {codes::kLocked, Str::ErrLocked},        {codes::kFile, Str::ErrFile},           {codes::kImportInvalid, Str::ImportInvalid},
+        {codes::kImportNewer, Str::ImportNewer}, {codes::kImportOld, Str::ImportOld},   {codes::kImportTooBig, Str::ImportTooBig},
+        {codes::kLogoNotPng, Str::LogoNotPng},   {codes::kLogoTooBig, Str::LogoTooBig}, {codes::kUnknownRow, Str::ErrSave},
+    };
+    for (const Local& l : local) {
+        if (e.code == l.code) {
+            shell::ToastSpec t;
+            t.key = QString::fromStdString(e.code);
+            t.kind = shell::ToastSpec::Kind::Error;
+            t.title = str(l.text);
+            t.durationMs = 8000;
+            host_.toasts().post(t);
+            return;
+        }
+    }
+    host_.errors().show(e);
+}
+
+void SettingsOverlay::report(const common::Status& status, const QString& okMessage) {
+    if (!status.ok()) {
+        present(status.error());
+    } else if (!okMessage.isEmpty()) {
+        postInfo(QStringLiteral("settings.info"), okMessage);
+    }
+    update();
+}
+
+// ---- actions ---------------------------------------------------------------------------------------------------------------------
+
+void SettingsOverlay::flushPending() {
+    stepTimer_.stop();
+    if (pendingId_.isEmpty()) return;
+    const QString id = pendingId_;
+    const int v = pendingValue_;
+    pendingId_.clear();
+    report(model_.setStep(id, v));
+}
+
+void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
+    if (!open_) return;
+    const QVector<Row> rows = currentRows();
+    const Row* row = nullptr;
+    for (const Row& r : rows)
+        if (r.id == rowId) row = &r;
+    if (!row || !row->enabled) return;
+    switch (row->kind) {
+        case RowKind::Stepper: {
+            if (!pendingId_.isEmpty() && pendingId_ != rowId) flushPending();
+            const int base = pendingId_ == rowId ? pendingValue_ : row->step;
+            const int next = std::clamp(base + delta, row->min, row->max);
+            pendingId_ = rowId;
+            pendingValue_ = next;
+            stepTimer_.start();
+            update();
+            break;
+        }
+        case RowKind::Toggle:
+            if (row->on != (delta > 0)) report(model_.setBool(rowId, delta > 0));
+            break;
+        case RowKind::Choice: {
+            const QVector<Choice> ch = model_.choices(rowId);
+            const QString cur = model_.currentChoice(rowId);
+            int i = 0;
+            for (int k = 0; k < ch.size(); ++k)
+                if (ch[k].id == cur) i = k;
+            const int n = std::clamp(i + delta, 0, static_cast<int>(ch.size()) - 1);
+            if (n != i) report(model_.setChoice(rowId, ch[n].id));
+            break;
+        }
+        default: break;
+    }
+}
+
+ListDialog* SettingsOverlay::openList(const QString& id, const QString& title, const QVector<ListItem>& items, int selected) {
+    auto* d = new ListDialog(id, &host_.theme, title, nullptr);
+    d->setItems(items, selected);
+    return qobject_cast<ListDialog*>(host_.overlays().open(d));
+}
+
+void SettingsOverlay::confirm(const QString& title, const QString& text, const QString& yesLabel, bool danger, std::function<void()> onYes) {
+    ListItem no;
+    no.label = str(Str::Cancel);
+    ListItem yes;
+    yes.label = yesLabel;
+    yes.danger = danger;
+    ListDialog* d = openList(QString::fromLatin1(dialog_ids::kConfirm), title, {no, yes}, 0);  // the safe answer is the default
+    if (!d) return;
+    d->setFooter(text);
+    d->onChoose = [onYes = std::move(onYes)](int i) {
+        if (i == 1) onYes();
+        return true;
+    };
+}
+
+void SettingsOverlay::chooseFor(const QString& rowId) {
+    const QVector<Choice> ch = model_.choices(rowId);
+    const QString cur = model_.currentChoice(rowId);
+    QVector<ListItem> items;
+    int sel = 0;
+    for (int i = 0; i < ch.size(); ++i) {
+        ListItem it;
+        it.label = ch[i].label;
+        items.push_back(it);
+        if (ch[i].id == cur) sel = i;
+    }
+    const Row* row = nullptr;
+    const QVector<Row> rows = currentRows();
+    for (const Row& r : rows)
+        if (r.id == rowId) row = &r;
+    ListDialog* d = openList(QString::fromLatin1(dialog_ids::kChoice), row ? row->label : QString(), items, sel);
+    if (!d) return;
+    d->onChoose = [this, rowId, ch](int i) {
+        report(model_.setChoice(rowId, ch[i].id));
+        return true;
+    };
+}
+
+void SettingsOverlay::editText(const QString& rowId) {
+    const TextSpec spec = model_.textSpec(rowId);
+    auto* d = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
+    d->onAccept = [this, rowId](const QString& v) { report(model_.setText(rowId, v.trimmed())); };
+    host_.overlays().open(d);
+}
+
+void SettingsOverlay::openImamList() {
+    auto build = [this](ListDialog* d) {
+        QVector<ListItem> items;
+        ListItem add;
+        add.label = str(Str::ImamAdd);
+        items.push_back(add);
+        for (const QString& n : model_.imams()) {
+            ListItem it;
+            it.label = n;
+            it.danger = false;
+            items.push_back(it);
+        }
+        d->setItems(items, 0);
+    };
+    auto* d = new ListDialog(QString::fromLatin1(dialog_ids::kImams), &host_.theme, str(Str::ImamList), nullptr);
+    build(d);
+    d->onChoose = [this, d, build](int i) {
+        if (i == 0) {
+            auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, str(Str::ImamAdd), QString(), QString(), config::kMaxImamName, nullptr);
+            t->onAccept = [this, d, build](const QString& v) {
+                report(model_.addImam(v));
+                if (d) build(d);
+            };
+            host_.overlays().open(t);
+            return false;
+        }
+        const QString name = model_.imams().value(i - 1);
+        if (name.isEmpty()) return false;
+        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(name), str(Str::ImamRemoveYes), true, [this, d, build, name] {
+            report(model_.removeImam(name));
+            if (d) build(d);
+        });
+        return false;
+    };
+    host_.overlays().open(d);
+}
+
+void SettingsOverlay::openPinFlow(PinFlow::Kind kind) {
+    auto* d = new PinFlowDialog(&host_.secrets, &host_.theme, kind, nullptr);
+    d->onFinished = [this](PinFlow::Stage st, const QString& text) {
+        if (st == PinFlow::Stage::Done) postInfo(QStringLiteral("settings.pin"), text);
+        update();
+    };
+    host_.overlays().open(d);
+}
+
+QStringList SettingsOverlay::fileRoots() const {
+    if (hub_->services.fileRoots) return hub_->services.fileRoots();
+    return defaultFileRoots({host_.dataDir});
+}
+
+void SettingsOverlay::pickFolder(const QString& title, std::function<void(const QString&)> onPicked) {
+    FileRequest r;
+    r.mode = FileRequest::Mode::PickFolder;
+    r.title = title;
+    r.roots = fileRoots();
+    openFileChooser(&host_.overlays(), &host_.theme, r, std::move(onPicked));
+}
+
+void SettingsOverlay::pickFile(const QString& title, const QStringList& extensions, std::function<void(const QString&)> onPicked) {
+    FileRequest r;
+    r.mode = FileRequest::Mode::OpenFile;
+    r.title = title;
+    r.extensions = extensions;
+    r.roots = fileRoots();
+    openFileChooser(&host_.overlays(), &host_.theme, r, std::move(onPicked));
+}
+
+void SettingsOverlay::activateRow(const QString& rowId) {
+    if (!open_ || rowId.isEmpty()) return;
+    flushPending();
+    const QVector<Row> rows = currentRows();
+    const Row* row = nullptr;
+    for (const Row& r : rows)
+        if (r.id == rowId) row = &r;
+    if (!row || !row->enabled) return;
+    switch (row->kind) {
+        case RowKind::Toggle: report(model_.toggle(rowId)); return;
+        case RowKind::Choice: chooseFor(rowId); return;
+        case RowKind::Text: editText(rowId); return;
+        case RowKind::Stepper:
+        case RowKind::Header:
+        case RowKind::Info: return;
+        case RowKind::Action: break;
+    }
+    if (rowId == QLatin1String("logo.choose")) {
+        pickFile(str(Str::FcTitleLogo), {QStringLiteral("png")}, [this](const QString& f) { report(model_.setLogo(f), str(Str::LogoSaved)); });
+    } else if (rowId == QLatin1String("logo.remove")) {
+        confirm(str(Str::LogoRemove), QString(), str(Str::Yes), true, [this] { report(model_.removeLogo(), str(Str::LogoRemoved)); });
+    } else if (rowId == QLatin1String("imam.list")) {
+        openImamList();
+    } else if (rowId == QLatin1String("loc.pick")) {
+        host_.overlays().open(QStringLiteral("location-picker"));
+    } else if (rowId == QLatin1String("pin.set")) {
+        openPinFlow(PinFlow::Kind::Set);
+    } else if (rowId == QLatin1String("pin.change")) {
+        openPinFlow(PinFlow::Kind::Change);
+    } else if (rowId == QLatin1String("pin.clear")) {
+        openPinFlow(PinFlow::Kind::Clear);
+    } else if (rowId.startsWith(QLatin1String("device:"))) {
+        const QString id = rowId.mid(7);
+        confirm(str(Str::RevokeTitle), str(Str::RevokeText).arg(model_.deviceName(id)), str(Str::RevokeYes), true,
+                [this, id] { report(model_.revokeDevice(id), str(Str::RevokeDone)); });
+    } else if (rowId == QLatin1String("undo.last")) {
+        report(model_.undo(), str(Str::UndoDone));
+    } else if (rowId == QLatin1String("backup.export")) {
+        pickFolder(str(Str::FcTitleFolderExport), [this](const QString& dir) {
+            const auto r = model_.exportConfig(dir);
+            if (r.ok()) postInfo(QStringLiteral("settings.info"), str(Str::ExportDone).arg(text::ltrIsolate(QDir::toNativeSeparators(r.value()))));
+            else present(r.error());
+        });
+    } else if (rowId == QLatin1String("backup.import")) {
+        pickFile(str(Str::FcTitleImport), {QStringLiteral("json")}, [this](const QString& f) {
+            confirm(str(Str::ImportTitle), str(Str::ImportText), str(Str::ImportYes), true, [this, f] { report(model_.importConfig(f), str(Str::ImportDone)); });
+        });
+    } else if (rowId == QLatin1String("diag.export")) {
+        pickFolder(str(Str::FcTitleFolderDiag), [this](const QString& dir) {
+            const auto r = model_.exportDiagnostics(dir);
+            if (r.ok()) postInfo(QStringLiteral("settings.info"), str(Str::DiagDone).arg(text::ltrIsolate(QDir::toNativeSeparators(r.value()))));
+            else present(r.error());
+        });
+    } else if (rowId == QLatin1String("update.action")) {
+        const UpdateStatus us = hub_->update()->status();
+        if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
+        else hub_->update()->checkNow();
+        update();
+    }
+}
+
+// ---- layout and painting ---------------------------------------------------------------------------------------------------------
+
+int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look) const {
+    const int labelP = kit::linePitch(look, 36);
+    const int smallP = kit::linePitch(look, 28);
+    const int pad = look.px(12);
+    switch (row.kind) {
+        case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
+        case RowKind::Info:
+            if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
+            return labelP + pad * 2;
+        default: break;
+    }
+    if (twoLine(row)) return smallP + labelP + pad * 2;
+    return labelP + pad * 2 + look.px(8);
+}
+
+SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows, const kit::Look& look) const {
+    Layout l;
+    const int margin = look.px(theme::space::k5);
+    const int titleP = kit::linePitch(look, 52);
+    const int smallP = kit::linePitch(look, 28);
+    const int btnH = kit::linePitch(look, 32) + look.px(16);
+    int y = margin / 2;
+    l.title = QRect(margin + look.px(260), y, width() - 2 * margin - look.px(260), titleP);
+    l.close = QRect(margin, y + (titleP - btnH) / 2, look.px(240), btnH);
+    y += titleP;
+    l.subtitle = QRect(l.title.left(), y, l.title.width(), smallP);
+    y += smallP + margin / 3;
+    const int tabH = kit::linePitch(look, 34) + look.px(14);
+    const int tabW = (width() - 2 * margin) / kTabCount;
+    for (int i = 0; i < kTabCount; ++i) l.tabs[i] = QRect(width() - margin - (i + 1) * tabW, y, tabW, tabH);  // first tab at the right
+    y += tabH + margin / 3;
+    const int footerH = smallP + look.px(8);
+    l.footer = QRect(margin, height() - footerH - margin / 3, width() - 2 * margin, footerH);
+    l.viewport = QRect(margin, y, width() - 2 * margin, std::max(0, l.footer.top() - y - margin / 3));
+    int cy = 0;
+    const int gap = look.px(6);
+    for (int i = 0; i < rows.size(); ++i) {
+        RowGeom g;
+        g.index = i;
+        const int h = rowHeight(rows[i], l.viewport.width() - look.px(24), look);
+        g.rect = QRect(0, cy, l.viewport.width() - look.px(24), h);
+        if (rows[i].kind == RowKind::Stepper) {
+            const int bw = look.px(110), vw = look.px(170);
+            g.plus = QRect(look.px(10), cy + (h - btnH) / 2, bw, btnH);
+            g.minus = QRect(g.plus.left() + bw + vw, cy + (h - btnH) / 2, bw, btnH);
+        } else if (rows[i].kind == RowKind::Toggle) {
+            const int sh = btnH, sw = sh * 2;
+            g.sw = QRect(look.px(14), cy + (h - sh) / 2, sw, sh);
+        }
+        l.rows.push_back(g);
+        cy += h + gap;
+    }
+    l.contentHeight = cy;
+    return l;
+}
+
+void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
+
+void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows[i].id != focusId_) continue;
+        const QRect r = l.rows[i].rect;
+        if (r.top() < scroll_) scroll_ = r.top();
+        if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
+    }
+    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+}
+
+void SettingsOverlay::paintEvent(QPaintEvent*) {
+    const kit::Look look(&host_.theme, window()->size());
+    QPainter p(this);
+    p.fillRect(rect(), look.pal.bgBase);
+    if (!open_) return;  // the PIN panel (a child widget) paints the rest
+    const QVector<Row> rows = currentRows();
+    ensureFocus(rows);
+    Layout l = computeLayout(rows, look);
+    ensureFocusVisible(l, rows);
+
+    kit::drawLine(&p, l.title, str(Str::Title), kit::style(look, 52, look.pal.textPrimary, Qt::AlignRight));
+    kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
+    kit::drawButton(&p, look, l.close, str(Str::Close), kit::ButtonKind::Normal, false, true, 32);
+    for (int i = 0; i < kTabCount; ++i) {
+        const bool sel = static_cast<int>(tab_) == i;
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(sel ? look.pal.accentBright : look.pal.hairline, sel ? 3 : 1));
+        p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
+        p.drawRoundedRect(l.tabs[i].adjusted(3, 0, -3, 0), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+        kit::drawLine(&p, l.tabs[i], str(tabLabel(static_cast<Tab>(i))), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
+    }
+
+    p.save();
+    p.setClipRect(l.viewport);
+    const int pad = look.px(14);
+    for (const RowGeom& g : l.rows) {
+        const Row& row = rows[g.index];
+        const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+        if (r.bottom() < l.viewport.top() || r.top() > l.viewport.bottom()) continue;
+        const bool focused = row.id == focusId_;
+        p.setRenderHint(QPainter::Antialiasing);
+        const QColor text = row.enabled ? look.pal.textPrimary : look.pal.textFaint;
+        if (row.kind == RowKind::Header) {
+            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 30, look.pal.accent, Qt::AlignRight));
+            p.setPen(QPen(look.pal.divider, 2));
+            p.drawLine(r.left(), r.bottom(), r.right(), r.bottom());
+            continue;
+        }
+        if (row.kind == RowKind::Info) {
+            if (row.label.isEmpty()) {
+                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, row.id == QLatin1String("loc.warning") ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
+            } else {
+                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 36, look.pal.textSecondary, Qt::AlignRight));
+                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 36, look.pal.accentBright, Qt::AlignLeft));
+            }
+            continue;
+        }
+        p.setPen(QPen(look.pal.hairline, 1));
+        p.setBrush(row.kind == RowKind::Action ? look.pal.bgSurface : look.pal.bgAlt);
+        p.drawRoundedRect(r, look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
+        const QColor labelColor = (row.kind == RowKind::Action && row.danger) ? look.pal.dangerText : text;
+        if (twoLine(row)) {
+            const int smallP = kit::linePitch(look, 28);
+            kit::drawLine(&p, QRect(r.left() + pad, r.top() + look.px(8), r.width() - 2 * pad, smallP), row.label, kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
+            const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
+            kit::drawLine(&p, QRect(r.left() + pad, r.top() + look.px(8) + smallP, r.width() - 2 * pad, r.height() - smallP - look.px(16)), v,
+                          kit::style(look, 36, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignRight));
+        } else if (row.kind == RowKind::Toggle) {
+            kit::drawLine(&p, QRect(r.left() + g.sw.right() + pad * 2, r.top(), r.width() - g.sw.right() - pad * 3, r.height()), row.label,
+                          kit::style(look, 36, labelColor, Qt::AlignRight));
+            kit::drawSwitch(&p, look, g.sw.translated(r.left(), 0).translated(0, r.top() - g.rect.top()), row.on, false, row.enabled);
+        } else if (row.kind == RowKind::Stepper) {
+            const int ctlRight = g.minus.right() + pad * 2;
+            kit::drawLine(&p, QRect(r.left() + ctlRight, r.top(), r.width() - ctlRight - pad, r.height()), row.label, kit::style(look, 36, labelColor, Qt::AlignRight));
+            const QPoint o(r.left(), r.top() - g.rect.top());
+            kit::drawButton(&p, look, g.plus.translated(o), QStringLiteral("+"), kit::ButtonKind::Normal, false, row.step < row.max, 36);
+            kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, 36);
+            const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
+            kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 36, look.pal.accentBright, Qt::AlignHCenter));
+        } else {  // Action
+            kit::drawLine(&p, QRect(r.left() + pad + (row.value.isEmpty() ? 0 : r.width() / 3), r.top(), r.width() - 2 * pad - (row.value.isEmpty() ? 0 : r.width() / 3), r.height()),
+                          row.label, kit::style(look, 36, labelColor, Qt::AlignRight));
+            if (!row.value.isEmpty())
+                kit::drawLine(&p, QRect(r.left() + pad, r.top(), r.width() / 3 - pad, r.height()), row.value, kit::style(look, 30, look.pal.textMuted, Qt::AlignLeft));
+        }
+        if (focused) kit::drawFocusRing(&p, look, r);
+    }
+    p.restore();
+    // a thin scroll indicator at the left edge of the viewport
+    if (l.contentHeight > l.viewport.height()) {
+        const double frac = double(l.viewport.height()) / l.contentHeight;
+        const int bh = std::max(look.px(40), int(l.viewport.height() * frac));
+        const int by = l.viewport.top() + int((l.viewport.height() - bh) * (double(scroll_) / std::max(1, l.contentHeight - l.viewport.height())));
+        p.setPen(Qt::NoPen);
+        p.setBrush(look.pal.hairlineBright);
+        p.drawRoundedRect(QRect(l.viewport.left() - look.px(2), by, look.px(8), bh), 4, 4);
+    }
+    kit::drawLine(&p, l.footer, str(Str::SettingsKeysHint), kit::style(look, 28, look.pal.textFaint, Qt::AlignHCenter));
+}
+
+void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
+    if (!open_) return;
+    const kit::Look look(&host_.theme, window()->size());
+    const QVector<Row> rows = currentRows();
+    const Layout l = computeLayout(rows, look);
+    if (l.close.contains(e->pos())) {
+        emit closeRequested();
+        return;
+    }
+    for (int i = 0; i < kTabCount; ++i) {
+        if (l.tabs[i].contains(e->pos())) {
+            setTab(static_cast<Tab>(i));
+            return;
+        }
+    }
+    if (!l.viewport.contains(e->pos())) return;
+    const QPoint pt(e->pos().x() - l.viewport.left(), e->pos().y() - l.viewport.top() + scroll_);
+    for (const RowGeom& g : l.rows) {
+        if (!g.rect.contains(pt)) continue;
+        const Row& row = rows[g.index];
+        if (!row.focusable()) return;
+        focusId_ = row.id;
+        if (row.kind == RowKind::Stepper) {
+            if (g.plus.contains(pt)) adjustRow(row.id, +1);
+            else if (g.minus.contains(pt)) adjustRow(row.id, -1);
+            update();
+            return;
+        }
+        if (row.kind == RowKind::Toggle) {
+            if (g.sw.contains(pt) || true) activateRow(row.id);
+            return;
+        }
+        activateRow(row.id);
+        return;
+    }
+}
+
+void SettingsOverlay::wheelEvent(QWheelEvent* e) {
+    if (!open_) return;
+    scroll_ -= e->angleDelta().y() / 2;
+    const kit::Look look(&host_.theme, window()->size());
+    const Layout l = computeLayout(currentRows(), look);
+    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    update();
+    e->accept();
+}
+
+}  // namespace mithnah::settings
