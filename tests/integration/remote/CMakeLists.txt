@@ -7,10 +7,13 @@ mithnah_add_unit_test(test_remote_server LIBRARIES mithnah_remote_testkit TIMEOU
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   add_test(NAME test_remote_raw COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/raw_suite.py" $<TARGET_FILE:remote-testhost>)
-  # CTest runs the flood twice to keep the suite quick; the gate is 20 consecutive runs under ASan:
-  #   flood_suite.py <remote-testhost built with -DMITHNAH_SANITIZE=ON> --runs 20
-  add_test(NAME test_remote_flood COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/flood_suite.py" $<TARGET_FILE:remote-testhost> --runs 2)
-  set_tests_properties(test_remote_raw test_remote_flood PROPERTIES TIMEOUT 300 RUN_SERIAL ON
+  # The gate (README S15): 20 consecutive runs in a sanitizer build. Elsewhere two runs keep the suite quick.
+  set(_remote_flood_runs 2)
+  if(MITHNAH_SANITIZE)
+    set(_remote_flood_runs 20)
+  endif()
+  add_test(NAME test_remote_flood COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/flood_suite.py" $<TARGET_FILE:remote-testhost> --runs ${_remote_flood_runs})
+  set_tests_properties(test_remote_raw test_remote_flood PROPERTIES TIMEOUT 900 RUN_SERIAL ON
     ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1;ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 else()
   message(WARNING "No Python 3: the raw-socket and flood tests of the remote server are not registered")

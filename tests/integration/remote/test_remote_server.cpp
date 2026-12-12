@@ -583,7 +583,9 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return p.phone->received(QStringLiteral("ack")) + p.phone->received(QStringLiteral("error")) >= 60; }, kWaitMs));
         QVERIFY(p.phone->received(QStringLiteral("ack")) >= 20);
         QVERIFY(p.phone->received(QStringLiteral("ack")) <= 40);  // burst 20 plus 10 per second of real time
-        QCOMPARE(w->state().rev() - rev, qint64(p.phone->received(QStringLiteral("ack"))));  // a refused one did nothing
+        qint64 changes = 0;  // an ack without `rev` is a command that changed nothing
+        for (const QJsonObject& m : p.phone->inbox) changes += m.value(QStringLiteral("type")) == QLatin1String("ack") && payloadOf(m).contains(QStringLiteral("rev")) ? 1 : 0;
+        QCOMPARE(w->state().rev() - rev, changes);  // a refused one did nothing
         QVERIFY(!p.phone->closed);
         for (int i = 0; i < 200; ++i) p.phone->send(QStringLiteral("state.get"));
         QVERIFY(p.phone->waitClosed());
