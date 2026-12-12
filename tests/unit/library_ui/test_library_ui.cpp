@@ -7,6 +7,7 @@
 #include <QTest>
 
 #include "fonts/font_set.h"
+#include "events/occasion.h"
 #include "hijri/hijri_calendar.h"
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
@@ -87,11 +88,11 @@ class TestLibraryUi : public QObject {
             writeFile(g_contentDir + QStringLiteral("/data/") + QString::fromLatin1(n),
                       readFile(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/") + QString::fromLatin1(n)));
     }
-    void startWall(const QStringList& omit = {}) {
+    void startWall(const QStringList& omit = {}, bool loadNow = true) {
         makeContent(omit);
         f.start({{"library", &wire}, {"slideshow", &wireSlides}});
         if (QTest::currentTestFailed()) return;
-        g_wiring.service->ensureLoaded();
+        if (loadNow) g_wiring.service->ensureLoaded();
     }
     library::LibraryService& svc() { return *g_wiring.service; }
     LibraryOverlay* lib() { return qobject_cast<LibraryOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kLibrary))); }
@@ -555,6 +556,104 @@ private slots:
         QVERIFY(QString::fromStdString(library::pickTodaysDeck(in)->id) != QStringLiteral("ashura"));
     }
 
+    // --- search results, toggles and the stacking order --------------------------------------------------------------------------------------
+    void openingAFromSearchResultLeavesNoLibraryOnTop() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Slash);
+        typeText(QStringLiteral("رقم"));
+        lib()->flushSearch();
+        QVERIFY(lib()->deckRowCount() > 0);
+        f.key(Qt::Key_Return);
+        QVERIFY(st().slideshow().active());
+        QVERIFY(!lib());   // the library (level 94) would otherwise hide the slideshow (level 90)
+        QVERIFY(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+    void clickingASearchResultOpensItAndCloses() {
+        startWall();
+        openLib();
+        lib()->searchEdit()->setText(QStringLiteral("رقم 4"));
+        lib()->flushSearch();
+        QCOMPARE(lib()->deckRowCount(), 1);
+        QTest::mouseClick(lib(), Qt::LeftButton, Qt::NoModifier, lib()->rowRect(0).center());
+        QVERIFY(st().slideshow().active());
+        QVERIFY(!lib());
+    }
+    void closeButtonAndToggleKeyCloseEvenWithTextInTheSearch() {
+        startWall();
+        openLib();
+        lib()->searchEdit()->setText(QStringLiteral("دعاء"));
+        lib()->flushSearch();
+        QTest::mouseClick(lib(), Qt::LeftButton, Qt::NoModifier, lib()->closeRect().center());
+        QVERIFY(!lib());
+        openLib();
+        f.key(Qt::Key_Slash);
+        typeText(QStringLiteral("دعاء"));
+        f.key(Qt::Key_F4);   // only Esc clears the text first; the toggle key closes
+        QVERIFY(!lib());
+    }
+    void openingTodaysCardClosesTheLibraryToo() {
+        startWall();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        auto cal = hijri::HijriCalendar::create(hijri::CalendarId::Jafari);
+        common::CivilDateTime dt;
+        dt.date = cal.value().fromHijri({1447, 1, 10}).value();
+        dt.hour = 9;
+        f.clock.setUtc(common::utcMsFromUtcFields(dt));
+        openLib();
+        QVERIFY(lib()->todayRow());
+        QTest::mouseClick(lib(), Qt::LeftButton, Qt::NoModifier, lib()->todayOpenRect().center());
+        QVERIFY(st().slideshow().active());
+        QVERIFY(!lib());
+    }
+
+    // --- the shipped content ---------------------------------------------------------------------------------------------------------------------
+    void realPackAndDataFilesList_andEveryTodaysDuaReferenceResolves() {
+        g_contentDir = contentDir.path();
+        QVERIFY(QFile::copy(QStringLiteral(MITHNAH_LIBRARY_PACK), g_contentDir + QStringLiteral("/content.pack")));
+        QDir().mkpath(g_contentDir + QStringLiteral("/data"));
+        for (const char* n : {"display-order.json", "aliases.json", "events.json", "auto-content.json", "tasbih.json"})
+            QVERIFY(QFile::copy(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/") + QString::fromLatin1(n), g_contentDir + QStringLiteral("/data/") + QString::fromLatin1(n)));
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        svc().ensureLoaded();
+        QVERIFY2(svc().loadProblems().isEmpty(), qPrintable(svc().loadProblems().join(QLatin1Char(','))));
+        QVERIFY(svc().tasbih());
+        int shown = 0;
+        for (int t = 0; t < 3; ++t) shown += svc().rows(t, QString()).size();
+        QCOMPARE(shown, svc().index().visibleCount() - 1);   // every visible deck but the Tasbih is on exactly one tab
+        for (const content::LibraryEntry& e : svc().index().entries()) {
+            if (!e.hidden) continue;
+            for (int t = 0; t < 3; ++t)
+                for (const library::Row& r : svc().rows(t, QString())) QVERIFY2(r.entry.id != e.id, "a hidden deck is listed");
+        }
+        const auto rules = events::loadAutoContent(g_contentDir + QStringLiteral("/data/auto-content.json"));
+        QVERIFY(rules.ok());
+        std::vector<events::DeckRef> refs;
+        for (const auto& kv : rules.value().eventToDeck) refs.push_back(kv.second);
+        for (const auto& kv : rules.value().weekdayFallback) refs.push_back(kv.second);
+        refs.push_back(rules.value().ramadanDeck);
+        QVERIFY(refs.size() >= 10);
+        QStringList unresolved, hidden;
+        for (const events::DeckRef& r : refs) {
+            const auto kind = content::parseDeckKind(QString::fromStdString(r.kind));
+            const QString id = QString::fromStdString(r.id);
+            QString resolved = id;
+            const content::LibraryEntry* e = kind ? svc().index().find(*kind, id) : nullptr;
+            if (!e && kind) {
+                resolved = svc().index().resolveAlias(id);
+                e = svc().index().find(*kind, resolved);
+            }
+            const QString name = QString::fromStdString(r.kind) + QLatin1Char(':') + id;
+            if (e) continue;
+            const content::LibraryEntry* any = kind ? svc().index().findAny(*kind, resolved) : nullptr;
+            (any && any->hidden ? hidden : unresolved) << name;
+        }
+        QVERIFY2(unresolved.isEmpty(), qPrintable(QStringLiteral("today's-dua references that name no deck at all: ") + unresolved.join(QLatin1Char(' '))));
+        // Known content fact (content/review/incomplete.tsv, director verdict): al-hujja is a hidden stub, so on the birth of the Mahdi the card
+        // shows nothing rather than opening an unfinished text. This line fails when the set changes, so a change is seen and decided.
+        QCOMPARE(hidden, QStringList{QStringLiteral("ziyarah:al-hujja")});
+    }
+
     // --- robustness ----------------------------------------------------------------------------------------------------------------------------
     void missingPackShowsAnEmptyLibraryNotACrash() {
         g_contentDir = contentDir.path();   // nothing in it
@@ -620,9 +719,9 @@ private slots:
         f.rt.reset();                    // "crash": no clean close of the deck
         f.clock.advanceMs(60 * 1000);    // one minute later
         f.start({{"library", &wire}, {"slideshow", &wireSlides}});
-        QVERIFY(!st().slideshow().active());   // nothing before the library has loaded
-        g_wiring.service->ensureLoaded();
-        QVERIFY(st().slideshow().active());
+        // no manual ensureLoaded(): the real trigger is the window's first paint -> deferred load -> loaded() -> resume
+        QTRY_VERIFY_WITH_TIMEOUT(svc().isLoaded(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 2000);
         QCOMPARE(st().slideshow().snapshot().deck.title, QStringLiteral("دعاء رقم 3"));
         QCOMPARE(st().slideshow().page(), 1);
         QVERIFY(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));

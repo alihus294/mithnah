@@ -47,6 +47,8 @@ public:
     bool onAction(const QString& action) override;
     bool requestClose() override;
     void aboutToOpen() override;
+    void aboutToClose() override;
+    ~LibraryOverlay() override;
 
     void setFilePicker(FilePicker picker) { picker_ = std::move(picker); }
 
@@ -134,6 +136,8 @@ private:
     QLineEdit* search_;
     QTimer searchTimer_;
     QTimer pageTimer_;
+    class EscTracker;
+    EscTracker* escTracker_ = nullptr;   ///< knows whether the last input was an Esc (see requestClose)
     int tab_ = 0;
     QString query_;
     QVector<Item> items_;

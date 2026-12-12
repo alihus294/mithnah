@@ -54,7 +54,6 @@ QString importDone(int added, int skipped, int rejected) {
     return s;
 }
 QString exportDone() { return QStringLiteral("تم حفظ الملف"); }
-QString welcome() { return QStringLiteral("اختر دعاءً ليظهر على الشاشة، واضغط النجمة لتحفظه في المفضّلة"); }
 
 QStringList all() {
     QStringList l;
@@ -63,7 +62,7 @@ QStringList all() {
       << close() << importLabel() << exportLabel() << editLabel() << deleteLabel() << favouriteLabel(true) << favouriteLabel(false) << todayTitle()
       << openLabel() << noResults() << noFavourites() << libraryUnavailable() << deleteConfirmTitle() << deleteConfirmText(QStringLiteral("دعاء كميل"))
       << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save()
-      << bodyCounter(123, content::kBodyMax) << importDone(2, 1, 1) << exportDone() << welcome();
+      << bodyCounter(123, content::kBodyMax) << importDone(2, 1, 1) << exportDone();
     return l;
 }
 

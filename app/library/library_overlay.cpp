@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QApplication>
+
 #include "errors/catalogue.h"
 #include "library/library_dialogs.h"
 #include "library/strings_ar.h"
@@ -21,6 +23,7 @@
 namespace mithnah::library {
 
 namespace {
+constexpr double kPi = 3.14159265358979323846;
 QString elided(const QString& s, const text::TextStyle& st, int width) {
     const QFontMetrics fm(text::makeFont(st));
     return fm.elidedText(s, Qt::ElideRight, std::max(1, width));
@@ -31,7 +34,7 @@ void drawStar(QPainter* p, const QRectF& r, bool filled, const QColor& c) {
     const double R = std::min(r.width(), r.height()) / 2.0, ri = R * 0.42;
     QPainterPath path;
     for (int i = 0; i < 10; ++i) {
-        const double a = -M_PI / 2 + i * M_PI / 5;
+        const double a = -kPi / 2 + i * kPi / 5;
         const double rr = (i % 2 == 0) ? R : ri;
         const QPointF pt(centre.x() + rr * std::cos(a), centre.y() + rr * std::sin(a));
         if (i == 0) path.moveTo(pt);
@@ -64,6 +67,24 @@ void drawCross(QPainter* p, const QRectF& r, const QColor& c) {
     p->drawLine(q.topRight(), q.bottomLeft());
 }
 }  // namespace
+
+// Application-wide hook that remembers whether the last input was an Esc key press (see LibraryOverlay::requestClose).
+class LibraryOverlay::EscTracker : public QObject {
+public:
+    explicit EscTracker(QObject* parent) : QObject(parent) {}
+    bool pending = false;
+
+protected:
+    bool eventFilter(QObject*, QEvent* ev) override {
+        if (ev->type() == QEvent::KeyPress) {
+            const auto* k = static_cast<QKeyEvent*>(ev);
+            if (!k->isAutoRepeat()) pending = k->key() == Qt::Key_Escape && (k->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+        } else if (ev->type() == QEvent::MouseButtonPress) {
+            pending = false;
+        }
+        return false;
+    }
+};
 
 LibraryOverlay::LibraryOverlay(LibraryService* service, theme::ThemeController* theme, LibraryUi ui, bool favouritesOnly, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(favouritesOnly ? shell::ids::kFavourites : shell::ids::kLibrary), shell::level::kLibrary, parent),
@@ -118,6 +139,10 @@ LibraryOverlay::LibraryOverlay(LibraryService* service, theme::ThemeController* 
 }
 
 void LibraryOverlay::aboutToOpen() {
+    if (!escTracker_) {
+        escTracker_ = new EscTracker(this);
+        qApp->installEventFilter(escTracker_);   // installed after the key router's filter, so it runs first and can tell an Esc from a toggle key
+    }
     service_->ensureLoaded();
     today_ = favouritesOnly_ ? std::nullopt : service_->todaysDua();
     rebuild();
@@ -462,6 +487,7 @@ void LibraryOverlay::openRow(int d) {
         show(s.error());
         return;
     }
+    if (escTracker_) escTracker_->pending = false;
     emit closeRequested();
 }
 
@@ -474,6 +500,7 @@ void LibraryOverlay::openToday() {
         show(s.error());
         return;
     }
+    if (escTracker_) escTracker_->pending = false;
     emit closeRequested();
 }
 
@@ -586,6 +613,14 @@ bool LibraryOverlay::handleKey(QKeyEvent* e) {
     return false;
 }
 
+void LibraryOverlay::aboutToClose() {
+    if (escTracker_) qApp->removeEventFilter(escTracker_);
+}
+
+LibraryOverlay::~LibraryOverlay() {
+    if (escTracker_) qApp->removeEventFilter(escTracker_);
+}
+
 bool LibraryOverlay::eventFilter(QObject* w, QEvent* ev) {
     if (w == search_ && ev->type() == QEvent::KeyPress) {
         auto* k = static_cast<QKeyEvent*>(ev);
@@ -609,7 +644,10 @@ bool LibraryOverlay::eventFilter(QObject* w, QEvent* ev) {
 }
 
 bool LibraryOverlay::requestClose() {
-    if (!search_->text().isEmpty()) {   // first Esc clears the search, the second closes
+    // Only an Esc key press clears the search first (the second Esc closes). F4 / F3, the close button, and opening a deck always close the screen:
+    // a deck opened from a search result must not leave the library on top of the slideshow.
+    if (escTracker_ && escTracker_->pending && !search_->text().isEmpty()) {
+        escTracker_->pending = false;
         search_->clear();
         applyQuery();
         search_->clearFocus();
@@ -643,6 +681,7 @@ void LibraryOverlay::mousePressEvent(QMouseEvent* e) {
     const Layout l = layout();
     search_->clearFocus();
     if (l.close.contains(pt)) {
+        if (escTracker_) escTracker_->pending = false;
         emit closeRequested();
         return;
     }

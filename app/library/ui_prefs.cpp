@@ -93,7 +93,7 @@ common::Status PrefsStore::load() {
 }
 
 common::Status PrefsStore::update(const std::function<void(UiPrefs&)>& edit) {
-    if (!loaded_ || readOnly_) return common::Status::failure("library.prefs_unavailable", "prefs not loaded or read-only");
+    if (!loaded_ || readOnly_) return common::Status::failure(storage::kErrReadOnly, "prefs not loaded or read-only");
     UiPrefs next = prefs_;
     edit(next);
     next.favourites = next.favourites.mid(0, kMaxFavourites);

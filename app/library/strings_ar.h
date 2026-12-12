@@ -41,7 +41,6 @@ QString save();
 QString bodyCounter(int used, int max);// ١٢٣ / ٢٠٬٠٠٠
 QString importDone(int added, int skipped, int rejected);
 QString exportDone();
-QString welcome();                     // the one-time hint line
 QStringList all();
 
 }  // namespace mithnah::library::strings

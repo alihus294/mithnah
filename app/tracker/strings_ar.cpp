@@ -36,8 +36,6 @@ QString modeDisplay() { return QStringLiteral("عرض فقط"); }
 QString imamLabel() { return QStringLiteral("الإمام:"); }
 QString imamPlaceholder() { return QStringLiteral("— اختر الإمام —"); }
 QString imamEmptyHint() { return QStringLiteral("أضف الأئمة من F3 (الأساسية) لتظهر القائمة هنا"); }
-QString imamUnsavedSuffix() { return QStringLiteral("(غير محفوظ)"); }
-QString imamSaveFailed() { return QStringLiteral("تعذّر حفظ اختيار الإمام — حاول مرة أخرى"); }
 QString imamLine(const QString& name) { return imamLabel() + QLatin1Char(' ') + name; }
 QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }
@@ -55,7 +53,7 @@ QStringList all() {
     QStringList l;
     for (Prayer p : {Prayer::Fajr, Prayer::Dhuhr, Prayer::Jumuah, Prayer::Asr, Prayer::Maghrib, Prayer::Isha}) l << prayerName(p) << presetLabel(p) << QStringLiteral("صلاة ") + prayerName(p);
     for (int r = 1; r <= 4; ++r) l << ordinal(r) << progress(r, 4) << rakahCount(r);
-    l << modeTrack() << modeDisplay() << imamLabel() << imamPlaceholder() << imamEmptyHint() << imamUnsavedSuffix() << imamSaveFailed() << imamLine(QStringLiteral("الشيخ محمد"))
+    l << modeTrack() << modeDisplay() << imamLabel() << imamPlaceholder() << imamEmptyHint() << imamLine(QStringLiteral("الشيخ محمد"))
       << prev() << next() << reset() << close() << tasbihTitleFallback() << times(34) << times(33) << tasbihProgress();
     for (int i = 1; i <= 3; ++i) l << tasbihPhraseFallback(i);
     return l;

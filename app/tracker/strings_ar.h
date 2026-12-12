@@ -19,8 +19,6 @@ QString modeDisplay();                         // عرض فقط
 QString imamLabel();                           // الإمام:
 QString imamPlaceholder();                     // — اختر الإمام —
 QString imamEmptyHint();                       // أضف الأئمة من F3 (الأساسية) لتظهر القائمة هنا
-QString imamUnsavedSuffix();                   // (غير محفوظ)
-QString imamSaveFailed();                      // تعذّر حفظ اختيار الإمام — حاول مرة أخرى
 QString imamLine(const QString& name);         // الإمام: name
 QString prev();
 QString next();

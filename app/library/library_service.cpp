@@ -151,7 +151,9 @@ std::optional<Row> LibraryService::todaysDua() {
     if (!ref) return std::nullopt;
     const auto kind = content::parseDeckKind(QString::fromStdString(ref->kind));
     if (!kind) return std::nullopt;
-    const content::LibraryEntry* e = index_.find(*kind, QString::fromStdString(ref->id));
+    const QString id = QString::fromStdString(ref->id);
+    const content::LibraryEntry* e = index_.find(*kind, id);
+    if (!e) e = index_.find(*kind, index_.resolveAlias(id));   // the shipped table may name a legacy id
     if (!e) return std::nullopt;
     return rowFor(*e);
 }
@@ -161,7 +163,7 @@ common::Status LibraryService::open(const Row& row) {
     common::Result<content::Deck> deck = index_.open(row.entry.kind, row.entry.id);
     if (!deck.ok()) return deck.error();
     const appstate::CommandResult r = d_.state->openDeck(std::move(deck).value());
-    if (!r.accepted()) return common::Error{r.errorCode.empty() ? std::string("slideshow.open_failed") : r.errorCode, "open rejected"};
+    if (!r.accepted()) return common::Error{r.errorCode.empty() ? std::string("slideshow.bad_deck") : r.errorCode, "open rejected"};
     const QString key = row.key();
     const common::Status s = prefs_.update([&](UiPrefs& p) {
         p.recents.removeAll(key);
