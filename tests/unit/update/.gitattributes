@@ -1,0 +1,4 @@
+# Byte-exact on every checkout (CONVENTIONS section 11): these files are hashed/signed by the tests.
+* text eol=lf
+*.mup binary
+*.sig binary

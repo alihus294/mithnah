@@ -1,0 +1,60 @@
+// Staging: where a verified update waits for the launcher (DIRECTOR-VERDICT "Updates": "verified files wait in staging\").
+// The layout and format are the launcher's contract, launcher/README.md sections 1, 3 and 7 (work order 6A); `updateDir` below is
+// R\update (R = install folder):
+//
+//   update\staging.tmp\              work area while a package is verified and extracted (deleted at the start of every staging run)
+//   update\staging\                  the complete staged update, made by ONE directory rename of staging.tmp\ after every check passed
+//       staging.txt                  "mithnah-staging 1" descriptor listing EVERY file of the complete new tree (full and delta alike):
+//                                        mithnah-staging 1
+//                                        version 1.4.0
+//                                        base 1.3.2                      (delta only)
+//                                        file <sha512 hex> <size> <path>  (one per file, manifest order; path is the rest of the line)
+//       files\<path>                 payload files ("source":"package"); a file absent here is taken from app\<path> by the launcher
+//   update\bad-versions.txt          written by the launcher ("mithnah-bad-versions 1" + one version per line); never staged again
+//
+// To replace a staged update: staging.tmp\ is filled and verified first, then staging\ is deleted and staging.tmp\ renamed onto it
+// (README section 3). A power cut leaves either no staging\ or a complete one; a leftover staging.tmp\ is ignored by the launcher and
+// deleted by the next staging run. Only call this while the app runs (the launcher touches update\ only while the app is stopped).
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+
+#include <optional>
+#include <vector>
+
+#include "common/result.h"
+#include "update/package.h"
+
+namespace mithnah::update {
+
+constexpr const char* kStagingDir = "staging";
+constexpr const char* kStagingTmpDir = "staging.tmp";
+constexpr const char* kStagingDescriptor = "staging.txt";
+constexpr const char* kStagedFilesDir = "files";
+constexpr const char* kBadVersionsFile = "bad-versions.txt";
+
+struct StagedUpdate {
+    Version version;
+    QString dir;  ///< absolute path of update\staging
+};
+
+/// Verifies `mupPath` (package.h, every check) and, only if all pass, publishes it as update\staging. On failure an existing staged
+/// update is left as it was and staging.tmp\ is removed.
+common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir);
+
+/// The staged update, if any (nothing when update\staging is absent). A staging\ without a readable descriptor header is an error
+/// (errors::kIo); the launcher refuses such a directory too.
+common::Result<std::optional<StagedUpdate>> readStaged(const QString& updateDir);
+
+/// Removes staging.tmp\ and staging\.
+common::Result<void> clearStaging(const QString& updateDir);
+
+/// staging.txt bytes for a manifest.
+QByteArray renderStagingDescriptor(const Manifest& manifest);
+
+/// update\bad-versions.txt as the launcher writes it; missing file, unknown header or unparsable lines give no versions (the launcher
+/// itself still refuses a bad version at apply time). Feed into VerifyContext::badVersions.
+std::vector<Version> readBadVersions(const QString& updateDir);
+
+}  // namespace mithnah::update

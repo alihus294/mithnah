@@ -1,0 +1,426 @@
+// core/update package verification, staging and USB scan (work order 6B checks: tampered file, tampered manifest, bad signature,
+// downgrade, wrong-base delta, manifest path traversal incl. ../, absolute, drive letters, UNC, ADS ':').
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "update/crypto.h"
+#include "update/package.h"
+#include "update/path_rules.h"
+#include "update/staging.h"
+#include "update/update_errors.h"
+#include "update/usb_scan.h"
+#include "update_test_support.h"
+
+using namespace mithnah;
+using namespace mithnah::update;
+using namespace mithnah::update::test;
+
+namespace {
+
+const QByteArray kExe = "exe version 1.1.0 ................................................";
+const QByteArray kDll = QByteArray(5000, 'd');
+
+VerifyContext ctxFor(const QString& installed, const QString& appDir = QString()) {
+    VerifyContext c;
+    c.trusted = trustA();
+    parseVersion(installed.toStdString(), &c.installed);
+    c.installedAppDir = appDir;
+    return c;
+}
+
+std::string codeOf(const common::Result<VerifiedPackage>& r) { return r.ok() ? std::string("ok") : r.error().code; }
+
+}  // namespace
+
+class TestUpdatePackage : public QObject {
+    Q_OBJECT
+
+private:
+    QTemporaryDir tmp_;
+    QString path(const QString& name) const { return tmp_.filePath(name); }
+
+    QString goodFull(const QString& name = QStringLiteral("good.mup")) {
+        const QString p = path(name);
+        writePackage(p, manifestObject(QStringLiteral("1.1.0"), QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll)}),
+                     {{"mithnah.exe", kExe}, {"lib/qt.dll", kDll}});
+        return p;
+    }
+
+private slots:
+    void rfc8032VectorsWithMonocypher() {
+        // RFC 8032 section 7.1 TEST 2: Monocypher's optional Ed25519 is the standard one (not its BLAKE2b EdDSA).
+        TrustedKeys t;
+        t.keys.push_back(publicKeyFromHex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").value());
+        const QByteArray sig = QByteArray::fromHex(
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
+        QVERIFY(verifySignature(QByteArray::fromHex("72"), sig, t).ok());
+        QCOMPARE(verifySignature(QByteArray::fromHex("73"), sig, t).error().code, std::string(errors::kBadSignature));
+        QCOMPARE(ed25519Sign(QByteArray::fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"), QByteArray::fromHex("72")).toHex(),
+                 sig.toHex());
+        // Second slot (rotation key) also verifies.
+        TrustedKeys two = trustA();
+        two.keys.push_back(t.keys[0]);
+        QCOMPARE(verifySignature(QByteArray::fromHex("72"), sig, two).value(), 1);
+        QVERIFY(!publicKeyFromHex(QByteArray(64, '0')).ok());
+        QVERIFY(!publicKeyFromHex("zz").ok());
+    }
+
+    void productionKeysEmptyByDefault() {
+        // Ruling 14: no key configured in the repo build -> nothing is trusted -> every package is refused.
+        QVERIFY(productionTrustedKeys().empty());
+        VerifyContext c = ctxFor("1.0.0");
+        c.trusted = productionTrustedKeys();
+        QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kNoTrustedKey));
+    }
+
+    void acceptsGoodFullPackage() {
+        auto r = verifyPackage(goodFull(), ctxFor("1.0.0"));
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        QCOMPARE(r.value().manifest.files.size(), size_t(2));
+        QCOMPARE(r.value().keySlot, 0);
+    }
+
+    void rejectsTamperedFile() {
+        const QString p = path("tampered-file.mup");
+        // Manifest + signature are for kExe; the payload bytes differ (same length, so only the hash can catch it).
+        QByteArray evil = kExe;
+        evil[0] = 'E';
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", evil}});
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.0.0"))), std::string(errors::kHashMismatch));
+        // Different length: refused before inflating.
+        const QString p2 = path("tampered-size.mup");
+        writePackage(p2, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe + "x"}});
+        QCOMPARE(codeOf(verifyPackage(p2, ctxFor("1.0.0"))), std::string(errors::kHashMismatch));
+    }
+
+    void rejectsTamperedManifest() {
+        const QString p = path("tampered-manifest.mup");
+        const QByteArray manifest = toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}));
+        const QByteArray sig = ed25519Sign(testSeed("test-key-a"), manifest);
+        QByteArray changed = manifest;
+        changed.replace("1.1.0", "1.1.1");
+        writeZip(p, {{kManifestEntry, changed}, {kSignatureEntry, sig}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.0.0"))), std::string(errors::kBadSignature));
+    }
+
+    void rejectsBadSignature() {
+        const QString wrongKey = path("wrong-key.mup");
+        writePackage(wrongKey, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}},
+                     testSeed("test-key-b"));
+        QCOMPARE(codeOf(verifyPackage(wrongKey, ctxFor("1.0.0"))), std::string(errors::kBadSignature));
+        const QByteArray manifest = toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}));
+        QByteArray sig = ed25519Sign(testSeed("test-key-a"), manifest);
+        sig[63] = static_cast<char>(sig[63] ^ 0x01);
+        const QString flipped = path("flipped.mup");
+        writeZip(flipped, {{kManifestEntry, manifest}, {kSignatureEntry, sig}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(flipped, ctxFor("1.0.0"))), std::string(errors::kBadSignature));
+        const QString shortSig = path("short-sig.mup");
+        writeZip(shortSig, {{kManifestEntry, manifest}, {kSignatureEntry, sig.left(63)}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(shortSig, ctxFor("1.0.0"))), std::string(errors::kBadSignature));
+        const QString unsignedPkg = path("unsigned.mup");
+        writeZip(unsignedPkg, {{kManifestEntry, manifest}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(unsignedPkg, ctxFor("1.0.0"))), std::string(errors::kUnsigned));
+    }
+
+    void rejectsDowngradeSameAndBadVersion() {
+        const QString p = goodFull();
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.2.0"))), std::string(errors::kNotNewer));   // downgrade
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.1.0"))), std::string(errors::kNotNewer));   // same version
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("10.0.0"))), std::string(errors::kNotNewer));  // numeric, not string compare
+        VerifyContext c = ctxFor("1.0.0");
+        c.badVersions.push_back(Version{1, 1, 0});
+        QCOMPARE(codeOf(verifyPackage(p, c)), std::string(errors::kBadVersion));
+    }
+
+    void delta_data() {
+        QTest::addColumn<QString>("installed");
+        QTest::addColumn<bool>("tamperBase");
+        QTest::addColumn<bool>("dropBase");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("fits") << "1.0.0" << false << false << "ok";
+        QTest::newRow("other base version") << "1.0.1" << false << false << errors::kWrongBase;
+        QTest::newRow("base file modified") << "1.0.0" << true << false << errors::kWrongBase;
+        QTest::newRow("base file missing") << "1.0.0" << false << true << errors::kWrongBase;
+    }
+    void delta() {
+        QFETCH(QString, installed);
+        QFETCH(bool, tamperBase);
+        QFETCH(bool, dropBase);
+        QFETCH(QString, expected);
+        QTemporaryDir app;
+        writeTreeFile(app.path(), "mithnah.exe", "old exe");
+        writeTreeFile(app.path(), "lib/qt.dll", tamperBase ? kDll + "!" : kDll);
+        if (dropBase) QFile::remove(app.filePath("lib/qt.dll"));
+        const QString p = path("delta.mup");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll, "base")}, "1.0.0"),
+                     {{"mithnah.exe", kExe}});
+        QCOMPARE(QString::fromStdString(codeOf(verifyPackage(p, ctxFor(installed, app.path())))), expected);
+    }
+
+    void deltaWithoutAppDirRefused() {
+        const QString p = path("delta-noapp.mup");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll, "base")}, "1.0.0"),
+                     {{"mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.0.0"))), std::string(errors::kWrongBase));
+    }
+
+    void manifestPathTraversal_data() {
+        QTest::addColumn<QString>("bad");
+        QTest::newRow("dotdot") << "../evil.exe";
+        QTest::newRow("dotdot inside") << "lib/../../evil.exe";
+        QTest::newRow("dot") << "./mithnah.exe";
+        QTest::newRow("absolute") << "/etc/passwd";
+        QTest::newRow("drive letter") << "C:/Windows/evil.dll";
+        QTest::newRow("drive relative") << "C:evil.dll";
+        QTest::newRow("UNC") << "//server/share/evil.dll";
+        QTest::newRow("backslash UNC") << "\\\\server\\share\\evil.dll";
+        QTest::newRow("backslash dotdot") << "..\\evil.exe";
+        QTest::newRow("ADS") << "mithnah.exe:evil";
+        QTest::newRow("ADS stream type") << "mithnah.exe::$DATA";
+        QTest::newRow("empty segment") << "lib//qt.dll";
+        QTest::newRow("trailing dot") << "mithnah.exe.";
+        QTest::newRow("trailing space") << "mithnah.exe ";
+        QTest::newRow("device") << "lib/CON.txt";
+        QTest::newRow("device lower") << "nul";
+        QTest::newRow("short name") << "MITHNA~1.EXE";
+        QTest::newRow("control char") << QStringLiteral("a\nb");
+        QTest::newRow("empty") << "";
+    }
+    void manifestPathTraversal() {
+        QFETCH(QString, bad);
+        const QString p = path("traversal.mup");
+        // Signed by the trusted key: the path rules must hold even for a validly signed manifest.
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry(bad, kExe)}), {{"mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.0.0"))), std::string(errors::kBadPath));
+        QCOMPARE(validatePackagePath(bad).error().code, std::string(errors::kBadPath));
+    }
+
+    void goodPathsPass() {
+        for (const QString& ok : {QStringLiteral("mithnah.exe"), QStringLiteral("platforms/qwindows.dll"), QStringLiteral("content/دعاء كميل.json"),
+                                  QStringLiteral("a.b.c"), QStringLiteral("COM10.txt"), QStringLiteral("console.dll"), QStringLiteral("~x")}) {
+            QVERIFY2(validatePackagePath(ok).ok(), qPrintable(ok));
+        }
+    }
+
+    void caseCollisionsAndFileDirConflicts() {
+        const QString p = path("collide.mup");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("Mithnah.exe", kExe), fileEntry("mithnah.EXE", kExe)}),
+                     {{"Mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(p, ctxFor("1.0.0"))), std::string(errors::kBadPath));
+        // The same collision among zip entries is refused before the manifest is even read.
+        const QString pz = path("collide-zip.mup");
+        writePackage(pz, manifestObject("1.1.0", QJsonArray{fileEntry("Mithnah.exe", kExe)}), {{"Mithnah.exe", kExe}, {"mithnah.EXE", kExe}});
+        QCOMPARE(codeOf(verifyPackage(pz, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+        const QString p2 = path("filedir.mup");
+        writePackage(p2, manifestObject("1.1.0", QJsonArray{fileEntry("lib", kExe), fileEntry("lib/x.dll", kExe)}),
+                     {{"lib", kExe}, {"lib/x.dll", kExe}});
+        QCOMPARE(codeOf(verifyPackage(p2, ctxFor("1.0.0"))), std::string(errors::kBadPath));
+    }
+
+    void zipEntryTraversal_data() {
+        QTest::addColumn<QByteArray>("placeholder");
+        QTest::addColumn<QByteArray>("planted");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("files/../") << QByteArray("files/XX/evil.exe") << QByteArray("files/../evil.exe") << errors::kBadPath;
+        QTest::newRow("top-level ../") << QByteArray("XX/evil.exe") << QByteArray("../evil.exe") << errors::kBadPath;
+        QTest::newRow("absolute") << QByteArray("Xetc/passwd") << QByteArray("/etc/passwd") << errors::kBadPath;
+        QTest::newRow("drive") << QByteArray("files/CX/evil.dll") << QByteArray("files/C:/evil.dll") << errors::kBadPath;
+        QTest::newRow("backslash") << QByteArray("files/XXXevil.dll") << QByteArray("files/..\\evil.dll") << errors::kBadPath;
+        QTest::newRow("ADS") << QByteArray("files/mithnah.exeXevil") << QByteArray("files/mithnah.exe:evil") << errors::kBadPath;
+        QTest::newRow("unknown entry") << QByteArray("notes.txt") << QByteArray("notes.txt") << errors::kPackageMismatch;
+    }
+    void zipEntryTraversal() {
+        QFETCH(QByteArray, placeholder);
+        QFETCH(QByteArray, planted);
+        QFETCH(QString, expected);
+        const QString p = path("zip-traversal.mup");
+        const QByteArray manifest = toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}));
+        writeZip(p, {{kManifestEntry, manifest}, {kSignatureEntry, ed25519Sign(testSeed("test-key-a"), manifest)},
+                     {"files/mithnah.exe", kExe}, {placeholder, "payload"}});
+        if (placeholder != planted) replaceInFile(p, placeholder, planted);
+        QCOMPARE(QString::fromStdString(codeOf(verifyPackage(p, ctxFor("1.0.0")))), expected);
+    }
+
+    void payloadSetMustMatch() {
+        const QByteArray manifest = toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll)}));
+        const QByteArray sig = ed25519Sign(testSeed("test-key-a"), manifest);
+        const QString missing = path("missing.mup");
+        writeZip(missing, {{kManifestEntry, manifest}, {kSignatureEntry, sig}, {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(missing, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+        const QString extra = path("extra.mup");
+        writeZip(extra, {{kManifestEntry, manifest}, {kSignatureEntry, sig}, {"files/mithnah.exe", kExe}, {"files/lib/qt.dll", kDll},
+                         {"files/evil.dll", "x"}});
+        QCOMPARE(codeOf(verifyPackage(extra, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+        const QString dup = path("dup.mup");
+        writeZip(dup, {{kManifestEntry, manifest}, {kSignatureEntry, sig}, {"files/mithnah.exe", kExe}, {"files/lib/qt.dll", kDll},
+                       {"files/mithnah.exe", kExe}});
+        QCOMPARE(codeOf(verifyPackage(dup, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+        const QString dupManifest = path("dup-manifest.mup");
+        writeZip(dupManifest, {{kManifestEntry, manifest}, {kSignatureEntry, sig}, {kManifestEntry, manifest}});
+        QCOMPARE(codeOf(verifyPackage(dupManifest, ctxFor("1.0.0"))), std::string(errors::kPackageMismatch));
+    }
+
+    void malformedManifestsAndArchives() {
+        auto signedWith = [this](const QByteArray& manifest, const char* name) {
+            const QString p = path(QLatin1String(name));
+            writeZip(p, {{kManifestEntry, manifest}, {kSignatureEntry, ed25519Sign(testSeed("test-key-a"), manifest)}, {"files/mithnah.exe", kExe}});
+            return QString::fromStdString(codeOf(verifyPackage(p, ctxFor("1.0.0"))));
+        };
+        QJsonObject m = manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)});
+        QCOMPARE(signedWith("not json", "m1.mup"), QString(errors::kBadManifest));
+        QJsonObject unknown = m;
+        unknown.insert("extra", 1);
+        QCOMPARE(signedWith(toJson(unknown), "m2.mup"), QString(errors::kBadManifest));
+        QJsonObject product = m;
+        product.insert("product", "other");
+        QCOMPARE(signedWith(toJson(product), "m3.mup"), QString(errors::kWrongProduct));
+        QJsonObject fmt = m;
+        fmt.insert("format", 2);
+        QCOMPARE(signedWith(toJson(fmt), "m4.mup"), QString(errors::kBadManifest));
+        QJsonObject fullWithBase = manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe, "base")});
+        QCOMPARE(signedWith(toJson(fullWithBase), "m5.mup"), QString(errors::kBadManifest));
+        QJsonObject f = fileEntry("mithnah.exe", kExe);
+        f.insert("size", 1.5);
+        QCOMPARE(signedWith(toJson(manifestObject("1.1.0", QJsonArray{f})), "m6.mup"), QString(errors::kBadManifest));
+        QJsonObject h = fileEntry("mithnah.exe", kExe);
+        h.insert("sha512", h.value("sha512").toString().toUpper());
+        QCOMPARE(signedWith(toJson(manifestObject("1.1.0", QJsonArray{h})), "m7.mup"), QString(errors::kBadManifest));
+        QCOMPARE(signedWith(toJson(manifestObject("1.1", QJsonArray{fileEntry("mithnah.exe", kExe)})), "m8.mup"), QString(errors::kBadManifest));
+        QCOMPARE(signedWith(toJson(manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}, "1.2.0")), "m9.mup"),
+                 QString(errors::kBadManifest));  // delta base newer than version
+
+        const QString garbage = path("garbage.mup");
+        QFile g(garbage);
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(QByteArray(1000, 'z'));
+        g.close();
+        QCOMPARE(codeOf(verifyPackage(garbage, ctxFor("1.0.0"))), std::string(errors::kNotAPackage));
+        QCOMPARE(codeOf(verifyPackage(path("does-not-exist.mup"), ctxFor("1.0.0"))), std::string(errors::kOpenFailed));
+        // Truncated archive.
+        const QString good = goodFull("trunc-src.mup");
+        QByteArray bytes = readAll(good);
+        const QString trunc = path("trunc.mup");
+        QFile t(trunc);
+        QVERIFY(t.open(QIODevice::WriteOnly));
+        t.write(bytes.left(bytes.size() / 2));
+        t.close();
+        QCOMPARE(codeOf(verifyPackage(trunc, ctxFor("1.0.0"))), std::string(errors::kNotAPackage));
+    }
+
+    void cancelStops() {
+        std::atomic<bool> cancel{true};
+        VerifyContext c = ctxFor("1.0.0");
+        c.cancel = &cancel;
+        QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kCancelled));
+    }
+
+    void stagesFullPackage() {
+        QTemporaryDir root;
+        const QString update = root.filePath("update");
+        writeTreeFile(update, "staging.tmp/files/leftover.dll", "from a power cut");
+        auto r = stagePackage(goodFull(), ctxFor("1.0.0"), update);
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        QCOMPARE(readAll(update + "/staging/files/mithnah.exe"), kExe);
+        QCOMPARE(readAll(update + "/staging/files/lib/qt.dll"), kDll);
+        const QByteArray expected = "mithnah-staging 1\nversion 1.1.0\nfile " + sha512Hex(kExe) + " " + QByteArray::number(kExe.size()) +
+                                    " mithnah.exe\nfile " + sha512Hex(kDll) + " " + QByteArray::number(kDll.size()) + " lib/qt.dll\n";
+        QCOMPARE(readAll(update + "/staging/staging.txt"), expected);
+        QVERIFY(!QFile::exists(update + "/staging.tmp"));
+        QVERIFY(!QFile::exists(update + "/staging/files/leftover.dll"));
+        auto staged = readStaged(update);
+        QVERIFY(staged.ok() && staged.value().has_value());
+        QCOMPARE(staged.value()->version, (Version{1, 1, 0}));
+    }
+
+    void stagesDeltaDescriptor() {
+        QTemporaryDir root;
+        QTemporaryDir app;
+        writeTreeFile(app.path(), "lib/qt.dll", kDll);
+        const QString p = path("delta-stage.mup");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("lib/qt.dll", kDll, "base"), fileEntry("mithnah.exe", kExe)}, "1.0.0"),
+                     {{"mithnah.exe", kExe}});
+        auto r = stagePackage(p, ctxFor("1.0.0", app.path()), root.filePath("update"));
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        const QByteArray desc = readAll(root.filePath("update/staging/staging.txt"));
+        QVERIFY(desc.startsWith("mithnah-staging 1\nversion 1.1.0\nbase 1.0.0\nfile "));
+        QVERIFY(desc.contains(" lib/qt.dll\n"));  // every file of the new tree is listed ...
+        QVERIFY(!QFile::exists(root.filePath("update/staging/files/lib/qt.dll")));  // ... but unchanged files are not copied
+        QCOMPARE(readAll(root.filePath("update/staging/files/mithnah.exe")), kExe);
+    }
+
+    void failedStagingKeepsPreviousStagedUpdate() {
+        QTemporaryDir root;
+        const QString update = root.filePath("update");
+        QVERIFY(stagePackage(goodFull(), ctxFor("1.0.0"), update).ok());
+        const QByteArray before = readAll(update + "/staging/staging.txt");
+        const QString p = path("stage-bad.mup");
+        QByteArray evil = kDll;
+        evil[10] = 'X';
+        writePackage(p, manifestObject("1.2.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll)}),
+                     {{"mithnah.exe", kExe}, {"lib/qt.dll", evil}});
+        auto r = stagePackage(p, ctxFor("1.0.0"), update);
+        QCOMPARE(r.error().code, std::string(errors::kHashMismatch));
+        QVERIFY(!QFile::exists(update + "/staging.tmp"));  // the bad bytes never reach staging\ ...
+        QCOMPARE(readAll(update + "/staging/staging.txt"), before);  // ... and the verified 1.1.0 stays staged
+        QVERIFY(clearStaging(update).ok());
+        auto staged = readStaged(update);
+        QVERIFY(staged.ok() && !staged.value().has_value());
+    }
+
+    void readStagedRejectsMalformed() {
+        QTemporaryDir root;
+        writeTreeFile(root.path(), "staging/staging.txt", "mithnah-tree 1\nversion 1.2.0\n");
+        QVERIFY(!readStaged(root.path()).ok());
+        writeTreeFile(root.path(), "staging/staging.txt", "mithnah-staging 1\nversion ../x\n");
+        QVERIFY(!readStaged(root.path()).ok());
+        QFile::remove(root.filePath("staging/staging.txt"));
+        QVERIFY(!readStaged(root.path()).ok());
+    }
+
+    void badVersionsFromLauncher() {
+        QTemporaryDir root;
+        QVERIFY(readBadVersions(root.path()).empty());
+        writeTreeFile(root.path(), "bad-versions.txt", "mithnah-bad-versions 1\n1.1.0\ngarbage\n1.3.0\n");
+        const std::vector<Version> bad = readBadVersions(root.path());
+        QCOMPARE(bad.size(), size_t(2));
+        VerifyContext c = ctxFor("1.0.0");
+        c.badVersions = bad;
+        QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kBadVersion));
+        writeTreeFile(root.path(), "bad-versions.txt", "something else\n1.1.0\n");
+        QVERIFY(readBadVersions(root.path()).empty());
+    }
+
+    void usbScanPicksNewestValid() {
+        QTemporaryDir usb;
+        QDir().mkpath(usb.filePath("MITHNAH"));
+        QDir().mkpath(usb.filePath("other"));
+        writePackage(usb.filePath("a.mup"), manifestObject("1.1.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        writePackage(usb.filePath("MITHNAH/b.MUP"), manifestObject("1.3.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        writePackage(usb.filePath("evil.mup"), manifestObject("9.0.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}},
+                     testSeed("test-key-b"));
+        writePackage(usb.filePath("other/c.mup"), manifestObject("2.0.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        writeTreeFile(usb.path(), "empty.mup", "");
+        writeTreeFile(usb.path(), "readme.txt", "x");
+        const QStringList found = findPackageFiles({usb.path()});
+        QCOMPARE(found.size(), 3);  // a.mup, evil.mup, MITHNAH/b.MUP; not other/, not empty, not .txt
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QCOMPARE(r.candidates.size(), size_t(3));
+        QVERIFY(r.best >= 0);
+        QVERIFY(r.candidates[size_t(r.best)].path.endsWith("b.MUP"));
+        int rejected = 0;
+        for (const auto& c : r.candidates) {
+            if (!c.result.ok()) {
+                ++rejected;
+                QCOMPARE(c.result.error().code, std::string(errors::kBadSignature));
+            }
+        }
+        QCOMPARE(rejected, 1);
+        QCOMPARE(scanForPackages({usb.filePath("nope")}, ctxFor("1.0.0")).best, -1);
+    }
+};
+
+QTEST_APPLESS_MAIN(TestUpdatePackage)
+#include "test_update_package.moc"

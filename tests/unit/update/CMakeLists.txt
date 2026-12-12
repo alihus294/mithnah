@@ -1,0 +1,30 @@
+# Unit tests of core/update (work order 6B).
+# Test support (test keys from tools/update/test-keys, Monocypher signing, hostile zips via miniz's writer) is compiled into each test.
+set(_support update_test_support.cpp)
+mithnah_add_unit_test(test_update_package SOURCES test_update_package.cpp ${_support})
+mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
+mithnah_add_unit_test(test_update_quiet)
+
+# Resume tests need sockets: QtNetwork is linked into this test only (core/update stays QtCore-only).
+find_package(Qt5 5.15 REQUIRED COMPONENTS Network)
+mithnah_add_unit_test(test_update_download SOURCES test_update_download.cpp local_http_server.cpp LIBRARIES Qt5::Network TIMEOUT 120)
+
+# Python tools: self-test, and the cross-language round trip (Python builds/signs, C++ verifies/stages). Skipped without Python 3.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+set(_py "")
+if(Python3_Interpreter_FOUND)
+  set(_py "${Python3_EXECUTABLE}")
+  add_test(NAME test_update_tools COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/test_update_tools.py" "${PROJECT_SOURCE_DIR}")
+  set_tests_properties(test_update_tools PROPERTIES TIMEOUT 300)
+else()
+  message(STATUS "test_update_tools: no Python 3 interpreter, skipped")
+endif()
+file(TO_CMAKE_PATH "${_py}" _py)
+# The end-to-end test applies the staged update with the launcher's real UpdateApplier (launcher/core, work order 6A) over 6A's
+# in-memory FakeFileSystem (tests/unit/launcher/fake_file_system.h, read-only use).
+mithnah_add_unit_test(test_update_roundtrip SOURCES test_update_roundtrip.cpp ${_support} LIBRARIES mithnah_launcher_core TIMEOUT 300)
+target_compile_definitions(test_update_roundtrip PRIVATE "MITHNAH_PYTHON3=\"${_py}\"")
+target_include_directories(test_update_roundtrip PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/launcher")
+# Qt 5 on Linux encodes file names with the locale codec; the build image runs in the C locale, which would turn the Arabic file name
+# of this test into '?'. Windows uses UTF-16 file APIs and is unaffected.
+set_property(TEST test_update_roundtrip APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF-8")

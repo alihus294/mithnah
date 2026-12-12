@@ -1,0 +1,178 @@
+#include "update/package.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QSet>
+
+#include "update/path_rules.h"
+#include "update/update_errors.h"
+#include "update/zip_reader.h"
+
+namespace mithnah::update {
+namespace {
+
+bool cancelled(const std::atomic<bool>* cancel) { return cancel && cancel->load(); }
+
+common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext& ctx, const QString* filesDir) {
+    ZipReader zip;
+    auto opened = zip.open(mupPath);
+    if (!opened) return opened.error();
+
+    // 1. Structure and names.
+    const ZipEntry* manifestEntry = nullptr;
+    const ZipEntry* signatureEntry = nullptr;
+    QHash<QString, const ZipEntry*> payload;  // manifest path -> entry
+    QSet<QString> folded;
+    for (const ZipEntry& e : zip.entries()) {
+        const QString name = QString::fromUtf8(e.name);
+        if (name.toUtf8() != e.name) return common::Error{errors::kBadPath, "zip entry name is not valid UTF-8"};
+        if (e.isDirectory) return common::Error{errors::kPackageMismatch, "directory entry in package: " + name.toStdString()};
+        if (e.encrypted || !e.supportedMethod) return common::Error{errors::kNotAPackage, "unsupported zip entry: " + name.toStdString()};
+        const QString key = collisionKey(name);
+        if (folded.contains(key)) return common::Error{errors::kPackageMismatch, "duplicate zip entry: " + name.toStdString()};
+        folded.insert(key);
+        if (name == QLatin1String(kManifestEntry)) {
+            manifestEntry = &e;
+        } else if (name == QLatin1String(kSignatureEntry)) {
+            signatureEntry = &e;
+        } else if (name.startsWith(QLatin1String(kPayloadPrefix))) {
+            const QString path = name.mid(static_cast<int>(qstrlen(kPayloadPrefix)));
+            auto ok = validatePackagePath(path);
+            if (!ok) return ok.error();
+            payload.insert(path, &e);
+        } else {
+            // Also catches "../x", "/x", "C:/x", "a\\b" outside files/: unknown entries are never tolerated.
+            auto ok = validatePackagePath(name);
+            if (!ok) return ok.error();
+            return common::Error{errors::kPackageMismatch, "unexpected zip entry: " + name.toStdString()};
+        }
+    }
+    if (!manifestEntry) return common::Error{errors::kNotAPackage, "no manifest in package"};
+    if (!signatureEntry) return common::Error{errors::kUnsigned, "package is not signed"};
+
+    // 2. Signature over the raw manifest bytes, before parsing them.
+    auto manifestBytes = zip.read(*manifestEntry, kMaxManifestBytes);
+    if (!manifestBytes) return manifestBytes.error();
+    auto signature = zip.read(*signatureEntry, 1024);
+    if (!signature) return signature.error();
+    auto slot = verifySignature(manifestBytes.value(), signature.value(), ctx.trusted);
+    if (!slot) return slot.error();
+
+    // 3. Manifest.
+    auto parsed = parseManifest(manifestBytes.value());
+    if (!parsed) return parsed.error();
+    const Manifest& m = parsed.value();
+
+    // 4. Version policy.
+    for (const Version& bad : ctx.badVersions) {
+        if (bad == m.version) return common::Error{errors::kBadVersion, "version was marked bad: " + versionToString(m.version)};
+    }
+    if (compareVersions(m.version, ctx.installed) <= 0) {
+        return common::Error{errors::kNotNewer,
+                             "package " + versionToString(m.version) + " is not newer than installed " + versionToString(ctx.installed)};
+    }
+
+    // 5. Delta base.
+    if (m.kind == PackageKind::Delta) {
+        if (!m.baseVersion || *m.baseVersion != ctx.installed) {
+            return common::Error{errors::kWrongBase, "delta is for base " + versionToString(m.baseVersion.value_or(Version{})) +
+                                                         ", installed is " + versionToString(ctx.installed)};
+        }
+        if (ctx.installedAppDir.isEmpty()) return common::Error{errors::kWrongBase, "no installed app directory to check the base"};
+        for (const ManifestFile& f : m.files) {
+            if (f.source != FileSource::Base) continue;
+            if (cancelled(ctx.cancel)) return common::Error{errors::kCancelled, "cancelled"};
+            auto d = digestFile(ctx.installedAppDir + QLatin1Char('/') + f.path, ctx.cancel);
+            if (!d) {
+                if (d.error().code == errors::kCancelled) return d.error();
+                return common::Error{errors::kWrongBase, "base file missing: " + f.path.toStdString()};
+            }
+            if (d.value().size != f.size || !equalDigests(d.value().sha512, f.sha512)) {
+                return common::Error{errors::kWrongBase, "base file differs: " + f.path.toStdString()};
+            }
+        }
+    }
+
+    // 6. Payload set equals the manifest's package files.
+    int expected = 0;
+    for (const ManifestFile& f : m.files) {
+        if (f.source != FileSource::Package) continue;
+        ++expected;
+        if (!payload.contains(f.path)) return common::Error{errors::kPackageMismatch, "payload missing: " + f.path.toStdString()};
+    }
+    if (payload.size() != expected) return common::Error{errors::kPackageMismatch, "package holds files the manifest does not list"};
+
+    // 7. Payload sizes and hashes.
+    for (const ManifestFile& f : m.files) {
+        if (f.source != FileSource::Package) continue;
+        const ZipEntry& e = *payload.value(f.path);
+        if (e.uncompressedSize != f.size) return common::Error{errors::kHashMismatch, "size differs: " + f.path.toStdString()};
+        QCryptographicHash hash(QCryptographicHash::Sha512);
+        QFile out;
+        if (filesDir) {
+            const QString target = *filesDir + QLatin1Char('/') + f.path;
+            if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+                return common::Error{errors::kIo, "cannot create directory for " + f.path.toStdString()};
+            }
+            out.setFileName(target);
+            if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+                return common::Error{errors::kIo, "cannot create " + target.toStdString()};
+            }
+        }
+        bool writeFailed = false;
+        auto streamed = zip.stream(e, [&](const char* p, size_t n) {
+            if (cancelled(ctx.cancel)) return false;
+            hash.addData(p, static_cast<int>(n));
+            if (out.isOpen() && out.write(p, static_cast<qint64>(n)) != static_cast<qint64>(n)) {
+                writeFailed = true;
+                return false;
+            }
+            return true;
+        });
+        if (out.isOpen()) {
+            if (!out.flush()) writeFailed = true;
+            out.close();
+        }
+        if (writeFailed) return common::Error{errors::kIo, "write failed: " + f.path.toStdString()};
+        if (!streamed) return streamed.error();
+        if (!equalDigests(hash.result(), f.sha512)) return common::Error{errors::kHashMismatch, "SHA-512 differs: " + f.path.toStdString()};
+    }
+
+    VerifiedPackage v;
+    v.manifest = parsed.value();
+    v.manifestBytes = manifestBytes.value();
+    v.signature = signature.value();
+    v.keySlot = slot.value();
+    return v;
+}
+
+}  // namespace
+
+common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx) { return run(mupPath, ctx, nullptr); }
+
+common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir) {
+    return run(mupPath, ctx, &filesDir);
+}
+
+common::Result<FileDigest> digestFile(const QString& path, const std::atomic<bool>* cancel) {
+    QFile f(path);
+    if (!QFileInfo(path).isFile() || !f.open(QIODevice::ReadOnly)) return common::Error{errors::kOpenFailed, "cannot read " + path.toStdString()};
+    QCryptographicHash hash(QCryptographicHash::Sha512);
+    FileDigest d;
+    char buf[64 * 1024];
+    for (;;) {
+        if (cancelled(cancel)) return common::Error{errors::kCancelled, "cancelled"};
+        const qint64 got = f.read(buf, sizeof(buf));
+        if (got < 0) return common::Error{errors::kOpenFailed, "read error " + path.toStdString()};
+        if (got == 0) break;
+        hash.addData(buf, static_cast<int>(got));
+        d.size += got;
+    }
+    d.sha512 = hash.result();
+    return d;
+}
+
+}  // namespace mithnah::update

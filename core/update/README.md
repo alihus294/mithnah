@@ -1,0 +1,70 @@
+# core/update (work order 6B)
+
+Update packages for Mithnah: the `.mup` format, Ed25519 verification, full and file-level delta, staging for the launcher, quiet-time
+policy, USB scan, signed online feed and resumable download. QtCore only (plus vendored Monocypher and miniz). Design source:
+`docs/rebuild/spec/DIRECTOR-VERDICT.md` "Updates"; ruling 14 in `docs/rebuild/PHASE4-6-ORDERS.md`; launcher contract `launcher/README.md`.
+
+| File | What |
+|---|---|
+| `package.h` | `.mup` verification (`verifyPackage`, `verifyAndExtract`); the order of checks is documented there |
+| `manifest.h` | the signed manifest (format 1): complete target tree, `full`/`delta`, `source` package/base |
+| `path_rules.h` | which relative paths a package may name (`..`, absolute, `C:`, UNC, `\`, ADS `:`, devices, 8.3 aliases, length, `.mithnah-tree`) |
+| `crypto.h` | Ed25519 check (RFC 8032, Monocypher `crypto_ed25519_check`), trusted keys (two slots), SHA-512 |
+| `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads `bad-versions.txt` |
+| `quiet_time.h` | when a staged update may be applied (activity, prayer margins, 02:00-03:30, startup/operator, 48 h grace) |
+| `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
+| `feed.h` | signed `latest.json` + `latest.json.sig`; package choice (delta for this base, else full); URL policy (https only) |
+| `http_client.h`, `resumable_download.h` | the one network seam and the portable resume/verify logic above it |
+| `wininet_http_client.h` | Windows implementation over WinINet (no TLS library shipped). **Unverified until Windows CI.** |
+| `update_errors.h` | stable `update.*` error codes |
+
+## Package format (`.mup`)
+A zip with exactly: `mithnah-update.json` (manifest, canonical JSON), `mithnah-update.sig` (64 raw bytes, Ed25519 over the manifest
+bytes), and `files/<path>` for every manifest file with `"source":"package"`. Built by `tools/update/mkupdate.py`, signed by
+`tools/update/sign.py` (see `tools/update/README.md`).
+
+- The manifest always lists the **complete new tree**. A delta lists unchanged files with `"source":"base"`: their bytes come from the
+  installed `app\` and must hash to the listed SHA-512 (otherwise `update.wrong_base`), and `baseVersion` must equal the installed version.
+- The signature is checked over the raw manifest bytes **before** the manifest is parsed. Nothing is written outside the work directory
+  before every check has passed.
+- Version policy: strictly newer than the installed version (`update.not_newer` for a downgrade and for the same version), never a version
+  in the launcher's `bad-versions.txt` (`update.bad_version`).
+
+## Trusted keys (ruling 14)
+`productionTrustedKeys()` returns the keys given at configure time: `-DMITHNAH_UPDATE_PUBKEY_A=<64 hex>` (and `_B`, the rotation slot).
+The repository build sets none, so it trusts nothing and rejects every package and feed (`update.no_trusted_key`, fail closed).
+The test keys in `tools/update/test-keys/` are only ever injected by tests. **Open item:** the owner's production public key must be
+passed by the release build (CI variable) once the owner has generated it offline.
+
+## Staging layout
+Exactly `launcher/README.md` sections 1, 3 and 7 (6A's contract; this module originally proposed a different layout and adopted 6A's
+when it landed):
+```
+R\update\staging.tmp\           work area (deleted at the start of each staging run, ignored by the launcher)
+R\update\staging\staging.txt    mithnah-staging 1 / version V / [base B] / file <sha512> <size> <path> ... (every file of the new tree)
+R\update\staging\files\<path>   payload files; a path absent here is taken from app\<path> by the launcher
+R\update\bad-versions.txt       written by the launcher; read with readBadVersions() into VerifyContext::badVersions
+```
+Replacement order: fill and verify `staging.tmp\`, delete `staging\`, rename `staging.tmp\` -> `staging\`. A failed staging leaves a
+previously staged update untouched. `tests/unit/update/test_update_roundtrip.cpp` applies staged full and delta packages with the
+launcher's real `UpdateApplier` (over 6A's in-memory file system) and compares the result with the new tree byte for byte. The app
+then exits with code 75 at a quiet moment (`quiet_time.h`) so the launcher applies it (Phase 7 wiring).
+
+## Quiet-time policy
+See `quiet_time.h`. Assumptions recorded for the director:
+- The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to every trigger, including next start and an
+  operator's "install now": a restart must never blank the wall around an adhan.
+- Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
+- "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
+  inside the window every night).
+
+## Download
+`downloadResumable` resumes a `.part` file with `Range`, accepts 206 only with a matching `Content-Range`, restarts on a server that
+ignores Range (200), 416, or a lying Content-Range, keeps the part on a cut connection (also across restarts), and publishes the file only
+after size and SHA-512 equal the signed feed. Plain http is refused except for loopback when a test opts in. Tests:
+`tests/unit/update/test_update_download.cpp` against `local_http_server.cpp` (portable socket client double on every platform, the real
+WinINet client as well on Windows).
+
+## Not here (Phase 7 / other orders)
+The update state machine and UI binding (check at start/midnight, offline retry, state shown in settings), drive-arrival notification,
+the Arabic prompt, and exit code 75 are app wiring. Signing ceremony and release upload are 6C/owner.

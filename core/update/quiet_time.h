@@ -1,0 +1,65 @@
+// When may a staged update be applied? (DIRECTOR-VERDICT "Updates": "no slideshow or tracker open, not within 10 minutes before or 30
+// after a prayer, preferably 02:00-03:30, or next start".) A pure function of injected inputs: the time comes from the caller's Clock,
+// the prayer instants from core/prayer (prayerInstantsAround), the activity from an AppState adapter (ActivityView, implemented by the
+// app; this module does not include app headers).
+//
+// Rules, in order:
+//   1. slideshow open or tracker open -> Wait (every trigger);
+//   2. now within [prayer - 10 min, prayer + 30 min] of fajr, dhuhr, asr, maghrib or isha of yesterday, today or tomorrow -> Wait
+//      (every trigger: a restart must never blank the wall around an adhan). Prayer times unknown (polar guard, bad location):
+//      this rule is skipped, so an update can never be blocked forever by missing times;
+//   3. trigger AtStartup or OperatorRequest -> ApplyNow;
+//   4. Scheduled: local time in [02:00, 03:30) -> ApplyNow. Otherwise, once the update has waited kPreferredWindowGraceMs (48 h)
+//      since it was staged, any moment that passed rules 1-2 -> ApplyNow ("preferably": at high latitudes fajr can sit inside the
+//      window every night). Else Wait.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "common/civil_date.h"
+#include "prayer/prayer_service.h"
+
+namespace mithnah::update {
+
+constexpr std::int64_t kBeforePrayerMs = 10LL * 60 * 1000;
+constexpr std::int64_t kAfterPrayerMs = 30LL * 60 * 1000;
+constexpr int kWindowStartMinute = 2 * 60;        // 02:00 local
+constexpr int kWindowEndMinute = 3 * 60 + 30;     // 03:30 local (exclusive)
+constexpr std::int64_t kPreferredWindowGraceMs = 48LL * 3600 * 1000;
+
+/// What the wall is doing. The app implements this over AppState (work order 4-0).
+class ActivityView {
+public:
+    virtual ~ActivityView() = default;
+    virtual bool slideshowOpen() const = 0;
+    virtual bool trackerOpen() const = 0;
+};
+
+enum class ApplyTrigger { Scheduled, AtStartup, OperatorRequest };
+enum class QuietVerdict { ApplyNow, Wait };
+
+struct QuietInputs {
+    common::UtcMs now;
+    common::CivilDateTime localNow;          ///< local wall time of `now` (core/time)
+    std::vector<common::UtcMs> prayers;      ///< prayerInstantsAround(); empty = times unknown
+    ApplyTrigger trigger = ApplyTrigger::Scheduled;
+    std::optional<common::UtcMs> stagedAt;   ///< when the update was staged (for the 48 h grace)
+};
+
+struct QuietDecision {
+    QuietVerdict verdict = QuietVerdict::Wait;
+    /// Stable reason for the log: slideshow_open, tracker_open, near_prayer, outside_window, startup, operator, window, grace.
+    std::string reason;
+};
+
+QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity);
+
+/// Fajr, dhuhr, asr, maghrib and isha of request.date - 1, request.date and request.date + 1 (request.date = today's local civil
+/// date). Days the service cannot compute (polar guard, invalid result, out of range) are skipped; all three failing gives an empty
+/// list (= unknown).
+std::vector<common::UtcMs> prayerInstantsAround(const prayer::DayRequest& request, const prayer::RegionTable& regions);
+
+}  // namespace mithnah::update
