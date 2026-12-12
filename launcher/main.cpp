@@ -2,6 +2,7 @@
 // Win32 only, no Qt. Flags starting with --launcher- are the launcher's own; everything else is forwarded to app\mithnah.exe as typed.
 #include <windows.h>
 
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -101,6 +102,7 @@ Options parse() {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    const std::int64_t mainEntryMs = msSinceProcessStart();  // first: the start gate measures from here to the first paint
     const HANDLE guard = CreateMutexW(nullptr, TRUE, L"Local\\MithnahLauncher");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) return 0;  // already running: nothing to do
 
@@ -114,11 +116,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     // 1. The splash, before anything that can take time.
     Splash splash;
-    splash.setTimingFile(opt.splashTiming);
+    splash.setTimingFile(opt.splashTiming, mainEntryMs);
     if (splash.create(instance)) splash.show();
     if (opt.splashOnly) {
         Splash::pump();
-        return splash.paintedMs() >= 0 ? 0 : 2;
+        return splash.painted() ? 0 : 2;
     }
 
     // Our own working directory never stays inside app\ (it must remain renamable).

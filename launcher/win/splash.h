@@ -16,9 +16,13 @@ public:
     bool create(HINSTANCE instance);
     void show();
     void hide();
-    /// Splash timing hook (README section 9): after the first paint, append "splash_painted_ms=<n>" to this file.
-    void setTimingFile(const std::wstring& path) { timingFile_ = path; }
-    /// Milliseconds from process creation to the end of the first paint, or -1 before it.
+    /// Splash timing hook (README section 9): after the first paint, append the phases to this file. `mainEntryMs`: when wWinMain began.
+    void setTimingFile(const std::wstring& path, std::int64_t mainEntryMs) {
+        timingFile_ = path;
+        mainEntryMs_ = mainEntryMs;
+    }
+    bool painted() const { return painted_; }
+    /// Milliseconds from process creation to the end of the first paint, or -1 (not painted, or not measurable).
     std::int64_t paintedMs() const { return paintedMs_; }
     /// Dispatches pending window messages (call while waiting).
     static void pump();
@@ -26,12 +30,16 @@ public:
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void paint(HDC dc);
+    void writeTiming() const;
 
     HWND hwnd_ = nullptr;
     HBRUSH background_ = nullptr;
     std::vector<std::uint32_t> pixels_;  // BGRA, top-down
     std::wstring timingFile_;
+    std::int64_t mainEntryMs_ = -1;
+    std::int64_t createdMs_ = -1;
     std::int64_t paintedMs_ = -1;
+    bool painted_ = false;
     bool visible_ = false;
 };
 

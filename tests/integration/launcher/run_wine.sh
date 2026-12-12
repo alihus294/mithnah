@@ -16,6 +16,8 @@ $CXX -municode -mwindows -o fake_app.exe /src/tests/integration/launcher/fake_ap
 $CXX -o stop_launcher.exe /src/tests/integration/launcher/stop_launcher.cpp
 i686-w64-mingw32-objdump -p launcher.exe | grep "DLL Name" | sort -u > launcher-imports.txt
 echo "launcher.exe imports:"; cat launcher-imports.txt
+# PHASE7-RULINGS-1 ruling 3: nothing else may be loaded before the first paint (msvcrt: the C runtime that MinGW starts every exe with)
+if grep -viE "DLL Name: (kernel32|user32|gdi32|advapi32|msvcrt)\.dll" launcher-imports.txt; then echo "FAIL  unexpected import"; exit 1; fi
 ls -l launcher.exe fake_app.exe
 rc=0
 xvfb-run -a -s "-screen 0 1280x800x24" python3 -I /src/tests/integration/launcher/run_scenarios.py --wine --launcher launcher.exe --fake-app fake_app.exe --stopper stop_launcher.exe --work /tmp/it || rc=$?

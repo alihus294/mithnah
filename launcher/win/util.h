@@ -26,7 +26,8 @@ std::int64_t monotonicMs();
 /// The two clocks of the armed marker (README section 3b): the PC clock as ms since 1970 UTC, and GetTickCount64().
 std::int64_t utcMs();
 std::int64_t uptimeMs();
-/// Milliseconds since this process was created (GetProcessTimes), for the splash timing hook.
+/// Milliseconds since this process was created (GetProcessTimes), for the splash timing hook; -1 if unknown (the PC clock was set back
+/// in between). Needs nothing but kernel32, so it may be the first statement of wWinMain.
 std::int64_t msSinceProcessStart();
 
 /// Append-only launcher log (key=value lines), rotated at 512 KiB to <file>.1. Main thread only.

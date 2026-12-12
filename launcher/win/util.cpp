@@ -94,7 +94,7 @@ std::int64_t msSinceProcessStart() {
     a.HighPart = created.dwHighDateTime;
     b.LowPart = now.dwLowDateTime;
     b.HighPart = now.dwHighDateTime;
-    return b.QuadPart > a.QuadPart ? static_cast<std::int64_t>((b.QuadPart - a.QuadPart) / 10000) : 0;
+    return b.QuadPart >= a.QuadPart ? static_cast<std::int64_t>((b.QuadPart - a.QuadPart) / 10000) : -1;
 }
 
 void Log::open(const std::wstring& path) { path_ = path; }

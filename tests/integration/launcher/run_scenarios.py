@@ -329,8 +329,11 @@ def main():
     timing = os.path.join(root, "splash-timing.txt")
     rc, secs = run_launcher(root, ["--launcher-splash-only", "--launcher-splash-timing=" + winpath(timing)])
     t = read(timing)
-    check(rc == 0 and t.startswith("splash_painted_ms="), "s9 splash timing written: %r (wall %.2fs incl. %s)" % (t.strip(), secs,
-                                                                                                         "wine" if ARGS.wine else "process"))
+    # the contract at the top of tools/ci/coldstart.ps1: one whole number of ms per phase, each phase not earlier than the one before
+    phases = [l.split("=", 1) for l in t.splitlines()]
+    ms = [int(p[1]) for p in phases if len(p) == 2 and p[1].isdigit()]
+    check(rc == 0 and [p[0] for p in phases] == ["main_entry_ms", "window_created_ms", "splash_painted_ms"] and len(ms) == 3 and ms == sorted(ms),
+          "s9 splash timing written: %r (wall %.2fs incl. %s)" % (t, secs, "wine" if ARGS.wine else "process"))
     check(not runs(root), "s9 splash-only starts no app")
 
     print("RESULT: %s (%d failed)" % ("PASS" if not FAILS else "FAIL", len(FAILS)))
