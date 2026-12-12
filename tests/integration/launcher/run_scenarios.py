@@ -6,7 +6,7 @@ install folder. Runs natively on Windows (ctest on the Windows CI runner) or und
 
 Scenarios: normal run + argument forwarding + exit code, crash restart with backoff, hang kill + restart, single instance, full update
 confirmed, update rolled back (config snapshot restored, version marked bad), delta update, stop request, splash timing hook, staged but
-not armed, older version staged, rollback blocked at its second rename (the old version runs from app.old\\).
+not armed, older version staged, rollback blocked at either rename (the old version runs from app.old\\).
 
 An update is applied the way the real app does it: the running version finds update\\staging, writes update\\armed and exits 75.
 """
@@ -289,38 +289,40 @@ def main():
           "reason staging.not_newer" in read(os.path.join(root, "update", "last-result.txt")) and
           not os.path.exists(os.path.join(root, "update", "staging")), "s11 older version refused and deleted")
 
-    # 12. a rollback that cannot rename app.old\ back: the old version runs from app.old\ after 10 s with its own settings; the next start
-    #     finishes. The block: on Windows an open file inside app.old\, under Wine (where that does not block a rename) a dangling link in
-    #     the place of app\, which does not "exist" for the launcher but makes the rename fail.
-    root = fresh_install("s12-blocked", v1, "1.0.0")
-    app, old = os.path.join(root, "app"), os.path.join(root, "app.old")
-    os.rename(app, old)
-    write_tree(os.path.join(root, "app.failed"), v2, "2.0.0")
-    os.makedirs(os.path.join(root, "update", "snapshot"))
-    shutil.copy(os.path.join(root, "data", "config.json"), os.path.join(root, "update", "snapshot", "config.json"))
-    with open(os.path.join(root, "data", "config.json"), "w") as f:
-        f.write('{"migrated by": "2.0.0"}')
-    with open(os.path.join(root, "update", "journal.txt"), "wb") as f:
-        f.write(b"mithnah-journal 1\nphase rollback\nversion 2.0.0\nprevious 1.0.0\nattempts 1\nreason trial.crash\n")
-    blocker = None
-    if os.name == "nt":
-        blocker = open(os.path.join(old, "res", "data.bin"), "rb")
-    else:
-        os.symlink(os.path.join(root, "nowhere"), app)
-    rc, secs = run_launcher(root, [], timeout=90)
-    r = runs(root)
-    check(rc == 0 and len(r) == 1 and "version=1.0.0" in r[0] and "tree=app.old" in r[0], "s12 old version ran from app.old\\ (rc=%s, %s)" % (rc, r))
-    check(10 <= secs < 45, "s12 after about 10 s of retries (%.1fs in all)" % secs)
-    check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', "s12 its settings were restored first")
-    check("2.0.0" in read(os.path.join(root, "update", "bad-versions.txt")), "s12 2.0.0 marked bad")
-    if blocker:
-        blocker.close()
-    else:
-        os.remove(app)
-    rc, _ = run_launcher(root, [])
-    check(rc == 0 and "tree=app " in runs(root)[-1] and tree_ok(app, v1) and not os.path.exists(old) and
-          not os.path.exists(os.path.join(root, "app.failed")) and not os.path.exists(os.path.join(root, "update", "journal.txt")),
-          "s12 the next start finishes the rollback")
+    # 12, 13. a rollback that cannot rename app.old\ back (12) or cannot move the failed app\ away (13): the old version runs from app.old\ after
+    #     10 s with its own settings; the next start finishes. The block: on Windows an open file inside the folder to rename, under Wine
+    #     (where that does not block a rename) a dangling link in the place of the target, which does not "exist" for the launcher but makes
+    #     the rename fail.
+    for name, first in (("s12", False), ("s13", True)):
+        root = fresh_install(name + "-blocked", v1, "1.0.0")
+        app, old, failed = (os.path.join(root, d) for d in ("app", "app.old", "app.failed"))
+        os.rename(app, old)
+        write_tree(app if first else failed, version_files("2.0.0", mode="crash"), "2.0.0")
+        os.makedirs(os.path.join(root, "update", "snapshot"))
+        shutil.copy(os.path.join(root, "data", "config.json"), os.path.join(root, "update", "snapshot", "config.json"))
+        with open(os.path.join(root, "data", "config.json"), "w") as f:
+            f.write('{"migrated by": "2.0.0"}')
+        with open(os.path.join(root, "update", "journal.txt"), "wb") as f:
+            f.write(b"mithnah-journal 1\nphase rollback\nversion 2.0.0\nprevious 1.0.0\nattempts 1\nreason trial.crash\n")
+        blocker, link = None, failed if first else app
+        if os.name == "nt":
+            blocker = open(os.path.join(app if first else old, "res", "data.bin"), "rb")
+        else:
+            os.symlink(os.path.join(root, "nowhere"), link)
+        rc, secs = run_launcher(root, [], timeout=90)
+        r = runs(root)
+        check(rc == 0 and len(r) == 1 and "version=1.0.0" in r[0] and "tree=app.old" in r[0], "%s old version ran from app.old\\ (rc=%s, %s)" % (name, rc, r))
+        check(10 <= secs < 45, "%s after about 10 s of retries (%.1fs in all)" % (name, secs))
+        check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', name + " its settings were restored first")
+        check("2.0.0" in read(os.path.join(root, "update", "bad-versions.txt")), name + " 2.0.0 marked bad")
+        if blocker:
+            blocker.close()
+        else:
+            os.remove(link)
+        rc, _ = run_launcher(root, [])
+        check(rc == 0 and "tree=app " in runs(root)[-1] and tree_ok(app, v1) and not os.path.exists(old) and
+              not os.path.exists(failed) and not os.path.exists(os.path.join(root, "update", "journal.txt")),
+              name + " the next start finishes the rollback")
 
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")

@@ -43,6 +43,7 @@ public:
     std::vector<std::string> opLog;
     std::function<void(const std::string&)> afterOp;
     std::string failPrefix;  // every mutating operation whose description starts with this fails (persistent I/O error)
+    std::set<std::string> failOps;  // the same for whole descriptions, several at once
 
     void revive() {
         dead = false;
@@ -206,6 +207,7 @@ private:
         opLog.push_back(what);
         if (index == faultAt) *f = fault;
         if (!failPrefix.empty() && what.compare(0, failPrefix.size(), failPrefix) == 0) *f = Fault::FailOnce;
+        if (failOps.count(what)) *f = Fault::FailOnce;
         return true;
     }
     common::Status fail() { return common::Status::failure("fake.dead", "process is dead"); }

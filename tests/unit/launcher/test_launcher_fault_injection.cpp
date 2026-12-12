@@ -651,28 +651,37 @@ private slots:
         QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Trial));
     }
 
-    // The second rename of a rollback is blocked: the old version is going to run from app.old/, so it must already have its own data and
-    // the version must be marked; when the rename works, nothing the operator did meanwhile is lost, not even a newly staged update.
+    // A rename of a rollback is blocked: the old version is going to run from app.old/, so it must already have its own data and the
+    // version must be marked; when the rename works, nothing the operator did meanwhile is lost, not even a newly staged update.
+    void blockedRollbackLeavesTheOldVersionItsData_data() {
+        QTest::addColumn<QStringList>("blocked");
+        const QString first = QStringLiteral("mv /inst/app /inst/app.failed"), second = QStringLiteral("mv /inst/app.old /inst/app");
+        QTest::newRow("first rename") << QStringList{first};
+        QTest::newRow("second rename") << QStringList{second};
+        QTest::newRow("both renames") << QStringList{first, second};
+    }
     void blockedRollbackLeavesTheOldVersionItsData() {
+        QFETCH(QStringList, blocked);
         FakeFileSystem fs;
         putInstall(fs, StagingKind::Full);
         UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         QVERIFY(a.prepareLaunch().ok());
         fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
-        fs.failPrefix = "mv " + kRoot + "/app.old " + kRoot + "/app";
+        for (const QString& op : blocked) fs.failOps.insert(op.toStdString());
         QVERIFY(!a.rollback("trial.crash").ok());
-        QVERIFY(a.onlyOldTreeLeft());
+        QVERIFY(a.mustStartOldTree());
         QCOMPARE(versionAt(fs, kRoot + "/app.old"), std::string("1.0.0"));
         QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-original"));
         QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
         fs.files[kData + "/config.json"] = "cfg-changed-by-the-operator";
         putStaging(fs, Version{"1.2.0", kV2.files}, StagingKind::Full);
         QVERIFY(!a.prepareLaunch().ok());
-        fs.failPrefix.clear();
+        QVERIFY(a.mustStartOldTree());
+        fs.failOps.clear();
         Result<LaunchMode> m = a.prepareLaunch();
         QVERIFY(m.ok());
         QCOMPARE(int(m.value()), int(LaunchMode::Normal));
-        QVERIFY(!a.onlyOldTreeLeft());
+        QVERIFY(!a.mustStartOldTree());
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-changed-by-the-operator"));
         QVERIFY(fs.files.count(kRoot + "/update/staging/staging.txt"));
@@ -712,7 +721,7 @@ private slots:
                     else (void)a.rollback("trial.crash");
                     continue;
                 }
-                const std::string v = versionAt(fs, kRoot + (a.onlyOldTreeLeft() ? "/app.old" : "/app"));
+                const std::string v = versionAt(fs, kRoot + (a.mustStartOldTree() ? "/app.old" : "/app"));
                 if (v.empty()) c.note("nothing to start");
                 if (!m) {
                     config = v == "1.0.0" ? "user" + std::to_string(b) : config;
@@ -748,14 +757,18 @@ private slots:
                     FakeFileSystem fs;
                     putInstall(fs, StagingKind::Full);
                     c.context = std::string(healthy ? "healthy" : "failing") + ", '" + op + "' fails " + std::to_string(n) + " times";
+                    bool failedTrial = false;
                     for (int b = 0; b < 30; ++b) {
                         fs.failPrefix = b < n ? op : "";
                         UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
                         Result<LaunchMode> m = a.prepareLaunch();
-                        if (versionAt(fs, kRoot + (a.onlyOldTreeLeft() ? "/app.old" : "/app")).empty()) c.note("nothing to start");
+                        const std::string v = versionAt(fs, kRoot + (a.mustStartOldTree() ? "/app.old" : "/app"));
+                        if (v.empty()) c.note("nothing to start");
+                        if (failedTrial && v != "1.0.0") c.note("the failed version would be started again");
                         if (m && m.value() == LaunchMode::Trial) {
                             if (healthy) (void)a.confirm();
                             else (void)a.rollback("trial.crash");
+                            failedTrial = !healthy;
                         }
                         if (fs.files.count(kRoot + "/update/staging/staging.txt"))
                             fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");

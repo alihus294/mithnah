@@ -21,7 +21,7 @@ std::int64_t Supervisor::backoffFor(int consecutiveFailures) const {
 int Supervisor::run() {
     int failures = 0;
     int prepareFailures = 0;  // in a row; not reset by the fallback start, so a lasting blockage costs the retries only once
-    // Only app.old/ is left and cannot be renamed back (applier_.onlyOldTreeLeft()): since when, and whether the waiting is over. Kept
+    // A rollback is blocked and only app.old/ can run (applier_.mustStartOldTree()): since when, and whether the waiting is over. Kept
     // until a step succeeds, for the same reason.
     std::int64_t darkSince = -1;
     bool oldInPlace = false;
@@ -38,7 +38,7 @@ int Supervisor::run() {
             // An update step is blocked (e.g. a rename by an open handle, a full disk); the journal says where to resume.
             log("event=prepare.failed code=" + mode.error().code + " detail=" + mode.error().message);
             if (config_.noRestart) return 3;
-            if (applier_.onlyOldTreeLeft()) {
+            if (applier_.mustStartOldTree()) {
                 if (darkSince < 0) darkSince = prepareStart;
                 if (!oldInPlace && host_.nowMs() - darkSince < config_.oldTreeAfterMs) {
                     if (!host_.sleepUntil(host_.nowMs() + config_.oldTreeRetryMs)) return 0;
@@ -120,10 +120,11 @@ int Supervisor::run() {
 // Returns false if a stop was requested while waiting.
 bool Supervisor::rollBack(const std::string& reason, std::int64_t* darkSince) {
     const std::int64_t start = host_.nowMs();
+    host_.releaseTree();  // the app may have failed to start with the read-ahead still running: our own handles must not block the rename
     Status s = applier_.rollback(reason);
     if (s) return true;
     log("event=rollback.failed code=" + s.error().code + " detail=" + s.error().message);
-    if (config_.noRestart || !applier_.onlyOldTreeLeft()) return true;  // prepareLaunch() resumes it, with its own retries
+    if (config_.noRestart || !applier_.mustStartOldTree()) return true;  // prepareLaunch() resumes it, with its own retries
     *darkSince = start;
     return host_.sleepUntil(host_.nowMs() + config_.oldTreeRetryMs);
 }

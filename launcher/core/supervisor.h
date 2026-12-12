@@ -28,7 +28,7 @@ struct HostWait {
 /// Which tree startApp() runs.
 enum class AppTree {
     Current,     ///< app/
-    OldInPlace,  ///< app.old/, while a rollback cannot rename it back (README section 6): better than a dark wall
+    OldInPlace,  ///< app.old/, while a rollback cannot put it back at app/ (README section 6): better than a dark wall
 };
 
 class Host {

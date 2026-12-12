@@ -38,8 +38,11 @@ public:
     /// The trial failed (`reason`, a README section 7 code): restore app.old/ and the data snapshot, mark the version bad.
     Status rollback(const std::string& reason);
 
-    /// After a failed prepareLaunch() or rollback(): app/ is gone and app.old/ could not be renamed back to it. app.old/ is complete in
-    /// that state (the invariant above), so the caller may start the app from there; the next prepareLaunch() finishes the rename.
+    /// After a failed prepareLaunch() or rollback(): app/ is gone, or still the version that failed its trial, and app.old/ could not take
+    /// its place. app.old/ is complete in that state (the invariant above), so the caller starts the app from there rather than leave the
+    /// wall dark; the next prepareLaunch() finishes the renames.
+    bool mustStartOldTree();
+    /// app/ is gone and app.old/ is there (one way to get to mustStartOldTree()).
     bool onlyOldTreeLeft();
 
     static constexpr int kMaxBuildAttempts = 3;
@@ -65,6 +68,7 @@ private:
     Result<LaunchMode> runSwap(Journal j, bool appNewJustVerified);
     Result<LaunchMode> runTrialStart(Journal j);
     Status runRollback(Journal j);
+    Status putOldTreeBack();
     Result<LaunchMode> reject(const std::string& version, const std::string& reason);
     Result<LaunchMode> repairWithoutJournal();
     void cleanLeftovers();
@@ -88,6 +92,9 @@ private:
     std::string dataDir_;
     std::function<void(const std::string&)> log_;
     std::function<ArmClock()> clock_;
+    // Set while a failed trial could not be recorded (the journal cannot be written, e.g. the disk is full): the version and why.
+    std::string failedVersion_;
+    std::string failedReason_;
 };
 
 }  // namespace mithnah::launcher

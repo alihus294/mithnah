@@ -120,6 +120,18 @@ Status UpdateApplier::markBad(const std::string& version) {
 
 bool UpdateApplier::onlyOldTreeLeft() { return !fs_.exists(app()) && fs_.exists(appOld()); }
 
+bool UpdateApplier::mustStartOldTree() {
+    if (!fs_.exists(appOld())) return false;
+    if (!fs_.exists(app())) return true;
+    // app/ is there, but is it the version that failed? Only then is app.old/ the right one, and only then is it known to be complete.
+    const std::string current = treeVersion(app());
+    if (!failedVersion_.empty()) return current == failedVersion_ || current == "unknown";
+    Result<std::string> text = fs_.readFile(journalPath());
+    if (!text) return false;
+    Result<Journal> j = parseJournal(text.value());
+    return j && j.value().phase == Phase::Rollback && (current == j.value().version || current == "unknown");
+}
+
 // last-result.txt already says this very version was confirmed: a staging/ for it is what is left of that update, not a new request.
 bool UpdateApplier::alreadyConfirmed(const std::string& version) {
     Result<std::string> text = fs_.readFile(lastResultPath());
@@ -157,6 +169,11 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
             if (current != "unknown" && current != j.value().version) {
                 log("event=journal.foreign phase=trial version=" + j.value().version + " app=" + current);
                 return repairWithoutJournal();
+            }
+            // This launcher saw it fail, but could not even write that down: go on with the rollback instead of trying it again.
+            if (failedVersion_ == j.value().version) {
+                if (Status s = rollback(failedReason_); !s) return s.error();
+                return LaunchMode::Normal;
             }
             return runTrialStart(j.value());
         }
@@ -380,8 +397,13 @@ Status UpdateApplier::rollback(const std::string& reason) {
     if (r.phase != Phase::Rollback) {
         r.phase = Phase::Rollback;
         r.reason = reason;
-        if (Status s = writeJournal(r); !s) return s;
+        if (Status s = writeJournal(r); !s) {
+            failedVersion_ = r.version;
+            failedReason_ = reason;
+            return s;
+        }
     }
+    failedVersion_.clear();
     return runRollback(r);
 }
 
@@ -400,37 +422,43 @@ Status UpdateApplier::restoreSnapshot() {
     return fs_.rename(snapshot(), snapshotTmp());
 }
 
-// Every step is idempotent or marks itself done, so a cut anywhere just runs them all again.
-Status UpdateApplier::runRollback(Journal j) {
-    log("event=update.rollback version=" + j.version + " reason=" + j.reason);
-    Status renamedBack = Status::success();
+// The trees, last: app/ -> app.failed/, app.old/ -> app/. Either rename may be blocked for as long as something holds a file in there.
+Status UpdateApplier::putOldTreeBack() {
     if (fs_.exists(appOld())) {
         if (fs_.exists(app())) {
             if (Status s = fs_.removeTree(appFailed()); !s) return s;
             if (Status s = fs_.rename(app(), appFailed()); !s) return s;
         }
-        // If this one is blocked, everything else is still done first: the caller then starts the old version from app.old/, and it
-        // must find its own data, not what the failed version made of it.
-        renamedBack = fs_.rename(appOld(), app());
-    } else if (fs_.exists(app())) {
-        // app.old/ gone: either the swap back already happened (app/ is the old version) or there never was a source.
-        if (treeVersion(app()) == j.version) j.reason = kErrNoRollbackSource;
-    } else {
-        // Only app.failed/ is left (something outside the launcher removed app.old/): running the failed version beats running nothing.
-        if (!fs_.exists(appFailed())) return Status::failure(kErrNoRollbackSource, "no tree to roll back to");
-        if (Status s = fs_.rename(appFailed(), app()); !s) return s;
-        j.reason = kErrNoRollbackSource;
+        return fs_.rename(appOld(), app());
     }
+    if (fs_.exists(app())) return Status::success();  // done already, or there never was an old tree
+    // Only app.failed/ is left (something outside the launcher removed app.old/): running the failed version beats running nothing.
+    if (!fs_.exists(appFailed())) return Status::failure(kErrNoRollbackSource, "no tree to roll back to");
+    return fs_.rename(appFailed(), app());
+}
+
+// Every step is idempotent or marks itself done, so a cut anywhere just runs them all again. The order matters when a rename is blocked:
+// the caller then starts the old version from app.old/ (mustStartOldTree()), and it must find its own data, not what the failed version
+// made of it. So the data comes first, and nothing is renamed before it is back.
+Status UpdateApplier::runRollback(Journal j) {
+    log("event=update.rollback version=" + j.version + " reason=" + j.reason);
+    if (!fs_.exists(appOld()) && (!fs_.exists(app()) || treeVersion(app()) == j.version)) j.reason = kErrNoRollbackSource;
     if (Status s = restoreSnapshot(); !s) return s;
-    if (Status s = markBad(j.version); !s) return s;
+
+    // None of these keeps the old version from coming back; the first error is reported at the end and leaves the journal in place.
+    Status result = Status::success();
+    auto note = [&result](Status s) {
+        if (result && !s) result = std::move(s);
+    };
+    note(markBad(j.version));
     // Only what is left of the failed update: while this rollback was blocked, the old version may have run and staged the next one.
     if (fs_.exists(staging())) {
         const std::string staged = stagedVersion();
-        if (staged.empty() || staged == j.version)
-            if (Status s = fs_.removeTree(staging()); !s) return s;
+        if (staged.empty() || staged == j.version) note(fs_.removeTree(staging()));
     }
-    if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"rolled-back", j.version, j.reason})); !s) return s;
-    if (!renamedBack) return renamedBack;
+    note(fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"rolled-back", j.version, j.reason})));
+    note(putOldTreeBack());
+    if (!result) return result;
     if (Status s = fs_.removeTree(journalPath()); !s) return s;
     cleanLeftovers();
     disarm();

@@ -4,6 +4,7 @@
 // monotonic fake clock; the file system is the in-memory fake.
 #include <QtTest>
 
+#include <algorithm>
 #include <deque>
 #include <string>
 #include <vector>
@@ -185,6 +186,51 @@ public:
 
 private:
     std::int64_t start_ = 0, nextBeat_ = 0;
+};
+
+// CR-1's host for the one-hour scenarios: 1.1.0 crashes 0.3 s after every start, any other version beats for as long as it may.
+// `lit` adds up how long a working app was on the wall.
+class HourHost : public Host {
+public:
+    explicit HourHost(FakeFileSystem& fs) : fs_(fs) {}
+    std::int64_t clock = 1000000;
+    const std::int64_t end = clock + 3600000;
+    std::int64_t lit = 0;
+    std::vector<AppTree> trees;
+
+    std::int64_t nowMs() override { return clock; }
+    mithnah::common::Status startApp(AppTree tree) override {
+        const std::string dir = kRoot + (tree == AppTree::Current ? "/app" : "/app.old");
+        if (!fs_.exists(dir + "/mithnah.exe")) return mithnah::common::Status::failure("fake.start", "no exe");
+        trees.push_back(tree);
+        crashes_ = fs_.files[dir + "/.mithnah-tree"].find("version 1.1.0") != std::string::npos;
+        healthy_ = false;
+        return mithnah::common::Status::success();
+    }
+    HostWait waitApp(std::int64_t) override {
+        if (clock >= end) return {HostEvent::Exited, 0};
+        if (crashes_) {
+            clock += 300;
+            return {HostEvent::Exited, 9};
+        }
+        const std::int64_t step = healthy_ ? 5000 : 1000;
+        clock += step;
+        lit += step;
+        const HostEvent e = healthy_ ? HostEvent::Heartbeat : HostEvent::Healthy;
+        healthy_ = true;
+        return {e, 0};
+    }
+    void requestQuit() override {}
+    void killApp() override {}
+    bool sleepUntil(std::int64_t until) override {
+        clock = std::max(clock, until);
+        return clock < end;
+    }
+    void releaseTree() override {}
+
+private:
+    FakeFileSystem& fs_;
+    bool crashes_ = false, healthy_ = false;
 };
 
 class FakeUi : public Ui {
@@ -402,6 +448,7 @@ private slots:
         QCOMPARE(s.run(), 0);
         QCOMPARE(appVersion(fs), std::string("1.0.0"));
         QVERIFY(h.sleeps.empty());  // rollback restarts at once
+        QCOMPARE(h.releases, 3);    // the read-ahead lets go of the tree before the two starts and before the rollback
         const std::string lr = fs.files[kRoot + "/update/last-result.txt"];
         QVERIFY2(lr.find("result rolled-back") != std::string::npos, lr.c_str());
         QVERIFY2(lr.find("reason " + reason.toStdString()) != std::string::npos, lr.c_str());
@@ -466,19 +513,25 @@ private slots:
         QCOMPARE(h.firstRunMs, std::int64_t(1000 + 4 * 66000));
     }
 
-    // I1: app.old/ cannot be renamed back after a failed trial. Retried every second; after 10 s of dark wall the old version runs from
-    // app.old/; the rename is finished at the next start after the block is gone.
+    // I1, N1: a rename of the rollback is blocked (app/ -> app.failed/, app.old/ -> app/, or both). Retried every second; after 10 s of
+    // dark wall the old version runs from app.old/; the renames are finished at the next start after the block is gone.
     void blockedRollbackRunsTheOldVersionInPlace_data() {
         QTest::addColumn<int>("way");
-        QTest::newRow("the trial fails now") << 0;
-        QTest::newRow("a power cut inside the rollback, found at start") << 1;
-        QTest::newRow("third trial start without healthy") << 2;
+        QTest::addColumn<QStringList>("blocked");
+        const QString first = QStringLiteral("mv /inst/app /inst/app.failed"), second = QStringLiteral("mv /inst/app.old /inst/app");
+        const char* const ways[] = {"the trial fails now", "a power cut inside the rollback, found at start", "third trial start without healthy"};
+        for (int way = 0; way < 3; ++way) {
+            QTest::addRow("second rename: %s", ways[way]) << way << QStringList{second};
+            QTest::addRow("first rename: %s", ways[way]) << way << QStringList{first};
+            QTest::addRow("both renames: %s", ways[way]) << way << QStringList{first, second};
+        }
+        QTest::newRow("a leftover app.failed/ in the way") << 0 << QStringList{QStringLiteral("rm /inst/app.failed")};
     }
     void blockedRollbackRunsTheOldVersionInPlace() {
         QFETCH(int, way);
+        QFETCH(QStringList, blocked);
         FakeFileSystem fs = install(true);
         UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
-        const std::string block = "mv " + kRoot + "/app.old " + kRoot + "/app";
         FakeHost h;
         h.maxSleeps = 200;  // ends a supervisor that would leave the wall dark
         h.fs = &fs;
@@ -488,18 +541,21 @@ private slots:
         } else {
             QVERIFY(a.prepareLaunch().ok());
             if (way == 1) {
-                fs.faultAt = fs.ops + 4;  // mkdir update, journal, rm app.failed, mv app app.failed | cut
+                FakeFileSystem probe = fs;
+                (void)UpdateApplier(probe, kRoot, kData, {}, test::armNow).rollback("trial.crash");
+                const auto cut = std::find(probe.opLog.begin(), probe.opLog.end(), blocked.first().toStdString());
+                QVERIFY(cut != probe.opLog.end());
+                fs.faultAt = static_cast<int>(cut - probe.opLog.begin());
                 fs.fault = FakeFileSystem::Fault::CutBefore;
                 (void)a.rollback("trial.crash");
                 QVERIFY(fs.dead);
                 fs.revive();
-                QVERIFY(a.onlyOldTreeLeft());
             } else {
                 QVERIFY(a.prepareLaunch().ok());
                 QVERIFY(a.prepareLaunch().ok());
             }
         }
-        fs.failPrefix = block;
+        for (const QString& op : blocked) fs.failOps.insert(op.toStdString());
         // The old version, in place: crashes once (still blocked: no second 10 s wait), then asks for a restart; by then the block is gone.
         h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 9)}});
         h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 76)}});
@@ -507,7 +563,7 @@ private slots:
         std::vector<std::string> log;
         Supervisor s(a, h, ui, config(), [&](const std::string& l) {
             log.push_back(l);
-            if (l.find("event=app.started") == 0 && ++starts == (way == 0 ? 3 : 2)) fs.failPrefix.clear();
+            if (l.find("event=app.started") == 0 && ++starts == (way == 0 ? 3 : 2)) fs.failOps.clear();
         });
         QCOMPARE(s.run(), 0);
         const std::size_t first = way == 0 ? 1 : 0;
@@ -524,6 +580,60 @@ private slots:
         QCOMPARE(appVersion(fs), std::string("1.0.0"));
         QVERIFY(!fs.exists(kRoot + "/app.old") && !fs.exists(kRoot + "/app.failed"));
         QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+    }
+
+    // N1, CR-1's scenario: 1.1.0 crashes at every start and something of its rollback stays blocked for an hour. The wall is lit but for the
+    // seconds of retries.
+    void blockedRollbackForAnHour_data() {
+        QTest::addColumn<QStringList>("blocked");
+        const QString first = QStringLiteral("mv /inst/app /inst/app.failed"), second = QStringLiteral("mv /inst/app.old /inst/app");
+        QTest::newRow("first rename") << QStringList{first};
+        QTest::newRow("second rename") << QStringList{second};
+        QTest::newRow("both renames") << QStringList{first, second};
+        QTest::newRow("app.failed/ cannot be deleted") << QStringList{QStringLiteral("rm /inst/app.failed")};
+        QTest::newRow("settings cannot be restored") << QStringList{QStringLiteral("cpr /inst/update/snapshot/config.json /data/config.json")};
+        QTest::newRow("journal cannot be written (disk full)") << QStringList{QStringLiteral("write /inst/update/journal.txt")};
+    }
+    void blockedRollbackForAnHour() {
+        QFETCH(QStringList, blocked);
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        HourHost h(fs);
+        FakeUi ui;
+        Supervisor s(a, h, ui, config(), [&](const std::string& l) {
+            if (l == "event=app.started trial=1") for (const QString& op : blocked) fs.failOps.insert(op.toStdString());
+        });
+        QCOMPARE(s.run(), 0);
+        qInfo("lit %d of 3600 s", int(h.lit / 1000));
+        QVERIFY2(h.lit >= 3585000, qPrintable(QStringLiteral("lit only %1 of 3600 s").arg(h.lit / 1000)));
+        QCOMPARE(h.trees.size(), std::size_t(2));
+        QVERIFY(h.trees[0] == AppTree::Current && h.trees[1] == AppTree::OldInPlace);
+        // The next start of the PC, nothing blocked any more.
+        fs.failOps.clear();
+        Result<LaunchMode> m = UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+        QVERIFY(m.ok());
+        if (m.value() == LaunchMode::Trial) return;  // the failure was never recorded: 1.1.0 gets its second trial
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QVERIFY(!fs.exists(kRoot + "/update/journal.txt") && !fs.exists(kRoot + "/app.old") && !fs.exists(kRoot + "/app.failed"));
+    }
+
+    // The same launcher, once the journal can be written again: the rollback is finished, 1.1.0 is not tried a second time.
+    void unrecordedFailureIsRolledBackNotTriedAgain() {
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+        fs.files[kData + "/config.json"] = "migrated";
+        fs.failPrefix = "write " + kRoot + "/update/journal.txt";
+        QVERIFY(!a.rollback("trial.crash").ok());
+        QVERIFY(!a.prepareLaunch().ok());
+        QVERIFY(a.mustStartOldTree());
+        fs.failPrefix.clear();
+        Result<LaunchMode> m = a.prepareLaunch();
+        QVERIFY(m.ok());
+        QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg"));
+        QVERIFY(!a.mustStartOldTree());
     }
 
     // The other way to lose app/: the second rename of a swap fails and so does its undo.

@@ -190,21 +190,24 @@ Apply (`UpdateApplier::apply`) and its recovery (`UpdateApplier::recover`, run a
 | `swap` | re-verify `app.new\` from disk; delete `app.old\`; rename `app\`->`app.old\`; rename `app.new\`->`app\` | by disk state. `app\` missing: first rename `app.old\` back (undo). Then, `app.new\` present: refuse if `app\` is not older or after 8 attempts; drop `app.new\` and start over if `staging\` is gone or holds another version; not armed -> start the app, everything stays for the next arming; armed -> attempts+1, take the snapshot again (the old version may have run since), re-verify `app.new\`, continue (a partly deleted `app.old\` is just deleted again; it is never a rollback source in this phase). `app.new\` gone and `app\` present -> both renames done |
 | `trial` (attempts+1 at every start of the new version) | delete `staging\`; start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. If `app\` names another version (reinstalled over a leftover journal): drop the journal |
 | healthy | write `last-result.txt` `confirmed`; delete `journal.txt` (the commit point); delete `snapshot\` | before the commit point: another trial start, snapshot intact |
-| `rollback` | if `app.old\` present: rename `app\`->`app.failed\`, `app.old\`->`app\`; restore the snapshot, then rename `snapshot\`->`snapshot.tmp\` (used up: never restored twice); add the version to `bad-versions.txt`; delete `staging\` (unless it already holds another version); write `last-result.txt` `rolled-back`; delete `journal.txt`, then `snapshot.tmp\`, `app.failed\` | every step is idempotent or marks itself done: run them all again |
+| `rollback` | restore the snapshot, then rename `snapshot\`->`snapshot.tmp\` (used up: never restored twice); add the version to `bad-versions.txt`; delete `staging\` (unless it already holds another version); write `last-result.txt` `rolled-back`; then, last, if `app.old\` is present: delete `app.failed\`, rename `app\`->`app.failed\`, `app.old\`->`app\`; delete `journal.txt`, then `snapshot.tmp\`, `app.failed\` | every step is idempotent or marks itself done: run them all again. Nothing is renamed before the data is back; a later step that fails does not keep the trees from being renamed, only the journal from being deleted |
 
 Invariant (checked after every single file-system operation by the fault-injection tests): **`app\` or `app.old\` is always a complete
 tree that matches a known manifest**. A failed rename (sharing violation: antivirus, an open handle) is retried a bounded number of times by
 the shell, then the step returns an error and the journal stays where it is. The supervisor tries again after 1, 2 and 5 s; if the 4th try
-fails too, the `app\` that is there is started anyway, without a trial (the wall must not stay dark). A later start resumes the step: a
+fails too, the `app\` that is there is started anyway, without a trial (the wall must not stay dark; not if `app\` is the version that just failed: see below). A later start resumes the step: a
 rollback always, an update if its marker is still valid or the app armed it again. (The waits come on top of the time each try itself
 takes.) While an update is blocked like this, exit code 75 is followed by the restart backoff of section 8. `app\` is complete whenever it exists, whatever the phase. Leftovers that cannot be deleted never hold up a start.
 
-**Blocked with `app\` gone.** If `app.old\` cannot be renamed back to `app\` (second rename of a rollback, or the undo of a swap), there is
-no `app\` to start. The launcher then retries every second, and once the wall has been dark for 10 s (plus the try that is under way; one
-try takes up to 5 s) it starts the old version **in place, from `app.old\`**. Before that the rollback has already done everything else:
-the snapshot is restored, the version is marked bad, `last-result.txt` is written. The rename is finished at the next start of the app at
-which it is possible; until then each start tries once and does not wait 10 s again. For the app this means: its folder is
-`applicationDirPath()`, never a fixed `R\app`. The Windows firewall rule names `app\mithnah.exe`, so phones may not connect meanwhile.
+**Blocked with no usable `app\`.** Any step of a rollback may be blocked: the first rename (`app\` is still the version that failed), the
+second one (there is no `app\`), both, or a file that cannot be written. The undo of a swap can be blocked too (no `app\`). Starting what is at
+`app\` would leave the wall dark. The launcher then retries every second, and once the wall has been dark for 10 s (plus the try that is under
+way; one try takes up to 5 s per blocked step) it starts the old version **in place, from `app.old\`** (`UpdateApplier::mustStartOldTree()`).
+Unless the blocked step is the restore itself, the snapshot is restored before that. The rest is finished at the next start of the app
+at which it is possible; until then each start tries once and does not wait 10 s again. If not even the journal can be written (full disk), the
+launcher remembers the failure for as long as it runs; after a restart of the PC the journal still says `trial`. For the app all this means: its
+folder is `applicationDirPath()`, never a fixed `R\app`. The installer adds a firewall rule for each of `app\mithnah.exe` and
+`app.old\mithnah.exe`, so phones connect either way.
 
 A journal that cannot be parsed is handled conservatively: if `app\` is missing and `app.old\` exists, `app.old\` is renamed back; `app.new\`
 is deleted; the journal is deleted.
