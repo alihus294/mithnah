@@ -120,3 +120,22 @@ One item from the CI note needs an owner: the 64-byte leak in `test_app_pin_chec
    - The launcher records the consecutive count in `last-result.txt`; a successful build resets it. Owner of that part: F7-B.
 
 66. **Yes, F7-B's part of wave 2b may start now.** `launcher/`, `core/update` and `tools/update` are touched by nobody else, and it keeps the laptop at two builders only if it replaces a finished one: start it when either U1 or 7-INT finishes, or now if you count P's freed slot and one of the two is only waiting on CI.
+
+# Rulings 67–71 (U1)
+
+I ruled from your summary of `wave2-U1.md`; I did not open the report.
+
+67. **PIN worker API: approved, owner F7-A in wave 2b** (`core/security/secrets_store.*`): `beginPinCheck()`, pure `pinMatches()`, `finishPinCheck(job, matched)`, `unavailableCode()`.
+    - **Counting:** at finish only, exactly as `attempt()` does today. A kill between begin and finish costs the attacker a full restart per guess; this is the same accepted case as ruling 32.
+    - **Stale ticket:** a PIN change, a clear, a USB reset, a lockout from another check, or a store reload makes the ticket stale. `finishPinCheck` then refuses with "try again" and counts nothing.
+    - **One check at a time:** a second `beginPinCheck` while one is running returns busy.
+    - The worker gets only a copy of the salt, hash and iteration count; it never touches the store.
+    - Tests: every stale cause, kill between begin and finish, and equality of results with `attempt()` over the existing PIN test matrix.
+
+68. **Wiring:** U1 continued does the shared PIN pad helper and the quit dialog in `app/shell` once the API lands (its own files, context intact); U2 uses that helper in `app/settings` in wave 3. Not 7-INT: it is not seam work.
+
+69. **"ليلة" from maghrib until that night's fajr: accepted.**
+
+70. **31 design px floor, scale 1.109 → 1.096 at 720p with an event strip: accepted.**
+
+71. **F7-A's wave 2b (45, 60, 61, 62 and ruling 67) may start now** in U1's freed slot. CR-2 reviews ruling 67 with the rest of F7-A's 2b work.
