@@ -219,6 +219,40 @@ std::vector<Entry> buildEntries() {
     add("content.item_invalid", 8114, QStringLiteral("في الملف عنصر ناقص أو غير صالح"),
         QStringLiteral("تأكّد أن الملف سليم ولم يُعدَّل باليد."));
 
+    // ---- 82xx shipped library (core/content), 83xx slideshow and rakah tracker ----
+    add("content.pack_io", 8201, QStringLiteral("تعذّر فتح مكتبة الأدعية المرفقة"),
+        contactSupport);
+    add("content.pack_bad_header", 8202, QStringLiteral("مكتبة الأدعية المرفقة تالفة"),
+        reinstall);
+    add("content.pack_bad_flags", 8203, QStringLiteral("مكتبة الأدعية من إصدار أحدث من التطبيق"),
+        QStringLiteral("ثبّت أحدث إصدار من التطبيق ثم أعد المحاولة."));
+    add("content.pack_bad_index", 8204, QStringLiteral("مكتبة الأدعية المرفقة تالفة"),
+        reinstall);
+    add("content.pack_bad_record", 8205, QStringLiteral("مكتبة الأدعية المرفقة تالفة"),
+        reinstall);
+    add("content.pack_not_found", 8206, QStringLiteral("هذا الدعاء غير موجود في المكتبة"),
+        QStringLiteral("اختر دعاءً آخر من المكتبة."));
+    add("content.pack_bad_deck", 8207, QStringLiteral("نص هذا الدعاء تالف"),
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+    add("content.deck_bad_json", 8208, QStringLiteral("نص هذا الدعاء تالف"),
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+    add("content.deck_bad_shape", 8209, QStringLiteral("نص هذا الدعاء ناقص"),
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+    add("content.library_not_found", 8210, QStringLiteral("هذا العنصر غير موجود في المكتبة"),
+        QStringLiteral("ربما حُذف. حدّث القائمة وحاول مرة أخرى."));
+    add("content.library_bad_data", 8211, QStringLiteral("بيانات ترتيب المكتبة تالفة"),
+        reinstall);
+    add("content.tasbih_bad", 8212, QStringLiteral("نص تسبيح الزهراء المرفق تالف"),
+        reinstall);
+    add("slideshow.bad_deck", 8301, QStringLiteral("تعذّر عرض هذا النص"),
+        QStringLiteral("اختر نصاً آخر من المكتبة."));
+    add("slideshow.empty_deck", 8302, QStringLiteral("لا يوجد في هذا النص ما يُعرض"),
+        QStringLiteral("اختر نصاً آخر من المكتبة."));
+    add("slideshow.too_many_pages", 8303, QStringLiteral("النص طويل جداً للعرض"),
+        QStringLiteral("صغّر حجم الخط، أو قسّم النص إلى أكثر من عنصر."));
+    add("tracker.bad_rakahs", 8311, QStringLiteral("عدد الركعات غير صالح"),
+        QStringLiteral("اختر الصلاة من القائمة وحاول مرة أخرى."));
+
     // ---- 9xxx logging and diagnostics ----
     add("log.open_failed", 9001, QStringLiteral("تعذّر حفظ سجل التطبيق"),
         QStringLiteral("التطبيق يعمل بشكل طبيعي، لكن لن تُحفظ سجلات للدعم. تأكّد من وجود مساحة على القرص."));
@@ -226,6 +260,52 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد أن الفلاش موصول بالجهاز وفيه مساحة، ثم حاول مرة أخرى."));
     add("diagnostics.write_failed", 9011, QStringLiteral("تعذّر حفظ ملفات التشخيص"),
         QStringLiteral("تأكّد أن الفلاش فيه مساحة وليس محمياً من الكتابة، ثم حاول مرة أخرى."));
+
+    // ---- 91xx updates (core/update) ----
+    add("update.open_failed", 9101, QStringLiteral("تعذّر فتح ملف التحديث"),
+        QStringLiteral("تأكّد أن الفلاش موصول بالجهاز ثم حاول مرة أخرى."));
+    add("update.not_a_package", 9102, QStringLiteral("هذا الملف ليس ملف تحديث صالحاً"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.too_large", 9103, QStringLiteral("ملف التحديث أكبر من المسموح"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.unsigned", 9104, QStringLiteral("ملف التحديث غير موثّق"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.no_trusted_key", 9105, QStringLiteral("هذه النسخة لا تقبل التحديث"),
+        QStringLiteral("ثبّت نسخة رسمية من التطبيق، أو تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("update.bad_signature", 9106, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.bad_manifest", 9107, QStringLiteral("ملف التحديث تالف"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.bad_path", 9108, QStringLiteral("ملف التحديث غير آمن"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.wrong_product", 9109, QStringLiteral("هذا التحديث ليس لهذا التطبيق"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
+        QStringLiteral("النسخة المثبّتة مثل هذا التحديث أو أحدث منه. لا تحتاج إلى فعل شيء."));
+    add("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
+        QStringLiteral("رجع التطبيق إلى النسخة السابقة وهي تعمل. انتظر التحديث القادم."));
+    add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب النسخة المثبّتة"),
+        QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق الحالي يعمل كما هو."));
+    add("update.package_mismatch", 9113, QStringLiteral("ملف التحديث ناقص أو فيه زيادة"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.hash_mismatch", 9114, QStringLiteral("ملف التحديث تالف"),
+        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+    add("update.io", 9115, QStringLiteral("تعذّر تجهيز التحديث"),
+        QStringLiteral("تأكّد من وجود مساحة على القرص. التطبيق الحالي يعمل كما هو."));
+    add("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
+        QStringLiteral("التطبيق الحالي يعمل كما هو. يمكنك التحديث في وقت آخر."));
+    add("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
+        QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
+    add("update.no_package", 9122, QStringLiteral("لا يوجد تحديث جديد"),
+        QStringLiteral("لا تحتاج إلى فعل شيء."));
+    add("update.url_refused", 9123, QStringLiteral("عنوان التحديث غير آمن"),
+        QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
+    add("update.http_status", 9124, QStringLiteral("خدمة التحديث غير متاحة الآن"),
+        QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
+    add("update.transport", 9125, QStringLiteral("انقطع الاتصال أثناء التحديث"),
+        QStringLiteral("تأكّد من اتصال الإنترنت. التطبيق يعمل بدونه، وسيحاول التحديث لاحقاً من نفسه."));
+    add("update.download_mismatch", 9126, QStringLiteral("لم يكتمل تنزيل التحديث بشكل سليم"),
+        QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
 
     // The message for a code nobody wrote an entry for. Looked up by the reserved code "unknown".
     add("unknown", 9000, QStringLiteral("حدث خطأ غير متوقّع"),
