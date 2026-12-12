@@ -155,7 +155,7 @@ jobs:
       - name: Staged tree check - every file the app needs is there (content, data, time zones, licence notices), identical to the source
         shell: pwsh
         run: |
-          python tools/ci/check_stage.py stage --pack content.pack
+          python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Installer (NSIS) - tools/ci/build_installer.ps1

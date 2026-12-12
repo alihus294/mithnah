@@ -204,6 +204,7 @@ Check 'our custom folder: stale file in app\ removed, foreign files untouched' (
 
 # 6e. an earlier install of ours (before the marker existed: launcher.exe + app\mithnah.exe + uninstall.exe): accepted, marker written
 Remove-Item -Force (Join-Path $custom '.mithnah-install')
+Remove-Item -Path $unKey -Force -ErrorAction SilentlyContinue   # so the registry rule cannot be what accepts the folder: only the shape of the tree does
 $rc = Invoke-Setup $Installer "/S /D=$custom"
 Check "earlier install of ours without a marker: accepted (rc=$rc)" ($rc -eq 0)
 Check 'earlier install of ours: the marker is written now' (Test-Path (Join-Path $custom '.mithnah-install'))

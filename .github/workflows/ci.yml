@@ -390,7 +390,7 @@ jobs:
       - name: 'Staged tree check - every file the app needs is there (programs, Qt/MinGW, content pack, content/data, content/tz, licence notices), content identical to the source - tools/ci/check_stage.py'
         shell: pwsh
         run: |
-          python tools/ci/check_stage.py stage --pack content.pack
+          python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)

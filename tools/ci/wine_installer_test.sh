@@ -191,6 +191,7 @@ section_custom_folders() {
 
   # 6e. an install of ours from before the marker existed (launcher.exe + app\mithnah.exe + uninstall.exe, no marker): accepted
   rm -f "$CUSTOM/.mithnah-install"
+  wine reg delete "$UNKEY" /f >/dev/null 2>&1   # so the registry rule cannot be what accepts the folder: only the shape of the tree does
   custom_install "$CUSTOM_WIN"; rc=$?
   check "earlier install of ours without a marker: accepted (rc=$rc)" test $rc -eq 0
   check "earlier install of ours: the marker is written now" test -f "$CUSTOM/.mithnah-install"
