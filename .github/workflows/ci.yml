@@ -14,10 +14,12 @@
 #                 font-engine probe in the staged tree, W1 against Qt's PUBLISHED archive hashes, W3 PE audit, NSIS installer, install + footprint
 #                 regression, installer lifecycle (install / upgrade / upgrade while running / uninstall / custom folder / firewall rule);
 #                 LAST: load trace (every shipped DLL is loaded, nothing loads from outside the tree), the control program of the splash
-#                 measurement (tools/ci/control, built with launcher.exe's compiler and flags, never staged), then the ruling-1 / ruling-3 cold-start
-#                 measurement and gates (launcher splash <= control + 300 ms PER PAIR, wWinMain entry to first paint <= 200 ms, app warm first paint
-#                 <= 1 s, app cold median <= 10 s; absolute cold figures and the cold max are reported; the cold gates only when the standby
-#                 purge is proven, otherwise "cold not achieved"), so a problem there can never skip an earlier check
+#                 measurement (tools/ci/control, built with launcher.exe's compiler and flags, never staged), then the cold-start measurement and
+#                 gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes + 25% and load-time imports only kernel32/user32/gdi32/advapi32; wWinMain
+#                 entry to first paint <= 200 ms on EVERY cold and warm run; warm launcher splash <= 100 ms (slowest run); cold splash vs control over
+#                 10 alternating pairs as an ALARM on the median difference (> 1000 ms fails, every pair printed); app warm first paint <= 1 s, app cold
+#                 median <= 10 s; absolute cold figures and the cold max are reported; the cold gates only when the standby purge is proven, otherwise
+#                 "cold not achieved", so a problem there can never skip an earlier check
 #   wine-installer: the same installer (artifact of the windows job) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
 # Every third-party action is pinned by commit SHA (the comment names the tag the SHA was resolved from on 2026-12-11).
@@ -584,17 +586,16 @@ jobs:
           .\tools\ci\test\coldstart.tests.ps1
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'Cold start - launcher splash in 5 cold PAIRS with the control program (+ 3 warm references) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
+      - name: 'Cold start - launcher splash in 10 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 25
         shell: powershell
         run: |
-          # -RequireLauncherPhases is deliberately OFF: today's launcher writes only splash_painted_ms, so the phase gate (wWinMain entry to first
-          # paint <= 200 ms) reports "not measured" with a warning. Wave 1b's launcher commit (main_entry_ms, window_created_ms) turns it on HERE.
-          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5 -RequireSplash -ControlExe ci-control\splash_control.exe
+          # -RequireLauncherPhases: launcher.exe writes main_entry_ms and window_created_ms, so a phase gate that measured nothing is a failure.
+          .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5 -RequireSplash -RequireLauncherPhases -ControlExe ci-control\splash_control.exe
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'Start gates (rulings 1 and 3) - launcher splash <= control + 300 ms per cold pair, wWinMain entry to paint <= 200 ms, app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
+      - name: 'Start gates (rulings 1, 3, 38-41) - launcher.exe size <= baseline + 25% and load-time imports (kernel32/user32/gdi32/advapi32), wWinMain entry to paint <= 200 ms per cold and warm run, warm splash <= 100 ms, cold splash median difference to the control <= 1000 ms (alarm; every pair printed), app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         shell: powershell
         run: |

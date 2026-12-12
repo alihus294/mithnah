@@ -11,6 +11,7 @@
 #                                                       splash_ms_outside = the number the gates use (the hook's splash_painted_ms, else the first VISIBLE
 #                                                       top-level window polled from outside), $null when no splash appears; the three phase keys are
 #                                                       $null when the program did not write them; the process and the app are killed afterwards
+#   Get-LauncherStatic exe                           -> @{ size_bytes; imports; delay_imports; error } (tools/ci/pe-static.ps1; the stub returns canned values)
 . (Join-Path $PSScriptRoot 'jobrun.ps1')
 
 Add-Type -TypeDefinition @'
@@ -163,3 +164,6 @@ function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$Tim
   if ($null -ne $hook) { $r.method = 'timing file splash_painted_ms'; $r.splash_ms_outside = $hook }
   return $r
 }
+
+# The built launcher.exe, statically (ruling 39: size cap, load-time import allowlist). Pure .NET, see pe-static.ps1.
+function Get-LauncherStatic([string]$Exe) { return (Get-PeStatic $Exe) }

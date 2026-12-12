@@ -47,12 +47,14 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
   return [ordered]@{ first_paint_ms_outside = $ms; exited = $true; startup = $kv }
 }
 
-# Launcher splash + control (ruling 3). Tags: launcher 'splash-cold<i>' / 'splash-warm<w>', control 'ctl-cold<i>' / 'ctl-warm<w>'.
-# Default: launcher cold 900+10*i ms, control cold 700+10*i ms (delta 200 ms <= 300), launcher phases entry..window..painted = 90 ms apart.
-# Tokens: splash-slow (launcher = control + 450 in every pair), splash-onepair (only pair 4 is +400, the others +200: the "noisy pair"),
-# splash-none (the launcher never shows a window), control-none (the control never paints), phases-none (launcher writes no main_entry_ms /
-# window_created_ms: today's launcher), phases-partial (only odd pairs write them), phase-slow (entry to painted 350 ms), method-mismatch (launcher
-# polled, control hook).
+# Launcher splash + control (rulings 3, 38-41). Tags: launcher 'splash-cold<i>' / 'splash-warm<w>', control 'ctl-cold<i>' / 'ctl-warm<w>'.
+# Default: launcher cold 900+10*i ms, control cold 700+10*i ms (difference 200 ms, alarm limit 1000), launcher warm 60 ms (limit 100), launcher phases
+# entry..window..painted: cold 90 ms from entry to paint, warm 40 ms (limit 200).
+# Tokens: splash-slow (launcher = control + 1500 in every pair: the median alarm), splash-onepair (only pair 4 is +5000, the others +200: one noisy pair
+# must NOT trip the alarm), splash-majority (pairs 1-6 are +1500: the median is 1500), splash-none (the launcher never shows a window), control-none
+# (the control never paints), phases-none (launcher writes no main_entry_ms / window_created_ms: today's launcher), phases-partial (only odd pairs write
+# them), phase-slow (cold entry to painted 350 ms), phase-slow-warm (warm entry to painted 350 ms), warmsplash-slow (warm launcher 150 ms),
+# warmsplash-onerun (only warm run 2 is 150 ms: the SLOWEST run counts), method-mismatch (launcher polled, control hook).
 function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
   if ($env:COLDSTART_STUB_ORDERLOG) { Add-Content -Path $env:COLDSTART_STUB_ORDERLOG -Value $Tag }   # launch order, for the alternation test
   $ctl = ($Tag -match '^ctl')
@@ -61,17 +63,36 @@ function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$Tim
   $ctlMs = 700 + 10 * $i
   if ($ctl) { $ms = if ($cold) { $ctlMs } else { 250 } }
   else {
-    $ms = if ($cold) { $ctlMs + 200 } else { 300 }
-    if ($cold -and (Has 'splash-slow')) { $ms = $ctlMs + 450 }
-    if ($cold -and (Has 'splash-onepair') -and $i -eq 4) { $ms = $ctlMs + 400 }
+    $ms = if ($cold) { $ctlMs + 200 } else { 60 }
+    if ($cold -and (Has 'splash-slow')) { $ms = $ctlMs + 1500 }
+    if ($cold -and (Has 'splash-onepair') -and $i -eq 4) { $ms = $ctlMs + 5000 }
+    if ($cold -and (Has 'splash-majority') -and $i -le 6) { $ms = $ctlMs + 1500 }
+    if (-not $cold -and (Has 'warmsplash-slow')) { $ms = 150 }
+    if (-not $cold -and (Has 'warmsplash-onerun') -and $i -eq 2) { $ms = 150 }
+    if (-not $cold -and (Has 'phase-slow-warm')) { $ms = 400 }
   }
-  $phase = 90
-  if ((Has 'phase-slow') -and -not $ctl) { $phase = 350 }
-  $entry = $ms - $phase; $window = $ms - 40
+  $phase = if ($cold) { 90 } else { 40 }
+  if ((Has 'phase-slow') -and $cold -and -not $ctl) { $phase = 350 }
+  if ((Has 'phase-slow-warm') -and -not $cold -and -not $ctl) { $phase = 350 }
+  $entry = $ms - $phase; $window = $ms - 20
   if (-not $ctl -and ((Has 'phases-none') -or ((Has 'phases-partial') -and ($i % 2 -eq 0)))) { $entry = $null; $window = $null }
   if (-not $ctl -and (Has 'splash-none')) { $ms = $null; $entry = $null; $window = $null }
   if ($ctl -and (Has 'control-none')) { $ms = $null; $entry = $null; $window = $null }
   $method = 'stub'
   if ((Has 'method-mismatch') -and -not $ctl) { $method = 'stub polled'; $entry = $null; $window = $null }
   return [ordered]@{ splash_ms_outside = $ms; method = $method; main_entry_ms = $entry; window_created_ms = $window; splash_painted_ms = $ms }
+}
+
+# Static launcher facts (ruling 39). Default: 460,800 bytes (the baseline), load-time imports kernel32 / user32 / gdi32 (+ advapi32).
+# Tokens: launcher-msvcrt (also imports msvcrt.dll: today's launcher), launcher-big (600,000 bytes, over the cap 576,000), launcher-unreadable (error),
+# launcher-delay (msvcrt only through the delay-load table: allowed).
+function Get-LauncherStatic([string]$Exe) {
+  if (Has 'launcher-unreadable') { return [ordered]@{ error = 'cannot read launcher.exe: stub'; size_bytes = $null } }
+  $imp = @('advapi32.dll', 'gdi32.dll', 'kernel32.dll', 'user32.dll')
+  $delay = @()
+  if (Has 'launcher-msvcrt') { $imp += 'msvcrt.dll' }
+  if (Has 'launcher-delay') { $delay += 'msvcrt.dll' }
+  $size = 460800
+  if (Has 'launcher-big') { $size = 600000 }
+  return [ordered]@{ size_bytes = $size; imports = @($imp | Sort-Object); delay_imports = $delay; error = $null }
 }
