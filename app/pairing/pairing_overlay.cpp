@@ -31,11 +31,25 @@ PairingOverlay::PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidge
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
     connect(hub_, &PairingHub::backendChanged, this, [this] { watchBackend(); update(); });
     watchBackend();
-    applyGate(gate_.probe());
+}
+
+PairingOverlay::~PairingOverlay() { closeBackend(); }
+
+void PairingOverlay::aboutToOpen() { applyGate(gate_.probe()); }
+
+void PairingOverlay::closeBackend() {
+    if (!opened_) return;
+    opened_ = false;
+    if (openedOn_) openedOn_->close();
+    openedOn_.clear();
 }
 
 void PairingOverlay::watchBackend() {
     disconnect(backendConn_);
+    if (opened_ && openedOn_ != hub_->backend()) {  // the hub got another backend while pairing was open: the old one must not stay open
+        closeBackend();
+        if (open_) openPairing();
+    }
     backendConn_ = connect(hub_->backend(), &PairingBackend::changed, this, [this] { onBackendChanged(); });
 }
 
@@ -61,6 +75,7 @@ void PairingOverlay::submitGatePin(const QString& pin) {
 }
 
 void PairingOverlay::openPairing() {
+    if (opened_) return;
     error_.clear();
     const common::Status s = hub_->backend()->open();
     if (!s.ok()) {
@@ -69,6 +84,7 @@ void PairingOverlay::openPairing() {
         return;
     }
     opened_ = true;
+    openedOn_ = hub_->backend();
     sawOpen_ = state().open;
 }
 
@@ -77,6 +93,7 @@ void PairingOverlay::onBackendChanged() {
     if (st.open) sawOpen_ = true;
     if (opened_ && sawOpen_ && !st.open) {  // the server closed pairing (ten minutes, or it stopped): the screen has nothing to show
         opened_ = false;
+        openedOn_.clear();
         emit closeRequested();
         return;
     }
@@ -84,10 +101,7 @@ void PairingOverlay::onBackendChanged() {
 }
 
 void PairingOverlay::aboutToClose() {
-    if (opened_) {
-        opened_ = false;
-        hub_->backend()->close();
-    }
+    closeBackend();
     qr_.reset();
     qrUrl_.clear();
 }

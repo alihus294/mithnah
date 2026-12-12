@@ -8,6 +8,7 @@
 // backend closed pairing (10 minutes). Closing the screen closes pairing (the secrets are forgotten at once).
 #pragma once
 
+#include <QPointer>
 #include <QString>
 
 #include <optional>
@@ -27,6 +28,7 @@ class PairingOverlay : public shell::Overlay {
     Q_OBJECT
 public:
     PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidget* parent);
+    ~PairingOverlay() override;
 
     bool isLocked() const { return !open_; }
     const settings::GateStatus& gateStatus() const { return gateStatus_; }
@@ -45,6 +47,9 @@ public:
     bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
+    /// The gate is probed and pairing opened here, never in the constructor: an overlay the manager refuses (or one that is destroyed before
+    /// it is shown) must leave no pairing open behind it with nothing on screen.
+    void aboutToOpen() override;
     void aboutToClose() override;
 
 protected:
@@ -57,14 +62,17 @@ private:
     void openPairing();
     void onBackendChanged();
     void watchBackend();
+    /// Closes the backend we opened (once), whichever way the screen goes away.
+    void closeBackend();
 
     shell::FeatureHost& host_;
-    PairingHub* hub_;
+    QPointer<PairingHub> hub_;  ///< the hub is a child of the window and may be gone before this screen is
     settings::PinGate gate_;
     settings::PinEntryPanel* panel_;
     settings::GateStatus gateStatus_;
     bool open_ = false;
     bool opened_ = false;      ///< we asked the backend to open pairing and have not closed it
+    QPointer<PairingBackend> openedOn_;  ///< the backend that opened (the hub may swap it meanwhile)
     bool sawOpen_ = false;     ///< the backend reported open at least once
     QString error_;
     QString qrUrl_;

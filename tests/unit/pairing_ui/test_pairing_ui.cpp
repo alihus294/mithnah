@@ -70,6 +70,14 @@ struct PairingFixture : SettingsFixture {
     PairingHub* ph = nullptr;
 };
 
+/// A panel of the same exclusive group that refuses to close (a settings screen with unsaved work, say): pairing must then not open.
+class StubbornPanel : public shell::Overlay {
+public:
+    explicit StubbornPanel(QWidget* parent) : shell::Overlay(QStringLiteral("stubborn"), shell::level::kSettings, parent) {}
+    QString exclusiveGroup() const override { return QStringLiteral("panel"); }
+    bool requestClose() override { return false; }
+};
+
 bool anyFileContains(const QString& dir, const QByteArray& needle) {
     QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -211,6 +219,57 @@ private slots:
         QVERIFY(f.backend.st.pairingUrl.contains(QStringLiteral("/#p=")));  // the token rides in the fragment
         f.ov().closeTop();
         QCOMPARE(f.backend.closes, 1);  // closing the screen closes pairing: the secrets are forgotten at once
+    }
+
+    // ---- FIX-QUEUE 1: pairing opens in aboutToOpen(), and every way out closes it ------------------------------------------------------
+
+    void buildingTheScreenOpensNothingUntilTheManagerShowsIt() {
+        PairingFixture f;
+        f.startPairing();
+        auto* o = new PairingOverlay(f.rt->host(), f.ph, &f.win());
+        QCOMPARE(f.backend.opens, 0);  // the constructor used to open pairing
+        o->aboutToOpen();
+        QCOMPARE(f.backend.opens, 1);
+        o->aboutToClose();
+        QCOMPARE(f.backend.closes, 1);
+        o->aboutToClose();  // a second way out does not close twice
+        delete o;
+        QCOMPARE(f.backend.closes, 1);
+    }
+
+    void anOverlayTheManagerRefusesLeavesPairingClosed() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.ov().open(new StubbornPanel(&f.win())));
+        QVERIFY(!f.openPairing());  // the panel in front refuses to close, so the newcomer is dropped
+        QCOMPARE(f.backend.opens, 0);
+        QCOMPARE(f.backend.closes, 0);
+        QVERIFY(!f.backend.st.open);
+    }
+
+    void aDestroyedScreenClosesPairing() {
+        PairingFixture f;
+        f.startPairing();
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        QCOMPARE(f.backend.opens, 1);
+        delete o;  // not through aboutToClose(): the window or the manager went away first
+        QCOMPARE(f.backend.closes, 1);
+        QVERIFY(!f.backend.st.open);
+    }
+
+    void aBackendSwappedWhileOpenIsClosedAndTheNewOneOpened() {
+        PairingFixture f;
+        f.startPairing();
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        FakeBackend other;
+        f.ph->setBackend(&other);
+        QCOMPARE(f.backend.closes, 1);
+        QCOMPARE(other.opens, 1);
+        f.ov().closeTop();
+        QCOMPARE(other.closes, 1);
+        QCOMPARE(f.backend.closes, 1);
     }
 
     void theQrFollowsARotatedToken() {
