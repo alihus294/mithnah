@@ -5,4 +5,5 @@
    or it is destroyed without `aboutToClose()`, pairing stays open until the server's own ten-minute limit with nothing on screen.
    Fix: probe the gate and open pairing in `aboutToOpen()`; the destructor closes the backend if `opened_` is still true. Tests: refused overlay
    leaves the backend closed; destroyed overlay closes it.
-2. **Windows: test_update_download fails** (CI run 48995473151). Reason not visible in that run; per-test log files were added to the CI for the next one.
+2. **Windows test failures of CI run 48999121258 - done, all three were test defects.** test_update_download reused the first transport's files in the
+   second transport's run; test_app_runtime compared raw CRLF text; test_remote_server was fixed by 5A in fcbc8a9.

@@ -72,7 +72,11 @@ private:
         const qint64 n = header.mid(6, header.size() - 7).toLongLong(&ok);
         return header.startsWith(QLatin1String("bytes=")) && header.endsWith(QLatin1Char('-')) && ok ? n : -1;
     }
-    DownloadTarget target(const QString& name, QByteArray sha = QByteArray()) {
+    /// Files are per transport: the same test function runs once per transport in one folder, and a part or final file left by the first run
+    /// would be picked up by the second.
+    DownloadTarget target(const QString& baseName, QByteArray sha = QByteArray()) {
+        QFETCH_GLOBAL(QString, transport);
+        const QString name = transport + QLatin1Char('-') + baseName;
         DownloadTarget t;
         t.url = server_->url();
         t.size = body_.size();

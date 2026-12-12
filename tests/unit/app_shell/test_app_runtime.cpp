@@ -243,7 +243,7 @@ private slots:
         probe.writeExitStats();
         auto read = [](const QString& p) {
             QFile file(p);
-            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+            return file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll()) : QString();
         };
         const QString startup = read(cli.tickLog + QStringLiteral(".startup"));
         for (const char* key : {"first_paint_ms=", "shown_ms=5", "font_engine_request=none", "hinting=", "platform=offscreen", "version=", "git_rev="})
