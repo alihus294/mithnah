@@ -24,7 +24,10 @@ struct RoleSpec {
     double designPx;   ///< nominal size at text scale 1.0 on a 1920x1080 wall
     double above;      ///< em of ink above the baseline
     double below;      ///< em of ink below the baseline
+    double minDesignPx = 0;   ///< floor of the size whatever the layout's text scale (0: none); the rows reserve room for it
     double bandEm() const { return above + below; }
+    /// The design size at an effective text scale: never below the floor.
+    double designAt(double scale) const { return designPx * scale < minDesignPx ? minDesignPx : designPx * scale; }
 };
 RoleSpec roleSpec(TextRole role);
 

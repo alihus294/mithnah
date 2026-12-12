@@ -24,6 +24,7 @@ QString andWord() { return QStringLiteral("و"); }
 QString amSuffix() { return QStringLiteral("ص"); }
 QString pmSuffix() { return QStringLiteral("م"); }
 QString hijriYearSuffix() { return QStringLiteral("هـ"); }
+QString nightOf() { return QStringLiteral("ليلة"); }
 QString noTime() { return QStringLiteral("--:--"); }
 
 QString eventKindShahadah() { return QStringLiteral("شهادة"); }
@@ -64,7 +65,7 @@ QStringList all() {
     QStringList out;
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
-        << amSuffix() + pmSuffix() + hijriYearSuffix() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
+        << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
         << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning()
         << timeZoneWarning() << clockDateWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);

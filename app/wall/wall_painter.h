@@ -46,6 +46,10 @@ public:
     /// Drops every cache (the text size or the window size changed).
     void invalidate();
 
+    /// The pixel size the last paint used for a role, the smallest when a role has two lines (-1: not drawn). Recorded for the location line and the warnings only: a test
+    /// proves they stay readable (at least 20 px at 1280x720).
+    int lastPx(TextRole role) const { return lastPx_.value(static_cast<int>(role), -1); }
+
 private:
     struct Run;
     Run shape(const QString& s, TextRole role, int px, const QColor& color) const;
@@ -53,6 +57,7 @@ private:
     /// Draws one line centred in `box` (width by `align`), fitted to the box; returns the left edge of the drawn text and its width.
     QRectF drawLine(QPainter* p, const QString& s, TextRole role, const QRectF& box, const QColor& color, Qt::Alignment align = Qt::AlignHCenter,
                     double capScale = 1.0);
+    void recordPx(TextRole role, int px);
     void note(const QString& what, const QRectF& ink, const QRectF& box);
     double baselineFor(const QRectF& box, TextRole role, int px) const;
     int referenceClockPx(const WallLayout& layout, bool withSuffix, double textScale);
@@ -74,6 +79,7 @@ private:
     QPixmap background_;
     QString backgroundKey_;
     QHash<QString, int> fitCache_;
+    QHash<int, int> lastPx_;
     bool reportOverflow_ = false;
     QStringList overflows_;
     QString textKeyScale_;

@@ -32,8 +32,8 @@ bool isHonorific(const QString& title);
 QString daysLabel(int days);
 /// "الأحد، ١٢ ديسمبر ٢٠٢٦".
 QString gregorianText(const common::CivilDate& date);
-/// "٣ رجب ١٤٤٨ هـ".
-QString hijriText(const hijri::HijriDate& date);
+/// "٣ رجب ١٤٤٨ هـ"; with `night` (from maghrib the Islamic day is already the next one) "ليلة ٣ رجب ١٤٤٨ هـ".
+QString hijriText(const hijri::HijriDate& date, bool night = false);
 /// "٣ رجب": the meta line of the upcoming event.
 QString hijriDayMonth(const hijri::HijriDate& date);
 

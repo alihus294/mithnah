@@ -18,6 +18,7 @@ QString andWord();                        // و
 QString amSuffix();                       // ص
 QString pmSuffix();                       // م
 QString hijriYearSuffix();                // هـ
+QString nightOf();                        // ليلة (before the Hijri date from maghrib until midnight: the new Islamic day has begun)
 QString noTime();                         // shown where a time is unknown
 
 QString eventKindShahadah();              // شهادة

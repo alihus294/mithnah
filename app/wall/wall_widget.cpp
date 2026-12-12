@@ -8,6 +8,7 @@
 
 #include <cmath>
 
+#include "shell/main_window.h"
 #include "wall/wall_format.h"
 
 namespace mithnah::wall {
@@ -173,6 +174,16 @@ void WallWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void WallWidget::leaveEvent(QEvent*) { setHover(false, false); }
+
+void WallWidget::showEvent(QShowEvent*) {
+    // The wall sits under the main window's screens: when one closes (the settings, where the logo is chosen) look at logo.png once.
+    // One stat of one file per closed screen; no timer.
+    if (overlaysWatched_) return;
+    if (auto* window = qobject_cast<shell::MainWindow*>(this->window())) {
+        overlaysWatched_ = true;
+        connect(window->overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { reloadLogoIfChanged(); });
+    }
+}
 
 void WallWidget::mousePressEvent(QMouseEvent* event) {
     if (banner_.visible() && layout_.bannerClose.contains(event->localPos())) {

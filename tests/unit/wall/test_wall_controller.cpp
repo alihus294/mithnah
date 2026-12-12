@@ -95,16 +95,22 @@ private slots:
         QVERIFY2(countdownMismatch.empty(), qPrintable(QStringLiteral("%1 mismatching countdowns").arg(countdownMismatch.size())));
         QCOMPARE(noOps, 0);   // every wake-up shows something new: no polling
         QCOMPARE(minuteChanges, 26 * 60);
-        QCOMPARE(hijriChanges, 1);
-        QCOMPARE(hijriTurnedAt.size(), 1);
+        // the Hijri text changes twice: at maghrib ("ليلة" and the new day) and at fajr (the word goes), never at midnight
+        QCOMPARE(hijriChanges, 2);
+        QCOMPARE(hijriTurnedAt.size(), 2);
         QCOMPARE(hijriTurnedAt[0].ms, maghrib.ms);   // at maghrib, to the millisecond
+        Rig morning(baghdadUtc(2027, 3, 16, 12, 0, 0));
+        auto mc = morning.make();
+        mc->start();
+        QVERIFY(mc->computation().schedule.fajr);
+        QCOMPARE(hijriTurnedAt[1].ms, mc->computation().schedule.fajr->ms);   // at the next fajr, to the millisecond
         QCOMPARE(gregChanges, 1);
         QCOMPARE(gregTurnedAt[0].ms, baghdadUtc(2027, 3, 16, 0, 0, 0).ms);   // at local midnight, not at maghrib
         QVERIFY(nextChanges >= 4);   // maghrib, the night, fajr, sunrise ... over the 26 hours
         QVERIFY2(ms / ticks < 5.0, "a wake-up costs more than 5 ms");
     }
 
-    /// Maghrib from both sides: the Hijri date is the old one at maghrib - 1 ms and the new one at maghrib, and does not move again at midnight.
+    /// Maghrib from both sides: the Hijri date is the old one at maghrib - 1 ms and the new one ("ليلة ...") at maghrib, and does not move again at midnight.
     void maghribAndMidnightFromEitherSide() {
         Rig probe(baghdadUtc(2027, 3, 15, 12, 0, 0));
         auto pc = probe.make();

@@ -11,10 +11,13 @@ RoleSpec roleSpec(TextRole role) {
     constexpr double kWordAbove = 0.92, kWordBelow = 0.45;
     constexpr double kTimeBelow = 0.42;   // digits followed by the letter ص / م, which hangs below the baseline
     constexpr double kMarkAbove = 1.05, kMarkBelow = 0.60;
+    // The location line and the warnings must stay readable from the hall on a small screen (ruling: at least 20 px at 1280x720, where the
+    // unit is 2/3): the floor is 31 design px = 20.7 px there, and it holds when a crowded layout lowers the text scale.
+    constexpr double kReadableFloor = 31;
     switch (role) {
         case TextRole::Masthead: return {56, kWordAbove, kWordBelow};
-        case TextRole::Location: return {24, kWordAbove, kWordBelow};
-        case TextRole::Warning: return {24, kWordAbove, kWordBelow};
+        case TextRole::Location: return {24, kWordAbove, kWordBelow, kReadableFloor};
+        case TextRole::Warning: return {24, kWordAbove, kWordBelow, kReadableFloor};
         case TextRole::Dates: return {30, kWordAbove, kWordBelow};
         case TextRole::Clock: return {280, kDigitsAbove, kDigitsBelow};
         case TextRole::NextLabel: return {26, kWordAbove, kWordBelow};
@@ -44,7 +47,7 @@ QVector<QRectF> WallLayout::zones() const {
 namespace {
 
 // design-pixel heights, before the unit
-double rowHeight(TextRole role, double scale, double pad) { return roleSpec(role).designPx * scale * roleSpec(role).bandEm() + pad; }
+double rowHeight(TextRole role, double scale, double pad) { return roleSpec(role).designAt(scale) * roleSpec(role).bandEm() + pad; }
 
 }  // namespace
 

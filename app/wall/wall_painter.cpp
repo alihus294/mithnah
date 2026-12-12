@@ -72,7 +72,7 @@ WallPainter::Run WallPainter::shape(const QString& s, TextRole, int px, const QC
 
 int WallPainter::fitPx(const QString& s, TextRole role, double boxW, double boxH, double capScale) {
     const RoleSpec spec = roleSpec(role);
-    const int maxPx = std::max(6, static_cast<int>(std::floor(std::min(spec.designPx * unit_ * scale_ * capScale, boxH / spec.bandEm()))));
+    const int maxPx = std::max(6, static_cast<int>(std::floor(std::min(spec.designAt(scale_ * capScale) * unit_, boxH / spec.bandEm()))));
     const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6").arg(s).arg(static_cast<int>(role)).arg(boxW, 0, 'f', 1).arg(boxH, 0, 'f', 1).arg(maxPx).arg(capScale);
     const auto hit = fitCache_.constFind(key);
     if (hit != fitCache_.constEnd()) return hit.value();
@@ -101,6 +101,12 @@ double WallPainter::baselineFor(const QRectF& box, TextRole role, int px) const 
     return box.top() + (box.height() - spec.bandEm() * px) / 2.0 + spec.above * px;
 }
 
+void WallPainter::recordPx(TextRole role, int px) {
+    const int key = static_cast<int>(role);
+    const auto it = lastPx_.constFind(key);
+    if (it == lastPx_.constEnd() || px < it.value()) lastPx_.insert(key, px);   // the smaller of the lines of one role (two warnings)
+}
+
 void WallPainter::note(const QString& what, const QRectF& ink, const QRectF& box) {
     if (!reportOverflow_ || ink.isEmpty()) return;
     const QRectF tol = box.adjusted(-1.0, -1.0, 1.0, 1.0);
@@ -111,6 +117,7 @@ void WallPainter::note(const QString& what, const QRectF& ink, const QRectF& box
 QRectF WallPainter::drawLine(QPainter* p, const QString& s, TextRole role, const QRectF& box, const QColor& color, Qt::Alignment align, double capScale) {
     if (s.isEmpty() || box.width() < 4 || box.height() < 4) return QRectF();
     const int px = fitPx(s, role, box.width(), box.height(), capScale);
+    if (role == TextRole::Location) recordPx(role, px);
     const Run r = shape(s, role, px, color);
     double left;
     if (align & Qt::AlignLeft) left = box.left() + r.inset;
@@ -194,6 +201,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     }
     const double avail = box.width() - iconW - gap - (triangle ? 2 * box.height() * 0.5 : 0);
     const int px = fitPx(text, TextRole::Warning, avail, box.height(), 1.0);
+    recordPx(TextRole::Warning, px);
     const Run r = shape(text, TextRole::Warning, px, textColor);
     const double total = iconW + gap + r.w;
     const double left = box.center().x() - total / 2;
@@ -524,6 +532,7 @@ void WallPainter::paintBanner(QPainter* p, const WallLayout& L, const theme::Pal
 
 void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale, const BannerFrame& banner) {
     unit_ = layout.unit;
+    lastPx_.clear();
     scale_ = std::max(kLowestTextScale, layout.textScale);   // the effective scale of the layout (never more than `textScale`)
     const QString scaleKey = QStringLiteral("%1|%2").arg(unit_).arg(scale_);
     if (scaleKey != textKeyScale_) {

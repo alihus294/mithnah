@@ -3,6 +3,7 @@
 
 #include "log/logger.h"
 #include "shell/feature_host.h"
+#include "wall/feature.h"
 #include "wall/wall_controller.h"
 #include "wall/wall_data.h"
 #include "wall/wall_widget.h"
@@ -16,6 +17,8 @@ void registerFeature_wall(mithnah::shell::FeatureHost& host) {
         o.config = &host.config;
         o.theme = &host.theme;
         o.state = &host.state;
+        o.timeSource = host.timeSource();   // the shared one once the integration has installed it
+        o.buildTime = host.buildTime();
         o.data = wall::loadWallData(wall::resolveContentDir());
         for (const QString& problem : o.data.problems)
             host.logger.warning(QStringLiteral("wall"), QStringLiteral("data: %1").arg(problem));

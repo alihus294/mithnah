@@ -21,6 +21,7 @@
 #include "shell/main_window.h"
 #include "storage/atomic_file.h"
 #include "theme/theme_controller.h"
+#include "time/time_source.h"
 
 namespace mithnah::shell {
 
@@ -54,8 +55,30 @@ public:
     void setWallFactory(std::function<QWidget*(QWidget* parent)> factory) { wallFactory_ = std::move(factory); }
     const std::function<QWidget*(QWidget*)>& wallFactory() const { return wallFactory_; }
 
+    /// The ONE time source of the application (the wall, the phone server, the device store and the settings' time confirmation share it).
+    /// The integration installs it before the wall is built; until then the wall makes its own, as it always did (null).
+    void setTimeSource(time::TimeSource* source) { timeSource_ = source; }
+    time::TimeSource* timeSource() const { return timeSource_; }
+    /// The earliest instant a real clock can show; the default is a floor until the integration passes the build's commit time.
+    void setBuildTime(common::UtcMs buildTime) { buildTime_ = buildTime; }
+    common::UtcMs buildTime() const { return buildTime_; }
+
+    /// A key table that help lists while the screen of the feature is closed (its keys cannot be read from a screen that does not exist).
+    /// Each feature registers its own at start; `overlayId` (optional) hides the entry while that screen is open, because the open screen
+    /// shows its live table. `map` is called each time help opens and may return null.
+    struct HelpKeySource {
+        QString title;
+        std::function<const KeyMap*()> map;
+        QString overlayId;
+    };
+    void addHelpSource(const HelpKeySource& source) { helpSources_.push_back(source); }
+    const std::vector<HelpKeySource>& helpSources() const { return helpSources_; }
+
 private:
     std::function<QWidget*(QWidget*)> wallFactory_;
+    time::TimeSource* timeSource_ = nullptr;
+    common::UtcMs buildTime_{1767225600000LL};   // 2026-01-01T00:00:00Z
+    std::vector<HelpKeySource> helpSources_;
 };
 
 /// One feature module's entry point.

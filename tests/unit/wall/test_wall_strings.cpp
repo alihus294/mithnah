@@ -41,7 +41,7 @@ private slots:
                 samples << wall::timeOfDayText(h, m, true) << wall::timeOfDayText(h, m, false);
                 samples << wall::countdownText((h * 60 + m) * 60000LL + 7000);
             }
-        samples << wall::gregorianText(common::CivilDate{2027, 12, 31}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}) << wall::daysLabel(364);
+        samples << wall::gregorianText(common::CivilDate{2027, 12, 31}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}, true) << wall::daysLabel(364);
         for (const QString& s : samples) {
             const text::GlyphStats st = text::layoutText(s, text::uiStyle(40), 100000.0, 1).stats();
             QVERIFY2(st.missing == 0, qPrintable(s));

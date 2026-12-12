@@ -33,7 +33,8 @@ public:
     void setMonotonic(std::function<qint64()> now) { mono_ = std::move(now); }
     bool marqueeRunning() const { return marqueeTimer_.isActive(); }
     int autoHideDelayMs() const { return hideTimer_.isActive() ? hideTimer_.interval() : -1; }
-    /// Re-reads logo.png when it changed on disk (size or time stamp). Called after every config change.
+    /// Re-reads logo.png when it changed on disk (size or time stamp). Called after every config change, and whenever a screen above the
+    /// wall closes (saving or removing the logo in the settings changes no config key, so nothing else would tell the wall).
     void reloadLogoIfChanged();
     bool hasLogo() const { return !logo_.isNull(); }
     /// What a paint of the whole widget would draw, for tests (the widget's own paintEvent does the same into the screen).
@@ -45,6 +46,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     void onState(unsigned groups);
@@ -71,6 +73,7 @@ private:
     qint64 marqueeStartMs_ = 0;
     bool hoverBanner_ = false;
     bool hoverClose_ = false;
+    bool overlaysWatched_ = false;
 };
 
 /// Loads a mosque logo: a PNG (or any Qt-readable image) of at most 4 MiB and 4096 x 4096; an empty image otherwise.

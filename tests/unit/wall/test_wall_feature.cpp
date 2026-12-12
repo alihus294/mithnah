@@ -1,0 +1,71 @@
+// The wall feature takes the shared time source and the build time from the host once the integration has set them (work order U1, part 9),
+// and keeps working with its own when nothing was set (today's behaviour).
+#include <QTest>
+
+#include "common/clock.h"
+#include "shell_fixture.h"
+#include "time/time_source.h"
+#include "time/zone.h"
+#include "wall/feature.h"
+#include "wall/wall_widget.h"
+
+using namespace mithnah;
+using testutil::ShellFixture;
+
+namespace {
+time::TimeSource* g_shared = nullptr;
+bool g_setBuildTime = false;
+common::UtcMs g_buildTime{0};
+
+void wallWithTheSharedTime(shell::FeatureHost& host) {
+    if (g_shared) host.setTimeSource(g_shared);
+    if (g_setBuildTime) host.setBuildTime(g_buildTime);
+    mithnah::app::registerFeature_wall(host);
+}
+}  // namespace
+
+class TestWallFeature : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() { qputenv("MITHNAH_CONTENT_DIR", QByteArray(MITHNAH_CONTENT_DIR)); }
+    void cleanup() {
+        g_shared = nullptr;
+        g_setBuildTime = false;
+    }
+
+    void theSharedTimeSourceIsTheOneTheWallDrives() {
+        const common::FakeClock clock(common::UtcMs{1790000000000LL});
+        auto riyadh = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Riyadh"));
+        QVERIFY(riyadh.ok());
+        time::MemoryTimeStore store;
+        time::TimeSource shared(clock, std::move(riyadh.value()), common::UtcMs{1767225600000LL}, store);
+        QCOMPARE(QString::fromStdString(shared.zone().name()), QStringLiteral("Asia/Riyadh"));
+        g_shared = &shared;
+        ShellFixture f;
+        f.start({{"wall", &wallWithTheSharedTime}});
+        QVERIFY(f.win().findChild<wall::WallWidget*>());
+        // the wall applied the configured zone (Asia/Baghdad by default) to the shared source instead of making one of its own
+        QCOMPARE(QString::fromStdString(shared.zone().name()), f.rt->host().config.config().zone);
+        QVERIFY(shared.zone().name() != "Asia/Riyadh");
+    }
+
+    void withoutAnythingSetTheWallStillMakesItsOwn() {
+        ShellFixture f;
+        f.start({{"wall", &mithnah::app::registerFeature_wall}});
+        QVERIFY(f.win().findChild<wall::WallWidget*>());
+        QVERIFY(f.rt->host().timeSource() == nullptr);
+        QCOMPARE(f.rt->host().buildTime().ms, 1767225600000LL);
+    }
+
+    void theBuildTimeSetOnTheHostIsKept() {
+        g_setBuildTime = true;
+        g_buildTime = common::UtcMs{1800000000000LL};
+        ShellFixture f;
+        f.start({{"wall", &wallWithTheSharedTime}});
+        QVERIFY(f.win().findChild<wall::WallWidget*>());
+        QCOMPARE(f.rt->host().buildTime().ms, 1800000000000LL);
+    }
+};
+
+QTEST_MAIN(TestWallFeature)
+#include "test_wall_feature.moc"

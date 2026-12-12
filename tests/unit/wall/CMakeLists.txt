@@ -16,3 +16,8 @@ endforeach()
 
 # tests/visual/wall: the screenshot goldens (own directory, pulled in from here)
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/wall" "${CMAKE_CURRENT_BINARY_DIR}/visual_wall")
+mithnah_add_unit_test(test_wall_readable LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_wall_logo_refresh LIBRARIES mithnah_app_wall)
+target_include_directories(test_wall_logo_refresh PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/app_shell")
+mithnah_add_unit_test(test_wall_feature LIBRARIES mithnah_app_wall)
+target_include_directories(test_wall_feature PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/app_shell")

@@ -104,36 +104,53 @@ private slots:
     }
 
     /// The Hijri day, today's events and the occasion turn at maghrib, once; the Gregorian date turns at midnight; the Hijri date does not
-    /// turn a second time at midnight.
+    /// turn a second time at midnight. From maghrib until fajr the new day is shown as "ليلة ..." (decision 4), then as the plain date.
     void hijriTurnsAtMaghribNotAtMidnight() {
         const WallContext ctx = contextFor(najafConfig());
         const common::CivilDate day{2027, 3, 15};
         const WallComputation noon = computeWall(ctx, momentAt(baghdadUtc(day.y, day.m, day.d, 12, 0)));
         const common::UtcMs maghrib = *noon.maghribToday;
-        auto hijriOf = [&](const common::CivilDate& d) { return hijriText(jafari().toHijri(d).value()); };
+        auto hijriOf = [&](const common::CivilDate& d, bool night = false) { return hijriText(jafari().toHijri(d).value(), night); };
         const QString h0 = hijriOf(day), h1 = hijriOf(common::addDays(day, 1)), h2 = hijriOf(common::addDays(day, 2));
+        const QString n1 = hijriOf(common::addDays(day, 1), true), n2 = hijriOf(common::addDays(day, 2), true);
         QVERIFY(h0 != h1 && h1 != h2);
+        QVERIFY(n1.startsWith(QStringLiteral("ليلة ")) && n1.endsWith(h1));
 
         QCOMPARE(computeWall(ctx, momentAt(common::plusMs(maghrib, -1))).state.hijri, h0);
-        QCOMPARE(computeWall(ctx, momentAt(maghrib)).state.hijri, h1);
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(day.y, day.m, day.d, 23, 59, 59, 999))).state.hijri, h1);
+        QCOMPARE(computeWall(ctx, momentAt(maghrib)).state.hijri, n1);
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(day.y, day.m, day.d, 23, 59, 59, 999))).state.hijri, n1);
         const WallComputation past = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 0, 0, 0)));
-        QCOMPARE(past.state.hijri, h1);   // midnight: still the day that began at maghrib
+        QCOMPARE(past.state.hijri, n1);   // midnight: still the night that began at maghrib, and the text does not change
         QCOMPARE(past.state.gregorian, gregorianText(common::addDays(day, 1)));
-        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 12, 0))).state.hijri, h1);
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 3, 0))).state.hijri, n1);
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 12, 0))).state.hijri, h1);   // after fajr the day has its plain name
         const common::UtcMs maghrib2 = *computeWall(ctx, momentAt(baghdadUtc(2027, 3, 16, 12, 0))).maghribToday;
         QCOMPARE(computeWall(ctx, momentAt(common::plusMs(maghrib2, -1))).state.hijri, h1);
-        QCOMPARE(computeWall(ctx, momentAt(maghrib2)).state.hijri, h2);
+        QCOMPARE(computeWall(ctx, momentAt(maghrib2)).state.hijri, n2);
 
         // the gregorian date never changes at maghrib
         QCOMPARE(computeWall(ctx, momentAt(common::plusMs(maghrib, -1))).state.gregorian, computeWall(ctx, momentAt(maghrib)).state.gregorian);
 
-        // with the pivot switched off the Hijri date turns at civil midnight like the Gregorian one
+        // with the pivot switched off the Hijri date turns at civil midnight like the Gregorian one, and never says "ليلة"
         config::Config off = najafConfig();
         off.features.maghribPivot = false;
         const WallContext offCtx = contextFor(off);
         QCOMPARE(computeWall(offCtx, momentAt(maghrib)).state.hijri, h0);
         QCOMPARE(computeWall(offCtx, momentAt(baghdadUtc(2027, 3, 16, 0, 0, 0))).state.hijri, h1);
+    }
+
+    /// The word changes at fajr exactly: the minute before it still says "ليلة", the fajr minute does not.
+    void theNightWordEndsAtFajr() {
+        const WallContext ctx = contextFor(najafConfig());
+        const common::CivilDate next{2027, 3, 16};
+        const WallComputation morning = computeWall(ctx, momentAt(baghdadUtc(next.y, next.m, next.d, 12, 0)));
+        QVERIFY(morning.schedule.fajr);
+        const common::UtcMs fajr = *morning.schedule.fajr;
+        const QString before = computeWall(ctx, momentAt(common::plusMs(fajr, -1))).state.hijri;
+        const QString at = computeWall(ctx, momentAt(fajr)).state.hijri;
+        QVERIFY2(before.startsWith(QStringLiteral("ليلة ")), qPrintable(before));
+        QVERIFY2(!at.startsWith(QStringLiteral("ليلة")), qPrintable(at));
+        QCOMPARE(before.mid(5), at);
     }
 
     void defaultLocationAndWarningsAreFlagsOfTheState() {

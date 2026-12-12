@@ -156,7 +156,11 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     std::vector<events::Event> todays;
     if (ctx.calendar) {
         auto h = ctx.calendar->toHijri(pivot.civil);
-        if (h.ok()) s.hijri = hijriText(h.value());
+        if (h.ok()) {
+            // "ليلة": the Islamic day began at maghrib, and the night lasts until fajr, so the word also stays after civil midnight
+            const bool afterMidnightNight = cfg.features.maghribPivot && yesterdayDay && todayDay && now.utc < todayDay->fajr;
+            s.hijri = hijriText(h.value(), pivot.eve || afterMidnightNight);
+        }
         if (data.events) {
             auto te = events::eventsOn(*data.events, *ctx.calendar, pivot.civil);
             if (te.ok()) todays = te.value();
@@ -191,6 +195,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     if (delay <= 0) delay = common::kMsPerMinute;
     if (s.hasNext) delay = std::min<qint64>(delay, countdownNextChangeMs(s.nextAtMs - now.utc.ms));
     if (cfg.features.maghribPivot && out.maghribToday && now.utc < *out.maghribToday) delay = std::min<qint64>(delay, common::diffMs(*out.maghribToday, now.utc));
+    if (cfg.features.maghribPivot && todayDay && now.utc < todayDay->fajr) delay = std::min<qint64>(delay, common::diffMs(todayDay->fajr, now.utc));   // "ليلة" ends
     if (todays.size() > 1) delay = std::min<qint64>(delay, kEventRotationMs - common::floorMod(now.utc.ms, kEventRotationMs));
     out.nextChangeMs = std::max<qint64>(1, delay);
     return out;

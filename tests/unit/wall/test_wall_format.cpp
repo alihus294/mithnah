@@ -80,6 +80,7 @@ private slots:
         QCOMPARE(gregorianText(common::CivilDate{2026, 12, 12}), QStringLiteral("السبت، ١٢ ديسمبر ٢٠٢٦"));
         QCOMPARE(gregorianText(common::CivilDate{2027, 1, 1}), QStringLiteral("الجمعة، ١ يناير ٢٠٢٧"));
         QCOMPARE(hijriText(hijri::HijriDate{1448, 7, 3}), QStringLiteral("٣ رجب ١٤٤٨ هـ"));
+        QCOMPARE(hijriText(hijri::HijriDate{1448, 7, 3}, true), QStringLiteral("ليلة ٣ رجب ١٤٤٨ هـ"));
         QCOMPARE(hijriDayMonth(hijri::HijriDate{1448, 9, 21}), QStringLiteral("٢١ رمضان"));
     }
 

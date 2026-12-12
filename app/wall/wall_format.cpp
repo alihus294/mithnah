@@ -67,8 +67,8 @@ QString hijriDayMonth(const hijri::HijriDate& date) {
     return text::arabicIndicNumber(date.d) + QStringLiteral(" ") + hijri::monthNameAr(date.m);
 }
 
-QString hijriText(const hijri::HijriDate& date) {
-    return hijriDayMonth(date) + QStringLiteral(" ") + text::arabicIndicNumber(date.y) + QStringLiteral(" ") + strings::hijriYearSuffix();
+QString hijriText(const hijri::HijriDate& date, bool night) {
+    return (night ? strings::nightOf() + QStringLiteral(" ") : QString()) + hijriDayMonth(date) + QStringLiteral(" ") + text::arabicIndicNumber(date.y) + QStringLiteral(" ") + strings::hijriYearSuffix();
 }
 
 MarqueeDirection marqueeDirection(const QString& text) {
