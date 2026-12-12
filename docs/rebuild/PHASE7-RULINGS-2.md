@@ -55,3 +55,5 @@ Bring me the footprint and splash numbers only if a gate fails, and CR-1's re-ch
 41. **Phase gate under cold paging:** take the first numbers after wave 1b before changing anything. If cold runs exceed 200 ms, bring me the per-phase split (entry → window created → painted); I will not adjust it in advance.
 
 Your `rateLimits` plan (bound tied to elapsed time) is fine; no ruling needed.
+
+42. `msvcrt.dll` is the fifth allowed import before the first paint (the C runtime MinGW 8.1 always links, present on Windows 7 to 11, and the control has it too), with a comment saying why. The size cap of 576,000 bytes is confirmed.

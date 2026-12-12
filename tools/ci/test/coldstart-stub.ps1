@@ -83,15 +83,15 @@ function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$Tim
   return [ordered]@{ splash_ms_outside = $ms; method = $method; main_entry_ms = $entry; window_created_ms = $window; splash_painted_ms = $ms }
 }
 
-# Static launcher facts (ruling 39). Default: 460,800 bytes (the baseline), load-time imports kernel32 / user32 / gdi32 (+ advapi32).
-# Tokens: launcher-msvcrt (also imports msvcrt.dll: today's launcher), launcher-big (600,000 bytes, over the cap 576,000), launcher-unreadable (error),
-# launcher-delay (msvcrt only through the delay-load table: allowed).
+# Static launcher facts (ruling 39). Default: 460,800 bytes (the baseline), load-time imports kernel32 / user32 / gdi32 / msvcrt (+ advapi32).
+# Tokens: launcher-shell32 (also imports shell32.dll at load time), launcher-big (600,000 bytes, over the cap 576,000), launcher-unreadable (error),
+# launcher-delay (shell32 only through the delay-load table: allowed).
 function Get-LauncherStatic([string]$Exe) {
   if (Has 'launcher-unreadable') { return [ordered]@{ error = 'cannot read launcher.exe: stub'; size_bytes = $null } }
-  $imp = @('advapi32.dll', 'gdi32.dll', 'kernel32.dll', 'user32.dll')
+  $imp = @('advapi32.dll', 'gdi32.dll', 'kernel32.dll', 'msvcrt.dll', 'user32.dll')
   $delay = @()
-  if (Has 'launcher-msvcrt') { $imp += 'msvcrt.dll' }
-  if (Has 'launcher-delay') { $delay += 'msvcrt.dll' }
+  if (Has 'launcher-shell32') { $imp += 'shell32.dll' }
+  if (Has 'launcher-delay') { $delay += 'shell32.dll' }
   $size = 460800
   if (Has 'launcher-big') { $size = 600000 }
   return [ordered]@{ size_bytes = $size; imports = @($imp | Sort-Object); delay_imports = $delay; error = $null }

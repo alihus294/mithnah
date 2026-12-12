@@ -38,8 +38,8 @@
    gate_warm    WARM app first paint: the median of the warm controls of every uncapped leg must be <= -WarmGateMs (1 s). Needs no purge.
    gate_launcher (ruling 39) STATIC, on the built launcher.exe: (1) size <= baseline + 25% (-LauncherSizeBaselineBytes = 460,800 -> cap 576,000, a fixed number
                 written in this script, never taken from the build under test; 0 = "NOT SET": reported loudly with the measured size, a warning, never a pass); (2) the load-time imports (everything needed before the
-                first paint) may only be kernel32, user32, gdi32, advapi32 ($LauncherImportAllow); delay-loaded and runtime-loaded DLLs are allowed.
-                Anything else is a FAIL and is listed (today's launcher imports msvcrt.dll as well: see the report of the run that introduced this gate).
+                first paint) may only be kernel32, user32, gdi32, advapi32, msvcrt ($LauncherImportAllow); delay-loaded and runtime-loaded DLLs are allowed.
+                Anything else is a FAIL and is listed. msvcrt.dll is the C runtime MinGW 8.1 always links, a system DLL on Windows 7-11 (ruling 42).
    gate_phase   (ruling 39) PER RUN: wWinMain entry -> first paint (splash_painted_ms - main_entry_ms) <= -PhaseGateMs (200 ms) for EVERY launcher run, cold
                 AND warm. Needs main_entry_ms from the launcher; until it writes it the state is not_measured (a warning, not a pass, not a crash), and
                 -RequireLauncherPhases turns not_measured into a FAIL. window_created_ms is reported (entry -> window, window -> paint), not gated.
@@ -98,7 +98,7 @@ $UncappedLegs = @('noexcl-uncapped', 'excl-uncapped')
 # "launcher.exe is N bytes". 0 = NOT SET: the size cap is then reported loudly as not set (a warning, never a pass) until a number is written into the
 # default of -LauncherSizeBaselineBytes.
 # Ruling 39: the DLLs launcher.exe may import (load-time, i.e. needed before the first paint). Delay-loaded or runtime-loaded DLLs are not listed.
-$LauncherImportAllow = @('kernel32.dll', 'user32.dll', 'gdi32.dll', 'advapi32.dll')
+$LauncherImportAllow = @('kernel32.dll', 'user32.dll', 'gdi32.dll', 'advapi32.dll', 'msvcrt.dll')   # msvcrt: ruling 42, MinGW's C runtime
 
 function Get-Median($Values) {
   $v = @($Values | Where-Object { $_ -ne $null } | Sort-Object)
@@ -201,7 +201,7 @@ function Test-NoSplashSeen($Splash) {
 
 # Ruling 39: the static launcher gate. $Static = { size_bytes; imports (load-time DLL names); delay_imports } or $null / { error } when it could not be read.
 function Get-LauncherGate($Static, [int64]$Baseline, [double]$Growth, $Allow, [bool]$Require) {
-  $metric = 'launcher.exe: size <= baseline + 25% (fixed number in coldstart.ps1); load-time imports only kernel32, user32, gdi32, advapi32 (delay-loaded and runtime-loaded DLLs allowed)'
+  $metric = 'launcher.exe: size <= baseline + 25% (fixed number in coldstart.ps1); load-time imports only kernel32, user32, gdi32, advapi32, msvcrt (delay-loaded and runtime-loaded DLLs allowed)'
   if ($null -eq $Static -or $Static.error) {
     $state = if ($Require) { 'fail' } else { 'not_measured' }
     $why = if ($Static -and $Static.error) { [string]$Static.error } else { 'no launcher.exe in the staged tree' }
@@ -357,7 +357,7 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
     Write-Host ("LAUNCHER IMPORTS (load-time): {0}; delay-loaded: {1}" -f (@($gl.imports) -join ', '), $(if (@($gl.delay_imports).Count) { @($gl.delay_imports) -join ', ' } else { 'none' }))
   }
   switch ($gl.state) {
-    'pass' { Write-Host "LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only kernel32/user32/gdi32/advapi32" }
+    'pass' { Write-Host "LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only kernel32/user32/gdi32/advapi32/msvcrt" }
     'fail' { Write-Host ("LAUNCHER STATIC GATE: FAIL - {0}" -f $gl.reason) }
     'not_set' {
       Write-Host ("LAUNCHER STATIC GATE: SIZE CAP NOT SET - imports are within the allowlist, but no baseline size is written into coldstart.ps1 yet. launcher.exe is {0} bytes in THIS build: put that number into the default of -LauncherSizeBaselineBytes (the cap becomes baseline x 1.25)." -f $gl.size_bytes)

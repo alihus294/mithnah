@@ -69,7 +69,7 @@ Assert ($r.json.gate_splash.median_delta_ms -eq 200 -and $r.json.gate_splash.pai
 Assert (@($r.json.gate_phase.runs_over_limit).Count -eq 0 -and $r.json.gate_phase.phase_cold_max_ms -eq 90 -and $r.json.gate_phase.phase_warm_max_ms -eq 40) 'the phase gate saw cold (90 ms) AND warm (40 ms) runs'
 Assert ($r.json.gate_splash_warm.warm_max_ms -eq 60) 'the warm splash gate saw the slowest warm run (60 ms)'
 Assert ($r.json.launcher_static.size_bytes -eq 460800 -and $r.json.gate_launcher.size_limit_bytes -eq 576000) 'launcher.exe 460,800 bytes, cap 576,000 (baseline + 25%)'
-Assert ($r.gateLog -match 'LAUNCHER SIZE: launcher.exe is 460800 bytes' -and $r.gateLog -match 'LAUNCHER IMPORTS \(load-time\): advapi32.dll, gdi32.dll, kernel32.dll, user32.dll') 'size and imports printed on every run'
+Assert ($r.gateLog -match 'LAUNCHER SIZE: launcher.exe is 460800 bytes' -and $r.gateLog -match 'LAUNCHER IMPORTS \(load-time\): advapi32.dll, gdi32.dll, kernel32.dll, msvcrt.dll, user32.dll') 'size and imports printed on every run'
 Assert ($r.json.gate_splash.max_delta_ms -eq 200) 'slowest pair delta recorded (+200 ms)'
 $md = Get-Content (Join-Path $r.out 'coldstart.md') -Raw
 Assert ($md -match 'cold splash pair' -and $md -match 'Launcher phase gate' -and $md -match 'Launcher static gate' -and $md -match 'Warm launcher splash gate') 'markdown has the pair table and the phase gate line'
@@ -178,12 +178,12 @@ Assert ($r.json.gate_splash_warm.state -eq 'fail' -and $r.json.gate_splash_warm.
 Assert ($r.json.gate_splash.state -eq 'pass' -and $r.json.gate_phase.state -eq 'pass') 'the other splash gates are independent'
 
 Write-Host "launcher static gate: size cap, import allowlist, delay-loaded imports, unreadable file"
-$r = Measure-Scenario 'launcher-msvcrt'
-Assert ($r.json.gate_launcher.state -eq 'fail' -and @($r.json.gate_launcher.imports_beyond_allowlist) -join ',' -eq 'msvcrt.dll') 'msvcrt.dll at load time (today launcher): fail, named'
-Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'LAUNCHER STATIC GATE: FAIL - load-time imports beyond the allowlist: msvcrt.dll') '-Gate exits 1 and says which DLL'
+$r = Measure-Scenario 'launcher-shell32'
+Assert ($r.json.gate_launcher.state -eq 'fail' -and @($r.json.gate_launcher.imports_beyond_allowlist) -join ',' -eq 'shell32.dll') 'shell32.dll at load time: fail, named'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'LAUNCHER STATIC GATE: FAIL - load-time imports beyond the allowlist: shell32.dll') '-Gate exits 1 and says which DLL'
 Assert ($r.json.gate_splash.state -eq 'pass' -and $r.json.gate.state -eq 'pass') 'the other gates are independent'
 $r = Measure-Scenario 'launcher-delay'
-Assert ($r.json.gate_launcher.state -eq 'pass' -and @($r.json.gate_launcher.delay_imports) -join ',' -eq 'msvcrt.dll') 'the same DLL only delay-loaded: allowed'
+Assert ($r.json.gate_launcher.state -eq 'pass' -and @($r.json.gate_launcher.delay_imports) -join ',' -eq 'shell32.dll') 'the same DLL only delay-loaded: allowed'
 $r = Measure-Scenario 'launcher-big'
 Assert ($r.json.gate_launcher.state -eq 'fail' -and $r.gateLog -match 'launcher.exe is 600000 bytes, over the cap 576000 \(baseline 460800 \+ 25%\)') 'over baseline + 25%: fail with the numbers'
 $r = Measure-Scenario 'pass' $false $false $false @{ LauncherSizeBaselineBytes = 0 }
