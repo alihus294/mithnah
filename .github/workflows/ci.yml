@@ -507,6 +507,9 @@ jobs:
             $f = Get-Content out-ci/footprint/footprint.json -Raw | ConvertFrom-Json
             $md = @("### Footprint (windows-2022)", "", "| check | pass | value | limit |", "|---|---|---|---|")
             foreach ($c in $f.checks.PSObject.Properties) { $md += "| $($c.Name) | $($c.Value.pass) | $($c.Value.value) | $($c.Value.limit) |" }
+            # ruling 24: the installed size is always shown on its own line, never only inside the table (the limit is not raised: above it the number goes to the director)
+            $sz = $f.checks.installed_size_mb
+            if ($sz) { $md += ''; $md += "**Installed size: $($sz.value) MB** (limit $($sz.limit) MB, check passed: $($sz.pass)); installer $($f.checks.installer_size_mb.value) MB (limit $($f.checks.installer_size_mb.limit) MB)." }
             $md -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           }
           Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250

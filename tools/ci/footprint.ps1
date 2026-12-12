@@ -134,6 +134,11 @@ Check 'launcher_installed' (Test-Path $launcher) (Test-Path $launcher) $true
 $files = Get-ChildItem -Recurse -File $InstallDir
 $installedMb = [math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 3)
 Check 'installed_size_mb' ($installedMb -le $T.installed_mb_max) $installedMb $T.installed_mb_max
+# PHASE7-RULINGS-1 ruling 24: the installed size is reported from the first run that reaches it, in the step summary at once (a later footprint check
+# failing must not hide it). The limit is NOT raised here: above $T.installed_mb_max the check above fails and the number goes to the director.
+$sizeLine = "Installed size: **$installedMb MB** of $($T.installed_mb_max) MB allowed ($([math]::Round($T.installed_mb_max - $installedMb, 3)) MB margin), $($files.Count) files; installer $instMb MB of $($T.installer_mb_max) MB."
+Write-Host ($sizeLine -replace '\*\*', '')
+if ($env:GITHUB_STEP_SUMMARY) { "### Footprint size (windows-2022)`n`n$sizeLine`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
 $R.install = [ordered]@{ installer_bytes = (Get-Item $Installer).Length; installed_bytes = ($files | Measure-Object Length -Sum).Sum; file_count = $files.Count; silent_install_seconds = $installS; install_dir = $InstallDir }
 $appDir = Join-Path $InstallDir 'app'
 
