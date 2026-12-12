@@ -39,7 +39,10 @@ function(mithnah_add_unit_test name)
     "MITHNAH_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden\""
     "MITHNAH_CONTENT_DIR=\"${PROJECT_SOURCE_DIR}/content\"")
   mithnah_target_defaults(${name})
-  add_test(NAME ${name} COMMAND ${name})
+  # Each test also writes its log to <build>/test-logs/<name>.txt: on the Windows runner QtTest's console output does not reach ctest, so
+  # a failure there would otherwise show no reason.
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/test-logs")
+  add_test(NAME ${name} COMMAND ${name} -o "${CMAKE_BINARY_DIR}/test-logs/${name}.txt,txt" -o -,txt)
   set_tests_properties(${name} PROPERTIES TIMEOUT ${T_TIMEOUT}
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
 endfunction()

@@ -57,7 +57,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 75  # the sanitizer suite takes about 14 minutes per time zone
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -314,6 +314,12 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
           ctest --test-dir build --output-on-failure -V
           if ($LASTEXITCODE) { exit 1 }
+
+      - name: Failed tests - the reason, from the per-test log files
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
 
       - name: Collect smoke-test outputs
         if: always()
