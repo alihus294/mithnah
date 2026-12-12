@@ -75,3 +75,37 @@ Two leaks were fixed:
 - Is "ليلة" until fajr acceptable? Core's `eve` flag alone would drop the word at midnight.
 - The 31 design px floor lowers the 720p effective scale with an event strip from 1.109 to 1.096.
 - Do you want the core `beginPinCheck`/`finishPinCheck` API, plus `unavailableCode()`, added?
+
+## RTL follow-up (parts 1-3 done; part 4 waiting for F7-A)
+
+**1. Prayer cards: fixed** (`74b7ab6`).
+- `app/wall/wall_layout.cpp:158`: cell i now sits at the right edge minus i cards. Fajr is rightmost, الليل leftmost, and sunrise sits between them on a wide screen.
+- Tests:
+  - `test_wall_layout`: `thePrayerCellsReadFromTheRight` checks x order for 4 and 5 cells at 1280, 1366, 1440 and 1920; `cellsTileTheRow` was updated.
+  - New `test_wall_prayer_order`: the narrow screen drops sunrise, and a pixel check shows the brighter "next" border lands on the dhuhr card (2nd from the right narrow, 3rd wide).
+  - With the old layout, 6 of these tests fail; with the fix, all pass.
+- The logo comment no longer says "RTL trailing edge". The spec (`spec-renderer-2.md:20`) says physical top-right.
+- **Old CSS mismatch for you to rule on:** the old app's CSS is `inset-inline-end` (`styles.css:258`). Under `dir=rtl` that lands the logo top-left, on top of the left ornament, while the right ornament is hidden. I kept top-right, as the spec and the operator's wording say. Say if you want it moved.
+
+**2. Audit** (code and golden review only; I did not run the old app).
+- **Fixed, mine:** the PIN progress dots now fill from the right (`pin_pad.cpp`, new `dotCenter(int)` plus a test; `2098503`).
+- **Matches the old app:**
+  - Banner close at the left, and the marquee runs leftward for Arabic.
+  - The "next" star at the top-right of the card (old CSS `right:6px`).
+  - Event strip, with the countdown badge on the right.
+  - Tracker presets and dots from the right, with prev to the right of next.
+  - Slideshow prev at the right and next at the left.
+  - Settings tabs from the right.
+  - Settings stepper with "+" at the left (old DOM order [−][value][+] gives the same).
+  - Library tabs from the right.
+- **Left alone:**
+  - The keypad stays 1-2-3 left to right, the usual numeric-pad convention. The old app had no PIN pad to compare. Flag it if you want it mirrored.
+  - The pairing code groups are deliberately left to right.
+- **For U2:** nothing wrong found at `path:line` in settings, library, slideshow or tracker.
+- **Not checked:** masthead rule gradient direction.
+
+**3. Goldens:** 14 wall goldens regenerated and each one opened. Only the card order moved: `normal`, `shahadah`, `wiladah`, `eid` at 1280x720, 1366x768 and 1920x1080, plus `crowded-1280x720` and `countdown-1920x1080`. The next-card highlight is on the right card in every image. `unavailable-1366x768` has no cards and is unchanged; the settings, pairing, onboarding and help goldens passed unchanged.
+
+**Tests run:** 20 related tests pass with goldens enabled. `test_wall_prayer_order`, `test_wall_layout` and `test_app_pin_check` also pass under `-DMITHNAH_SANITIZE=ON`. I did not re-run the full suite or Playwright for this change.
+
+**4.** Waiting for F7-A's `beginPinCheck`/`finishPinCheck`.
