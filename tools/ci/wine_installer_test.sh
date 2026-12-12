@@ -4,12 +4,13 @@
 #
 #   tools/ci/wine_installer_test.sh --new Mithnah-setup.exe [--old previous-setup.exe] [--outdir out/wine-installer]
 #     --new   the installer under test (CI artifact, or one built with tools/ci/build_installer.ps1 / makensis)
+#     --expect-tree   assert that the installed app\ holds the launcher's tree manifest (.mithnah-tree) naming the installed version
 #     --old   optional: an installer of a previous version; it is installed first, so the upgrade starts from a REAL older tree
 #   Needs: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
 #
 # What is asserted (every line prints PASS or FAIL; the exit code is 1 when anything failed):
 #   1  [old installed] -> new installed over it: launcher.exe + app\mithnah.exe + platforms\qwindows.dll in place, stale files in app\ and the
-#      leftovers of an interrupted update (app.old, app.new, staging) gone, Run value "Mithnah" = quoted launcher path (exactly one value),
+#      leftovers of an interrupted update (app.old, app.new, app.failed, update\ with journal + staging) gone, Run value "Mithnah" = quoted launcher path (exactly one value),
 #      uninstall key says the new version, install-info.ini written, Start Menu shortcut present, %APPDATA%\Mithnah\config.json untouched
 #   2  second install over the same version (idempotent), stale files planted again and removed again
 #   3  upgrade while the launcher and app are RUNNING: both are stopped, the install completes
@@ -21,12 +22,13 @@
 set -uo pipefail
 
 if [ "${1:-}" != "--inner" ]; then
-  new=""; old=""; outdir="out/wine-installer"
+  new=""; old=""; outdir="out/wine-installer"; expect_tree=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --new) new="$(readlink -f "$2")"; shift 2;;
       --old) old="$(readlink -f "$2")"; shift 2;;
       --outdir) outdir="$2"; shift 2;;
+      --expect-tree) expect_tree=1; shift;;
       *) echo "unknown argument $1" >&2; exit 2;;
     esac
   done
@@ -35,7 +37,7 @@ if [ "${1:-}" != "--inner" ]; then
   mounts=(-v "$new":/in/new.exe:ro)
   [ -n "$old" ] && mounts+=(-v "$old":/in/old.exe:ro)
   here="$(cd "$(dirname "$0")" && pwd)"
-  exec docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$here":/ci:ro "${mounts[@]}" -v "$outdir":/out mithnah-wine \
+  exec docker run --rm -e EXPECT_TREE="$expect_tree" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$here":/ci:ro "${mounts[@]}" -v "$outdir":/out mithnah-wine \
     bash -c 'xvfb-run -a -s "-screen 0 1280x800x24" bash /ci/wine_installer_test.sh --inner; rc=$?; chown -R "$HOST_UID:$HOST_GID" /out; exit $rc'
 fi
 
@@ -76,9 +78,10 @@ seed_user_data() {
 }
 data_intact() { [ -f "$DATA/config.json" ] && [ "$(sha256sum "$DATA/config.json" | cut -d' ' -f1)" = "$(cat /tmp/data.sha)" ]; }
 plant_leftovers() {
-  mkdir -p "$INST/app.old" "$INST/app.new" "$INST/staging"
+  mkdir -p "$INST/app.old" "$INST/app.new" "$INST/app.failed" "$INST/update/staging"
   echo old > "$INST/app/stale-qt-plugin.dll"
-  echo old > "$INST/app.old/x"; echo old > "$INST/app.new/x"; echo old > "$INST/staging/x"
+  echo old > "$INST/app.old/x"; echo old > "$INST/app.new/x"; echo old > "$INST/app.failed/x"
+  printf 'mithnah-journal 1\nphase swap\nversion 9.9.9\nprevious 0.0.1\nattempts 1\nreason -\n' > "$INST/update/journal.txt"; echo old > "$INST/update/staging/x"
 }
 assert_installed() {  # assert_installed <label> <expected version>
   local l="$1" v="$2"
@@ -87,7 +90,29 @@ assert_installed() {  # assert_installed <label> <expected version>
   check "$l: app/platforms/qwindows.dll"           test -f "$INST/app/platforms/qwindows.dll"
   check "$l: uninstall.exe"                        test -f "$INST/uninstall.exe"
   check "$l: stale file in app/ removed (no overlay)" test ! -e "$INST/app/stale-qt-plugin.dll"
-  check "$l: app.old / app.new / staging removed"  bash -c "! [ -e '$INST/app.old' ] && ! [ -e '$INST/app.new' ] && ! [ -e '$INST/staging' ]"
+  if [ "${EXPECT_TREE:-0}" = 1 ]; then
+    check "$l: app/.mithnah-tree names version $v" bash -c "tr -d '\r' < '$INST/app/.mithnah-tree' | sed -n 1,2p | tr '\n' ' ' | grep -qx 'mithnah-tree 1 version $v '"
+    check "$l: every file of app/ is listed in the tree manifest and matches (sha512, size)" python3 - "$INST/app" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+lines = open(os.path.join(root, '.mithnah-tree'), newline='').read().replace('\r', '').split('\n')
+want = {}
+for l in lines[2:]:
+    if not l: continue
+    _, sha, size, path = l.split(' ', 3)
+    want[path] = (sha, int(size))
+have = {}
+for d, _, fs in os.walk(root):
+    for f in fs:
+        rel = os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/')
+        if rel != '.mithnah-tree': have[rel] = os.path.join(d, f)
+bad = [p for p in set(want) | set(have) if p not in want or p not in have
+       or hashlib.sha512(open(have[p], 'rb').read()).hexdigest() != want[p][0] or os.path.getsize(have[p]) != want[p][1]]
+print('mismatches:', bad)
+sys.exit(1 if bad else 0)
+PY
+  fi
+  check "$l: app.old / app.new / app.failed / update (stale journal, staging) removed" bash -c "! [ -e '$INST/app.old' ] && ! [ -e '$INST/app.new' ] && ! [ -e '$INST/app.failed' ] && ! [ -e '$INST/update' ]"
   local run; run="$(regval "$RUNKEY" Mithnah)"
   check "$l: Run value is the quoted launcher path (got: $run)" test "$run" = "\"$INST_WIN\\launcher.exe\""
   check "$l: exactly one Run value named Mithnah"  test "$(regcount "$RUNKEY" Mithnah)" = 1

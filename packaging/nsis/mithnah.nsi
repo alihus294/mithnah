@@ -9,7 +9,7 @@
 ;     rule and the autostart entry stay valid).
 ;   * Upgrade over an existing install: the running launcher and app are stopped (launcher first, it restarts the app), app\ is removed
 ;     COMPLETELY before the new files go in (an overlay would leave stale DLLs and defeat the trimmed DLL set), leftovers of an
-;     interrupted update are removed, the install folder of the previous install is reused.
+;     interrupted update (app.new, app.old, app.failed, update\) are removed, the install folder of the previous install is reused.
 ;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
 ;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe, remote
 ;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
@@ -18,8 +18,9 @@
 ;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
 ;   * Uninstall: removes only what this installer put down (never RMDir /r on $INSTDIR, the user may have chosen a shared folder with /D=),
 ;     removes the Run value, the shortcut and the uninstall key, and NEVER touches %APPDATA%\Mithnah (config, secrets, content, logs).
-; Names of the updater's working folders (app.new, app.old, staging) come from DIRECTOR-VERDICT "Updates"; the journal's location is 6A's
-; and is NOT yet known here (open item: a stale journal must not survive a reinstall).
+; The launcher's working folders (launcher/README.md section 1): app.new, app.old, app.failed and update\ (staging, journal, snapshot,
+; bad-versions.txt, launcher.log). An install or upgrade removes all of them, so a stale journal or staged update can never act on the new
+; tree; the uninstaller removes them too. app\.mithnah-tree (the tree manifest) is part of the staged files (tools/ci/build_installer.ps1).
 Unicode true
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
@@ -160,7 +161,9 @@ Section "Install"
   Call RemoveTree
   StrCpy $0 "$INSTDIR\app.old"
   Call RemoveTree
-  StrCpy $0 "$INSTDIR\staging"
+  StrCpy $0 "$INSTDIR\app.failed"
+  Call RemoveTree
+  StrCpy $0 "$INSTDIR\update"
   Call RemoveTree
   Pop $0
 
@@ -228,7 +231,9 @@ Section "Uninstall"
   Call un.RemoveTree
   StrCpy $0 "$INSTDIR\app.old"
   Call un.RemoveTree
-  StrCpy $0 "$INSTDIR\staging"
+  StrCpy $0 "$INSTDIR\app.failed"
+  Call un.RemoveTree
+  StrCpy $0 "$INSTDIR\update"
   Call un.RemoveTree
   Pop $0
 

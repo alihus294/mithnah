@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Release-side checks and helpers for .mup update packages (work order 6C; standard library + tools/update only).
+
+  mup_tool.py version PKG.mup                       print the manifest version
+  mup_tool.py unpack  FULL.mup OUTDIR               extract a FULL package into OUTDIR (every file hash-checked); refuses a delta
+  mup_tool.py check   PKG.mup APPDIR [--base-dir B] rebuild the tree the package describes (payload + unchanged files taken from B for a
+                                                    delta) and require it to be EXACTLY APPDIR: same files, same sizes, same SHA-512
+Used by .github/workflows/release.yml: the previous release's full package is unpacked to be the base of the delta, and both new packages
+are checked against the staged tree they were built from. Exit 0 = ok, 1 = a check failed, 2 = bad usage/input.
+"""
+
+import argparse
+import hashlib
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "update"))
+import mup  # noqa: E402
+
+
+def _sha(data):
+    return hashlib.sha512(data).hexdigest()
+
+
+def _load(path):
+    pairs = mup.read_zip(path)
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        mup.fail("%s has a duplicate entry" % path)
+    if mup.MANIFEST_ENTRY not in entries:
+        mup.fail("%s has no manifest" % path)
+    import json
+    return json.loads(entries[mup.MANIFEST_ENTRY].decode("utf-8")), entries
+
+
+def _tree_of(root):
+    out = {}
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            full = os.path.join(d, f)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            with open(full, "rb") as fh:
+                data = fh.read()
+            out[rel] = (_sha(data), len(data))
+    return out
+
+
+def rebuild(pkg, base_dir=None):
+    """-> {path: bytes} of the tree the package describes; raises ValueError naming the first problem."""
+    manifest, entries = _load(pkg)
+    out = {}
+    base = _tree_of(base_dir) if base_dir else {}
+    for f in manifest["files"]:
+        p = f["path"]
+        if f["source"] == "package":
+            data = entries.get(mup.PAYLOAD_PREFIX + p)
+            if data is None:
+                raise ValueError("payload missing: %s" % p)
+        elif f["source"] == "base":
+            if p not in base or base[p] != (f["sha512"], f["size"]):
+                raise ValueError("file %s is taken from the base but the base does not hold it unchanged" % p)
+            with open(os.path.join(base_dir, *p.split("/")), "rb") as fh:
+                data = fh.read()
+        else:
+            raise ValueError("unknown source %r for %s" % (f["source"], p))
+        if len(data) != f["size"] or _sha(data) != f["sha512"]:
+            raise ValueError("hash mismatch: %s" % p)
+        out[p] = data
+    return manifest, out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    v = sub.add_parser("version"); v.add_argument("pkg")
+    u = sub.add_parser("unpack"); u.add_argument("pkg"); u.add_argument("outdir")
+    c = sub.add_parser("check"); c.add_argument("pkg"); c.add_argument("appdir"); c.add_argument("--base-dir")
+    a = ap.parse_args(argv)
+    if a.cmd == "version":
+        print(_load(a.pkg)[0]["version"])
+        return 0
+    if a.cmd == "unpack":
+        manifest, _ = _load(a.pkg)
+        if manifest.get("kind") != "full":
+            mup.fail("%s is not a full package (kind=%s)" % (a.pkg, manifest.get("kind")))
+        try:
+            _, tree = rebuild(a.pkg)
+        except ValueError as e:
+            print("INVALID: %s" % e)
+            return 1
+        for p, data in tree.items():
+            dest = os.path.join(a.outdir, *p.split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as fh:
+                fh.write(data)
+        print("unpacked %d files of version %s into %s" % (len(tree), manifest["version"], a.outdir))
+        return 0
+    manifest, _ = _load(a.pkg)
+    if (manifest.get("kind") == "delta") != bool(a.base_dir):
+        mup.fail("a delta package needs --base-dir, a full package must not get one")
+    try:
+        _, tree = rebuild(a.pkg, a.base_dir)
+    except ValueError as e:
+        print("INVALID: %s" % e)
+        return 1
+    want = _tree_of(a.appdir)
+    got = {p: (_sha(d), len(d)) for p, d in tree.items()}
+    if got != want:
+        extra = sorted(set(got) - set(want)); missing = sorted(set(want) - set(got))
+        differ = sorted(p for p in set(got) & set(want) if got[p] != want[p])
+        print("INVALID: package tree differs from %s (only in package: %s; only in tree: %s; differ: %s)" % (a.appdir, extra, missing, differ))
+        return 1
+    print("OK: %s (%s, version %s) rebuilds exactly the %d files of %s" % (a.pkg, manifest["kind"], manifest["version"], len(want), a.appdir))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

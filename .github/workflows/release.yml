@@ -1,68 +1,230 @@
-name: Release (tag-triggered)
-
-# Publishes a new release when a v*.*.* tag is pushed. electron-builder
-# generates the Windows installer, its .blockmap, and latest.yml (the feed
-# electron-updater consumes). All three are attached to the GitHub Release.
+# Mithnah release (work order 6C). Runs when a tag v<major>.<minor>.<patch> is pushed. It builds, tests, packs the content, stages the tree with the SAME
+# script ci.yml uses (tools/ci/stage.ps1), and produces, as a DRAFT release (never published by this workflow):
+#   Mithnah-<ver>-setup.exe                  the per-user installer
+#   Mithnah-<ver>-full.mup                   the full update package (the whole app\ tree)
+#   Mithnah-<prev>-to-<ver>-delta.mup        file-level delta against the previous published release (absent for the first release)
+#   SHA256SUMS                               sha256sum -c compatible, covers the three files above
+# Packages are UNSIGNED (PHASE4-6-ORDERS ruling 14): a device rejects them until the owner signs them offline with tools/update/sign.py and replaces
+# the assets (the release notes say how). The production key never enters this repository or CI. Nothing here pushes, tags or publishes.
+# The old Electron release workflow (electron-builder, latest.yml) is obsolete and was replaced by this file.
+# Every third-party action is pinned by commit SHA (same pins as ci.yml).
+name: release
 
 on:
   push:
     tags:
-      - 'v*.*.*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag to release (e.g. v0.5.0). Must already exist on the repo.'
-        required: true
+      - 'v*'
 
 permissions:
-  contents: write  # needed to create GitHub Releases
+  contents: write   # create / update the DRAFT release and upload its assets
+  actions: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: '5.15.2'
+  AQT_VERSION: '==3.3.0'
 
 jobs:
   release:
-    runs-on: windows-latest
-    timeout-minutes: 40
-
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
+      - name: Tag and project version must agree (the packages and the installer are versioned from CMakeLists.txt)
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::tag '$tag' is not v<major>.<minor>.<patch>"; exit 1;; esac
+          ver="${tag#v}"
+          echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::tag '$tag' is not v<major>.<minor>.<patch>"; exit 1; }
+          cmake_ver="$(sed -n 's/^project(Mithnah VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
+          [ "$cmake_ver" = "$ver" ] || { echo "::error::tag $tag but CMakeLists.txt says VERSION $cmake_ver: bump it first"; exit 1; }
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          echo "releasing $ver from $GITHUB_SHA"
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
-
-      - name: Build renderer
-        run: npm run build
-
-      - name: Package and publish (electron-builder with GitHub provider)
+      - name: Is this commit green in ci.yml? (information for the owner; the checks below run again regardless)
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --x64 --publish always
-        # electron-builder picks up the publish config from package.json
-        # ("github") and uploads the .exe, .exe.blockmap, and latest.yml to
-        # the Release matching the tag. If the Release doesn't exist yet it
-        # creates one as draft; GH_TOKEN has permission via the permissions
-        # block above.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId -q 'length' 2>/dev/null || echo 0)"
+          if [ "$n" = 0 ]; then echo "::warning title=release::no successful ci.yml run for $GITHUB_SHA: this release was not CI-verified on the Windows runner before the tag"; else echo "ci.yml was green for $GITHUB_SHA"; fi
 
-      - name: Compute SHA256 of installer artifacts
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: false
+          setup-python: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: Toolchain report
         shell: pwsh
         run: |
-          Get-ChildItem dist/electron-builder/*.exe |
-            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.Name } |
-            Out-File -FilePath dist/electron-builder/SHA256SUMS.txt -Encoding utf8
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          cmake --version; ninja --version; python --version
+          python -m pip install --disable-pip-version-check pefile==2024.8.26
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tools/content/requirements.txt
+          if ($LASTEXITCODE) { exit 1 }
 
-      - name: Upload SHA256SUMS to release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Content - validate, round trip, pack
+        shell: pwsh
         run: |
-          $tag = "${{ inputs.tag || github.ref_name }}"
-          gh release upload $tag dist/electron-builder/SHA256SUMS.txt --clobber
+          python tools/content/validate.py content/decks --expect 560 --check-reviews --auto-content content/data/auto-content.json
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/content/pack.py check content/decks
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/content/pack.py pack content/decks -o content.pack
+          if ($LASTEXITCODE) { exit 1 }
+          (Get-FileHash content.pack -Algorithm SHA256).Hash
+
+      - name: Configure + build (Release, the W2 flags of ci.yml)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build -j 4
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/ci/assert_pe_floor.py build
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: ctest - the full suite
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Stage - tools/ci/stage.ps1 (the tree ci.yml tested)
+        shell: pwsh
+        run: |
+          .\tools\ci\stage.ps1 -BuildDir build -StageDir stage -ContentPack content.pack
+
+      - name: Installer (NSIS) - tools/ci/build_installer.ps1
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          .\tools\ci\build_installer.ps1 -StageDir stage -OutFile "release\Mithnah-$env:VERSION-setup.exe" -Version $env:VERSION
+
+      - name: Full update package (unsigned) + check that it rebuilds exactly the staged tree
+        shell: bash
+        run: |
+          python tools/update/mkupdate.py full --app-dir stage/app --version "$VERSION" --out "release/Mithnah-$VERSION-full.mup"
+          python tools/ci/mup_tool.py check "release/Mithnah-$VERSION-full.mup" stage/app
+
+      - name: Previous published release (base of the delta)
+        id: prev
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the highest published (not draft, not pre-release) vX.Y.Z below this version
+          prev="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' \
+                  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | { cat; echo "$VERSION"; } | sort -V -u | grep -x -B1 "$VERSION" | head -1 || true)"
+          if [ -z "$prev" ] || [ "$prev" = "$VERSION" ]; then
+            echo "::notice title=delta::no earlier published release: only the full package is produced"
+            echo "prev=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p prev-dl
+          if ! gh release download "v$prev" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$prev-full.mup" --dir prev-dl; then
+            echo "::warning title=delta::release v$prev has no Mithnah-$prev-full.mup asset: no delta is produced"
+            echo "prev=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          python tools/ci/mup_tool.py unpack "prev-dl/Mithnah-$prev-full.mup" prev-tree
+          got="$(python tools/ci/mup_tool.py version "prev-dl/Mithnah-$prev-full.mup")"
+          [ "$got" = "$prev" ] || { echo "::error::Mithnah-$prev-full.mup says version $got"; exit 1; }
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+
+      - name: Delta update package (unsigned) against the previous release + check
+        if: ${{ steps.prev.outputs.prev != '' }}
+        shell: bash
+        env:
+          PREV: ${{ steps.prev.outputs.prev }}
+        run: |
+          out="release/Mithnah-$PREV-to-$VERSION-delta.mup"
+          python tools/update/mkupdate.py delta --app-dir stage/app --base-dir prev-tree --base-version "$PREV" --version "$VERSION" --out "$out"
+          python tools/ci/mup_tool.py check "$out" stage/app --base-dir prev-tree
+          ls -l release
+
+      - name: SHA256SUMS
+        shell: bash
+        run: |
+          cd release
+          sha256sum Mithnah-* > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+          ls -l
+
+      - name: Release notes
+        shell: bash
+        env:
+          PREV: ${{ steps.prev.outputs.prev }}
+        run: |
+          {
+            echo "Mithnah $VERSION (commit $GITHUB_SHA)"
+            echo
+            echo "DRAFT: built by CI, not yet signed. Do not publish before the packages are signed."
+            echo
+            echo "- \`Mithnah-$VERSION-setup.exe\`: installer (per-user; the launcher and app are not signed with a code-signing certificate)"
+            echo "- \`Mithnah-$VERSION-full.mup\`: full update package"
+            if [ -n "$PREV" ]; then echo "- \`Mithnah-$PREV-to-$VERSION-delta.mup\`: delta from $PREV (applies only on a device running $PREV)"; fi
+            echo "- \`SHA256SUMS\`: checksums of the three files as built by CI"
+            echo
+            echo "Signing (owner, offline, production key; ruling 14):"
+            echo
+            echo '```'
+            echo "python tools/update/sign.py --key prod.key --mup Mithnah-$VERSION-full.mup"
+            if [ -n "$PREV" ]; then echo "python tools/update/sign.py --key prod.key --mup Mithnah-$PREV-to-$VERSION-delta.mup"; fi
+            echo "sha256sum Mithnah-* > SHA256SUMS"
+            echo '```'
+            echo
+            echo "Then replace the .mup assets and SHA256SUMS of this draft with the signed ones and publish."
+          } > release/notes.md
+          cat release/notes.md
+
+      - name: Create (or refresh) the DRAFT release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV: ${{ steps.prev.outputs.prev }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          files=("release/Mithnah-$VERSION-setup.exe" "release/Mithnah-$VERSION-full.mup" "release/SHA256SUMS")
+          [ -n "$PREV" ] && files+=("release/Mithnah-$PREV-to-$VERSION-delta.mup")
+          if state="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)"; then
+            [ "$state" = true ] || { echo "::error::release $tag is already published; this workflow only ever writes drafts"; exit 1; }
+            gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file release/notes.md
+          else
+            gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Mithnah $VERSION" --notes-file release/notes.md
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets -q '"draft=\(.isDraft) assets=\([.assets[].name] | join(", "))"'
+
+      - name: Upload the release files as a workflow artifact too (a draft is only visible to repository writers)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: release/
+          if-no-files-found: warn
