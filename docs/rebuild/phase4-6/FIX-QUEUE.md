@@ -24,3 +24,6 @@
    What changed in the server's path in between: 144f13d (storage retries, PIN gate) and 3046cc3 (accept-error resume, eviction, no expiry). No cause is proven. Two things to
    separate: (a) the test's own cliff - the clock stops advancing after 10 steps, so on a slow start the IP back-offs never expire and clients knock up to 400 times; (b) a server
    that is really slow or blocked (blocking saves on the event loop, the 0 ms accept-resume path on Windows). The unanswered phone must be explained before this is called a test defect.
+   Update: failed again in CI 49023283391 (daf1780), same signature, again in run 1: 93619 accepted, phone unanswered, 103 s. Windows history: pass 72d6f98, then fail d8e2ef8, pass
+   e3f2088, fail daf1780. The accepted count is higher than the clients can have tried (at most 400 knocks each), which points at the accept path of 3046cc3. Treated as a product
+   defect until disproved; it also blocks every later Windows step, because ctest runs first.
