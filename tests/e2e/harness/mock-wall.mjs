@@ -80,12 +80,17 @@ function buildDecks() {
 const deckRef = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 const pub = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr, review: d.review }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 
+/** Decision 6 (phase 7): eight paired phones, no time-based expiry. */
+export const MAX_DEVICES = 8;
+
 export class MockWall {
   constructor(opts = {}) {
     this.webDir = opts.webDir || join(repo, 'remote', 'web');
     this.port = opts.port || 0;
     this.host = '127.0.0.1';
     this.devices = new Map();        // survives restart() like secrets.json
+    this.evicted = [];               // names of the devices a ninth pairing removed (the wall tells the operator which one)
+    this._useSeq = 0;                // "recently used" is an order of authentications, never a clock time (protocol 3.2)
     this.violations = [];            // protocol violations seen by the mock (specs assert empty)
     this.commands = [];              // authed commands received: {type, payload}
     this.frames = [];                // every raw frame received
@@ -315,7 +320,6 @@ export class MockWall {
   _pair(c, m) {
     const p = this.pairing, pl = m.payload;
     if (!p) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
-    if (this.devices.size >= 16) return this._refuse(c, m, 'busy', 'عدد الأجهزة المرتبطة كامل', {}, 4401, false);
     if (pl.method === 'qr') {
       const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
@@ -331,6 +335,7 @@ export class MockWall {
     }
     const token = b64url(32);
     const dev = { id: `d_${crypto.randomBytes(8).toString('hex')}`, name: pl.deviceName, tokenHash: sha256(token) };
+    this._evictForNewDevice();   // in the same turn as the new record; nothing is evicted unless the pairing succeeded
     this.devices.set(dev.id, dev);
     this.pairing = { token: b64url(32), code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), attemptsLeft: 5 };
     this.lastPaired = dev.name;
@@ -339,7 +344,20 @@ export class MockWall {
     this._sendSnapshot(c);
   }
 
+  /** Decision 6: at most MAX_DEVICES paired phones; a ninth evicts the least recently used one (one that is not connected, unless all are). */
+  _evictForNewDevice() {
+    while (this.devices.size >= MAX_DEVICES) {
+      const all = [...this.devices.values()];
+      const idle = all.filter((d) => ![...this.conns].some((x) => x.authed && x.deviceId === d.id));
+      const pool = idle.length ? idle : all;
+      const victim = pool.reduce((a, b) => ((a.useSeq || 0) <= (b.useSeq || 0) ? a : b));
+      this.evicted.push(victim.name);
+      this.revoke(victim.id);
+    }
+  }
+
   _authed(c, dev) {
+    dev.useSeq = ++this._useSeq;
     c.authed = true; c.deviceId = dev.id; clearTimeout(c.timer);
     this.ipFailures.delete(c.ip);
     dev.lastSeenAt = Date.now();

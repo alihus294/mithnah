@@ -21,7 +21,7 @@ pairing (QR fragment cleared at once and never stored; 6-digit code in three dig
 resume after reload; revoked token), home, every control (slideshow next/prev/first/last/goto/blank/close, tracker open/rakahs/next/prev/reset/close,
 two-tap), library (tabs, paging by 60, folded search, open on the wall), settings (announcement edit with cleaning and 240 limit, Hijri correction, city
 search, far-move confirmation, manual coordinates, time sync, forget this phone), reconnect (revoke, restart, wall down, 4409, 4503, mute socket), and
-the page itself: every request and socket stays on the wall's origin, no CSP violation, targets of at least 52 px, no horizontal overflow, hostile text
+the mock wall's device rule (`unit/mock-wall.test.mjs`: eight phones, a ninth pairing evicts the least recently used, no "busy" refusal, no expiry by time; phase 7 decision 6), the four removed settings staying off the page (`unit/static.test.mjs`), and the page itself: every request and socket stays on the wall's origin, no CSP violation, targets of at least 52 px, no horizontal overflow, hostile text
 shown as text. Specs marked `requireMock` need controls only the mock has (hold pushes, inject a push at a chosen rev, mute a socket) and are skipped on
 the testhost.
 

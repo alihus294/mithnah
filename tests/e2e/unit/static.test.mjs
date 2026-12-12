@@ -67,3 +67,12 @@ test('js: ES2015 only (no optional chaining, nullish, async, modules) for older 
     assert.ok(!/\basync\b|\bawait\b|^\s*import\s|^\s*export\s/m.test(s), `${f}: async/modules`);
   }
 });
+
+test('the four removed settings (decision 3) are not on the page: no switch, no label, no command', () => {
+  const all = files.map((f) => stripComments(read(f))).join('\n');
+  for (const gone of [/autoLaunch/i, /kioskLock/i, /qiblaDisplay/i, /ramadanCountdown/i, /قبلة|القبلة/, /رمضان/, /التشغيل التلقائي|بدء التشغيل/, /قفل (الشاشة|الكشك)/]) {
+    assert.ok(!gone.test(all), `still on the page: ${gone}`);
+  }
+  // the only switch on the settings tab is the announcement's own
+  assert.deepEqual([...read('index.html').matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map((m) => /id="([^"]+)"/.exec(m[0])[1]), ['ann-enabled']);
+});
