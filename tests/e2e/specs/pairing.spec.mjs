@@ -1,0 +1,135 @@
+import { test, expect, pairByFragment, pairByCode, toArabic, toPersian, requireMock } from '../harness/fixtures.mjs';
+
+test('pairs by the QR fragment, clears it at once and never stores it', async ({ page, wall }) => {
+  const { token } = await wall.openPairing();
+  await page.goto(`${wall.url}#p=${token}`);
+  await expect(page.locator('#screen-app')).toBeVisible();
+  await expect(page.locator('#conn')).toHaveText('متصل');
+
+  // the fragment is gone from the address bar and from the history entry
+  expect(page.url()).toBe(wall.url);
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  // the pair token is nowhere in page storage or cookies; only the device token is stored
+  const dump = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
+  expect(dump).not.toContain(token);
+  const stored = await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'));
+  expect(stored).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(page.url()).not.toContain(stored);
+  expect(await wall.deviceCount()).toBe(1);
+  // going back does not bring the fragment back
+  await page.goBack().catch(() => {});
+  expect(await page.evaluate(() => location.hash)).toBe('');
+});
+
+test('QR pairing sends the token once, inside auth.pair, with a valid default device name', async ({ page, wall }) => {
+  test.skip(wall.kind !== 'mock', 'reads the mock frame log');
+  const token = await pairByFragment(page, wall);
+  const frames = wall.mock.frames;
+  expect(frames).toHaveLength(1);
+  const m = JSON.parse(frames[0]);
+  expect(m.type).toBe('auth.pair');
+  expect(m.payload.method).toBe('qr');
+  expect(m.payload.pairToken).toBe(token);
+  expect(m.payload.deviceName).toMatch(/^هاتف [٠-٩]{3}$/);
+  expect(wall.mock.httpRequests.every((r) => !r.url.includes('?') && !r.url.includes('#'))).toBe(true);
+});
+
+test('pairs by typing the 6-digit code (ASCII, Arabic-Indic and Persian digits all work)', async ({ page, wall }) => {
+  await pairByCode(page, wall, { convert: toArabic });
+  await expect(page.locator('#set-device')).not.toHaveText('—');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await pairByCode(page, wall, { convert: toPersian });
+  expect(await wall.deviceCount()).toBe(2);
+});
+
+test('the device name field is cleaned of invisible characters before sending', async ({ page, wall }) => {
+  test.skip(wall.kind !== 'mock', 'reads the mock frame log');
+  await pairByCode(page, wall, { name: '‏  هاتف الإمام‎ ' });
+  const m = JSON.parse(wall.mock.frames[0]);
+  expect(m.payload.deviceName).toBe('هاتف الإمام');
+  await expect(page.locator('#set-device')).toHaveText('هاتف الإمام');
+});
+
+test('a wrong code shows the attempts left and a right code still works afterwards', async ({ page, wall }) => {
+  const { code } = await wall.openPairing();
+  await page.goto(wall.url);
+  const wrong = code === '000000' ? '111111' : '000000';
+  await page.fill('#pair-code', wrong);
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status')).toContainText('المحاولات المتبقية: ٤');
+  await expect(page.locator('#pair-submit')).toBeEnabled();
+  await page.fill('#pair-code', code);
+  await page.click('#pair-submit');
+  await expect(page.locator('#screen-app')).toBeVisible();
+});
+
+test('a short code is refused on the page without contacting the wall', async ({ page, wall }) => {
+  await wall.openPairing();
+  await page.goto(wall.url);
+  await page.fill('#pair-code', '123');
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status')).toContainText('ستة أرقام');
+  if (wall.kind === 'mock') expect(wall.mock.frames).toHaveLength(0);
+});
+
+test('pairing closed on the wall: the QR route shows the friendly message and the form stays usable', async ({ page, wall }) => {
+  await page.goto(`${wall.url}#p=${'A'.repeat(43)}`);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await expect(page.locator('#pair-status')).toContainText('انتهى رمز الربط');
+  await expect(page.locator('#pair-submit')).toBeEnabled();
+  expect(page.url()).toBe(wall.url);
+});
+
+test('a malformed fragment is ignored and removed', async ({ page, wall }) => {
+  await page.goto(`${wall.url}#p=short`);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  expect(page.url()).toBe(wall.url);
+  if (wall.kind === 'mock') expect(wall.mock.frames).toHaveLength(0);
+});
+
+test('five wrong codes lock the code, the next try is rate limited and the button waits', async ({ page, wall }) => {
+  requireMock(test);
+  const { code } = await wall.openPairing();
+  await page.goto(wall.url);
+  const wrong = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) {
+    await page.fill('#pair-code', wrong);
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-submit')).toBeEnabled();
+  }
+  await expect(page.locator('#pair-status')).toContainText('أُغلق');
+  await page.fill('#pair-code', wrong);
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status')).toContainText('ثانية');
+  await expect(page.locator('#pair-submit')).toBeDisabled();
+});
+
+test('a paired phone resumes after a reload without asking again', async ({ page, wall }) => {
+  await pairByFragment(page, wall);
+  await page.reload();
+  await expect(page.locator('#screen-app')).toBeVisible();
+  await expect(page.locator('#conn')).toHaveText('متصل');
+  if (wall.kind === 'mock') {
+    const types = wall.mock.frames.map((f) => JSON.parse(f).type);
+    expect(types.filter((t) => t === 'auth.resume')).toHaveLength(1);
+    // the device token is only ever in the first frame of a resume, never in a URL
+    expect(wall.mock.httpRequests.every((r) => !r.url.includes('mithnah') && !r.url.includes('?'))).toBe(true);
+  }
+});
+
+test('a token the wall no longer knows sends the phone back to pairing, with no retry loop', async ({ page, wall }) => {
+  await pairByFragment(page, wall);
+  await page.goto('about:blank');
+  await wall.revoke();
+  await page.goto(wall.url);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+  expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).toBeNull();
+  if (wall.kind === 'mock') {
+    const before = wall.mock.frames.length;
+    await page.waitForTimeout(2500);
+    expect(wall.mock.frames.length).toBe(before);
+  }
+});

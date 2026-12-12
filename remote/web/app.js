@@ -1,0 +1,868 @@
+/* Mithnah phone page: UI, socket and commands. Protocol: remote/protocol/README.md.
+ * Rules this file follows:
+ *  - text goes in with textContent only (never innerHTML);
+ *  - the #p= pairing fragment is read first, removed at once and never stored (3.1);
+ *  - the device token is in localStorage only and travels only inside auth.resume (3.1);
+ *  - a socket is opened only when there is an auth message to send as its first frame (3.3);
+ *  - close 4401/4403: no automatic reconnect; 4409: reconnect button only; 4503: wait (3.3);
+ *  - pushes are applied per topic by rev (2). */
+(function () {
+  'use strict';
+  var C = window.MithnahCore;
+
+  var LS_TOKEN = 'mithnah.deviceToken';
+  var LS_NAME = 'mithnah.deviceName';
+  var REQUEST_TIMEOUT_MS = 10000;
+  var PROBE_TIMEOUT_MS = 4000;
+  var LIB_PAGE = 60;
+
+  var PRAYER_AR = { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء', midnight: 'منتصف الليل' };
+  var LIST_PRAYERS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'midnight'];
+  var EVENT_KIND_AR = { shahadah: 'شهادة', wiladah: 'ولادة', eid: 'عيد', significant: 'مناسبة' };
+  var TRACKER_PRAYER_AR = { fajr: 'الفجر', dhuhr: 'الظهر', jumuah: 'الجمعة', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---------------------------------------------------------------- storage
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+
+  // ---------------------------------------------------------------- state
+  var sock = null;            // current WebSocket
+  var authed = false;         // the current socket passed auth
+  var authMode = null;        // 'resume' | 'pair'
+  var authReplyErr = null;    // last pre-auth error received on this socket
+  var closingReason = null;   // from session.closing
+  var pending = {};           // id -> {cb, timer}
+  var revs = new C.RevTracker();
+  var data = { dashboard: null, slideshow: null, tracker: null };
+  var skewMs = 0;             // wall clock minus phone clock
+  var attempt = 0;            // reconnect attempt counter
+  var reconnectTimer = null;
+  var probeTimer = null;
+  var manualStop = false;     // no automatic reconnect (4409, 4401 after rate limit)
+  var currentScreen = null;
+  var lastRetryAfter = 0;
+
+  // ---------------------------------------------------------------- UI helpers
+  var toastTimer = null;
+  function toast(text, isErr) {
+    var t = $('toast');
+    t.textContent = text;
+    t.className = 'toast show' + (isErr ? ' err' : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
+  }
+
+  function showScreen(name) {
+    currentScreen = name;
+    $('screen-pair').hidden = name !== 'pair';
+    $('screen-app').hidden = name !== 'app';
+  }
+
+  function setConn(text, bad, showBtn) {
+    var c = $('conn');
+    c.textContent = text;
+    c.className = 'conn' + (bad ? ' bad' : '');
+    $('btn-reconnect').hidden = !showBtn;
+  }
+
+  function pairStatus(text, isErr) {
+    var s = $('pair-status');
+    s.textContent = text;
+    s.className = 'status' + (isErr ? ' err' : '');
+  }
+
+  // A button ignores taps while its own request is still in flight (a double tap sends once).
+  var busy = {};
+  function inFlight(key) { return !!(busy[key] && pending[busy[key]]); }
+  function onTap(id, fn) {
+    var el = $(id);
+    el.addEventListener('click', function () {
+      if (inFlight(id)) return;
+      var rid = fn(el);
+      if (typeof rid === 'string') busy[id] = rid;
+    });
+  }
+
+  // Two-tap confirm for destructive actions: the first tap arms the button, the second acts.
+  function onTwoTap(id, armedLabel, fn) {
+    var el = $(id);
+    var label = el.textContent;
+    var timer = null;
+    function disarm() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      el.classList.remove('armed');
+      el.textContent = label;
+    }
+    el.addEventListener('click', function () {
+      if (el.classList.contains('armed')) { disarm(); fn(el); return; }
+      el.classList.add('armed');
+      el.textContent = armedLabel;
+      timer = setTimeout(disarm, 4000);
+    });
+    el.addEventListener('blur', disarm);
+  }
+
+  var pairBlockTimer = null;   // set while the wall asked this phone to wait
+
+  // ---------------------------------------------------------------- socket
+  function wsUrl() {
+    return (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws';
+  }
+
+  function failPending(text) {
+    var ids = Object.keys(pending);
+    for (var i = 0; i < ids.length; i++) clearTimeout(pending[ids[i]].timer);
+    pending = {};
+    if (ids.length && text) toast(text, true);
+  }
+
+  function clearTimers() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+  }
+
+  function detach(ws) {
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch (e) { /* ignore */ }
+  }
+
+  /** Opens a socket and sends authMsg as its first frame. */
+  function openSocket(authMsg) {
+    clearTimers();
+    detach(sock);
+    sock = null;
+    authed = false;
+    authReplyErr = null;
+    closingReason = null;
+    authMode = authMsg.type === 'auth.resume' ? 'resume' : 'pair';
+    var ws;
+    try { ws = new WebSocket(wsUrl()); } catch (e) { onSocketClosed(null, 1006); return; }
+    sock = ws;
+    ws.onopen = function () {
+      if (ws !== sock) return;
+      try { ws.send(JSON.stringify(authMsg)); } catch (e) { /* onclose follows */ }
+    };
+    ws.onmessage = function (ev) { if (ws === sock) onFrame(ev.data); };
+    ws.onclose = function (ev) { if (ws === sock) onSocketClosed(ws, ev.code); };
+    ws.onerror = function () { /* onclose carries the outcome */ };
+  }
+
+  function resumeNow() {
+    var token = lsGet(LS_TOKEN);
+    if (!token) { showPair(); return; }
+    manualStop = false;
+    setConn('جاري الاتصال…', true, false);
+    openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
+  }
+
+  function scheduleReconnect(ms) {
+    clearTimers();
+    setConn('انقطع الاتصال، جاري إعادة المحاولة…', true, false);
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
+  }
+
+  function onSocketClosed(ws, code) {
+    var wasAuthed = authed;
+    var mode = authMode;
+    sock = null;
+    authed = false;
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    failPending(wasAuthed ? 'انقطع الاتصال قبل وصول الرد' : null);
+
+    if (mode === 'pair' && !wasAuthed) {
+      // pairing attempt ended: the reply (if any) was already shown
+      if (!pairBlockTimer) $('pair-submit').disabled = false;
+      if (!authReplyErr) pairStatus('تعذّر الاتصال بالشاشة. تأكد أنك على شبكة المسجد ثم حاول مرة أخرى.', true);
+      return;
+    }
+
+    var action = C.closeAction(code);
+    if (action === 'pair') {
+      if (code === 4403 || (authReplyErr && authReplyErr.code === 'auth_failed')) {
+        lsDel(LS_TOKEN);
+        clearWallState();
+        showPair(closingReason === 'forgotten'
+          ? 'تم فصل هذا الهاتف. اربطه من جديد عند الحاجة.'
+          : (code === 4403
+            ? 'أُلغي ربط هذا الهاتف من الشاشة. اربطه من جديد.'
+            : 'انتهت صلاحية الربط. اربط الهاتف من جديد.'));
+      } else {
+        // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
+        manualStop = true;
+        var wait = (authReplyErr && authReplyErr.retryAfterSec) ? ' بعد ' + C.formatRetry(authReplyErr.retryAfterSec) : '';
+        setConn('تعذّر الدخول، حاول' + wait + '.', true, true);
+      }
+      return;
+    }
+    if (action === 'manual') {
+      manualStop = true;
+      setConn(closingReason === 'evicted'
+        ? 'فُصل هذا الهاتف لإفساح المجال لجهاز آخر.'
+        : 'فُتحت الصفحة من مكان آخر على هذا الهاتف.', true, true);
+      return;
+    }
+    if (action === 'wait') {
+      var sec = (authReplyErr && authReplyErr.retryAfterSec) || lastRetryAfter || 10;
+      lastRetryAfter = sec;
+      attempt++;
+      scheduleReconnect(Math.max(sec * 1000, C.backoffDelay(attempt - 1)));
+      return;
+    }
+    attempt++;
+    scheduleReconnect(C.backoffDelay(attempt - 1));
+  }
+
+  function reconnectSoon() {
+    // network came back or the page became visible
+    if (manualStop || currentScreen === 'pair') return;
+    if (sock || !lsGet(LS_TOKEN)) return;
+    attempt = 0;
+    resumeNow();
+  }
+
+  // ---------------------------------------------------------------- frames
+  function sendRaw(msg) {
+    if (!sock || sock.readyState !== 1) return false;
+    try { sock.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
+  }
+
+  /** Sends a command; cb(msg) gets the direct reply (ack, error or a typed result). */
+  function send(type, payload, cb) {
+    if (!authed) { toast('لا يوجد اتصال بالشاشة', true); return null; }
+    var id = C.newId('c');
+    var msg = { v: 1, type: type, id: id, payload: payload || {} };
+    if (!sendRaw(msg)) { toast('لا يوجد اتصال بالشاشة', true); return null; }
+    var timer = setTimeout(function () {
+      if (pending[id]) {
+        delete pending[id];
+        toast('لم تصل استجابة من الشاشة', true);
+      }
+    }, REQUEST_TIMEOUT_MS);
+    pending[id] = { cb: cb || null, timer: timer, type: type };
+    return id;
+  }
+
+  function errorText(m) {
+    var p = m.payload;
+    var t = p.messageAr || 'حدث خطأ';
+    if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (' + C.formatRetry(p.retryAfterSec) + ')';
+    return t;
+  }
+
+  /** A command with the standard reaction: ok text on ack, messageAr on error. */
+  function cmd(type, payload, okText, onResult) {
+    return send(type, payload, function (m) {
+      if (m.type === 'error') {
+        if (onResult && onResult(m) === true) return;
+        toast(errorText(m), true);
+      } else {
+        if (okText) toast(okText, false);
+        if (onResult) onResult(m);
+      }
+    });
+  }
+
+  function onFrame(text) {
+    var r = C.strictParse(String(text));
+    if (!r.ok) return;                       // not a conforming frame: ignore
+    var m = C.checkEnvelope(r.value);
+    if (!m) return;
+    var p = m.payload;
+    switch (m.type) {
+      case 'auth.paired':
+        lsSet(LS_TOKEN, p.deviceToken);
+        lsSet(LS_NAME, p.deviceName);
+        data.deviceName = p.deviceName;
+        onAuthed(p);
+        break;
+      case 'auth.ok':
+        data.deviceName = p.deviceName;
+        onAuthed(p);
+        break;
+      case 'state.snapshot': onSnapshot(m); break;
+      case 'state.dashboard':
+        if (revs.acceptPush('dashboard', p.epoch, p.rev)) { setDashboard(p.dashboard); }
+        break;
+      case 'state.slideshow':
+        if (revs.acceptPush('slideshow', p.epoch, p.rev)) { data.slideshow = p.slideshow; renderControls(); }
+        break;
+      case 'state.tracker':
+        if (revs.acceptPush('tracker', p.epoch, p.rev)) { data.tracker = p.tracker; renderControls(); }
+        break;
+      case 'session.closing':
+        closingReason = p.reason;
+        break;
+      case 'error':
+        if (!authed) {
+          authReplyErr = p;
+          if (authMode === 'pair') onPairError(p);
+          break;
+        }
+        // fall through
+      case 'ack':
+      case 'library.result':
+      case 'location.cities':
+      case 'time.synced':
+        if (m.re && pending[m.re]) {
+          var rec = pending[m.re];
+          delete pending[m.re];
+          clearTimeout(rec.timer);
+          if (rec.cb) rec.cb(m);
+        } else if (m.type === 'error') {
+          toast(errorText(m), true);
+        }
+        break;
+      default: break;
+    }
+  }
+
+  function onAuthed(p) {
+    authed = true;
+    attempt = 0;
+    manualStop = false;
+    if (revs.epoch !== null && revs.epoch !== p.epoch) { revs.reset(); }
+    showScreen('app');
+    setConn('متصل', false, false);
+    $('set-device').textContent = data.deviceName || '—';
+    pairStatus('', false);
+  }
+
+  function onSnapshot(m) {
+    var p = m.payload;
+    var take = revs.acceptSnapshot(p.epoch, p.rev);
+    if (take.dashboard) setDashboard(p.dashboard);
+    if (take.slideshow) data.slideshow = p.slideshow;
+    if (take.tracker) data.tracker = p.tracker;
+    renderControls();
+    if (m.re && pending[m.re]) {
+      var rec = pending[m.re];
+      delete pending[m.re];
+      clearTimeout(rec.timer);
+      if (rec.cb) rec.cb(m);
+    }
+    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    // library data may be stale after a reconnect with a new epoch
+    if (!lib.loaded && currentTab === 'lib') loadLib(true);
+  }
+
+  function clearWallState() {
+    data.dashboard = data.slideshow = data.tracker = null;
+    revs.reset();
+    lib.items = []; lib.total = 0; lib.loaded = false;
+  }
+
+  // ---------------------------------------------------------------- pairing screen
+  function showPair(message) {
+    showScreen('pair');
+    clearTimers();
+    detach(sock);
+    sock = null;
+    authed = false;
+    $('pair-submit').disabled = false;
+    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    if (message) pairStatus(message, true); else pairStatus('', false);
+  }
+
+  function onPairError(p) {
+    var t = p.messageAr || 'تعذّر الربط';
+    if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
+      t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
+    }
+    pairStatus(t, true);
+    if (p.retryAfterSec) {
+      var left = p.retryAfterSec;
+      $('pair-submit').disabled = true;
+      if (pairBlockTimer) clearInterval(pairBlockTimer);
+      pairBlockTimer = setInterval(function () {
+        left--;
+        if (left <= 0) {
+          clearInterval(pairBlockTimer); pairBlockTimer = null;
+          $('pair-submit').disabled = false;
+          pairStatus('يمكنك المحاولة الآن.', false);
+        } else {
+          pairStatus(t + ' — المحاولة بعد ' + C.formatRetry(left), true);
+        }
+      }, 1000);
+    }
+  }
+
+  function pairName() {
+    var n = C.sanitizeWallText($('pair-name').value);
+    if (!n || !C.hasLetterOrDigit(n)) n = C.defaultDeviceName();
+    n = C.clipCodePoints(n, 40);
+    lsSet(LS_NAME, n);
+    return n;
+  }
+
+  function startQrPairing(token) {
+    showScreen('pair');
+    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    $('pair-submit').disabled = true;
+    pairStatus('جاري ربط الهاتف…', false);
+    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });
+  }
+
+  $('pair-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if ($('pair-submit').disabled) return;
+    var code = C.cleanCode($('pair-code').value);
+    if (code.length !== 6) { pairStatus('اكتب الرمز المكوّن من ستة أرقام الظاهر على الشاشة.', true); return; }
+    $('pair-submit').disabled = true;
+    pairStatus('جاري ربط الهاتف…', false);
+    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: pairName() } });
+  });
+
+  // ---------------------------------------------------------------- tabs
+  var currentTab = 'home';
+  function switchTab(name) {
+    currentTab = name;
+    var tabs = ['home', 'ctrl', 'lib', 'set'];
+    for (var i = 0; i < tabs.length; i++) {
+      $('panel-' + tabs[i]).hidden = tabs[i] !== name;
+      $('tab-' + tabs[i]).setAttribute('aria-selected', tabs[i] === name ? 'true' : 'false');
+    }
+    if (name === 'lib' && !lib.loaded) loadLib(true);
+    window.scrollTo(0, 0);
+  }
+  var navBtns = document.querySelectorAll('[data-tab]');
+  for (var ni = 0; ni < navBtns.length; ni++) {
+    navBtns[ni].addEventListener('click', function (ev) { switchTab(ev.currentTarget.getAttribute('data-tab')); });
+  }
+
+  // ---------------------------------------------------------------- home
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function mk(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function wallNow() { return Date.now() + skewMs; }
+
+  function setDashboard(d) {
+    data.dashboard = d;
+    skewMs = d.serverTimeUtcMs - Date.now();
+    renderHome();
+    renderSettings();
+  }
+
+  function hijriText(h) {
+    return C.toArabicDigits(h.day) + ' ' + h.monthNameAr + ' ' + C.toArabicDigits(h.year) + ' هـ';
+  }
+
+  function renderHome() {
+    var d = data.dashboard;
+    if (!d) return;
+    $('mosque-name').textContent = d.mosque.nameAr || 'مئذنة';
+    var pr = d.prayer;
+    var next = pr.next;
+    $('next-name').textContent = next ? PRAYER_AR[next.name] : '—';
+    $('next-time').textContent = next ? C.formatLocal(next.local, d.clockFormat) : '—';
+    if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'مواقيت الصلاة غير متاحة';
+    tickCountdown();
+
+    var warn = $('warn');
+    if (d.clockWarning === 'tz_mismatch') { warn.hidden = false; warn.textContent = 'المنطقة الزمنية لحاسوب الشاشة تختلف عن موقع المسجد. اضغط للمراجعة.'; }
+    else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = 'ساعة حاسوب الشاشة متأخرة. اضغط لاقتراح وقت هذا الهاتف.'; }
+    else warn.hidden = true;
+
+    var ev = $('events-today-list');
+    clear(ev);
+    $('events-today').hidden = d.eventsToday.length === 0;
+    for (var i = 0; i < d.eventsToday.length; i++) {
+      var e = d.eventsToday[i];
+      var li = mk('li');
+      li.appendChild(mk('span', 'when', (EVENT_KIND_AR[e.kind] || 'مناسبة') + ': '));
+      li.appendChild(mk('span', null, e.titleAr));
+      ev.appendChild(li);
+    }
+
+    $('hijri-date').textContent = hijriText(d.hijri);
+
+    var list = $('prayer-list');
+    clear(list);
+    if (pr.status === 'ok' && pr.times) {
+      for (var k = 0; k < LIST_PRAYERS.length; k++) {
+        var name = LIST_PRAYERS[k];
+        var row = mk('div', 'p' + (next && next.name === name ? ' next' : ''));
+        row.appendChild(mk('span', null, PRAYER_AR[name]));
+        row.appendChild(mk('span', null, C.formatLocal(pr.times[name].local, d.clockFormat)));
+        list.appendChild(row);
+      }
+    } else {
+      list.appendChild(mk('div', 'muted', 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.'));
+    }
+
+    var up = $('upcoming-list');
+    clear(up);
+    $('upcoming').hidden = d.upcoming.length === 0;
+    for (var j = 0; j < d.upcoming.length; j++) {
+      var u = d.upcoming[j];
+      var l2 = mk('li');
+      l2.appendChild(mk('div', null, u.titleAr));
+      l2.appendChild(mk('div', 'when', u.daysAway === 0 ? 'اليوم' : (u.daysAway === 1 ? 'غدًا' : 'بعد ' + C.toArabicDigits(u.daysAway) + ' يومًا')));
+      up.appendChild(l2);
+    }
+  }
+
+  function tickCountdown() {
+    var d = data.dashboard;
+    if (!d || !d.prayer.next) return;
+    $('next-countdown').textContent = C.formatCountdown(d.prayer.next.utcMs - wallNow());
+  }
+  setInterval(tickCountdown, 1000);
+
+  onTap('warn', function () { switchTab('set'); });
+
+  // ---------------------------------------------------------------- controls
+  function setBtn(id, enabled) { $(id).disabled = !enabled; }
+
+  function renderControls() {
+    var s = data.slideshow;
+    var has = !!(s && s.active && s.deck);
+    $('ss-title').textContent = has ? s.deck.titleAr : 'لا يوجد عرض مفتوح';
+    $('ss-page').textContent = has ? 'الصفحة ' + C.toArabicDigits(s.page + 1) + ' من ' + C.toArabicDigits(s.pageCount) + (s.blanked ? ' — الشاشة سوداء' : '') : '';
+    $('ss-hint').hidden = has;
+    var ids = ['ss-prev', 'ss-next', 'ss-first', 'ss-last', 'ss-goto', 'ss-blank', 'ss-close'];
+    for (var i = 0; i < ids.length; i++) setBtn(ids[i], has);
+    $('ss-goto-input').disabled = !has;
+    $('ss-blank').setAttribute('aria-pressed', has && s.blanked ? 'true' : 'false');
+    $('ss-blank').textContent = has && s.blanked ? 'إظهار الشاشة' : 'شاشة سوداء';
+
+    var t = data.tracker;
+    var open = !!(t && t.open);
+    var txt = 'المتابعة مغلقة';
+    if (open) {
+      txt = t.phase === 'tasbih' ? 'تسبيح الزهراء' : 'الركعة ' + C.toArabicDigits(t.rakah) + ' من ' + C.toArabicDigits(t.rakahs);
+      if (t.prayer && TRACKER_PRAYER_AR[t.prayer]) txt += ' — ' + TRACKER_PRAYER_AR[t.prayer];
+      if (t.displayOnly) txt += ' (عرض فقط)';
+    }
+    $('tr-status').textContent = txt;
+    var tids = ['tr-close', 'tr-prev', 'tr-next', 'tr-reset'];
+    for (var k = 0; k < tids.length; k++) setBtn(tids[k], open);
+    var rb = document.querySelectorAll('[data-rakahs]');
+    for (var r = 0; r < rb.length; r++) {
+      rb[r].setAttribute('aria-pressed', t && Number(rb[r].getAttribute('data-rakahs')) === t.rakahs ? 'true' : 'false');
+    }
+  }
+
+  function rev(topic) { return revs.last[topic]; }
+
+  onTap('ss-prev', function () { return cmd('slideshow.prev', {}); });
+  onTap('ss-next', function () { return cmd('slideshow.next', {}); });
+  onTap('ss-first', function () { return cmd('slideshow.first', {}); });
+  onTap('ss-last', function () { return cmd('slideshow.last', {}); });
+  onTap('ss-blank', function () {
+    var s = data.slideshow;
+    return cmd('slideshow.blank', { on: !(s && s.blanked) });     // explicit, never a blind toggle
+  });
+  onTap('ss-goto', function () {
+    var n = parseInt(C.toAsciiDigits($('ss-goto-input').value).replace(/[^0-9]/g, ''), 10);
+    var s = data.slideshow;
+    if (!isFinite(n) || n < 1) { toast('اكتب رقم الصفحة', true); return; }
+    if (s && n > s.pageCount) n = s.pageCount;
+    return cmd('slideshow.goto', { page: n - 1 }, null, function (m) { if (m.type !== 'error') $('ss-goto-input').value = ''; });
+  });
+  onTwoTap('ss-close', 'اضغط مرة أخرى للإنهاء', function () {
+    cmd('slideshow.close', { ifRev: rev('slideshow') });
+  });
+
+  onTap('tr-open', function () { return cmd('tracker.open', {}); });
+  onTap('tr-prev', function () { return cmd('tracker.prev', {}); });
+  onTap('tr-next', function () { return cmd('tracker.next', {}); });
+  onTwoTap('tr-close', 'اضغط مرة أخرى للإغلاق', function () { cmd('tracker.close', { ifRev: rev('tracker') }); });
+  onTwoTap('tr-reset', 'اضغط مرة أخرى للإعادة', function () { cmd('tracker.reset', { ifRev: rev('tracker') }); });
+  var rakahBtns = document.querySelectorAll('[data-rakahs]');
+  for (var ri = 0; ri < rakahBtns.length; ri++) {
+    rakahBtns[ri].addEventListener('click', function (ev) {
+      var n = Number(ev.currentTarget.getAttribute('data-rakahs'));
+      if (data.tracker && data.tracker.open) cmd('tracker.setRakahs', { rakahs: n });
+      else cmd('tracker.open', { rakahs: n });
+    });
+  }
+
+  // ---------------------------------------------------------------- library
+  var lib = { kind: 'dua', query: '', items: [], total: 0, reqId: null, loaded: false };
+  var libTimer = null;
+
+  function loadLib(reset) {
+    if (!authed) return;
+    if (reset) { lib.items = []; lib.total = 0; }
+    var q = C.sanitizeWallText($('lib-search').value);
+    lib.query = q;
+    var offset = lib.items.length;
+    var payload = q
+      ? { query: C.clipCodePoints(q, 80), kind: lib.kind, offset: offset, limit: LIB_PAGE }
+      : { kind: lib.kind, offset: offset, limit: LIB_PAGE };
+    var myKind = lib.kind;
+    var id = send(q ? 'library.search' : 'library.browse', payload, function (m) {
+      if (m.type === 'error') { toast(errorText(m), true); return; }
+      if (lib.reqId !== id || lib.kind !== myKind) return;    // superseded by a newer request
+      var p = m.payload;
+      lib.items = lib.items.concat(p.items);
+      lib.total = p.total;
+      lib.loaded = true;
+      renderLib();
+    });
+    lib.reqId = id;
+    if (reset) renderLib();
+    return id;
+  }
+
+  function renderLib() {
+    var list = $('lib-list');
+    clear(list);
+    for (var i = 0; i < lib.items.length; i++) {
+      var it = lib.items[i];
+      var li = mk('li');
+      var b = mk('button', 'item');
+      b.type = 'button';
+      var t = mk('div', 'item__t', it.titleAr);
+      if (it.review === 'unreviewed') t.appendChild(mk('span', 'item__b', 'غير مراجع'));
+      b.appendChild(t);
+      if (it.subtitleAr) b.appendChild(mk('div', 'item__s', it.subtitleAr));
+      b.setAttribute('data-deck-id', it.id);
+      b.setAttribute('data-deck-kind', it.kind);
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    $('lib-count').textContent = lib.loaded ? ('العدد: ' + C.toArabicDigits(lib.total)) : '';
+    $('lib-empty').hidden = !(lib.loaded && lib.items.length === 0);
+    $('lib-more').hidden = !(lib.items.length < lib.total);
+  }
+
+  $('lib-list').addEventListener('click', function (ev) {
+    var b = ev.target;
+    while (b && b !== this && !(b.getAttribute && b.getAttribute('data-deck-id'))) b = b.parentNode;
+    if (!b || b === this) return;
+    if (inFlight('lib')) return;
+    var title = b.querySelector('.item__t');
+    var name = title ? title.firstChild.nodeValue : '';
+    busy.lib = cmd('library.open', { kind: b.getAttribute('data-deck-kind'), id: b.getAttribute('data-deck-id') }, 'فُتح على الشاشة: ' + name);
+  });
+  onTap('lib-more', function () { return loadLib(false); });
+  var tabBtns = document.querySelectorAll('[data-libtab]');
+  for (var ti = 0; ti < tabBtns.length; ti++) {
+    tabBtns[ti].addEventListener('click', function (ev) {
+      lib.kind = ev.currentTarget.getAttribute('data-libtab');
+      for (var j = 0; j < tabBtns.length; j++) tabBtns[j].setAttribute('aria-pressed', tabBtns[j] === ev.currentTarget ? 'true' : 'false');
+      loadLib(true);
+    });
+  }
+  $('lib-search').addEventListener('input', function () {
+    if (libTimer) clearTimeout(libTimer);
+    libTimer = setTimeout(function () { loadLib(true); }, 350);
+  });
+
+  // ---------------------------------------------------------------- settings
+  var annDirty = false;
+
+  function updateAnnCount() {
+    $('ann-count').textContent = C.toArabicDigits(C.codePointLength($('ann-text').value)) + ' / ' + C.toArabicDigits(240);
+  }
+
+  function renderSettings() {
+    var d = data.dashboard;
+    if (!d) return;
+    $('set-mosque').textContent = d.mosque.nameAr || '—';
+    $('set-imam').textContent = d.mosque.imamNameAr || '—';
+    $('set-method').textContent = d.method.nameAr;
+    $('set-calendar').textContent = d.hijri.calendarNameAr;
+    $('set-url').textContent = d.connection.url;
+    $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
+    if (!annDirty) {
+      $('ann-text').value = d.announcement.text;
+      $('ann-enabled').checked = d.announcement.enabled;
+      updateAnnCount();
+    }
+    var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500;
+    var hb = document.querySelectorAll('[data-hijri]');
+    for (var i = 0; i < hb.length; i++) {
+      hb[i].disabled = !ok;
+      hb[i].setAttribute('aria-pressed', Number(hb[i].getAttribute('data-hijri')) === d.hijri.correction ? 'true' : 'false');
+    }
+    $('hj-help').textContent = ok ? 'لهذا الشهر فقط، ثم يعود تلقائيًا.' : 'التصحيح غير متاح لهذه السنة.';
+  }
+
+  $('ann-text').addEventListener('input', function () {
+    annDirty = true;
+    var t = $('ann-text');
+    if (C.codePointLength(t.value) > 240) t.value = C.clipCodePoints(t.value, 240);
+    updateAnnCount();
+  });
+  $('ann-enabled').addEventListener('change', function () { annDirty = true; });
+
+  onTap('ann-save', function () {
+    var text = C.sanitizeWallText($('ann-text').value);
+    if (text && !C.hasLetterOrDigit(text)) { toast('اكتب نصًا يحتوي على حرف أو رقم', true); return; }
+    var enabled = text ? $('ann-enabled').checked : false;
+    return cmd('announcement.set', { text: text, enabled: enabled }, 'تم حفظ نص الإعلان', function (m) {
+      if (m.type !== 'error') annDirty = false;
+    });
+  });
+  onTwoTap('ann-clear', 'اضغط مرة أخرى للمسح', function () {
+    cmd('announcement.set', { text: '', enabled: false }, 'تم مسح الإعلان', function (m) {
+      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = false; }
+    });
+  });
+
+  var hjBtns = document.querySelectorAll('[data-hijri]');
+  for (var hi = 0; hi < hjBtns.length; hi++) {
+    hjBtns[hi].addEventListener('click', function (ev) {
+      var d = data.dashboard;
+      if (!d) return;
+      cmd('hijri.correction.set', { delta: Number(ev.currentTarget.getAttribute('data-hijri')), forMonth: { year: d.hijri.year, month: d.hijri.month } }, 'تم تعديل التاريخ الهجري');
+    });
+  }
+
+  // location
+  var farPending = null;
+  function hideFar() { farPending = null; $('far-box').hidden = true; }
+
+  function sendLocation(type, payload) {
+    cmd(type, payload, 'تم تغيير الموقع', function (m) {
+      if (m.type === 'error' && m.payload.code === 'confirm_required') {
+        farPending = { type: type, payload: payload };
+        $('far-text').textContent = 'الموقع الجديد يبعد ' + C.toArabicDigits(Math.round(m.payload.distanceKm)) + ' كم عن الموقع الحالي. هل تريد تغييره؟';
+        $('far-box').hidden = false;
+        return true;
+      }
+      if (m.type !== 'error') hideFar();
+      return false;
+    });
+  }
+  onTap('far-yes', function () {
+    if (!farPending) return;
+    var p = {};
+    for (var k in farPending.payload) if (Object.prototype.hasOwnProperty.call(farPending.payload, k)) p[k] = farPending.payload[k];
+    p.confirmFar = true;
+    var t = farPending.type;
+    hideFar();
+    sendLocation(t, p);
+  });
+  onTap('far-no', hideFar);
+
+  function searchCities() {
+    var q = C.sanitizeWallText($('city-q').value);
+    if (!q || !C.hasLetterOrDigit(q)) { toast('اكتب اسم المدينة', true); return; }
+    cmd('location.searchCities', { query: C.clipCodePoints(q, 60), limit: 20 }, null, function (m) {
+      if (m.type === 'error') return false;
+      var ul = $('city-list');
+      clear(ul);
+      var items = m.payload.items;
+      $('city-empty').hidden = items.length !== 0;
+      for (var i = 0; i < items.length; i++) {
+        var c = items[i];
+        var li = mk('li');
+        var b = mk('button', 'item');
+        b.type = 'button';
+        b.appendChild(mk('div', 'item__t', c.nameAr));
+        var sub = [c.adminAr, c.countryCode].filter(function (x) { return !!x; }).join(' · ');
+        if (sub) b.appendChild(mk('div', 'item__s', sub));
+        b.setAttribute('data-city-id', String(c.cityId));
+        li.appendChild(b);
+        ul.appendChild(li);
+      }
+      return false;
+    });
+  }
+  onTap('city-search', searchCities);
+  $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
+  $('city-list').addEventListener('click', function (ev) {
+    var b = ev.target;
+    while (b && b !== this && !(b.getAttribute && b.getAttribute('data-city-id'))) b = b.parentNode;
+    if (!b || b === this) return;
+    hideFar();
+    sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) });
+  });
+
+  function parseCoord(s) {
+    var t = C.toAsciiDigits(s).replace(/[٫،]/g, '.').replace(/\s+/g, '').replace('−', '-');
+    if (!/^-?[0-9]+(\.[0-9]+)?$/.test(t)) return NaN;
+    return Number(t);
+  }
+  onTap('coord-save', function () {
+    var lat = parseCoord($('coord-lat').value);
+    var lng = parseCoord($('coord-lng').value);
+    if (!isFinite(lat) || lat < -90 || lat > 90) { toast('خط العرض يجب أن يكون بين -٩٠ و ٩٠', true); return; }
+    if (!isFinite(lng) || lng < -180 || lng > 180) { toast('خط الطول يجب أن يكون بين -١٨٠ و ١٨٠', true); return; }
+    var p = { lat: lat, lng: lng, source: 'manual' };
+    var nm = C.sanitizeWallText($('coord-name').value);
+    if (nm && C.hasLetterOrDigit(nm)) p.nameAr = C.clipCodePoints(nm, 60);
+    hideFar();
+    sendLocation('location.setCoords', p);
+  });
+
+  onTap('time-sync', function () {
+    return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
+      if (m.type === 'error') return false;
+      var o = m.payload.outcome;
+      if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
+      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها اعتماده.', false);
+      else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقًا.', false);
+      return false;
+    });
+  });
+
+  onTwoTap('btn-forget', 'اضغط مرة أخرى للفصل', function () {
+    cmd('device.forget', {}, null, function (m) {
+      if (m.type !== 'error') { lsDel(LS_TOKEN); }
+      return false;
+    });
+  });
+
+  onTap('btn-refresh', function () { return cmd('state.get', {}, 'تم التحديث'); });
+  onTap('btn-reconnect', function () { attempt = 0; manualStop = false; resumeNow(); });
+
+  // ---------------------------------------------------------------- lifecycle
+  function probe() {
+    // After the page was hidden the socket may be dead without telling us: ask, and drop it if mute.
+    if (!authed || !sock) return;
+    var ws = sock;
+    if (!sendRaw({ v: 1, type: 'state.get', id: C.newId('p'), payload: {} })) return;
+    if (probeTimer) clearTimeout(probeTimer);
+    probeTimer = setTimeout(function () {
+      probeTimer = null;
+      if (ws !== sock) return;
+      detach(ws);
+      onSocketClosed(ws, 1006);
+    }, PROBE_TIMEOUT_MS);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    if (sock && authed) probe(); else reconnectSoon();
+  });
+  window.addEventListener('online', function () { if (sock && authed) probe(); else reconnectSoon(); });
+  window.addEventListener('offline', function () { if (currentScreen === 'app') setConn('لا توجد شبكة', true, false); });
+
+  // ---------------------------------------------------------------- start
+  /** Reads the pairing fragment and removes it from the address bar and history entry at once. */
+  function takeFragment() {
+    var h = window.location.hash || '';
+    if (!h) return null;
+    var m = /^#p=([A-Za-z0-9_-]{43})$/.exec(h);
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) { /* ignore */ }
+    return m ? m[1] : null;
+  }
+
+  function start() {
+    var token = takeFragment();
+    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    updateAnnCount();
+    renderControls();
+    if (token) { startQrPairing(token); return; }
+    if (lsGet(LS_TOKEN)) { showScreen('app'); setConn('جاري الاتصال…', true, false); resumeNow(); return; }
+    showPair();
+  }
+  // the QR opened in a page that is already loaded (same document, new fragment)
+  window.addEventListener('hashchange', function () {
+    var token = takeFragment();
+    if (token) startQrPairing(token);
+  });
+  start();
+})();

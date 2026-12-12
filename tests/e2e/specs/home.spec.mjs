@@ -1,0 +1,82 @@
+import { test, expect, pairedPage, requireMock, tab } from '../harness/fixtures.mjs';
+
+test('home shows the next prayer, countdown, Hijri date, today list, events and mosque name', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await expect(page.locator('#mosque-name')).toHaveText('مسجد الإمام الحسين عليه السلام');
+  await expect(page.locator('#next-name')).toHaveText('العصر');
+  await expect(page.locator('#hijri-date')).toHaveText('٢٠ جمادى الآخرة ١٤٤٧ هـ');
+  // the countdown runs against the wall's clock: about 1:23:xx at load, and it ticks
+  const cd1 = await page.locator('#next-countdown').textContent();
+  expect(cd1).toMatch(/^٠١:٢[٠-٣]:[٠-٩]{2}$/);
+  await expect.poll(async () => page.locator('#next-countdown').textContent(), { timeout: 4000 }).not.toBe(cd1);
+  await expect(page.locator('#prayer-list .p')).toHaveCount(7);
+  await expect(page.locator('#prayer-list .p.next')).toContainText('العصر');
+  await expect(page.locator('#events-today-list')).toContainText('ولادة السيدة فاطمة الزهراء');
+  await expect(page.locator('#upcoming-list')).toContainText('بعد ٢٣ يومًا');
+  await expect(page.locator('#warn')).toBeHidden();
+});
+
+test('clock format 12/24 follows the wall and is shown in Arabic-Indic digits', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await expect(page.locator('#next-time')).toHaveText(/^[٠-٩]{1,2}:[٠-٩]{2} [صم]$/);
+  wall.mock.setDashboard({ clockFormat: '24' });
+  await expect(page.locator('#next-time')).toHaveText(/^[٠-٩]{2}:[٠-٩]{2}$/);
+});
+
+test('clock warnings show a banner that leads to the time settings', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+  await expect(page.locator('#warn')).toContainText('ساعة حاسوب الشاشة متأخرة');
+  await page.click('#warn');
+  await expect(page.locator('#panel-set')).toBeVisible();
+  wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });
+  await tab(page, 'home');
+  await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+  wall.mock.setDashboard({ clockWarning: 'none' });
+  await expect(page.locator('#warn')).toBeHidden();
+});
+
+test('prayer times unavailable: no crash, a clear message', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  wall.mock.setDashboard({ prayerStatus: 'unavailable' });
+  await expect(page.locator('#prayer-list')).toContainText('غير متاحة');
+  await expect(page.locator('#next-name')).toHaveText('—');
+});
+
+test('a push from the wall (location changed on the wall) updates the settings tab', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  await expect(page.locator('#set-loc')).toHaveText('القطيف');
+  wall.mock.setDashboard({ location: { nameAr: 'النجف', lat: 32, lng: 44.3361, cityId: 200001 } });
+  await expect(page.locator('#set-loc')).toHaveText('النجف');
+  await expect(page.locator('#set-url')).toHaveText(wall.url);
+});
+
+test('out-of-order pushes: each topic keeps its own rev (README section 2)', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  const m = wall.mock;
+  const dash = (text) => ({ ...m._dashboard(), announcement: { text, enabled: true } });
+  const ss = (page_) => ({ active: true, deck: { kind: 'dua', id: 'nudba', titleAr: 'دعاء الندبة' }, page: page_, pageCount: 40, blanked: false });
+  // dashboard 1000 arrives first, then slideshow 999 (lower rev, other topic): both must be applied
+  m.pushTopicAt('dashboard', 1000, dash('إعلان أول'));
+  m.pushTopicAt('slideshow', 999, ss(3));
+  await tab(page, 'ctrl');
+  await expect(page.locator('#ss-title')).toHaveText('دعاء الندبة');
+  await expect(page.locator('#ss-page')).toContainText('الصفحة ٤ من ٤٠');
+  await tab(page, 'set');
+  await expect(page.locator('#ann-text')).toHaveValue('إعلان أول');
+  // an older dashboard push (rev 990) and an equal one (1000) are dropped
+  m.pushTopicAt('dashboard', 990, dash('قديم'));
+  m.pushTopicAt('dashboard', 1000, dash('مكرر'));
+  m.pushTopicAt('slideshow', 1001, ss(7));    // marker that the earlier ones were processed
+  await tab(page, 'ctrl');
+  await expect(page.locator('#ss-page')).toContainText('الصفحة ٨ من ٤٠');
+  await tab(page, 'set');
+  await expect(page.locator('#ann-text')).toHaveValue('إعلان أول');
+});

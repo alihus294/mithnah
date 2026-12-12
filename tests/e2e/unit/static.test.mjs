@@ -1,0 +1,69 @@
+// Static rules for remote/web (CSP-compatible, no external requests, no forbidden APIs, size budget).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'web');
+const files = readdirSync(dir).filter((f) => /\.(html|css|js|svg|png|ico|woff2|json|webmanifest)$/.test(f));
+const read = (f) => readFileSync(join(dir, f), 'utf8');
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('exactly the expected flat file set, plain ASCII names (the server embeds and serves these)', () => {
+  assert.deepEqual(files.sort(), ['app.css', 'app.js', 'core.js', 'index.html']);
+});
+
+test('total size is within 150 KB', () => {
+  const total = files.reduce((a, f) => a + readFileSync(join(dir, f)).length, 0);
+  assert.ok(total <= 150 * 1024, `total ${total}`);
+  for (const f of files) assert.ok(readFileSync(join(dir, f)).length <= 512 * 1024);
+  assert.ok(gzipSync(Buffer.from(files.map(read).join(''))).length < total);
+});
+
+test('html: no inline script, no inline style, no style attribute, no external reference', () => {
+  const h = read('index.html');
+  assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(h), 'inline <script>');
+  assert.ok(!/<style[\s>]/i.test(h), 'inline <style>');
+  assert.ok(!/\sstyle\s*=/i.test(h), 'style attribute');
+  assert.ok(!/\son[a-z]+\s*=/i.test(h), 'inline event handler');
+  assert.ok(!/(href|src|action)\s*=\s*["']?(https?:)?\/\//i.test(h), 'external URL');
+  assert.ok(!/\?v=|\.(js|css)\?/.test(h), 'query string on an asset URL');
+  for (const m of h.matchAll(/(?:src|href)="([^"]+)"/g)) assert.ok(/^(\/[a-z.]+|data:,)$/.test(m[1]), `unexpected URL ${m[1]}`);
+  assert.match(h, /<html lang="ar" dir="rtl">/);
+});
+
+test('css: no import, no external url(), no font download', () => {
+  const c = stripComments(read('app.css'));
+  assert.ok(!/@import|@font-face/.test(c));
+  assert.ok(!/url\(/.test(c));
+});
+
+test('js: no innerHTML/eval/document.write, no geolocation, no wake lock, no http(s) URLs, no token in URLs', () => {
+  for (const f of ['app.js', 'core.js']) {
+    const s = stripComments(read(f));
+    for (const bad of [/innerHTML/, /outerHTML/, /insertAdjacentHTML/, /\beval\s*\(/, /new Function/, /document\.write/, /geolocation/i, /wakeLock/i, /https?:\/\//, /XMLHttpRequest/, /\bfetch\s*\(/, /sendBeacon/, /importScripts/, /\bWorker\s*\(/, /setAttribute\(\s*['"]style/, /\.cssText/]) {
+      assert.ok(!bad.test(s), `${f}: ${bad}`);
+    }
+  }
+});
+
+test('js: the pairing fragment is read and cleared first, and only the device token is stored', () => {
+  const s = stripComments(read('app.js'));
+  assert.match(s, /history\.replaceState/);
+  const keys = [...s.matchAll(/ls(?:Set|Get|Del)\(([A-Z_]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(keys)].sort(), ['LS_NAME', 'LS_TOKEN']);
+  assert.ok(!/sessionStorage|document\.cookie/.test(s));
+  // the websocket URL is a fixed path with nothing appended
+  assert.match(s, /host \+ '\/ws'/);
+});
+
+test('js: ES2015 only (no optional chaining, nullish, async, modules) for older phone browsers', () => {
+  for (const f of ['app.js', 'core.js']) {
+    const s = stripComments(read(f));
+    assert.ok(!/\?\.[a-zA-Z(\[]/.test(s.replace(/'[^']*'|"[^"]*"/g, '')), `${f}: optional chaining`);
+    assert.ok(!/\?\?/.test(s.replace(/'[^']*'|"[^"]*"/g, '')), `${f}: nullish`);
+    assert.ok(!/\basync\b|\bawait\b|^\s*import\s|^\s*export\s/m.test(s), `${f}: async/modules`);
+  }
+});

@@ -1,0 +1,114 @@
+// Pure-logic tests for remote/web/core.js (no browser). Run: node --test unit/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const here = dirname(fileURLToPath(import.meta.url));
+const C = require(join(here, '..', '..', '..', 'remote', 'web', 'core.js'));
+
+test('digits', () => {
+  assert.equal(C.toArabicDigits('2026'), '٢٠٢٦');
+  assert.equal(C.toAsciiDigits('١٢٣٤٥٦'), '123456');
+  assert.equal(C.toAsciiDigits('۱۲۳'), '123');
+  assert.equal(C.cleanCode(' ١٢٣ ٤٥٦ '), '123456');
+  assert.equal(C.cleanCode('12-34a56'), '123456');
+});
+
+test('sanitizeWallText strips invisible code points and trims', () => {
+  assert.equal(C.sanitizeWallText('‏مرحبا‎ ‫بكم‬  '), 'مرحبا بكم');
+  assert.equal(C.sanitizeWallText('a​b­c﻿d'), 'abcd');
+  assert.equal(C.sanitizeWallText('x\ny\tz'), 'x y z');
+  assert.equal(C.sanitizeWallText('\u{E0041}hi'), 'hi');
+  assert.equal(C.sanitizeWallText('a۝b'), 'ab');
+  assert.equal(C.sanitizeWallText('ab\uD800cd'), 'abcd');          // lone surrogate
+  assert.equal(C.sanitizeWallText('👍 ok'), '👍 ok');                // emoji pair kept (server decides)
+  assert.equal(C.sanitizeWallText('ZWNJ‌ok'), 'ZWNJ‌ok'); // ZWNJ allowed
+});
+
+test('code point length and clipping', () => {
+  assert.equal(C.codePointLength('abc'), 3);
+  assert.equal(C.codePointLength('👍👍'), 2);
+  assert.equal(C.clipCodePoints('👍👍👍', 2), '👍👍');
+  assert.equal(C.clipCodePoints('abc', 5), 'abc');
+});
+
+test('default device name is valid WallText', () => {
+  const n = C.defaultDeviceName(0.5);
+  assert.ok(C.codePointLength(n) <= 40 && C.hasLetterOrDigit(n));
+  assert.equal(C.sanitizeWallText(n), n);
+});
+
+test('strictParse rejects duplicate keys at any depth and lone surrogates', () => {
+  assert.equal(C.strictParse('{"a":1,"a":2}').ok, false);
+  assert.equal(C.strictParse('{"a":{"b":1,"b":2}}').ok, false);
+  assert.equal(C.strictParse('{"a":1,"\\u0061":2}').ok, false);          // same name after unescaping
+  assert.equal(C.strictParse('{"a":"\\uD800"}').ok, false);
+  assert.equal(C.strictParse('{"a":"\\uD83D\\uDC4D"}').ok, true);
+  assert.equal(C.strictParse('{"a":[1,2,{"b":null}]} ').ok, true);
+  assert.equal(C.strictParse('{"a":1,}').ok, false);
+  assert.equal(C.strictParse('{"a":1} x').ok, false);
+  assert.deepEqual(C.strictParse('{"a":[1,true,"x"]}').value, { a: [1, true, 'x'] });
+  assert.equal(C.strictParse('{"__proto__":1,"__proto__":2}').ok, false);
+});
+
+test('envelope check', () => {
+  assert.ok(C.checkEnvelope({ v: 1, type: 'ack', id: 'x', payload: {} }));
+  assert.equal(C.checkEnvelope({ v: 2, type: 'ack', id: 'x', payload: {} }), null);
+  assert.equal(C.checkEnvelope({ v: 1, type: 'ack', id: 'x' }), null);
+  assert.equal(C.checkEnvelope([]), null);
+});
+
+test('RevTracker: per topic, one counter (README 2)', () => {
+  const t = new C.RevTracker();
+  // the README example: unsent dashboard rev 10 replaced by 12; slideshow 11 arrives after 12
+  assert.equal(t.acceptPush('dashboard', 'E', 12), true);
+  assert.equal(t.acceptPush('slideshow', 'E', 11), true, 'other topic must not be discarded');
+  assert.equal(t.acceptPush('dashboard', 'E', 10), false, 'older push of the same topic is dropped');
+  assert.equal(t.acceptPush('dashboard', 'E', 12), false, 'equal rev is dropped for pushes');
+  // snapshot at R=11: applies to slideshow (11 >= 11) and tracker, not dashboard (12)
+  assert.deepEqual(t.acceptSnapshot('E', 11), { dashboard: false, slideshow: true, tracker: true });
+  assert.equal(t.last.dashboard, 12);
+  // new epoch resets everything
+  assert.deepEqual(t.acceptSnapshot('F', 3), { dashboard: true, slideshow: true, tracker: true });
+  assert.equal(t.acceptPush('tracker', 'F', 4), true);
+  assert.equal(t.acceptPush('tracker', 'G', 1), true, 'a new epoch restarts rev at any value');
+});
+
+test('formatLocal', () => {
+  assert.equal(C.formatLocal('05:50', '24'), '٠٥:٥٠');
+  assert.equal(C.formatLocal('05:50', '12'), '٥:٥٠ ص');
+  assert.equal(C.formatLocal('12:45', '12'), '١٢:٤٥ م');
+  assert.equal(C.formatLocal('00:05', '12'), '١٢:٠٥ ص');
+  assert.equal(C.formatLocal('19:45', '12'), '٧:٤٥ م');
+  assert.equal(C.formatLocal('bad', '12'), '—');
+});
+
+test('formatCountdown and retry', () => {
+  assert.equal(C.formatCountdown(5000), '٠٠:٠٠:٠٥');
+  assert.equal(C.formatCountdown(3600 * 1000 + 61000), '٠١:٠١:٠١');
+  assert.equal(C.formatCountdown(-10), '٠٠:٠٠:٠٠');
+  assert.equal(C.formatRetry(30), '٣٠ ثانية');
+  assert.equal(C.formatRetry(61), '٢ دقيقة');
+});
+
+test('closeAction follows README 3.3', () => {
+  assert.equal(C.closeAction(4401), 'pair');
+  assert.equal(C.closeAction(4403), 'pair');
+  assert.equal(C.closeAction(4409), 'manual');
+  assert.equal(C.closeAction(4503), 'wait');
+  for (const c of [1000, 1001, 1006, 1009, 4400, 4429]) assert.equal(C.closeAction(c), 'backoff');
+});
+
+test('backoff grows and is capped', () => {
+  assert.equal(C.backoffDelay(0, 0.5), 1000);
+  assert.equal(C.backoffDelay(3, 0.5), 8000);
+  assert.equal(C.backoffDelay(20, 0.5), 30000);
+  assert.ok(C.backoffDelay(0, 0) >= 800 && C.backoffDelay(0, 1) <= 1200);
+});
+
+test('ids fit the envelope rule', () => {
+  for (let i = 0; i < 200; i++) assert.match(C.newId('c'), /^[A-Za-z0-9_-]{1,36}$/);
+});

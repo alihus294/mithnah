@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f4c3a">
+<title>مئذنة - التحكم من الهاتف</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- Pairing -->
+<main id="screen-pair" class="screen" hidden>
+  <div class="brand"><span class="brand__glyph" aria-hidden="true">م</span><span class="brand__name">مئذنة</span></div>
+  <section class="card">
+    <h1 id="pair-title">ربط الهاتف بالشاشة</h1>
+    <p id="pair-help" class="muted">امسح رمز QR الظاهر على الشاشة بكاميرا الهاتف، أو اكتب الرمز المكوّن من ستة أرقام.</p>
+    <form id="pair-form" novalidate>
+      <label for="pair-code" class="label">الرمز المعروض على الشاشة</label>
+      <input id="pair-code" class="input input--code" type="text" inputmode="numeric" autocomplete="off" maxlength="12" dir="ltr" aria-describedby="pair-status">
+      <label for="pair-name" class="label">اسم هذا الهاتف</label>
+      <input id="pair-name" class="input" type="text" autocomplete="off" maxlength="40">
+      <button id="pair-submit" class="btn btn--primary btn--big" type="submit">ربط</button>
+    </form>
+    <div id="pair-status" class="status" role="status" aria-live="polite"></div>
+    <p class="muted small">يعمل هذا الاتصال داخل شبكة المسجد فقط.</p>
+  </section>
+</main>
+
+<!-- Main app -->
+<div id="screen-app" class="screen screen--app" hidden>
+  <header class="top">
+    <div class="top__name" id="mosque-name">مئذنة</div>
+    <button id="btn-refresh" class="btn btn--icon" type="button" aria-label="تحديث">⟳</button>
+  </header>
+  <div id="conn" class="conn" role="status" aria-live="polite"></div>
+  <button id="btn-reconnect" class="btn btn--primary btn--big conn__btn" type="button" hidden>إعادة الاتصال</button>
+
+  <div class="panels">
+    <!-- Home -->
+    <section id="panel-home" class="panel" role="tabpanel" aria-labelledby="tab-home">
+      <button id="warn" class="warn" type="button" hidden></button>
+      <div class="hero">
+        <div class="hero__label">الصلاة القادمة</div>
+        <div class="hero__row">
+          <div id="next-name" class="hero__name">—</div>
+          <div id="next-time" class="hero__time">—</div>
+        </div>
+        <div id="next-countdown" class="hero__cd" aria-live="off">—</div>
+      </div>
+      <div id="events-today" class="card" hidden>
+        <h2>مناسبة اليوم</h2>
+        <ul id="events-today-list" class="plain"></ul>
+      </div>
+      <div class="card">
+        <h2>التاريخ الهجري</h2>
+        <div id="hijri-date" class="big">—</div>
+      </div>
+      <div class="card">
+        <h2>مواعيد اليوم</h2>
+        <div id="prayer-list" class="prayers"></div>
+      </div>
+      <div id="upcoming" class="card" hidden>
+        <h2>مناسبات قادمة</h2>
+        <ul id="upcoming-list" class="plain"></ul>
+      </div>
+    </section>
+
+    <!-- Controls -->
+    <section id="panel-ctrl" class="panel" role="tabpanel" aria-labelledby="tab-ctrl" hidden>
+      <div class="card">
+        <h2>عرض الأدعية</h2>
+        <div id="ss-title" class="big">لا يوجد عرض مفتوح</div>
+        <div id="ss-page" class="muted"></div>
+        <div id="ss-hint" class="muted small">افتح دعاءً من تبويب «المكتبة».</div>
+        <div class="row">
+          <button id="ss-prev" class="btn" type="button">← السابق</button>
+          <button id="ss-next" class="btn btn--primary" type="button">التالي →</button>
+        </div>
+        <div class="row">
+          <button id="ss-first" class="btn" type="button">الأول</button>
+          <button id="ss-last" class="btn" type="button">الأخير</button>
+        </div>
+        <div class="row">
+          <input id="ss-goto-input" class="input input--short" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" placeholder="رقم الصفحة">
+          <button id="ss-goto" class="btn" type="button">انتقال</button>
+        </div>
+        <div class="row">
+          <button id="ss-blank" class="btn" type="button" aria-pressed="false">شاشة سوداء</button>
+          <button id="ss-close" class="btn btn--danger" type="button">إنهاء العرض</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>متابعة الصلاة</h2>
+        <div id="tr-status" class="big">المتابعة مغلقة</div>
+        <div class="row">
+          <button id="tr-open" class="btn btn--primary" type="button">فتح</button>
+          <button id="tr-close" class="btn btn--danger" type="button">إغلاق</button>
+        </div>
+        <div class="row">
+          <button id="tr-prev" class="btn" type="button">← السابق</button>
+          <button id="tr-next" class="btn btn--primary" type="button">التالي →</button>
+        </div>
+        <div class="row">
+          <button id="tr-reset" class="btn btn--danger" type="button">إعادة من البداية</button>
+        </div>
+        <div class="label">عدد الركعات</div>
+        <div class="row row--seg" role="group" aria-label="عدد الركعات">
+          <button class="btn btn--seg" type="button" data-rakahs="2" aria-pressed="false">٢</button>
+          <button class="btn btn--seg" type="button" data-rakahs="3" aria-pressed="false">٣</button>
+          <button class="btn btn--seg" type="button" data-rakahs="4" aria-pressed="false">٤</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Library -->
+    <section id="panel-lib" class="panel" role="tabpanel" aria-labelledby="tab-lib" hidden>
+      <div class="row row--seg row--wrap" role="group" aria-label="تصنيف المحتوى">
+        <button class="btn btn--seg" type="button" data-libtab="dua" aria-pressed="true">الأدعية</button>
+        <button class="btn btn--seg" type="button" data-libtab="ziyarah" aria-pressed="false">الزيارات</button>
+        <button class="btn btn--seg" type="button" data-libtab="taqib" aria-pressed="false">التعقيبات</button>
+        <button class="btn btn--seg" type="button" data-libtab="tasbih" aria-pressed="false">التسبيح</button>
+        <button class="btn btn--seg" type="button" data-libtab="custom" aria-pressed="false">أدعيتي</button>
+      </div>
+      <input id="lib-search" class="input" type="search" autocomplete="off" maxlength="80" placeholder="ابحث..." aria-label="بحث في المكتبة">
+      <div id="lib-count" class="muted" role="status" aria-live="polite"></div>
+      <ul id="lib-list" class="list plain"></ul>
+      <button id="lib-more" class="btn btn--big" type="button" hidden>عرض المزيد</button>
+      <div id="lib-empty" class="muted center" hidden>لا توجد نتائج</div>
+    </section>
+
+    <!-- Settings -->
+    <section id="panel-set" class="panel" role="tabpanel" aria-labelledby="tab-set" hidden>
+      <div class="card">
+        <h2>شريط الإعلان</h2>
+        <p class="muted small">النص الذي يمر أعلى الشاشة. أفرغ الحقل لإخفائه.</p>
+        <textarea id="ann-text" class="input input--area" rows="3" aria-label="نص الإعلان"></textarea>
+        <div id="ann-count" class="muted small"></div>
+        <label class="check"><input id="ann-enabled" type="checkbox"> <span>إظهار الإعلان على الشاشة</span></label>
+        <div class="row">
+          <button id="ann-save" class="btn btn--primary" type="button">حفظ</button>
+          <button id="ann-clear" class="btn" type="button">مسح الإعلان</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>تصحيح التاريخ الهجري</h2>
+        <p id="hj-help" class="muted small">لهذا الشهر فقط، ثم يعود تلقائيًا.</p>
+        <div class="row row--seg" role="group" aria-label="تصحيح التاريخ الهجري">
+          <button class="btn btn--seg" type="button" data-hijri="-1" aria-pressed="false">يوم أقل</button>
+          <button class="btn btn--seg" type="button" data-hijri="0" aria-pressed="false">بدون</button>
+          <button class="btn btn--seg" type="button" data-hijri="1" aria-pressed="false">يوم أكثر</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>الموقع</h2>
+        <div id="set-loc" class="big">—</div>
+        <label for="city-q" class="label">ابحث عن مدينة</label>
+        <div class="row">
+          <input id="city-q" class="input" type="search" autocomplete="off" maxlength="60" placeholder="اسم المدينة">
+          <button id="city-search" class="btn" type="button">بحث</button>
+        </div>
+        <ul id="city-list" class="list plain"></ul>
+        <div id="city-empty" class="muted center" hidden>لا توجد نتائج</div>
+        <details id="coords-box" class="details">
+          <summary>إدخال الإحداثيات يدويًا</summary>
+          <label for="coord-lat" class="label">خط العرض (من -٩٠ إلى ٩٠)</label>
+          <input id="coord-lat" class="input" type="text" inputmode="decimal" dir="ltr" autocomplete="off">
+          <label for="coord-lng" class="label">خط الطول (من -١٨٠ إلى ١٨٠)</label>
+          <input id="coord-lng" class="input" type="text" inputmode="decimal" dir="ltr" autocomplete="off">
+          <label for="coord-name" class="label">اسم الموقع (اختياري)</label>
+          <input id="coord-name" class="input" type="text" maxlength="60" autocomplete="off">
+          <button id="coord-save" class="btn btn--primary" type="button">تعيين الموقع</button>
+        </details>
+        <div id="far-box" class="far" hidden>
+          <div id="far-text"></div>
+          <div class="row">
+            <button id="far-yes" class="btn btn--danger" type="button">نعم، غيّر الموقع</button>
+            <button id="far-no" class="btn" type="button">إلغاء</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ضبط الوقت</h2>
+        <p class="muted small">يقترح وقت هذا الهاتف على الشاشة. لا يتغير شيء حتى يوافق القائم على الشاشة.</p>
+        <button id="time-sync" class="btn" type="button">اقتراح وقت هذا الهاتف</button>
+      </div>
+
+      <div class="card">
+        <h2>معلومات الاتصال</h2>
+        <div class="kv"><span>اسم المسجد</span><span id="set-mosque">—</span></div>
+        <div class="kv"><span>اسم الإمام</span><span id="set-imam">—</span></div>
+        <div class="kv"><span>طريقة الحساب</span><span id="set-method">—</span></div>
+        <div class="kv"><span>التقويم</span><span id="set-calendar">—</span></div>
+        <div class="kv"><span>رابط الهاتف</span><span id="set-url" dir="ltr">—</span></div>
+        <div class="kv"><span>اسم هذا الهاتف</span><span id="set-device">—</span></div>
+        <button id="btn-forget" class="btn btn--danger" type="button">فصل هذا الهاتف</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <nav class="nav" role="tablist" aria-label="التنقل الرئيسي">
+    <button class="nav__btn" id="tab-home" role="tab" aria-selected="true" aria-controls="panel-home" data-tab="home"><span class="nav__icon" aria-hidden="true">⌂</span><span>الرئيسية</span></button>
+    <button class="nav__btn" id="tab-ctrl" role="tab" aria-selected="false" aria-controls="panel-ctrl" data-tab="ctrl"><span class="nav__icon" aria-hidden="true">☪</span><span>التحكم</span></button>
+    <button class="nav__btn" id="tab-lib" role="tab" aria-selected="false" aria-controls="panel-lib" data-tab="lib"><span class="nav__icon" aria-hidden="true">❋</span><span>المكتبة</span></button>
+    <button class="nav__btn" id="tab-set" role="tab" aria-selected="false" aria-controls="panel-set" data-tab="set"><span class="nav__icon" aria-hidden="true">⚙</span><span>الإعدادات</span></button>
+  </nav>
+</div>
+
+<noscript><p class="center">هذه الصفحة تحتاج إلى تفعيل JavaScript.</p></noscript>
+<script src="/core.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

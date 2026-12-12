@@ -1,0 +1,20 @@
+{
+  "name": "mithnah-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright contract tests: the real phone page (remote/web) against a wall (mock or remote-testhost)",
+  "type": "module",
+  "scripts": {
+    "unit": "node --test unit/*.test.mjs",
+    "test": "playwright test",
+    "size": "node size-report.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.66.0",
+    "ajv": "8.20.0",
+    "ws": "8.23.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
