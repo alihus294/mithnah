@@ -6,8 +6,11 @@
 #   Get-DefenderInfo                                 -> ordered hashtable (available, realtime_protection, ...)
 #   Set-DefenderExclusion [string]path [bool]on      -> $true only when the exclusion list really has / lacks the path afterwards
 #   Invoke-AppLaunch exe args dir capped rate startup timeoutMs -> @{ first_paint_ms_outside; exited; startup = key/value object or $null }
-#   Invoke-SplashLaunch launcherExe dir tag timeoutMs -> @{ splash_ms_outside } : process creation of launcher.exe -> its first VISIBLE top-level
-#                                                       window (the splash), or $null when none appears; the launcher and the app are killed afterwards
+#   Invoke-SplashLaunch exe dir tag timeoutMs        -> @{ splash_ms_outside; method; main_entry_ms; window_created_ms; splash_painted_ms }
+#                                                       for launcher.exe AND the control program (same timing-file contract, see the top of coldstart.ps1):
+#                                                       splash_ms_outside = the number the gates use (the hook's splash_painted_ms, else the first VISIBLE
+#                                                       top-level window polled from outside), $null when no splash appears; the three phase keys are
+#                                                       $null when the program did not write them; the process and the app are killed afterwards
 . (Join-Path $PSScriptRoot 'jobrun.ps1')
 
 Add-Type -TypeDefinition @'
@@ -121,16 +124,21 @@ public static class WinProbe {
 }
 '@
 
-# Ruling 1: the launcher shows its splash within 1.5 s cold. Primary metric: 6A's measurement hook (launcher/README.md section 9),
-# `launcher.exe --launcher-splash-only --launcher-splash-timing=<file>` paints the splash, writes splash_painted_ms=<ms since the launcher
-# process was CREATED (GetProcessTimes, so loader time counts) to the first paint> and exits 0 without starting the app. Fallback for a
-# launcher without the hook (or when the hook file stays empty): the time from CreateProcess to the first visible top-level window, polled
-# from outside. $null = no splash seen. `method` says which one produced the number; both end up in coldstart.json.
-function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
+# Ruling 3: the launcher splash (and the control program) measured through the timing-file contract (top of coldstart.ps1):
+# `<exe> --launcher-splash-only --launcher-splash-timing=<file>` paints, appends main_entry_ms / window_created_ms / splash_painted_ms (ms since the
+# process was CREATED, GetProcessTimes, so loader time counts) and exits 0 without starting the app. Fallback for a program without the hook (or
+# when the file stays empty): the time from CreateProcess to the first visible top-level window, polled from outside. $null = no splash seen.
+# `method` says which one produced splash_ms_outside; both end up in coldstart.json.
+function Read-TimingKey([string]$Text, [string]$Key) {
+  $m = [regex]::Matches($Text, '(?m)^' + $Key + '=(\d+)\s*$')
+  if ($m.Count) { return [int64]$m[$m.Count - 1].Groups[1].Value }
+  return $null
+}
+function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
   $timingFile = Join-Path $Dir "$Tag.splash-timing.txt"
   if (Test-Path $timingFile) { Remove-Item $timingFile -Force }
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $proc = Start-Process -FilePath $LauncherExe -ArgumentList "--launcher-splash-only `"--launcher-splash-timing=$timingFile`"" -WorkingDirectory $Dir -PassThru
+  $proc = Start-Process -FilePath $Exe -ArgumentList "--launcher-splash-only `"--launcher-splash-timing=$timingFile`"" -WorkingDirectory $Dir -PassThru
   $null = $proc.Handle
   $win = $null
   while ($sw.ElapsedMilliseconds -lt $TimeoutMs -and -not $proc.HasExited) {
@@ -140,12 +148,18 @@ function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [
   $exitedMs = if ($proc.HasExited) { $sw.ElapsedMilliseconds } else { $null }
   try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
   Get-Process -Name mithnah -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -and $_.Path.StartsWith($Dir, [StringComparison]::OrdinalIgnoreCase) } catch { $false } } | ForEach-Object { try { $_.Kill() } catch {} }
-  $hook = $null
+  $entry = $null; $created = $null; $hook = $null
   if (Test-Path $timingFile) {
-    $m = [regex]::Matches((Get-Content $timingFile -Raw), 'splash_painted_ms=(\d+)')
-    if ($m.Count) { $hook = [int64]$m[$m.Count - 1].Groups[1].Value }
+    $text = Get-Content $timingFile -Raw
+    if ($text) {
+      $entry = Read-TimingKey $text 'main_entry_ms'
+      $created = Read-TimingKey $text 'window_created_ms'
+      $hook = Read-TimingKey $text 'splash_painted_ms'
+    }
   }
   Start-Sleep -Milliseconds 300
-  if ($null -ne $hook) { return [ordered]@{ splash_ms_outside = $hook; method = 'launcher hook splash_painted_ms'; window_probe_ms = $win; process_exit_ms = $exitedMs } }
-  return [ordered]@{ splash_ms_outside = $win; method = 'first visible window polled from outside'; window_probe_ms = $win; process_exit_ms = $exitedMs }
+  $r = [ordered]@{ method = 'first visible window polled from outside'; splash_ms_outside = $win; main_entry_ms = $entry; window_created_ms = $created
+    splash_painted_ms = $hook; window_probe_ms = $win; process_exit_ms = $exitedMs }
+  if ($null -ne $hook) { $r.method = 'timing file splash_painted_ms'; $r.splash_ms_outside = $hook }
+  return $r
 }
