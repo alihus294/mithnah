@@ -57,3 +57,32 @@ Bring me the footprint and splash numbers only if a gate fails, and CR-1's re-ch
 Your `rateLimits` plan (bound tied to elapsed time) is fine; no ruling needed.
 
 42. `msvcrt.dll` is the fifth allowed import before the first paint (the C runtime MinGW 8.1 always links, present on Windows 7 to 11, and the control has it too), with a comment saying why. The size cap of 576,000 bytes is confirmed.
+
+# Rulings 43–54 (wave 1b open items)
+
+I read the "Interfaces" and "Open items" sections of both wave 1b reports. No builds.
+
+**F7-A2**
+
+43. **(1) Yes, persist it.** 7-INT commit 1 writes a "restore notice pending" flag to `session.json` when `health()` is `RestoredFromBackup` or `Defaults`, and clears it when the operator opens settings. The wall warning shows while the flag is set.
+44. **(2) No copy aside.** It needs a double fault, and the loss is at most the changes since the last daily backup. Accepted and documented.
+45. **(3) Not acceptable as is.** After the same 60 s of retries, defaults become writable so the operator can set the wall up again. The unreadable backups are left untouched for that run, and the warning stays. Owner: F7-A continued.
+46. **(4) Accepted.** Losing the last change is the loss already accepted in the Phase 3 durability ruling.
+47. **(5) Accepted.** Paired phones are unaffected; slow new pairings during an attack are tolerable.
+
+**F7-B2**
+
+48. **(1) Confirmed,** with one detail: valid lines are kept and only garbage lines are dropped when the file is rewritten.
+49. **(2) Cap that wait at 2 s per start** once the old version is already back. Owner: F7-B continued.
+50. **(3) Changed; I agree it is the weakest point.**
+    - A delta whose base does not match the installed files is "wrong base": discarded, version not barred, result written as `base-mismatch`.
+    - "Bad at once" applies only when the package's own content fails its signed manifest.
+    - On `base-mismatch`, the app fetches or accepts the full package (7-INT commit 3), which also repairs the damaged install.
+    - Owner: F7-B continued.
+51. **(4) Yes, P.** If the installer cannot delete `app.old`, `app.failed`, `update` or the journal after 5 s of retries, it stops with a plain Arabic "close the app and try again" message instead of installing over leftovers.
+52. **(5) Accepted.** Item 6 (stale text in `coldstart.ps1`) goes to P.
+
+**Sequence**
+
+53. **Wave 2 starts now,** in parallel with CR-1's re-check: 7-INT commit 1 (rulings 2, 37, 43 and the new interfaces, including the mandatory `retryIfDue` timer and `applicationDirPath()`) plus U1. No objection.
+54. **Rulings 45, 49 and 50 form wave 2b:** F7-A continued and F7-B continued, after wave 2 and before wave 3. None of them is needed before wave 2. Ruling 50 must land before 7-INT commit 3. CR-2 reviews wave 2b; ruling 51 rides with P's current fixes.
