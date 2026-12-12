@@ -156,7 +156,7 @@ private slots:
         QCOMPARE(p.total, 5);
         QCOMPARE(lib.browse(DeckKind::Custom, 0, 10).total, 0);
         // entries carry what the phone needs
-        const LibraryEntry& k = lib.browse(DeckKind::Dua, 4, 1).items.first();
+        const LibraryEntry k = lib.browse(DeckKind::Dua, 4, 1).items.first();
         QCOMPARE(k.title, QStringLiteral("دعاء كُميل"));
         QCOMPARE(k.subtitle, QStringLiteral("مفاتيح الجنان"));
         QVERIFY(k.reviewed);
