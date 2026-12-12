@@ -7,7 +7,7 @@
 ; Rules this script keeps (DIRECTOR-VERDICT "Install and privilege model", PHASE4-6-ORDERS 6C):
 ;   * launcher.exe at the root, everything the app needs inside app\ (the updater swaps app\ as a whole, so the exe path, the firewall
 ;     rule and the autostart entry stay valid).
-;   * Upgrade over an existing install: the running launcher and app are stopped (launcher first, it restarts the app), app\ is removed
+;   * Upgrade over an existing install: the running launcher and app are stopped (first by the launcher's stop event, then by taskkill), app\ is removed
 ;     COMPLETELY before the new files go in (an overlay would leave stale DLLs and defeat the trimmed DLL set), leftovers of an
 ;     interrupted update (app.new, app.old, app.failed, update\) are removed, the install folder of the previous install is reused.
 ;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
@@ -79,7 +79,28 @@ Var Tmp
 ; ---- helpers shared by installer and uninstaller (a macro, because uninstaller functions need the un. prefix) -----------------------
 !macro StopMithnahMacro un
   Function ${un}StopMithnah
-    ; The launcher first (it would restart the app), then the app. Failure to find a process is normal. (No /T: Wine's taskkill rejects it.)
+    ; 1. Ask the launcher politely (launcher/README.md section 4): set its stop event; it tells the app to quit without the PIN prompt, waits up to
+    ;    5 s, terminates the app if needed and exits. Its single-instance mutex disappears when it is gone: wait for that (at most 10 s).
+    System::Call 'kernel32::OpenEventW(i 0x2, i 0, w "Local\MithnahLauncher.Stop") p .r1'
+    ${If} $1 != 0
+      System::Call 'kernel32::SetEvent(p r1)'
+      System::Call 'kernel32::CloseHandle(p r1)'
+      StrCpy $2 0
+      ${Do}
+        System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\MithnahLauncher") p .r3'
+        ${If} $3 == 0
+          ${Break}
+        ${EndIf}
+        System::Call 'kernel32::CloseHandle(p r3)'
+        IntOp $2 $2 + 1
+        ${If} $2 >= 40
+          ${Break}
+        ${EndIf}
+        Sleep 250
+      ${Loop}
+    ${EndIf}
+    ; 2. Whatever is still there (an older launcher without the event, a hung app): the launcher first (it would restart the app), then the app.
+    ;    Not finding a process is the normal case. (No /T: Wine's taskkill rejects it.)
     nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM launcher.exe'
     Pop $Tmp
     nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM mithnah.exe'

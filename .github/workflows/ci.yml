@@ -378,7 +378,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
-          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --work qt-archives --report out-ci/qt-provenance.json
+          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --own 'app/content/*' --work qt-archives --report out-ci/qt-provenance.json
           if ($LASTEXITCODE) { exit 1 }
 
       - name: W3 - PE audit of the staged tree
