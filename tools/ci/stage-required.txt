@@ -19,6 +19,7 @@ app/content/content.pack
 app/content/data/regions.json
 app/content/data/events.json
 app/content/data/cities.json
+app/content/data/marjas.json
 app/content/data/display-order.json
 app/content/data/aliases.json
 app/content/data/tasbih.json

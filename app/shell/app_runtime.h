@@ -3,8 +3,8 @@
 // build the same runtime with in-memory files, a fake clock and an offscreen platform.
 //
 // Order (phase 4-6 ruling 2, only what the first frame needs comes first):
-//   files -> logger (lazy: a clean start writes nothing) -> config -> secrets -> session -> theme (from config) -> AppState
-//   -> UI font -> window (+ shell) -> features -> wall -> show   ...first frame...   -> reading font
+//   files -> logger (lazy: a clean start writes nothing) -> config -> secrets -> session -> onConfigLoaded -> AppState -> theme (from
+//   config) -> UI font -> window (+ shell) -> features -> onFeaturesReady -> wall -> show   ...first frame...   -> reading font
 // A store that cannot be read does not stop the app: the wall starts with defaults, the PIN gate fails closed, and a friendly toast
 // (core/errors catalogue) tells the caretaker.
 #pragma once
@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -30,6 +31,8 @@
 
 namespace mithnah::shell {
 
+class AppRuntime;
+
 struct RuntimeOptions {
     QString dataDir;                            ///< see resolveDataDir(); must be set
     const common::Clock* clock = nullptr;       ///< default: the system clock
@@ -40,6 +43,10 @@ struct RuntimeOptions {
     bool installQtMessageHandler = false;       ///< route qWarning and above into the log (the real run; tests keep Qt's console output)
     bool keepDisplayOn = false;                 ///< SetThreadExecutionState (Windows); the real run turns it on
     log::Level logLevel = log::Level::Warning;
+    /// 7-INT (app/integration). After ConfigStore::load() and before anything reads the config: the import of the old app's settings.
+    std::function<void(AppRuntime&)> onConfigLoaded;
+    /// After every feature registered itself and before the wall is built: may replace the wall factory.
+    std::function<void(FeatureHost&)> onFeaturesReady;
 };
 
 /// --data-dir, else MITHNAH_DATA_DIR, else the user's AppData folder for application name "Mithnah" (%APPDATA%\Mithnah on Windows).
@@ -61,6 +68,7 @@ public:
     appstate::AppState& state() { return *state_; }
     theme::ThemeController& theme() { return theme_; }
     log::Logger& logger() { return *logger_; }
+    storage::FileOps& fileOps();
     const QString& dataDir() const { return options_.dataDir; }
 
 private:

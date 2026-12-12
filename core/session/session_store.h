@@ -3,6 +3,11 @@
 //
 // File (schema 1, written through core/storage writeDurable):
 //   {"schema":1,"deckId":"<id>"|null,"page":N,"updatedAtUtcMs":N}      deckId null = no deck open
+//   optional "restoreNotice":true                                       see setRestoreNotice(); absent = false, older builds ignore it
+//
+// The restore notice (phase 7 rulings 37 and 43) shares the file but not the life of the deck: setting it keeps the saved deck, page and
+// time as they are (also before resume() has looked at them), and no page turn ever drops it. The first write of a run therefore reads
+// the file first; while that read fails for a passing reason (a lock) nothing is written, so the notice cannot get lost.
 //
 // Writes are throttled to one per kSessionWriteIntervalMs: record() writes at once when the last write is at least that old,
 // otherwise it keeps the newest state pending; the app calls flushIfDue() from a timer (msUntilFlushDue() says when) and flush()
@@ -73,10 +78,18 @@ public:
     /// Reads session.json and decides whether to resume. Does not change the file.
     ResumeDecision resume(const DeckLookup& lookup);
 
+    /// "The settings shown came from a backup or are the built-in defaults, and the operator has not looked at them yet": survives
+    /// restarts. The first call reads the file (one try, no pause); an unreadable file says false and is read again at the next call.
+    bool restoreNotice();
+    /// Writes at once, only when the value changes. On failure the value holds for this run and flush() writes it.
+    common::Status setRestoreNotice(bool pending);
+
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
     common::Status writeNow();
+    /// Takes over what the file holds and this run has not replaced yet. Fails only for a reason that may pass.
+    common::Status readSaved();
 
     storage::DurableFiles& files_;
     QString path_;
@@ -85,6 +98,10 @@ private:
     int page_ = 0;
     bool pending_ = false;
     std::optional<std::int64_t> lastWriteUtcMs_;
+    bool savedRead_ = false;                ///< readSaved() succeeded
+    bool recorded_ = false;                 ///< record() was called: deckId_/page_ are this run's, not the file's
+    std::int64_t savedUpdatedAtUtcMs_ = 0;  ///< the file's time stamp, kept while !recorded_
+    std::optional<bool> restoreNotice_;     ///< this run's value, else the file's once read
 };
 
 }  // namespace mithnah::session

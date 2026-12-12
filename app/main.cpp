@@ -1,8 +1,8 @@
 // Mithnah wall: the composition root. Everything with behaviour lives in app/shell (window, overlays, keys, toasts, quit guard), app/theme,
 // app/text and app/fonts; the feature modules (4-2 wall, 4-3 slideshow, 4-4 panels ...) register themselves through the generated feature
-// table (app/CMakeLists.txt). This file only: pins the font engine, parses the command line, builds the QApplication and the runtime, and
-// turns the exit code into the process exit code (launcher contract: 0 clean, 2 bad command line, 70 fatal exception, 75 apply update,
-// 76 restart).
+// table (app/CMakeLists.txt); app/integration connects them to the launcher, the disk and each other. This file only: cleans the
+// environment, pins the font engine, parses the command line, builds the QApplication and the runtime, and turns the exit code into the
+// process exit code (launcher contract: 0 clean, 2 bad command line, 70 fatal exception, 75 apply update, 76 restart).
 // Public Qt API only (no private headers, Phase 2 ruling 6): whether the FreeType engine really runs is proven by the probe test
 // tests/unit/font_engine_probe.cpp, which uses the same font_policy.h; the app only reports what it asked for.
 #include <QApplication>
@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "font_policy.h"
+#include "integration/environment.h"
+#include "integration/instance_guard.h"
+#include "integration/integration.h"
 #include "log/logger.h"
 #include "mithnah/version.h"
 #include "shell/app_runtime.h"
@@ -40,6 +43,9 @@ int runApp(int argc, char** argv) {
     // No crash dialogs, set before anything else can fail (Windows; no-op elsewhere).
     mithnah::shell::platform::applyProcessPolicy();
 
+    // Foreign Qt settings and plugins, before anything reads them (ruling 2).
+    const mithnah::integration::Environment environment = mithnah::integration::prepareEnvironment();
+
     // Pin the font engine BEFORE QApplication exists. Windows: FreeType, so glyph output is identical on Windows 7/10/11 and on
     // the Linux CI (Phase 0 decision 4). Skipped when the caller passed -platform itself (tests/offscreen) or when argv is a test run.
     // Linux uses FreeType through fontconfig by default. argv storage must outlive QApplication.
@@ -49,6 +55,7 @@ int runApp(int argc, char** argv) {
     int qtArgc = int(args.size()) - 1;
 
     QApplication app(qtArgc, args.data());
+    mithnah::integration::restrictLibraryPaths(environment);
     app.setApplicationName(QStringLiteral("Mithnah"));
     app.setOrganizationName(QString());   // data folder is <AppData>/Mithnah, not <AppData>/<org>/Mithnah
     app.setApplicationVersion(QLatin1String(mithnah::versionString()));
@@ -66,11 +73,34 @@ int runApp(int argc, char** argv) {
     options.features = mithnah::app::featureTable();
     options.keepDisplayOn = true;
     options.installQtMessageHandler = true;   // qWarning and above go to the log, nothing to a console nobody reads
+
+    using Guard = mithnah::integration::InstanceGuard;
+    auto launcher = mithnah::integration::systemLauncherSignals();
+    Guard guard(mithnah::integration::systemInstanceChannel(options.dataDir));
+    const Guard::Outcome outcome = guard.claim(launcher->underLauncher());
+    if (outcome == Guard::Outcome::Leave) return 0;
+
+    mithnah::integration::IntegrationOptions parts;
+    parts.launcher = std::move(launcher);
+    mithnah::integration::Integration integration(std::move(parts));   // before the runtime: it must outlive the wall
+    integration.install(options);
     mithnah::shell::AppRuntime runtime(options);
     runtime.start();
+    if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another instance does not answer"));
+    if (!environment.removed.isEmpty())
+        runtime.logger().info(QStringLiteral("app"), QStringLiteral("ignored environment: %1").arg(environment.removed.join(QLatin1Char(' '))));
 
     mithnah::shell::MainWindow& window = runtime.window();
     window.showWall(!cli.hasSize, cli.size);
+
+    guard.listen(
+        &window,
+        [&window] {
+            if (window.isMinimized()) window.setWindowState(window.windowState() & ~Qt::WindowMinimized);
+            window.raise();
+            window.activateWindow();
+        },
+        [&window] { window.quitNow(0); });
 
     mithnah::shell::ProbeContext context;
     context.process = &g_process;

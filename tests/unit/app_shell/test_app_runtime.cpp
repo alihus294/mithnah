@@ -109,6 +109,36 @@ private slots:
         QCOMPARE(f.ov().count(), 0);
     }
 
+    // app/integration hangs on these two points (7-INT): a config saved in the first is what every later part sees
+    void theIntegrationHooksRunInOrder() {
+        ShellFixture f;
+        QStringList order;
+        shell::RuntimeOptions o;
+        o.dataDir = f.dir.path();
+        o.clock = &f.clock;
+        o.features = {{"test", &registerTestFeature}};
+        g_featureCalls = 0;
+        o.onConfigLoaded = [&](AppRuntime& rt) {
+            order << QStringLiteral("config %1").arg(g_featureCalls);
+            QVERIFY(rt.config().isFirstRun());
+            QVERIFY(rt.config().update([](config::Config& c) { c.textSize = QStringLiteral("x-large"); }).ok());
+        };
+        o.onFeaturesReady = [&](FeatureHost& host) {
+            order << QStringLiteral("features %1").arg(g_featureCalls);
+            QVERIFY(host.wallFactory() != nullptr);
+            host.setWallFactory([](QWidget* parent) -> QWidget* {
+                auto* w = new TestWall(parent);
+                w->setObjectName(QStringLiteral("replaced"));
+                return w;
+            });
+        };
+        f.rt = std::make_unique<shell::AppRuntime>(std::move(o));
+        f.rt->start();
+        QCOMPARE(order, (QStringList{QStringLiteral("config 0"), QStringLiteral("features 1")}));
+        QCOMPARE(f.rt->theme().textScale(), theme::textScaleFactor(QStringLiteral("x-large")));
+        QCOMPARE(f.win().wall()->objectName(), QStringLiteral("replaced"));
+    }
+
     void aWallFeatureCanBeAbsent() {
         ShellFixture f;
         f.start();

@@ -29,8 +29,10 @@ AppRuntime::~AppRuntime() {
     window_.reset();
 }
 
+storage::FileOps& AppRuntime::fileOps() { return options_.fileOps ? *options_.fileOps : storage::platformFileOps(); }
+
 void AppRuntime::start() {
-    storage::FileOps& ops = options_.fileOps ? *options_.fileOps : storage::platformFileOps();
+    storage::FileOps& ops = fileOps();
     security::RandomSource& random = options_.random ? *options_.random : security::systemRandom();
     files_ = std::make_unique<storage::DurableFiles>(ops);
 
@@ -45,6 +47,7 @@ void AppRuntime::start() {
     secrets_ = std::make_unique<security::SecretsStore>(*files_, options_.dataDir + QStringLiteral("/secrets.json"), *clock_, random, options_.secrets);
     const common::Status secretsStatus = secrets_->load();
     session_ = std::make_unique<session::SessionStore>(*files_, options_.dataDir + QStringLiteral("/session.json"), *clock_);
+    if (options_.onConfigLoaded) options_.onConfigLoaded(*this);
 
     state_ = std::make_unique<appstate::AppState>(paginator_, *clock_);
 
@@ -66,6 +69,7 @@ void AppRuntime::start() {
     host_ = std::make_unique<FeatureHost>(*clock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
+    if (options_.onFeaturesReady) options_.onFeaturesReady(*host_);
 
     QWidget* wall = host_->wallFactory() ? host_->wallFactory()(window_.get()) : nullptr;
     if (!wall) wall = new PlaceholderWall(&theme_, clock_, window_.get());

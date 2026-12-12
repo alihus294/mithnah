@@ -19,6 +19,7 @@ struct Parsed {
     QString deckId;
     int page = 0;
     std::int64_t updatedAtUtcMs = 0;
+    bool restoreNotice = false;
 };
 
 std::optional<Parsed> parse(const QByteArray& bytes, int* schemaOut) {
@@ -54,6 +55,7 @@ std::optional<Parsed> parse(const QByteArray& bytes, int* schemaOut) {
     const double t = at.toDouble();
     if (!(t >= 0 && t <= kMaxSafeInteger) || t != static_cast<double>(static_cast<std::int64_t>(t))) return std::nullopt;
     p.updatedAtUtcMs = static_cast<std::int64_t>(t);
+    p.restoreNotice = o.value(QStringLiteral("restoreNotice")).toBool(false);   // optional; a wrong type never costs the session
     return p;
 }
 
@@ -68,13 +70,49 @@ storage::Verdict SessionStore::judge(const QByteArray& bytes) {
     return schema > kSessionSchema ? storage::Verdict::KeepUntouched : storage::Verdict::Corrupt;
 }
 
+common::Status SessionStore::readSaved() {
+    if (savedRead_) return common::Status();
+    storage::ReadOptions once;
+    once.retry = storage::RetryPolicy::noWait();
+    const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SessionStore::judge, once);
+    if (!r.ok() && r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt) return r.error();
+    savedRead_ = true;
+    const std::optional<Parsed> p = r.ok() && !r.value().readOnly ? parse(r.value().bytes, nullptr) : std::nullopt;
+    if (!p) return common::Status();
+    if (!recorded_) {
+        deckId_ = p->deckId;
+        page_ = p->page;
+        savedUpdatedAtUtcMs_ = p->updatedAtUtcMs;
+    }
+    if (!restoreNotice_) restoreNotice_ = p->restoreNotice;
+    return common::Status();
+}
+
+bool SessionStore::restoreNotice() {
+    if (!restoreNotice_) (void)readSaved();
+    return restoreNotice_.value_or(false);
+}
+
+common::Status SessionStore::setRestoreNotice(bool pending) {
+    if (restoreNotice() == pending && savedRead_) return common::Status();
+    restoreNotice_ = pending;
+    pending_ = true;
+    return writeNow();
+}
+
 common::Status SessionStore::writeNow() {
     const std::int64_t now = clock_.nowUtc().ms;
+    if (const common::Status s = readSaved(); !s.ok()) {
+        lastWriteUtcMs_ = now;
+        qCWarning(lcSession).noquote().nospace() << "event=session.write result=postponed reason=" << s.error().code.c_str();
+        return s;
+    }
     QJsonObject o;
     o.insert(QStringLiteral("schema"), kSessionSchema);
     o.insert(QStringLiteral("deckId"), deckId_.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(deckId_));
     o.insert(QStringLiteral("page"), deckId_.isEmpty() ? 0 : page_);
-    o.insert(QStringLiteral("updatedAtUtcMs"), static_cast<double>(now));
+    o.insert(QStringLiteral("updatedAtUtcMs"), static_cast<double>(recorded_ ? now : savedUpdatedAtUtcMs_));
+    if (restoreNotice_.value_or(false)) o.insert(QStringLiteral("restoreNotice"), true);
     // The attempt counts for the throttle even when it fails, so a failing disk is not hammered on every page turn.
     lastWriteUtcMs_ = now;
     const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &SessionStore::judge);
@@ -98,6 +136,7 @@ common::Status SessionStore::record(const QString& deckId, int page) {
     if (deckId.size() > kDeckIdMaxChars) return common::Error{"session.invalid", "deck id too long"};
     deckId_ = deckId;
     page_ = std::max(0, page);
+    recorded_ = true;
     pending_ = true;
     return flushIfDue();
 }

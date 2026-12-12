@@ -1,0 +1,2 @@
+# git archive writes the commit time into this file, so a build from an archive has it without git (build_time.cmake)
+commit-time.txt export-subst

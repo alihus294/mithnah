@@ -1,0 +1,43 @@
+# Tests of app/integration (7-INT commit 1). The core parts behind it (restore notice in session.json, time.json, the build-time floor) are
+# tested here too: they exist for it. tests/integration/app (the real exe as a process) is pulled in at the end, because
+# tests/CMakeLists.txt, a shared file, only discovers tests/unit/*.
+mithnah_add_unit_test(test_int_session_notice)
+mithnah_add_unit_test(test_int_time_store)
+mithnah_add_unit_test(test_int_launcher_link LIBRARIES mithnah_app_integration)
+target_include_directories(test_int_launcher_link PRIVATE "${PROJECT_SOURCE_DIR}")
+mithnah_add_unit_test(test_int_instance_guard LIBRARIES mithnah_app_integration)
+mithnah_add_unit_test(test_int_legacy_migration TIMEOUT 240 LIBRARIES mithnah_app_integration)
+mithnah_add_unit_test(test_int_config_guard LIBRARIES mithnah_app_integration)
+
+add_test(NAME int_build_time COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}/core/time -DWORK=${CMAKE_CURRENT_BINARY_DIR}/build_time
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/build_time_test.cmake)
+
+# A complete content folder as the installer lays it out: content/data, content/tz (copied by the tests) and the real pack, built here by the
+# project's own tool (as tests/unit/content does).
+find_package(Python3 COMPONENTS Interpreter)
+if(NOT Python3_Interpreter_FOUND)
+  message(FATAL_ERROR "tests/unit/integration: Python 3 is required to build the real content pack (or configure with -DMITHNAH_BUILD_TESTS=OFF)")
+endif()
+file(GLOB _int_deck_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/content/decks/*.json")
+file(GLOB _int_pack_tools CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/tools/content/*.py")
+set(MITHNAH_INT_PACK "${CMAKE_CURRENT_BINARY_DIR}/int-content.pack")
+add_custom_command(
+  OUTPUT "${MITHNAH_INT_PACK}"
+  COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/content/pack.py" pack "${PROJECT_SOURCE_DIR}/content/decks" -o "${MITHNAH_INT_PACK}" --no-validate
+  DEPENDS ${_int_deck_files} ${_int_pack_tools}
+  COMMENT "pack.py: content/decks -> int-content.pack (integration test input)"
+  VERBATIM)
+add_custom_target(mithnah_int_pack DEPENDS "${MITHNAH_INT_PACK}")
+
+# The features the composed test uses are named in the test itself; every app library is linked, as into the exe.
+mithnah_add_unit_test(test_int_app TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_slideshow mithnah_app_settings)
+add_dependencies(test_int_app mithnah_int_pack)
+target_include_directories(test_int_app PRIVATE "${PROJECT_SOURCE_DIR}")
+target_compile_definitions(test_int_app PRIVATE "MITHNAH_INT_PACK=\"${MITHNAH_INT_PACK}\"")
+
+foreach(_t test_int_legacy_migration test_int_config_guard test_int_app)
+  set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
+    "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
+endforeach()
+
+add_subdirectory("${PROJECT_SOURCE_DIR}/tests/integration/app" "${CMAKE_CURRENT_BINARY_DIR}/process")
