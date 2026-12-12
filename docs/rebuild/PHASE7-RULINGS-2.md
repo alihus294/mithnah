@@ -94,3 +94,19 @@ I read the "Interfaces" and "Open items" sections of both wave 1b reports. No bu
    - **Warm:** launcher entry-to-painted ≤ 100 ms, slowest run (absolute).
    - **Reason, and why it holds on a weak PC:** the smallest possible program takes 480 ms cold in the same phases, so that time is Windows paging in its own window and drawing code after the purge, not ours. The launcher is no slower than the control in any phase, and its own cost is bounded by the size cap, the import allowlist and the warm limit.
    - Rulings 39 (size, imports, warm splash ≤ 100 ms) and 40 (1000 ms alarm on process-start-to-painted) stay as they are. Owner: P, gate change only.
+
+# Rulings 56–64 (CR-1b)
+
+I read the relevant parts of `CR-1b.md` (points 4–7 and the CI note). No builds.
+
+56. **(1) Must-fix before release, wave 2b, F7-B.** A trial start that could not be recorded, followed by a crash or a reboot, counts as a failed trial: the launcher starts `app.old\`. A dark wall with a complete old tree is never acceptable.
+57. **(2) Wave 2b, F7-B.** An `app\.mithnah-tree` that exists but cannot be read is an error with a retry, never "no tree".
+58. **(3) Folded into ruling 50.** Only the package's own content failing its signed manifest bars a version. A damaged build in `app.new\` is discarded and counted as one ordinary failed attempt.
+59. **(4) Changed, F7-B.** A build interrupted by a power cut (journal shows a build started with no result) is not counted. The third window gets the same tries as the first two.
+60. **(5) Wave 2b, F7-A, with ruling 45.** When the main file is writable, saving succeeds; a last-good that cannot be replaced is skipped, logged and shown in diagnostics. `health()` stays Normal, because the settings on screen are the saved ones.
+61. **(6) Ruling 30 applies.** Main and last-good both missing with backups present is a partial loss, not a fresh start: restore the newest backup with the warning, and no onboarding. An operator who wants to start over deletes the whole folder. Owner: F7-A.
+62. **(7) Yes.** Single-shot timer in 7-INT; F7-A corrects the comment.
+63. **Split confirmed:** F7-A takes 45, 60, 61, 62; F7-B takes 49, 50 with 58, 56, 57, 59.
+64. **Re-check:** CR-1 continued once more, limited to the launcher items (56–59 and 50), since they decide whether the wall can go dark. The F7-A items go to CR-2.
+
+One item from the CI note needs an owner: the 64-byte leak in `test_app_pin_check` fails all three ASan jobs. U1 owns it (ruling 4's PIN worker) and it must be green before wave 3; the failed installer lifecycle and load trace in that run stay with P.
