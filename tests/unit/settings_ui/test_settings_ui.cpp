@@ -161,9 +161,12 @@ private slots:
                                      QStringLiteral("locationSource"), QStringLiteral("locationFixedAt"), QStringLiteral("onboardingCompleted")};
         const QStringList noUi = {QStringLiteral("madhab"), QStringLiteral("fiqh"), QStringLiteral("marja"), QStringLiteral("locationAccuracyMeters"),
                                   QStringLiteral("maghribDelayMinutes"), QStringLiteral("hideAsr"), QStringLiteral("hideIsha")};
+        // Ordered but not built yet: PHASE7-ORDERS wave 3 (U2) adds the row. The check below fails once it exists, so this line goes with it.
+        const QStringList pending = {QStringLiteral("update.auto")};
+        for (const QString& k : pending) QVERIFY2(!covered.contains(k), qPrintable(k + QStringLiteral(" has a row now: remove it from pending")));
         QStringList missing;
         for (const QString& k : config::allLeafKeys())
-            if (!covered.contains(k) && !special.contains(k) && !noUi.contains(k)) missing << k;
+            if (!covered.contains(k) && !special.contains(k) && !noUi.contains(k) && !pending.contains(k)) missing << k;
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QLatin1Char(' '))));
     }
 
