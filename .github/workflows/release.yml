@@ -1,11 +1,12 @@
 # Mithnah release (work order 6C). Runs when a tag v<major>.<minor>.<patch> is pushed. It builds, tests, packs the content, stages the tree with the SAME
-# script ci.yml uses (tools/ci/stage.ps1), and produces, as a DRAFT release (never published by this workflow):
+# script ci.yml uses (tools/ci/stage.ps1), checks the staged tree (tools/ci/check_stage.py) and produces, as a DRAFT release (never published by this workflow):
 #   Mithnah-<ver>-setup.exe                  the per-user installer
 #   Mithnah-<ver>-full.mup                   the full update package (the whole app\ tree)
 #   Mithnah-<prev>-to-<ver>-delta.mup        file-level delta against the previous published release (absent for the first release)
 #   SHA256SUMS                               sha256sum -c compatible, covers the three files above
 # Packages are UNSIGNED (PHASE4-6-ORDERS ruling 14): a device rejects them until the owner signs them offline with tools/update/sign.py and replaces
-# the assets (the release notes say how). The production key never enters this repository or CI. Nothing here pushes, tags or publishes.
+# the assets (the release notes say how). The production key never enters this repository or CI; the public key given to the build is refused when it is
+# one of the committed test keys (tools/ci/check_release_keys.py). Nothing here pushes, tags or publishes.
 # The old Electron release workflow (electron-builder, latest.yml) is obsolete and was replaced by this file.
 # Every third-party action is pinned by commit SHA (same pins as ci.yml).
 name: release
@@ -114,11 +115,14 @@ jobs:
             exit 1
           fi
           echo "$KEY_A" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_A is not 64 lowercase hex characters"; exit 1; }
-          flags="-DMITHNAH_UPDATE_PUBKEY_A=$KEY_A"
           if [ -n "$KEY_B" ]; then
             echo "$KEY_B" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_B is not 64 lowercase hex characters"; exit 1; }
-            flags="$flags -DMITHNAH_UPDATE_PUBKEY_B=$KEY_B"
           fi
+          # The test keys committed in tools/update/test-keys (and the RFC 8032 vectors the tests use) are public (private halves committed or published): a release that
+          # trusted one would accept an update signed by anybody (tools/ci/check_release_keys.py, self-tested in tools/ci/test).
+          python tools/ci/check_release_keys.py "$KEY_A" "$KEY_B" || exit 1
+          flags="-DMITHNAH_UPDATE_PUBKEY_A=$KEY_A"
+          if [ -n "$KEY_B" ]; then flags="$flags -DMITHNAH_UPDATE_PUBKEY_B=$KEY_B"; fi
           echo "KEY_FLAGS=$flags" >> "$GITHUB_ENV"
           echo "update public key slot A compiled in: $KEY_A"
 
@@ -147,6 +151,12 @@ jobs:
         shell: pwsh
         run: |
           .\tools\ci\stage.ps1 -BuildDir build -StageDir stage -ContentPack content.pack
+
+      - name: Staged tree check - every file the app needs is there (content, data, time zones, licence notices), identical to the source
+        shell: pwsh
+        run: |
+          python tools/ci/check_stage.py stage --pack content.pack
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Installer (NSIS) - tools/ci/build_installer.ps1
         shell: pwsh

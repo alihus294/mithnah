@@ -2,11 +2,14 @@
 # push with a paths filter. EXTEND the filter when a new top-level build input appears.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York; second build with ASan + UBSan -> the same three-zone ctest
+#   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
+#                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh)
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
 #                 round-trip + tests/content, glyph coverage with both cmap engines, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
 #   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
 #   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, MinGW no-libm check
-#                 (+ negative control), PBKDF2 timing, content pack, tools/ci/stage.ps1 (windeployqt + prune; the SAME script release.yml runs),
+#                 (+ negative control), PBKDF2 timing, content pack, tools/ci/stage.ps1 (windeployqt + prune + content/data + content/tz + licence
+#                 notices; the SAME script release.yml runs) and tools/ci/check_stage.py on the staged tree (fails when a file the app needs is missing),
 #                 font-engine probe in the staged tree, W1 against Qt's PUBLISHED archive hashes, W3 PE audit, NSIS installer, install + footprint
 #                 regression, installer lifecycle (install / upgrade / upgrade while running / uninstall / custom folder / firewall rule);
 #                 LAST: load trace (every shipped DLL is loaded, nothing loads from outside the tree), then the ruling-1 cold-start measurement and
@@ -37,6 +40,7 @@ on:
       - 'tools/ci/**'
       - 'tools/update/**'
       - 'packaging/nsis/**'
+      - 'packaging/licenses/**'
       - 'spikes/env/Dockerfile.wine'
       - '.gitattributes'
       - '.github/workflows/ci.yml'
@@ -90,10 +94,15 @@ jobs:
 
       - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
-          python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py
+          python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
+            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
+          sh -n tools/ci/goldens.sh
+          sh -n tools/ci/goldens_inner.sh
+          sh -n tools/ci/goldens_check_logs.sh
+          sh -n tools/ci/test/goldens_check_logs.tests.sh
           bash -n tools/ci/nolibm_check.sh
           bash -n tools/ci/wine_installer_test.sh
           for f in tools/ci/*.ps1 tools/ci/test/*.ps1; do
@@ -106,6 +115,8 @@ jobs:
           pwsh -NoProfile -File tools/ci/test/pbkdf2_timing.tests.ps1
           pwsh -NoProfile -File tools/ci/test/tree_manifest.tests.ps1
           python3 -m unittest discover -s tools/ci/test -p 'test_*.py'
+          sh tools/ci/test/goldens_check_logs.tests.sh
+          python3 tools/ci/licences.py verify --repo .
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/release.yml')]; print('ci.yml and release.yml parse')"
 
       - name: Configure + build (Release)
@@ -126,6 +137,30 @@ jobs:
 
       - name: ctest (ASan + UBSan) under the same three zones
         run: tools/ci/ctest-tz.sh build-asan
+
+  goldens:
+    # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help) are compared byte for byte, which only means
+    # something where the pixels are reproducible: the repo's docker image (tools/env/Dockerfile, the Qt 5.15.2 the goldens were made with). On the
+    # bare runner of the linux job they SKIP and ctest still reports a pass, so this job runs them in the container with MITHNAH_GOLDENS=1 and
+    # tools/ci/goldens_check_logs.sh turns every skip (and a missing suite, and fewer than 8 suites) into a failure.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: 'Build the mithnah-qt-dev image (tools/env/Dockerfile - Ubuntu 22.04, gcc 11, official Qt 5.15.2 gcc_64)'
+        run: docker build -t mithnah-qt-dev tools/env
+
+      - name: 'Golden-image suites inside the image with MITHNAH_GOLDENS=1; a skip fails (tools/ci/goldens.sh)'
+        run: sh tools/ci/goldens.sh out-goldens
+
+      - name: Upload golden evidence (test logs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: goldens-evidence
+          path: out-goldens/
+          if-no-files-found: warn
 
   content:
     # Phase 1B (content pipeline) and 1C (data) checks, plus the protocol schema check. No Qt needed.
@@ -352,6 +387,12 @@ jobs:
         run: |
           .\tools\ci\stage.ps1 -BuildDir build -StageDir stage -ContentPack content.pack
 
+      - name: 'Staged tree check - every file the app needs is there (programs, Qt/MinGW, content pack, content/data, content/tz, licence notices), content identical to the source - tools/ci/check_stage.py'
+        shell: pwsh
+        run: |
+          python tools/ci/check_stage.py stage --pack content.pack
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)
         shell: pwsh
         run: |
@@ -384,7 +425,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
-          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --own 'app/content/*' --work qt-archives --report out-ci/qt-provenance.json
+          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --own 'app/content/*' --own 'app/licenses/*' --work qt-archives --report out-ci/qt-provenance.json
           if ($LASTEXITCODE) { exit 1 }
 
       - name: W3 - PE audit of the staged tree
