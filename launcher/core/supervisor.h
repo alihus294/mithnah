@@ -1,0 +1,99 @@
+// Supervisor: the launcher's main loop (launcher/README.md sections 4 and 8). Starts the app, watches heartbeat and health, restarts
+// after a crash or hang with backoff, applies updates when the app asks (exit 75) and drives the update trial (confirm / rollback).
+// Portable: process, events, clock and splash go through Host and Ui, so the policy is tested on Linux with a scripted fake host.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "launcher/core/update_applier.h"
+
+namespace mithnah::launcher {
+
+enum class HostEvent {
+    Exited,         ///< the app process ended; exitCode set
+    Heartbeat,      ///< the heartbeat event was set
+    Healthy,        ///< the healthy event was set
+    Timeout,        ///< `until` was reached
+    StopRequested,  ///< the installer set Local\MithnahLauncher.Stop
+};
+
+struct HostWait {
+    HostEvent event = HostEvent::Timeout;
+    int exitCode = 0;
+};
+
+class Host {
+public:
+    virtual ~Host() = default;
+    /// Monotonic milliseconds that do not advance while the machine sleeps (Win32: QueryUnbiasedInterruptTime).
+    virtual std::int64_t nowMs() = 0;
+    /// Starts app/mithnah.exe with the forwarded arguments and fresh heartbeat/healthy/quit events.
+    virtual common::Status startApp() = 0;
+    /// Waits for the next event of the running app, or until `untilMs`.
+    virtual HostWait waitApp(std::int64_t untilMs) = 0;
+    /// Asks the app to quit (sets its quit event).
+    virtual void requestQuit() = 0;
+    /// Terminates the app and waits for it to end.
+    virtual void killApp() = 0;
+    /// Sleeps until `untilMs` (pumping the splash). Returns false if a stop was requested meanwhile.
+    virtual bool sleepUntil(std::int64_t untilMs) = 0;
+    /// Closes every handle into app/ (read-ahead) before an update step may rename it.
+    virtual void releaseTree() = 0;
+};
+
+class Ui {
+public:
+    virtual ~Ui() = default;
+    virtual void showSplash() = 0;
+    virtual void hideSplash() = 0;
+};
+
+struct SupervisorConfig {
+    std::int64_t hangMs = 60000;         ///< no heartbeat for this long after the first one -> hang
+    std::int64_t startupGraceMs = 120000;  ///< no first heartbeat for this long after start -> hang
+    std::int64_t trialMs = 60000;        ///< update trial: healthy must come within this
+    std::int64_t stableMs = 600000;      ///< a run this long resets the backoff
+    std::int64_t oversleepMs = 5000;     ///< a wait that returns this late past its deadline means suspend/starvation, not a hang
+    std::int64_t quitGraceMs = 5000;     ///< stop request: time the app gets to quit before it is terminated
+    std::vector<std::int64_t> backoffMs = {1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000};
+    bool noRestart = false;              ///< run once and return the app's exit code
+};
+
+inline constexpr int kExitQuit = 0;
+inline constexpr int kExitApplyUpdate = 75;
+inline constexpr int kExitRestart = 76;
+
+class Supervisor {
+public:
+    Supervisor(UpdateApplier& applier, Host& host, Ui& ui, SupervisorConfig config,
+               std::function<void(const std::string&)> log = {});
+
+    /// Runs until the operator quits the app (returns 0), a stop is requested (0), or, with noRestart, the first run ends (its code).
+    int run();
+
+    /// Backoff before restart number `consecutiveFailures` (0-based), from the table; the last entry repeats.
+    std::int64_t backoffFor(int consecutiveFailures) const;
+
+private:
+    enum class RunEnd { Quit, ApplyUpdate, Restart, Crash, Stop };
+    struct RunResult {
+        RunEnd end = RunEnd::Crash;
+        int exitCode = 0;
+        std::string reason;  ///< crash | hang | no_heartbeat | no_healthy
+        std::int64_t ranMs = 0;
+    };
+
+    RunResult watch(bool trial);
+    void log(const std::string& line) const;
+
+    UpdateApplier& applier_;
+    Host& host_;
+    Ui& ui_;
+    SupervisorConfig config_;
+    std::function<void(const std::string&)> log_;
+};
+
+}  // namespace mithnah::launcher

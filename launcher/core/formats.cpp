@@ -1,0 +1,221 @@
+#include "launcher/core/formats.h"
+
+#include <set>
+
+namespace mithnah::launcher {
+
+namespace {
+
+constexpr std::size_t kMaxPathBytes = 200;
+constexpr std::size_t kMaxFiles = 20000;
+constexpr std::size_t kMaxSizeDigits = 12;
+
+// Splits into lines (LF or CRLF). A final newline is optional; any other empty line makes the text invalid (returns false).
+bool splitLines(const std::string& text, std::vector<std::string>* out) {
+    out->clear();
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        std::string line = text.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) return false;
+        if (line.find('\r') != std::string::npos) return false;
+        out->push_back(line);
+        pos = nl + 1;
+    }
+    return true;
+}
+
+// "key value" with exactly one space; value non-empty.
+bool keyValue(const std::string& line, const std::string& key, std::string* value) {
+    if (line.size() <= key.size() + 1 || line.compare(0, key.size(), key) != 0 || line[key.size()] != ' ') return false;
+    *value = line.substr(key.size() + 1);
+    return !value->empty();
+}
+
+bool allDigits(const std::string& s) {
+    if (s.empty()) return false;
+    for (char c : s)
+        if (c < '0' || c > '9') return false;
+    return true;
+}
+
+bool isLowerHex(const std::string& s, std::size_t n) {
+    if (s.size() != n) return false;
+    for (char c : s)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    return true;
+}
+
+bool isReservedDeviceName(const std::string& segment) {
+    std::string base = foldCase(segment.substr(0, segment.find('.')));
+    // Trailing spaces before the dot are ignored by Win32 too ("CON .txt"); segments ending in space are refused anyway.
+    static const char* const kNames[] = {"con", "prn", "aux", "nul"};
+    for (const char* n : kNames)
+        if (base == n) return true;
+    if (base.size() == 4 && (base.compare(0, 3, "com") == 0 || base.compare(0, 3, "lpt") == 0) && base[3] >= '1' && base[3] <= '9')
+        return true;
+    return false;
+}
+
+Status malformed(const std::string& why) { return Status::failure(kErrMalformed, why); }
+
+}  // namespace
+
+std::string foldCase(const std::string& s) {
+    std::string out = s;
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+bool isSafeRelativePath(const std::string& path) {
+    if (path.empty() || path.size() > kMaxPathBytes || path[0] == '/') return false;
+    if (path == ".mithnah-tree") return false;
+    for (unsigned char c : path) {
+        if (c < 0x20 || c == 0x7F) return false;
+        switch (c) {
+        case '\\': case ':': case '*': case '?': case '"': case '<': case '>': case '|': return false;
+        default: break;
+        }
+    }
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t slash = path.find('/', start);
+        const std::string seg = path.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        if (seg.empty() || seg == "." || seg == "..") return false;
+        if (seg.back() == '.' || seg.back() == ' ') return false;
+        if (isReservedDeviceName(seg)) return false;
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    return true;
+}
+
+bool isValidVersion(const std::string& v) {
+    if (v.empty() || v.size() > 32) return false;
+    for (char c : v) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '.' || c == '+' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind) {
+    std::vector<std::string> lines;
+    if (!splitLines(text, &lines)) return malformed("empty or blank line").error();
+    const char* header = kind == ManifestKind::Tree ? "mithnah-tree 1" : "mithnah-staging 1";
+    if (lines.size() < 3 || lines[0] != header) return malformed("missing or unknown header").error();
+    TreeManifest m;
+    if (!keyValue(lines[1], "version", &m.version) || !isValidVersion(m.version)) return malformed("bad version line").error();
+    std::size_t i = 2;
+    if (kind == ManifestKind::Staging && lines[i].compare(0, 5, "base ") == 0) {
+        if (!keyValue(lines[i], "base", &m.base) || !isValidVersion(m.base)) return malformed("bad base line").error();
+        ++i;
+    }
+    std::set<std::string> seen;
+    for (; i < lines.size(); ++i) {
+        std::string rest;
+        if (!keyValue(lines[i], "file", &rest)) return malformed("unknown line").error();
+        const std::size_t s1 = rest.find(' ');
+        if (s1 == std::string::npos) return malformed("short file line").error();
+        const std::size_t s2 = rest.find(' ', s1 + 1);
+        if (s2 == std::string::npos) return malformed("short file line").error();
+        ManifestEntry e;
+        e.sha512 = rest.substr(0, s1);
+        const std::string size = rest.substr(s1 + 1, s2 - s1 - 1);
+        e.path = rest.substr(s2 + 1);
+        if (!isLowerHex(e.sha512, 128)) return malformed("bad hash").error();
+        if (!allDigits(size) || size.size() > kMaxSizeDigits) return malformed("bad size").error();
+        e.size = std::stoull(size);  // <= 12 digits: no overflow, no exception
+        if (!isSafeRelativePath(e.path)) return malformed("unsafe path").error();
+        if (!seen.insert(foldCase(e.path)).second) return malformed("duplicate path").error();
+        // A file and a directory of the same name ("a" and "a/b") cannot both exist.
+        m.files.push_back(e);
+        if (m.files.size() > kMaxFiles) return malformed("too many files").error();
+    }
+    if (m.files.empty()) return malformed("no files").error();
+    for (const ManifestEntry& e : m.files) {
+        std::string p = foldCase(e.path);
+        for (std::size_t slash = p.find('/'); slash != std::string::npos; slash = p.find('/', slash + 1))
+            if (seen.count(p.substr(0, slash))) return malformed("path is both file and directory").error();
+    }
+    return m;
+}
+
+std::string serializeTree(const TreeManifest& m) {
+    std::string out = "mithnah-tree 1\nversion " + m.version + "\n";
+    for (const ManifestEntry& e : m.files) out += "file " + e.sha512 + " " + std::to_string(e.size) + " " + e.path + "\n";
+    return out;
+}
+
+const char* phaseName(Phase p) {
+    switch (p) {
+    case Phase::Build: return "build";
+    case Phase::Swap: return "swap";
+    case Phase::Trial: return "trial";
+    case Phase::Rollback: return "rollback";
+    }
+    return "build";
+}
+
+Result<Journal> parseJournal(const std::string& text) {
+    std::vector<std::string> lines;
+    if (!splitLines(text, &lines) || lines.size() != 6 || lines[0] != "mithnah-journal 1")
+        return Error{kErrJournal, "bad journal header or line count"};
+    Journal j;
+    std::string phase, attempts;
+    if (!keyValue(lines[1], "phase", &phase) || !keyValue(lines[2], "version", &j.version) ||
+        !keyValue(lines[3], "previous", &j.previous) || !keyValue(lines[4], "attempts", &attempts) ||
+        !keyValue(lines[5], "reason", &j.reason))
+        return Error{kErrJournal, "bad journal keys"};
+    if (phase == "build") j.phase = Phase::Build;
+    else if (phase == "swap") j.phase = Phase::Swap;
+    else if (phase == "trial") j.phase = Phase::Trial;
+    else if (phase == "rollback") j.phase = Phase::Rollback;
+    else return Error{kErrJournal, "unknown phase"};
+    if (!isValidVersion(j.version) || !(j.previous == "unknown" || isValidVersion(j.previous)))
+        return Error{kErrJournal, "bad version"};
+    if (!allDigits(attempts) || attempts.size() > 6) return Error{kErrJournal, "bad attempts"};
+    for (char c : j.reason)
+        if (!((c >= 'a' && c <= 'z') || c == '.' || c == '_' || c == '-')) return Error{kErrJournal, "bad reason"};
+    j.attempts = std::stoi(attempts);
+    return j;
+}
+
+std::string serializeJournal(const Journal& j) {
+    return std::string("mithnah-journal 1\nphase ") + phaseName(j.phase) + "\nversion " + j.version + "\nprevious " + j.previous +
+           "\nattempts " + std::to_string(j.attempts) +
+           "\nreason " + j.reason + "\n";
+}
+
+std::vector<std::string> parseBadVersions(const std::string& text) {
+    std::vector<std::string> lines, out;
+    if (!splitLines(text, &lines) || lines.empty() || lines[0] != "mithnah-bad-versions 1") return out;
+    for (std::size_t i = 1; i < lines.size(); ++i)
+        if (isValidVersion(lines[i])) out.push_back(lines[i]);
+    return out;
+}
+
+std::string serializeBadVersions(const std::vector<std::string>& versions) {
+    std::string out = "mithnah-bad-versions 1\n";
+    for (const std::string& v : versions) out += v + "\n";
+    return out;
+}
+
+std::string serializeLastResult(const LastResult& r) {
+    return "mithnah-update-result 1\nresult " + r.result + "\nversion " + r.version + "\nreason " + r.reason + "\n";
+}
+
+Result<LastResult> parseLastResult(const std::string& text) {
+    std::vector<std::string> lines;
+    LastResult r;
+    if (!splitLines(text, &lines) || lines.size() != 4 || lines[0] != "mithnah-update-result 1" ||
+        !keyValue(lines[1], "result", &r.result) || !keyValue(lines[2], "version", &r.version) ||
+        !keyValue(lines[3], "reason", &r.reason))
+        return Error{kErrMalformed, "bad last-result"};
+    return r;
+}
+
+}  // namespace mithnah::launcher

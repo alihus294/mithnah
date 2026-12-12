@@ -132,6 +132,7 @@ phase build|swap|trial|rollback
 version <new version>
 previous <version of app\ before the update, or "unknown">
 attempts <n>
+reason <code, or "-">            (the rollback reason, written with phase rollback)
 ```
 
 Apply (`UpdateApplier::apply`) and its recovery (`UpdateApplier::recover`, run at every launcher start before anything else):

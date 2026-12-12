@@ -1,0 +1,162 @@
+#include "launcher/core/supervisor.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace mithnah::launcher {
+
+Supervisor::Supervisor(UpdateApplier& applier, Host& host, Ui& ui, SupervisorConfig config, std::function<void(const std::string&)> log)
+    : applier_(applier), host_(host), ui_(ui), config_(std::move(config)), log_(std::move(log)) {}
+
+void Supervisor::log(const std::string& line) const {
+    if (log_) log_(line);
+}
+
+std::int64_t Supervisor::backoffFor(int consecutiveFailures) const {
+    if (config_.backoffMs.empty()) return 0;
+    const std::size_t i = std::min<std::size_t>(static_cast<std::size_t>(std::max(consecutiveFailures, 0)), config_.backoffMs.size() - 1);
+    return config_.backoffMs[i];
+}
+
+int Supervisor::run() {
+    int failures = 0;
+    for (;;) {
+        ui_.showSplash();
+        host_.releaseTree();
+        Result<LaunchMode> mode = applier_.prepareLaunch();
+        if (!mode) {
+            // app/ cannot be started right now (e.g. a rename blocked by an open handle): the journal says where to resume.
+            log("event=prepare.failed code=" + mode.error().code + " detail=" + mode.error().message);
+            if (config_.noRestart) return 3;
+            if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
+            continue;
+        }
+        const bool trial = mode.value() == LaunchMode::Trial;
+        if (Status s = host_.startApp(); !s) {
+            log("event=app.start_failed trial=" + std::string(trial ? "1" : "0") + " code=" + s.error().code);
+            if (trial) {
+                if (Status r = applier_.rollback("trial.crash"); !r) log("event=rollback.failed code=" + r.error().code);
+                continue;
+            }
+            if (config_.noRestart) return 3;
+            if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
+            continue;
+        }
+        log("event=app.started trial=" + std::string(trial ? "1" : "0"));
+        const RunResult r = watch(trial);
+        switch (r.end) {
+        case RunEnd::Quit:
+            log("event=app.quit");
+            return config_.noRestart ? r.exitCode : 0;
+        case RunEnd::Stop:
+            log("event=stop");
+            return 0;
+        case RunEnd::ApplyUpdate:
+        case RunEnd::Restart:
+            log(std::string("event=app.") + (r.end == RunEnd::ApplyUpdate ? "apply_update" : "restart"));
+            if (config_.noRestart) return r.exitCode;
+            failures = 0;
+            continue;
+        case RunEnd::Crash:
+            break;
+        }
+        log("event=app.failed reason=" + r.reason + " code=" + std::to_string(r.exitCode) + " ran_ms=" + std::to_string(r.ranMs) +
+            " trial=" + (trial ? "1" : "0"));
+        if (r.reason.compare(0, 6, "trial.") == 0) {
+            // The new version failed its trial: back to the previous one at once (no backoff, it is a different program).
+            if (Status s = applier_.rollback(r.reason); !s) log("event=rollback.failed code=" + s.error().code);
+            if (config_.noRestart) return r.exitCode;
+            failures = 0;
+            continue;
+        }
+        if (config_.noRestart) return r.exitCode;
+        if (r.ranMs >= config_.stableMs) failures = 0;
+        const std::int64_t delay = backoffFor(failures++);
+        log("event=backoff ms=" + std::to_string(delay) + " failures=" + std::to_string(failures));
+        if (!host_.sleepUntil(host_.nowMs() + delay)) return 0;
+    }
+}
+
+Supervisor::RunResult Supervisor::watch(bool trial) {
+    RunResult result;
+    std::int64_t start = host_.nowMs();
+    bool seenBeat = false;
+    bool healthy = false;
+    std::int64_t lastBeat = start;
+    auto failed = [&](const std::string& why) {
+        result.end = RunEnd::Crash;
+        result.reason = (trial && !healthy) ? "trial." + why : why;
+        result.ranMs = host_.nowMs() - start;
+        return result;
+    };
+    for (;;) {
+        const std::int64_t heartbeatDeadline = seenBeat ? lastBeat + config_.hangMs : start + config_.startupGraceMs;
+        const bool trialOpen = trial && !healthy;
+        const std::int64_t trialDeadline = trialOpen ? start + config_.trialMs : heartbeatDeadline;
+        const std::int64_t until = std::min(heartbeatDeadline, trialDeadline);
+        const HostWait w = host_.waitApp(until);
+        const std::int64_t now = host_.nowMs();
+        switch (w.event) {
+        case HostEvent::Heartbeat:
+            seenBeat = true;
+            lastBeat = now;
+            break;
+        case HostEvent::Healthy:
+            if (!healthy) {
+                healthy = true;
+                ui_.hideSplash();
+                if (trial) {
+                    // A failed confirm leaves the journal in trial: the next start counts another attempt (logged, not fatal now).
+                    if (Status s = applier_.confirm(); !s) log("event=confirm.failed code=" + s.error().code);
+                    else log("event=trial.confirmed");
+                }
+            }
+            break;
+        case HostEvent::Exited:
+            result.exitCode = w.exitCode;
+            result.ranMs = now - start;
+            if (w.exitCode == kExitQuit) {
+                result.end = RunEnd::Quit;
+                return result;
+            }
+            if (!trialOpen && w.exitCode == kExitApplyUpdate) {
+                result.end = RunEnd::ApplyUpdate;
+                return result;
+            }
+            if (!trialOpen && w.exitCode == kExitRestart) {
+                result.end = RunEnd::Restart;
+                return result;
+            }
+            return failed("crash");
+        case HostEvent::StopRequested: {
+            host_.requestQuit();
+            const std::int64_t giveUp = host_.nowMs() + config_.quitGraceMs;
+            for (;;) {
+                const HostWait q = host_.waitApp(giveUp);
+                if (q.event == HostEvent::Exited) break;
+                if (q.event == HostEvent::Timeout) {
+                    host_.killApp();
+                    break;
+                }
+            }
+            result.end = RunEnd::Stop;
+            return result;
+        }
+        case HostEvent::Timeout:
+            if (now < until) break;  // spurious early return: wait again
+            if (now - until > config_.oversleepMs) {
+                // We overslept the deadline by far: the machine was suspended or starved, so the app had no chance to beat.
+                // Give it a fresh window instead of killing it.
+                log("event=oversleep late_ms=" + std::to_string(now - until));
+                if (seenBeat) lastBeat = now;
+                else start = now;  // note: also restarts the trial window, which is measured from `start`
+                break;
+            }
+            host_.killApp();
+            if (trialOpen && now >= trialDeadline) return failed("no_healthy");
+            return failed(seenBeat ? "hang" : "no_heartbeat");
+        }
+    }
+}
+
+}  // namespace mithnah::launcher
