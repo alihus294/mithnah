@@ -54,18 +54,27 @@ public:
     void openHotspotSettings() override {}
 };
 
+/// What the integration found out about the Windows firewall for this program (the check runs in the integration, never here).
+/// Blocked: the phone probably cannot reach the page even though the address is right; the screen then says what to do.
+enum class FirewallStatus { Unknown, Allowed, Blocked };
+
 class PairingHub : public QObject {
     Q_OBJECT
 public:
     explicit PairingHub(QObject* parent = nullptr);
     PairingBackend* backend() const { return backend_ ? backend_.data() : &null_; }
     void setBackend(PairingBackend* backend);
+    /// The firewall result (Unknown until the integration sets it; the screen shows its hint only for Blocked).
+    void setFirewallStatus(FirewallStatus status);
+    FirewallStatus firewallStatus() const { return firewall_; }
 signals:
     void backendChanged();
+    void firewallChanged();
 
 private:
     mutable NullPairingBackend null_;
     QPointer<PairingBackend> backend_;
+    FirewallStatus firewall_ = FirewallStatus::Unknown;
 };
 
 }  // namespace mithnah::pairing

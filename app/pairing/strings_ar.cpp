@@ -37,6 +37,7 @@ const Entry kTable[] = {
     {Str::Retry, "إعادة المحاولة"},
     {Str::KeyHotspot, "فتح إعدادات نقطة الاتصال (عند عدم وجود شبكة)"},
     {Str::QrTooLong, "تعذّر رسم الصورة. اكتبوا العنوان والرمز في الجوال"},
+    {Str::FirewallBlocked, "إن لم تفتح الصفحة، اسمحوا لمئذنة في جدار حماية ويندوز"},
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

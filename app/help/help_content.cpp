@@ -79,7 +79,8 @@ QString calendarLabel(const QString& id) {
 
 }  // namespace
 
-HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c) {
+HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c,
+                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources) {
     HelpContent out;
     // 1. open overlays, top first; help itself is last (its scroll keys)
     QStringList ids = overlays.openIds();
@@ -94,6 +95,12 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
     }
     // 2. closed features that registered a map
     for (const KeySource& s : hub.sources()) {
+        const shell::KeyMap* map = s.map ? s.map() : nullptr;
+        if (!map || map->isEmpty()) continue;
+        out.sections.push_back({s.title, QString(), rowsOf(map->bindings())});
+    }
+    for (const shell::FeatureHost::HelpKeySource& s : hostSources) {
+        if (!s.overlayId.isEmpty() && overlays.isOpen(s.overlayId)) continue;   // the open screen already shows its live table above
         const shell::KeyMap* map = s.map ? s.map() : nullptr;
         if (!map || map->isEmpty()) continue;
         out.sections.push_back({s.title, QString(), rowsOf(map->bindings())});

@@ -4,6 +4,7 @@
 #include "pairing/backend.h"
 #include "pairing/feature.h"
 #include "pairing/pairing_overlay.h"
+#include "pairing/strings_ar.h"
 
 namespace mithnah::app {
 
@@ -14,6 +15,7 @@ void registerFeature_pairing(shell::FeatureHost& host) {
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kPairing), [h, hub](QWidget* parent) -> shell::Overlay* {
         return new PairingOverlay(*h, hub, parent);
     });
+    host.addHelpSource({str(Str::Title), [] { return &PairingOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kPairing)});
 }
 
 }  // namespace mithnah::app

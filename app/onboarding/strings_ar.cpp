@@ -13,7 +13,7 @@ struct Entry {
 
 // In enum order (the test checks stringIdAt(i) == i).
 const Entry kTable[] = {
-    {Str::Title, "مرحباً بكم في منارة"},
+    {Str::Title, "مرحباً بكم في مئذنة"},
     {Str::Subtitle, "اختاروا موقع المسجد ليحسب التطبيق أوقات الصلاة بدقة"},
     {Str::SettingsTitle, "اختيار موقع المسجد"},
     {Str::SettingsSubtitle, "ابحثوا عن المدينة أو أدخلوا الإحداثيات"},

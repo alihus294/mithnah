@@ -56,6 +56,11 @@ private slots:
         QCoreApplication::processEvents();
         f.win().repaint();
         SHOT(o, "pairing-lan-qr");
+        f.win().findChild<PairingHub*>()->setFirewallStatus(FirewallStatus::Blocked);
+        QCoreApplication::processEvents();
+        SHOT(o, "pairing-lan-firewall");
+        f.win().findChild<PairingHub*>()->setFirewallStatus(FirewallStatus::Unknown);
+        QCoreApplication::processEvents();
         b.st.network = PairingState::Network::Offline;
         b.st.pairingUrl.clear();
         b.st.addresses.clear();

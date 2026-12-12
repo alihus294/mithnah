@@ -272,6 +272,31 @@ private slots:
         QCOMPARE(f.backend.closes, 1);
     }
 
+    // ---- the firewall hint (ruling: a setter, the value comes from the integration) -------------------------------------------------
+
+    void theFirewallHintShowsOnlyWhenTheIntegrationSaysBlocked() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        QCOMPARE(f.ph->firewallStatus(), FirewallStatus::Unknown);
+        f.win().repaint();
+        const QImage plain = o->grab().toImage();
+        f.ph->setFirewallStatus(FirewallStatus::Allowed);
+        QCOMPARE(o->grab().toImage(), plain);   // allowed says nothing
+        QSignalSpy changed(f.ph, &PairingHub::firewallChanged);
+        f.ph->setFirewallStatus(FirewallStatus::Blocked);
+        QCOMPARE(changed.size(), 1);
+        f.ph->setFirewallStatus(FirewallStatus::Blocked);
+        QCOMPARE(changed.size(), 1);   // no change, no repaint signal
+        QVERIFY2(o->grab().toImage() != plain, "a blocked firewall adds the hint");
+        f.ph->setFirewallStatus(FirewallStatus::Unknown);
+        QCOMPARE(o->grab().toImage(), plain);
+        QVERIFY(str(Str::FirewallBlocked).contains(QStringLiteral("جدار حماية")));
+        QVERIFY2(str(Str::FirewallBlocked).size() <= 60, "one line on the LAN screen at 1280x720");
+    }
+
     void theQrFollowsARotatedToken() {
         PairingFixture f;
         f.startPairing();

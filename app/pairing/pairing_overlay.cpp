@@ -23,14 +23,24 @@ PairingOverlay::PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidge
       gate_(&host.secrets),
       panel_(new settings::PinEntryPanel(&host.theme, this)) {
     setFocusPolicy(Qt::StrongFocus);
-    keys_.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("hotspot"), str(Str::KeyHotspot));
+    keys_ = helpKeys();
     panel_->setTexts(str(Str::GateTitle), str(Str::GateText), str(Str::GateHint));
     connect(panel_, &settings::PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
     connect(panel_, &settings::PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
     connect(panel_, &settings::PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
     connect(hub_, &PairingHub::backendChanged, this, [this] { watchBackend(); update(); });
+    connect(hub_, &PairingHub::firewallChanged, this, [this] { update(); });
     watchBackend();
+}
+
+const shell::KeyMap& PairingOverlay::helpKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap m;
+        m.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("hotspot"), str(Str::KeyHotspot));
+        return m;
+    }();
+    return map;
 }
 
 PairingOverlay::~PairingOverlay() { closeBackend(); }
@@ -205,6 +215,7 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         else if (st.attemptsLeft > 0 && !st.code.isEmpty()) block(&text, &y, str(Str::AttemptsLeft).arg(text::toArabicIndic(QString::number(st.attemptsLeft))), theme::type::kSmall, look.pal.textMuted);
         if (!st.lastPairedDevice.isEmpty()) block(&text, &y, str(Str::Paired).arg(st.lastPairedDevice), theme::type::kBody, look.pal.accentBright);
         block(&text, &y, str(Str::CodeNote), theme::type::kSmall, look.pal.textFaint);
+        if (hub_->firewallStatus() == FirewallStatus::Blocked) block(&text, &y, str(Str::FirewallBlocked), theme::type::kSmall, look.pal.dangerText);
         if (!error_.isEmpty()) block(&text, &y, error_, theme::type::kSmall, look.pal.dangerText);
         // the QR (dark on white), centred in its area, whole pixels per module
         if (const auto& q = qr()) {

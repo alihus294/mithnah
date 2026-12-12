@@ -127,14 +127,23 @@ void LocationOverlay::setStage(Stage s) {
     update();
 }
 
+const shell::KeyMap& LocationOverlay::searchKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap m;
+        m.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyUp));
+        m.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyDown));
+        m.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("activate"), str(Str::KeyChoose));
+        m.add({Qt::Key_Left, Qt::Key_Right}, QStringLiteral("switch"), str(Str::KeySwitch));
+        return m;
+    }();
+    return map;
+}
+
 void LocationOverlay::rebuildKeys() {
     keys_ = shell::KeyMap();
     switch (stage_) {
         case Stage::Search:
-            keys_.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyUp));
-            keys_.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyDown));
-            keys_.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("activate"), str(Str::KeyChoose));
-            keys_.add({Qt::Key_Left, Qt::Key_Right}, QStringLiteral("switch"), str(Str::KeySwitch));
+            keys_ = searchKeys();
             break;
         case Stage::Confirm:
         case Stage::SkipConfirm:

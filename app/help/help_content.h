@@ -1,7 +1,7 @@
 // The content of the help screen: ONE function turns the live key tables into rows. There is no hand-written key row anywhere (old defect:
 // the help said the opposite of the slideshow handler). Sources, in order:
 //   1. the open overlays' keyMap(), the top one first (what the person can press NOW);
-//   2. the extra sources registered on the HelpHub (a feature whose overlay is closed - slideshow, tracker, library - registers its map there);
+//   2. the sources the features registered while their screen is closed (FeatureHost::addHelpSource; HelpHub::addSource is the same for tests);
 //   3. the global bindings of the KeyRouter (the F-keys), plus Esc as the one note that is not a binding;
 // then the current settings of the mosque (read from the config, never copied) and the support contact.
 #pragma once
@@ -13,6 +13,7 @@
 #include <functional>
 
 #include "config/config_store.h"
+#include "shell/feature_host.h"
 #include "shell/key_map.h"
 #include "shell/key_router.h"
 #include "shell/overlay_manager.h"
@@ -66,6 +67,9 @@ QString overlayTitle(const QString& overlayId);
 /// The name help shows for a key ("Return" is called Enter on the keyboards people have).
 QString keyLabel(const shell::KeyBinding& binding);
 
-HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& config);
+/// `hostSources`: the tables the features registered with FeatureHost::addHelpSource (each feature registers its own keys; nothing else lists them
+/// while their screen is closed).
+HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& config,
+                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources = {});
 
 }  // namespace mithnah::help

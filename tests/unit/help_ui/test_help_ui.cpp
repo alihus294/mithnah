@@ -7,6 +7,11 @@
 #include "help/help_content.h"
 #include "help/help_overlay.h"
 #include "help/strings_ar.h"
+#include "onboarding/feature.h"
+#include "onboarding/strings_ar.h"
+#include "pairing/feature.h"
+#include "pairing/pairing_overlay.h"
+#include "pairing/strings_ar.h"
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
@@ -153,6 +158,41 @@ private slots:
         f.ov().closeTop();
         h = f.openHelp();
         for (const Section& s : h->content().sections) QVERIFY(s.title != QStringLiteral("فارغ"));
+    }
+
+    /// Each feature registers the keys of its own screen (FeatureHost::addHelpSource); help lists them while the screen is closed, and the live
+    /// table of the open screen replaces the registered one (no double section).
+    void eachFeatureRegistersItsOwnKeysForTheClosedScreen() {
+        HelpFixture f;
+        f.start({{"help", &mithnah::app::registerFeature_help},
+                 {"pairing", &mithnah::app::registerFeature_pairing},
+                 {"onboarding", &mithnah::app::registerFeature_onboarding}});
+        QVERIFY(f.rt->host().helpSources().size() >= 2);
+        auto countRows = [](const HelpContent& c, const QString& action) {
+            int n = 0;
+            for (const Section& s : c.sections)
+                for (const KeyRow& r : s.rows)
+                    if (r.action == action) ++n;
+            return n;
+        };
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        const QString pairingTitle = pairing::str(pairing::Str::Title);
+        bool pairingSection = false, pickerSection = false;
+        for (const Section& s : h->content().sections) {
+            if (s.title == pairingTitle && hasRow(s, pairing::str(pairing::Str::KeyHotspot))) pairingSection = true;
+            if (s.title == onboarding::str(onboarding::Str::SettingsTitle) && hasRow(s, onboarding::str(onboarding::Str::KeyChoose))) pickerSection = true;
+        }
+        QVERIFY2(pairingSection, "the pairing screen's key is listed while the screen is closed");
+        QVERIFY2(pickerSection, "the location picker's keys are listed while the screen is closed");
+        QCOMPARE(countRows(h->content(), QStringLiteral("hotspot")), 1);
+        // with the pairing screen open its live table is listed, once
+        f.ov().closeTop();
+        QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kPairing)));
+        QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kHelp)));
+        h = qobject_cast<HelpOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kHelp)));
+        QVERIFY(h);
+        QCOMPARE(countRows(h->content(), QStringLiteral("hotspot")), 1);
     }
 
     void everyRowHasItsGlyphsInTheBundledFont() {
