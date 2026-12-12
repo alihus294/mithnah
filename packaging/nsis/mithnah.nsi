@@ -84,6 +84,10 @@ UninstPage instfiles
 
 Var InstArgs
 Var Tmp
+; diagnostics of the firewall confirmation, written to install-info.ini [install] (the lifecycle test prints them)
+Var FwShowExit
+Var FwShowCount
+Var FwCmdLen
 
 ; ---- helpers shared by installer and uninstaller (a macro, because uninstaller functions need the un. prefix) -----------------------
 !macro StopMithnahMacro un
@@ -212,6 +216,7 @@ Function AddFirewallRule
   ; the quotes of its set item, so program=%p is program="<path>". In command-line mode cmd leaves an unmatched %p as it is.
   StrCpy $0 'for %p in ("$INSTDIR\app\mithnah.exe" "$INSTDIR\app.old\mithnah.exe") do ("$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program=%p >nul 2>&1 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description="Mithnah phone remote on the local network only")'
   StrCpy $0 '"$0"'
+  StrLen $FwCmdLen $0
   Call RunElevatedCmd
   ${If} ${Errors}
     StrCpy $Tmp "declined"
@@ -223,6 +228,9 @@ Function AddFirewallRule
   nsExec::ExecToStack '$0'
   Pop $1
   Pop $2
+  StrCpy $FwShowExit $1
+  ; the leading number of find's output ("2" + CRLF), 0 when it printed nothing
+  IntOp $FwShowCount $2 + 0
   ${If} $1 == 0
   ${AndIf} $2 >= 2
     StrCpy $Tmp "ok"
@@ -281,6 +289,9 @@ Section "Install"
 
   ; Firewall: interactive installs ask first; a silent install only with /FIREWALL. Never fails the install.
   StrCpy $Tmp "skipped"
+  StrCpy $FwShowExit "-"
+  StrCpy $FwShowCount "-"
+  StrCpy $FwCmdLen "-"
   ClearErrors
   ${GetOptions} $InstArgs "/FIREWALL" $1
   ${If} ${Errors}
@@ -306,6 +317,10 @@ Section "Install"
   ${EndIf}
   WriteINIStr "$INSTDIR\install-info.ini" "install" "version" "${VERSION}"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall" "$Tmp"
+  ; diagnostics only (the app reads just version and firewall): exit code of the confirming netsh|find, how many rules it counted, length of the elevated line
+  WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_show_exit" "$FwShowExit"
+  WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_rule_count" "$FwShowCount"
+  WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall_cmd_len" "$FwCmdLen"
 
   ; An interactive install starts the program (non-elevated, like the installer); a silent one leaves that to its caller.
   ${IfNot} ${Silent}

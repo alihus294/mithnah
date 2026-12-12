@@ -65,6 +65,30 @@ function Get-RuleBlocks([string]$Text) {
   return @($parts | Select-Object -Skip 1)
 }
 function Get-RuleCount([string]$Text) { return ([regex]::Matches($Text, [regex]::Escape($rule))).Count }
+# Printed whenever the firewall outcome is not what an elevated runner must give: what the installer recorded, what netsh really holds, and the
+# elevated command of the installer run by hand here (same text as AddFirewallRule in packaging/nsis/mithnah.nsi) with its exit code and output.
+function Show-FirewallDiagnostics([string]$label) {
+  Write-Host "----- firewall diagnostics ($label) -----"
+  $ini = Join-Path $inst 'install-info.ini'
+  if (Test-Path $ini) { Write-Host '[install-info.ini]'; Get-Content $ini | ForEach-Object { Write-Host "  $_" } } else { Write-Host '[install-info.ini] missing' }
+  Write-Host "[netsh show rule name=""$rule"" verbose] BEFORE the manual run:"
+  (Get-FirewallRules).Split("`n") | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
+  $sys = "$env:SystemRoot\System32"
+  $a = Join-Path $inst 'app\mithnah.exe'; $b = Join-Path $inst 'app.old\mithnah.exe'
+  $line = 'for %p in ("' + $a + '" "' + $b + '") do ("' + $sys + '\netsh.exe" advfirewall firewall delete rule name="' + $rule + '" program=%p >nul 2>&1 & "' + $sys + '\netsh.exe" advfirewall firewall add rule name="' + $rule + '" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description="Mithnah phone remote on the local network only")'
+  $param = '/c "' + $line + '"'
+  Write-Host "[elevated command, $($param.Length) chars; the installer passes exactly this to cmd.exe]"
+  Write-Host "  cmd.exe $param"
+  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $param -Wait -PassThru -WindowStyle Hidden
+  Write-Host "[manual run] exit code $($p.ExitCode)"
+  Write-Host "[netsh show rule ...] AFTER the manual run:"
+  (Get-FirewallRules).Split("`n") | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
+  $confirm = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '""'
+  $of = Join-Path $OutDir 'fw-confirm.txt'
+  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $confirm -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $of
+  Write-Host "[confirm command, as the installer runs it] exit code $($p.ExitCode), output: '$((Get-Content $of -Raw) -replace "`r|`n", '<nl>')'"
+  Write-Host "----- end of firewall diagnostics -----"
+}
 function Get-Sha([string]$Path) { return (Get-FileHash -Algorithm SHA256 $Path).Hash }
 function Wait-Gone([string]$Path, [int]$Seconds) { for ($i = 0; $i -lt $Seconds * 2; $i++) { if (-not (Test-Path $Path)) { return $true }; Start-Sleep -Milliseconds 500 }; return (-not (Test-Path $Path)) }
 function Plant-Leftovers {
@@ -91,11 +115,13 @@ function Assert-Installed([string]$label) {
 }
 function Assert-Rule([string]$label) {
   $fw = Get-InstallInfo $inst 'firewall'
-  Write-Host "INFO  ${label}: install-info.ini firewall=$fw"
+  Write-Host "INFO  ${label}: install-info.ini firewall=$fw (show exit $(Get-InstallInfo $inst 'firewall_show_exit'), rules counted $(Get-InstallInfo $inst 'firewall_rule_count'), elevated line $(Get-InstallInfo $inst 'firewall_cmd_len') chars)"
+  if ($fw -ne 'ok' -and $RequireFirewall) { Show-FirewallDiagnostics $label }
   if ($fw -eq 'ok') {
     $t = Get-FirewallRules
     $blocks = @(Get-RuleBlocks $t)
     Check "${label}: exactly two firewall rules named '$rule' (one per program: app\mithnah.exe and app.old\mithnah.exe; got $(Get-RuleCount $t))" ((Get-RuleCount $t) -eq 2 -and $blocks.Count -eq 2)
+    if ((Get-RuleCount $t) -ne 2) { Show-FirewallDiagnostics $label }
     $wantPrograms = @((Join-Path $inst 'app\mithnah.exe'), (Join-Path $inst 'app.old\mithnah.exe'))
     foreach ($prog in $wantPrograms) {
       $b = @($blocks | Where-Object { $_ -match ('(?im)^\s*Program:\s+' + [regex]::Escape($prog) + '\s*$') })
@@ -141,6 +167,7 @@ Assert-Rule 'upgrade'
 # 3b: a silent install WITHOUT /FIREWALL must not touch the firewall and must say so
 Plant-Leftovers
 $before = Get-RuleCount (Get-FirewallRules)
+Check "silent install without /FIREWALL: the two rules of the earlier run are there to be left alone (got $before; 0 would make the next check vacuous)" ($before -eq 2 -or -not $RequireFirewall)
 $rc = Invoke-Setup $Installer '/S'
 Check "silent install without /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check "silent install without /FIREWALL: install-info.ini firewall=skipped (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
@@ -162,6 +189,7 @@ Assert-Installed 'upgrade-while-running'
 $left | ForEach-Object { try { $_.Kill() } catch {} }
 
 # ---- 5 -------------------------------------------------------------------------------------------------------------------------------
+Check "before the uninstall: both firewall rules exist (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'both gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 2 -or -not $RequireFirewall)
 $rc = Invoke-Uninstall $inst '/FIREWALL'
 Check "uninstall /S /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check 'uninstall: app\ and launcher.exe gone' ((Wait-Gone (Join-Path $inst 'app') 20) -and -not (Test-Path (Join-Path $inst 'launcher.exe')))
@@ -227,7 +255,17 @@ Check 'earlier install of ours: the marker is written now' (Test-Path (Join-Path
 
 # 6f. uninstall: ours and the marker go, the user's files stay
 $rc = Invoke-Uninstall $custom ''
-Check 'custom folder uninstall: launcher.exe, app\, uninstall.exe and the marker removed' ((Wait-Gone (Join-Path $custom 'app') 20) -and -not ((Test-Path (Join-Path $custom 'launcher.exe')) -or (Test-Path (Join-Path $custom 'uninstall.exe')) -or (Test-Path (Join-Path $custom '.mithnah-install'))))
+$null = Wait-Gone (Join-Path $custom 'app') 20
+$left = @('launcher.exe', 'app', '.mithnah-install', 'install-info.ini', 'uninstall.exe') | Where-Object { Test-Path (Join-Path $custom $_) }
+Write-Host "INFO  custom folder after the uninstall holds: $(@(Get-ChildItem -Force $custom | ForEach-Object { $_.Name }) -join ', ')"
+# uninstall.exe is the running program of an `_?=` run (Invoke-Uninstall): Windows cannot delete it while it runs, so it is expected to stay HERE
+# (a normal uninstall copies itself to the temp folder and removes the original). Everything else we put down must be gone, and the check names what is left.
+$expectedStay = @('uninstall.exe')
+$unexpected = @($left | Where-Object { $expectedStay -notcontains $_ })
+Check "custom folder uninstall: launcher.exe, app\, the marker and install-info.ini removed (left: $($unexpected -join ', '))" ($unexpected.Count -eq 0)
+$stayed = (@($left | Where-Object { $_ -eq "uninstall.exe" }).Count -eq 1)
+Write-Host "INFO  custom folder uninstall: uninstall.exe still there after the in-place (_?=) run: $stayed"
+Remove-Item -Force (Join-Path $custom 'uninstall.exe') -ErrorAction SilentlyContinue
 Check 'custom folder uninstall: the foreign files are still there' (((Read-Text (Join-Path $custom 'not-ours.txt')) -eq 'mine') -and ((Read-Text (Join-Path $custom 'Documents\a.txt')) -eq 'precious'))
 Check 'custom folder uninstall: user data still intact' ((Get-Sha "$data\config.json") -eq $script:dataSha)
 
