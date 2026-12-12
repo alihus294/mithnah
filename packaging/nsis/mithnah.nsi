@@ -223,6 +223,15 @@ Section "Install"
     Call AddFirewallRule
   ${EndIf}
   fw_done:
+  ; A run that did not (successfully) touch the firewall must not forget a rule an earlier run added: the rule is still there (it is only ever
+  ; deleted+added in one elevated command, so a declined prompt leaves the old rule alone), and the uninstaller and the pairing screen read this.
+  ${If} $Tmp == "skipped"
+  ${OrIf} $Tmp == "declined"
+    ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
+    ${If} $2 == "ok"
+      StrCpy $Tmp "ok"
+    ${EndIf}
+  ${EndIf}
   WriteINIStr "$INSTDIR\install-info.ini" "install" "version" "${VERSION}"
   WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall" "$Tmp"
 
@@ -258,18 +267,16 @@ Section "Uninstall"
   Call un.RemoveTree
   Pop $0
 
-  ; The firewall rule needs elevation to remove. Only when this installation added it and the user is looking at the screen
-  ; (or asked for it with /FIREWALL); declining just leaves a harmless rule for a program that no longer exists.
+  ; The firewall rule needs elevation to remove (one UAC prompt). /FIREWALL on the command line: always try (the rule may have been added by an
+  ; earlier run whose state file is gone, and deleting a rule that does not exist is harmless). Otherwise only when this installation added it
+  ; AND somebody is looking at the screen; declining just leaves a harmless rule for a program that no longer exists.
   ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
   ClearErrors
   ${un.GetOptions} $InstArgs "/FIREWALL" $1
-  ${If} $2 == "ok"
-    ${If} ${Errors}
-      ; no /FIREWALL: only when somebody is there to see the UAC prompt
-      ${IfNot} ${Silent}
-        Call un.RemoveFirewallRule
-      ${EndIf}
-    ${Else}
+  ${IfNot} ${Errors}
+    Call un.RemoveFirewallRule
+  ${ElseIf} $2 == "ok"
+    ${IfNot} ${Silent}
       Call un.RemoveFirewallRule
     ${EndIf}
   ${EndIf}

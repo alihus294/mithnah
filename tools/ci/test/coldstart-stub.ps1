@@ -50,7 +50,7 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
 }
 
 # Launcher splash (ruling 1). Scenarios: 'splash-slow' (cold 2.4 s), 'splash-none' (no window ever: the stub launcher of Phase 1),
-# 'splash-notslower' (cold == warm), anything else: cold 900 ms, warm 300 ms.
+# 'splash-notslower' (cold == warm, fast), 'splash-slow-notslower' (cold == warm == 2 s), anything else: cold 900 ms, warm 300 ms.
 $script:SplashN = 0
 function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
   $cold = ($Tag -match 'cold')
@@ -59,6 +59,7 @@ function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [
   switch ($script:Scenario) {
     'splash-slow'      { if ($cold) { $ms = 2400 + 20 * ($script:SplashN % 5) } }
     'splash-notslower' { $ms = 320 }
+    'splash-slow-notslower' { $ms = 2000 }   # slow AND cold == warm: over the limit fails without any purge proof
     'splash-none'      { $ms = $null }
   }
   return [ordered]@{ splash_ms_outside = $ms; method = 'stub' }

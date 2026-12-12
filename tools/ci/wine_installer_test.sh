@@ -14,6 +14,7 @@
 #      uninstall key says the new version, install-info.ini written, Start Menu shortcut present, %APPDATA%\Mithnah\config.json untouched
 #   2  second install over the same version (idempotent), stale files planted again and removed again
 #   3  upgrade while the launcher and app are RUNNING: both are stopped, the install completes
+#   4b a plain /S keeps an earlier firewall=ok; any other earlier value becomes skipped
 #   4  /S /FIREWALL: the install still succeeds and install-info.ini records an outcome (Wine has no real firewall: the outcome value is
 #      reported, not judged; the rule itself is asserted on the Windows runner, see tools/ci/installer_lifecycle.ps1)
 #   5  uninstall (silent): files, Run value, shortcut, uninstall key gone; %APPDATA%\Mithnah survives byte for byte
@@ -185,6 +186,16 @@ fw="$(inifw "$INST")"
 check "/S /FIREWALL: outcome recorded in install-info.ini (value: '$fw')" bash -c "case '$fw' in ok|declined|unconfirmed) true;; *) false;; esac"
 echo "INFO  firewall outcome under Wine: $fw (Wine has no Windows Firewall; this is a report, not a gate)"
 assert_installed "after-firewall" "$NEWVER"
+
+# ---- 4b. a plain upgrade must not forget a firewall rule an earlier run added ------------------------------------------------------------
+printf '[install]\r\nversion=0.0.1\r\nfirewall=ok\r\n' > "$INST/install-info.ini"
+run_installer /in/new.exe /S; rc=$?
+check "plain /S over an install whose rule was added earlier: rc=0 (rc=$rc)" test $rc -eq 0
+check "plain /S keeps firewall=ok (got '$(inifw "$INST")')" test "$(inifw "$INST")" = ok
+printf '[install]\r\nversion=0.0.1\r\nfirewall=unconfirmed\r\n' > "$INST/install-info.ini"
+run_installer /in/new.exe /S; rc=$?
+check "plain /S over firewall=unconfirmed records skipped (got '$(inifw "$INST")')" test "$(inifw "$INST")" = skipped
+run_installer /in/new.exe /S /FIREWALL; rc=$?   # leave the state as the next sections expect it
 
 # ---- 5. uninstall -------------------------------------------------------------------------------------------------------------------
 # NSIS copies the uninstaller to %TEMP% and relaunches it, so the original returns at once: wait for the folder to disappear.

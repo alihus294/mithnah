@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # Git Bash on the runner: native Windows tools (cmake, nm, g++) get C:/... paths, never /tmp/... or /d/... (MSYS only converts some arguments).
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 script="$(native "$here/../../tests/unit/prayer/check_no_libm.cmake")"
-cache() { sed -n "s/^$1:[A-Z]*=//p" "$bd/CMakeCache.txt" | head -1; }
+cache() { sed -n "s/^$1:[A-Z]*=//p" "$bd/CMakeCache.txt" | head -1 | tr -d '\r'; }
 NM="$(cache CMAKE_NM)"; CXX="$(cache CMAKE_CXX_COMPILER)"; AR="$(cache CMAKE_AR)"
 for v in NM CXX AR; do [ -n "${!v}" ] || { echo "FAIL: $v not found in $bd/CMakeCache.txt"; exit 1; }; done
 find_archive() { find "$bd" -name "$1" -type f | head -1; }

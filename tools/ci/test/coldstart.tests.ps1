@@ -82,6 +82,12 @@ $r = Measure-Scenario 'splash-notslower'
 Assert ($r.json.gate_splash.state -eq 'cold_not_achieved') 'splash gate.state = cold_not_achieved'
 Assert ($r.gateExit -eq 0 -and $r.gateLog -match 'SPLASH GATE: COLD NOT ACHIEVED' -and $r.gateLog -match '::warning') '-Gate exits 0 with a warning'
 
+Write-Host "scenario splash-slow-notslower (2 s, cold == warm: over the limit fails even though cold is not proven)"
+$r = Measure-Scenario 'splash-slow-notslower'
+Assert ($r.json.gate_splash.state -eq 'fail') 'splash gate.state = fail'
+Assert ($r.json.gate_splash.purge_proven -eq $false) 'and the purge was indeed not proven'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'SPLASH GATE: FAIL') '-Gate exits 1'
+
 Write-Host "no launcher.exe in the staged tree"
 Remove-Item (Join-Path $stage 'launcher.exe')
 $r = Measure-Scenario 'pass'

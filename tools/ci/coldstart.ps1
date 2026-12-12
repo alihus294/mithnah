@@ -142,12 +142,16 @@ function Get-SplashGate($Splash, [int]$Limit, [double]$Ratio, [int]$MinDiff, [bo
       reason = 'no splash window was seen (no launcher.exe in the staged tree, or the launcher shows no window yet)' }
   }
   $e = Get-LegEval $Splash $Ratio $MinDiff
+  # A splash that is OVER the limit fails whether or not the purge is proven: a launch that was not provably cold cannot be slower than a true
+  # cold one, so "over the limit" needs no proof. Only a PASS does (a warm-ish run proves nothing about cold). The launcher is a ~1 MB static exe,
+  # so cold may well never be measurably slower than warm on the runner (criterion 3); then a good splash ends as cold_not_achieved, a bad one fails.
   if (-not $e.all_runs_painted) { $state = 'fail' }
+  elseif ($null -ne $e.cold_max_ms -and $e.cold_max_ms -gt $Limit) { $state = 'fail' }
   elseif (-not $e.purge_proven) { $state = 'cold_not_achieved' }
-  elseif ($null -ne $e.cold_max_ms -and $e.cold_max_ms -le $Limit) { $state = 'pass' }
+  elseif ($null -ne $e.cold_max_ms) { $state = 'pass' }
   else { $state = 'fail' }
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $Require
-    metric = 'cold launcher splash (process creation to first visible window): slowest cold run of a leg whose purge is proven'
+    metric = 'cold launcher splash (process creation to first splash paint): slowest cold run; over the limit = fail (no purge proof needed), pass needs the proven purge'
     splash_cold_max_ms = $e.cold_max_ms; splash_cold_median_ms = $e.cold_median_ms; splash_warm_median_ms = $e.warm_median_ms
     purge_proven = $e.purge_proven; not_proven_because = $e.not_proven_because; all_runs_shown = $e.all_runs_painted }
 }

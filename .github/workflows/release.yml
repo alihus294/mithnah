@@ -96,13 +96,40 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           (Get-FileHash content.pack -Algorithm SHA256).Hash
 
+      - name: 'Update public key (repository variable MITHNAH_UPDATE_PUBKEY_A, 64 lowercase hex chars; optional _B for a rotation key)'
+        shell: bash
+        env:
+          KEY_A: ${{ vars.MITHNAH_UPDATE_PUBKEY_A }}
+          KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
+          ALLOW_UNKEYED: ${{ vars.MITHNAH_RELEASE_WITHOUT_UPDATE_KEY }}
+        run: |
+          # core/update trusts ONLY keys compiled in at configure time; with none, a device built from this release rejects every package forever
+          # (core/update/crypto.h). The key is public (the owner's .pub from tools/update/keygen.py); the private key never enters CI (ruling 14).
+          if [ -z "$KEY_A" ]; then
+            if [ "$ALLOW_UNKEYED" = true ]; then
+              echo "::warning title=release without update key::MITHNAH_UPDATE_PUBKEY_A is not set: installs from this release can NEVER accept an update (variable MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true allows it)"
+              echo "KEY_FLAGS=" >> "$GITHUB_ENV"; exit 0
+            fi
+            echo "::error title=update public key missing::set the repository variable MITHNAH_UPDATE_PUBKEY_A to the owner's production public key (64 lowercase hex chars from keygen.py's .pub). Without it every device built from this release rejects every update."
+            exit 1
+          fi
+          echo "$KEY_A" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_A is not 64 lowercase hex characters"; exit 1; }
+          flags="-DMITHNAH_UPDATE_PUBKEY_A=$KEY_A"
+          if [ -n "$KEY_B" ]; then
+            echo "$KEY_B" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_B is not 64 lowercase hex characters"; exit 1; }
+            flags="$flags -DMITHNAH_UPDATE_PUBKEY_B=$KEY_B"
+          fi
+          echo "KEY_FLAGS=$flags" >> "$GITHUB_ENV"
+          echo "update public key slot A compiled in: $KEY_A"
+
       - name: Configure + build (Release, the W2 flags of ci.yml)
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          $keys = @(); if ($env:KEY_FLAGS) { $keys = $env:KEY_FLAGS -split ' ' }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s"
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s" @keys
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4
           if ($LASTEXITCODE) { exit 1 }
@@ -139,18 +166,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # the highest published (not draft, not pre-release) vX.Y.Z below this version
-          prev="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' \
-                  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | { cat; echo "$VERSION"; } | sort -V -u | grep -x -B1 "$VERSION" | head -1 || true)"
-          if [ -z "$prev" ] || [ "$prev" = "$VERSION" ]; then
-            echo "::notice title=delta::no earlier published release: only the full package is produced"
-            echo "prev=" >> "$GITHUB_OUTPUT"; exit 0
-          fi
+          # The highest published (not draft, not pre-release) vX.Y.Z below this version THAT HAS a Mithnah-<ver>-full.mup asset (the Electron-era
+          # releases v0.1.0..v0.6.0 have none and are skipped). The first release of the rebuild therefore gets no delta.
+          cands="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' \
+                   | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | { cat; echo "$VERSION"; } | sort -V -u -r | awk -v v="$VERSION" 'f {print} $0 == v {f = 1}' || true)"
+          prev=""
           mkdir -p prev-dl
-          if ! gh release download "v$prev" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$prev-full.mup" --dir prev-dl; then
-            echo "::warning title=delta::release v$prev has no Mithnah-$prev-full.mup asset: no delta is produced"
+          for c in $cands; do
+            if gh release download "v$c" --repo "$GITHUB_REPOSITORY" --pattern "Mithnah-$c-full.mup" --dir prev-dl 2>/dev/null && [ -f "prev-dl/Mithnah-$c-full.mup" ]; then prev="$c"; break; fi
+          done
+          if [ -z "$prev" ]; then
+            echo "::notice title=delta::no earlier published release carries a Mithnah-<version>-full.mup asset: only the full package is produced"
             echo "prev=" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          echo "base of the delta: $prev"
           python tools/ci/mup_tool.py unpack "prev-dl/Mithnah-$prev-full.mup" prev-tree
           got="$(python tools/ci/mup_tool.py version "prev-dl/Mithnah-$prev-full.mup")"
           [ "$got" = "$prev" ] || { echo "::error::Mithnah-$prev-full.mup says version $got"; exit 1; }
@@ -189,7 +218,7 @@ jobs:
             echo "- \`Mithnah-$VERSION-setup.exe\`: installer (per-user; the launcher and app are not signed with a code-signing certificate)"
             echo "- \`Mithnah-$VERSION-full.mup\`: full update package"
             if [ -n "$PREV" ]; then echo "- \`Mithnah-$PREV-to-$VERSION-delta.mup\`: delta from $PREV (applies only on a device running $PREV)"; fi
-            echo "- \`SHA256SUMS\`: checksums of the three files as built by CI"
+            echo "- \`SHA256SUMS\`: checksums of the files above as built by CI"
             echo
             echo "Signing (owner, offline, production key; ruling 14):"
             echo

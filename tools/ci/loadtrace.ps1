@@ -1,6 +1,6 @@
 <#
  Load trace of the staged app (work order 6C, ruling 2: ship only the DLLs and plugins that are actually loaded). Windows only
- (PowerShell 5.1 or 7). Starts the staged app, takes a snapshot of its loaded modules every 250 ms until it has painted and for -ExtraSeconds
+ (PowerShell 5.1 or 7; it re-runs itself under the 32-bit Windows PowerShell, see below). Starts the staged app, takes a snapshot of its loaded modules every 250 ms until it has painted and for -ExtraSeconds
  more (plugins such as the style plugin load lazily after the first paint), and compares the union with the files shipped in the tree:
    * every shipped .dll must have been loaded (or be named, with a reason, in tools/ci/loadtrace-allow.txt)      -> trims the DLL/plugin set
    * nothing may load from outside the staged tree except the Windows system folders (no stray Qt from PATH)    -> proves the tree is self-contained
@@ -15,6 +15,14 @@ param(
   [string]$AllowFile = (Join-Path $PSScriptRoot 'loadtrace-allow.txt')
 )
 $ErrorActionPreference = 'Stop'
+# mithnah.exe is a 32-bit process. A 64-bit PowerShell (the runner's default) sees only WOW64's own stubs in Process.Modules of a 32-bit process,
+# so the trace would be empty ("not trustworthy"). Re-run under the 32-bit Windows PowerShell when that is what we are in.
+$wow = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+if ([Environment]::Is64BitProcess -and $env:SystemRoot -and (Test-Path $wow)) {
+  Write-Host 'loadtrace: re-running under the 32-bit Windows PowerShell (Process.Modules of a 32-bit process needs a 32-bit reader)'
+  & $wow -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -StageDir $StageDir -OutDir $OutDir -ExtraSeconds $ExtraSeconds -AllowFile $AllowFile
+  exit $LASTEXITCODE
+}
 . (Join-Path $PSScriptRoot 'loadtrace-lib.ps1')
 $null = New-Item -ItemType Directory -Force $OutDir
 $stage = (Resolve-Path $StageDir).Path
