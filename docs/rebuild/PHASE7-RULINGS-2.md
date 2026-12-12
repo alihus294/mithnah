@@ -39,3 +39,19 @@ I read `CR-1.md` in full and the open items of `wave1b-P.md`. No builds.
 37. **Addition to 7-INT commit 1.** When config was restored from a backup or from defaults, the wall shows a plain Arabic warning until the operator opens settings. CR-1 found that nothing in `app/` reports that state today, so a mosque could show Najaf defaults without anyone knowing.
 
 Bring me the footprint and splash numbers only if a gate fails, and CR-1's re-check before wave 3.
+
+# Rulings 38–41 (splash gate)
+
+38. **Neither A nor B alone: gate what is deterministic, and report the noisy part.** With the control alone ranging from 1.8 to 7.3 s, a median over 10 pairs is still mostly the runner's disk, so a 300 ms limit would pass or fail by chance.
+
+39. **The gates are now:**
+    - **Launcher size cap.** `launcher.exe` may not exceed its current size plus 25%, written as a fixed number in the gate script. This is the check that catches a launcher grown heavy to load, and it holds on a hard disk: our own cold cost is reading that one file.
+    - **Import allowlist before first paint** (already ordered in ruling 3), checked on the built exe.
+    - **Phase gate per run:** `wWinMain` entry to painted ≤ 200 ms, cold and warm.
+    - **Warm splash ≤ 100 ms**, slowest run.
+
+40. **The differential is kept as an alarm, not a precision gate.** Run 10 pairs, alternating order, print every pair. It fails only if the median difference exceeds 1000 ms. Ruling 3's 300 ms per-pair limit is withdrawn; the absolute cold figure stays report-only.
+
+41. **Phase gate under cold paging:** take the first numbers after wave 1b before changing anything. If cold runs exceed 200 ms, bring me the per-phase split (entry → window created → painted); I will not adjust it in advance.
+
+Your `rateLimits` plan (bound tied to elapsed time) is fine; no ruling needed.
