@@ -3,6 +3,7 @@
 //   c.beat();                    // from a main-thread timer, at least every 10 s (5 s recommended)
 //   c.healthy();                 // once, after the first frame is painted and startup checks passed
 //   if (c.quitRequested()) ...   // poll (or wait on quitEvent()): the installer wants the app to exit 0 without the PIN prompt
+//   LauncherClient::uptimeMs()   // for mithnah::update::armStagedUpdate() (README section 3b), right before exit code 75
 // Exit codes: 0 quit, 75 apply the staged update now, 76 restart (LauncherClient::kExit*).
 // Plain Win32 (kernel32 only), no Qt; on other platforms everything compiles to no-ops.
 #pragma once
@@ -12,6 +13,8 @@
 
 #include <initializer_list>
 #endif
+
+#include <cstdint>
 
 namespace mithnah::launcher {
 
@@ -34,6 +37,8 @@ public:
     LauncherClient(const LauncherClient&) = delete;
     LauncherClient& operator=(const LauncherClient&) = delete;
 
+    /// Milliseconds since Windows started, the second clock of the armed marker. The launcher compares it with its own GetTickCount64().
+    static std::int64_t uptimeMs() { return static_cast<std::int64_t>(GetTickCount64()); }
     bool underLauncher() const { return heartbeat_ != nullptr; }
     void beat() const {
         if (heartbeat_) SetEvent(heartbeat_);
@@ -55,6 +60,7 @@ private:
     HANDLE healthy_ = nullptr;
     HANDLE quit_ = nullptr;
 #else
+    static std::int64_t uptimeMs() { return 0; }
     bool underLauncher() const { return false; }
     void beat() const {}
     void healthy() const {}

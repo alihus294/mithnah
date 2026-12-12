@@ -222,6 +222,18 @@ private slots:
         writePackage(p2, manifestObject("1.1.0", QJsonArray{fileEntry("lib", kExe), fileEntry("lib/x.dll", kExe)}),
                      {{"lib", kExe}, {"lib/x.dll", kExe}});
         QCOMPARE(codeOf(verifyPackage(p2, ctxFor("1.0.0"))), std::string(errors::kBadPath));
+        // One directory spelled two ways (reviewer B, I3): one folder on Windows, so the launcher could never verify the tree it built.
+        for (const auto& pair : {std::pair<const char*, const char*>{"Plugins/a.dll", "plugins/b.dll"},
+                                 {"x/Sub/1/a", "x/sub/2/b"}, {"\u00C9t\u00E9/a", "\u00E9t\u00E9/b"}}) {
+            const QString a = QString::fromUtf8(pair.first), b = QString::fromUtf8(pair.second);
+            const QString p3 = path("dircase.mup");
+            writePackage(p3, manifestObject("1.1.0", QJsonArray{fileEntry(a, kExe), fileEntry(b, kExe)}), {{a, kExe}, {b, kExe}});
+            QCOMPARE(codeOf(verifyPackage(p3, ctxFor("1.0.0"))), std::string(errors::kBadPath));
+        }
+        const QString p4 = path("dirsame.mup");
+        writePackage(p4, manifestObject("1.1.0", QJsonArray{fileEntry("Plugins/a", kExe), fileEntry("Plugins/b", kExe), fileEntry("x/Plugins/c", kExe)}),
+                     {{"Plugins/a", kExe}, {"Plugins/b", kExe}, {"x/Plugins/c", kExe}});
+        QVERIFY(verifyPackage(p4, ctxFor("1.0.0")).ok());
     }
 
     void zipEntryTraversal_data() {

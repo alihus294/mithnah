@@ -25,6 +25,10 @@ import mup  # noqa: E402
 def build(app_dir, version, out, key, base_dir=None, base_version=None):
     mup.parse_version(version)
     new = mup.scan_tree(app_dir)
+    for rel in new:
+        if mup.path_units(rel) > mup.MAX_BUILD_PATH_UNITS:
+            mup.fail("path too long (%d characters, at most %d): %r would not fit the Windows path limit in a user's folder"
+                     % (mup.path_units(rel), mup.MAX_BUILD_PATH_UNITS, rel))
     base = None
     if base_dir is not None:
         if mup.parse_version(base_version) >= mup.parse_version(version):

@@ -140,7 +140,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     auto logFn = [&log](const std::string& line) { log.line(line); };
 
     Win32FileSystem fs;
-    UpdateApplier applier(fs, fromWin(root), fromWin(dataDir), logFn);
+    UpdateApplier applier(fs, fromWin(root), fromWin(dataDir), logFn, [] { return ArmClock{utcMs(), uptimeMs()}; });
     Win32Host host(root, opt.forwarded, dataDir, stop);
 
     class SplashUi : public Ui {

@@ -165,6 +165,44 @@ def test_round_trip(tmp):
     rc, _ = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", bad, "--version", "1.0.0", "--out", os.path.join(tmp, "bad.mup"), expect=2)
     check(rc == 2, "mkupdate refuses a DOS device name in the tree")
 
+    # One directory spelled two ways, and a file that is also a directory further up (needs a case-sensitive file system to exist at all).
+    check(mup.tree_conflict(["Plugins/a.dll", "plugins/b.dll"]) is not None, "two spellings of one directory detected")
+    check(mup.tree_conflict(["x/Sub/1/a", "x/sub/2/b"]) is not None, "two spellings of a nested directory detected")
+    check(mup.tree_conflict(["lib", "LIB/a/b"]) is not None, "file that is also a directory further up detected")
+    check(mup.tree_conflict(["Plugins/a", "Plugins/b", "x/plugins/c"]) is None, "same directory name at different places is fine")
+    mixed = os.path.join(tmp, "mixed")
+    write(os.path.join(mixed, "Plugins", "a.dll"), b"a")
+    write(os.path.join(mixed, "plugins", "b.dll"), b"b")
+    if len(os.listdir(mixed)) == 2:
+        rc, out = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", mixed, "--version", "1.0.0", "--out", os.path.join(tmp, "mixed.mup"), expect=2)
+        check(rc == 2 and "two spellings" in out, "mkupdate refuses two spellings of one directory")
+    else:
+        print("SKIP mkupdate on two spellings of one directory: this file system is case-insensitive")
+    digest = hashlib.sha512(b"a").hexdigest()
+    forged = mup.canonical_json({"files": [{"path": p, "size": 1, "sha512": digest, "source": "package"} for p in ("Plugins/a", "plugins/b")]})
+    mixed_mup = os.path.join(tmp, "mixed-signed.mup")
+    mup.write_zip(mixed_mup, [(mup.MANIFEST_ENTRY, forged), (mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), forged)),
+                              ("files/Plugins/a", b"a"), ("files/plugins/b", b"a")])
+    rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", mixed_mup, expect=1)
+    check(rc == 1 and "two spellings" in out, "sign.py --verify refuses two spellings of one directory")
+
+    # A path the device's rules accept but a Windows PC could not hold under a user's folder: refused when the package is built. The limit
+    # counts UTF-16 units like Windows does, not UTF-8 bytes.
+    for units, name, ok in ((110, "a", True), (111, "a", False), (110, "\u0639" * 40, True), (111, "\u0639" * 40, False),
+                            (110, "\U0001f54c" * 20, True), (111, "\U0001f54c" * 20, False)):
+        rel = "d/" + name + ".x"
+        rel = rel + "y" * (units - mup.path_units(rel))
+        check(mup.path_units(rel) == units and mup.check_path(rel) is None, "test path of %d units is fine for the device rules" % units)
+        tree = os.path.join(tmp, "len-%d-%d" % (units, ord(name[0])))
+        try:
+            write(os.path.join(tree, *rel.split("/")), b"x")
+        except OSError as e:
+            print("SKIP path length %d: this file system cannot hold it (%s)" % (units, e.strerror))
+            continue
+        rc, out = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", tree, "--version", "1.0.0", "--out",
+                      os.path.join(tmp, "len.mup"), expect=0 if ok else 2)
+        check((rc == 0) if ok else (rc == 2 and "path too long" in out), "mkupdate: path of %d units %s" % (units, "accepted" if ok else "refused"))
+
     # Feed.
     feed = os.path.join(tmp, "latest.json")
     rc, _ = run(os.path.join(TOOLS, "mkupdate.py"), "latest", "--full", full, "--full-url", "https://example.invalid/full.mup",

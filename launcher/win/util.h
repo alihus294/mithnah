@@ -23,6 +23,9 @@ std::wstring envVar(const wchar_t* name);
 /// Monotonic milliseconds that exclude time spent suspended (QueryUnbiasedInterruptTime, Windows 7+; looked up at run time with a
 /// GetTickCount64 fallback so an old header never blocks the build).
 std::int64_t monotonicMs();
+/// The two clocks of the armed marker (README section 3b): the PC clock as ms since 1970 UTC, and GetTickCount64().
+std::int64_t utcMs();
+std::int64_t uptimeMs();
 /// Milliseconds since this process was created (GetProcessTimes), for the splash timing hook.
 std::int64_t msSinceProcessStart();
 

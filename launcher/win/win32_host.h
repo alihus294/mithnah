@@ -1,4 +1,4 @@
-// Host on Win32: starts app\mithnah.exe with the README section 4 environment (named heartbeat / healthy / quit events, data folder),
+// Host on Win32: starts app\mithnah.exe (or app.old\mithnah.exe while a rollback is blocked) with the README section 4 environment (named heartbeat / healthy / quit events, data folder),
 // waits on the process, the events and the installer's stop event while pumping the splash's messages, and measures time with the
 // suspend-excluding monotonic clock.
 #pragma once
@@ -19,7 +19,7 @@ public:
     ~Win32Host() override;
 
     std::int64_t nowMs() override;
-    common::Status startApp() override;
+    common::Status startApp(AppTree tree) override;
     HostWait waitApp(std::int64_t untilMs) override;
     void requestQuit() override;
     void killApp() override;

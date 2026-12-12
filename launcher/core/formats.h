@@ -1,5 +1,5 @@
-// The launcher's on-disk text formats (launcher/README.md sections 2, 3, 6, 7): tree manifest, staging descriptor, journal,
-// bad-version list, last-result. Parsers are total: any input gives a value or an error, never a crash. Pure C++17, no Qt, no OS.
+// The launcher's on-disk text formats (launcher/README.md sections 2, 3, 3b, 6, 7): tree manifest, staging descriptor, armed marker,
+// journal, bad-version list, last-result. Parsers are total: any input gives a value or an error, never a crash. Pure C++17, no Qt, no OS.
 #pragma once
 
 #include <cstdint>
@@ -19,6 +19,7 @@ inline constexpr const char kErrMalformed[] = "staging.malformed";
 inline constexpr const char kErrHashMismatch[] = "staging.hash_mismatch";
 inline constexpr const char kErrBadVersion[] = "staging.bad_version";
 inline constexpr const char kErrSameVersion[] = "staging.same_version";
+inline constexpr const char kErrNotNewer[] = "staging.not_newer";
 inline constexpr const char kErrBuildIo[] = "build.io";
 inline constexpr const char kErrIo[] = "launcher.io";
 inline constexpr const char kErrJournal[] = "journal.malformed";
@@ -46,8 +47,31 @@ std::string serializeTree(const TreeManifest& m);
 /// README section 2 path rule. Exposed for tests.
 bool isSafeRelativePath(const std::string& path);
 bool isValidVersion(const std::string& version);
+/// True if `version` is strict "N.N.N" (what 6B stages and the installer writes), the only form the launcher can put in order.
+bool isOrderedVersion(const std::string& version);
+/// Is `candidate` a later version than `installed`? Compared number by number (1.10.0 > 1.9.0). A candidate that is not N.N.N is never
+/// newer (fail closed). An installed version that is not N.N.N ("unknown": app/ without a tree file) is older than any N.N.N.
+bool isNewerVersion(const std::string& candidate, const std::string& installed);
 /// ASCII case folding (NTFS compares names case-insensitively).
 std::string foldCase(const std::string& s);
+
+/// update/armed (README section 3b): the app's permission to apply the staged update now.
+struct ArmedMarker {
+    std::string version;         ///< the staged version the app armed
+    std::int64_t utcMs = 0;      ///< OS clock when it was written, ms since 1970 UTC
+    std::int64_t uptimeMs = 0;   ///< GetTickCount64() when it was written
+};
+/// The launcher's reading of the same two clocks.
+struct ArmClock {
+    std::int64_t utcMs = 0;
+    std::int64_t uptimeMs = 0;
+};
+inline constexpr std::int64_t kArmedMaxAgeMs = 10 * 60 * 1000;
+
+Result<ArmedMarker> parseArmedMarker(const std::string& text);
+/// "" if the marker allows applying `stagedVersion` now, else why not (for the log): version | future | stale. BOTH clocks must say that
+/// the marker is 0..10 minutes old, so a PC clock that was set back, set forward or lost its battery can only ever refuse.
+std::string armedRefusal(const ArmedMarker& marker, const std::string& stagedVersion, const ArmClock& now);
 
 enum class Phase { Build, Swap, Trial, Rollback };
 

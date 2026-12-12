@@ -13,7 +13,8 @@
 //   - is not ".mithnah-tree" (any case): the launcher's own tree manifest in app\ (launcher/README.md section 2).
 // These rules are a superset of the launcher's (launcher/core/formats.cpp isSafeRelativePath): every path accepted here is accepted
 // there (tests/unit/update/test_update_roundtrip.cpp checks it).
-// Two paths that differ only in case collide on Windows: collisionKey() is what a manifest must keep unique.
+// Two paths that differ only in case collide on Windows: collisionKey() is what a manifest must keep unique, and a directory must be
+// spelled the same way in every path below it (manifest.cpp).
 #pragma once
 
 #include <QString>

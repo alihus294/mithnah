@@ -14,9 +14,20 @@
 #include <vector>
 
 #include "launcher/core/file_system.h"
+#include "launcher/core/formats.h"
 #include "launcher/core/sha512.h"
 
 namespace mithnah::launcher::test {
+
+// The launcher's two clocks in the tests, and the marker an app writes `ago` ms before that moment (README section 3b, written out
+// here by hand: the independent statement of the format).
+inline constexpr std::int64_t kTestUtcMs = 1900000000000;
+inline constexpr std::int64_t kTestUptimeMs = 86400000;
+inline ArmClock armNow() { return ArmClock{kTestUtcMs, kTestUptimeMs}; }
+inline std::string armedText(const std::string& version, std::int64_t utcAgo = 1000, std::int64_t uptimeAgo = 1000) {
+    return "mithnah-armed 1\nversion " + version + "\nutc_ms " + std::to_string(kTestUtcMs - utcAgo) + "\nuptime_ms " +
+           std::to_string(kTestUptimeMs - uptimeAgo) + "\n";
+}
 
 class FakeFileSystem : public FileSystem {
 public:

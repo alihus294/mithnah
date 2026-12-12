@@ -13,6 +13,8 @@ to its test vectors, cross-checked against the `cryptography` package when that 
 | `sign.py --verify --pub K.pub --mup X.mup` / `... FILE` | verify (signature and every payload hash) |
 
 Formats are defined in `core/update/package.h`, `manifest.h`, `feed.h`; `mup.py` mirrors them (and the path rules of `path_rules.h`).
+`mkupdate.py` refuses a tree that a Windows PC could not hold: unsafe names, two files or two directories that differ only in case, and
+paths of more than 110 characters (UTF-16 units; the arithmetic is at `MAX_BUILD_PATH_UNITS` in `mup.py`).
 Output is deterministic: fixed zip timestamps, sorted entries, canonical JSON, so CI and the owner build byte-identical packages.
 
 ## Key policy (ruling 14)

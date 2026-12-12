@@ -1,5 +1,7 @@
 #include "launcher/core/formats.h"
 
+#include <array>
+#include <map>
 #include <set>
 
 namespace mithnah::launcher {
@@ -59,6 +61,30 @@ bool isReservedDeviceName(const std::string& segment) {
     return false;
 }
 
+// "N.N.N", 1-9 digits each (the same rule as core/src/version.cpp, which the Qt-free launcher does not link).
+bool parseOrdered(const std::string& v, std::array<long, 3>* out) {
+    std::size_t pos = 0;
+    for (int part = 0; part < 3; ++part) {
+        const std::size_t start = pos;
+        long value = 0;
+        while (pos < v.size() && v[pos] >= '0' && v[pos] <= '9') {
+            if (pos - start >= 9) return false;
+            value = value * 10 + (v[pos++] - '0');
+        }
+        if (pos == start) return false;
+        (*out)[static_cast<std::size_t>(part)] = value;
+        if (part < 2 && (pos >= v.size() || v[pos++] != '.')) return false;
+    }
+    return pos == v.size();
+}
+
+// Non-negative decimal of at most 15 digits (no overflow possible).
+bool parseMs(const std::string& s, std::int64_t* out) {
+    if (!allDigits(s) || s.size() > 15) return false;
+    *out = static_cast<std::int64_t>(std::stoll(s));
+    return true;
+}
+
 Status malformed(const std::string& why) { return Status::failure(kErrMalformed, why); }
 
 }  // namespace
@@ -102,6 +128,38 @@ bool isValidVersion(const std::string& v) {
     return true;
 }
 
+bool isOrderedVersion(const std::string& version) {
+    std::array<long, 3> v{};
+    return parseOrdered(version, &v);
+}
+
+bool isNewerVersion(const std::string& candidate, const std::string& installed) {
+    std::array<long, 3> c{}, i{};
+    if (!parseOrdered(candidate, &c)) return false;
+    if (!parseOrdered(installed, &i)) return true;
+    return c > i;
+}
+
+Result<ArmedMarker> parseArmedMarker(const std::string& text) {
+    std::vector<std::string> lines;
+    ArmedMarker m;
+    std::string utc, uptime;
+    if (!splitLines(text, &lines) || lines.size() != 4 || lines[0] != "mithnah-armed 1" || !keyValue(lines[1], "version", &m.version) ||
+        !keyValue(lines[2], "utc_ms", &utc) || !keyValue(lines[3], "uptime_ms", &uptime) || !isValidVersion(m.version) ||
+        !parseMs(utc, &m.utcMs) || !parseMs(uptime, &m.uptimeMs))
+        return Error{kErrMalformed, "bad armed marker"};
+    return m;
+}
+
+std::string armedRefusal(const ArmedMarker& marker, const std::string& stagedVersion, const ArmClock& now) {
+    if (marker.version != stagedVersion) return "version";
+    const std::int64_t wallAge = now.utcMs - marker.utcMs;
+    const std::int64_t bootAge = now.uptimeMs - marker.uptimeMs;
+    if (wallAge < 0 || bootAge < 0) return "future";  // the clock was set back, or the PC restarted since
+    if (wallAge > kArmedMaxAgeMs || bootAge > kArmedMaxAgeMs) return "stale";
+    return std::string();
+}
+
 Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind) {
     std::vector<std::string> lines;
     if (!splitLines(text, &lines)) return malformed("empty or blank line").error();
@@ -136,10 +194,16 @@ Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind) {
         if (m.files.size() > kMaxFiles) return malformed("too many files").error();
     }
     if (m.files.empty()) return malformed("no files").error();
+    std::map<std::string, std::string> directories;  // folded -> as spelled
     for (const ManifestEntry& e : m.files) {
-        std::string p = foldCase(e.path);
-        for (std::size_t slash = p.find('/'); slash != std::string::npos; slash = p.find('/', slash + 1))
+        const std::string p = foldCase(e.path);
+        for (std::size_t slash = p.find('/'); slash != std::string::npos; slash = p.find('/', slash + 1)) {
             if (seen.count(p.substr(0, slash))) return malformed("path is both file and directory").error();
+            // "Plugins/a" and "plugins/b" share ONE directory on Windows, so the built tree could never list both spellings back.
+            const std::string exact = e.path.substr(0, slash);
+            if (directories.emplace(p.substr(0, slash), exact).first->second != exact)
+                return malformed("two spellings of one directory").error();
+        }
     }
     return m;
 }

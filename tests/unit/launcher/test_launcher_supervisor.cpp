@@ -39,6 +39,9 @@ class FakeHost : public Host {
 public:
     std::int64_t clock = 1000000;
     std::deque<Run> runs;
+    FakeFileSystem* fs = nullptr;  // when set, a start needs the exe to be there
+    int startsWithoutExe = 0;
+    std::vector<AppTree> trees;
     std::vector<std::int64_t> startTimes;
     std::vector<std::int64_t> sleeps;  // durations
     std::vector<std::int64_t> kills;   // clock at kill
@@ -51,7 +54,7 @@ public:
     int stopReports = 0;
 
     std::int64_t nowMs() override { return clock; }
-    mithnah::common::Status startApp() override {
+    mithnah::common::Status startApp(AppTree tree) override {
         if (runs.empty()) {
             // Out of script: the operator quits right away (ends run()).
             current_ = Run{{{0, HostEvent::Exited, 0}}, false};
@@ -60,6 +63,11 @@ public:
             runs.pop_front();
         }
         if (current_.startFails) return mithnah::common::Status::failure("fake.start", "cannot start");
+        if (fs && !fs->exists(kRoot + (tree == AppTree::Current ? "/app" : "/app.old") + "/mithnah.exe")) {
+            ++startsWithoutExe;
+            return mithnah::common::Status::failure("fake.start", "no exe");
+        }
+        trees.push_back(tree);
         startTimes.push_back(clock);
         start_ = clock;
         next_ = 0;
@@ -120,6 +128,65 @@ private:
     bool running_ = false;
 };
 
+// A starved launcher thread (reviewer B's probe): the app beats every 5 s (or only once), and a wait that runs into its deadline returns
+// `late` ms after it, `lateWaits` times. A wait for a moment that already passed returns at once: that is a spin.
+class LateHost : public Host {
+public:
+    std::int64_t clock = 1000000;
+    std::int64_t late = 0;
+    int lateWaits = 1;
+    bool keepsBeating = true;
+    std::int64_t healthyAt = -1;
+    int spins = 0, kills = 0, starts = 0;
+    std::int64_t firstRunMs = -1;
+
+    std::int64_t nowMs() override { return clock; }
+    mithnah::common::Status startApp(AppTree) override {
+        ++starts;
+        start_ = clock;
+        nextBeat_ = start_ + 1000;
+        return mithnah::common::Status::success();
+    }
+    HostWait waitApp(std::int64_t until) override {
+        if (starts > 1 || clock - start_ > 4 * 3600000 || spins > 1000) return {HostEvent::Exited, 0};
+        if (healthyAt >= 0 && start_ + healthyAt <= std::max(until, clock)) {
+            clock = std::max(clock, start_ + healthyAt);
+            healthyAt = -1;
+            return {HostEvent::Healthy, 0};
+        }
+        if (nextBeat_ <= std::max(until, clock)) {
+            clock = std::max(clock, nextBeat_);
+            nextBeat_ = keepsBeating ? clock + 5000 : std::int64_t(1) << 60;
+            return {HostEvent::Heartbeat, 0};
+        }
+        if (until <= clock) {
+            ++spins;
+            clock += 1;
+            return {HostEvent::Timeout, 0};
+        }
+        clock = until;
+        if (lateWaits > 0) {
+            --lateWaits;
+            clock += late;
+            if (keepsBeating) nextBeat_ = clock + 3000;
+        }
+        return {HostEvent::Timeout, 0};
+    }
+    void requestQuit() override {}
+    void killApp() override {
+        ++kills;
+        if (firstRunMs < 0) firstRunMs = clock - start_;
+    }
+    bool sleepUntil(std::int64_t until) override {
+        clock = std::max(clock, until);
+        return true;
+    }
+    void releaseTree() override {}
+
+private:
+    std::int64_t start_ = 0, nextBeat_ = 0;
+};
+
 class FakeUi : public Ui {
 public:
     int shows = 0, hides = 0;
@@ -152,6 +219,7 @@ FakeFileSystem install(bool staged) {
         fs.files[kRoot + "/update/staging/staging.txt"] =
             "mithnah-staging 1\nversion 1.1.0\nfile " + sha(exe) + " " + std::to_string(exe.size()) + " mithnah.exe\n";
         fs.files[kRoot + "/update/staging/files/mithnah.exe"] = exe;
+        fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
     }
     return fs;
 }
@@ -175,7 +243,7 @@ class TestLauncherSupervisor : public QObject {
 private slots:
     void quitEndsTheLauncher() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 0)}});
@@ -190,7 +258,7 @@ private slots:
     // Hang: heartbeats stop; the kill comes exactly hangMs after the last one, not earlier.
     void hangIsDetectedAfterSixtySeconds() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(1000), healthy(1200), beat(11000), beat(21000)}});  // then silence
@@ -205,7 +273,7 @@ private slots:
     // Steady heartbeats for an hour: never killed.
     void steadyHeartbeatIsNeverKilled() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         Run r;
@@ -221,7 +289,7 @@ private slots:
     // An app that never beats is killed after the startup grace (120 s), not after the 60 s hang threshold.
     void startupGraceIsSeparate() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{}});
@@ -234,7 +302,7 @@ private slots:
     // Crash loop: backoff 1, 2, 5, 10, 30, 60, 120, 300, 300 ... s - and it never gives up.
     void crashLoopBacksOffAndNeverGivesUp() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         for (int i = 0; i < 12; ++i) h.runs.push_back(Run{{beat(200), exitAt(500, 0xC0000005)}});
@@ -249,7 +317,7 @@ private slots:
     // A run of 10 minutes or more resets the backoff.
     void stableRunResetsBackoff() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(100), exitAt(500, 3)}});
@@ -267,7 +335,7 @@ private slots:
     // Exit 76 restarts at once; exit 75 applies the staged update (the applier runs again before the next start).
     void exitCodes75And76() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 76)}});
@@ -282,7 +350,7 @@ private slots:
     // The machine sleeps for 2 hours with the app's heartbeat timer frozen: a late wake is not a hang.
     void suspendResumeGapIsNotAHang() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(1000), healthy(1100), Step{30000, HostEvent::Timeout, 0, 7200000}, beat(7200000 + 40000),
@@ -295,7 +363,7 @@ private slots:
     // An update: staged 1.1.0 is applied before the first start, healthy within 60 s confirms it.
     void trialConfirmedOnHealthy() {
         FakeFileSystem fs = install(true);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(1000), healthy(8000), exitAt(20000, 0)}});
@@ -319,7 +387,7 @@ private slots:
         QFETCH(int, caseId);
         QFETCH(QString, reason);
         FakeFileSystem fs = install(true);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         Run bad;
@@ -341,11 +409,202 @@ private slots:
         if (caseId == 1) QCOMPARE(h.kills[0] - h.startTimes[0], std::int64_t(60000));
     }
 
+    // B-B1: a wake far past the trial deadline grants a fresh window (the app may have been starved too), but only a bounded number of
+    // times, without spinning and without flooding the log; a version that never gets healthy is rolled back in the end.
+    void lateWakeInsideTheTrial_data() {
+        QTest::addColumn<int>("late");
+        QTest::addColumn<int>("lateWaits");
+        QTest::addColumn<bool>("keepsBeating");
+        QTest::addColumn<int>("healthyAt");
+        QTest::addColumn<int>("grants");
+        QTest::newRow("on time") << 0 << 0 << true << -1 << 0;
+        QTest::newRow("3 s late is no oversleep") << 3000 << 1 << true << -1 << 0;
+        QTest::newRow("6 s late, beating") << 6000 << 1 << true << -1 << 1;
+        QTest::newRow("6 s late, hung after the first beat") << 6000 << 1 << false << -1 << 1;
+        QTest::newRow("2 h late, hung after the first beat") << 7200000 << 1 << false << -1 << 1;
+        QTest::newRow("late every time, beating") << 6000 << 1000 << true << -1 << 3;
+        QTest::newRow("late every time, hung") << 6000 << 1000 << false << -1 << 3;
+        QTest::newRow("6 s late, healthy in the second window") << 6000 << 1 << true << 100000 << 1;
+    }
+    void lateWakeInsideTheTrial() {
+        QFETCH(int, late);
+        QFETCH(int, lateWaits);
+        QFETCH(bool, keepsBeating);
+        QFETCH(int, healthyAt);
+        QFETCH(int, grants);
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        LateHost h;
+        h.late = late;
+        h.lateWaits = lateWaits;
+        h.keepsBeating = keepsBeating;
+        h.healthyAt = healthyAt;
+        FakeUi ui;
+        int oversleeps = 0;
+        Supervisor s(a, h, ui, config(), [&](const std::string& l) { oversleeps += l.find("oversleep") != std::string::npos; });
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.spins, 0);
+        QCOMPARE(oversleeps, grants);
+        QCOMPARE(h.kills, healthyAt < 0 ? 1 : 0);
+        QCOMPARE(appVersion(fs), std::string(healthyAt < 0 ? "1.0.0" : "1.1.0"));
+        if (healthyAt < 0 && late < 100000) QVERIFY2(h.firstRunMs <= 4 * 66000, "the bad version ran for too long");
+    }
+
+    // The same bound for hang detection outside a trial: a starved launcher still kills a hung app after the third fresh window.
+    void chronicOversleepStillDetectsAHang() {
+        FakeFileSystem fs = install(false);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        LateHost h;
+        h.late = 6000;
+        h.lateWaits = 1000;
+        h.keepsBeating = false;
+        FakeUi ui;
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.kills, 1);
+        QCOMPARE(h.spins, 0);
+        QCOMPARE(h.firstRunMs, std::int64_t(1000 + 4 * 66000));
+    }
+
+    // I1: app.old/ cannot be renamed back after a failed trial. Retried every second; after 10 s of dark wall the old version runs from
+    // app.old/; the rename is finished at the next start after the block is gone.
+    void blockedRollbackRunsTheOldVersionInPlace_data() {
+        QTest::addColumn<int>("way");
+        QTest::newRow("the trial fails now") << 0;
+        QTest::newRow("a power cut inside the rollback, found at start") << 1;
+        QTest::newRow("third trial start without healthy") << 2;
+    }
+    void blockedRollbackRunsTheOldVersionInPlace() {
+        QFETCH(int, way);
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        const std::string block = "mv " + kRoot + "/app.old " + kRoot + "/app";
+        FakeHost h;
+        h.maxSleeps = 200;  // ends a supervisor that would leave the wall dark
+        h.fs = &fs;
+        FakeUi ui;
+        if (way == 0) {
+            h.runs.push_back(Run{{beat(1000), exitAt(3000, 1)}});
+        } else {
+            QVERIFY(a.prepareLaunch().ok());
+            if (way == 1) {
+                fs.faultAt = fs.ops + 4;  // mkdir update, journal, rm app.failed, mv app app.failed | cut
+                fs.fault = FakeFileSystem::Fault::CutBefore;
+                (void)a.rollback("trial.crash");
+                QVERIFY(fs.dead);
+                fs.revive();
+                QVERIFY(a.onlyOldTreeLeft());
+            } else {
+                QVERIFY(a.prepareLaunch().ok());
+                QVERIFY(a.prepareLaunch().ok());
+            }
+        }
+        fs.failPrefix = block;
+        // The old version, in place: crashes once (still blocked: no second 10 s wait), then asks for a restart; by then the block is gone.
+        h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 9)}});
+        h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 76)}});
+        int starts = 0;
+        std::vector<std::string> log;
+        Supervisor s(a, h, ui, config(), [&](const std::string& l) {
+            log.push_back(l);
+            if (l.find("event=app.started") == 0 && ++starts == (way == 0 ? 3 : 2)) fs.failPrefix.clear();
+        });
+        QCOMPARE(s.run(), 0);
+        const std::size_t first = way == 0 ? 1 : 0;
+        QCOMPARE(h.trees.size(), first + 3);
+        QVERIFY(h.trees[first] == AppTree::OldInPlace);
+        QVERIFY(h.trees[first + 1] == AppTree::OldInPlace);
+        QVERIFY(h.trees[first + 2] == AppTree::Current);
+        QCOMPARE(h.startsWithoutExe, 0);
+        const std::int64_t darkFrom = way == 0 ? h.startTimes[0] + 3000 : std::int64_t(1000000);
+        QCOMPARE(h.startTimes[first] - darkFrom, std::int64_t(10000));
+        std::vector<std::int64_t> sleeps(10, 1000);
+        sleeps.push_back(1000);  // the crash backoff
+        QCOMPARE(h.sleeps, sleeps);
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QVERIFY(!fs.exists(kRoot + "/app.old") && !fs.exists(kRoot + "/app.failed"));
+        QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+    }
+
+    // The other way to lose app/: the second rename of a swap fails and so does its undo.
+    void blockedUndoOfASwapRunsTheOldVersionInPlace() {
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        fs.failPrefix = "mv " + kRoot + "/app.";  // app.new/ -> app/ and app.old/ -> app/
+        FakeHost h;
+        h.maxSleeps = 200;
+        h.fs = &fs;
+        FakeUi ui;
+        h.runs.push_back(Run{{beat(1000), healthy(1500), exitAt(5000, 0)}});
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.trees.size(), std::size_t(1));
+        QVERIFY(h.trees[0] == AppTree::OldInPlace);
+        QCOMPARE(h.startTimes[0], std::int64_t(1000000 + 10000));
+        // Next start of the PC, the marker long expired: app/ is the old version again and the update waits to be armed.
+        fs.failPrefix.clear();
+        fs.files.erase(kRoot + "/update/armed");
+        QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
+        QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+        QCOMPARE(appVersion(fs), std::string("1.1.0"));
+    }
+
+    // A stop request (installer) while waiting for the blocked rename ends the launcher.
+    void stopWhileTheRollbackIsBlocked() {
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        fs.failPrefix = "mv " + kRoot + "/app.old " + kRoot + "/app";
+        h.runs.push_back(Run{{beat(1000), exitAt(3000, 1)}});
+        h.stopDuringSleep = true;
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.sleeps.size(), std::size_t(1));
+        QCOMPARE(h.startTimes.size(), std::size_t(1));
+    }
+
+    // Staged but not armed: a crash restart, a weekly restart (76) and the launcher start leave it alone. An app that keeps exiting 75
+    // without a valid marker is slowed down instead of restarting the wall in a tight loop.
+    void unarmedUpdateIsNotAppliedByRestarts() {
+        FakeFileSystem fs = install(true);
+        fs.files.erase(kRoot + "/update/armed");
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        for (int code : {5, 76, 75, 75, 75, 0}) h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, code)}});
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QVERIFY(fs.exists(kRoot + "/update/staging/staging.txt"));
+        QVERIFY(!fs.exists(kRoot + "/update/last-result.txt"));
+        QCOMPARE(h.sleeps, (std::vector<std::int64_t>{1000 /* crash */, 1000, 2000 /* the second and third fruitless 75 */}));
+    }
+
+    // The normal way: the app runs, arms, exits 75; the update is applied at once.
+    void armedThenExit75AppliesAtOnce() {
+        FakeFileSystem fs = install(true);
+        fs.files.erase(kRoot + "/update/armed");
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 75)}});
+        h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 0)}});
+        Supervisor s(a, h, ui, config(), [&](const std::string& l) {
+            if (l.find("event=app.started") == 0 && l.find("trial=0") != std::string::npos) fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
+        });
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(appVersion(fs), std::string("1.1.0"));
+        QVERIFY(h.sleeps.empty());
+    }
+
     // The installer's stop request: quit event first, terminate only if the app does not end within 5 s.
     void stopRequest() {
         for (bool appListens : {true, false}) {
             FakeFileSystem fs = install(false);
-            UpdateApplier a(fs, kRoot, kData);
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
             FakeHost h;
             FakeUi ui;
             h.exitOnQuit = appListens;
@@ -362,7 +621,7 @@ private slots:
     // The stop event stays set. An app that ignores the quit event is still terminated 5 s later, not waited for forever.
     void latchedStopStillTerminatesTheApp() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.exitOnQuit = false;
@@ -387,7 +646,7 @@ private slots:
         QFETCH(QString, blocked);
         FakeFileSystem fs = install(true);
         fs.failPrefix = blocked.toStdString();
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.maxSleeps = 50;
@@ -403,7 +662,7 @@ private slots:
     void exit75WhileBlockedBacksOff() {
         FakeFileSystem fs = install(true);
         fs.failPrefix = "write /inst/update/journal.txt";
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         for (int i = 0; i < 3; ++i) h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 75)}});
@@ -416,7 +675,7 @@ private slots:
     // --launcher-no-restart: one run, its exit code is returned.
     void noRestartForwardsExitCode() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         h.runs.push_back(Run{{beat(100), exitAt(400, 7)}});
@@ -429,7 +688,7 @@ private slots:
 
     void backoffTable() {
         FakeFileSystem fs = install(false);
-        UpdateApplier a(fs, kRoot, kData);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
         FakeHost h;
         FakeUi ui;
         Supervisor s(a, h, ui, config());

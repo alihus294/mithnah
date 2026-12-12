@@ -25,13 +25,19 @@ struct HostWait {
     int exitCode = 0;
 };
 
+/// Which tree startApp() runs.
+enum class AppTree {
+    Current,     ///< app/
+    OldInPlace,  ///< app.old/, while a rollback cannot rename it back (README section 6): better than a dark wall
+};
+
 class Host {
 public:
     virtual ~Host() = default;
     /// Monotonic milliseconds that do not advance while the machine sleeps (Win32: QueryUnbiasedInterruptTime).
     virtual std::int64_t nowMs() = 0;
-    /// Starts app/mithnah.exe with the forwarded arguments and fresh heartbeat/healthy/quit events.
-    virtual common::Status startApp() = 0;
+    /// Starts mithnah.exe of `tree` with the forwarded arguments and fresh heartbeat/healthy/quit events.
+    virtual common::Status startApp(AppTree tree) = 0;
     /// Waits for the next event of the running app, or until `untilMs`.
     virtual HostWait waitApp(std::int64_t untilMs) = 0;
     /// Asks the app to quit (sets its quit event).
@@ -57,9 +63,12 @@ struct SupervisorConfig {
     std::int64_t trialMs = 60000;        ///< update trial: healthy must come within this
     std::int64_t stableMs = 600000;      ///< a run this long resets the backoff
     std::int64_t oversleepMs = 5000;     ///< a wait that returns this late past its deadline means suspend/starvation, not a hang
+    int maxOversleeps = 3;               ///< fresh windows granted for that: per trial run, and in a row without a heartbeat in between
     std::int64_t quitGraceMs = 5000;     ///< stop request: time the app gets to quit before it is terminated
     std::vector<std::int64_t> backoffMs = {1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000};
     int prepareTries = 4;                ///< failed prepareLaunch() calls in a row after which app/ is started anyway
+    std::int64_t oldTreeRetryMs = 1000;  ///< only app.old/ left because its rename is blocked: try again this often ...
+    std::int64_t oldTreeAfterMs = 10000; ///< ... and start the app from app.old/ once the wall was dark this long
     bool noRestart = false;              ///< run once and return the app's exit code
 };
 
@@ -88,6 +97,7 @@ private:
     };
 
     RunResult watch(bool trial);
+    bool rollBack(const std::string& reason, std::int64_t* darkSince);
     void log(const std::string& line) const;
 
     UpdateApplier& applier_;

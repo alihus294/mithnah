@@ -87,6 +87,8 @@ private slots:
         QTest::newRow("duplicate path") << "mithnah-tree 1\nversion 1\nfile " + h + " 1 a\nfile " + h + " 1 a\n";
         QTest::newRow("duplicate path, case") << "mithnah-tree 1\nversion 1\nfile " + h + " 1 Qt5Core.dll\nfile " + h + " 1 qt5core.DLL\n";
         QTest::newRow("file and dir") << "mithnah-tree 1\nversion 1\nfile " + h + " 1 a\nfile " + h + " 1 A/b\n";
+        QTest::newRow("two spellings of one directory") << "mithnah-tree 1\nversion 1\nfile " + h + " 1 Plugins/a\nfile " + h + " 1 plugins/b\n";
+        QTest::newRow("two spellings, deeper") << "mithnah-tree 1\nversion 1\nfile " + h + " 1 x/Sub/a/1\nfile " + h + " 1 x/sub/b/2\n";
         QTest::newRow("bare CR") << "mithnah-tree 1\rversion 1\nfile " + h + " 1 a\n";
     }
     void manifestRefusals() {
@@ -114,6 +116,21 @@ private slots:
         for (const char* p : {"mithnah.exe", "platforms/qwindows.dll", "a/b/c/d.txt", ".hidden", "console.txt", "com10", "lpt", "x.y.z",
                               "content/دعاء كميل.txt", "CONx/a"})
             QVERIFY2(isSafeRelativePath(p), p);
+    }
+
+    void versionOrder() {
+        QVERIFY(isNewerVersion("1.10.0", "1.9.0"));
+        QVERIFY(!isNewerVersion("1.9.0", "1.10.0"));
+        QVERIFY(isNewerVersion("2.0.0", "1.99.99"));
+        QVERIFY(isNewerVersion("1.0.1", "1.0.0"));
+        QVERIFY(!isNewerVersion("1.0.0", "1.0.0"));
+        QVERIFY(!isNewerVersion("01.0.0", "1.0.0"));
+        QVERIFY(isNewerVersion("999999999.0.0", "999999998.0.0"));
+        QVERIFY(isNewerVersion("0.0.1", "unknown"));
+        for (const char* v : {"", "1", "1.0", "1.0.0.0", "1.0.0-rc1", "1..0", ".1.0", "1.0.", "v1.0.0", "1234567890.0.0"}) {
+            QVERIFY2(!isOrderedVersion(v), v);
+            QVERIFY2(!isNewerVersion(v, "0.0.0") && !isNewerVersion(v, "unknown"), v);
+        }
     }
 
     void journalRoundTripAndRefusals() {

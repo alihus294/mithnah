@@ -11,6 +11,7 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 | `path_rules.h` | which relative paths a package may name (`..`, absolute, `C:`, UNC, `\`, ADS `:`, devices, 8.3 aliases, length, `.mithnah-tree`) |
 | `crypto.h` | Ed25519 check (RFC 8032, Monocypher `crypto_ed25519_check`), trusted keys (two slots), SHA-512 |
 | `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads `bad-versions.txt` |
+| `arming.h` | writes `update\armed`, the app's permission for the launcher to apply the staged update now (`launcher/README.md` section 3b) |
 | `quiet_time.h` | when a staged update may be applied (activity, prayer margins, 02:00-03:30, startup/operator, 48 h grace) |
 | `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
 | `feed.h` | signed `latest.json` + `latest.json.sig`; package choice (delta for this base, else full); URL policy (https only) |
@@ -47,13 +48,18 @@ R\update\bad-versions.txt       written by the launcher; read with readBadVersio
 ```
 Replacement order: fill and verify `staging.tmp\`, delete `staging\`, rename `staging.tmp\` -> `staging\`. A failed staging leaves a
 previously staged update untouched. `tests/unit/update/test_update_roundtrip.cpp` applies staged full and delta packages with the
-launcher's real `UpdateApplier` (over 6A's in-memory file system) and compares the result with the new tree byte for byte. The app
-then exits with code 75 at a quiet moment (`quiet_time.h`) so the launcher applies it (Phase 7 wiring).
+launcher's real `UpdateApplier` (over 6A's in-memory file system) and compares the result with the new tree byte for byte.
+
+Staging alone changes nothing. At a quiet moment (`quiet_time.h`) the app calls `armStagedUpdate(updateDir, common::systemClock(),
+launcher::LauncherClient::uptimeMs())` and, only if that succeeded, exits with code 75 at once (Phase 7 wiring). The launcher applies a
+staged update only with that marker, at most 10 minutes old; any other start leaves the update staged. Pass the raw PC clock, not a
+corrected app time: the launcher compares the marker with the PC clock.
 
 ## Quiet-time policy
 See `quiet_time.h`. Assumptions recorded for the director:
 - The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to every trigger, including next start and an
-  operator's "install now": a restart must never blank the wall around an adhan.
+  operator's "install now": a restart must never blank the wall around an adhan. The armed marker enforces it: the launcher never applies
+  an update by itself, so "next start" means that the app decides after it started (`AtStartup`), arms and exits 75.
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
   inside the window every night).
@@ -69,6 +75,8 @@ WinINet client as well on Windows).
 - `choosePackage` prefers a delta. If its staging fails with `update.wrong_base`, call it again with `DeltaPolicy::FullOnly`.
 - Stage only after the app has given its healthy signal: until then the launcher may still be using or deleting `update\staging\`
   (`launcher/README.md` sections 1 and 3).
+- `bad-versions.txt` also lists packages that failed to build three times. Read `last-result.txt` after a start and delete it.
+- `VerifyContext::installedAppDir` is the running app's own folder (`applicationDirPath()`): during a blocked rollback that is `app.old\`.
 - `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).
 - `removableDriveRoots()` lists `DRIVE_REMOVABLE` only; large USB disks that Windows reports as fixed are not scanned.

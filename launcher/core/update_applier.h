@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "launcher/core/file_system.h"
 #include "launcher/core/formats.h"
@@ -21,11 +22,14 @@ enum class LaunchMode {
 class UpdateApplier {
 public:
     /// `root` = install folder (holds app/ and update/); `dataDir` = data folder snapshotted for config rollback.
-    UpdateApplier(FileSystem& fs, std::string root, std::string dataDir, std::function<void(const std::string&)> log = {});
+    /// `clock` reads the two clocks the armed marker is checked against; without one no staged update is ever applied (fail closed).
+    UpdateApplier(FileSystem& fs, std::string root, std::string dataDir, std::function<void(const std::string&)> log = {},
+                  std::function<ArmClock()> clock = {});
 
-    /// Run before every start of the app (the app is not running): finishes an interrupted step, applies a staged update if there is
-    /// one, counts a trial start. An error means a step could not be finished now; the journal still says where to resume, so the
-    /// caller retries. app/ is complete whenever it exists (renames are atomic), so after a few retries the caller may start it.
+    /// Run before every start of the app (the app is not running): finishes an interrupted step, applies a staged update if the app
+    /// armed it (README section 3b; otherwise it stays staged and the marker is deleted), counts a trial start. An error means a step
+    /// could not be finished now; the journal still says where to resume, so the caller retries. app/ is complete whenever it exists
+    /// (renames are atomic), so after a few retries the caller may start it.
     Result<LaunchMode> prepareLaunch();
 
     /// The new version reported healthy: record "confirmed", clear the journal, drop the snapshot. The only step that runs while the
@@ -33,6 +37,10 @@ public:
     Status confirm();
     /// The trial failed (`reason`, a README section 7 code): restore app.old/ and the data snapshot, mark the version bad.
     Status rollback(const std::string& reason);
+
+    /// After a failed prepareLaunch() or rollback(): app/ is gone and app.old/ could not be renamed back to it. app.old/ is complete in
+    /// that state (the invariant above), so the caller may start the app from there; the next prepareLaunch() finishes the rename.
+    bool onlyOldTreeLeft();
 
     static constexpr int kMaxBuildAttempts = 3;
     static constexpr int kMaxSwapAttempts = 8;  ///< more than build: a blocked rename is usually a handle that closes soon
@@ -50,6 +58,7 @@ public:
     std::string snapshotTmp() const { return root_ + "/update/snapshot.tmp"; }
     std::string badVersionsPath() const { return root_ + "/update/bad-versions.txt"; }
     std::string lastResultPath() const { return root_ + "/update/last-result.txt"; }
+    std::string armedPath() const { return root_ + "/update/armed"; }
 
 private:
     Result<LaunchMode> runBuild(Journal j);
@@ -59,6 +68,11 @@ private:
     Result<LaunchMode> reject(const std::string& version, const std::string& reason);
     Result<LaunchMode> repairWithoutJournal();
     void cleanLeftovers();
+    bool armedFor(const std::string& version);
+    void disarm();
+    std::string stagedVersion();
+    Status markBad(const std::string& version);
+    Status restoreSnapshot();
     bool alreadyConfirmed(const std::string& version);
 
     Status writeJournal(const Journal& j);
@@ -73,6 +87,7 @@ private:
     std::string root_;
     std::string dataDir_;
     std::function<void(const std::string&)> log_;
+    std::function<ArmClock()> clock_;
 };
 
 }  // namespace mithnah::launcher

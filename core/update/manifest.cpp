@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QHash>
 #include <QSet>
 
 #include <cmath>
@@ -128,12 +129,18 @@ common::Result<Manifest> parseManifest(const QByteArray& json) {
         m.files.push_back(std::move(mf));
     }
     // A path may not be both a file and a directory of another file ("a" and "a/b"): app.new\ could not hold both.
+    // Nor may one directory be spelled two ways ("Plugins/a", "plugins/b"): Windows makes one folder of them, so the launcher could never
+    // verify the tree it built and the signed package would fail on every device.
+    QHash<QString, QString> directories;  // collision key -> as spelled
     for (const ManifestFile& f : m.files) {
-        QString prefix = collisionKey(f.path);
-        int slash;
-        while ((slash = prefix.lastIndexOf(QLatin1Char('/'))) > 0) {
-            prefix.truncate(slash);
-            if (seen.contains(prefix)) return common::Error{errors::kBadPath, "path is also a directory: " + prefix.toStdString()};
+        for (int slash = f.path.indexOf(QLatin1Char('/')); slash > 0; slash = f.path.indexOf(QLatin1Char('/'), slash + 1)) {
+            const QString exact = f.path.left(slash);
+            const QString key = collisionKey(exact);
+            if (seen.contains(key)) return common::Error{errors::kBadPath, "path is also a directory: " + exact.toStdString()};
+            const auto it = directories.constFind(key);
+            if (it == directories.constEnd()) directories.insert(key, exact);
+            else if (it.value() != exact)
+                return common::Error{errors::kBadPath, "two spellings of one directory: " + it.value().toStdString() + ", " + exact.toStdString()};
         }
     }
     return m;

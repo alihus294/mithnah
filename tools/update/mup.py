@@ -88,6 +88,37 @@ def check_path(path):
     return None
 
 
+# The device accepts 200 bytes (check_path); what we BUILD must also fit the 260-character path limit of Windows on a real PC, because
+# neither Qt's staging nor the launcher uses \\?\ paths. A full path has at most 259 UTF-16 units, a directory 247. The longest place a
+# file of app\ visits is <install folder>\update\staging.tmp\files\<path> (26 units in between), so 110 leaves 113 units for the install
+# folder: C:\Users\<name>\AppData\Local\Programs\Mithnah fits for any user folder name up to 73 characters.
+MAX_BUILD_PATH_UNITS = 110
+
+
+def path_units(path):
+    """Length as Windows counts it (UTF-16 code units)."""
+    return len(path.encode("utf-16-le")) // 2
+
+
+def tree_conflict(paths):
+    """Why these paths cannot be one tree on Windows (names are case-insensitive there), or None. Mirror of core/update/manifest.cpp."""
+    files = set()
+    for p in paths:
+        if p.casefold() in files:
+            return "two files differ only in case: %r" % p
+        files.add(p.casefold())
+    dirs = {}
+    for p in paths:
+        segs = p.split("/")
+        for i in range(1, len(segs)):
+            exact = "/".join(segs[:i])
+            if exact.casefold() in files:
+                return "path is both a file and a directory: %r" % exact
+            if dirs.setdefault(exact.casefold(), exact) != exact:
+                return "two spellings of one directory: %r and %r" % (dirs[exact.casefold()], exact)
+    return None
+
+
 # ---- trees ------------------------------------------------------------------------------------------------------------------------
 
 def sha512_file(path):
@@ -106,7 +137,6 @@ def sha512_file(path):
 def scan_tree(root):
     """{relative path: (sha512 hex, size, absolute path)} of every regular file under root."""
     out = {}
-    folded = set()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
         for name in sorted(filenames):
@@ -117,14 +147,11 @@ def scan_tree(root):
             why = check_path(rel)
             if why:
                 fail("unsafe path %r: %s" % (rel, why))
-            if rel.casefold() in folded:
-                fail("two files differ only in case: %r" % rel)
-            folded.add(rel.casefold())
             digest, size = sha512_file(full)
             out[rel] = (digest, size, full)
-    for d in {r.rsplit("/", 1)[0].casefold() for r in out if "/" in r}:
-        if d in folded:
-            fail("path is both a file and a directory: %r" % d)
+    why = tree_conflict(sorted(out))
+    if why:
+        fail(why)
     if not out:
         fail("no files under %s" % root)
     return out
@@ -195,6 +222,9 @@ def verify_package(mup_path, public):
     if not ed25519.verify(public, entries[MANIFEST_ENTRY], entries[SIGNATURE_ENTRY]):
         return "bad signature"
     manifest = json.loads(entries[MANIFEST_ENTRY].decode("utf-8"))
+    why = tree_conflict([f["path"] for f in manifest["files"]])
+    if why:
+        return why
     for f in manifest["files"]:
         if f["source"] != "package":
             continue

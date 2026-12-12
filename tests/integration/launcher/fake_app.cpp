@@ -6,8 +6,10 @@
 //   mode=hang            beat twice, then stop beating and sleep (the launcher must kill it)
 //   mode=nohealthy       beat forever, never report healthy
 //   bad_first=<n>        the first n starts of this version use mode=crash ... (`bad_mode`, default crash), later starts use `mode`
+//   arm=1                when a healthy run ends and an update is staged: write update\armed for it and exit 75 (README section 3b)
+//   arm=stale-first      the same, but the marker of the first start is written as if 11 minutes old
 //   config_write=<text>  write <text> to %MITHNAH_DATA_DIR%\config.json at start (a migrating version)
-// Every start appends "start version=<v> mode=<m> args=<tail>" to %MITHNAH_DATA_DIR%\fakeapp\runs.log.
+// Every start appends "start version=<v> mode=<m> launcher=<0|1> tree=<folder of the exe> args=<tail>" to %MITHNAH_DATA_DIR%\fakeapp\runs.log.
 #include <windows.h>
 
 #include <cstdio>
@@ -58,6 +60,27 @@ void write(const std::wstring& path, const std::string& text, bool append) {
     CloseHandle(h);
 }
 
+int startsOf(const std::string& log, const std::string& version) {
+    int n = 0;
+    const std::string needle = "start version=" + version + " ";
+    for (std::size_t p = log.find(needle); p != std::string::npos; p = log.find(needle, p + 1)) ++n;
+    return n;
+}
+
+// What mithnah::update::armStagedUpdate() does in the real app. Returns false if nothing is staged.
+bool arm(const std::wstring& root, bool stale) {
+    const std::string staging = readAll(root + L"\\update\\staging\\staging.txt");
+    const std::size_t v = staging.find("version ");
+    if (v == std::string::npos) return false;
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    const long long utc = static_cast<long long>((static_cast<unsigned long long>(ft.dwHighDateTime) << 32 | ft.dwLowDateTime) / 10000) -
+                          11644473600000LL - (stale ? 660000 : 0);
+    write(root + L"\\update\\armed", "mithnah-armed 1\n" + staging.substr(v, staging.find('\n', v) - v) + "\nutc_ms " + std::to_string(utc) +
+                                         "\nuptime_ms " + std::to_string(mithnah::launcher::LauncherClient::uptimeMs()) + "\n", false);
+    return true;
+}
+
 std::string narrow(const std::wstring& w) {
     std::string s;
     for (wchar_t c : w) s += c < 128 ? static_cast<char>(c) : '?';
@@ -94,14 +117,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     const int badFirst = std::atoi(ini(cfg, "bad_first", "0").c_str());
     if (badFirst > 0) {
-        const std::string log = readAll(runLog);
-        int starts = 0;
-        const std::string needle = "start version=" + version + " ";
-        for (std::size_t p = log.find(needle); p != std::string::npos; p = log.find(needle, p + 1)) ++starts;
-        if (starts < badFirst) mode = ini(cfg, "bad_mode", "crash");
+        if (startsOf(readAll(runLog), version) < badFirst) mode = ini(cfg, "bad_mode", "crash");
     }
-    write(runLog, "start version=" + version + " mode=" + mode + " launcher=" + (launcher.underLauncher() ? "1" : "0") + " args=" +
-                      narrow(args()) + "\n", true);
+    const std::wstring dir = exeDir();
+    const std::string armMode = ini(cfg, "arm", "0");
+    const bool firstStart = startsOf(readAll(runLog), version) == 0;
+    write(runLog, "start version=" + version + " mode=" + mode + " launcher=" + (launcher.underLauncher() ? "1" : "0") + " tree=" +
+                      narrow(dir.substr(dir.find_last_of(L'\\') + 1)) + " args=" + narrow(args()) + "\n", true);
     const std::string configWrite = ini(cfg, "config_write", "");
     if (!configWrite.empty()) write(data + L"\\config.json", configWrite, false);
 
@@ -123,7 +145,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             write(runLog, "quit-event version=" + version + "\n", true);
             return 0;
         }
-        if (mode == "healthy" && elapsed >= runMs) return exitCode;
+        if (mode == "healthy" && elapsed >= runMs) {
+            if (armMode != "0" && arm(dir.substr(0, dir.find_last_of(L'\\')), armMode == "stale-first" && firstStart)) return 75;
+            return exitCode;
+        }
         Sleep(200);
     }
 }

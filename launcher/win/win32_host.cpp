@@ -35,11 +35,11 @@ DWORD Win32Host::timeoutUntil(std::int64_t untilMs) {
     return left > 0x7FFFFFFF ? 0x7FFFFFFF : static_cast<DWORD>(left);
 }
 
-common::Status Win32Host::startApp() {
+common::Status Win32Host::startApp(AppTree tree) {
     closeRun();
-    const std::wstring appDir = root_ + L"\\app";
+    const std::wstring appDir = root_ + (tree == AppTree::OldInPlace ? L"\\app.old" : L"\\app");
     const std::wstring exe = appDir + L"\\mithnah.exe";
-    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return common::Status::failure(kErrIo, "app\\mithnah.exe missing");
+    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return common::Status::failure(kErrIo, "mithnah.exe missing in " + narrow(appDir));
 
     // Fresh, unique event names per run: a stale signal from a previous run can never count.
     ++runCounter_;

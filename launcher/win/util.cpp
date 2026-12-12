@@ -74,6 +74,17 @@ std::int64_t monotonicMs() {
     return static_cast<std::int64_t>(GetTickCount());
 }
 
+std::int64_t utcMs() {
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER t;
+    t.LowPart = now.dwLowDateTime;
+    t.HighPart = now.dwHighDateTime;
+    return static_cast<std::int64_t>(t.QuadPart / 10000) - 11644473600000LL;  // 100 ns since 1601 -> ms since 1970
+}
+
+std::int64_t uptimeMs() { return static_cast<std::int64_t>(GetTickCount64()); }
+
 std::int64_t msSinceProcessStart() {
     FILETIME created, exited, kernel, user, now;
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1;

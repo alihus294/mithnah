@@ -12,6 +12,7 @@
 #include "fake_file_system.h"
 #include "launcher/core/formats.h"
 #include "launcher/core/update_applier.h"
+#include "update/arming.h"
 #include "update/feed.h"
 #include "update/package.h"
 #include "update/path_rules.h"
@@ -58,13 +59,20 @@ void loadTree(launcher::test::FakeFileSystem& fs, const QString& diskRoot, const
     for (auto it = t.cbegin(); it != t.cend(); ++it) fs.files[fakeRoot + "/" + it.key().toStdString()] = it.value().toStdString();
 }
 
+constexpr std::int64_t kNowMs = 1900000000000;
+constexpr std::int64_t kUptimeMs = 7200000;
+
 /// Runs 6A's UpdateApplier on R = {app\ = appDir, update\staging = stagedDir}; returns app\ after prepareLaunch + confirm, without
 /// the launcher's own .mithnah-tree. Empty map on any failure.
 QMap<QString, QByteArray> launcherApply(const QString& appDir, const QString& stagedDir, QString* treeVersion = nullptr) {
     launcher::test::FakeFileSystem fs;
     loadTree(fs, appDir, "/R/app");
     loadTree(fs, stagedDir, "/R/update/staging");
-    launcher::UpdateApplier applier(fs, "/R", "/D");
+    // Armed the way the app does it; the launcher reads the marker 2 s later.
+    const QString updateDir = QFileInfo(stagedDir).absolutePath();
+    if (!armStagedUpdate(updateDir, common::FakeClock(common::UtcMs{kNowMs}), kUptimeMs).ok()) return {};
+    fs.files["/R/update/armed"] = readAll(updateDir + "/armed").toStdString();
+    launcher::UpdateApplier applier(fs, "/R", "/D", {}, [] { return launcher::ArmClock{kNowMs + 2000, kUptimeMs + 2000}; });
     auto mode = applier.prepareLaunch();
     if (!mode.ok() || mode.value() != launcher::LaunchMode::Trial) {
         qWarning("launcher prepareLaunch: %s", mode.ok() ? "not a trial" : mode.error().message.c_str());
@@ -153,6 +161,32 @@ private slots:
         writeTreeFile(tmp_.filePath("v1-modified"), "mithnah.exe", "x");
         ctx.installedAppDir = tmp_.filePath("v1-modified");
         QCOMPARE(verifyPackage(mup, ctx).error().code, std::string(errors::kWrongBase));
+    }
+
+    // The marker written by core/update is the one the launcher reads, field for field.
+    void armedMarkerAgreesWithTheLauncher() {
+        const QString up = tmp_.filePath("arming");
+        const common::FakeClock clock(common::UtcMs{kNowMs}, 10800);  // the offset must not matter
+        QCOMPARE(armStagedUpdate(up, clock, kUptimeMs).error().code, std::string(errors::kNoPackage));
+        QVERIFY(!QFile::exists(up + "/armed"));
+        writeTreeFile(up, "staging/staging.txt", "mithnah-staging 1\nversion 1.1.0\nfile x\n");
+        QVERIFY(armStagedUpdate(up, clock, kUptimeMs).ok());
+        auto marker = launcher::parseArmedMarker(readAll(up + "/armed").toStdString());
+        QVERIFY(marker.ok());
+        QCOMPARE(marker.value().version, std::string("1.1.0"));
+        QCOMPARE(marker.value().utcMs, kNowMs);
+        QCOMPARE(marker.value().uptimeMs, kUptimeMs);
+        // Armed again: replaced. Staging unreadable: the old marker does not survive the failed call.
+        QVERIFY(armStagedUpdate(up, clock, kUptimeMs + 5).ok());
+        QCOMPARE(launcher::parseArmedMarker(readAll(up + "/armed").toStdString()).value().uptimeMs, kUptimeMs + 5);
+        writeTreeFile(up, "staging/staging.txt", "garbage");
+        QCOMPARE(armStagedUpdate(up, clock, kUptimeMs).error().code, std::string(errors::kIo));
+        QVERIFY(!QFile::exists(up + "/armed"));
+        writeTreeFile(up, "armed", "x");
+        QVERIFY(disarmStagedUpdate(up).ok());
+        QVERIFY(!QFile::exists(up + "/armed"));
+        QVERIFY(disarmStagedUpdate(up).ok());
+        QCOMPARE(QDir(up).entryList(QDir::Files).size(), 0);  // no temp file left
     }
 
     void pathRulesAreASubsetOfTheLaunchers() {
