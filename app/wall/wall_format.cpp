@@ -1,0 +1,105 @@
+#include "wall/wall_format.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "text/arabic_digits.h"
+#include "wall/wall_strings.h"
+
+namespace mithnah::wall {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;   // M_PI is not defined by MinGW's <cmath> under strict -std=c++17
+
+QString hhmm(int hour, int minute) { return text::arabicIndicPadded(hour, 2) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2); }
+}  // namespace
+
+ClockText clockText(int hour, int minute, bool twelveHour) {
+    if (!twelveHour) return {hhmm(hour, minute), QString()};
+    const int h12 = hour % 12 == 0 ? 12 : hour % 12;
+    return {hhmm(h12, minute), hour < 12 ? strings::amSuffix() : strings::pmSuffix()};
+}
+
+QString timeOfDayText(int hour, int minute, bool twelveHour) {
+    const ClockText c = clockText(hour, minute, twelveHour);
+    return c.suffix.isEmpty() ? c.time : c.time + QLatin1Char(' ') + c.suffix;
+}
+
+QString countdownText(qint64 remainingMs) {
+    const qint64 total = std::max<qint64>(0, remainingMs / 1000);
+    const qint64 h = total / 3600, m = (total % 3600) / 60, s = total % 60;
+    const QString sp = QStringLiteral(" ");
+    const QString and_ = QStringLiteral(" ") + strings::andWord() + QStringLiteral(" ");
+    if (h > 0) return text::arabicIndicNumber(h) + sp + strings::hoursWord() + and_ + text::arabicIndicNumber(m) + sp + strings::minutesWord();
+    if (m > 0) return text::arabicIndicNumber(m) + sp + strings::minutesWord() + and_ + text::arabicIndicNumber(s) + sp + strings::secondsWord();
+    return text::arabicIndicNumber(s) + sp + strings::secondsWord();
+}
+
+qint64 countdownNextChangeMs(qint64 remainingMs) {
+    if (remainingMs <= 0) return 1;
+    const qint64 sec = remainingMs / 1000;   // the floored seconds on show
+    // the text changes when the floored seconds drop below `edge`: the current second while seconds are shown, the current minute while
+    // they are not (an hour or more remains)
+    const qint64 edge = sec >= 3600 ? (sec / 60) * 60 : sec;
+    return std::max<qint64>(1, remainingMs - edge * 1000 + 1);
+}
+
+bool isHonorific(const QString& title) {
+    static const char16_t* const words[] = {u"الإمام", u"الرسول", u"النبي",  u"فاطمة",  u"الزهراء", u"الحسن",  u"الحسين", u"العسكري", u"المهدي",
+                                            u"الهادي", u"الجواد", u"الرضا", u"الكاظم", u"الصادق", u"الباقر", u"السجاد", u"علي"};
+    for (const char16_t* w : words)
+        if (title.contains(QString::fromUtf16(w))) return true;
+    return false;
+}
+
+QString daysLabel(int days) {
+    if (days <= 0) return strings::today();
+    if (days == 1) return strings::tomorrow();
+    return strings::afterDays(days);
+}
+
+QString gregorianText(const common::CivilDate& date) {
+    return strings::weekdayName(common::weekday(date)) + QStringLiteral("، ") + text::arabicIndicNumber(date.d) + QStringLiteral(" ") +
+           strings::gregorianMonthName(date.m) + QStringLiteral(" ") + text::arabicIndicNumber(date.y);
+}
+
+QString hijriDayMonth(const hijri::HijriDate& date) {
+    return text::arabicIndicNumber(date.d) + QStringLiteral(" ") + hijri::monthNameAr(date.m);
+}
+
+QString hijriText(const hijri::HijriDate& date) {
+    return hijriDayMonth(date) + QStringLiteral(" ") + text::arabicIndicNumber(date.y) + QStringLiteral(" ") + strings::hijriYearSuffix();
+}
+
+MarqueeDirection marqueeDirection(const QString& text) {
+    int arabic = 0, latin = 0;
+    for (const QChar c : text) {
+        const ushort u = c.unicode();
+        if ((u >= 0x0600 && u <= 0x06FF) || (u >= 0x0750 && u <= 0x077F) || (u >= 0xFB50 && u <= 0xFDFF) || (u >= 0xFE70 && u <= 0xFEFF)) ++arabic;
+        else if ((u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z')) ++latin;
+    }
+    return arabic >= latin ? MarqueeDirection::Leftwards : MarqueeDirection::Rightwards;
+}
+
+int marqueeSeconds(int length) {
+    const int s = static_cast<int>(std::lround(length / 3.0));
+    return std::max(14, std::min(60, s));
+}
+
+bool isNarrow(int windowWidth) { return windowWidth < kNarrowBelowPx; }
+
+QPoint burnInDrift(common::UtcMs utc) {
+    const std::int64_t minute = common::floorDiv(utc.ms, common::kMsPerMinute);
+    const double t = static_cast<double>(minute) * 60.0;   // seconds, whole minutes
+    const int x = static_cast<int>(std::lround(kDriftAmplitude * std::sin(2.0 * kPi * std::fmod(t, 300.0) / 300.0)));
+    const int y = static_cast<int>(std::lround(kDriftAmplitude * std::sin(2.0 * kPi * std::fmod(t, 420.0) / 420.0)));
+    return QPoint(x, y);
+}
+
+bool isDefaultLocation(const config::Config& config) {
+    if (config.locationSource.has_value()) return false;
+    const config::Location factory = config::defaultConfig().location;
+    return config.location.lat == factory.lat && config.location.lng == factory.lng;
+}
+
+}  // namespace mithnah::wall

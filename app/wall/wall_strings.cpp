@@ -1,0 +1,76 @@
+#include "wall/wall_strings.h"
+
+#include "text/arabic_digits.h"
+
+namespace mithnah::wall::strings {
+
+QString prayerName(const QString& key) {
+    if (key == QLatin1String("fajr")) return QStringLiteral("الفجر");
+    if (key == QLatin1String("sunrise")) return QStringLiteral("الشروق");
+    if (key == QLatin1String("dhuhr")) return QStringLiteral("الظهر");
+    if (key == QLatin1String("asr")) return QStringLiteral("العصر");
+    if (key == QLatin1String("maghrib")) return QStringLiteral("المغرب");
+    if (key == QLatin1String("isha")) return QStringLiteral("العشاء");
+    if (key == QLatin1String("midnight")) return QStringLiteral("الليل");
+    return QString();
+}
+
+QString nextPrayerLabel() { return QStringLiteral("الصلاة القادمة"); }
+QString countdownPrefix() { return QStringLiteral("بعد"); }
+QString hoursWord() { return QStringLiteral("ساعة"); }
+QString minutesWord() { return QStringLiteral("دقيقة"); }
+QString secondsWord() { return QStringLiteral("ثانية"); }
+QString andWord() { return QStringLiteral("و"); }
+QString amSuffix() { return QStringLiteral("ص"); }
+QString pmSuffix() { return QStringLiteral("م"); }
+QString hijriYearSuffix() { return QStringLiteral("هـ"); }
+QString noTime() { return QStringLiteral("--:--"); }
+
+QString eventKindShahadah() { return QStringLiteral("شهادة"); }
+QString eventKindWiladah() { return QStringLiteral("ولادة"); }
+QString eventKindEid() { return QStringLiteral("عيد"); }
+QString eventKindOther() { return QStringLiteral("مناسبة"); }
+QString upcomingEventLabel() { return QStringLiteral("المناسبة القادمة"); }
+QString today() { return QStringLiteral("اليوم"); }
+QString tomorrow() { return QStringLiteral("غداً"); }
+QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicIndicNumber(days) + QStringLiteral(" يوم"); }
+
+QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — اضغط F3 لضبط موقع مسجدك"); }
+QString timeZoneWarning() {
+    return QStringLiteral("فرق التوقيت في ويندوز لا يطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز");
+}
+QString clockDateWarning() {
+    return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح. أوقات الصلاة قد تكون خاطئة — اضبط ساعة ويندوز");
+}
+QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع"); }
+QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة"); }
+QString salawat() { return QStringLiteral("اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّد"); }
+QString dismissAnnouncement() { return QStringLiteral("إخفاء الإعلان"); }
+
+QString weekdayName(int d) {
+    static const char16_t* const names[] = {u"الأحد", u"الاثنين", u"الثلاثاء", u"الأربعاء", u"الخميس", u"الجمعة", u"السبت"};
+    if (d < 0 || d > 6) return QString();
+    return QString::fromUtf16(names[d]);
+}
+
+QString gregorianMonthName(int m) {
+    static const char16_t* const names[] = {u"يناير", u"فبراير", u"مارس",   u"أبريل",  u"مايو",   u"يونيو",
+                                            u"يوليو", u"أغسطس", u"سبتمبر", u"أكتوبر", u"نوفمبر", u"ديسمبر"};
+    if (m < 1 || m > 12) return QString();
+    return QString::fromUtf16(names[m - 1]);
+}
+
+QStringList all() {
+    QStringList out;
+    for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
+    out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
+        << amSuffix() + pmSuffix() + hijriYearSuffix() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
+        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning()
+        << timeZoneWarning() << clockDateWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
+    for (int d = 0; d < 7; ++d) out << weekdayName(d);
+    for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);
+    out << text::toArabicIndic(QStringLiteral("0123456789:"));
+    return out;
+}
+
+}  // namespace mithnah::wall::strings

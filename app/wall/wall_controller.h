@@ -1,0 +1,87 @@
+// Drives the wall's content: computes a WallState at the injected clock's instant and arms ONE single-shot timer for the next instant at
+// which anything shown can change (the next second of a countdown under an hour, the next minute, the prayer instant, maghrib, the next
+// of several events); never a polling interval. It also keeps what other parts of the app need from the same computation: the theme's
+// automatic occasion and the tracker's prayer schedule (AppState::setPrayerSchedule).
+//
+// Services it does not own: the config store, theme, AppState and (optionally) a shared time source. Without a shared time source it
+// builds its own from the config's zone (bundled TZif) and an in-memory last-seen store, and without a loadable zone it falls back to
+// the OS clock's own fields (no time warnings then). Phase 7 hands it the one TimeSource the remote server and the settings also use.
+#pragma once
+
+#include <QObject>
+#include <QTimer>
+
+#include <memory>
+#include <optional>
+
+#include "appstate/app_state.h"
+#include "common/clock.h"
+#include "config/config_store.h"
+#include "hijri/hijri_calendar.h"
+#include "theme/theme_controller.h"
+#include "time/time_source.h"
+#include "wall/wall_data.h"
+#include "wall/wall_model.h"
+
+namespace mithnah::wall {
+
+struct WallControllerOptions {
+    const common::Clock* clock = nullptr;     ///< required
+    config::ConfigStore* config = nullptr;    ///< required
+    WallData data;
+    theme::ThemeController* theme = nullptr;
+    appstate::AppState* state = nullptr;
+    time::TimeSource* timeSource = nullptr;   ///< shared; null: the controller makes its own
+    /// The earliest instant a real clock can show (a PC older than this has a dead CMOS battery). A floor until build metadata exists;
+    /// Phase 7 passes the build time.
+    common::UtcMs buildTime = common::UtcMs{1767225600000LL};   // 2026-01-01T00:00:00Z
+};
+
+class WallController : public QObject {
+    Q_OBJECT
+public:
+    explicit WallController(WallControllerOptions options, QObject* parent = nullptr);
+
+    /// First computation and the first timer. Call once, after the connections to `changed` exist.
+    void start();
+    /// Recomputes at the clock's instant and re-arms the timer. The timer calls this; tests call it after moving a fake clock.
+    void tick();
+
+    const WallState& state() const { return last_.state; }
+    const WallComputation& computation() const { return last_; }
+    const WallContext& context() const { return ctx_; }
+    /// The armed timer's delay in ms, or -1 when none is armed.
+    qint64 armedDelayMs() const { return timer_.isActive() ? timer_.interval() : -1; }
+    /// Number of tick() calls, for tests that count wake-ups.
+    int tickCount() const { return ticks_; }
+    const WallData& data() const { return data_; }
+
+signals:
+    /// Something shown changed: the field groups (wall_state.h). The first tick reports every group.
+    void changed(unsigned groups);
+    /// The config changed (the widget re-reads the logo file, for one).
+    void configApplied();
+
+private:
+    void onConfig();
+    void rebuildCalendar();
+    void applyZone();
+    Moment moment();
+
+    WallControllerOptions options_;
+    WallData data_;
+    WallContext ctx_;
+    const common::Clock& clock_;
+    time::MemoryTimeStore store_;
+    std::unique_ptr<time::TimeSource> ownTime_;
+    time::TimeSource* time_ = nullptr;
+    std::optional<hijri::HijriCalendar> calendar_;
+    QString calendarKey_;
+    QString zoneName_;
+    QTimer timer_;
+    WallComputation last_;
+    bool started_ = false;
+    int ticks_ = 0;
+};
+
+}  // namespace mithnah::wall

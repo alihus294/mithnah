@@ -1,0 +1,44 @@
+// UI strings of the wall (work order 4-2), in ONE table (CONVENTIONS section 7). Arabic only; numbers are Arabic-Indic. Wording follows
+// the old dashboard (spec-renderer-1: Dashboard, EventStrip, format.js). `all()` lists every string (with sample numbers) so a test can
+// prove the bundled UI font has a glyph for each (no emoji: the old "pin" in the default-location warning is drawn, not typed).
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+namespace mithnah::wall::strings {
+
+QString prayerName(const QString& key);   // fajr sunrise dhuhr asr maghrib isha midnight (midnight is shown as الليل, as the old app)
+QString nextPrayerLabel();                // الصلاة القادمة
+QString countdownPrefix();                // بعد
+QString hoursWord();                      // ساعة
+QString minutesWord();                    // دقيقة
+QString secondsWord();                    // ثانية
+QString andWord();                        // و
+QString amSuffix();                       // ص
+QString pmSuffix();                       // م
+QString hijriYearSuffix();                // هـ
+QString noTime();                         // shown where a time is unknown
+
+QString eventKindShahadah();              // شهادة
+QString eventKindWiladah();               // ولادة
+QString eventKindEid();                   // عيد
+QString eventKindOther();                 // مناسبة
+QString upcomingEventLabel();             // المناسبة القادمة
+QString today();                          // اليوم
+QString tomorrow();                       // غداً
+QString afterDays(int days);              // بعد N يوم
+
+QString defaultLocationWarning();         // موقع افتراضي — اضغط F3 لضبط موقع مسجدك
+QString timeZoneWarning();                // the Windows offset disagrees with the mosque's zone
+QString clockDateWarning();               // the PC date is older than this program or than a date it already showed
+QString prayersUnavailable();             // no prayer times at this latitude
+QString prayersNoData();                  // the zone / region data could not be read
+QString salawat();
+QString dismissAnnouncement();            // إخفاء الإعلان (accessible name; the button itself is a drawn cross)
+QString weekdayName(int weekdaySunday0);
+QString gregorianMonthName(int month);
+
+QStringList all();
+
+}  // namespace mithnah::wall::strings

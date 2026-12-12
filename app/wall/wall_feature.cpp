@@ -1,0 +1,29 @@
+// The wall as a feature module (work order 4-2): registers itself as the main window's base layer through the generated feature table.
+#include <QDir>
+
+#include "log/logger.h"
+#include "shell/feature_host.h"
+#include "wall/wall_controller.h"
+#include "wall/wall_data.h"
+#include "wall/wall_widget.h"
+
+namespace mithnah::app {
+
+void registerFeature_wall(mithnah::shell::FeatureHost& host) {
+    host.setWallFactory([&host](QWidget* parent) -> QWidget* {
+        wall::WallControllerOptions o;
+        o.clock = &host.clock;
+        o.config = &host.config;
+        o.theme = &host.theme;
+        o.state = &host.state;
+        o.data = wall::loadWallData(wall::resolveContentDir());
+        for (const QString& problem : o.data.problems)
+            host.logger.warning(QStringLiteral("wall"), QStringLiteral("data: %1").arg(problem));
+        auto* controller = new wall::WallController(std::move(o), parent);
+        auto* widget = new wall::WallWidget(controller, &host.theme, QDir(host.dataDir).filePath(QStringLiteral("logo.png")), parent);
+        controller->start();
+        return widget;
+    });
+}
+
+}  // namespace mithnah::app

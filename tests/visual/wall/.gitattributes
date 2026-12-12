@@ -1,0 +1,2 @@
+# Golden screenshots are binary: never touched by line-ending conversion or diffed as text.
+golden/*.png binary

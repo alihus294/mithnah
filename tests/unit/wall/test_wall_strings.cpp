@@ -1,0 +1,62 @@
+// Every string the wall can show (wall_strings all(), with sample numbers) renders from the bundled UI font alone: no missing glyph, no
+// fallback family. The old app's emoji pin is not among them (the pin is drawn).
+#include <QtTest>
+
+#include <QGuiApplication>
+
+#include "fonts/font_set.h"
+#include "text/text_layout.h"
+#include "text/text_style.h"
+#include "theme/tokens.h"
+#include "wall/wall_strings.h"
+#include "wall/wall_format.h"
+
+using namespace mithnah;
+
+class TestWallStrings : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() { QVERIFY(fonts::loadUiFont().ok()); }
+
+    void everyStringHasItsGlyphsInTheBundledUiFont() {
+        const QStringList all = wall::strings::all();
+        QVERIFY(all.size() > 40);
+        int glyphs = 0;
+        for (const QString& s : all) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 100000.0, 1);
+            const text::GlyphStats st = t.stats();
+            glyphs += st.glyphs;
+            QVERIFY2(st.glyphs > 0, qPrintable(s));
+            QVERIFY2(st.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
+            for (const QString& fam : st.families)
+                QVERIFY2(fam == QLatin1String(theme::kUiFamily), qPrintable(QStringLiteral("%1 uses %2").arg(s, fam)));
+        }
+        QVERIFY(glyphs > 500);
+    }
+
+    void formattedValuesHaveTheirGlyphsToo() {
+        QStringList samples;
+        for (int h = 0; h < 24; ++h)
+            for (int m : {0, 5, 30, 59}) {
+                samples << wall::timeOfDayText(h, m, true) << wall::timeOfDayText(h, m, false);
+                samples << wall::countdownText((h * 60 + m) * 60000LL + 7000);
+            }
+        samples << wall::gregorianText(common::CivilDate{2027, 12, 31}) << wall::hijriText(hijri::HijriDate{1448, 12, 30}) << wall::daysLabel(364);
+        for (const QString& s : samples) {
+            const text::GlyphStats st = text::layoutText(s, text::uiStyle(40), 100000.0, 1).stats();
+            QVERIFY2(st.missing == 0, qPrintable(s));
+        }
+    }
+
+    void noStringCarriesAnEmojiOrALatinDigit() {
+        for (const QString& s : wall::strings::all())
+            for (const QChar c : s) {
+                QVERIFY2(c.unicode() < 0xD800 || c.unicode() > 0xDFFF, qPrintable(QStringLiteral("surrogate (emoji?) in: ") + s));
+                if (s.contains(QLatin1String("F3"))) continue;   // the key's own name on the keyboard
+                QVERIFY2(!(c.unicode() >= '0' && c.unicode() <= '9'), qPrintable(QStringLiteral("latin digit in: ") + s));
+            }
+    }
+};
+
+QTEST_MAIN(TestWallStrings)
+#include "test_wall_strings.moc"

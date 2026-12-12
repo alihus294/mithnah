@@ -1,0 +1,221 @@
+// The layout is a pure function of (size, text scale, which rows exist). Every text-bearing zone stays inside the window and the inner
+// frame, no two overlap, the narrow rule changes the cell count at 1440, the banner pushes the content down, the logo keeps clear.
+#include <QtTest>
+
+#include "wall/wall_layout.h"
+
+using namespace mithnah;
+using namespace mithnah::wall;
+
+namespace {
+
+struct Case {
+    QSize size;
+    double scale;
+    bool banner, logo, location, defaultWarn, timeWarn, event, available, next;
+};
+
+QVector<Case> cases() {
+    QVector<Case> out;
+    const QSize sizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768), QSize(2560, 1440), QSize(1440, 900), QSize(1439, 810)};
+    for (const QSize& sz : sizes)
+        for (double sc : {1.0, 1.25, 1.5})
+            for (int mask = 0; mask < 64; ++mask)   // banner, logo, defaultWarn, timeWarn, event, location (always together with available/next)
+                out.push_back({sz, sc, bool(mask & 1), bool(mask & 2), bool(mask & 32), bool(mask & 4), bool(mask & 8), bool(mask & 16), true, true});
+    for (const QSize& sz : sizes) {   // no prayer times
+        out.push_back({sz, 1.25, false, false, true, false, false, true, false, false});
+        out.push_back({sz, 1.5, true, true, true, true, true, true, false, false});
+        out.push_back({sz, 1.25, false, false, true, false, false, true, true, false});   // available but nothing left (tomorrow unknown)
+    }
+    return out;
+}
+
+LayoutInput inputOf(const Case& c) {
+    LayoutInput in;
+    in.size = c.size;
+    in.textScale = c.scale;
+    in.bannerVisible = c.banner;
+    in.hasLogo = c.logo;
+    in.hasLocation = c.location;
+    in.defaultLocationWarning = c.defaultWarn;
+    in.timeWarning = c.timeWarn;
+    in.hasEvent = c.event;
+    in.prayersAvailable = c.available;
+    in.hasNext = c.next;
+    return in;
+}
+
+QString describe(const Case& c) {
+    return QStringLiteral("%1x%2 scale=%3 banner=%4 logo=%5 loc=%6 dw=%7 tw=%8 ev=%9 avail=%10 next=%11")
+        .arg(c.size.width()).arg(c.size.height()).arg(c.scale).arg(c.banner).arg(c.logo).arg(c.location).arg(c.defaultWarn).arg(c.timeWarn)
+        .arg(c.event).arg(c.available).arg(c.next);
+}
+
+}  // namespace
+
+class TestWallLayout : public QObject {
+    Q_OBJECT
+private slots:
+    void zonesStayInsideAndNeverOverlap() {
+        int checked = 0;
+        for (const Case& c : cases()) {
+            const WallLayout L = computeLayout(inputOf(c));
+            const QString why = describe(c);
+            const QRectF window(QPointF(0, 0), QSizeF(c.size));
+            const QVector<QRectF> zones = L.zones();
+            for (int i = 0; i < zones.size(); ++i) {
+                QVERIFY2(window.contains(zones[i]), qPrintable(why + QStringLiteral(" zone %1 outside the window").arg(i)));
+                QVERIFY2(L.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside the frame").arg(i)));
+                for (int j = i + 1; j < zones.size(); ++j)
+                    QVERIFY2(!zones[i].adjusted(0.01, 0.01, -0.01, -0.01).intersects(zones[j]),
+                             qPrintable(why + QStringLiteral(" zones %1 and %2 overlap: %3 / %4").arg(i).arg(j).arg(zones[i].y()).arg(zones[j].y())));
+            }
+            ++checked;
+        }
+        QVERIFY(checked > 1000);
+    }
+
+    /// The clock keeps its room: the text size is honoured only as far as the clock zone allows (WallLayout::textScale is what was used).
+    void theClockKeepsItsRoomWhateverTheTextSize() {
+        int reduced = 0;
+        for (const Case& c : cases()) {
+            if (!c.available || !c.next) continue;
+            const WallLayout L = computeLayout(inputOf(c));
+            const double clockMin = kClockMinDesignPx * L.unit;
+            QVERIFY2(L.textScale <= c.scale + 1e-9, qPrintable(describe(c)));
+            QVERIFY2(L.clock.height() >= clockMin - 0.01 || L.textScale <= kLowestTextScale + 1e-9,
+                     qPrintable(describe(c) + QStringLiteral(" clock=%1 min=%2 scale=%3").arg(L.clock.height()).arg(clockMin).arg(L.textScale)));
+            if (L.textScale < c.scale - 1e-9) ++reduced;
+        }
+        QVERIFY(reduced > 0);   // the crowded cases really are reduced, the plain ones are not
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            LayoutInput plain;
+            plain.size = sz;
+            plain.hasEvent = false;
+            plain.textScale = 1.0;
+            QCOMPARE(computeLayout(plain).textScale, 1.0);   // "normal" on a plain wall is used as asked
+            plain.textScale = 1.25;
+            QCOMPARE(computeLayout(plain).textScale, 1.25);   // nothing else on the wall: the default size is used as asked
+            plain.hasEvent = true;
+            QVERIFY2(computeLayout(plain).textScale >= 1.1, "with the event strip the default size loses little");
+        }
+        LayoutInput crowded;
+        crowded.size = QSize(1280, 720);
+        crowded.textScale = 1.5;
+        crowded.hasLogo = true;
+        crowded.bannerVisible = true;
+        crowded.defaultLocationWarning = true;
+        crowded.timeWarning = true;
+        const WallLayout C = computeLayout(crowded);
+        QVERIFY(C.textScale < 1.5 && C.textScale >= kLowestTextScale);
+    }
+
+    /// Reported for the record (the numbers behind the "plain wall keeps its text size" rule).
+    void reportEffectiveScales() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (bool ev : {false, true}) {
+                LayoutInput in;
+                in.size = sz;
+                in.textScale = 1.25;
+                in.hasEvent = ev;
+                const WallLayout L = computeLayout(in);
+                qInfo("%dx%d event=%d requested 1.25 effective %.3f clock %.0f px", sz.width(), sz.height(), ev, L.textScale, L.clock.height());
+            }
+    }
+
+    void narrowRuleAt1440() {
+        for (int w : {1280, 1366, 1439}) {
+            LayoutInput in;
+            in.size = QSize(w, 800);
+            const WallLayout L = computeLayout(in);
+            QVERIFY(L.narrow);
+            QCOMPARE(L.cellCount, 4);
+            QCOMPARE(L.cells.size(), 4);
+        }
+        for (int w : {1440, 1441, 1920, 2560}) {
+            LayoutInput in;
+            in.size = QSize(w, 900);
+            const WallLayout L = computeLayout(in);
+            QVERIFY(!L.narrow);
+            QCOMPARE(L.cellCount, 5);
+            QCOMPARE(L.cells.size(), 5);
+        }
+        LayoutInput none;
+        none.size = QSize(1920, 1080);
+        none.prayersAvailable = false;
+        none.hasNext = false;
+        const WallLayout L = computeLayout(none);
+        QCOMPARE(L.cellCount, 0);
+        QVERIFY(L.prayerRow.isEmpty());
+        QVERIFY(!L.unavailable.isEmpty());
+    }
+
+    void cellsTileTheRow() {
+        LayoutInput in;
+        in.size = QSize(1920, 1080);
+        const WallLayout L = computeLayout(in);
+        for (int i = 0; i + 1 < L.cells.size(); ++i) QVERIFY(L.cells[i].right() < L.cells[i + 1].left());
+        QVERIFY(std::abs(L.cells.first().left() - L.prayerRow.left()) < 0.01);
+        QVERIFY(std::abs(L.cells.last().right() - L.prayerRow.right()) < 0.01);
+        for (const QRectF& c : L.cells) QCOMPARE(c.height(), L.prayerRow.height());
+    }
+
+    void theBannerPushesTheContentDown() {
+        LayoutInput in;
+        in.size = QSize(1920, 1080);
+        const WallLayout without = computeLayout(in);
+        in.bannerVisible = true;
+        const WallLayout with = computeLayout(in);
+        QVERIFY(!with.banner.isEmpty());
+        QVERIFY(without.banner.isEmpty());
+        QVERIFY(with.banner.bottom() <= with.masthead.top());
+        QVERIFY(with.mastheadTitle.top() > without.mastheadTitle.top());
+        QVERIFY(with.dates.top() > without.dates.top());
+        // the close button is at the start-of-line end opposite the reading start: the left in RTL
+        QVERIFY(with.bannerClose.left() <= with.bannerText.left());
+        QVERIFY(with.banner.contains(with.bannerClose));
+        QVERIFY(with.banner.contains(with.bannerText));
+    }
+
+    void theLogoTakesTheTopRightCornerAndTheOrnamentYields() {
+        LayoutInput in;
+        in.size = QSize(1920, 1080);
+        const WallLayout none = computeLayout(in);
+        QVERIFY(!none.corners[1].isEmpty());
+        in.hasLogo = true;
+        const WallLayout with = computeLayout(in);
+        QVERIFY(with.corners[1].isEmpty());
+        QVERIFY(!with.corners[0].isEmpty() && !with.corners[2].isEmpty() && !with.corners[3].isEmpty());
+        QVERIFY(with.logo.right() > with.size.width() / 2.0);
+        QVERIFY(with.logo.top() < with.size.height() / 4.0);
+        QVERIFY(!with.logo.intersects(with.mastheadTitle));
+        QVERIFY(!with.logo.intersects(with.corners[3]));
+    }
+
+    void isAPureFunction() {
+        LayoutInput in;
+        in.size = QSize(1366, 768);
+        in.bannerVisible = true;
+        in.hasLogo = true;
+        const WallLayout a = computeLayout(in), b = computeLayout(in);
+        QCOMPARE(a.clock, b.clock);
+        QCOMPARE(a.cells, b.cells);
+        QCOMPARE(a.salawat, b.salawat);
+        QCOMPARE(a.zones(), b.zones());
+    }
+
+    void largerTextMakesRowsTallerAndTheClockZoneSmaller() {
+        LayoutInput in;
+        in.size = QSize(1920, 1080);
+        in.textScale = 1.0;
+        const WallLayout n = computeLayout(in);
+        in.textScale = 1.5;
+        const WallLayout x = computeLayout(in);
+        QVERIFY(x.dates.height() > n.dates.height());
+        QVERIFY(x.prayerRow.height() > n.prayerRow.height());
+        QVERIFY(x.clockZone.height() < n.clockZone.height());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestWallLayout)
+#include "test_wall_layout.moc"

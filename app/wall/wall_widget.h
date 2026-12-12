@@ -1,0 +1,79 @@
+// The wall widget: the base layer of the main window. Thin by design: the content is the controller's WallState, the geometry is
+// computeLayout, the drawing is WallPainter; this class connects them, keeps the announcement banner's timers and the logo, and turns
+// state changes into the smallest repaint (only the rectangles whose content changed, so an idle wall repaints once a minute and a
+// countdown second repaints one pill).
+//
+// Timers: the controller's one single-shot; and only while a banner is visible, a 25 fps marquee timer and one single-shot for the
+// auto-hide. Nothing else wakes the wall.
+#pragma once
+
+#include <QImage>
+#include <QTimer>
+#include <QWidget>
+
+#include <functional>
+
+#include "theme/theme_controller.h"
+#include "wall/announcement.h"
+#include "wall/wall_controller.h"
+#include "wall/wall_layout.h"
+#include "wall/wall_painter.h"
+
+namespace mithnah::wall {
+
+class WallWidget : public QWidget {
+    Q_OBJECT
+public:
+    WallWidget(WallController* controller, theme::ThemeController* theme, const QString& logoPath, QWidget* parent = nullptr);
+
+    const WallLayout& layout() const { return layout_; }
+    WallPainter& painter() { return painter_; }
+    AnnouncementBanner& banner() { return banner_; }
+    /// A monotonic millisecond source for the marquee and the auto-hide (default: QElapsedTimer since construction). Tests inject theirs.
+    void setMonotonic(std::function<qint64()> now) { mono_ = std::move(now); }
+    bool marqueeRunning() const { return marqueeTimer_.isActive(); }
+    int autoHideDelayMs() const { return hideTimer_.isActive() ? hideTimer_.interval() : -1; }
+    /// Re-reads logo.png when it changed on disk (size or time stamp). Called after every config change.
+    void reloadLogoIfChanged();
+    bool hasLogo() const { return !logo_.isNull(); }
+    /// What a paint of the whole widget would draw, for tests (the widget's own paintEvent does the same into the screen).
+    BannerFrame bannerFrame() const;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+
+private:
+    void onState(unsigned groups);
+    LayoutInput layoutInput() const;
+    void relayout();
+    void syncBannerTimers();
+    void onHideDue();
+    void onMarqueeTick();
+    void setHover(bool inside, bool onClose);
+
+    WallController* controller_;
+    theme::ThemeController* theme_;
+    QString logoPath_;
+    QImage logo_;
+    qint64 logoStamp_ = -1;
+    qint64 logoSize_ = -1;
+    WallLayout layout_;
+    LayoutInput input_;
+    WallPainter painter_;
+    AnnouncementBanner banner_;
+    QTimer marqueeTimer_;
+    QTimer hideTimer_;
+    std::function<qint64()> mono_;
+    qint64 marqueeStartMs_ = 0;
+    bool hoverBanner_ = false;
+    bool hoverClose_ = false;
+};
+
+/// Loads a mosque logo: a PNG (or any Qt-readable image) of at most 4 MiB and 4096 x 4096; an empty image otherwise.
+QImage loadLogo(const QString& path);
+
+}  // namespace mithnah::wall

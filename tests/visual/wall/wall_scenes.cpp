@@ -1,0 +1,105 @@
+#include "wall_scenes.h"
+
+#include <QPainter>
+
+#include "common/civil_date.h"
+#include "hijri/hijri_calendar.h"
+#include "time/time_source.h"
+#include "time/zone.h"
+#include "wall/wall_model.h"
+#include "../../unit/wall/wall_test_support.h"
+
+namespace wallscenes {
+
+using walltest::baghdadUtc;
+
+namespace {
+
+Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, unsigned warnings = 0) {
+    Scene s;
+    s.name = name;
+    s.state = wall::computeWall(walltest::contextFor(cfg), walltest::momentAt(t, warnings)).state;
+    return s;
+}
+
+}  // namespace
+
+QVector<QSize> goldenSizes() { return {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}; }
+
+QVector<Scene> occasionScenes() {
+    const config::Config cfg = walltest::najafConfig();
+    return {
+        scene(QStringLiteral("normal"), cfg, baghdadUtc(2027, 3, 15, 10, 0)),
+        scene(QStringLiteral("shahadah"), cfg, baghdadUtc(2027, 1, 3, 10, 0)),
+        scene(QStringLiteral("wiladah"), cfg, baghdadUtc(2027, 1, 12, 10, 0)),
+        scene(QStringLiteral("eid"), cfg, baghdadUtc(2027, 3, 9, 10, 0)),
+    };
+}
+
+QVector<Scene> extraScenes() {
+    QVector<Scene> out;
+    {   // crowded: banner, logo, both warnings, a long vocalised title, 24 h clock and the biggest text size
+        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
+        cfg.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
+        cfg.features.announcementBanner = true;
+        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
+        cfg.textSize = QStringLiteral("x-large");
+        cfg.clockFormat = QStringLiteral("24");
+        Scene s = scene(QStringLiteral("crowded"), cfg, baghdadUtc(2027, 1, 23, 18, 30, 5), time::kTimeWarningOsOffsetDisagrees);
+        s.textScale = 1.5;
+        s.banner = true;
+        s.logo = true;
+        out.push_back(s);
+    }
+    {   // no prayer times at this latitude
+        config::Config cfg = walltest::najafConfig();
+        cfg.location.lat = 78.2;
+        cfg.location.lng = 15.6;
+        Scene s = scene(QStringLiteral("unavailable"), cfg, baghdadUtc(2027, 6, 21, 12, 0));
+        s.logo = true;
+        out.push_back(s);
+    }
+    {   // the last minutes before a prayer: seconds in the countdown, the next cell highlighted
+        config::Config cfg = walltest::najafConfig();
+        const auto day = wall::computeWall(walltest::contextFor(cfg), walltest::momentAt(baghdadUtc(2027, 3, 15, 10, 0)));
+        Scene s = scene(QStringLiteral("countdown"), cfg, common::plusMs(day.schedule.maghrib.value(), -(7 * 60000 + 9500)));
+        s.textScale = 1.0;
+        out.push_back(s);
+    }
+    return out;
+}
+
+QImage testLogo() {
+    QImage img(256, 256, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x2d, 0x8a, 0x82));
+    p.drawEllipse(QRectF(8, 8, 240, 240));
+    p.setBrush(QColor(0xf5, 0xec, 0xd2));
+    p.drawEllipse(QRectF(88, 40, 80, 80));
+    p.drawRect(QRectF(60, 140, 136, 70));
+    return img;
+}
+
+QImage render(const Scene& scene, const QSize& size, QStringList* overflows) {
+    QImage img(size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::black);
+    wall::WallPainter painter;
+    painter.setReportOverflow(overflows != nullptr);
+    if (scene.logo) painter.setLogo(testLogo());
+    const wall::LayoutInput in = wall::layoutInputFor(scene.state, size, scene.textScale, scene.banner, scene.logo);
+    const wall::WallLayout layout = wall::computeLayout(in);
+    wall::BannerFrame banner;
+    banner.visible = scene.banner;
+    banner.text = scene.state.announcement;
+    banner.phase = scene.bannerPhase;
+    QPainter p(&img);
+    painter.paint(&p, scene.state, layout, theme::paletteFor(scene.state.occasion), scene.textScale, banner);
+    p.end();
+    if (overflows) *overflows = painter.overflows();
+    return img;
+}
+
+}  // namespace wallscenes

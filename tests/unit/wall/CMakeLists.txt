@@ -1,0 +1,18 @@
+# Unit tests of app/wall (work order 4-2). They link the wall library, not the exe; the Qt platform is offscreen (mithnah_add_unit_test).
+# Every test takes its clock as input (FakeClock / explicit instants) and its zone from the bundled TZif data, so all of them are green under any TZ.
+mithnah_add_unit_test(test_wall_format LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_wall_layout LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_wall_model LIBRARIES mithnah_app_wall)
+mithnah_add_unit_test(test_wall_controller LIBRARIES mithnah_app_wall TIMEOUT 300)
+mithnah_add_unit_test(test_wall_widget LIBRARIES mithnah_app_wall TIMEOUT 300)
+mithnah_add_unit_test(test_wall_strings LIBRARIES mithnah_app_wall)
+
+# Widget tests build a QApplication with real widgets and offscreen painting: LeakSanitizer reports Qt's own one-time allocations, silenced by the
+# shell tests' suppression file (as every widget test of app_shell does).
+foreach(t test_wall_widget test_wall_strings)
+  set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT
+    "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
+endforeach()
+
+# tests/visual/wall: the screenshot goldens (own directory, pulled in from here)
+add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/wall" "${CMAKE_CURRENT_BINARY_DIR}/visual_wall")

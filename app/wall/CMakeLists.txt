@@ -1,0 +1,9 @@
+# The wall dashboard (work order 4-2): clock, Hijri + Gregorian dates, masthead, next prayer + countdown, five-cell row (four when narrow),
+# event strip, occasion theming, announcement marquee, salawat line, logo, burn-in drift, default-location and time warnings.
+# Layout is a pure function of (size, state); timers go to the next boundary, never polling. FEATURE: registers the wall factory.
+mithnah_add_app_module(wall
+  SOURCES
+    wall_strings.cpp wall_format.cpp wall_data.cpp wall_state.cpp wall_model.cpp wall_layout.cpp ornaments.cpp wall_painter.cpp
+    announcement.cpp wall_controller.cpp wall_widget.cpp wall_feature.cpp
+  LIBRARIES mithnah_app_shell mithnah_app_text mithnah_app_theme mithnah_app_fonts
+  FEATURE)
