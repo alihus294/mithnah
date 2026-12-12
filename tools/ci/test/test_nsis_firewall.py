@@ -74,10 +74,34 @@ class NsisFirewall(unittest.TestCase):
         self.assertEqual(programs, [list(PROGRAMS)])
         self.assertEqual(verbs, ["delete"])
 
-    def test_both_rules_are_confirmed_before_the_outcome_is_ok(self):
+    @staticmethod
+    def code_lines(text):
+        return [l for l in text.splitlines() if not l.strip().startswith(";")]
+
+    def test_both_rules_are_confirmed_by_an_exit_code_not_by_text(self):
+        # CI run 49031354625: nsExec::ExecToStack lost the very short output "2" + CRLF (IsTextUnicode), the count came back 0. No child output is parsed:
+        # find /c | findstr decides with its exit code, and the installer takes only nsExec's return value.
         body = function_body(self.text, "AddFirewallRule")
-        self.assertIn("find.exe", body)
-        self.assertRegex(body, r"\$2 >= 2")
+        code = self.code_lines(body)
+        decide = [l for l in code if "findstr.exe" in l]
+        self.assertEqual(len(decide), 1, "exactly one deciding command line")
+        line = decide[0]
+        self.assertIn("find.exe", line)
+        self.assertIn('/c "${FW_RULE}"', line)
+        nxt = code[code.index(line) + 1:]
+        self.assertTrue(nxt[0].strip().startswith("nsExec::Exec "), "the deciding line runs through nsExec::Exec (no captured output)")
+        self.assertEqual(nxt[1].strip(), "Pop $1")
+        self.assertRegex("\n".join(nxt[2:6]), r'\$1 == 0\s+StrCpy \$Tmp "ok"')
+        # the findstr patterns accept 2 or more rules (2..9, 10 and up) and nothing else
+        pats = re.search(r'findstr\.exe" /r "([^"]+)"', line).group(1).split(" ")
+        for n, want in ((0, False), (1, False), (2, True), (3, True), (9, True), (10, True), (12, True), (100, True)):
+            self.assertEqual(any(re.match(p, str(n)) for p in pats), want, "count %d" % n)
+
+    def test_no_installer_logic_parses_captured_command_output(self):
+        # the same trap for EVERY nsExec in the installer: ExecToStack/ExecToLog output must not be read (only taskkill's exit code is ignored)
+        for l in self.code_lines(self.text):
+            self.assertNotIn("ExecToStack", l)
+            self.assertNotIn("ExecToLog", l)
 
     def test_elevated_command_lines_fit_nsis_max_strlen(self):
         # NSIS truncates a longer string silently; the four-commands-spelled-out form was ~1030 characters even with the default folder.

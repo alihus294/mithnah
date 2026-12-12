@@ -14,6 +14,7 @@
 #      uninstall key says the new version, install-info.ini written, Start Menu shortcut present, %APPDATA%\Mithnah\config.json untouched
 #   2  second install over the same version (idempotent), stale files planted again and removed again
 #   3  upgrade while the launcher and app are RUNNING: both are stopped, the install completes
+#   3c a leftover that cannot be removed (app.old, app.failed, app.new, update): exit code 4 after ~5 s, app\ untouched (ruling 51); then it succeeds
 #   4b a plain /S keeps an earlier firewall=ok; any other earlier value becomes skipped
 #   4  /S /FIREWALL: the install still succeeds and install-info.ini records an outcome (Wine has no real firewall: the outcome value is
 #      reported, not judged; the rule itself is asserted on the Windows runner, see tools/ci/installer_lifecycle.ps1)
@@ -277,6 +278,25 @@ check "upgrade with the app running: rc=0 (rc=$rc)" test $rc -eq 0
 sleep 1; left="$(ps -eo args | grep -v grep | grep -ciE 'mithnah\.exe|launcher\.exe')"
 check "upgrade with the app running: launcher and app were stopped (processes left: $left)" test "$left" = 0
 assert_installed "upgrade-while-running" "$NEWVER"
+
+# ---- 3c. ruling 51: a leftover that cannot be deleted stops the install (exit code 4), app\ untouched ---------------------------------------------------
+# Wine cannot be made to refuse NSIS's delete of a file another process holds open (tried: a cmd redirect, ping and NSIS file holders: RMDir /r removed the
+# file anyway), so the leftover is made undeletable another way that RMDir /r also cannot get rid of: a plain FILE where the folder should be (RMDir only
+# removes folders). The retry/stop/exit-code/"app\ untouched" logic is the same either way; the real "file held open in each folder" cases run on the
+# Windows runner (installer_lifecycle.ps1, step 3c).
+for name in app.old app.failed app.new update; do
+  plant_leftovers; rm -rf "$INST/$name"; echo blocker > "$INST/$name"
+  t0=$(date +%s.%N); run_installer /in/new.exe /S; rc=$?; t1=$(date +%s.%N)
+  secs="$(python3 -c "print('%.1f' % ($t1-$t0))")"
+  check "unremovable $name: installer stops with exit code 4 (rc=$rc, $secs s)" test $rc -eq 4
+  check "unremovable $name: it retried for about 5 s first ($secs s, want 4.5 to 40)" python3 -c "import sys; sys.exit(0 if 4.5 <= $secs <= 40 else 1)"
+  check "unremovable $name: app/ untouched (mithnah.exe and the stale file still there), launcher.exe and uninstall.exe too" bash -c "[ -f '$INST/app/mithnah.exe' ] && [ -f '$INST/app/stale-qt-plugin.dll' ] && [ -f '$INST/launcher.exe' ] && [ -f '$INST/uninstall.exe' ]"
+  check "unremovable $name: nothing was installed over it (the blocker is still there)" test "$(cat "$INST/$name" 2>/dev/null)" = blocker
+  rm -f "$INST/$name"
+done
+run_installer /in/new.exe /S; rc=$?
+check "after the blockers are gone: install succeeds (rc=$rc)" test $rc -eq 0
+assert_installed "after-blockers" "$NEWVER"
 
 # ---- 4. /FIREWALL ------------------------------------------------------------------------------------------------------------------
 run_installer /in/new.exe /S /FIREWALL; rc=$?

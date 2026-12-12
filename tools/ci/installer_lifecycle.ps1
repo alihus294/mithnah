@@ -11,6 +11,7 @@
       "declined/unconfirmed" is a warning (that is exactly the graceful-decline path: the install itself must still succeed).
    3  upgrade over the existing install: stale file in app\ and leftovers (app.old, app.new, app.failed, update\) removed; still exactly two rules (no duplicates),
       one Run value
+   3c a file held open in each of app.old, app.failed, app.new and update\ (journal, snapshot): exit code 4 after ~5 s, app\ untouched; after release the install succeeds
    4  upgrade while launcher.exe and mithnah.exe RUN: both stopped, install completes
    5  uninstall /S /FIREWALL: files, Run value, shortcut, uninstall key, BOTH firewall rules gone; %APPDATA%\Mithnah survives byte for byte
    6  custom folders (/D=, a space in the path): a non-empty folder that is not ours (a foreign file; the user's own app\ and update\) is REFUSED with
@@ -83,10 +84,14 @@ function Show-FirewallDiagnostics([string]$label) {
   Write-Host "[manual run] exit code $($p.ExitCode)"
   Write-Host "[netsh show rule ...] AFTER the manual run:"
   (Get-FirewallRules).Split("`n") | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
-  $confirm = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '""'
-  $of = Join-Path $OutDir 'fw-confirm.txt'
-  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $confirm -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $of
-  Write-Host "[confirm command, as the installer runs it] exit code $($p.ExitCode), output: '$((Get-Content $of -Raw) -replace "`r|`n", '<nl>')'"
+  # the installer's decision: an exit code only (find /c | findstr: 0 = at least two rules); its count is also printed here for the reader
+  $confirm = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '" | "' + $sys + '\findstr.exe" /r "^[2-9] ^[1-9][0-9]""'
+  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $confirm -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $OutDir 'fw-confirm.txt')
+  Write-Host "[decision command, as the installer runs it] exit code $($p.ExitCode) (0 = at least two rules found)"
+  $count = '/c ""' + $sys + '\netsh.exe" advfirewall firewall show rule name="' + $rule + '" verbose | "' + $sys + '\find.exe" /c "' + $rule + '""'
+  $of = Join-Path $OutDir 'fw-count.txt'
+  $p = Start-Process -FilePath "$sys\cmd.exe" -ArgumentList $count -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $of
+  Write-Host "[count command] exit code $($p.ExitCode), output: '$((Get-Content $of -Raw) -replace "`r|`n", '<nl>')'"
   Write-Host "----- end of firewall diagnostics -----"
 }
 function Get-Sha([string]$Path) { return (Get-FileHash -Algorithm SHA256 $Path).Hash }
@@ -173,6 +178,33 @@ Check "silent install without /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
 Check "silent install without /FIREWALL: install-info.ini firewall=skipped (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
 Check 'silent install without /FIREWALL: the existing rule is left as it was' ((Get-RuleCount (Get-FirewallRules)) -eq $before)
 Assert-Installed 'upgrade-no-firewall'
+
+# ---- 3c ------------------------------------------------------------------------------------------------------------------------------
+# Ruling 51: a leftover of an interrupted update that cannot be deleted (a file in it is held open) stops the install after 5 s of retries with exit code 4;
+# nothing is installed over it and app\ is NOT touched (the old app must still be able to start). One case per folder, then the hold is released and the
+# same installer succeeds.
+$null = New-Item -ItemType Directory -Force (Join-Path $inst 'update\snapshot')
+foreach ($c in @(
+    @{ name = 'app.old'; file = 'app.old\x' }, @{ name = 'app.failed'; file = 'app.failed\x' }, @{ name = 'app.new'; file = 'app.new\x' },
+    @{ name = 'update\ (journal)'; file = 'update\journal.txt' }, @{ name = 'update\ (snapshot)'; file = 'update\snapshot\x' })) {
+  Plant-Leftovers
+  $null = New-Item -ItemType Directory -Force (Join-Path $inst 'update\snapshot')
+  'old' | Out-File (Join-Path $inst 'update\snapshot\x')
+  $held = Join-Path $inst $c.file
+  $fs = [IO.File]::Open($held, 'Open', 'ReadWrite', 'None')   # nobody else may open (or delete) it
+  try {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $rc = Invoke-Setup $Installer '/S'
+    $sec = $sw.Elapsed.TotalSeconds
+  } finally { $fs.Dispose() }
+  Check "$($c.name) held open: the installer stops with exit code 4 (rc=$rc)" ($rc -eq 4)
+  Check "$($c.name) held open: it retried for about 5 s before giving up ($([math]::Round($sec, 1)) s, want 4.5 to 40)" ($sec -ge 4.5 -and $sec -le 40)
+  Check "$($c.name) held open: app\ untouched (mithnah.exe and the stale file are still there), launcher.exe and uninstall.exe too" ((Test-Path (Join-Path $inst 'app\mithnah.exe')) -and (Test-Path (Join-Path $inst 'app\stale-qt-plugin.dll')) -and (Test-Path (Join-Path $inst 'launcher.exe')) -and (Test-Path (Join-Path $inst 'uninstall.exe')))
+  Check "$($c.name) held open: the held file is still there (nothing was installed over it)" (Test-Path $held)
+}
+$rc = Invoke-Setup $Installer '/S'
+Check "after the hold is released: the install succeeds (rc=$rc)" ($rc -eq 0)
+Assert-Installed 'after-hold'
 
 # ---- 4 -------------------------------------------------------------------------------------------------------------------------------
 $lp = Start-Process -FilePath (Join-Path $inst 'launcher.exe') -ArgumentList '--size 800x600' -WorkingDirectory $inst -PassThru

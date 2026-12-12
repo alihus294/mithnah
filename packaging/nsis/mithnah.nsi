@@ -2,6 +2,9 @@
 ; Silent: Mithnah-setup.exe /S            Silent + firewall rule (one UAC prompt, or none when the session is already elevated): /S /FIREWALL
 ; Build (UTF-8 source with Arabic strings, so the charset flag is mandatory; tools/ci/build_installer.ps1 does it):
 ;   makensis /INPUTCHARSET UTF8 /DSRCDIR=<staged folder> /DVERSION=<x.y.z> /DOUTFILE=<installer.exe> packaging\nsis\mithnah.nsi
+; Exit codes (silent mode; interactive installs show an Arabic message first): 0 ok; 2 app\ could not be removed after 10 s (the app or something else holds a
+; file in it); 3 custom folder refused (not empty and not ours); 4 a leftover of an interrupted update (app.new, app.failed, update\ with its journal and
+; snapshot, app.old) could not be removed after 5 s of retries (PHASE7-RULINGS-2 ruling 51): nothing is installed over leftovers and app\ is not touched.
 ; Staged folder layout (built by tools/ci/stage.ps1): launcher.exe + app\mithnah.exe + app\<Qt and MinGW DLLs, plugins>.
 ;
 ; Rules this script keeps (DIRECTOR-VERDICT "Install and privilege model", PHASE4-6-ORDERS 6C):
@@ -9,7 +12,10 @@
 ;     rule and the autostart entry stay valid).
 ;   * Upgrade over an existing install: the running launcher and app are stopped (first by the launcher's stop event, then by taskkill), app\ is removed
 ;     COMPLETELY before the new files go in (an overlay would leave stale DLLs and defeat the trimmed DLL set), leftovers of an
-;     interrupted update (app.new, app.old, app.failed, update\) are removed, the install folder of the previous install is reused.
+;     interrupted update (app.new, app.old, app.failed, update\) are removed, the install folder of the previous install is reused. The leftovers go FIRST
+;     (ruling 51: if one cannot be deleted after 5 s of retries the installer stops with a plain Arabic "close the app and try again" message, exit code 4,
+;     and never installs over it); app\ is not touched before that, so the old app can still start after a refusal. Order: app.new, app.failed, update\
+;     (journal, snapshot, staging) and only then app.old (the rollback copy a journal could still point to).
 ;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
 ;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe AND for
 ;     app.old\mithnah.exe (two rules of the same name: a rolled-back update runs the old version in place from app.old\), remote
@@ -76,6 +82,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define TXT_FW_ASK "لاستخدام الهاتف في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
 !define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد، وعند ربط الهاتف قد يسألك ويندوز عن السماح بالاتصال، فاختر «السماح»."
 !define TXT_CANNOT_CLOSE "تعذّر إغلاق Mithnah. أغلقه ثم أعد المحاولة."
+!define TXT_LEFTOVERS "تعذّر إكمال التثبيت لأن بعض ملفات التحديث السابق ما زالت مفتوحة في برنامج آخر.$\r$\n$\r$\nأغلق Mithnah وأي نافذة تعرض مجلد التثبيت ثم أعد المحاولة. لم يتغير البرنامج المثبّت."
 !define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم أعد المحاولة."
 !define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
 
@@ -88,6 +95,8 @@ Var Tmp
 Var FwShowExit
 Var FwShowCount
 Var FwCmdLen
+; how many one-half-second attempts RemoveTree makes before it gives up (11 = 5 s for the update leftovers, 20 = 10 s for app\ and the uninstaller)
+Var TreeTries
 
 ; ---- helpers shared by installer and uninstaller (a macro, because uninstaller functions need the un. prefix) -----------------------
 !macro StopMithnahMacro un
@@ -120,7 +129,7 @@ Var FwCmdLen
     Pop $Tmp
   FunctionEnd
 
-  ; Removes $INSTDIR\<name> as a whole; retries for a few seconds while the OS still holds the files of a process that was just killed.
+  ; Removes a folder as a whole; retries ($TreeTries half-second attempts) while the OS still holds the files of a process that was just killed.
   ; Result in $Tmp: 0 = gone, 1 = still there.
   Function ${un}RemoveTree
     ; in: $0 = full path of a folder
@@ -133,7 +142,7 @@ Var FwCmdLen
         Return
       ${EndIf}
       IntOp $1 $1 + 1
-      ${If} $1 >= 20
+      ${If} $1 >= $TreeTries
         StrCpy $Tmp 1
         Return
       ${EndIf}
@@ -223,20 +232,33 @@ Function AddFirewallRule
     Return
   ${EndIf}
   ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest ("unconfirmed").
-  ; "find /c" prints how many lines of netsh's listing hold our (ASCII, never localized) rule name = how many rules exist: both must be there.
-  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}""'
-  nsExec::ExecToStack '$0'
+  ; The DECISION is an exit code and nothing else (CI run 49031354625: the same pipeline printed "2" by hand, but the text that nsExec::ExecToStack captured
+  ; came back as 0 - nsExec runs IsTextUnicode over the captured bytes, and a very short "2" + CRLF can be taken for UTF-16, so no output of a child may be parsed):
+  ; find /c counts the lines of netsh's listing that hold our (ASCII, never localized) rule name = how many rules exist, findstr succeeds (exit 0) only
+  ; when that number starts with 2-9 or has two digits (2, 3 ... 9, 10 ...), i.e. at least two rules. The exit code of a pipeline is the last command's.
+  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}" | "$SYSDIR\findstr.exe" /r "^[2-9] ^[1-9][0-9]""'
+  nsExec::Exec '$0'
   Pop $1
-  Pop $2
   StrCpy $FwShowExit $1
-  ; the leading number of find's output ("2" + CRLF), 0 when it printed nothing
-  IntOp $FwShowCount $2 + 0
   ${If} $1 == 0
-  ${AndIf} $2 >= 2
     StrCpy $Tmp "ok"
   ${Else}
     StrCpy $Tmp "unconfirmed"
   ${EndIf}
+  ; Diagnostics ONLY (never decides): the same count written to a file and read back with FileRead (no pipe capture involved), for install-info.ini.
+  Delete "$TEMP\mithnah-fw-count.txt"
+  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}" >"$TEMP\mithnah-fw-count.txt""'
+  nsExec::Exec '$0'
+  Pop $2
+  StrCpy $FwShowCount "-"
+  ClearErrors
+  FileOpen $2 "$TEMP\mithnah-fw-count.txt" r
+  ${IfNot} ${Errors}
+    FileRead $2 $3
+    FileClose $2
+    IntOp $FwShowCount $3 + 0
+  ${EndIf}
+  Delete "$TEMP\mithnah-fw-count.txt"
 FunctionEnd
 
 Section "Install"
@@ -247,8 +269,34 @@ Section "Install"
   FileClose $0
   Call StopMithnah
 
-  ; app\ goes as a whole; so do the folders an interrupted update may have left.
+  ; 1. The leftovers of an interrupted update FIRST (ruling 51), 5 s of retries each; app\ is not touched until all are gone, so a refusal leaves the old
+  ;    app exactly as it was and able to start. Order: the staged tree and the failed one (inert), then update\ (journal, snapshot, staging), then app.old
+  ;    last: a journal that is still there could point at it for a rollback.
   Push $0
+  StrCpy $TreeTries 11
+  StrCpy $0 "$INSTDIR\app.new"
+  Call RemoveTree
+  ${If} $Tmp == 0
+    StrCpy $0 "$INSTDIR\app.failed"
+    Call RemoveTree
+  ${EndIf}
+  ${If} $Tmp == 0
+    StrCpy $0 "$INSTDIR\update"
+    Call RemoveTree
+  ${EndIf}
+  ${If} $Tmp == 0
+    StrCpy $0 "$INSTDIR\app.old"
+    Call RemoveTree
+  ${EndIf}
+  ${If} $Tmp != 0
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP|MB_RIGHT|MB_RTLREADING "${TXT_LEFTOVERS}"
+    ${EndIf}
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  ; 2. app\ goes as a whole (an overlay would leave stale DLLs).
+  StrCpy $TreeTries 20
   StrCpy $0 "$INSTDIR\app"
   Call RemoveTree
   ${If} $Tmp == 1
@@ -258,14 +306,6 @@ Section "Install"
     SetErrorLevel 2
     Abort
   ${EndIf}
-  StrCpy $0 "$INSTDIR\app.new"
-  Call RemoveTree
-  StrCpy $0 "$INSTDIR\app.old"
-  Call RemoveTree
-  StrCpy $0 "$INSTDIR\app.failed"
-  Call RemoveTree
-  StrCpy $0 "$INSTDIR\update"
-  Call RemoveTree
   Pop $0
 
   SetOutPath "$INSTDIR"
@@ -348,6 +388,7 @@ Section "Uninstall"
     Goto un_folders_done
   ${EndIf}
   Push $0
+  StrCpy $TreeTries 20
   StrCpy $0 "$INSTDIR\app"
   Call un.RemoveTree
   StrCpy $0 "$INSTDIR\app.new"
