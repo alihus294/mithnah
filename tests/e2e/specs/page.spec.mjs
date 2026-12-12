@@ -1,4 +1,5 @@
-import { test, expect, pairedPage, openDeckViaLibrary, tab, toArabic } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, openDeckViaLibrary, tab } from '../harness/fixtures.mjs';
+import { D, pageText } from '../harness/data.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ test('zero external requests: a full tour of every tab, command and screen stays
   await page.click('#pair-submit');
   await expect(page.locator('#conn')).toHaveText('متصل');
   for (const t of ['home', 'ctrl', 'lib', 'set']) await tab(page, t);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
   await page.click('#ss-next');
   await page.click('[data-rakahs="2"]');
@@ -68,7 +69,7 @@ test('no inline script, no inline style and no style attribute in the live DOM, 
 
 test('all buttons and inputs are large touch targets in every tab', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   const small = [];
   for (const t of ['home', 'ctrl', 'lib', 'set']) {
     await tab(page, t);
@@ -124,7 +125,7 @@ test('an unknown path is a 404, a query string is refused, other methods are ref
 
 test('the Arabic-Indic UI digits: page numbers and counts', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
-  await expect(page.locator('#ss-page')).toContainText(toArabic('الصفحة 1 من 87'));
+  await expect(page.locator('#ss-page')).toContainText(pageText(1, D.kumayl.pages));
 });

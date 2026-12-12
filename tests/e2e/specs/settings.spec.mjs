@@ -85,38 +85,60 @@ test('hijri correction: the month changed under the phone gives a clear message'
   wall.mock.releasePushes();
 });
 
+// The wall may start anywhere (the real testhost starts in Iraq), so each location test first moves to a known base,
+// answering the far-move question if the wall asks it.
+async function searchCity(page, name) {
+  await page.fill('#city-q', name);
+  await page.click('#city-search');
+  await expect(page.locator('#city-list .item').first()).toBeVisible();
+}
+async function setBase(page) {
+  await tab(page, 'set');
+  await searchCity(page, 'الدمام');
+  await page.locator('#city-list .item').first().click();
+  // either the wall moved at once or it asks the far-move question
+  await page.waitForFunction(() => !document.getElementById('far-box').hidden || document.getElementById('set-loc').textContent.includes('الدمام'));
+  if (await page.locator('#far-box').isVisible()) { await settle(page); await page.click('#far-yes'); }
+  await expect(page.locator('#set-loc')).toContainText('الدمام');
+  await expect(page.locator('#far-box')).toBeHidden();
+  await settle(page);
+}
+// location commands are limited to 1 per second (burst 2): the page shows the wall's message, so tests leave room
+const settle = (page) => page.waitForTimeout(1200);
+
 test('location by city search: a near city is set at once', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await tab(page, 'set');
-  await page.fill('#city-q', 'الدمام');
-  await page.click('#city-search');
-  await expect(page.locator('#city-list .item')).toHaveCount(1);
-  await expect(page.locator('#city-list .item')).toContainText('المنطقة الشرقية');
-  await page.locator('#city-list .item').click();
+  await setBase(page);
+  await searchCity(page, 'القطيف');
+  await page.locator('#city-list .item').first().click();      // about 13 km from the base: no question
   await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
-  await expect(page.locator('#set-loc')).toHaveText('الدمام');
-  expect((await wall.state()).location.cityId).toBe(109436);
+  await expect(page.locator('#set-loc')).toContainText('القطيف');
+  await expect(page.locator('#far-box')).toBeHidden();
+  expect((await wall.state()).location.nameAr).toContain('القطيف');
 });
 
 test('location by city search: a far city asks first, "no" changes nothing, "yes" sends confirmFar', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await tab(page, 'set');
-  await page.fill('#city-q', 'الرياض');
-  await page.click('#city-search');
-  await page.locator('#city-list .item').click();
+  await setBase(page);
+  const mark = wall.kind === 'mock' ? wall.mock.commands.length : 0;
+  await searchCity(page, 'الرياض');
+  await page.locator('#city-list .item').first().click();
   await expect(page.locator('#far-box')).toBeVisible();
   await expect(page.locator('#far-text')).toContainText('يبعد');
   await expect(page.locator('#far-text')).toContainText('كم');
-  expect((await wall.state()).location.nameAr).toBe('القطيف');
+  expect((await wall.state()).location.nameAr).toContain('الدمام');
   await page.click('#far-no');
   await expect(page.locator('#far-box')).toBeHidden();
-  expect((await wall.state()).location.nameAr).toBe('القطيف');
-  await page.locator('#city-list .item').click();
+  expect((await wall.state()).location.nameAr).toContain('الدمام');
+  await settle(page);
+  await page.locator('#city-list .item').first().click();
+  await settle(page);
   await page.click('#far-yes');
-  await expect(page.locator('#set-loc')).toHaveText('الرياض');
+  await expect(page.locator('#set-loc')).toContainText('الرياض');
   await expect(page.locator('#far-box')).toBeHidden();
   if (wall.kind === 'mock') {
-    const c = wall.mock.commands.filter((x) => x.type === 'location.setCity');
+    const c = wall.mock.commands.slice(mark).filter((x) => x.type === 'location.setCity');
+    expect(c).toHaveLength(3);
     expect(c[0].payload).toEqual({ cityId: 109500 });
     expect(c[1].payload).toEqual({ cityId: 109500 });
     expect(c[2].payload).toEqual({ cityId: 109500, confirmFar: true });
@@ -135,7 +157,8 @@ test('city search: no result message and the search is not sent for an empty que
 
 test('manual coordinates: Arabic digits accepted, range checked on the page, far move asks first', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await tab(page, 'set');
+  await setBase(page);
+  const mark = wall.kind === 'mock' ? wall.mock.commands.length : 0;
   await page.locator('#coords-box summary').click();
   await page.fill('#coord-lat', '91');
   await page.fill('#coord-lng', '50');
@@ -146,36 +169,39 @@ test('manual coordinates: Arabic digits accepted, range checked on the page, far
   await page.fill('#coord-name', 'حي قريب');
   await page.click('#coord-save');
   await expect(page.locator('#set-loc')).toHaveText('حي قريب');
+  await settle(page);
   // far: Paris
   await page.fill('#coord-lat', '48.85');
   await page.fill('#coord-lng', '2.35');
   await page.fill('#coord-name', '');
   await page.click('#coord-save');
   await expect(page.locator('#far-box')).toBeVisible();
+  await settle(page);
   await page.click('#far-yes');
   await expect(page.locator('#far-box')).toBeHidden();
   await expect.poll(async () => (await wall.state()).location.lat).toBeCloseTo(48.85, 2);
   if (wall.kind === 'mock') {
-    const c = wall.mock.commands.filter((x) => x.type === 'location.setCoords');
+    const c = wall.mock.commands.slice(mark).filter((x) => x.type === 'location.setCoords');
     expect(c[0].payload).toEqual({ lat: 26.43, lng: 50.09, source: 'manual', nameAr: 'حي قريب' });
     expect(c[2].payload).toEqual({ lat: 48.85, lng: 2.35, source: 'manual', confirmFar: true });
   }
 });
 
-test('time sync only proposes: the page explains what happens next', async ({ page, wall }) => {
-  requireMock(test);
+test('time sync only proposes: the page explains what happens next, nothing changes by itself', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'set');
   await page.click('#time-sync');
-  await expect(page.locator('#toast')).toContainText('مطابق');
-  wall.mock.setWallClockOffset(10 * 60 * 1000);          // the wall's clock is 10 minutes ahead
+  await expect(page.locator('#toast')).toContainText('مطابق');            // same clock: ignored
+  await wall.advanceClock(10 * 60 * 1000);                                // the wall's clock is now 10 minutes ahead
   await page.click('#time-sync');
-  await expect(page.locator('#toast')).toContainText('اعتماده');
-  wall.mock.suppressTime = true;
-  await page.click('#time-sync');
-  await expect(page.locator('#toast')).toContainText('سبق رفض');
-  expect(wall.mock.timeProposals).toHaveLength(3);
-  expect(wall.mock.commands.every((c) => c.type !== 'config.set')).toBe(true);
+  await expect(page.locator('#toast')).toContainText('اعتماده');          // wall_confirm: somebody at the wall must apply it
+  if (wall.kind === 'mock') {
+    wall.mock.suppressTime = true;
+    await page.click('#time-sync');
+    await expect(page.locator('#toast')).toContainText('سبق رفض');
+    expect(wall.mock.timeProposals).toHaveLength(3);
+    expect(wall.mock.commands.every((c) => c.type !== 'config.set')).toBe(true);
+  }
 });
 
 test('forget this phone: two taps, the wall drops the device and the page returns to pairing', async ({ page, wall }) => {
@@ -194,10 +220,8 @@ test('forget this phone: two taps, the wall drops the device and the page return
 test('settings info rows and refresh button', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'set');
-  await expect(page.locator('#set-mosque')).toHaveText('مسجد الإمام الحسين عليه السلام');
-  await expect(page.locator('#set-imam')).toHaveText('الشيخ أحمد');
+  for (const id of ['#set-mosque', '#set-method', '#set-calendar']) await expect(page.locator(id)).not.toHaveText('—');
   await expect(page.locator('#set-method')).toContainText('الجعفري');
-  await expect(page.locator('#set-calendar')).toHaveText('أم القرى');
   await expect(page.locator('#set-url')).toHaveText(wall.url);
   await expect(page.locator('#set-device')).toContainText('هاتف');
   await page.click('#btn-refresh');

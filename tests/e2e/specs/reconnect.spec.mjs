@@ -1,8 +1,9 @@
 import { test, expect, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary } from '../harness/fixtures.mjs';
+import { D, pageText } from '../harness/data.mjs';
 
 test('revoked on the wall: the phone returns to pairing at once and does not retry', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'الندبة');
+  await openDeckViaLibrary(page, D.tawassul);
   await wall.revoke();
   await expect(page.locator('#screen-pair')).toBeVisible();
   await expect(page.locator('#pair-status')).toContainText('أُلغي ربط هذا الهاتف');
@@ -23,11 +24,9 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
 
 test('wall restart: the phone reconnects by itself, resumes, and follows the new epoch', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await tab(page, 'lib');
-  await page.click('[data-libtab="ziyarah"]');
-  await page.locator('#lib-list .item').first().click();
+  await openDeckViaLibrary(page, D.ashura);
   await tab(page, 'ctrl');
-  await expect(page.locator('#ss-title')).toHaveText('زيارة عاشوراء');
+  await expect(page.locator('#ss-title')).toHaveText(D.ashura.title);
 
   await wall.restart();                            // new epoch; the device table survives
   await expect(page.locator('#conn')).toHaveText('متصل', { timeout: 15000 });
@@ -35,13 +34,11 @@ test('wall restart: the phone reconnects by itself, resumes, and follows the new
   // the new epoch has its own state: the deck is no longer open (the mock boots clean)
   if (wall.kind === 'mock') await expect(page.locator('#ss-title')).toHaveText('لا يوجد عرض مفتوح');
   // commands work again, and pushes after the restart are applied (rev restarted from a lower value)
-  await tab(page, 'lib');
-  await page.click('[data-libtab="dua"]');
-  await page.locator('#lib-list .item', { hasText: 'الندبة' }).click();
+  await openDeckViaLibrary(page, D.tawassul);
   await tab(page, 'ctrl');
-  await expect(page.locator('#ss-title')).toHaveText('دعاء الندبة');
+  await expect(page.locator('#ss-title')).toHaveText(D.tawassul.title);
   await page.click('#ss-next');
-  await expect(page.locator('#ss-page')).toContainText('الصفحة ٢ من ٤٠');
+  await expect(page.locator('#ss-page')).toContainText(pageText(2, D.tawassul.pages));
   expect(await wall.deviceCount()).toBe(1);
   expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).not.toBeNull();
 });
@@ -70,7 +67,7 @@ test('while the wall is down the page says so and keeps trying with backoff', as
 test('a command while disconnected tells the operator instead of failing silently', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'الندبة');
+  await openDeckViaLibrary(page, D.tawassul);
   await tab(page, 'ctrl');
   await wall.mock.stop();
   await expect(page.locator('#conn')).toHaveClass(/bad/);
@@ -143,11 +140,11 @@ test('two phones paired at once both see the same push', async ({ browser, page,
   const p2 = await ctx2.newPage();
   await pairByFragment(p2, wall);
   expect(await wall.deviceCount()).toBe(2);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(p2, 'ctrl');
-  await expect(p2.locator('#ss-title')).toHaveText('دعاء كُمَيل');
+  await expect(p2.locator('#ss-title')).toHaveText(D.kumayl.title);
   await tab(page, 'ctrl');
   await page.click('#ss-next');
-  await expect(p2.locator('#ss-page')).toContainText('الصفحة ٢ من ٨٧');
+  await expect(p2.locator('#ss-page')).toContainText(pageText(2, D.kumayl.pages));
   await ctx2.close();
 });

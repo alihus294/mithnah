@@ -77,7 +77,7 @@ test('a short code is refused on the page without contacting the wall', async ({
 test('pairing closed on the wall: the QR route shows the friendly message and the form stays usable', async ({ page, wall }) => {
   await page.goto(`${wall.url}#p=${'A'.repeat(43)}`);
   await expect(page.locator('#screen-pair')).toBeVisible();
-  await expect(page.locator('#pair-status')).toContainText('انتهى رمز الربط');
+  await expect(page.locator('#pair-status.err')).toContainText('رمز');   // the wall's own messageAr
   await expect(page.locator('#pair-submit')).toBeEnabled();
   expect(page.url()).toBe(wall.url);
 });

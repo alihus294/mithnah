@@ -1,0 +1,31 @@
+# remote/web: the phone page (work order 5B)
+
+Plain HTML, CSS and JavaScript. No build step, no framework, no font, no image, no external request. Arabic, right to left, large touch targets.
+The contract is `remote/protocol/README.md` + `remote-protocol.schema.json`; tests are in `tests/e2e`.
+
+| File | What it is | Served at |
+|---|---|---|
+| `index.html` | the page: pairing screen, and the app with the tabs home, controls, library, settings | `/` |
+| `app.css` | the only stylesheet (CSP `style-src 'self'`: no inline style, no `style=`) | `/app.css` |
+| `core.js` | pure logic, no DOM: strict JSON (duplicate names, lone surrogates), per-topic rev rule, digits, text cleaning, time formats, reconnect rules | `/core.js` |
+| `app.js` | UI, socket, commands | `/app.js` |
+
+`remote/server/CMakeLists.txt` embeds every `*.html *.css *.js` file here under its own name and serves it at `/<name>` (`index.html` at `/`). Asset URLs
+carry no query string (the server answers a query string with 400). Size: about 67 KB in total (gzip about 20 KB); budget 150 KB
+(`node tests/e2e/size-report.mjs`, and a unit test fails above it).
+
+## Rules the page keeps
+
+- Pairing: reads `#p=<token>` first, removes it with `history.replaceState` at once, sends it only inside `auth.pair`, never stores it. The other
+  way is the 6-digit code (Arabic-Indic and Persian digits are converted). The device token goes to `localStorage` only and travels only inside
+  `auth.resume`.
+- A socket is opened only with an auth message ready to send as its first frame.
+- Close codes: 4401 and 4403 show the pairing screen (4401 for another reason than a refused token keeps the token and shows a retry button);
+  4409 shows a reconnect button and never reconnects by itself; 4503 waits `retryAfterSec`; anything else reconnects with backoff 1, 2, 4, 8, 16, 30 s.
+  Coming back to the page (visibility, `online`) probes the socket with `state.get` and replaces it if it stays silent for 4 s.
+- State: pushes are applied per topic by `rev`; a snapshot applies to a topic when `rev >= lastRev`; a new `epoch` resets all three.
+- Destructive actions (end slideshow, close/reset tracker, clear announcement, forget this phone) need two taps; close and reset carry `ifRev`.
+  Blank always sends an explicit `on`. Navigation does not carry `ifRev` (a double tap must not produce a conflict).
+- Text is shown with `textContent` only. Free text is cleaned of the code points WallText refuses (bidi marks, zero-width, controls) and trimmed
+  before sending; the wall stays the judge of the rest.
+- No geolocation, no wake lock, no `fetch`/XHR, no inline script. ES2015 only (no `?.`, `??`, `async`, modules) so older phone browsers work.

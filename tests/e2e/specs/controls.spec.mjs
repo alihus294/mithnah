@@ -1,4 +1,5 @@
 import { test, expect, pairedPage, openDeckViaLibrary, requireMock, tab } from '../harness/fixtures.mjs';
+import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
 
@@ -10,31 +11,31 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
   await expect(page.locator('#ss-next')).toBeDisabled();
   await expect(page.locator('#ss-hint')).toBeVisible();
 
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
-  await expect(page.locator('#ss-title')).toHaveText('دعاء كُمَيل');
-  await expect(page_(page)).toContainText('الصفحة ١ من ٨٧');
+  await expect(page.locator('#ss-title')).toHaveText(D.kumayl.title);
+  await expect(page_(page)).toContainText(pageText(1, D.kumayl.pages));
   await expect(page.locator('#ss-hint')).toBeHidden();
 
   await page.click('#ss-next');
-  await expect(page_(page)).toContainText('الصفحة ٢ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(2, D.kumayl.pages));
   await page.click('#ss-next');
-  await expect(page_(page)).toContainText('الصفحة ٣ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(3, D.kumayl.pages));
   await page.click('#ss-prev');
-  await expect(page_(page)).toContainText('الصفحة ٢ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(2, D.kumayl.pages));
   await page.click('#ss-last');
-  await expect(page_(page)).toContainText('الصفحة ٨٧ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
   await page.click('#ss-next');                                  // at the end: stays, no error
-  await expect(page_(page)).toContainText('الصفحة ٨٧ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
   await page.click('#ss-first');
-  await expect(page_(page)).toContainText('الصفحة ١ من ٨٧');
-  await page.fill('#ss-goto-input', '٤٢');                       // Arabic-Indic digits accepted
+  await expect(page_(page)).toContainText(pageText(1, D.kumayl.pages));
+  await page.fill('#ss-goto-input', '٧');                        // Arabic-Indic digits accepted
   await page.click('#ss-goto');
-  await expect(page_(page)).toContainText('الصفحة ٤٢ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(7, D.kumayl.pages));
   await expect(page.locator('#ss-goto-input')).toHaveValue('');
   await page.fill('#ss-goto-input', '9999');                     // clamped by the page to the last page
   await page.click('#ss-goto');
-  await expect(page_(page)).toContainText('الصفحة ٨٧ من ٨٧');
+  await expect(page_(page)).toContainText(pageText(D.kumayl.pages, D.kumayl.pages));
 
   // blank: explicit on/off, and navigation clears it
   await page.click('#ss-blank');
@@ -62,7 +63,7 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
 
 test('the armed close button disarms by itself', async ({ page, wall }) => {
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'الندبة');
+  await openDeckViaLibrary(page, D.tawassul);
   await tab(page, 'ctrl');
   await page.click('#ss-close');
   await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
@@ -86,8 +87,10 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await expect(page.locator('#tr-status')).toHaveText('تسبيح الزهراء');
   await page.click('#tr-prev');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٣ من ٣');
-  await page.click('[data-rakahs="2"]');                 // open: changes rakahs only
+  await page.click('[data-rakahs="2"]');                 // open: changes the rakah count, no second open
   await expect(page.locator('[data-rakahs="2"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#tr-status')).toContainText('من ٢');
+  await page.click('#tr-next');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٢');
 
   await page.click('#tr-reset');                         // first tap arms, nothing changes
@@ -108,7 +111,7 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
 test('commands carry ifRev only where a stale screen is dangerous (close, reset) and blank is explicit', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
   await page.click('#ss-next');
   await page.click('#ss-blank');
@@ -125,14 +128,24 @@ test('commands carry ifRev only where a stale screen is dangerous (close, reset)
   expect(typeof find('tracker.reset')[0].payload.ifRev).toBe('number');
 });
 
-test('the wall keys or another phone change the slideshow: the page follows by push', async ({ page, wall }) => {
+test('the wall keys change the slideshow: the page follows by push', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await tab(page, 'ctrl');
+  await wall.wallDo('open', { kind: 'ziyarah', id: 'ashura' });
+  await expect(page.locator('#ss-title')).toHaveText(D.ashura.title);
+  await wall.wallDo('goto', { page: 9 });
+  await expect(page_(page)).toContainText(pageText(10, D.ashura.pages));
+  await wall.wallDo('next');
+  await expect(page_(page)).toContainText(pageText(11, D.ashura.pages));
+  await wall.wallDo('close');
+  await expect(page.locator('#ss-title')).toHaveText('لا يوجد عرض مفتوح');
+  await expect(page.locator('#ss-next')).toBeDisabled();
+});
+
+test('the tracker follows pushes from the wall, with the prayer and display-only flag', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
   await tab(page, 'ctrl');
-  wall.mock.wallOpen('ziyarah', 'ashura');
-  await expect(page.locator('#ss-title')).toHaveText('زيارة عاشوراء');
-  wall.mock.wallSlideshow((s) => { s.page = 9; });
-  await expect(page_(page)).toContainText('الصفحة ١٠ من ٣٠');
   wall.mock.wallTracker((t) => { t.open = true; t.rakahs = 4; t.rakah = 2; t.prayer = 'isha'; t.displayOnly = true; });
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٤ — العشاء (عرض فقط)');
 });
@@ -140,23 +153,23 @@ test('the wall keys or another phone change the slideshow: the page follows by p
 test('a stale close is refused by the wall (ifRev conflict) and the page shows the fresh state', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
   // the phone stops hearing pushes; someone opens another deck on the wall
   wall.mock.holdPushes = true;
-  wall.mock.wallOpen('dua', 'nudba');
+  wall.mock.wallOpen('dua', 'tawassul');
   await page.click('#ss-close'); await page.click('#ss-close');
   await expect(page.locator('#toast')).toContainText('تغيّرت الحالة');
   expect(wall.mock.slideshow.active).toBe(true);
-  expect(wall.mock.slideshow.deck.id).toBe('nudba');
+  expect(wall.mock.slideshow.deck.id).toBe('tawassul');
   wall.mock.releasePushes();
-  await expect(page.locator('#ss-title')).toHaveText('دعاء الندبة');
+  await expect(page.locator('#ss-title')).toHaveText(D.tawassul.title);
 });
 
 test('no deck open: a stale next gets the friendly no_deck message', async ({ page, wall }) => {
   requireMock(test);
   await pairedPage(page, wall);
-  await openDeckViaLibrary(page, 'dua', 'كُمَيل');
+  await openDeckViaLibrary(page, D.kumayl);
   await tab(page, 'ctrl');
   wall.mock.holdPushes = true;
   wall.mock.wallSlideshow((s) => { s.active = false; s.deck = null; s.pageCount = 0; s.page = 0; });

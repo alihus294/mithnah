@@ -56,23 +56,24 @@ const CITIES = [
   { cityId: 300001, nameAr: 'نيويورك', nameEn: 'New York', countryCode: 'US', adminAr: 'نيويورك', lat: 40.7128, lng: -74.006, tz: 'America/New_York' },
 ];
 
+// The same library the real testhost builds (remote/server/testhost/fake_wall.cpp builtInPack): 73 visible duas (more than one
+// 60-item page), two ziyarat, one taqib, the tasbih and one custom dua. Pages follow the testhost's 2-lines-per-page paginator.
 function buildDecks() {
   const dua = [
-    { kind: 'dua', id: 'kumayl', titleAr: 'دعاء كُمَيل', subtitleAr: 'مفاتيح الجنان', review: 'reviewed', pages: 87 },
-    { kind: 'dua', id: 'nudba', titleAr: 'دعاء الندبة', subtitleAr: 'مفاتيح الجنان', review: 'reviewed', pages: 40 },
-    { kind: 'dua', id: 'tawassul', titleAr: 'دعاء التوسل', review: 'unreviewed', pages: 22 },
+    { kind: 'dua', id: 'kumayl', titleAr: 'دُعَاءُ كُمَيْل', subtitleAr: 'مفاتيح الجنان', review: 'reviewed', pages: 12 },
+    { kind: 'dua', id: 'tawassul', titleAr: 'دعاء التوسل', subtitleAr: 'مفاتيح الجنان', review: 'unreviewed', pages: 9 },
+    { kind: 'dua', id: 'short-one', titleAr: 'دعاء قصير', review: 'reviewed', pages: 2 },
   ];
-  for (let i = 4; i <= 130; i++) dua.push({ kind: 'dua', id: `dua-${String(i).padStart(3, '0')}`, titleAr: `دعاء رقم ${arDigits(i)}`, review: 'reviewed', pages: 5 });
+  for (let i = 1; i <= 70; i++) dua.push({ kind: 'dua', id: `test-dua-${String(i).padStart(3, '0')}`, titleAr: `دعاء تجريبي رقم ${i}`, review: i % 2 === 0 ? 'reviewed' : 'unreviewed', pages: 3 });
   return {
     dua,
     ziyarah: [
-      { kind: 'ziyarah', id: 'ashura', titleAr: 'زيارة عاشوراء', review: 'reviewed', pages: 30 },
-      { kind: 'ziyarah', id: 'arbaeen', titleAr: 'زيارة الأربعين', review: 'reviewed', pages: 18 },
-      { kind: 'ziyarah', id: 'jamia', titleAr: 'الزيارة الجامعة الكبيرة', review: 'reviewed', pages: 60 },
+      { kind: 'ziyarah', id: 'ashura', titleAr: 'زيارة عاشوراء', subtitleAr: 'مفاتيح الجنان', review: 'reviewed', pages: 16 },
+      { kind: 'ziyarah', id: 'warith', titleAr: 'زيارة وارث', review: 'unreviewed', pages: 7 },
     ],
-    taqib: [{ kind: 'taqib', id: 'taqib-fajr', titleAr: 'تعقيب صلاة الفجر', review: 'reviewed', pages: 6 }],
-    tasbih: [{ kind: 'tasbih', id: 'tasbih-zahra', titleAr: 'تسبيح الزهراء', review: 'reviewed', pages: 1 }],
-    custom: [{ kind: 'custom', id: 'custom-abc123', titleAr: 'دعاء خاص بالمسجد', review: 'reviewed', pages: 3 }],
+    taqib: [{ kind: 'taqib', id: 'taqib-fajr', titleAr: 'تعقيب صلاة الفجر', review: 'reviewed', pages: 4 }],
+    tasbih: [{ kind: 'tasbih', id: 'tasbih-zahra', titleAr: 'تسبيح السيدة الزهراء عليها السلام', subtitleAr: 'علّمها رسول الله ﷺ فاطمة الزهراء عليها السلام', review: 'reviewed', pages: 2 }],
+    custom: [{ kind: 'custom', id: 'custom-1733900000000', titleAr: 'دعاء مخصص', review: 'reviewed', pages: 2 }],
   };
 }
 
@@ -496,7 +497,7 @@ export class MockWall {
       'tracker.next': T._trackerStep((t) => { if (t.phase === 'tasbih') return; if (t.rakah < t.rakahs) t.rakah++; else t.phase = 'tasbih'; }),
       'tracker.prev': T._trackerStep((t) => { if (t.phase === 'tasbih') t.phase = 'rakah'; else if (t.rakah > 1) t.rakah--; }),
       'tracker.setRakahs'(c, m, p) {
-        T._apply(c, m, 'tracker', () => { T.tracker = { ...T.tracker, rakahs: p.rakahs, rakah: Math.min(T.tracker.rakah, p.rakahs) }; });
+        T._apply(c, m, 'tracker', () => { T.tracker = { ...T.tracker, rakahs: p.rakahs, rakah: 1, phase: 'rakah' }; });
       },
       'announcement.set'(c, m, p) {
         const text = p.text.trim();

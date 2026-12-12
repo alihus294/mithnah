@@ -3,7 +3,7 @@
 //   E2E_WALL=testhost  the real remote-testhost binary (work order 5A), see harness/testhost.mjs
 // Specs use only the common interface below, so the same files run on both:
 //   wall.url, wall.openPairing() -> {token, code}, wall.revoke(name?), wall.restart(), wall.stop(),
-//   wall.deviceCount(), wall.state() -> {slideshow, tracker, announcement, location, hijri} (for assertions)
+//   wall.deviceCount(), wall.advanceClock(ms), wall.setClockWarning(v), wall.wallDo(what, args), wall.state() -> {slideshow, tracker, announcement, location, hijri} (for assertions)
 // Anything else (wall.mock.*) is available on the mock only; specs that need it call requireMock().
 import { MockWall } from './mock-wall.mjs';
 
@@ -20,6 +20,17 @@ export async function createWall() {
       restart: async () => m.restart(),
       stop: async () => { await m.stop(); },
       deviceCount: async () => m.devices.size,
+      advanceClock: async (ms) => { m.setWallClockOffset((m.wallClockOffset || 0) + ms); },
+      setClockWarning: async (v) => { m.setDashboard({ clockWarning: v }); },
+      // the person at the wall: keys (next, prev, first, last, goto, blank, close) or open {kind,id}
+      wallDo: async (what, a = {}) => {
+        const s = m.slideshow;
+        if (what === 'open') return m.wallOpen(a.kind, a.id);
+        if (what === 'next') return m.wallSlideshow((x) => { x.page = Math.min(x.page + 1, x.pageCount - 1); x.blanked = false; });
+        if (what === 'goto') return m.wallSlideshow((x) => { x.page = Math.max(0, Math.min(a.page, x.pageCount - 1)); x.blanked = false; });
+        if (what === 'close') return m.wallSlideshow((x) => { x.active = false; x.deck = null; x.page = 0; x.pageCount = 0; x.blanked = false; });
+        throw new Error(`wallDo ${what} not modelled`);
+      },
       state: async () => ({ slideshow: m.slideshow, tracker: m.tracker, announcement: m.announcement, location: m.location, hijri: m.hijri }),
     };
   }

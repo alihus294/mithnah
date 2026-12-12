@@ -26,16 +26,15 @@ test('clock format 12/24 follows the wall and is shown in Arabic-Indic digits', 
 });
 
 test('clock warnings show a banner that leads to the time settings', async ({ page, wall }) => {
-  requireMock(test);
   await pairedPage(page, wall);
-  wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+  await wall.setClockWarning('clock_behind');
   await expect(page.locator('#warn')).toContainText('ساعة حاسوب الشاشة متأخرة');
   await page.click('#warn');
   await expect(page.locator('#panel-set')).toBeVisible();
-  wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });
+  await wall.setClockWarning('tz_mismatch');
   await tab(page, 'home');
   await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
-  wall.mock.setDashboard({ clockWarning: 'none' });
+  await wall.setClockWarning('none');
   await expect(page.locator('#warn')).toBeHidden();
 });
 
@@ -62,12 +61,12 @@ test('out-of-order pushes: each topic keeps its own rev (README section 2)', asy
   await pairedPage(page, wall);
   const m = wall.mock;
   const dash = (text) => ({ ...m._dashboard(), announcement: { text, enabled: true } });
-  const ss = (page_) => ({ active: true, deck: { kind: 'dua', id: 'nudba', titleAr: 'دعاء الندبة' }, page: page_, pageCount: 40, blanked: false });
+  const ss = (page_) => ({ active: true, deck: { kind: 'dua', id: 'tawassul', titleAr: 'دعاء التوسل' }, page: page_, pageCount: 40, blanked: false });
   // dashboard 1000 arrives first, then slideshow 999 (lower rev, other topic): both must be applied
   m.pushTopicAt('dashboard', 1000, dash('إعلان أول'));
   m.pushTopicAt('slideshow', 999, ss(3));
   await tab(page, 'ctrl');
-  await expect(page.locator('#ss-title')).toHaveText('دعاء الندبة');
+  await expect(page.locator('#ss-title')).toHaveText('دعاء التوسل');
   await expect(page.locator('#ss-page')).toContainText('الصفحة ٤ من ٤٠');
   await tab(page, 'set');
   await expect(page.locator('#ann-text')).toHaveValue('إعلان أول');

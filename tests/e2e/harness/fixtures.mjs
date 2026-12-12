@@ -72,11 +72,14 @@ export async function tab(page, name) { await page.click(`#tab-${name}`); await 
 /** Pair (fragment route) and land on the app. Returns the pair token. */
 export async function pairedPage(page, wall) { return pairByFragment(page, wall); }
 
-/** Open a deck on the wall from the library tab, like the operator does. */
-export async function openDeckViaLibrary(page, kind, titleText) {
+/** Open a deck on the wall from the library tab: search for it (unvoweled), tap the result. `deck` is an entry of data.mjs. */
+export async function openDeckViaLibrary(page, deck) {
   await tab(page, 'lib');
-  await page.click(`[data-libtab="${kind}"]`);
-  await expect(page.locator('#lib-list .item').first()).toBeVisible();
-  await page.locator('#lib-list .item', { hasText: titleText }).first().click();
+  await page.click(`[data-libtab="${deck.kind}"]`);
+  await page.fill('#lib-search', deck.query);
+  const item = page.locator('#lib-list .item', { hasText: deck.title });
+  await expect(item).toHaveCount(1);
+  await item.click();
   await expect(page.locator('#toast')).toContainText('فُتح على الشاشة');
+  await page.fill('#lib-search', '');
 }
