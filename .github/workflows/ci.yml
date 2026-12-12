@@ -512,6 +512,35 @@ jobs:
           Get-ChildItem out-ci -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 250
 
       # ---- LAST (ruling 15): nothing above can be skipped because of the load trace, the cold-start measurement or its gates ----
+      # Ruling 23: the update package of the REAL staged tree. Built from stage/app exactly as release.yml does, signed with a key generated here and
+      # thrown away (never a committed test key and never the production key), then checked against the tree it came from. In the LAST block so that
+      # a problem here cannot skip the installer, footprint or lifecycle steps above.
+      - name: 'Update package of the real staged tree - mkupdate full (signed with a throwaway key), mup_tool check against stage/app, signature verify, tamper control (tools/update, tools/ci/mup_tool.py)'
+        if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-ci | Out-Null
+          $v = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Mithnah VERSION ([0-9]+\.[0-9]+\.[0-9]+)').Groups[1].Value
+          if (-not $v) { throw 'no project version in CMakeLists.txt' }
+          $keys = Join-Path $env:RUNNER_TEMP 'mup-throwaway-key'      # outside the work tree: keygen.py refuses to write a non-test key inside it
+          python -I tools/update/keygen.py --out-dir $keys --name ci-throwaway
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/mkupdate.py full --app-dir stage/app --version $v --out out-ci/ci-full.mup --key "$keys/ci-throwaway.key"
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/ci/mup_tool.py check out-ci/ci-full.mup stage/app
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/sign.py --verify --pub "$keys/ci-throwaway.pub" --mup out-ci/ci-full.mup
+          if ($LASTEXITCODE) { exit 1 }
+          # the check has teeth: a staged tree that differs by one byte must be refused
+          Copy-Item stage/app mup-tamper -Recurse
+          [IO.File]::AppendAllText("$PWD/mup-tamper/mithnah.exe", 'x')
+          python tools/ci/mup_tool.py check out-ci/ci-full.mup mup-tamper
+          if ($LASTEXITCODE -ne 1) { throw "mup_tool check accepted a tampered tree (exit $LASTEXITCODE)" }
+          Remove-Item -Recurse -Force mup-tamper
+          $mb = [math]::Round((Get-Item out-ci/ci-full.mup).Length / 1MB, 1)
+          "### Update package of the staged tree`n`nversion $v, full package $mb MB; rebuilds exactly stage/app (every file, size and SHA-512); signature verifies with the throwaway key; a one-byte change is refused." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          Remove-Item -Recurse -Force $keys
+
       - name: 'Load trace - every shipped DLL/plugin is loaded, nothing loads from outside the staged tree (ruling 2; tools/ci/loadtrace.ps1)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         shell: powershell
