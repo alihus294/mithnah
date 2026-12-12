@@ -571,6 +571,22 @@ private slots:
         QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الهدى"));
     }
 
+    void textDialogOwnsTheKeyboardAndTypedKeysReachTheField() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QVERIFY2(d->edit()->hasFocus(), "the text field must hold the keyboard when the dialog opens");
+        d->edit()->clear();
+        for (const char c : {'a', 'b', 'c'}) QTest::keyClick(f.win().windowHandle(), c);  // typed keys go to the field, not to a key map
+        QCOMPARE(d->edit()->text(), QStringLiteral("abc"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("abc"));
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+    }
+
     // ---- a failed write shows the truth --------------------------------------------------------------------------------------------------
 
     void aRefusedWriteShowsAnErrorAndTheRowKeepsTheTrueValue() {

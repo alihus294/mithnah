@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QColor>
+#include <QLineEdit>
 #include <QPainter>
 #include <QRect>
 #include <QSize>
@@ -44,5 +45,7 @@ void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised = true)
 void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled = true);
 /// A focus ring around `r` (rows, list items).
 void drawFocusRing(QPainter* p, const Look& look, const QRect& r);
+/// Colours, bundled font and right-to-left alignment of a line edit (the only widget text of the app: typing needs a real editor).
+void styleLineEdit(QLineEdit* edit, const Look& look, double designPx = 40);
 
 }  // namespace mithnah::settings::kit

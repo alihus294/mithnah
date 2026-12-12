@@ -259,6 +259,8 @@ void TextDialog::placeEdit() {
 
 void TextDialog::resizeEvent(QResizeEvent*) { placeEdit(); }
 
+void TextDialog::focusInEvent(QFocusEvent*) { edit_->setFocus(Qt::OtherFocusReason); }  // the overlay manager focuses the overlay: pass it on
+
 void TextDialog::showEvent(QShowEvent*) {
     placeEdit();
     edit_->setFocus(Qt::OtherFocusReason);

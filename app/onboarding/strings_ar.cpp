@@ -1,0 +1,85 @@
+#include "onboarding/strings_ar.h"
+
+#include "text/arabic_digits.h"
+
+namespace mithnah::onboarding {
+
+namespace {
+
+struct Entry {
+    Str id;
+    const char* utf8;
+};
+
+// In enum order (the test checks stringIdAt(i) == i).
+const Entry kTable[] = {
+    {Str::Title, "مرحباً بكم في منارة"},
+    {Str::Subtitle, "اختاروا موقع المسجد ليحسب التطبيق أوقات الصلاة بدقة"},
+    {Str::SettingsTitle, "اختيار موقع المسجد"},
+    {Str::SettingsSubtitle, "ابحثوا عن المدينة أو أدخلوا الإحداثيات"},
+    {Str::SearchLabel, "اسم المدينة"},
+    {Str::SearchHint, "اكتبوا اسم المدينة بالعربية أو بالإنجليزية"},
+    {Str::PresetsTitle, "مدن شائعة"},
+    {Str::ResultsTitle, "نتائج البحث"},
+    {Str::NoResults, "لا توجد مدينة بهذا الاسم. جرّبوا كتابة أخرى أو أدخلوا الإحداثيات يدوياً"},
+    {Str::Loading, "جارٍ تحميل قائمة المدن…"},
+    {Str::LoadFailed, "تعذّر تحميل قائمة المدن. يمكنكم إدخال الإحداثيات يدوياً"},
+    {Str::OfflineNote, "قائمة المدن داخل التطبيق: لا حاجة إلى الإنترنت"},
+    {Str::CoordsButton, "إدخال الإحداثيات يدوياً"},
+    {Str::Skip, "تخطّي (ستعمل بإعدادات افتراضية — النجف)"},
+    {Str::SkipTitle, "تخطّي اختيار الموقع؟"},
+    {Str::SkipText, "سيعمل التطبيق بموقع النجف حتى تختاروا موقع المسجد. يمكنكم تغييره في أي وقت من الإعدادات"},
+    {Str::SkipYes, "نعم، تخطّي"},
+    {Str::SkipNo, "لا، متابعة الاختيار"},
+    {Str::ConfirmTitle, "هل هذا موقع المسجد؟"},
+    {Str::ConfirmCoords, "الإحداثيات"},
+    {Str::ConfirmZone, "المنطقة الزمنية"},
+    {Str::ConfirmCountry, "الدولة"},
+    {Str::ConfirmYes, "نعم، احفظ"},
+    {Str::ConfirmNo, "لا، رجوع"},
+    {Str::CoordsTitle, "إدخال الإحداثيات"},
+    {Str::CoordsHint, "خط العرض رقم بين ٩٠ وسالب ٩٠، وخط الطول رقم بين ١٨٠ وسالب ١٨٠. استخدموا إشارة السالب للجنوب والغرب"},
+    {Str::Lat, "خط العرض"},
+    {Str::Lng, "خط الطول"},
+    {Str::Name, "اسم الموقع"},
+    {Str::DefaultName, "موقع مخصص"},
+    {Str::ErrLat, "خط العرض غير صحيح: اكتبوا رقماً بين ٩٠ وسالب ٩٠"},
+    {Str::ErrLng, "خط الطول غير صحيح: اكتبوا رقماً بين ١٨٠ وسالب ١٨٠"},
+    {Str::ErrName, "اسم الموقع أطول من المسموح"},
+    {Str::Save, "حفظ"},
+    {Str::Back, "رجوع"},
+    {Str::Close, "إغلاق"},
+    {Str::SaveFailed, "تعذّر حفظ الموقع"},
+    {Str::ChooseHint, "اختاروا بالأسهم ثم Enter، أو انقروا على المدينة"},
+    {Str::KeyUp, "المدينة السابقة"},
+    {Str::KeyDown, "المدينة التالية"},
+    {Str::KeyChoose, "اختيار المدينة أو تنفيذ الزر"},
+    {Str::KeySwitch, "التبديل بين الزرين"},
+};
+
+constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));
+static_assert(kEntries == static_cast<int>(Str::kCount), "every Str has exactly one table row");
+
+}  // namespace
+
+QString str(Str id) {
+    const int i = static_cast<int>(id);
+    if (i < 0 || i >= kEntries || kTable[i].id != id) return QString();
+    return QString::fromUtf8(kTable[i].utf8);
+}
+
+int stringCount() { return kEntries; }
+Str stringIdAt(int index) { return kTable[index].id; }
+
+QStringList allStrings() {
+    QStringList out;
+    for (int i = 0; i < kEntries; ++i) {
+        QString s = QString::fromUtf8(kTable[i].utf8);
+        s.replace(QStringLiteral("%1"), mithnah::text::toArabicIndic(QStringLiteral("10")));
+        s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
+        out << s;
+    }
+    return out;
+}
+
+}  // namespace mithnah::onboarding

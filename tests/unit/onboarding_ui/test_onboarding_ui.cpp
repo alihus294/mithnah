@@ -1,0 +1,398 @@
+// Work order 4-4, onboarding and the location picker: offline city search against the reference vectors, coordinate parsing, the stages and
+// Esc rules (old defect 12), ONE config write per choice (including the regional method on first run), skip, failures, and the string table.
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "onboarding/city_search.h"
+#include "onboarding/feature.h"
+#include "onboarding/location_logic.h"
+#include "onboarding/location_overlay.h"
+#include "onboarding/strings_ar.h"
+#include "settings_fixture.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using namespace mithnah::onboarding;
+using testutil::ChangeLog;
+using testutil::SettingsFixture;
+using Stage = LocationOverlay::Stage;
+
+namespace {
+
+struct OnboardingFixture : SettingsFixture {
+    void startAll(const std::function<void(const QString&)>& before = nullptr) {
+        start({{"onboarding", &mithnah::app::registerFeature_onboarding}, {"settings", &mithnah::app::registerFeature_settings}}, before);
+        hub = win().findChild<settings::SettingsHub*>();
+        // the fixture hands the keyboard to the window after the screen opened; production shows the window first, the screen opens after
+        if (LocationOverlay* o = firstRun()) o->setFocus(Qt::OtherFocusReason);
+    }
+    LocationOverlay* firstRun() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(shell::ids::kOnboarding))); }
+    LocationOverlay* picker() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(ids::kLocationPicker))); }
+    OnboardingHub* oh() { return win().findChild<OnboardingHub*>(); }
+};
+
+QByteArray contentFile(const char* rel) {
+    QFile f(QStringLiteral(MITHNAH_CONTENT_DIR "/") + QString::fromLatin1(rel));
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+}  // namespace
+
+class TestOnboardingUi : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
+    }
+
+    // ---- strings ------------------------------------------------------------------------------------------------------------------
+
+    void stringTableIsInOrderWithGlyphs() {
+        QCOMPARE(stringCount(), static_cast<int>(Str::kCount));
+        for (int i = 0; i < stringCount(); ++i) {
+            QCOMPARE(static_cast<int>(stringIdAt(i)), i);
+            QVERIFY(!str(static_cast<Str>(i)).isEmpty());
+        }
+        for (const QString& s : allStrings()) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            QVERIFY2(t.stats().missing == 0, qPrintable(s));
+            QVERIFY2(t.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(s));
+        }
+    }
+
+    // ---- city search -----------------------------------------------------------------------------------------------------------------
+
+    void referenceVectorsOfTheSearchRule() {
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/data/city_search_vectors.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject doc = QJsonDocument::fromJson(f.readAll()).object();
+        // a mini cities.json from the vectors' own rows (columns id, name, ar, cc, lat, lng, zone, pop); the labels become shortcuts
+        QJsonArray cities, shortcuts;
+        for (const QJsonValue& v : doc.value(QStringLiteral("rows")).toArray()) {
+            const QJsonObject o = v.toObject();
+            QJsonArray row = o.value(QStringLiteral("row")).toArray();
+            cities.append(row);
+            int n = 0;
+            for (const QJsonValue& l : o.value(QStringLiteral("labels")).toArray())
+                shortcuts.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("s%1_%2").arg(row[0].toInt()).arg(n++)}, {QStringLiteral("ar"), l.toString()},
+                                             {QStringLiteral("city"), row[0].toInt()}});
+        }
+        QJsonObject root{{QStringLiteral("schema"), QStringLiteral("mithnah-cities/1")}, {QStringLiteral("zones"), QJsonArray{QStringLiteral("Asia/Baghdad")}},
+                         {QStringLiteral("shortcuts"), shortcuts}, {QStringLiteral("cities"), cities}};
+        const auto r = CitySearch::fromJson(QJsonDocument(root).toJson());
+        QVERIFY2(r.ok(), "mini cities.json");
+        const CitySearch& s = r.value();
+        for (const QJsonValue& v : doc.value(QStringLiteral("rows")).toArray()) {
+            const QJsonObject o = v.toObject();
+            const auto c = s.byId(o.value(QStringLiteral("row")).toArray()[0].toInt());
+            QVERIFY(c);
+            QCOMPARE(c->displayName(), o.value(QStringLiteral("display")).toString());
+        }
+        int n = 0;
+        for (const QJsonValue& v : doc.value(QStringLiteral("queries")).toArray()) {
+            const QJsonObject q = v.toObject();
+            QList<int> got;
+            for (const City& c : s.search(q.value(QStringLiteral("q")).toString(), 50)) got << c.id;
+            QList<int> want;
+            for (const QJsonValue& id : q.value(QStringLiteral("ids")).toArray()) want << id.toInt();
+            std::sort(got.begin(), got.end());
+            std::sort(want.begin(), want.end());
+            QVERIFY2(got == want, qPrintable(QStringLiteral("query %1: %2").arg(q.value(QStringLiteral("q")).toString()).arg(++n)));
+        }
+    }
+
+    void realCityFileSearchAndNearest() {
+        const auto r = CitySearch::fromJson(contentFile("data/cities.json"));
+        QVERIFY2(r.ok(), "content/data/cities.json");
+        const CitySearch& s = r.value();
+        QVERIFY(s.size() > 30000);
+        QCOMPARE(s.shortcuts().size(), 16);
+        // the shortcut label finds its city: «النجف» -> Najaf first
+        const QVector<City> najaf = s.search(QStringLiteral("النجف"), 5);
+        QVERIFY(!najaf.isEmpty());
+        QCOMPARE(najaf[0].id, 98860);
+        QCOMPARE(najaf[0].zone, QStringLiteral("Asia/Baghdad"));
+        QVERIFY(!s.search(QStringLiteral("kerbala"), 5).isEmpty() || !s.search(QStringLiteral("karbala"), 5).isEmpty());
+        QVERIFY(s.search(QStringLiteral(""), 5).isEmpty());
+        QVERIFY(s.search(QStringLiteral("zzzzzzqq"), 5).isEmpty());
+        QVERIFY(s.search(QStringLiteral("ن"), 3).size() <= 3);
+        // every shortcut resolves to a city
+        for (const Shortcut& sc : s.shortcuts()) QVERIFY2(s.byId(sc.cityId).has_value(), qPrintable(sc.id));
+        const auto near = s.nearest(32.03, 44.33);
+        QVERIFY(near);
+        QCOMPARE(near->id, 98860);
+        QVERIFY(distanceKm(32.0, 44.0, 32.0, 45.0) > 90 && distanceKm(32.0, 44.0, 32.0, 45.0) < 100);
+    }
+
+    void malformedCityFilesAreRefused() {
+        QVERIFY(!CitySearch::fromJson("not json").ok());
+        QVERIFY(!CitySearch::fromJson("{\"schema\":\"other/1\"}").ok());
+        QVERIFY(!CitySearch::fromJson("{\"schema\":\"mithnah-cities/1\",\"zones\":[\"A/B\"],\"cities\":[[1,\"x\"]]}").ok());
+        QVERIFY(!CitySearch::fromJson("{\"schema\":\"mithnah-cities/1\",\"zones\":[\"A/B\"],\"cities\":[[1,\"x\",null,\"IQ\",1,2,5,0]]}").ok());
+        QVERIFY(!CitySearch::fromJson("{\"schema\":\"mithnah-cities/1\",\"zones\":[\"A/B\"],\"cities\":[]}").ok());
+    }
+
+    // ---- coordinates ---------------------------------------------------------------------------------------------------------------
+
+    void coordinatesAreReadAsPeopleTypeThem() {
+        QCOMPARE(*parseDecimal(QStringLiteral("32.5")), 32.5);
+        QCOMPARE(*parseDecimal(QStringLiteral("٣٢٫٥")), 32.5);        // Arabic-Indic digits and separator
+        QCOMPARE(*parseDecimal(QStringLiteral("۳۲.۵")), 32.5);        // Persian digits
+        QCOMPARE(*parseDecimal(QStringLiteral("32,5")), 32.5);
+        QCOMPARE(*parseDecimal(QStringLiteral("32،5")), 32.5);
+        QCOMPARE(*parseDecimal(QStringLiteral("  −33.25° ")), -33.25);  // minus sign and degree sign
+        QCOMPARE(*parseDecimal(QStringLiteral("-0")), 0.0);
+        QCOMPARE(*parseDecimal(QStringLiteral("‎44.3")), 44.3);        // a left-to-right mark pasted along
+        for (const char* bad : {"", " ", "abc", "1e3", "1.2.3", "--1", "1-", "12 34", "NaN", "inf", "٣٢٫٥٫٣", "°"})
+            QVERIFY2(!parseDecimal(QString::fromUtf8(bad)).has_value(), bad);
+        QVERIFY(parseLatitude(QStringLiteral("90")).has_value());
+        QVERIFY(!parseLatitude(QStringLiteral("90.01")).has_value());
+        QVERIFY(!parseLatitude(QStringLiteral("-91")).has_value());
+        QVERIFY(parseLongitude(QStringLiteral("-180")).has_value());
+        QVERIFY(!parseLongitude(QStringLiteral("180.5")).has_value());
+    }
+
+    // ---- first run ----------------------------------------------------------------------------------------------------------------
+
+    void firstRunOpensTheScreenAndACompletedConfigDoesNot() {
+        OnboardingFixture f;
+        f.startAll();
+        QVERIFY(f.firstRun());
+        QCOMPARE(f.firstRun()->stage(), Stage::Search);
+        QVERIFY(f.firstRun()->citiesAvailable());
+        QCOMPARE(f.firstRun()->items().size(), 16);  // the 16 shortcuts, offline
+        OnboardingFixture g;
+        g.start({{"onboarding", &mithnah::app::registerFeature_onboarding}}, [](const QString& dir) {
+            QFile file(dir + QStringLiteral("/config.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QJsonObject o = config::configToJson(config::defaultConfig());
+            o.insert(QStringLiteral("onboardingCompleted"), true);
+            file.write(QJsonDocument(o).toJson());
+        });
+        QVERIFY(g.cfg().config().onboardingCompleted);
+        QVERIFY(!g.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+    }
+
+    void finishIsOneWriteWithTheRegionalMethodAndTheFlag() {
+        OnboardingFixture f;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        o->setQuery(QStringLiteral("الهفوف"));
+        QVERIFY(!o->items().isEmpty());
+        o->choose(0);
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(o->pending().has_value());
+        QCOMPARE(f.cfg().config().onboardingCompleted, false);  // nothing is written before the confirmation
+        QVERIFY(log.changes.isEmpty());
+        o->confirmYes();
+        QCOMPARE(log.changes.size(), 1);  // ONE update
+        const config::Config& c = f.cfg().config();
+        QVERIFY(c.onboardingCompleted);
+        QCOMPARE(*c.locationSource, QStringLiteral("city"));
+        QVERIFY(c.locationFixedAt.has_value());
+        QVERIFY(!c.locationFixedAt->isEmpty());
+        QVERIFY(qAbs(c.location.lat - 25.36) < 0.1);  // Al Hufuf per cities.json
+        QVERIFY(c.method != QStringLiteral("Auto"));
+        for (const QString& k : {QStringLiteral("location.lat"), QStringLiteral("location.lng"), QStringLiteral("location.name"), QStringLiteral("locationSource"),
+                                 QStringLiteral("locationFixedAt"), QStringLiteral("onboardingCompleted")})
+            QVERIFY2(log.changes.last().touches(k), qPrintable(k));
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+    }
+
+    void escGoesBackOneStageAndNeverLeavesFirstRunWithoutAnAnswer() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        o->choose(0);
+        QCOMPARE(o->stage(), Stage::Confirm);
+        f.key(Qt::Key_Escape);
+        QCOMPARE(o->stage(), Stage::Search);
+        f.key(Qt::Key_Escape);  // first stage: Esc asks whether to skip
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        f.key(Qt::Key_Escape);  // Esc on the question answers "no"
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(!f.cfg().config().onboardingCompleted);
+    }
+
+    void skipWritesOnlyTheFlagAndKeepsTheDefaultLocation() {
+        OnboardingFixture f;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        o->askSkip();
+        QCOMPARE(o->button(), 0);  // the safe answer is the default
+        f.key(Qt::Key_Return);     // Enter on "no" goes back
+        QCOMPARE(o->stage(), Stage::Search);
+        o->askSkip();
+        f.key(Qt::Key_Left);       // switch to "yes, skip"
+        QCOMPARE(o->button(), 1);
+        f.key(Qt::Key_Return);
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(log.lastKeys(), QStringList{QStringLiteral("onboardingCompleted")});
+        QVERIFY(!f.cfg().config().locationSource.has_value());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        // and the settings screen keeps warning about the default (old defect 16)
+        settings::SettingsModel m(f.env());
+        m.unlock();
+        bool warns = false;
+        for (const settings::Row& r : m.rows(settings::Tab::Location)) warns = warns || r.id == QLatin1String("loc.warning");
+        QVERIFY(warns);
+    }
+
+    void keyboardOnlyFlowThroughTheList() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QCOMPARE(o->selected(), 0);
+        f.key(Qt::Key_Down);
+        QCOMPARE(o->selected(), 1);
+        f.key(Qt::Key_Up);
+        QCOMPARE(o->selected(), 0);
+        for (int i = 0; i < 20; ++i) f.key(Qt::Key_Down);  // past the end: the buttons
+        QCOMPARE(o->button(), 0);
+        f.key(Qt::Key_Return);
+        QCOMPARE(o->stage(), Stage::Coords);
+        f.key(Qt::Key_Escape);
+        QCOMPARE(o->stage(), Stage::Search);
+        f.key(Qt::Key_Return);  // Enter in the field chooses the selected row
+        QCOMPARE(o->stage(), Stage::Confirm);
+        f.key(Qt::Key_Return);  // the primary button
+        QVERIFY(f.cfg().config().onboardingCompleted);
+    }
+
+    void typingFindsCitiesWithRealKeys() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QVERIFY2(o->queryEdit()->hasFocus(), QApplication::focusWidget() ? QApplication::focusWidget()->metaObject()->className() : "none");
+        for (const QChar c : QStringLiteral("najaf")) f.key(QChar(c).toUpper().unicode() == c.unicode() ? c.unicode() : QChar(c).toUpper().unicode());
+        QCOMPARE(o->queryEdit()->text(), QStringLiteral("najaf"));
+        QVERIFY(!o->items().isEmpty());
+        QCOMPARE(o->items()[0].cityId, 98860);
+    }
+
+    void manualCoordinatesValidateThenWriteOnce() {
+        OnboardingFixture f;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        o->showCoords();
+        QCOMPARE(o->stage(), Stage::Coords);
+        o->latEdit()->setText(QStringLiteral("٩١"));
+        o->lngEdit()->setText(QStringLiteral("44.3"));
+        o->submitCoords();
+        QVERIFY(!o->error().isEmpty());
+        QVERIFY(log.changes.isEmpty());
+        o->latEdit()->setText(QStringLiteral("33٫3128"));
+        o->lngEdit()->setText(QStringLiteral("44.3615"));
+        o->nameEdit()->setText(QString(config::kMaxLocationName + 5, QLatin1Char('x')));
+        o->submitCoords();
+        QVERIFY(!o->error().isEmpty());
+        QVERIFY(log.changes.isEmpty());
+        o->nameEdit()->setText(QString());
+        o->submitCoords();
+        QCOMPARE(log.changes.size(), 1);
+        const config::Config& c = f.cfg().config();
+        QCOMPARE(c.location.lat, 33.3128);
+        QCOMPARE(c.location.name, str(Str::DefaultName));  // never the raw "lat, lng" string, never Latin "Custom"
+        QCOMPARE(*c.locationSource, QStringLiteral("manual"));
+        QCOMPARE(c.zone, QStringLiteral("Asia/Baghdad"));  // the nearest listed city's zone (Baghdad)
+        QVERIFY(c.onboardingCompleted);
+    }
+
+    void aRefusedWriteKeepsTheScreenAndShowsAnError() {
+        OnboardingFixture f;
+        f.startAll([](const QString& dir) {
+            QFile file(dir + QStringLiteral("/config.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QJsonObject o = config::configToJson(config::defaultConfig());
+            o.insert(QStringLiteral("schemaVersion"), 99);  // newer than this build: the store is read-only
+            file.write(QJsonDocument(o).toJson());
+        });
+        QVERIFY(!f.cfg().isWritable());
+        QVERIFY2(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)), "a store that cannot save does not start the first-run screen");
+        auto* o = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(o);
+        o->choose(0);
+        o->confirmYes();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(!o->error().isEmpty());
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(f.win().toasts()->isShowing());
+    }
+
+    // ---- the settings picker -----------------------------------------------------------------------------------------------------
+
+    void pickerFromSettingsWritesTheLocationButNotTheMethodOrTheFlag() {
+        OnboardingFixture f;
+        f.startAll();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.onboardingCompleted = true; c.method = QStringLiteral("Tehran"); }).ok());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));  // answered elsewhere: the first-run screen closed itself
+        ChangeLog log(f.cfg());
+        settings::SettingsOverlay* s = f.openSettings();
+        s->setTab(settings::Tab::Location);
+        s->activateRow(QStringLiteral("loc.pick"));
+        LocationOverlay* p = f.picker();
+        QVERIFY(p);
+        QCOMPARE(p->mode(), LocationOverlay::Mode::Settings);
+        p->setQuery(QStringLiteral("الهفوف"));
+        p->choose(0);
+        p->confirmYes();
+        QCOMPARE(log.changes.size(), 1);
+        QVERIFY(!log.changes.last().touches(QStringLiteral("method")));
+        QVERIFY(!log.changes.last().touches(QStringLiteral("onboardingCompleted")));
+        QCOMPARE(f.cfg().config().method, QStringLiteral("Tehran"));
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(ids::kLocationPicker)));
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        // the screen now shows the new place and no default warning
+        bool warns = false;
+        for (const settings::Row& r : s->model()->rows(settings::Tab::Location)) warns = warns || r.id == QLatin1String("loc.warning");
+        QVERIFY(!warns);
+    }
+
+    void pickerEscClosesOnlyThePicker() {
+        OnboardingFixture f;
+        f.startAll();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.onboardingCompleted = true; }).ok());
+        settings::SettingsOverlay* s = f.openSettings();
+        s->setTab(settings::Tab::Location);
+        s->activateRow(QStringLiteral("loc.pick"));
+        QVERIFY(f.picker());
+        f.picker()->choose(0);
+        f.key(Qt::Key_Escape);  // confirm -> search
+        QCOMPARE(f.picker()->stage(), Stage::Search);
+        f.key(Qt::Key_Escape);  // search -> closed
+        QVERIFY(!f.picker());
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
+    }
+
+    void withoutTheCityFileTheCoordinatesPathStillWorks() {
+        OnboardingFixture f;
+        f.startAll();
+        f.oh()->citiesSource = [] { return QByteArray(); };
+        f.oh()->unload();
+        f.ov().forceClose(QString::fromLatin1(shell::ids::kOnboarding));
+        auto* o = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(o);
+        QVERIFY(!o->citiesAvailable());
+        QVERIFY(o->items().isEmpty());
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("30"));
+        o->lngEdit()->setText(QStringLiteral("40"));
+        o->submitCoords();
+        QVERIFY(f.cfg().config().onboardingCompleted);
+        QCOMPARE(f.cfg().config().zone, config::defaultConfig().zone);  // no list: the zone is left alone
+    }
+};
+
+QTEST_MAIN(TestOnboardingUi)
+#include "test_onboarding_ui.moc"

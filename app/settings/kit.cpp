@@ -43,6 +43,16 @@ int blockHeight(const QString& s, const text::TextStyle& st, int width) {
     return static_cast<int>(text::layoutText(s, st, width).height());
 }
 
+void styleLineEdit(QLineEdit* edit, const Look& look, double designPx) {
+    edit->setFont(text::makeFont(style(look, designPx, look.pal.textPrimary)));
+    QPalette pal = edit->palette();
+    pal.setColor(QPalette::Base, look.pal.bgInset);
+    pal.setColor(QPalette::Text, look.pal.textPrimary);
+    pal.setColor(QPalette::Highlight, look.pal.primaryDim);
+    pal.setColor(QPalette::HighlightedText, look.pal.textPrimary);
+    edit->setPalette(pal);
+}
+
 void drawFocusRing(QPainter* p, const Look& look, const QRect& r) {
     p->save();
     p->setBrush(Qt::NoBrush);

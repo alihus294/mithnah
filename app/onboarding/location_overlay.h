@@ -1,0 +1,129 @@
+// The location screen, used twice:
+//   Mode::Onboarding  the first-run screen (overlay id "onboarding", shown while config.onboardingCompleted is false);
+//   Mode::Settings    the picker opened from the settings Location tab (overlay id "location-picker").
+// Stages: Search (shortcut cities, or the results of the typed name, offline) -> Confirm -> save; or Coords (typed latitude / longitude / name)
+// -> save; and, only in Onboarding, SkipConfirm ("تخطّي" asks once). Esc goes back one stage; at the first stage it asks to skip (first run) or
+// closes (settings): old defect 12 (no way out except Skip) and the double-Esc defect 10 are fixed by the overlay manager plus this.
+// The name search is a real text field (typing needs an editor); Up/Down still move the selection while it has focus.
+#pragma once
+
+#include <QLineEdit>
+#include <QVector>
+
+#include "onboarding/city_search.h"
+#include "onboarding/hub.h"
+#include "onboarding/location_logic.h"
+#include "shell/feature_host.h"
+#include "shell/overlay.h"
+
+namespace mithnah::onboarding {
+
+namespace ids {
+inline constexpr char kLocationPicker[] = "location-picker";
+}
+
+/// A line edit that hands Up/Down/PageUp/PageDown to its screen (the list under it) instead of moving the caret.
+class QueryEdit : public QLineEdit {
+    Q_OBJECT
+public:
+    using QLineEdit::QLineEdit;
+signals:
+    void moveRequested(int delta);
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+};
+
+class LocationOverlay : public shell::Overlay {
+    Q_OBJECT
+public:
+    enum class Mode { Onboarding, Settings };
+    enum class Stage { Search, Confirm, Coords, SkipConfirm };
+
+    struct Item {
+        QString label;
+        QString detail;
+        int cityId = 0;
+    };
+
+    LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, Mode mode, QWidget* parent);
+
+    Mode mode() const { return mode_; }
+    Stage stage() const { return stage_; }
+    const QVector<Item>& items() const { return items_; }
+    int selected() const { return selected_; }
+    bool citiesAvailable() const { return cities_ != nullptr; }
+    const QString& error() const { return error_; }
+    const std::optional<City>& pending() const { return pending_; }
+    QLineEdit* queryEdit() { return query_; }
+    QLineEdit* latEdit() { return lat_; }
+    QLineEdit* lngEdit() { return lng_; }
+    QLineEdit* nameEdit() { return name_; }
+    int button() const { return button_; }
+
+    // --- actions (keys, mouse and tests all come here) ---
+    void setQuery(const QString& query);
+    void select(int index);
+    /// A result or shortcut row: goes to Confirm.
+    void choose(int index);
+    /// Enter / click on the highlighted thing of the current stage.
+    void activate();
+    void confirmYes();
+    void confirmNo();
+    void showCoords();
+    /// Validates the typed coordinates and saves (Coords stage).
+    void submitCoords();
+    void askSkip();
+    void skipYes();
+    void skipNo();
+    void back();  ///< one stage back (what Esc does)
+
+    bool isModal() const override { return true; }
+    const shell::KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString& action) override;
+    bool requestClose() override;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void showEvent(QShowEvent*) override;
+    void focusInEvent(QFocusEvent*) override;
+
+private:
+    struct Layout {
+        QRect title, subtitle, field, list, message, buttons[2], card;
+        QRect coordLabel[3], coordField[3];
+        int rowHeight = 0, visibleRows = 0;
+    };
+    Layout computeLayout() const;
+    void layoutWidgets();
+    void setStage(Stage s);
+    void rebuildKeys();
+    void rebuildItems();
+    void save(const LocationChoice& choice);
+    void finish();
+    void moveSelection(int delta);
+    void ensureVisible();
+    QString buttonLabel(int i) const;
+
+    shell::FeatureHost& host_;
+    OnboardingHub* hub_;
+    CitySearch* cities_ = nullptr;
+    Mode mode_;
+    Stage stage_ = Stage::Search;
+    QVector<Item> items_;
+    int selected_ = 0, first_ = 0;
+    int button_ = 0;
+    std::optional<City> pending_;
+    QString error_;
+    bool done_ = false;
+    shell::KeyMap keys_;
+    QueryEdit* query_;
+    QLineEdit* lat_;
+    QLineEdit* lng_;
+    QLineEdit* name_;
+};
+
+}  // namespace mithnah::onboarding

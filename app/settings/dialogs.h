@@ -108,6 +108,7 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
+    void focusInEvent(QFocusEvent*) override;
 
 private:
     struct Layout {
