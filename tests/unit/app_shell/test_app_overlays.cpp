@@ -238,6 +238,40 @@ private slots:
         QCOMPARE(ids(f), (QStringList{"quit"}));
     }
 
+    /// F5 (the prayer tracker) is ignored while settings, the library, pairing or help is open (decision 7): it used to open the tracker behind
+    /// them or beside them.
+    void f5IsIgnoredWhileABigScreenIsOpen() {
+        for (const char* big : {ids::kSettings, ids::kLibrary, ids::kPairing, ids::kHelp}) {
+            ShellFixture f;
+            f.start();
+            f.ov().registerFactory(QString::fromLatin1(ids::kTracker), [](QWidget* p) -> Overlay* { return new Panel(QString::fromLatin1(ids::kTracker), level::kTracker, p, false); });
+            f.ov().open(new Panel(QString::fromLatin1(big), level::kHelp, &f.win(), /*modal=*/false));
+            f.key(Qt::Key_F5);
+            QVERIFY2(!f.ov().isOpen(QString::fromLatin1(ids::kTracker)), big);
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(big)), big);
+            f.ov().forceClose(QString::fromLatin1(big));
+            f.key(Qt::Key_F5);   // nothing big open: F5 works
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(ids::kTracker)), big);
+            f.key(Qt::Key_F5);   // and toggles it off again
+            QVERIFY2(!f.ov().isOpen(QString::fromLatin1(ids::kTracker)), big);
+        }
+    }
+
+    /// A toast stays on top of whatever screen opens after it was created.
+    void aToastIsAboveEveryOverlay() {
+        ShellFixture f;
+        f.start();
+        auto above = [&](QWidget* w) { return f.win().children().indexOf(f.win().toasts()) > f.win().children().indexOf(w); };
+        auto* panel = new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win());
+        f.ov().open(panel);
+        QVERIFY(above(panel));
+        auto* high = new Panel(QString::fromLatin1(ids::kHelp), level::kHelp, &f.win(), true);
+        f.ov().open(high);
+        QVERIFY(above(high));
+        f.win().requestQuit();
+        QVERIFY(above(f.ov().find(QString::fromLatin1(ids::kQuit))));
+    }
+
     void escWithNoOverlayGoesToTheBaseHandlerOnly() {
         ShellFixture f;
         f.start();

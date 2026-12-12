@@ -33,6 +33,9 @@ MainWindow::MainWindow(theme::ThemeController* theme, const common::Clock* clock
         return new QuitDialog(secrets_, theme_, [this] { quitNow(0); }, parent);
     });
     menu_->attach();
+    // A toast (a saved setting, a friendly error) must be readable whatever is open: every screen that opens is raised above the host, so the
+    // host is raised again after it.
+    connect(overlays_, &OverlayManager::opened, toasts_, [t = toasts_](const QString&) { t->raise(); });
     registerDefaultBindings();
     router_->install();
     idle_->install();
@@ -60,7 +63,13 @@ void MainWindow::registerDefaultBindings() {
     router_->bindToggle(Qt::Key_F1, QString::fromLatin1(ids::kHelp), QStringLiteral("المساعدة"));
     router_->bindToggle(Qt::Key_F3, QString::fromLatin1(ids::kSettings), strings::menuSettings());
     router_->bindToggle(Qt::Key_F4, QString::fromLatin1(ids::kLibrary), strings::menuLibrary());
-    router_->bindToggle(Qt::Key_F5, QString::fromLatin1(ids::kTracker), strings::menuTracker());
+    // F5 is ignored while one of the four big screens is open: the tracker would open behind it (or replace the screen the person is working in).
+    router_->bindGlobal({Qt::Key_F5, Qt::NoModifier, QStringLiteral("toggle:") + QString::fromLatin1(ids::kTracker), strings::menuTracker()}, [this] {
+        for (const char* id : {ids::kSettings, ids::kLibrary, ids::kPairing, ids::kHelp})
+            if (overlays_->isOpen(QString::fromLatin1(id))) return;
+        const QString tracker = QString::fromLatin1(ids::kTracker);
+        if (overlays_->hasFactory(tracker)) overlays_->toggle(tracker);
+    });
 }
 
 void MainWindow::setWall(QWidget* wall) {

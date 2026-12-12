@@ -7,6 +7,7 @@ mithnah_add_unit_test(test_app_text TIMEOUT 120 LIBRARIES mithnah_app_text)
 target_compile_definitions(test_app_text PRIVATE "MITHNAH_LINE_BOX_POLICY=\"${PROJECT_SOURCE_DIR}/spikes/arabic/line-box-policy.json\"")
 mithnah_add_unit_test(test_app_overlays TIMEOUT 120 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_runtime TIMEOUT 150 LIBRARIES mithnah_app_shell)
+mithnah_add_unit_test(test_app_platform LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_check TIMEOUT 120 LIBRARIES mithnah_app_shell)
 
 # tests/visual/text: the corpus test (own pack build, see its CMakeLists.txt)

@@ -29,7 +29,7 @@ QString wrongPinAttemptsLeft(int attemptsLeft) {
 QString lockedForMinutes(int minutes) {
     return QStringLiteral("انتظر ") + text::arabicIndicNumber(minutes) + QStringLiteral(" دقيقة ثم حاول من جديد");
 }
-QString pinChecking() { return QStringLiteral("جارٍ التحقق من الرمز… انتظر قليلاً"); }
+QString pinChecking() { return QStringLiteral("جارٍ التحقق من الرمز، انتظر قليلاً"); }
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
