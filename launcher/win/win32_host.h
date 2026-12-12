@@ -40,6 +40,7 @@ private:
     HANDLE heartbeat_ = nullptr;
     HANDLE healthy_ = nullptr;
     HANDLE quit_ = nullptr;
+    bool quitting_ = false;  ///< requestQuit() was called: the (manual-reset) stop event is no longer waited on
 };
 
 }  // namespace mithnah::launcher::win

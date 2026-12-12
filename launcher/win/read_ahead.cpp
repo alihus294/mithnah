@@ -3,6 +3,8 @@
 #include <process.h>
 
 #include <algorithm>
+#include <cwchar>
+#include <cwctype>
 
 #include "launcher/win/splash.h"
 

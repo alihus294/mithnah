@@ -98,7 +98,7 @@ private slots:
         QTest::addColumn<QString>("path");
         for (const char* p : {"", "/abs", "../x", "a/../b", "a/./b", "./a", "a//b", "a/", "C:/x", "c:x", "a\\b", "a:stream", "dir/file.",
                               "dir/file ", "CON", "con.txt", "a/Nul.dll", "lpt1", "COM9.log", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b",
-                              ".mithnah-tree", "a\tb"})
+                              ".mithnah-tree", ".Mithnah-TREE", "a\tb"})
             QTest::newRow(p[0] ? p : "(empty)") << QString::fromUtf8(p);
         QTest::newRow("control char") << QString::fromUtf8("a\x01" "b");
         QTest::newRow("DEL") << QString::fromUtf8("a\x7f" "b");

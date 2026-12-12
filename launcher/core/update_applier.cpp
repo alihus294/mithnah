@@ -72,17 +72,26 @@ Status UpdateApplier::takeSnapshot() {
 }
 
 // Leftovers that are never needed when there is no journal (a cut after the journal was deleted, or before the first one was written).
-Status UpdateApplier::cleanLeftovers() {
+// Best effort: every step that reuses one of these names deletes it first, so a leftover that cannot be deleted now is harmless and
+// must not keep the app from starting.
+void UpdateApplier::cleanLeftovers() {
     for (const std::string& p : {appNew(), appFailed(), snapshotTmp(), snapshot()})
         if (fs_.exists(p))
-            if (Status s = fs_.removeTree(p); !s) return s;
-    return Status::success();
+            if (Status s = fs_.removeTree(p); !s) log("event=cleanup.failed path=" + p);
+}
+
+// last-result.txt already says this very version was confirmed: a staging/ for it is what is left of that update, not a new request.
+bool UpdateApplier::alreadyConfirmed(const std::string& version) {
+    Result<std::string> text = fs_.readFile(lastResultPath());
+    if (!text) return false;
+    Result<LastResult> r = parseLastResult(text.value());
+    return r && r.value().result == "confirmed" && r.value().version == version;
 }
 
 Result<LaunchMode> UpdateApplier::reject(const std::string& version, const std::string& reason) {
     log("event=update.rejected version=" + version + " reason=" + reason);
-    for (const std::string& p : {appNew(), snapshotTmp(), snapshot(), staging()})
-        if (Status s = fs_.removeTree(p); !s) return s.error();
+    cleanLeftovers();  // first: on a full disk this frees the room last-result.txt needs
+    if (Status s = fs_.removeTree(staging()); !s) return s.error();
     if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"rejected", version, reason})); !s) return s.error();
     if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
     return LaunchMode::Normal;
@@ -108,16 +117,15 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         }
     }
     if (!fs_.exists(app())) return repairWithoutJournal();
-    if (Status s = cleanLeftovers(); !s) return s.error();
+    cleanLeftovers();
     if (fs_.exists(staging() + "/staging.txt")) {
         Journal j;
         j.phase = Phase::Build;
         j.version = "unknown";  // replaced in runBuild once staging.txt is parsed
         return runBuild(j);
     }
-    if (fs_.exists(staging())) {  // a staging folder without its descriptor is not an update: drop it
-        if (Status s = fs_.removeTree(staging()); !s) return s.error();
-    }
+    if (fs_.exists(staging()))  // a staging folder without its descriptor is not an update: drop it
+        if (Status s = fs_.removeTree(staging()); !s) log("event=cleanup.failed path=" + staging());
     return LaunchMode::Normal;
 }
 
@@ -135,7 +143,7 @@ Result<LaunchMode> UpdateApplier::repairWithoutJournal() {
         }
     }
     if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
-    if (Status s = cleanLeftovers(); !s) return s.error();
+    cleanLeftovers();
     return LaunchMode::Normal;
 }
 
@@ -144,7 +152,7 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
     if (!text) {
         if (!fs_.exists(staging() + "/staging.txt")) {  // staging gone (a cut inside reject): nothing to apply
             if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
-            if (Status s = cleanLeftovers(); !s) return s.error();
+            cleanLeftovers();
             return LaunchMode::Normal;
         }
         return text.error();
@@ -159,7 +167,12 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
         const std::vector<std::string> list = bad ? parseBadVersions(bad.value()) : std::vector<std::string>();
         if (std::find(list.begin(), list.end(), m.version) != list.end()) return reject(m.version, kErrBadVersion);
     }
-    if (current == m.version) return reject(m.version, kErrSameVersion);
+    if (current == m.version) {
+        if (!alreadyConfirmed(m.version)) return reject(m.version, kErrSameVersion);
+        if (Status s = fs_.removeTree(staging()); !s) return s.error();
+        if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
+        return LaunchMode::Normal;
+    }
 
     j.phase = Phase::Build;
     j.version = m.version;
@@ -194,13 +207,21 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
     if (Status s = takeSnapshot(); !s) return s.error();
 
     j.phase = Phase::Swap;
-    j.attempts = 0;
+    j.attempts = 1;
     if (Status s = writeJournal(j); !s) return s.error();
     return runSwap(j, true);
 }
 
 Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
     if (fs_.exists(appNew())) {
+        if (!appNewJustVerified && fs_.exists(app())) {
+            // An earlier swap did not get past its first rename (blocked, or a cut). Bounded, and the old version may have run since
+            // then, so the snapshot must be taken again: a rollback restores the data as it was right before the new version ran.
+            if (j.attempts >= kMaxSwapAttempts) return reject(j.version, kErrBuildIo);
+            j.attempts += 1;
+            if (Status s = writeJournal(j); !s) return s.error();
+            if (Status s = takeSnapshot(); !s) return s.error();
+        }
         bool valid = appNewJustVerified;
         if (!valid) {
             Result<TreeManifest> m = readTree(appNew());
@@ -213,6 +234,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
                 if (Status s = fs_.rename(appOld(), app()); !s) return s.error();
             if (Status s = fs_.removeTree(appNew()); !s) return s.error();
             j.phase = Phase::Build;
+            j.attempts = 0;
             if (Status s = writeJournal(j); !s) return s.error();
             return runBuild(j);
         }
@@ -245,6 +267,9 @@ Result<LaunchMode> UpdateApplier::runTrialStart(Journal j) {
     }
     j.attempts += 1;
     if (Status s = writeJournal(j); !s) return s.error();
+    // The swap is done, so staging/ is used up. Dropped here, while the app is not running: once it runs, staging/ belongs to it.
+    if (fs_.exists(staging()))
+        if (Status s = fs_.removeTree(staging()); !s) log("event=cleanup.failed path=" + staging());
     return LaunchMode::Trial;
 }
 
@@ -254,10 +279,15 @@ Status UpdateApplier::confirm() {
     Result<Journal> j = parseJournal(text.value());
     if (!j || j.value().phase != Phase::Trial) return Status::failure(kErrJournal, "confirm outside a trial");
     log("event=update.confirmed version=" + j.value().version);
-    if (Status s = fs_.removeTree(staging()); !s) return s;
-    if (Status s = fs_.removeTree(snapshot()); !s) return s;
-    if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"confirmed", j.value().version, "-"})); !s) return s;
-    return fs_.removeTree(journalPath());
+    // last-result.txt is only a notice. If it cannot be written even at the second try (full disk) the confirmation goes on: a healthy
+    // version must not be tried again, and in the end rolled back, over a notice.
+    const std::string notice = serializeLastResult({"confirmed", j.value().version, "-"});
+    if (!fs_.writeFileAtomic(lastResultPath(), notice))
+        if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log("event=last_result.failed code=" + s.error().code);
+    // Deleting the journal is the commit point. The snapshot goes after it: until then a cut means another trial, which may need it.
+    if (Status s = fs_.removeTree(journalPath()); !s) return s;
+    cleanLeftovers();
+    return Status::success();
 }
 
 Status UpdateApplier::rollback(const std::string& reason) {
@@ -310,9 +340,9 @@ Status UpdateApplier::runRollback(Journal j) {
     }
     if (Status s = fs_.removeTree(staging()); !s) return s;
     if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"rolled-back", j.version, j.reason})); !s) return s;
-    if (Status s = fs_.removeTree(snapshot()); !s) return s;
-    if (Status s = fs_.removeTree(appFailed()); !s) return s;
-    return fs_.removeTree(journalPath());
+    if (Status s = fs_.removeTree(journalPath()); !s) return s;
+    cleanLeftovers();  // snapshot/ and app.failed/, after the journal: from here on the snapshot must never be restored again
+    return Status::success();
 }
 
 }  // namespace mithnah::launcher

@@ -237,6 +237,30 @@ def main():
     check(first.returncode == 0, "s8 launcher exits 0 after the stop request (rc=%s)" % first.returncode)
     check("quit-event version=1.0.0" in read(os.path.join(root, "data", "fakeapp", "runs.log")), "s8 app saw its quit event")
 
+    # 8b. stop request with a hung app that ignores its quit event: terminated after the 5 s grace, the launcher still exits 0
+    root = fresh_install("s8b-stop-hung", version_files("1.0.0", mode="hang"), "1.0.0")
+    first = run_launcher(root, ["--launcher-hang-ms=120000"], background=True)
+    time.sleep(2.5)
+    t0 = time.monotonic()
+    subprocess.run(([ARGS.wine_bin] if ARGS.wine else []) + [ARGS.stopper], timeout=30)
+    try:
+        first.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        first.kill()
+    secs = time.monotonic() - t0
+    check(first.returncode == 0 and 4.0 <= secs < 12, "s8b hung app terminated after the grace, launcher exits 0 (rc=%s, %.1fs)" %
+          (first.returncode, secs))
+    if first.returncode != 0:
+        subprocess.run((["wineserver", "-k"] if ARGS.wine else ["taskkill", "/F", "/IM", "launcher.exe", "/IM", "mithnah.exe"]), timeout=30)
+        time.sleep(2)
+    try:
+        os.rename(os.path.join(root, "app"), os.path.join(root, "app.gone"))
+        os.remove(os.path.join(root, "app.gone", "mithnah.exe"))  # on Windows this fails while the exe still runs
+        gone = True
+    except OSError:
+        gone = False
+    check(gone, "s8b no app process holds the tree")
+
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")
     timing = os.path.join(root, "splash-timing.txt")

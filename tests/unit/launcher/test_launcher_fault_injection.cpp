@@ -458,6 +458,94 @@ private slots:
         QVERIFY2(c.failures.empty(), c.failures.empty() ? "" : c.failures.front().c_str());
     }
 
+    // While a blocked swap is retried the old version keeps running and the operator keeps changing settings: a later rollback must
+    // restore the data as it was right before the new version first ran, not as it was when the update was built.
+    void snapshotIsRetakenWhenTheOldVersionRanInBetween() {
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.failPrefix = "mv " + kRoot + "/app " + kRoot + "/app.old";
+        {
+            UpdateApplier a(fs, kRoot, kData);
+            QVERIFY(!a.prepareLaunch().ok());
+        }
+        fs.files[kData + "/config.json"] = "cfg-changed-meanwhile";
+        fs.failPrefix.clear();
+        UpdateApplier a(fs, kRoot, kData);
+        Result<LaunchMode> m = a.prepareLaunch();
+        QVERIFY(m.ok());
+        QCOMPARE(int(m.value()), int(LaunchMode::Trial));
+        fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+        QVERIFY(a.rollback("trial.crash").ok());
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-changed-meanwhile"));
+    }
+
+    // A swap that stays blocked is given up after a bounded number of tries (every start would otherwise re-verify and wait again).
+    void blockedSwapIsGivenUp() {
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.failPrefix = "mv " + kRoot + "/app " + kRoot + "/app.old";
+        int errors = 0;
+        for (int i = 0; i < 20; ++i) {
+            UpdateApplier a(fs, kRoot, kData);
+            if (!a.prepareLaunch().ok()) ++errors;
+            QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+        }
+        QCOMPARE(errors, UpdateApplier::kMaxSwapAttempts);
+        QVERIFY(settled(fs));
+        QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo}));
+        QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));  // not the version's fault: it may be staged again
+    }
+
+    // The app may stage the next update any time after it reported healthy: confirming the trial never touches staging/.
+    void confirmLeavesANewerStagedUpdateAlone() {
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        UpdateApplier a(fs, kRoot, kData);
+        Result<LaunchMode> m = a.prepareLaunch();
+        QVERIFY(m.ok());
+        QVERIFY(!fs.exists(kRoot + "/update/staging"));  // consumed before the new version starts
+        fs.files[kRoot + "/update/staging/staging.txt"] = "the next update";
+        QVERIFY(a.confirm().ok());
+        QCOMPARE(fs.files[kRoot + "/update/staging/staging.txt"], std::string("the next update"));
+    }
+
+    // A power cut inside confirm() starts the trial again; if that start fails, the rollback must still have the whole snapshot.
+    void cutInsideConfirmKeepsTheSnapshot() {
+        for (int k = 0; k < 8; ++k) {
+            for (Fault f : {Fault::CutBefore, Fault::CutAfter, Fault::Torn}) {
+                FakeFileSystem fs;
+                putInstall(fs, StagingKind::Full);
+                UpdateApplier a(fs, kRoot, kData);
+                QVERIFY(a.prepareLaunch().ok());
+                fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+                fs.faultAt = fs.ops + k;
+                fs.fault = f;
+                (void)a.confirm();
+                if (!fs.files.count(kRoot + "/update/journal.txt")) continue;  // confirmed
+                fs.revive();
+                UpdateApplier b(fs, kRoot, kData);
+                Result<LaunchMode> m = b.prepareLaunch();
+                QVERIFY(m.ok());
+                QCOMPARE(int(m.value()), int(LaunchMode::Trial));
+                QVERIFY(b.rollback("trial.crash").ok());
+                QVERIFY2(fs.files[kData + "/config.json"] == "cfg-original",
+                         qPrintable(QStringLiteral("%1@%2: config not restored").arg(QLatin1String(faultName(f))).arg(k)));
+            }
+        }
+    }
+
+    // Leftovers that cannot be deleted (a handle still open) never stop an idle start.
+    void undeletableLeftoversDoNotBlockAnIdleStart() {
+        FakeFileSystem fs;
+        putTree(fs, kRoot + "/app", kV1);
+        putTree(fs, kRoot + "/app.failed", kV2);
+        fs.failPrefix = "rm " + kRoot + "/app.failed";
+        UpdateApplier a(fs, kRoot, kData);
+        Result<LaunchMode> m = a.prepareLaunch();
+        QVERIFY(m.ok());
+        QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+    }
+
     // An unreadable journal (disk damage): app/ comes back from app.old/ if it is missing, everything else is dropped.
     void corruptJournalIsRepairedConservatively() {
         FakeFileSystem fs;

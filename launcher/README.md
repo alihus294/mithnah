@@ -39,7 +39,8 @@ R\update\launcher.log     launcher log, key=value lines, rotated at 512 KiB to l
 ```
 
 Ownership in time: **6B touches `update\staging*` only while the app runs; the launcher touches `app*`, `update\*` only while the app is
-not running** (at launcher start, or after the app exited with code 75). So the two never race.
+not running** (at launcher start, or after the app exited with code 75). So the two never race. One exception, outside `staging*`: when
+a trial is confirmed (section 6) the launcher writes `last-result.txt` and deletes the journal and the snapshot while the app runs.
 
 ## 2. Tree manifest format (`app\.mithnah-tree`, and the body of `staging.txt`)
 
@@ -78,10 +79,11 @@ R\update\staging\files\<path>    payload files of the NEW tree, at their manifes
   in a user-writable folder. That is an integrity check (torn write, bad sector), not authenticity: anything that can write
   `update\` as this user can also write `app\`.
 - To replace a staged update 6B deletes `staging\` first, then renames `staging.tmp\` -> `staging\`.
-- The launcher deletes `staging\` after a confirmed update, a rollback, or a refusal.
+- The launcher deletes `staging\` as soon as it is used up (after the swap, before the new version first starts), and on a rollback or a
+  refusal. From the healthy signal on, the app may therefore stage the next update.
 - The launcher refuses (deletes `staging\`, writes `last-result.txt` `rejected`) when: `staging.txt` is missing a valid header / unknown
   format version / malformed; the version equals the current one or is in `bad-versions.txt`; a file is missing or its hash differs in
-  both places; building `app.new\` fails 3 times (disk full, I/O). `launcher.exe` itself is never updated by this mechanism (installer only).
+  both places; building `app.new\` fails 3 times (disk full, I/O) or swapping it in fails 8 times (`build.io`; not marked bad). `launcher.exe` itself is never updated by this mechanism (installer only).
 
 ## 4. App <-> launcher contract (Phase 7 wires the app side; `launcher/client/heartbeat_client.h`)
 
@@ -143,14 +145,16 @@ Apply (`UpdateApplier::apply`) and its recovery (`UpdateApplier::recover`, run a
 | Phase written | Then | Recovery when found at start |
 |---|---|---|
 | `build` (attempts+1) | delete `app.new\`; copy+verify every file into `app.new\`; write `app.new\.mithnah-tree` last; take the snapshot | `app\` is untouched: start again from `build` (after 3 attempts: refuse) |
-| `swap` | re-verify `app.new\` from disk; delete `app.old\`; rename `app\`->`app.old\`; rename `app.new\`->`app\` | finish by disk state: `app.new\` present -> re-verify it, then continue (a partly deleted `app.old\` is just deleted again; it is never a rollback source in this phase); `app.new\` gone and `app.old\` present -> both renames done |
-| `trial` (attempts+1 at every start of the new version) | start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. |
-| healthy | delete `staging\`, `snapshot\`; write `last-result.txt` `confirmed`; delete `journal.txt` | - |
-| `rollback` | if `app.old\` present: rename `app\`->`app.failed\`, `app.old\`->`app\`; restore the snapshot; add the version to `bad-versions.txt`; delete `staging\`; write `last-result.txt` `rolled-back`; delete `snapshot\`, `app.failed\`, `journal.txt` | every step is idempotent: run them all again |
+| `swap` | re-verify `app.new\` from disk; delete `app.old\`; rename `app\`->`app.old\`; rename `app.new\`->`app\` | finish by disk state: `app.new\` and `app\` present -> attempts+1 (after 8: refuse) and take the snapshot again (the old version may have run since); `app.new\` present -> re-verify it, then continue (a partly deleted `app.old\` is just deleted again; it is never a rollback source in this phase); `app.new\` gone and `app.old\` present -> both renames done |
+| `trial` (attempts+1 at every start of the new version) | delete `staging\`; start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. |
+| healthy | write `last-result.txt` `confirmed`; delete `journal.txt` (the commit point); delete `snapshot\` | before the commit point: another trial start, snapshot intact |
+| `rollback` | if `app.old\` present: rename `app\`->`app.failed\`, `app.old\`->`app\`; restore the snapshot; add the version to `bad-versions.txt`; delete `staging\`; write `last-result.txt` `rolled-back`; delete `journal.txt`, then `snapshot\`, `app.failed\` | every step is idempotent: run them all again |
 
 Invariant (checked after every single file-system operation by the fault-injection tests): **`app\` or `app.old\` is always a complete
 tree that matches a known manifest**. A failed rename (sharing violation: antivirus, an open handle) is retried a bounded number of times by
-the shell, then the step returns an error, the journal stays where it is, and the current `app\` is started; the next start retries.
+the shell, then the step returns an error and the journal stays where it is. The supervisor tries again after 1, 2 and 5 s; if the 4th try
+fails too, the `app\` that is there is started anyway, without a trial (the wall must not stay dark), and the next start resumes the
+update. `app\` is complete whenever it exists, whatever the phase. Leftovers that cannot be deleted never hold up a start.
 A journal that cannot be parsed is handled conservatively: if `app\` is missing and `app.old\` exists, `app.old\` is renamed back; `app.new\`
 is deleted; the journal is deleted.
 
@@ -171,7 +175,7 @@ mithnah-bad-versions 1          mithnah-update-result 1
 
 Crash or hang -> restart after a backoff of 1, 2, 5, 10, 30, 60, 120, 300, 300 ... seconds (consecutive failures); the count resets once the
 app has run 10 minutes. The launcher never gives up on a version that is not under trial (a wall display must keep trying). The splash is
-shown whenever the app is not running.
+shown whenever the app is not running. An app that ends because Windows shuts down or logs off counts as a quit, not as a crash.
 
 ## 9. Flags
 

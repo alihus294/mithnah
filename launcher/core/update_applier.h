@@ -24,16 +24,18 @@ public:
     UpdateApplier(FileSystem& fs, std::string root, std::string dataDir, std::function<void(const std::string&)> log = {});
 
     /// Run before every start of the app (the app is not running): finishes an interrupted step, applies a staged update if there is
-    /// one, counts a trial start. An error means app/ cannot be started now (for example a failed rename left only app.old/ and
-    /// app.new/); the journal still says where to resume, so the caller retries later.
+    /// one, counts a trial start. An error means a step could not be finished now; the journal still says where to resume, so the
+    /// caller retries. app/ is complete whenever it exists (renames are atomic), so after a few retries the caller may start it.
     Result<LaunchMode> prepareLaunch();
 
-    /// The new version reported healthy: drop staging and snapshot, record "confirmed", clear the journal.
+    /// The new version reported healthy: record "confirmed", clear the journal, drop the snapshot. The only step that runs while the
+    /// app is running, so it never touches staging/ (the app may already be writing the next update there).
     Status confirm();
     /// The trial failed (`reason`, a README section 7 code): restore app.old/ and the data snapshot, mark the version bad.
     Status rollback(const std::string& reason);
 
     static constexpr int kMaxBuildAttempts = 3;
+    static constexpr int kMaxSwapAttempts = 8;  ///< more than build: a blocked rename is usually a handle that closes soon
     static constexpr int kMaxTrialStarts = 3;
 
     // Paths (exposed for tests).
@@ -56,7 +58,8 @@ private:
     Status runRollback(Journal j);
     Result<LaunchMode> reject(const std::string& version, const std::string& reason);
     Result<LaunchMode> repairWithoutJournal();
-    Status cleanLeftovers();
+    void cleanLeftovers();
+    bool alreadyConfirmed(const std::string& version);
 
     Status writeJournal(const Journal& j);
     Status takeSnapshot();

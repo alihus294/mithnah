@@ -74,7 +74,8 @@ common::Status Win32Host::startApp() {
 HostWait Win32Host::waitApp(std::int64_t untilMs) {
     if (!process_) return {HostEvent::Exited, 1};
     HANDLE handles[4] = {process_, heartbeat_, healthy_, stop_};
-    const DWORD count = stop_ ? 4 : 3;
+    // The stop event stays set, so once it was acted on it must leave the wait set or every wait returns at once.
+    const DWORD count = stop_ && !quitting_ ? 4 : 3;
     for (;;) {
         const DWORD r = MsgWaitForMultipleObjects(count, handles, FALSE, timeoutUntil(untilMs), QS_ALLINPUT);
         if (r == WAIT_OBJECT_0) {
@@ -83,6 +84,9 @@ HostWait Win32Host::waitApp(std::int64_t untilMs) {
             CloseHandle(process_);
             process_ = nullptr;
             readAhead_.cancelAndJoin();
+            // Windows is shutting down or logging off and ended the app: not a crash (during an update trial it would be taken for a
+            // failed version and rolled back). End quietly; the next logon starts the launcher again.
+            if (GetSystemMetrics(SM_SHUTTINGDOWN)) code = kExitQuit;
             return {HostEvent::Exited, static_cast<int>(code)};
         }
         if (r == WAIT_OBJECT_0 + 1) return {HostEvent::Heartbeat, 0};
@@ -102,6 +106,7 @@ HostWait Win32Host::waitApp(std::int64_t untilMs) {
 }
 
 void Win32Host::requestQuit() {
+    quitting_ = true;
     if (quit_) SetEvent(quit_);
 }
 

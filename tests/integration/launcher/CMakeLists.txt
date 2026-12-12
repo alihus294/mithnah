@@ -1,8 +1,11 @@
 # Launcher integration test (work order 6A): the real launcher.exe supervising a fake app in a temporary install folder
 # (run_scenarios.py). Windows only (ctest on the Windows CI runner); on Linux the same scenarios run under Wine via run_wine.sh.
 # Added from tests/unit/launcher/CMakeLists.txt (tests/CMakeLists.txt only discovers tests/unit/*).
-if(NOT WIN32 OR NOT TARGET mithnah-launcher)
+if(NOT WIN32)
   return()
+endif()
+if(NOT TARGET mithnah-launcher)
+  message(FATAL_ERROR "launcher_integration: target mithnah-launcher must be defined before the tests (root CMakeLists.txt order)")
 endif()
 
 add_executable(launcher_fake_app WIN32 fake_app.cpp)

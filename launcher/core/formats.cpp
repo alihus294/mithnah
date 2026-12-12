@@ -72,7 +72,7 @@ std::string foldCase(const std::string& s) {
 
 bool isSafeRelativePath(const std::string& path) {
     if (path.empty() || path.size() > kMaxPathBytes || path[0] == '/') return false;
-    if (path == ".mithnah-tree") return false;
+    if (foldCase(path) == ".mithnah-tree") return false;  // any case: NTFS would let it overwrite the tree file
     for (unsigned char c : path) {
         if (c < 0x20 || c == 0x7F) return false;
         switch (c) {

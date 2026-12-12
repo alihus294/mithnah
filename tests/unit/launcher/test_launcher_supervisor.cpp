@@ -45,7 +45,10 @@ public:
     int quitRequests = 0;
     int releases = 0;
     bool stopDuringSleep = false;
+    int maxSleeps = -1;  // ends a supervisor that only ever retries
     bool exitOnQuit = true;
+    bool latchStop = false;  // the stop event is manual-reset: once set, a host that keeps waiting on it reports it again at once
+    int stopReports = 0;
 
     std::int64_t nowMs() override { return clock; }
     mithnah::common::Status startApp() override {
@@ -65,6 +68,14 @@ public:
     }
     HostWait waitApp(std::int64_t until) override {
         if (!running_) return {HostEvent::Exited, 1};
+        if (latchStop && stopReports > 0) {
+            clock += 1;
+            if (++stopReports > 20000) {  // a spinning supervisor would never end: let the test finish and fail on the counters
+                running_ = false;
+                return {HostEvent::Exited, 0};
+            }
+            return {HostEvent::StopRequested, 0};
+        }
         if (next_ < current_.steps.size()) {
             const Step& s = current_.steps[next_];
             if (s.event == HostEvent::Timeout && s.jumpMs > 0 && start_ + s.at <= until) {
@@ -77,6 +88,7 @@ public:
                 ++next_;
                 clock = std::max(clock, start_ + s.at);
                 if (s.event == HostEvent::Exited) running_ = false;
+                if (s.event == HostEvent::StopRequested) ++stopReports;
                 return {s.event, s.exitCode};
             }
         }
@@ -96,6 +108,7 @@ public:
     bool sleepUntil(std::int64_t until) override {
         sleeps.push_back(until - clock);
         clock = std::max(clock, until);
+        if (maxSleeps >= 0 && static_cast<int>(sleeps.size()) >= maxSleeps) return false;
         return !stopDuringSleep;
     }
     void releaseTree() override { ++releases; }
@@ -344,6 +357,46 @@ private slots:
             if (!appListens) QCOMPARE(h.kills[0] - h.startTimes[0], std::int64_t(12000 + 5000));
             QCOMPARE(h.startTimes.size(), std::size_t(1));
         }
+    }
+
+    // The stop event stays set. An app that ignores the quit event is still terminated 5 s later, not waited for forever.
+    void latchedStopStillTerminatesTheApp() {
+        FakeFileSystem fs = install(false);
+        UpdateApplier a(fs, kRoot, kData);
+        FakeHost h;
+        FakeUi ui;
+        h.exitOnQuit = false;
+        h.latchStop = true;
+        h.runs.push_back(Run{{beat(1000), healthy(1500), Step{12000, HostEvent::StopRequested}}});
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.quitRequests, 1);
+        QCOMPARE(h.kills.size(), std::size_t(1));
+        QCOMPARE(h.kills[0] - h.startTimes[0], std::int64_t(12000 + 5000));
+    }
+
+    // A step that keeps failing must not keep the wall dark: after a few quick tries the current app/ is started anyway (README 6).
+    void blockedUpdateStillStartsTheCurrentApp_data() {
+        QTest::addColumn<QString>("blocked");
+        QTest::newRow("app/ cannot be renamed (open handle)") << "mv /inst/app /inst/app.old";
+        QTest::newRow("app.new/ cannot be renamed") << "mv /inst/app.new /inst/app";
+        QTest::newRow("journal cannot be written (disk full)") << "write /inst/update/journal.txt";
+        QTest::newRow("staged files cannot be copied") << "cp /inst/update/staging/files/mithnah.exe";
+    }
+    void blockedUpdateStillStartsTheCurrentApp() {
+        QFETCH(QString, blocked);
+        FakeFileSystem fs = install(true);
+        fs.failPrefix = blocked.toStdString();
+        UpdateApplier a(fs, kRoot, kData);
+        FakeHost h;
+        FakeUi ui;
+        h.maxSleeps = 50;
+        h.runs.push_back(Run{{beat(1000), healthy(2000), exitAt(5000, 0)}});
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.startTimes.size(), std::size_t(1));
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QVERIFY2(h.startTimes[0] - 1000000 <= 10000, "the display stayed dark for more than 10 s of retries");
     }
 
     // --launcher-no-restart: one run, its exit code is returned.

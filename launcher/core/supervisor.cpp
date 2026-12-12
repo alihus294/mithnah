@@ -20,18 +20,26 @@ std::int64_t Supervisor::backoffFor(int consecutiveFailures) const {
 
 int Supervisor::run() {
     int failures = 0;
+    int prepareFailures = 0;  // in a row; not reset by the fallback start, so a lasting blockage costs the retries only once
     for (;;) {
         ui_.showSplash();
         host_.releaseTree();
         Result<LaunchMode> mode = applier_.prepareLaunch();
         if (!mode) {
-            // app/ cannot be started right now (e.g. a rename blocked by an open handle): the journal says where to resume.
+            // An update step is blocked (e.g. a rename by an open handle, a full disk); the journal says where to resume.
             log("event=prepare.failed code=" + mode.error().code + " detail=" + mode.error().message);
             if (config_.noRestart) return 3;
-            if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
-            continue;
+            if (++prepareFailures < config_.prepareTries) {
+                if (!host_.sleepUntil(host_.nowMs() + backoffFor(prepareFailures - 1))) return 0;
+                continue;
+            }
+            // Still blocked: the wall must not stay dark. app/ is complete whenever it exists (startApp() fails if it does not), so
+            // start it as it is; the next start resumes the update.
+            log("event=prepare.gave_up action=start_current");
+        } else {
+            prepareFailures = 0;
         }
-        const bool trial = mode.value() == LaunchMode::Trial;
+        const bool trial = mode && mode.value() == LaunchMode::Trial;
         if (Status s = host_.startApp(); !s) {
             log("event=app.start_failed trial=" + std::string(trial ? "1" : "0") + " code=" + s.error().code);
             if (trial) {
@@ -134,7 +142,8 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
             for (;;) {
                 const HostWait q = host_.waitApp(giveUp);
                 if (q.event == HostEvent::Exited) break;
-                if (q.event == HostEvent::Timeout) {
+                // The clock decides, not the event: heartbeats (or a repeated stop) may keep coming until the very end.
+                if (q.event == HostEvent::Timeout || host_.nowMs() >= giveUp) {
                     host_.killApp();
                     break;
                 }

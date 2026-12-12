@@ -104,6 +104,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const HANDLE guard = CreateMutexW(nullptr, TRUE, L"Local\\MithnahLauncher");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) return 0;  // already running: nothing to do
 
+    // Inherited by the app: a missing DLL or a crash ends the process at once instead of waiting behind a system dialog nobody answers.
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    // Applying an update can keep this thread busy for longer than 5 s: no white "not responding" veil over the splash.
+    DisableProcessWindowsGhosting();
+
     Options opt = parse();
     if (opt.splashTiming.empty()) opt.splashTiming = envVar(L"MITHNAH_SPLASH_TIMING");
 

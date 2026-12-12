@@ -17,7 +17,7 @@ enum class HostEvent {
     Heartbeat,      ///< the heartbeat event was set
     Healthy,        ///< the healthy event was set
     Timeout,        ///< `until` was reached
-    StopRequested,  ///< the installer set Local\MithnahLauncher.Stop
+    StopRequested,  ///< the installer set Local\MithnahLauncher.Stop (it stays set; not reported again after requestQuit())
 };
 
 struct HostWait {
@@ -59,6 +59,7 @@ struct SupervisorConfig {
     std::int64_t oversleepMs = 5000;     ///< a wait that returns this late past its deadline means suspend/starvation, not a hang
     std::int64_t quitGraceMs = 5000;     ///< stop request: time the app gets to quit before it is terminated
     std::vector<std::int64_t> backoffMs = {1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000};
+    int prepareTries = 4;                ///< failed prepareLaunch() calls in a row after which app/ is started anyway
     bool noRestart = false;              ///< run once and return the app's exit code
 };
 

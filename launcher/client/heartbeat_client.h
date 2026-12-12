@@ -9,6 +9,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+
+#include <initializer_list>
 #endif
 
 namespace mithnah::launcher {
