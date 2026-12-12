@@ -107,6 +107,18 @@ private slots:
 
     // ---- ruling 4: a check that takes time -------------------------------------------------------------------------------------------
 
+    /// The progress dots fill from the right: the first digit is the rightmost dot (Arabic reads from the right).
+    void theProgressDotsFillFromTheRight() {
+        theme::ThemeController theme;
+        QWidget host;
+        host.resize(600, 900);
+        PinPad pad(&theme, &host);
+        pad.resize(600, 900);
+        for (int i = 0; i + 1 < PinPad::kMaxDigits; ++i) QVERIFY2(pad.dotCenter(i).x() > pad.dotCenter(i + 1).x(), qPrintable(QString::number(i)));
+        QVERIFY(pad.dotCenter(0).x() > pad.width() / 2);
+        QVERIFY(pad.dotCenter(PinPad::kMaxDigits - 1).x() < pad.width() / 2);
+    }
+
     void thePadIgnoresEverythingWhileChecking() {
         theme::ThemeController theme;
         QWidget host;

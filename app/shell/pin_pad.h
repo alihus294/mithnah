@@ -32,6 +32,8 @@ public:
     static QString normalizeDigits(const QString& text);
 
     QSize sizeHint() const override;
+    /// Centre of progress dot `slot` (0 = the first digit). The dots fill from the right, the way Arabic reads.
+    QPoint dotCenter(int slot) const;
 
 signals:
     void changed(int length);

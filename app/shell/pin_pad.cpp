@@ -62,6 +62,12 @@ QSize PinPad::sizeHint() const { return QSize(600, 900); }
 
 QRect PinPad::dotsRect() const { return QRect(0, 0, width(), height() / 5); }
 
+QPoint PinPad::dotCenter(int slot) const {
+    const QRect d = dotsRect();
+    const int slotW = d.width() / kMaxDigits;
+    return QPoint(d.left() + slotW * (kMaxDigits - 1 - slot) + slotW / 2, d.center().y());
+}
+
 QRect PinPad::cellRect(int row, int col) const {
     const int gridTop = height() / 5;
     const int cw = width() / 3, ch = (height() - gridTop) / 4;
@@ -77,9 +83,8 @@ void PinPad::paintEvent(QPaintEvent*) {
     // dots: kMaxDigits slots, filled for the typed digits
     const QRect d = dotsRect();
     const int r = std::max(6, d.height() / 6);
-    const int slotW = d.width() / kMaxDigits;
     for (int i = 0; i < kMaxDigits; ++i) {
-        const QPoint c(d.left() + slotW * i + slotW / 2, d.center().y());
+        const QPoint c = dotCenter(i);
         p.setPen(QPen(pal.hairlineBright, 2));
         p.setBrush(i < pin_.size() ? QBrush(pal.accent) : QBrush(Qt::NoBrush));
         p.drawEllipse(c, r, r);
