@@ -315,6 +315,23 @@ private slots:
         }
     }
 
+    // Main missing and last-good present but unreadable (a resource error, not only a lock): data exists, so this is never
+    // "neither copy exists". kErrNotFound would make config start a first run and secrets.json mean "no PIN" (gate open).
+    void missingMainWithUnreadableLastGoodIsNotNotFound() {
+        for (int win32 : {8, 1450, 4, 170, 21, 23, 1117, 32}) {
+            const char* code = detail::classifyWin32Error(static_cast<unsigned long>(win32));
+            MemoryFileOps fs;
+            fs.putDurable(kLastGood, doc("good"));
+            fs.injectFailure(Op::ReadAll, kLastGood, code, 1000);
+            DurableFiles df(fs);
+            common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+            QVERIFY(!r.ok());
+            QCOMPARE(r.error().code, std::string(code));
+            fs.clearFailures();
+            QCOMPARE(df.readDurable(kPath, jsonCheck).value().bytes, doc("good"));
+        }
+    }
+
     void writesResumeWhenMainIsProvenAbsentOrCorrupt() {
         {  // missing main: last-good is the fallback and a save writes main
             MemoryFileOps fs;

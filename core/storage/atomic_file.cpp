@@ -151,7 +151,9 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
         // fall through: the main file's error is the one to report
     } else if (isTransient(lastGood.error())) {
         return lastGood.error();
-    } else if (lastGood.error().code != kErrNotFound && mainError.code.empty()) {
+    } else if (lastGood.error().code != kErrNotFound && !sawCorrupt) {
+        // Main is missing but last-good exists and cannot be read now: not "neither copy exists". A caller that took this for
+        // kErrNotFound would start a first run (config) or open the PIN gate (secrets.json).
         mainError = lastGood.error();
     }
 

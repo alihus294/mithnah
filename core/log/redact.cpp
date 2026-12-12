@@ -29,10 +29,11 @@ bool endsWithAny(const QString& k, std::initializer_list<const char*> suffixes) 
     return false;
 }
 
-// key=value, key: value, "key":"value", "key": 1234, key="value". Group 1 = key, 2 = separator part (incl. opening quote), 3 = value.
+// key=value, key: value, "key":"value", "key": 1234, key="value", and the same with escaped quotes (\"key\":\"value\": JSON printed by
+// QDebug without noquote(), or JSON inside a JSON string). Group 1 = key, 2 = separator part (incl. closing quote), 3 = value.
 const QRegularExpression& keyValueRe() {
     static const QRegularExpression re(
-        QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_-]{0,40})([\"']?\\s*[:=]\\s*)(\"[^\"]*\"?|'[^']*'?|[^\\s,;&\"'}\\]]+)"));
+        QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_-]{0,40})(\\\\*[\"']?\\s*[:=]\\s*)(\\\\*\"[^\"]*\"?|'[^']*'?|[^\\s,;&\"'}\\]]+)"));
     return re;
 }
 
@@ -70,12 +71,27 @@ int classCount(const QString& s) {
     return int(up) + int(low) + int(dig);
 }
 
+// Index of the value's opening quote, plain or escaped (backslashes before it); -1 when it is not quoted.
+int openingQuoteAt(const QString& value) {
+    int i = 0;
+    while (i < value.size() && value.at(i) == QLatin1Char('\\')) ++i;
+    return i < value.size() && (value.at(i) == QLatin1Char('"') || value.at(i) == QLatin1Char('\'')) ? i : -1;
+}
+// The value without its quotes.
+QString unquoted(const QString& value) {
+    const int q = openingQuoteAt(value);
+    if (q < 0) return value;
+    QString v = value.mid(q + 1);
+    if (v.endsWith(value.at(q))) v.chop(1);
+    for (int i = 0; i < q && v.endsWith(QLatin1Char('\\')); ++i) v.chop(1);
+    return v;
+}
+
 // The pairing frame is {"type":"auth.pair","payload":{"method":"code","code":"482913",...}} (remote/protocol): a bare key "code" is not
 // secret in general (error codes, "code=storage.io"), but with 4-8 digits as its value it is the pairing code or a PIN.
 bool isPairCodeField(const QString& key, QString value) {
     if (normalisedKey(key) != QLatin1String("code")) return false;
-    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
-        value = value.mid(1, value.size() - 2);
+    value = unquoted(value);
     if (value.size() < 4 || value.size() > 8) return false;
     for (const QChar c : value)
         if (!c.isDigit()) return false;
@@ -89,15 +105,13 @@ bool isPairCodeField(const QString& key, QString value) {
 bool isHashLikeField(const QString& key, QString value) {
     const QString k = normalisedKey(key);
     if (!endsWithAny(k, {"hash", "sha256", "digest"})) return false;
-    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
-        value = value.mid(1, value.size() - 2);
+    value = unquoted(value);
     static const QRegularExpression b64(QStringLiteral("^[A-Za-z0-9+/_-]{16,}={0,2}$"));
     return b64.match(value).hasMatch();
 }
 
 bool isMarker(QString value) {
-    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
-        value = value.mid(1, value.size() - 2);
+    value = unquoted(value);
     return value.startsWith(QLatin1String("[redacted"));
 }
 
@@ -144,9 +158,8 @@ QString redactKeyValues(const QString& text) {
             continue;
         if (isMarker(value)) continue;  // already redacted: keeps redact() idempotent
         out += text.mid(last, m.capturedStart(3) - last);
-        if (value.startsWith(QLatin1Char('"'))) out += QStringLiteral("\"") + kMarker + QStringLiteral("\"");
-        else if (value.startsWith(QLatin1Char('\''))) out += QStringLiteral("'") + kMarker + QStringLiteral("'");
-        else out += kMarker;
+        const QString quote = value.left(openingQuoteAt(value) + 1);  // empty, " or ', or the escaped form
+        out += quote + kMarker + quote;
         last = m.capturedEnd(3);
     }
     return out + text.mid(last);

@@ -12,6 +12,7 @@
 #include <QThread>
 
 #include <functional>
+#include <utility>
 #include <memory>
 
 #include "common/clock.h"
@@ -443,6 +444,78 @@ private slots:
         rig.fs->clearFailures();
         QVERIFY(s->authorize(QStringLiteral("4321")).granted());
         QCOMPARE(s->pinState(), PinState::Set);
+    }
+
+    // "Busy" answers (the attempt could not be recorded, the PIN was never checked) must not add up to a lockout.
+    void busyAnswersDoNotLockTheOperatorOut() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
+        for (int i = 0; i < kPinMaxFailures + 2; ++i) {
+            const PinResult r = s->authorize(QStringLiteral("4321"));
+            QCOMPARE(r.outcome, PinOutcome::StorageError);
+            QCOMPARE(r.code, std::string(storage::kErrTransient));
+        }
+        rig.fs->clearFailures();
+        QCOMPARE(s->pinLockedForMs(), std::int64_t(0));
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(rig.failuresOnDisk(), 0);
+    }
+
+    // secrets.json is gone (quarantined, deleted) and its last-good copy cannot be read right now: fail closed, never "no PIN".
+    void missingMainWithUnreadableLastGoodStaysClosed() {
+        for (const int win32 : {8, 1450, 4, 170, 21, 32}) {
+            Rig rig;
+            QVERIFY(rig.store()->setPin(QStringLiteral("4321"), QString()).granted());
+            QVERIFY(rig.fs->remove(kPath).ok());
+            rig.fs->injectFailure(Op::ReadAll, kPath + QStringLiteral(".last-good"),
+                                  storage::detail::classifyWin32Error(static_cast<unsigned long>(win32)), 1000000);
+            auto s = rig.store();
+            QCOMPARE(s->pinState(), PinState::Unavailable);
+            QVERIFY(!s->authorize(QString()).granted());
+            QVERIFY(!s->setPin(QStringLiteral("9999"), QString()).granted());
+            rig.fs->clearFailures();
+            QCOMPARE(s->pinState(), PinState::Set);
+            QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        }
+    }
+
+    // The realistic Windows lock: reads work, the rename onto secrets.json fails (antivirus handle without FILE_SHARE_DELETE).
+    void gateCallsReturnWithin50msWhenOnlyTheReplaceIsLocked() {
+        Rig rig;
+        PairedDevice phone;
+        {
+            auto s = rig.store();
+            QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+            phone = s->addDevice(QStringLiteral("هاتف")).value();
+        }
+        SleepingFileOps sleepy(*rig.fs);
+        storage::DurableFiles files(sleepy);
+        SecretsStore s(files, kPath, rig.clock, rig.rnd, fastOptions());
+        QVERIFY(s.load().ok());
+        const QByteArray mainBefore = rig.fs->readAll(kPath).value();
+        rig.fs->injectFailure(Op::Replace, kPath, storage::kErrTransient, 1000000);
+        rig.fs->resetCounters();
+        const QVector<std::pair<const char*, std::function<bool()>>> calls = {
+            {"authorize", [&] { return s.authorize(QStringLiteral("4321")).code == storage::kErrTransient; }},
+            {"setPin", [&] { return s.setPin(QStringLiteral("5678"), QStringLiteral("4321")).code == storage::kErrTransient; }},
+            {"clearPin", [&] { return s.clearPin(QStringLiteral("4321")).code == storage::kErrTransient; }},
+            {"addDevice", [&] { return s.addDevice(QStringLiteral("آخر")).error().code == storage::kErrTransient; }},
+            {"revokeDevice", [&] { return s.revokeDevice(phone.info.id).error().code == storage::kErrTransient; }},
+        };
+        for (const auto& c : calls) {
+            QElapsedTimer t;
+            t.start();
+            const bool asExpected = c.second();
+            const qint64 ms = t.elapsed();
+            QVERIFY2(asExpected, c.first);
+            QVERIFY2(ms < 50, qPrintable(QStringLiteral("%1 took %2 ms").arg(QLatin1String(c.first)).arg(ms)));
+        }
+        QVERIFY(rig.fs->pauses().isEmpty());
+        QCOMPARE(rig.fs->readAll(kPath).value(), mainBefore);  // main never replaced (last-good may have been refreshed)
+        rig.fs->clearFailures();
+        QVERIFY(s.authorize(QStringLiteral("4321")).granted());
     }
 
     void retryIsScheduledWithBackoff() {

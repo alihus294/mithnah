@@ -294,6 +294,21 @@ private slots:
         QCOMPARE(fs.readAll(kConfig + QStringLiteral(".last-good")).value(), newer);
     }
 
+    // The scheduled re-read runs on the UI thread and is repeated anyway: one try, no pause (the wall's clock must not freeze).
+    void retryNeverPauses() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("رئيسي"))));
+        fs.putDurable(kConfig + QStringLiteral(".last-good"), bytesOf(namedConfig(QStringLiteral("احتياطي"))));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrTransient, 100000);
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::Degraded);
+        fs.resetCounters();
+        QVERIFY(!rig.store.retryNow());
+        QVERIFY(fs.pauses().isEmpty());
+        QCOMPARE(rig.store.state(), LoadState::Degraded);
+    }
+
     void degradedOldLastGoodIsMigratedInMemoryOnly() {
         MemoryFileOps fs;
         fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("x"))));

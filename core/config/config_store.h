@@ -114,10 +114,10 @@ public:
     /// True in Degraded, and in Unavailable caused by a read error: a re-read of the main file is pending.
     bool retryPending() const { return retryPending_; }
     /// Milliseconds until retryIfDue() will re-read (0 = due now; -1 = nothing pending). For the caller's single-shot timer: core
-    /// owns no timer (CONVENTIONS), the app's main loop calls retryIfDue() when this elapses (or on any tick).
+    /// does not own a timer here (it reads time only through the injected Clock); the app calls retryIfDue() when this elapses.
     std::int64_t retryDueInMs() const;
     /// Re-reads the main file when a retry is pending and due (clock rollback counts as due). Returns true when the store left
-    /// Degraded/Unavailable. A failed retry changes nothing shown and doubles the wait.
+    /// Degraded/Unavailable. A failed retry changes nothing shown and doubles the wait. One try, no pause (UI thread).
     bool retryIfDue();
     /// The same, ignoring the backoff (the "try again" button of an error panel).
     bool retryNow();

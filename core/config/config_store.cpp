@@ -86,6 +86,7 @@ bool ConfigStore::retryNow() {
     if (!retryPending_) return false;
     storage::ReadOptions opts;
     opts.serveDegraded = true;
+    opts.retry = storage::RetryPolicy::noWait();  // UI thread, and repeated on schedule anyway: no pause here
     lastReadAtMs_ = clock_.nowUtc().ms;
     const common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator(), opts);
     const bool stillUnreadable = r ? r.value().degraded

@@ -102,7 +102,8 @@ public:
     DurableFiles& operator=(const DurableFiles&) = delete;
 
     /// Reads `path` (see the file comment). Errors: kErrNotFound (neither copy exists), kErrCorrupt (no intact copy),
-    /// kErrTransient, kErrIo, kErrNoSpace (the main file's read error, ruling 4). A null validator judges every byte sequence Intact.
+    /// kErrTransient, kErrIo, kErrNoSpace (the main file's read error, ruling 4; or last-good's when main is missing).
+    /// A null validator judges every byte sequence Intact.
     common::Result<DurableRead> readDurable(const QString& path, const Validator& validator = Validator(),
                                             const ReadOptions& options = ReadOptions());
     /// Replaces `path` with `bytes` durably (see the file comment). `bytes` must be judged Intact by `validator`

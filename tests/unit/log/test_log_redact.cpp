@@ -243,7 +243,9 @@ private slots:
             const QString indented = QString(compact).replace(QLatin1String(","), QLatin1String(",\n    "))
                                          .replace(QLatin1String("\":"), QLatin1String("\": "));
             const QString logLine = QStringLiteral("event=x hash=%1 tokenSha256=%2 salt=%3").arg(hash, tok, salt);
-            for (const QString& text : {compact, indented, logLine}) {
+            // QDebug without noquote() escapes the quotes: {\"salt\":\"...\"}
+            const QString escaped = QString(compact).replace(QLatin1String("\""), QLatin1String("\\\""));
+            for (const QString& text : {compact, indented, logLine, escaped}) {
                 const QString out = redact(text);
                 for (const QString& secret : {salt, hash, tok}) {
                     QVERIFY2(!out.contains(secret), qPrintable(out));

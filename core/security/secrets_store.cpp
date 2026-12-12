@@ -329,7 +329,10 @@ PinResult SecretsStore::attempt(const QString& pin) {
     recordFailure(next.attempts, now);
     const common::Status counted = save(next);
     if (!counted.ok()) {
-        model_.attempts = next.attempts;  // deny, and still count it in memory
+        // Deny. The PIN was not checked, so nothing was learnt. A lock (storage.transient, ruling 7: one try, no pause) is not
+        // counted at all: an antivirus scan must not lock the operator out with "busy" answers. Other write failures still count
+        // in memory, as before.
+        if (counted.error().code != storage::kErrTransient) model_.attempts = next.attempts;
         qCWarning(lcSecurity).noquote().nospace() << "event=pin.attempt result=denied reason=storage";
         return outcome(PinOutcome::StorageError, counted.error().code.c_str());
     }
