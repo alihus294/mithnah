@@ -223,6 +223,45 @@ private slots:
         }
     }
 
+    // Review A: the same three values outside a plain key=value: after a bare word (qDebug() << "salt" << x), after an arrow, inside an
+    // array or a QByteArray(...), or alone.
+    void base64SecretsWithoutAKeyNeverSurvive() {
+        std::mt19937 gen(4242);
+        auto b64 = [&](int n, bool url) {
+            QByteArray raw(n, 0);
+            for (char& c : raw) c = static_cast<char>(gen() & 0xff);
+            return QString::fromLatin1(raw.toBase64(url ? QByteArray::Base64UrlEncoding : QByteArray::Base64Encoding));
+        };
+        const QStringList templates = {
+            QStringLiteral("salt \"%1\""), QStringLiteral("hash \"%1\""), QStringLiteral("token hash %1"), QStringLiteral("hash -> %1"),
+            QStringLiteral("\"salt\":[\"%1\"]"), QStringLiteral("\\\"salt\\\": [\\\"%1\\\"]"), QStringLiteral("hash=QByteArray(\"%1\")"),
+            QStringLiteral("salt: (\"%1\")"), QStringLiteral("pbkdf2 salt QByteArray(\"%1\") done"), QStringLiteral("tokenSha256 '%1'"),
+            QStringLiteral("args=[\"hash=%1\"]"), QStringLiteral("data=QByteArray(\"%1\")"), QStringLiteral("SALT = [%1]"),
+            QStringLiteral("stored %1 read"), QStringLiteral("%1")};
+        for (int round = 0; round < 200; ++round) {
+            for (const QString& secret : {b64(16, false), b64(32, false), b64(16, true), b64(32, true)}) {
+                for (const QString& t : templates) {
+                    // Url-safe base64 without any word next to it keeps its older rule (40+ characters, digits and both cases).
+                    const bool bare = !t.contains(QLatin1String("salt"), Qt::CaseInsensitive) && !t.contains(QLatin1String("hash")) && !t.contains(QLatin1String("Sha"));
+                    if (bare && (secret.contains(QLatin1Char('-')) || secret.contains(QLatin1Char('_')))) continue;
+                    const QString out = redact(t.arg(secret));
+                    for (int i = 0; i + 12 <= secret.size(); ++i)
+                        QVERIFY2(!out.contains(secret.mid(i, 12)), qPrintable(t + QStringLiteral(" | ") + secret + QStringLiteral(" | ") + out));
+                    QCOMPARE(redact(out), out);
+                }
+            }
+        }
+    }
+
+    void ordinaryTextNextToThoseWordsStays() {
+        for (const char* text : {"hash mismatch_in_some_file", "salt length=16", "token expired_by_the_wall_clock", "hash of /opt/mithnah/app/content.pack",
+                                 "event=update.verify sha256 ok", "secret question", "token bucket refilled=20", "digest algorithm pbkdf2-hmac-sha256",
+                                 "args=[\"--kiosk\"] n=3", "files=[\"a.json\",\"b.json\"]", "size=QSize(1920, 1080)", "name=QString(\"x\")",
+                                 "hash algorithm: HmacSha", "path=C:/Users/Mosque/AppData/Roaming/Mithnah/config.json"}) {
+            QCOMPARE(redact(QString::fromLatin1(text)), QString::fromLatin1(text));
+        }
+    }
+
     // Ruling 8: the exact shape of secrets.json (standard base64 salt / hash / tokenSha256, '+' '/' '=' included) never survives,
     // compact or indented, and redaction stays idempotent. Values of hash-named keys that are not base64 are kept.
     void secretsJsonBase64ValuesNeverSurvive() {

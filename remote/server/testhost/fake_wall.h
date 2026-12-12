@@ -39,6 +39,7 @@ struct WallOptions {
     QString packPath;        ///< empty: a small built-in library
     QString contentDir;
     remote::RemoteOptions remote;
+    storage::FileOps* fileOps = nullptr;  ///< what the stores write through; null: the real one (a test can put a lock in between)
 };
 
 class FakeWall final : public remote::WallBridge {

@@ -139,6 +139,8 @@ public:
         return ::stat(nativePath(path).constData(), &st) == 0;
     }
 
+    common::Result<QStringList> listFiles(const QString& dir) override { return detail::listFilesWithQt(dir); }
+
     void pause(int ms) override {
         struct timespec ts;
         ts.tv_sec = ms / 1000;

@@ -358,6 +358,97 @@ private slots:
         QCOMPARE(rig.store.config().mosqueName, QStringLiteral("محفوظ"));
     }
 
+    // Review A, B1: main corrupt, last-good locked for a moment at start. The newest settings are in last-good: an older daily backup
+    // must not be written over them.
+    void corruptMainWithUnreadableLastGoodWaitsInsteadOfRestoringABackup() {
+        for (const char* code : {storage::kErrTransient, storage::kErrIo}) {
+            MemoryFileOps fs;
+            auto clk = clockAt();
+            {
+                Rig rig(fs, clk);
+                rig.store.load();
+                QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("قديم"); }).ok());  // the daily backup
+                QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("الأحدث"); }).ok());
+                QVERIFY(rig.store.update([](Config& c) { c.hideAsr = true; }).ok());  // last-good: name الأحدث
+            }
+            fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+            fs.injectFailure(MemoryFileOps::Op::ReadAll, storage::DurableFiles::lastGoodPath(kConfig), code, 100000);
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::Unavailable);
+            QVERIFY(rig.store.retryPending());
+            QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideIsha = true; })), std::string(kErrUnavailable));
+            QCOMPARE(fs.readAll(kConfig).value(), QByteArrayLiteral("{torn"));  // nothing restored, nothing reset
+            fs.clearFailures();
+            QVERIFY(rig.store.retryNow());
+            QCOMPARE(rig.store.state(), LoadState::RestoredFromLastGood);
+            QCOMPARE(rig.store.config().mosqueName, QStringLiteral("الأحدث"));
+        }
+    }
+
+    // Phase 7: a file held by another program is "busy", not a fault; and it never freezes the UI thread for more than 250 ms.
+    void lockedFileIsBusy() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("قديم"))));
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        QSignalSpy spy(&rig.store, &ConfigStore::changed);
+        fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrTransient, 100000);
+        fs.resetCounters();
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); })), std::string(storage::kErrTransient));
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("قديم"));
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(!rig.store.canUndo());
+        int total = 0;
+        for (int ms : fs.pauses()) total += ms;
+        QVERIFY2(total > 0 && total <= kMaxSavePauseMs, qPrintable(QString::number(total)));
+        fs.clearFailures();
+        QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
+    }
+
+    void oneSaveNeverPausesLongerThanItsBudget_data() {
+        QTest::addColumn<int>("perStep");
+        QTest::addColumn<bool>("saved");
+        // every file operation of the save fails this many times before it works (each step alone stays inside its own retries)
+        QTest::newRow("each step once") << 1 << true;
+        QTest::newRow("each step twice") << 2 << false;
+        QTest::newRow("each step four times") << 4 << false;
+    }
+    void oneSaveNeverPausesLongerThanItsBudget() {
+        QFETCH(int, perStep);
+        QFETCH(bool, saved);
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("قديم"))));
+        auto clk = clockAt();
+        Rig rig(fs, clk);
+        rig.store.load();
+        clk.advanceMs(common::kMsPerDay);  // a new day: the save also makes a daily backup
+        const QString lastGood = storage::DurableFiles::lastGoodPath(kConfig);
+        using Op = MemoryFileOps::Op;
+        fs.injectFailure(Op::ReadAll, kConfig, storage::kErrTransient, perStep);
+        fs.injectFailure(Op::Create, storage::DurableFiles::tempPath(lastGood), storage::kErrTransient, perStep);
+        fs.injectFailure(Op::Replace, lastGood, storage::kErrTransient, perStep);
+        fs.injectFailure(Op::Create, storage::DurableFiles::tempPath(kConfig), storage::kErrTransient, perStep);
+        fs.injectFailure(Op::Replace, kConfig, storage::kErrTransient, perStep);
+        for (int k = 0; k < 7; ++k) {
+            const QString slot = QStringLiteral("/data/backups/config.daily-%1.json").arg(k);
+            fs.injectFailure(Op::ReadAll, slot, storage::kErrTransient, perStep);
+            fs.injectFailure(Op::Create, storage::DurableFiles::tempPath(slot), storage::kErrTransient, perStep);
+        }
+        fs.resetCounters();
+        const auto r = rig.store.update([](Config& c) { c.hideAsr = true; });
+        QCOMPARE(codeOf(r), saved ? std::string("<ok>") : std::string(storage::kErrTransient));
+        int total = 0;
+        for (int ms : fs.pauses()) total += ms;
+        QVERIFY2(total <= kMaxSavePauseMs, qPrintable(QStringLiteral("one save paused %1 ms").arg(total)));
+        // Later saves finish what the budget left out, the daily backup included.
+        fs.clearFailures();
+        QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
+        QCOMPARE(fs.readAll(kConfig).value(), bytesOf(rig.store.config()));
+        ConfigBackups backups(rig.files, QStringLiteral("/data/backups"), [](const QString&) { return true; });
+        QVERIFY(backups.hasDaily(clk.read().wall.date));
+    }
+
     void retryAfterClockRollbackIsDue() {
         MemoryFileOps fs;
         fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("a"))));

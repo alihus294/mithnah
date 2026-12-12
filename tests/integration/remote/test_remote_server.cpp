@@ -12,6 +12,7 @@
 #include "fake_wall.h"
 #include "remote/server/address_watch.h"
 #include "remote/server/protocol.h"
+#include "storage/atomic_file.h"
 
 using namespace mithnah;
 using namespace mithnah::remote;
@@ -97,17 +98,43 @@ QString codeOf(const QJsonObject& reply) {
 }
 QJsonObject payloadOf(const QJsonObject& reply) { return reply.value(QStringLiteral("payload")).toObject(); }
 
+/// The real disk, with a switch that makes every rename onto `target` fail as a lock or a full disk would.
+class GatedFileOps final : public storage::FileOps {
+public:
+    common::Result<QByteArray> readAll(const QString& p) override { return real_.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override { return real_.createTruncate(p); }
+    common::Status replace(const QString& a, const QString& b) override {
+        if (failWith != nullptr && b.endsWith(target)) return common::Status::failure(failWith, "gated");
+        return real_.replace(a, b);
+    }
+    common::Status syncDir(const QString& d) override { return real_.syncDir(d); }
+    common::Status remove(const QString& p) override { return real_.remove(p); }
+    bool exists(const QString& p) override { return real_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real_.listFiles(d); }
+    void pause(int ms) override {
+        pausedMs += ms;
+        real_.pause(ms);
+    }
+    QString target;
+    const char* failWith = nullptr;
+    int pausedMs = 0;
+
+private:
+    storage::FileOps& real_ = storage::platformFileOps();
+};
+
 struct Wall {
     QTemporaryDir dir;
     std::unique_ptr<FakeWall> wall;
     QVector<QHostAddress> addresses;
 
-    explicit Wall(const RemoteLimits& limits = RemoteLimits()) : limits_(limits) { start(); }
+    explicit Wall(const RemoteLimits& limits = RemoteLimits(), storage::FileOps* fileOps = nullptr) : limits_(limits), fileOps_(fileOps) { start(); }
     void start(quint16 port = 0) {
         wall.reset();
         testhost::WallOptions o;
         o.dataDir = dir.path();
         o.contentDir = QStringLiteral(MITHNAH_CONTENT_DIR);
+        o.fileOps = fileOps_;
         o.remote.port = port;
         o.remote.limits = limits_;
         o.remote.addresses = [this] { return addresses; };
@@ -120,6 +147,7 @@ struct Wall {
 
 private:
     RemoteLimits limits_;
+    storage::FileOps* fileOps_;
 };
 
 /// A paired phone, snapshot received. Opens the pairing screen when needed.
@@ -489,6 +517,27 @@ private slots:
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 1}})), QStringLiteral("library.result"));
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("state.get"))), QStringLiteral("state.snapshot"));
         QVERIFY(p.phone->waitFor(QStringLiteral("state.snapshot")).contains(QStringLiteral("rev")));
+    }
+
+    // Phase 7: config.json held by another program is "busy" for the phone, a full disk is a fault; neither changes the wall, and the
+    // UI thread (the server runs on it) waits 250 ms at most.
+    void lockedConfigIsBusy() {
+        GatedFileOps disk;
+        Wall w(RemoteLimits(), &disk);
+        const Paired p = pair(w);
+        const QString before = w->config().config().announcementText;
+        disk.target = QStringLiteral("/config.json");
+        disk.failWith = storage::kErrTransient;
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("announcement.set"), {{"text", "x"}})), QStringLiteral("busy"));
+        QVERIFY2(disk.pausedMs > 0 && disk.pausedMs <= 250, qPrintable(QString::number(disk.pausedMs)));
+        QCOMPARE(w->config().config().announcementText, before);
+        disk.failWith = storage::kErrNoSpace;
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("announcement.set"), {{"text", "x"}})), QStringLiteral("internal"));
+        disk.failWith = nullptr;
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("announcement.set"), {{"text", "x"}})), QStringLiteral("ack"));
+        OK_OUTGOING(w);
     }
 
     void timeSync() {

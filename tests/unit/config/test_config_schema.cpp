@@ -155,6 +155,33 @@ private slots:
         QVERIFY(!d.features.kioskLock && !d.features.qiblaDisplay && !d.features.announcementBanner);
     }
 
+    // Phase 7: optional, so a schema 3 file written before it stays valid, silently.
+    void updateAutoIsOptionalAndDefaultsToOn() {
+        QJsonObject j = defaultsJson();
+        QCOMPARE(j.value(QStringLiteral("update")).toObject().value(QStringLiteral("auto")), QJsonValue(true));
+        j.remove(QStringLiteral("update"));
+        ParseOutcome p = parseConfig(j);
+        QCOMPARE(p.issues, QStringList());
+        QVERIFY(p.config.updateAuto);
+        j.insert(QStringLiteral("update"), QJsonObject());
+        p = parseConfig(j);
+        QCOMPARE(p.issues, QStringList());
+        QVERIFY(p.config.updateAuto);
+        j.insert(QStringLiteral("update"), QJsonObject{{"auto", false}});
+        p = parseConfig(j);
+        QCOMPARE(p.issues, QStringList());
+        QVERIFY(!p.config.updateAuto);
+        QVERIFY(parseConfig(configToJson(p.config)).config == p.config);
+        QVERIFY(!(p.config == defaultConfig()));
+        for (const QJsonValue& bad : {QJsonValue(QJsonObject{{"auto", "no"}}), QJsonValue(QJsonObject{{"auto", QJsonValue::Null}}), QJsonValue(1), QJsonValue(QJsonValue::Null)}) {
+            j.insert(QStringLiteral("update"), bad);
+            p = parseConfig(j);
+            QCOMPARE(p.issues, QStringList{QStringLiteral("update.auto")});
+            QVERIFY(p.config.updateAuto);
+        }
+        QVERIFY(allLeafKeys().contains(QStringLiteral("update.auto")));
+    }
+
     // Every key of the old config (spec-domain.md "Config rules") is in v3, or is dropped by a named ruling.
     void everySpecKeyIsCarriedOrDroppedByRuling() {
         const QStringList specKeys = {"schemaVersion", "location", "method", "madhab", "fiqh", "marja", "onboardingCompleted",

@@ -53,6 +53,7 @@ const Label kLabels[] = {
     {"occasionOverride", "وضع المناسبة"},
     {"imamList", "قائمة الأئمة"},
     {"textSize", "حجم الخط"},
+    {"update.auto", "التحديث التلقائي"},
 };
 
 // PRAYER_LABELS_AR, byte for byte.
@@ -103,7 +104,7 @@ void flattenInto(FlatConfig& out, const QString& prefix, const QJsonObject& obj)
     for (auto it = obj.begin(); it != obj.end(); ++it) {
         const QString k = prefix + it.key();
         const bool nested = it.value().isObject() && (k == QLatin1String("location") || k == QLatin1String("adjustmentsMinutes") ||
-                                                       k == QLatin1String("features"));
+                                                       k == QLatin1String("features") || k == QLatin1String("update"));
         if (nested) flattenInto(out, k + QLatin1Char('.'), it.value().toObject());
         else out.insert(k, it.value());
     }

@@ -310,7 +310,7 @@ RemoteServer::Reply RemoteServer::changeConfig(const char* field, const std::fun
     qCWarning(lcRemote).noquote().nospace() << "event=remote.config result=failed code=" << QString::fromStdString(code)
                                             << " support=" << errors::describe(changed.error()).supportNumber;
     // The file cannot be written at the moment (locked, still being re-read): try again later. Anything else is a fault.
-    return refusal(code == config::kErrUnavailable || code == config::kErrReadOnly || code == config::kErrNotLoaded ? ErrorCode::Busy : ErrorCode::Internal);
+    return refusal(code == storage::kErrTransient || code == config::kErrUnavailable || code == config::kErrReadOnly || code == config::kErrNotLoaded ? ErrorCode::Busy : ErrorCode::Internal);
 }
 
 RemoteServer::Reply RemoteServer::cmdAnnouncement(const Command& c) {

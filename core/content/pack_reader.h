@@ -7,8 +7,8 @@
 // renames the app folder is never blocked by this reader.
 //
 // The reader is TOTAL: a damaged, truncated, hostile or newer pack gives an error value (codes in pack_errors), never a crash, an
-// out-of-range read or a huge allocation. In particular the 4-byte length prefix qUncompress() trusts is compared with the index'
-// rawSize and a cap before anything is inflated.
+// out-of-range read or a huge allocation. In particular the 4-byte length prefix is compared with the index' rawSize and a cap
+// before anything is inflated, and inflation writes into a buffer of exactly that size: a stream that goes on is cut off there.
 //
 // Checks at open: magic "MPCK", version 1, flags 0 (a non-zero flag is refused), header/index agreement, the index blob ends exactly at
 // the end of the file, every record's blob lies inside [32, indexOffset), ids are plain [A-Za-z0-9-] (an id can never act as a path),

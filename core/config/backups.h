@@ -34,6 +34,7 @@ struct BackupRead {
     QString path;
 };
 
+/// `retry` of every call: the caller's backoff; a save passes one with a PauseBudget so the backups share its 250 ms.
 class ConfigBackups {
 public:
     ConfigBackups(storage::DurableFiles& files, QString backupDir, EnsureDir ensureDir);
@@ -42,20 +43,23 @@ public:
     QString preMigrationPath(int fromVersion) const;
 
     /// True when one of the daily slots holds a backup taken on `day`.
-    bool hasDaily(const common::CivilDate& day);
+    bool hasDaily(const common::CivilDate& day, const storage::RetryPolicy& retry = storage::RetryPolicy());
     /// Writes today's backup into the slot chosen as described in the file comment (the slot already holding `day`, if any).
-    common::Status writeDaily(const QJsonObject& config, const common::CivilDate& day);
-    common::Status writePreMigration(const QJsonObject& originalConfig, int fromVersion, const common::CivilDate& day);
+    common::Status writeDaily(const QJsonObject& config, const common::CivilDate& day,
+                              const storage::RetryPolicy& retry = storage::RetryPolicy());
+    common::Status writePreMigration(const QJsonObject& originalConfig, int fromVersion, const common::CivilDate& day,
+                                     const storage::RetryPolicy& retry = storage::RetryPolicy());
     /// The newest readable daily backup whose config schemaVersion lies in [minVersion, maxVersion], or nothing.
     std::optional<BackupRead> newestDaily(int minVersion, int maxVersion);
 
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
-    common::Status write(const QString& path, const QJsonObject& config, const char* reason, const common::CivilDate& day);
-    std::optional<BackupRead> read(const QString& path);
+    common::Status write(const QString& path, const QJsonObject& config, const char* reason, const common::CivilDate& day,
+                         const storage::RetryPolicy& retry);
+    std::optional<BackupRead> read(const QString& path, const storage::RetryPolicy& retry);
     /// The slot for a backup of `day` (see the file comment).
-    int chooseDailySlot(const common::CivilDate& day);
+    int chooseDailySlot(const common::CivilDate& day, const storage::RetryPolicy& retry);
 
     storage::DurableFiles& files_;
     QString dir_;

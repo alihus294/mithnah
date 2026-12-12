@@ -118,6 +118,15 @@ bool MemoryFileOps::exists(const QString& path) {
     return volatileDirs_.value(parentOf(path)).contains(path);
 }
 
+common::Result<QStringList> MemoryFileOps::listFiles(const QString& dir) {
+    common::Status s = enter(Op::List, dir);
+    if (!s) return s.error();
+    if (!volatileDirs_.contains(dir)) return common::Error{kErrNotFound, "no such directory: " + dir.toStdString()};
+    QStringList out;
+    for (const QString& path : volatileDirs_.value(dir).keys()) out.append(path.mid(path.lastIndexOf(QLatin1Char('/')) + 1));
+    return out;
+}
+
 void MemoryFileOps::pause(int ms) { pauses_.append(ms); }
 
 void MemoryFileOps::putDurable(const QString& path, const QByteArray& bytes) {

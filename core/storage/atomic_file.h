@@ -34,6 +34,10 @@
 // sequence Intact, so garbage could become last-good); the validator runs under the file's lock and must not call back into
 // DurableFiles.
 //
+// Phase 7 (review A, B1): a last-good copy that exists but cannot be read right now is never taken for "no intact copy". With a
+// corrupt or missing main, readDurable returns last-good's own read error, so a store stays closed and retries instead of restoring
+// an older backup over settings that are still on the disk.
+//
 // Calls are synchronous and, per file, serialised: one DurableFiles object (built once in main() and passed by reference) holds one
 // lock per canonical path, so two writes of the same file never interleave, from any thread. Different files proceed independently.
 #pragma once
@@ -60,14 +64,23 @@ enum class Verdict {
 };
 using Validator = std::function<Verdict(const QByteArray&)>;
 
+/// A total of retry pauses shared by several storage calls: one user action (a config save is up to four durable calls of several
+/// steps each) may not add up the backoff of every step. Lives on the caller's stack for the duration of that action.
+struct PauseBudget {
+    int remainingMs = 0;
+};
+
 /// Retry of transient errors: `attempts` tries in total, pauses initialDelayMs, x2 each time, capped at maxDelayMs.
 /// Default: 5 tries, 50 + 100 + 200 + 400 ms = 750 ms at most before kErrTransient is reported.
 struct RetryPolicy {
     int attempts = 5;
     int initialDelayMs = 50;
     int maxDelayMs = 1000;
+    /// When set, every pause is taken out of this budget (the last one is shortened to what is left); at zero a transient error is
+    /// reported at once. Must outlive the calls made with this policy.
+    PauseBudget* budget = nullptr;
     /// One try, no pause: for calls on the UI thread that must return at once (PIN gates, ruling 7). The caller schedules the retry.
-    static RetryPolicy noWait() { return RetryPolicy{1, 0, 0}; }
+    static RetryPolicy noWait() { return RetryPolicy{1, 0, 0, nullptr}; }
 };
 
 /// Per-call options of readDurable.
@@ -102,7 +115,7 @@ public:
     DurableFiles& operator=(const DurableFiles&) = delete;
 
     /// Reads `path` (see the file comment). Errors: kErrNotFound (neither copy exists), kErrCorrupt (no intact copy),
-    /// kErrTransient, kErrIo, kErrNoSpace (the main file's read error, ruling 4; or last-good's when main is missing).
+    /// kErrTransient, kErrIo, kErrNoSpace (the main file's read error, ruling 4; or last-good's when main is missing or corrupt).
     /// A null validator judges every byte sequence Intact.
     common::Result<DurableRead> readDurable(const QString& path, const Validator& validator = Validator(),
                                             const ReadOptions& options = ReadOptions());

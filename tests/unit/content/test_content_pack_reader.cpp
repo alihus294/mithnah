@@ -7,7 +7,12 @@
 
 #include "content/pack_reader.h"
 #include "content/search.h"
+#include "miniz.h"
 #include "pack_test_util.h"
+
+#ifdef Q_OS_LINUX
+#include <sys/resource.h>
+#endif
 
 using namespace mithnah::content;
 using packtest::TestDeck;
@@ -34,6 +39,32 @@ QVector<TestDeck> sample() {
     TestDeck zi = deck(QStringLiteral("ashura"), QStringLiteral("زيارة عاشوراء"), QStringLiteral("ziyarah"));
     zi.reviewed = true;
     return {deck(QStringLiteral("kumayl"), QStringLiteral("دعاء كُميل")), zi, hidden};
+}
+
+/// A qCompress() blob that declares `declared` bytes and inflates to `real` spaces. Streamed: the test itself never holds them.
+QByteArray bomb(quint32 declared, qint64 real) {
+    QByteArray out;
+    for (int shift : {24, 16, 8, 0}) out.append(static_cast<char>((declared >> shift) & 0xFF));
+    mz_stream z = {};
+    if (mz_deflateInit(&z, MZ_BEST_COMPRESSION) != MZ_OK) return QByteArray();
+    const QByteArray chunk(1 << 20, ' ');
+    QByteArray packed(1 << 16, 0);
+    int rc = MZ_OK;
+    for (qint64 left = real; rc != MZ_STREAM_END;) {
+        if (z.avail_in == 0 && left > 0) {
+            const qint64 n = qMin<qint64>(left, chunk.size());
+            z.next_in = reinterpret_cast<const unsigned char*>(chunk.constData());
+            z.avail_in = static_cast<unsigned int>(n);
+            left -= n;
+        }
+        z.next_out = reinterpret_cast<unsigned char*>(packed.data());
+        z.avail_out = static_cast<unsigned int>(packed.size());
+        rc = mz_deflate(&z, left == 0 ? MZ_FINISH : MZ_NO_FLUSH);
+        if (rc != MZ_OK && rc != MZ_STREAM_END) return QByteArray();
+        out.append(packed.constData(), packed.size() - static_cast<int>(z.avail_out));
+    }
+    mz_deflateEnd(&z);
+    return out;
 }
 
 QString code(const mithnah::common::Error& e) { return QString::fromStdString(e.code); }
@@ -372,6 +403,60 @@ private slots:
         auto r2 = PackReader::fromBytes(packtest::build(v));
         QVERIFY(r2.ok());
         QVERIFY(!r2.value().loadDeck(v[1].id).ok());
+    }
+
+    // Review A: a small blob that declares an honest-looking size and inflates to 256 MB. Refused without ever holding that much.
+    void inflationIsBoundedByTheDeclaredSize() {
+        constexpr qint64 kReal = 256LL << 20;
+        const QVector<TestDeck> decks = sample();
+        const QByteArray blob = bomb(static_cast<quint32>(decks[0].raw.size()), kReal);
+        QVERIFY(blob.size() > 1000 && blob.size() < (1 << 20));
+        // One deck whose record is true except for what the stream does: the header, the bomb, the index.
+        const auto packWith = [&](const QByteArray& deckBlob) {
+            packtest::Options o;
+            o.mutateIndex = [&](QJsonObject& idx) {
+                QJsonArray recs = idx.value(QStringLiteral("decks")).toArray();
+                QJsonObject r = recs.at(0).toObject();
+                r.insert(QStringLiteral("size"), deckBlob.size());
+                recs.replace(0, r);
+                idx.insert(QStringLiteral("decks"), recs);
+            };
+            const QByteArray built = packtest::build({decks[0]}, o);
+            const int oldBlob = qCompress(decks[0].raw, 9).size();
+            QByteArray pack = built.left(32) + deckBlob + built.mid(32 + oldBlob);
+            pack.replace(16, 8, packtest::u64le(static_cast<quint64>(32 + deckBlob.size())));
+            return pack;
+        };
+        auto good = PackReader::fromBytes(packWith(qCompress(decks[0].raw, 9)));
+        QVERIFY(good.ok() && good.value().loadDeck(decks[0].id).ok());  // the construction itself is sound
+        auto r = PackReader::fromBytes(packWith(blob));
+        QVERIFY(r.ok());
+#ifdef Q_OS_LINUX
+        struct rusage before = {};
+        getrusage(RUSAGE_SELF, &before);
+#endif
+        QVERIFY(!r.value().loadDeck(decks[0].id).ok());
+#ifdef Q_OS_LINUX
+        struct rusage after = {};
+        getrusage(RUSAGE_SELF, &after);
+        const long grownMb = (after.ru_maxrss - before.ru_maxrss) / 1024;
+        QVERIFY2(grownMb < 32, qPrintable(QStringLiteral("peak memory grew by %1 MB").arg(grownMb)));
+#endif
+        // the index blob goes through the same door
+        const QByteArray index = bomb(1000, kReal);
+        const QByteArray pack = QByteArray("MPCK") + packtest::u16le(1) + packtest::u16le(0) + packtest::u32le(0) + packtest::u32le(0) +
+                                packtest::u64le(32) + packtest::u64le(static_cast<quint64>(index.size())) + index;
+        QVERIFY(!PackReader::fromBytes(pack).ok());
+        // a claim deflate cannot reach (1032:1) gets no buffer
+        QByteArray liar = qCompress(QByteArray("{}"), 9);
+        liar.replace(0, 4, QByteArray("\x00\x7f\x00\x00", 4));
+        const QByteArray liarPack = QByteArray("MPCK") + packtest::u16le(1) + packtest::u16le(0) + packtest::u32le(0) + packtest::u32le(0) +
+                                    packtest::u64le(32) + packtest::u64le(static_cast<quint64>(liar.size())) + liar;
+        QVERIFY(!PackReader::fromBytes(liarPack).ok());
+#ifdef Q_OS_LINUX
+        getrusage(RUSAGE_SELF, &after);
+        QVERIFY((after.ru_maxrss - before.ru_maxrss) / 1024 < 32);
+#endif
     }
 
     void fuzzedBytesNeverCrash() {

@@ -92,7 +92,7 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
     w->cities_ = &cities.value();
 
     if (!QDir().mkpath(options.dataDir)) return fail(QStringLiteral("data dir"));
-    w->files_ = std::make_unique<storage::DurableFiles>(storage::platformFileOps());
+    w->files_ = std::make_unique<storage::DurableFiles>(options.fileOps != nullptr ? *options.fileOps : storage::platformFileOps());
     w->config_ = std::make_unique<config::ConfigStore>(*w->files_, options.dataDir, w->clock_);
     w->config_->load();
     w->secrets_ = std::make_unique<security::SecretsStore>(*w->files_, options.dataDir + QStringLiteral("/secrets.json"), w->clock_, security::systemRandom());

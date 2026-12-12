@@ -23,9 +23,11 @@
 // retryIfDue() is the scheduled retry (backoff 1 s .. 60 s, retryDueInMs() for the app's timer). A write that hits a lock is
 // denied the same way (PinOutcome::StorageError, code storage.transient). A degraded last-good is never used to authorise.
 //
-// PIN gates are synchronous (no async verification: defect C4). Each attempt is counted BEFORE PBKDF2 runs and persisted first, so
-// cutting the power during the check cannot hide a wrong guess; a correct PIN then clears the log. If that first write fails the
-// attempt is denied (kErrStorage). Lockout check happens before PBKDF2, so a locked-out guess costs no CPU and reveals nothing.
+// PIN gates are synchronous (no async verification: defect C4). Lockout is checked before PBKDF2, so a locked-out guess costs no CPU
+// and reveals nothing. Writes (phase 7 ruling, for slow disks): a correct PIN with no earlier failures writes NOTHING; a correct PIN
+// after failures clears the log (one save); a wrong PIN saves the longer log once, and PinOutcome::Wrong is returned only when that
+// save is durable. If it cannot be saved the answer is StorageError, the guess is counted in memory, and no further PIN is checked
+// until the log has been written: a locked or full disk never gives more than that one guess per start of the app.
 //
 // Main thread only (CONVENTIONS section 6). Signals carry no secret.
 #pragma once
@@ -64,7 +66,7 @@ enum class PinOutcome {
     BadFormat,    ///< setPin: the NEW PIN is not 4-8 ASCII digits; nothing was counted
     NotSet,       ///< clearPin with no PIN set
     Unavailable,  ///< store unavailable (see file comment); code storage.transient when it is only busy (retry scheduled)
-    StorageError, ///< the attempt or the change could not be saved: denied, nothing changed
+    StorageError, ///< the failure log or the change could not be saved: denied, nothing changed
 };
 
 struct PinResult {
@@ -95,7 +97,7 @@ public:
     common::Status load();
 
     PinState pinState();
-    /// The PIN gate. NotSet -> Granted without counting anything; Set -> one counted attempt; Unavailable -> denied.
+    /// The PIN gate. NotSet -> Granted without counting anything; Set -> one attempt (counted when wrong); Unavailable -> denied.
     PinResult authorize(const QString& pin);
     /// Sets or changes the PIN. When a PIN is set, `currentPin` must pass authorize() (counted); when none is set it is ignored.
     PinResult setPin(const QString& newPin, const QString& currentPin);
@@ -165,6 +167,8 @@ private:
     LoadState state_ = LoadState::NotLoaded;
     std::string unavailableCode_;
     Model model_;
+    /// model_.attempts holds a failure the disk does not: nothing is checked before it is saved (see the file comment).
+    bool attemptsUnsaved_ = false;
     QHash<QString, std::int64_t> lastSeenOnDisk_;
     std::int64_t lastLoadAtMs_ = 0;
     std::int64_t retryDelayMs_ = 0;

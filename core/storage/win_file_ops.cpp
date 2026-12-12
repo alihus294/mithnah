@@ -134,6 +134,8 @@ public:
         return GetFileAttributesW(nativePath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
     }
 
+    common::Result<QStringList> listFiles(const QString& dir) override { return detail::listFilesWithQt(dir); }
+
     void pause(int ms) override { Sleep(static_cast<DWORD>(ms)); }
 };
 

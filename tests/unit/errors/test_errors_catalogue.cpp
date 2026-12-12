@@ -174,6 +174,7 @@ ScanResult scanTree(const QString& coreDir) {
             if (area == QLatin1String("mithnah")) continue;  // Qt logging categories ("mithnah.prayer")
             if (isFileSuffix(reason) && !errorContext(l.line)) continue;  // a file name such as config.json
             if (kNotErrorCodes().contains(l.text)) continue;
+            if (l.text == QLatin1String("update.auto")) continue;  // a config field path (core/config/schema.cpp), not a code
             r.codes.insert(l.text);
         }
         for (const QString& area : prefixes) {

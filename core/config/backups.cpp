@@ -60,7 +60,7 @@ storage::Verdict ConfigBackups::judge(const QByteArray& bytes) {
 }
 
 common::Status ConfigBackups::write(const QString& path, const QJsonObject& config, const char* reason,
-                                    const common::CivilDate& day) {
+                                    const common::CivilDate& day, const storage::RetryPolicy& retry) {
     if (ensureDir_ && !ensureDir_(dir_)) {
         return common::Status::failure(storage::kErrIo, "cannot create backup directory " + dir_.toStdString());
     }
@@ -70,11 +70,13 @@ common::Status ConfigBackups::write(const QString& path, const QJsonObject& conf
     w.insert(QStringLiteral("reason"), QString::fromLatin1(reason));
     w.insert(QStringLiteral("day"), dayText(day));
     w.insert(QStringLiteral("config"), config);
-    return files_.writeDurable(path, QJsonDocument(w).toJson(QJsonDocument::Indented), &ConfigBackups::judge);
+    return files_.writeDurable(path, QJsonDocument(w).toJson(QJsonDocument::Indented), &ConfigBackups::judge, retry);
 }
 
-std::optional<BackupRead> ConfigBackups::read(const QString& path) {
-    common::Result<storage::DurableRead> r = files_.readDurable(path, &ConfigBackups::judge);
+std::optional<BackupRead> ConfigBackups::read(const QString& path, const storage::RetryPolicy& retry) {
+    storage::ReadOptions options;
+    options.retry = retry;
+    common::Result<storage::DurableRead> r = files_.readDurable(path, &ConfigBackups::judge, options);
     if (!r) return std::nullopt;
     const QJsonObject o = QJsonDocument::fromJson(r.value().bytes).object();
     const auto day = parseDay(o.value(QStringLiteral("day")).toString());
@@ -82,21 +84,21 @@ std::optional<BackupRead> ConfigBackups::read(const QString& path) {
     return BackupRead{o.value(QStringLiteral("config")).toObject(), *day, path};
 }
 
-bool ConfigBackups::hasDaily(const common::CivilDate& day) {
+bool ConfigBackups::hasDaily(const common::CivilDate& day, const storage::RetryPolicy& retry) {
     for (int k = 0; k < kDailyBackups; ++k) {
-        const auto b = read(dailyPath(k));
+        const auto b = read(dailyPath(k), retry);
         if (b && b->day == day) return true;
     }
     return false;
 }
 
-int ConfigBackups::chooseDailySlot(const common::CivilDate& day) {
+int ConfigBackups::chooseDailySlot(const common::CivilDate& day, const storage::RetryPolicy& retry) {
     std::optional<int> empty;
     std::optional<int> future;
     int oldest = 0;
     std::optional<common::CivilDate> oldestDay;
     for (int k = 0; k < kDailyBackups; ++k) {
-        const auto b = read(dailyPath(k));
+        const auto b = read(dailyPath(k), retry);
         if (!b) {
             if (!empty) empty = k;
             continue;
@@ -116,18 +118,19 @@ int ConfigBackups::chooseDailySlot(const common::CivilDate& day) {
     return oldest;
 }
 
-common::Status ConfigBackups::writeDaily(const QJsonObject& config, const common::CivilDate& day) {
-    return write(dailyPath(chooseDailySlot(day)), config, "daily", day);
+common::Status ConfigBackups::writeDaily(const QJsonObject& config, const common::CivilDate& day, const storage::RetryPolicy& retry) {
+    return write(dailyPath(chooseDailySlot(day, retry)), config, "daily", day, retry);
 }
 
-common::Status ConfigBackups::writePreMigration(const QJsonObject& originalConfig, int fromVersion, const common::CivilDate& day) {
-    return write(preMigrationPath(fromVersion), originalConfig, "pre-migration", day);
+common::Status ConfigBackups::writePreMigration(const QJsonObject& originalConfig, int fromVersion, const common::CivilDate& day,
+                                                const storage::RetryPolicy& retry) {
+    return write(preMigrationPath(fromVersion), originalConfig, "pre-migration", day, retry);
 }
 
 std::optional<BackupRead> ConfigBackups::newestDaily(int minVersion, int maxVersion) {
     std::optional<BackupRead> best;
     for (int k = 0; k < kDailyBackups; ++k) {
-        const auto b = read(dailyPath(k));
+        const auto b = read(dailyPath(k), storage::RetryPolicy());
         if (!b) continue;
         const auto v = schemaVersionOf(b->config);
         if (!v || *v < minVersion || *v > maxVersion) continue;

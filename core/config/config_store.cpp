@@ -15,6 +15,13 @@ Q_LOGGING_CATEGORY(lcConfig, "mithnah.config")
 
 QString code(const common::Error& e) { return QString::fromStdString(e.code); }
 
+/// The default backoff, drawing on one save's budget.
+storage::RetryPolicy within(storage::PauseBudget& budget) {
+    storage::RetryPolicy p;
+    p.budget = &budget;
+    return p;
+}
+
 QJsonObject objectOf(const QByteArray& bytes) { return QJsonDocument::fromJson(bytes).object(); }
 
 }  // namespace
@@ -124,6 +131,8 @@ LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r)
     pendingMigrationOriginal_.reset();
     dailyBackupDone_.reset();
     const int minVersion = options_.migrations.minReadableVersion();
+    storage::PauseBudget budget{kMaxSavePauseMs};  // for what this load has to write (retryNow() runs it on the UI thread)
+    const storage::RetryPolicy saveRetry = within(budget);
 
     if (!r) {
         const std::string& c = r.error().code;
@@ -140,7 +149,7 @@ LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r)
                 config_ = p.config;
                 report_.issues = p.issues;
                 state_ = LoadState::RestoredFromBackup;
-                const common::Status s = writeMain(config_);
+                const common::Status s = writeMain(config_, saveRetry);
                 if (!s) qCWarning(lcConfig) << "event=config.restore_save result=failed code=" << code(s.error());
                 qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << b->path;
             } else {
@@ -155,7 +164,7 @@ LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r)
             qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode;
         }
         report_.state = state_;
-        if (state_ == LoadState::RestoredFromBackup) maybeDailyBackup();
+        if (state_ == LoadState::RestoredFromBackup) maybeDailyBackup(saveRetry);
         return report_;
     }
 
@@ -215,42 +224,43 @@ LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r)
         report_.migratedFrom = version;
         pendingMigrationOriginal_ = raw;
         pendingMigrationFrom_ = version;
-        const common::Status s = writeMain(config_);  // takes the pre-migration backup first
+        const common::Status s = writeMain(config_, saveRetry);  // takes the pre-migration backup first
         qCInfo(lcConfig) << "event=config.migrate from=" << version << "to=" << kSchemaVersion
                          << "result=" << (s ? "ok" : code(s.error()));
     }
     if (!report_.issues.isEmpty()) qCWarning(lcConfig) << "event=config.load repaired=" << report_.issues.join(QLatin1Char(','));
-    maybeDailyBackup();
+    maybeDailyBackup(saveRetry);
     return report_;
 }
 
-common::Status ConfigStore::ensurePreMigrationBackup() {
+common::Status ConfigStore::ensurePreMigrationBackup(const storage::RetryPolicy& retry) {
     if (!pendingMigrationOriginal_) return common::Status();
-    const common::Status s = backups_.writePreMigration(*pendingMigrationOriginal_, pendingMigrationFrom_, today());
+    const common::Status s = backups_.writePreMigration(*pendingMigrationOriginal_, pendingMigrationFrom_, today(), retry);
     if (!s) return s;
     pendingMigrationOriginal_.reset();
     return common::Status();
 }
 
-common::Status ConfigStore::writeMain(const Config& config) {
+common::Status ConfigStore::writeMain(const Config& config, const storage::RetryPolicy& retry) {
     // A fresh install has no data folder yet; storage needs the directory to exist.
     if (options_.ensureDir && !options_.ensureDir(dataDir_)) {
         return common::Status::failure(storage::kErrIo, "cannot create data directory " + dataDir_.toStdString());
     }
     // The pre-migration backup must be durable before the migrated file replaces the old one.
-    const common::Status b = ensurePreMigrationBackup();
+    const common::Status b = ensurePreMigrationBackup(retry);
     if (!b) return b;
-    return files_.writeDurable(configPath_, serializeConfig(config), validator());
+    return files_.writeDurable(configPath_, serializeConfig(config), validator(), retry);
 }
 
-void ConfigStore::maybeDailyBackup() {
+void ConfigStore::maybeDailyBackup(const storage::RetryPolicy& retry) {
     const common::CivilDate day = today();
     if (dailyBackupDone_ && *dailyBackupDone_ == day) return;
-    if (backups_.hasDaily(day)) {
+    if (retry.budget && retry.budget->remainingMs <= 0) return;
+    if (backups_.hasDaily(day, retry)) {
         dailyBackupDone_ = day;
         return;
     }
-    const common::Status s = backups_.writeDaily(configToJson(config_), day);
+    const common::Status s = backups_.writeDaily(configToJson(config_), day, retry);
     if (s) dailyBackupDone_ = day;
     else qCWarning(lcConfig) << "event=config.backup kind=daily result=failed code=" << code(s.error());
 }
@@ -276,17 +286,20 @@ common::Result<ConfigChange> ConfigStore::commit(Config next, Origin origin, Mod
         return change;
     }
 
-    const common::Status s = writeMain(next);
+    storage::PauseBudget budget{kMaxSavePauseMs};
+    const common::Status s = writeMain(next, within(budget));
     if (!s) {
         qCWarning(lcConfig) << "event=config.write result=failed code=" << code(s.error());
         if (s.error().code == storage::kErrReadOnly) return common::Error{kErrReadOnly, s.error().message};
+        // A lock passes by itself (antivirus, a backup program): its own code, so the wall and the phone say "busy", not "fault".
+        if (s.error().code == storage::kErrTransient) return s.error();
         return common::Error{kErrSaveFailed, s.error().code + ": " + s.error().message};
     }
 
     config_ = next;
     if (state_ == LoadState::FirstRun) state_ = LoadState::Loaded;
     if (afterSave) afterSave(change);
-    maybeDailyBackup();
+    maybeDailyBackup(within(budget));
     qCInfo(lcConfig) << "event=config.write result=ok fields=" << change.fields.size();
     if (!change.fields.isEmpty()) emit changed(change);
     return change;

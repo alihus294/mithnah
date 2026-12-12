@@ -8,6 +8,7 @@
 #include "config/schema.h"
 #include "legacy_import/config_mapping.h"
 #include "legacy_import/config_v3.h"
+#include "legacy_import/errors.h"
 
 using namespace mithnah;
 
@@ -68,6 +69,67 @@ private slots:
         QVERIFY(!r.ok());
         QCOMPARE(QString::fromStdString(r.error().code), QString::fromLatin1(config::kErrInvalidValue));
         QVERIFY(QString::fromStdString(r.error().message).contains(QStringLiteral("textSize")));
+    }
+
+    // Phase 7, decision 5: a settings file exported by the old app is a plain copy of its prayer-config.json.
+    void oldAppExportBecomesAConfig() {
+        const auto cities = legacy_import::CityIndex::fromJson(readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
+        QVERIFY(cities.ok());
+        const legacy_import::MappingContext ctx{cities.value(), {QStringLiteral("sistani")}};
+        const QString dir = QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/prayer-config/");
+        const QByteArray bytes = readFile(dir + QStringLiteral("typical-v2.input.json"));
+        config::Config current = config::defaultConfig();
+        current.updateAuto = false;
+        const auto r = legacy_import::importLegacyExport(bytes, ctx, current);
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        const config::Config& c = r.value().config;
+        QCOMPARE(c.mosqueName, QStringLiteral("حسينية الإمام الحسن"));
+        QCOMPARE(c.adjustmentsMinutes.at(4), 4);
+        QVERIFY(!c.updateAuto);  // unknown to the old app: this wall's choice stays
+        QCOMPARE(config::validateConfig(c), QStringList());
+        // The PIN hash appears nowhere: not in the config, not in the notices.
+        QString all = QString::fromUtf8(config::serializeConfig(c));
+        for (const auto& n : r.value().notices) {
+            all += n.code + n.field + n.detail;
+            QVERIFY(n.code != QLatin1String(legacy_import::kNoticePinDropped));
+            QVERIFY(n.code != QLatin1String(legacy_import::kNoticeKioskLockOff));
+        }
+        QVERIFY(!all.contains(QStringLiteral("67d27b6b")) && !all.contains(QStringLiteral("settingsPinHash")));
+
+        // The month correction survives only under the calendar it was made for.
+        current.calendar = c.calendar;
+        current.hijriCorrection = config::HijriCorrection{1448, 6, 1};
+        const auto kept = legacy_import::importLegacyExport(bytes, ctx, current).value().config.hijriCorrection;
+        QVERIFY(kept && kept->year == 1448 && kept->month == 6 && kept->deltaDays == 1);
+        current.calendar = c.calendar == QLatin1String("jafari") ? QStringLiteral("umm-al-qura") : QStringLiteral("jafari");
+        QVERIFY(!legacy_import::importLegacyExport(bytes, ctx, current).value().config.hijriCorrection.has_value());
+
+        // Every real old file is recognised, whatever its version or damage to single fields.
+        int accepted = 0;
+        for (const QString& f : QDir(dir).entryList({QStringLiteral("*.input.json")}, QDir::Files, QDir::Name)) {
+            if (legacy_import::importLegacyExport(readFile(dir + f), ctx, config::defaultConfig()).ok()) ++accepted;
+            else qInfo().noquote() << "not an export:" << f;
+        }
+        QVERIFY2(accepted >= 11, qPrintable(QString::number(accepted)));
+    }
+
+    void otherFilesAreNotOldExports() {
+        const auto cities = legacy_import::CityIndex::fromJson(readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
+        const legacy_import::MappingContext ctx{cities.value(), {QStringLiteral("sistani")}};
+        const auto codeFor = [&](const QByteArray& b) {
+            const auto r = legacy_import::importLegacyExport(b, ctx, config::defaultConfig());
+            return r.ok() ? QStringLiteral("ok") : QString::fromStdString(r.error().code);
+        };
+        const QString corrupt = QString::fromLatin1(legacy_import::kErrCorrupt);
+        QCOMPARE(codeFor("{}"), corrupt);  // the mapping alone would turn this into a full set of defaults
+        QCOMPARE(codeFor("[]"), corrupt);
+        QCOMPARE(codeFor("{\"torn"), corrupt);
+        QCOMPARE(codeFor("{\"schemaVersion\":2,\"mosqueName\":\"x\"}"), corrupt);
+        QCOMPARE(codeFor("{\"format\":\"mithnah.custom-content\",\"method\":\"Jafari\",\"location\":{\"lat\":32,\"lng\":44}}"), corrupt);
+        QCOMPARE(codeFor("{\"method\":\"Jafari\",\"location\":{\"lat\":\"32\",\"lng\":44}}"), corrupt);
+        QCOMPARE(codeFor("{\"method\":\"Jafari\",\"location\":{\"lat\":32,\"lng\":44}}"), QStringLiteral("ok"));
+        // this app's own v3 config is not for this door
+        QCOMPARE(codeFor(config::serializeConfig(config::defaultConfig())), QString::fromLatin1(legacy_import::kErrFutureSchema));
     }
 };
 

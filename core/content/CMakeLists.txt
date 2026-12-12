@@ -3,4 +3,4 @@
 # (custom items, Tasbih al-Zahra). QtCore only.
 mithnah_add_core_module(content
   SOURCES custom_store.cpp deck.cpp search.cpp pack_reader.cpp deck_builder.cpp library_index.cpp
-  LIBRARIES mithnah_storage)
+  LIBRARIES mithnah_storage miniz)

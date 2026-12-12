@@ -8,11 +8,14 @@
 //      apikey, authorization, bearer, or in pinhash / tokenhash / passwordhash / secrethash ("bytes", "port", "year" are not).
 //      Also (phase 4-6 ruling 8) a key ending in hash / sha256 / digest whose value is base64 (standard or url-safe, 16+ chars):
 //      secrets.json's "hash" and "tokenSha256" are standard base64, which rule 4 cannot see whole.
+//      One wrapper around a quoted value is seen through: key=QByteArray("x"), "key":["x"].
 //   3. A value after a bare word that names a code: "pin 1234", "PIN: 1234", "pair code 123456", "رمز 1234", "الرمز: 1234" (4-8
 //      digits, Latin / Arabic-Indic / Persian digits).
+//      Also (phase 7) a word ending in salt, hash, sha256, digest, token or secret, then blanks, quotes, brackets, "->" or a wrapper,
+//      then 16 or more base64 characters that end in '=' or mix upper case, lower case and digits: `salt "x"`, `token hash x`.
 //   4. Shapes of known secrets wherever they stand: 32 or more hex digits (SHA-256 token hashes, PBKDF2 hashes and salts, 256-bit
 //      hex tokens) and base64url runs of 40 or more characters (43-char pair and device tokens) that mix at least two of upper case /
-//      lower case / digits.
+//      lower case / digits; and standard base64 of exactly 16 or 32 bytes with its padding (22 characters "==", 43 characters "=").
 // Redaction is idempotent: redact(redact(x)) == redact(x).
 #pragma once
 

@@ -4,7 +4,8 @@
 // The caller (3A's ConfigStore start-up, Phase 5 wiring) passes both paths; this module does not guess the old Electron userData
 // folder. On Imported, the caller saves the mapped config through its own store and shows the notices, and THEN calls
 // removeLegacyPinHash() (phase 4-6 ruling 9, which amends "never modify" for that one field): the old scrypt hash of a 4-8 digit
-// PIN would otherwise stay on disk, crackable offline. The old file is rewritten atomically (temp -> flush -> replace -> directory
+// PIN would otherwise stay on disk, crackable offline. And removeLegacyCorruptCopies() for the same reason: the old app renamed a config
+// it could not read to `<config>.corrupt-<ms>.bak`. The old file is rewritten atomically (temp -> flush -> replace -> directory
 // sync); every other field stays, so the old app could still be started on it.
 #pragma once
 
@@ -48,5 +49,18 @@ enum class LegacyPinScrub {
 /// Errors: kErrTransient (still locked), kErrCorrupt (no longer a JSON object: untouched),
 /// kErrIo (missing, unreadable, or the write failed).
 common::Result<LegacyPinScrub> removeLegacyPinHash(storage::FileOps& ops, const QString& legacyConfigPath);
+
+struct LegacyCorruptCopies {
+    int removed = 0;   ///< copies that could hold the PIN hash, deleted
+    int kept = 0;      ///< copies without any trace of it: not touched
+    int failed = 0;    ///< copies that could not be read or deleted now: call again at the next start
+};
+
+/// Phase 7: deletes the old app's `<legacyConfigPath>.corrupt-<digits>.bak` copies that hold its PIN hash: hex digits as the value of
+/// "settingsPinHash" (also cut off in the middle), or the old `salt$scrypt` shape anywhere in the bytes. Copies without one, and every
+/// other file, are left alone. Call it like removeLegacyPinHash(), after the imported config was saved; it does not depend on that
+/// call's result and is safe to repeat. Errors: kErrTransient / kErrIo when the folder cannot be listed (a missing folder is success
+/// with zeros).
+common::Result<LegacyCorruptCopies> removeLegacyCorruptCopies(storage::FileOps& ops, const QString& legacyConfigPath);
 
 }  // namespace mithnah::legacy_import

@@ -254,6 +254,54 @@ private slots:
         QCOMPARE(QString::fromStdString(r.error().code), QString::fromLatin1(kErrIo));
         QVERIFY(fs.pauses().isEmpty());
     }
+
+    // Phase 7: the old app set a config it could not read aside as <config>.corrupt-<ms>.bak, PIN hash included.
+    void corruptCopiesWithThePinHashAreDeleted() {
+        MemoryFileOps fs;
+        const QByteArray withHash = fixture("typical-v2.input.json");
+        const QByteArray torn = withHash.left(withHash.indexOf("settingsPinHash") + 40);  // cut off inside the hash
+        const QByteArray noHash("{\"settingsPinHash\": null, \"mosqueName\": \"x\"");
+        const QString dir = QStringLiteral("/old/Mithnah/");
+        const QStringList gone = {QStringLiteral("prayer-config.json.corrupt-1733900000000.bak"), QStringLiteral("prayer-config.json.corrupt-1733900000001.bak"),
+                                  QStringLiteral("prayer-config.json.corrupt-7.bak")};
+        fs.putDurable(dir + gone[0], withHash);
+        fs.putDurable(dir + gone[1], torn);
+        fs.putDurable(dir + gone[2], QByteArray(16, '\0') + "67d27b6bfda29268779d93a99d38c5fd$" + QByteArray(128, 'a'));
+        const QStringList stay = {QStringLiteral("prayer-config.json"), QStringLiteral("prayer-config.json.corrupt-.bak"), QStringLiteral("prayer-config.json.corrupt-12a.bak"),
+                                  QStringLiteral("prayer-config.json.corrupt-1.bak.txt"), QStringLiteral("my-prayer-config.json.corrupt-1.bak"),
+                                  QStringLiteral("mithnah-config-2026-01-01.json")};
+        for (const QString& name : stay) fs.putDurable(dir + name, withHash);
+        fs.putDurable(dir + QStringLiteral("prayer-config.json.corrupt-5.bak"), noHash);
+        fs.putDurable(QStringLiteral("/old/prayer-config.json.corrupt-1.bak"), withHash);
+
+        const common::Result<LegacyCorruptCopies> r = removeLegacyCorruptCopies(fs, kLegacy);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().removed, 3);
+        QCOMPARE(r.value().kept, 1);
+        QCOMPARE(r.value().failed, 0);
+        for (const QString& name : gone) QVERIFY2(!fs.exists(dir + name), qPrintable(name));
+        for (const QString& name : stay) QCOMPARE(fs.readAll(dir + name).value(), withHash);
+        QCOMPARE(fs.readAll(dir + QStringLiteral("prayer-config.json.corrupt-5.bak")).value(), noHash);
+        QCOMPARE(removeLegacyCorruptCopies(fs, kLegacy).value().removed, 0);  // repeatable
+    }
+
+    void corruptCopyThatIsLockedIsReportedAndRetriedLater() {
+        MemoryFileOps fs;
+        const QString copy = kLegacy + QStringLiteral(".corrupt-1.bak");
+        const QString other = kLegacy + QStringLiteral(".corrupt-2.bak");
+        fs.putDurable(copy, fixture("typical-v2.input.json"));
+        fs.putDurable(other, fixture("typical-v2.input.json"));
+        fs.injectFailure(Op::Remove, copy, storage::kErrTransient, 1000);
+        LegacyCorruptCopies r = removeLegacyCorruptCopies(fs, kLegacy).value();
+        QCOMPARE(r.removed, 1);
+        QCOMPARE(r.failed, 1);
+        fs.clearFailures();
+        fs.injectFailure(Op::List, QString(), storage::kErrTransient, 1);
+        QCOMPARE(QString::fromStdString(removeLegacyCorruptCopies(fs, kLegacy).error().code), QString::fromLatin1(kErrTransient));
+        QCOMPARE(removeLegacyCorruptCopies(fs, kLegacy).value().removed, 1);
+        MemoryFileOps empty;
+        QCOMPARE(removeLegacyCorruptCopies(empty, kLegacy).value().removed, 0);  // no old app on this PC
+    }
 };
 
 QTEST_APPLESS_MAIN(TestLegacyFirstRun)

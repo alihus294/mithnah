@@ -69,6 +69,7 @@ public:
     common::Status syncDir(const QString& d) override { return inner_.syncDir(d); }
     common::Status remove(const QString& p) override { return inner_.remove(p); }
     bool exists(const QString& p) override { return inner_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return inner_.listFiles(d); }
     void pause(int ms) override { inner_.pause(ms); }
     int maxInFlight() const { return maxInFlight_.load(); }
 

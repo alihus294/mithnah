@@ -30,10 +30,11 @@ bool endsWithAny(const QString& k, std::initializer_list<const char*> suffixes) 
 }
 
 // key=value, key: value, "key":"value", "key": 1234, key="value", and the same with escaped quotes (\"key\":\"value\": JSON printed by
-// QDebug without noquote(), or JSON inside a JSON string). Group 1 = key, 2 = separator part (incl. closing quote), 3 = value.
+// QDebug without noquote(), or JSON inside a JSON string). Also a quoted value inside one wrapper: key=QByteArray("value") and
+// "key":["value"]. Group 1 = key, 2 = separator part (incl. closing quote), 3 = value.
 const QRegularExpression& keyValueRe() {
     static const QRegularExpression re(
-        QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_-]{0,40})(\\\\*[\"']?\\s*[:=]\\s*)(\\\\*\"[^\"]*\"?|'[^']*'?|[^\\s,;&\"'}\\]]+)"));
+        QStringLiteral("(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_-]{0,40})(\\\\*[\"']?\\s*[:=]\\s*)((?:(?:[A-Za-z_][A-Za-z0-9_:]{0,40})?\\(|\\[)\\s*\\\\*\"[^\"]*\"?|\\\\*\"[^\"]*\"?|'[^']*'?|[^\\s,;&\"'}\\]]+)"));
     return re;
 }
 
@@ -56,6 +57,24 @@ const QRegularExpression& hexRe() {
     return re;
 }
 
+// The three secrets of secrets.json as STANDARD base64 have exactly two shapes, whatever stands next to them: 16 bytes (salt) = 22
+// characters and "==", 32 bytes (PIN hash, token hash) = 43 characters and "=".
+const QRegularExpression& paddedBase64Re() {
+    static const QRegularExpression re(QStringLiteral("(?<![A-Za-z0-9+/])(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{22}==)(?![A-Za-z0-9+/=])"));
+    return re;
+}
+
+// A word that names a salt, hash or token, then (after blanks, quotes, brackets, an arrow or a wrapper like `QByteArray(`) a run of 16
+// or more base64 characters: `salt "x"` is what qDebug() << "salt" << x prints; also `token hash x`, `hash -> x`.
+const QRegularExpression& wordBase64Re() {
+    static const QRegularExpression re(
+        QStringLiteral("((?<![A-Za-z0-9])[A-Za-z0-9_-]{0,40}(?:salt|hash|sha-?256|digest|token|secret)"
+                       "[\\s\\\\\"'\\[\\](){}<>:=,;|~-]{1,12}(?:[A-Za-z_][A-Za-z0-9_:]{0,40}\\([\\s\\\\\"']{0,4})?)"
+                       "([A-Za-z0-9+/_-]{16,}={0,2})"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
 const QRegularExpression& base64urlRe() {
     static const QRegularExpression re(QStringLiteral("(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])"));
     return re;
@@ -69,6 +88,16 @@ int classCount(const QString& s) {
         else if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) dig = true;
     }
     return int(up) + int(low) + int(dig);
+}
+
+// Random bytes in base64 mix the character classes; a long word, a snake_case name or a lower-case path does not.
+bool looksRandom(const QString& run) { return run.endsWith(QLatin1Char('=')) || classCount(run) == 3; }
+
+// Drops one wrapper around a quoted value: `QByteArray("x"` and `["x"` -> `"x"`.
+QString unwrapped(const QString& value) {
+    static const QRegularExpression wrapper(QStringLiteral("^(?:(?:[A-Za-z_][A-Za-z0-9_:]{0,40})?\\(|\\[)\\s*(?=\\\\*\")"));
+    const auto m = wrapper.match(value);
+    return m.hasMatch() ? value.mid(m.capturedLength()) : value;
 }
 
 // Index of the value's opening quote, plain or escaped (backslashes before it); -1 when it is not quoted.
@@ -150,14 +179,17 @@ QString redactFragments(const QString& text) {
 QString redactKeyValues(const QString& text) {
     QString out;
     int last = 0;
-    auto it = keyValueRe().globalMatch(text);
-    while (it.hasNext()) {
-        const auto m = it.next();
-        const QString value = m.captured(3);
-        if (!isSensitiveKey(m.captured(1)) && !isPairCodeField(m.captured(1), value) && !isHashLikeField(m.captured(1), value))
-            continue;
+    int from = 0;
+    for (auto m = keyValueRe().match(text, from); m.hasMatch(); m = keyValueRe().match(text, from)) {
+        const QString whole = m.captured(3);
+        const QString value = unwrapped(whole);
+        from = m.capturedEnd(3);
         if (isMarker(value)) continue;  // already redacted: keeps redact() idempotent
-        out += text.mid(last, m.capturedStart(3) - last);
+        if (!isSensitiveKey(m.captured(1)) && !isPairCodeField(m.captured(1), value) && !isHashLikeField(m.captured(1), value)) {
+            from = m.capturedStart(3);  // the value of a harmless key can itself hold key=value: args=["token=..."], msg="pin: 1"
+            continue;
+        }
+        out += text.mid(last, m.capturedStart(3) - last) + whole.left(whole.size() - value.size());
         const QString quote = value.left(openingQuoteAt(value) + 1);  // empty, " or ', or the escaped form
         out += quote + kMarker + quote;
         last = m.capturedEnd(3);
@@ -185,6 +217,34 @@ QString redactHex(const QString& text) {
         const auto m = it.next();
         out += text.mid(last, m.capturedStart() - last) + QStringLiteral("[redacted-hex]");
         last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+QString redactPaddedBase64(const QString& text) {
+    QString out;
+    int last = 0;
+    auto it = paddedBase64Re().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += text.mid(last, m.capturedStart() - last) + QStringLiteral("[redacted-base64]");
+        last = m.capturedEnd();
+    }
+    return out + text.mid(last);
+}
+
+QString redactWordBase64(const QString& text) {
+    QString out;
+    int last = 0;
+    int from = 0;
+    for (auto m = wordBase64Re().match(text, from); m.hasMatch(); m = wordBase64Re().match(text, from)) {
+        from = m.capturedEnd(2);
+        if (!looksRandom(m.captured(2))) {
+            from = m.capturedStart(2);  // the run may itself start with such a word
+            continue;
+        }
+        out += text.mid(last, m.capturedStart(2) - last) + kMarker;
+        last = m.capturedEnd(2);
     }
     return out + text.mid(last);
 }
@@ -218,6 +278,8 @@ QString redact(const QString& text) {
     s = redactBearer(s);
     s = redactKeyValues(s);
     s = redactWordDigits(s);
+    s = redactWordBase64(s);
+    s = redactPaddedBase64(s);
     s = redactHex(s);
     s = redactBase64url(s);
     return s;

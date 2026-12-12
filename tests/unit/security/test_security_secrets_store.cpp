@@ -1,5 +1,5 @@
 // SecretsStore on the in-memory file system: the PIN gates (is-set is never an attempt; change/clear need the current PIN; fail
-// closed), the persistent lockout (survives a restart and a clock rollback; counted before PBKDF2 and durable across a power cut at
+// closed), the persistent lockout (survives a restart and a clock rollback; a wrong guess is durable before its answer, across a power cut at
 // any step), the unavailable states (corrupt, newer schema, transient), and paired devices (limit, revoke, sliding expiry).
 #include <QtTest>
 
@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include <QElapsedTimer>
 #include <QThread>
@@ -69,6 +70,7 @@ public:
     common::Status syncDir(const QString& d) override { return m_.syncDir(d); }
     common::Status remove(const QString& p) override { return m_.remove(p); }
     bool exists(const QString& p) override { return m_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return m_.listFiles(d); }
     void pause(int ms) override {
         QThread::msleep(static_cast<unsigned long>(ms));
         m_.pause(ms);
@@ -399,7 +401,12 @@ private slots:
             {"pinState", [&] { return s->pinState() != PinState::NotSet; }},
             {"pinLockedForMs", [&] { return s->pinLockedForMs() >= 0; }},
             {"authorize", [&] {
+                 // Nothing to record for the right PIN, so a loaded store opens; an unread one stays closed.
                  const PinResult r = s->authorize(QStringLiteral("4321"));
+                 return lockedBeforeLoad ? (!r.granted() && r.code == storage::kErrTransient) : r.granted();
+             }},
+            {"authorize wrong", [&] {
+                 const PinResult r = s->authorize(QStringLiteral("1111"));
                  return !r.granted() && r.code == storage::kErrTransient;
              }},
             {"setPin", [&] {
@@ -446,18 +453,23 @@ private slots:
         QCOMPARE(s->pinState(), PinState::Set);
     }
 
-    // "Busy" answers (the attempt could not be recorded, the PIN was never checked) must not add up to a lockout.
+    // A wrong guess that could not be recorded counts once; the "busy" answers after it (the PIN is not looked at) count nothing, so
+    // they cannot add up to a lockout.
     void busyAnswersDoNotLockTheOperatorOut() {
         Rig rig;
         auto s = rig.store();
         QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
         rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());  // nothing to record
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::StorageError);  // not "wrong": the count is not on the disk
         for (int i = 0; i < kPinMaxFailures + 2; ++i) {
             const PinResult r = s->authorize(QStringLiteral("4321"));
             QCOMPARE(r.outcome, PinOutcome::StorageError);
             QCOMPARE(r.code, std::string(storage::kErrTransient));
         }
         rig.fs->clearFailures();
+        QCOMPARE(s->authorize(QStringLiteral("2222")).attemptsLeft, kPinMaxFailures - 2);  // both wrong guesses, nothing else
+        QCOMPARE(rig.failuresOnDisk(), 2);
         QCOMPARE(s->pinLockedForMs(), std::int64_t(0));
         QVERIFY(s->authorize(QStringLiteral("4321")).granted());
         QCOMPARE(rig.failuresOnDisk(), 0);
@@ -498,7 +510,8 @@ private slots:
         rig.fs->injectFailure(Op::Replace, kPath, storage::kErrTransient, 1000000);
         rig.fs->resetCounters();
         const QVector<std::pair<const char*, std::function<bool()>>> calls = {
-            {"authorize", [&] { return s.authorize(QStringLiteral("4321")).code == storage::kErrTransient; }},
+            {"authorize", [&] { return s.authorize(QStringLiteral("4321")).granted(); }},
+            {"authorize wrong", [&] { return s.authorize(QStringLiteral("1111")).code == storage::kErrTransient; }},
             {"setPin", [&] { return s.setPin(QStringLiteral("5678"), QStringLiteral("4321")).code == storage::kErrTransient; }},
             {"clearPin", [&] { return s.clearPin(QStringLiteral("4321")).code == storage::kErrTransient; }},
             {"addDevice", [&] { return s.addDevice(QStringLiteral("آخر")).error().code == storage::kErrTransient; }},
@@ -551,14 +564,122 @@ private slots:
         QCOMPARE(after->authorize(QStringLiteral("3333")).attemptsLeft, kPinMaxFailures - 3);
     }
 
+    // Phase 7 ruling: on a slow disk the right PIN must not wait for writes; a wrong one is saved exactly once.
+    void pinGateWritesOnlyWhatChanged() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+        const auto writes = [&] {
+            int n = 0;
+            for (Op op : rig.fs->log()) n += op == Op::Replace ? 1 : 0;
+            return n;
+        };
+        rig.fs->resetCounters();
+        QVERIFY(s->addDevice(QStringLiteral("هاتف")).ok());
+        const int oneSave = writes();  // main and last-good, each twice (ruling 8)
+        QVERIFY(oneSave > 0);
+        rig.fs->resetCounters();
+        for (int i = 0; i < 5; ++i) QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QVERIFY2(rig.fs->log().isEmpty(), "a right PIN with no failures before it touched the disk");
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::Wrong);
+        QCOMPARE(writes(), oneSave);
+        QCOMPARE(rig.failuresOnDisk(), 1);
+        rig.fs->resetCounters();
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(writes(), oneSave);  // clears the log
+        QCOMPARE(rig.failuresOnDisk(), 0);
+        rig.fs->resetCounters();
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QVERIFY(rig.fs->log().isEmpty());
+        // a failure older than the window is cleared too: with the clock set back it would count again
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::Wrong);
+        rig.clock.advanceMs(kDay);
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(rig.failuresOnDisk(), 0);
+    }
+
+    // The numbers for the Windows runner (ctest -V prints them): what the gate costs on a real disk.
+    void pinGateTimingOnTheRealDisk() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        storage::DurableFiles files(storage::platformFileOps());
+        common::FakeClock clock{common::UtcMs{kT0}};
+        test::SeededRandom rnd{"timing"};
+        SecretsOptions o;
+        o.pinIterations = 1;  // the disk, not PBKDF2 (test_security_pbkdf2 measures that)
+        SecretsStore s(files, dir.filePath(QStringLiteral("secrets.json")), clock, rnd, o);
+        QVERIFY(s.load().ok());
+        QVERIFY(s.setPin(QStringLiteral("4321"), QString()).granted());
+        constexpr int kRuns = 20;
+        qint64 right = 0, wrong = 0, clear = 0, worstWrong = 0;
+        for (int i = 0; i < kRuns; ++i) {
+            QElapsedTimer t;
+            t.start();
+            QVERIFY(s.authorize(QStringLiteral("4321")).granted());
+            right += t.nsecsElapsed();
+            t.restart();
+            QCOMPARE(s.authorize(QStringLiteral("1111")).outcome, PinOutcome::Wrong);
+            worstWrong = qMax(worstWrong, t.nsecsElapsed());
+            wrong += t.nsecsElapsed();
+            t.restart();
+            QVERIFY(s.authorize(QStringLiteral("4321")).granted());
+            clear += t.nsecsElapsed();
+        }
+        qInfo("event=pin.gate_timing runs=%d right_mean_ms=%.3f wrong_mean_ms=%.3f wrong_max_ms=%.3f right_after_wrong_mean_ms=%.3f", kRuns, right / 1e6 / kRuns,
+              wrong / 1e6 / kRuns, worstWrong / 1e6, clear / 1e6 / kRuns);
+    }
+
     void attemptThatCannotBeCountedIsDenied() {
         Rig rig;
         auto s = rig.store();
         QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
         rig.fs->injectFailure(Op::Create, QString(), storage::kErrNoSpace, 1000);
-        const PinResult r = s->authorize(QStringLiteral("4321"));  // correct PIN, but the attempt cannot be recorded
-        QCOMPARE(r.outcome, PinOutcome::StorageError);
-        QVERIFY(!r.granted());
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::StorageError);  // checked, could not be recorded
+        // From here no PIN is checked, the right one included: a full disk is not a way to unlimited guesses.
+        for (int i = 0; i < 3; ++i) {
+            const PinResult r = s->authorize(QStringLiteral("4321"));
+            QCOMPARE(r.outcome, PinOutcome::StorageError);
+            QVERIFY(!r.granted());
+        }
+        rig.fs->clearFailures();
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(rig.failuresOnDisk(), 0);
+    }
+
+    // The right PIN opens even when the old failures cannot be cleared now; the disk then counts too many, never too few.
+    void rightPinOpensWhenTheLogCannotBeCleared() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::Wrong);
+        rig.fs->injectFailure(Op::Replace, kPath, storage::kErrTransient, 1000);
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(rig.failuresOnDisk(), 1);
+        rig.fs->clearFailures();
+        QCOMPARE(rig.store()->authorize(QStringLiteral("2222")).attemptsLeft, kPinMaxFailures - 2);
+    }
+
+    // Review A, B1: secrets.json corrupt and last-good locked at start: wait and recover, never "broken for good".
+    void corruptMainWithUnreadableLastGoodRecovers() {
+        for (const char* code : {storage::kErrTransient, storage::kErrIo}) {
+            Rig rig;
+            {
+                auto s = rig.store();
+                QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+            }
+            rig.fs->putDurable(kPath, QByteArray("{torn"));
+            rig.fs->injectFailure(Op::ReadAll, kPath + QStringLiteral(".last-good"), code, 1000000);
+            auto s = rig.store();
+            QCOMPARE(s->pinState(), PinState::Unavailable);
+            QVERIFY(s->retryDueInMs() >= 0);  // a retry is scheduled
+            QVERIFY(!s->authorize(QStringLiteral("4321")).granted());
+            QVERIFY(!s->setPin(QStringLiteral("9999"), QString()).granted());
+            rig.fs->clearFailures();
+            rig.clock.advanceMs(kMin * 60);
+            QVERIFY(s->retryIfDue());
+            QCOMPARE(s->pinState(), PinState::Set);
+            QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        }
     }
 
     void powerCutDuringAttemptNeverHidesAGuess_data() {
@@ -568,8 +689,8 @@ private slots:
     }
     void powerCutDuringAttemptNeverHidesAGuess() {
         // Two failures are on disk. Cut the power after every step of one attempt, then reboot into every disk state the cut can
-        // leave: the store always loads, and it shows 2 or 3 failures (or 0 after a successful clear). Whenever the attempt got
-        // as far as the PBKDF2 check (its outcome was Wrong or Granted), the counted failure was already durable.
+        // leave: the store always loads. A wrong guess shows 2 or 3 failures, and 3 whenever the caller was told "wrong"; a right one
+        // shows 2 until the log is cleared, then 0.
         QFETCH(bool, correct);
         int totalStates = 0;
         for (int cut = 0; cut < 64; ++cut) {
@@ -581,7 +702,8 @@ private slots:
             rig.fs->resetCounters();
             rig.fs->failAfterSteps(cut);
             const PinResult r = s->authorize(correct ? QStringLiteral("4321") : QStringLiteral("3333"));
-            const bool checked = r.outcome == PinOutcome::Wrong || r.outcome == PinOutcome::Granted;
+            if (correct) QVERIFY(r.granted());
+            else QVERIFY(r.outcome == PinOutcome::Wrong || r.outcome == PinOutcome::StorageError);
             if (!rig.fs->powerCut()) break;  // the attempt finished before this cut point: all cut points covered
             for (const auto& state : rig.fs->powerCutStates()) {
                 ++totalStates;
@@ -594,9 +716,8 @@ private slots:
                 const QJsonArray fa = QJsonDocument::fromJson(state->readAll(kPath).value()).object()
                                           .value(QStringLiteral("pinFailuresUtcMs")).toArray();
                 const int n = fa.size();
-                if (checked && !correct) QVERIFY2(n == 3, qPrintable(QStringLiteral("cut %1: guess lost, n=%2").arg(cut).arg(n)));
-                if (checked && correct) QVERIFY2(n == 3 || n == 0, qPrintable(QStringLiteral("cut %1: n=%2").arg(cut).arg(n)));
-                QVERIFY2(n == 2 || n == 3 || (correct && n == 0), qPrintable(QStringLiteral("cut %1: n=%2").arg(cut).arg(n)));
+                if (r.outcome == PinOutcome::Wrong) QVERIFY2(n == 3, qPrintable(QStringLiteral("cut %1: guess lost, n=%2").arg(cut).arg(n)));
+                QVERIFY2(n == 2 || n == (correct ? 0 : 3), qPrintable(QStringLiteral("cut %1: n=%2").arg(cut).arg(n)));
             }
         }
         QVERIFY(totalStates > 0);

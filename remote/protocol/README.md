@@ -294,7 +294,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding, update applying), or device limit reached (pre-auth `auth.pair`, 3.2) | After auth: stays. Pre-auth: close 4401 |
+| `busy` | Wall cannot take remote changes now (onboarding, update applying), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or device limit reached (pre-auth `auth.pair`, 3.2) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |

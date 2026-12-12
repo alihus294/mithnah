@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include "content/search.h"
+#include "miniz.h"
 
 namespace mithnah::content {
 
@@ -32,12 +34,31 @@ quint32 be32(const char* p) {
            (static_cast<quint32>(static_cast<quint8>(p[2])) << 8) | static_cast<quint32>(static_cast<quint8>(p[3]));
 }
 
-/// Inflates a qCompress() blob whose declared length must be exactly `expected` (and <= cap). Empty optional on any problem.
+/// Inflates a qCompress() blob (4-byte big-endian length, then a zlib stream) whose declared and real length must both be exactly
+/// `expected` (and <= cap). Not qUncompress(): that takes the prefix as a hint only and doubles its buffer for as long as the stream
+/// goes on (up to 2 GB), so a small hostile blob could exhaust the memory of the PC. Here the output buffer is `expected` bytes and
+/// the inflater stops when it is full. The Adler-32 at the end of the stream is checked.
 bool inflate(const QByteArray& blob, qint64 expected, qint64 cap, QByteArray* out) {
     if (blob.size() < 5 || expected < 0 || expected > cap) return false;
     if (static_cast<qint64>(be32(blob.constData())) != expected) return false;
-    *out = qUncompress(reinterpret_cast<const uchar*>(blob.constData()), static_cast<int>(blob.size()));
-    return static_cast<qint64>(out->size()) == expected && (expected > 0 || out->isEmpty());
+    const std::size_t packed = static_cast<std::size_t>(blob.size() - 4);
+    // Deflate expands at most 1032:1; a larger claim is a lie and gets no buffer.
+    if (expected > static_cast<qint64>(packed) * 1032) return false;
+    out->resize(static_cast<int>(std::max<qint64>(expected, 1)));  // never a null buffer, also for an empty stream
+    auto state = std::make_unique<tinfl_decompressor>();  // ~11 KB: not on the stack
+    tinfl_init(state.get());
+    std::size_t in = packed;
+    std::size_t produced = static_cast<std::size_t>(out->size());
+    auto* const dst = reinterpret_cast<mz_uint8*>(out->data());
+    const tinfl_status status =
+        tinfl_decompress(state.get(), reinterpret_cast<const mz_uint8*>(blob.constData()) + 4, &in, dst, dst, &produced,
+                         TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+    if (status != TINFL_STATUS_DONE || static_cast<qint64>(produced) != expected) {
+        out->clear();
+        return false;
+    }
+    out->resize(static_cast<int>(expected));
+    return true;
 }
 
 bool validId(const QString& id) {

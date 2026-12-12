@@ -272,6 +272,7 @@ common::Status SecretsStore::writeOnce(const Model& nextIn) {
         return common::Error{writeFailureCode(s.error().code), "secrets.json write failed: " + s.error().code};
     }
     model_ = next;
+    attemptsUnsaved_ = false;  // every model saved carries the current attempt log
     lastSeenOnDisk_.clear();
     for (const DeviceRecord& d : model_.devices) lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
     return common::Status();
@@ -317,33 +318,45 @@ PinResult SecretsStore::attempt(const QString& pin) {
     const bool reanchored = normalizeAttempts(next.attempts, now);
     const std::int64_t wait = lockedForMs(next.attempts, now);
     if (wait > 0) {
-        // Persist a rollback re-anchoring, so a restart (with the clock still behind) does not start a new full window.
-        // Best effort: if it cannot be written the attempt is refused anyway.
-        if (!reanchored || !save(next).ok()) model_.attempts = next.attempts;
+        // Persist a rollback re-anchoring, so a restart (with the clock still behind) does not start a new full window, and a
+        // failure that could not be saved when it happened. Best effort: the attempt is refused anyway.
+        if (!(reanchored || attemptsUnsaved_) || !save(next).ok()) model_.attempts = next.attempts;
         PinResult r = outcome(PinOutcome::Locked, kErrPinLocked);
         r.retryAfterMs = wait;
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.attempt result=locked retry_after_ms=" << wait;
         return r;
     }
-    // Count the attempt first and make it durable, then check (file comment).
-    recordFailure(next.attempts, now);
-    const common::Status counted = save(next);
-    if (!counted.ok()) {
-        // Deny. The PIN was not checked, so nothing was learnt. A lock (storage.transient, ruling 7: one try, no pause) is not
-        // counted at all: an antivirus scan must not lock the operator out with "busy" answers. Other write failures still count
-        // in memory, as before.
-        if (counted.error().code != storage::kErrTransient) model_.attempts = next.attempts;
-        qCWarning(lcSecurity).noquote().nospace() << "event=pin.attempt result=denied reason=storage";
-        return outcome(PinOutcome::StorageError, counted.error().code.c_str());
+    if (attemptsUnsaved_) {
+        // An earlier wrong guess is not on the disk yet. Without this, a disk that refuses writes plus restarts would give
+        // uncounted guesses. The PIN is not looked at, so this denial is not an attempt and is not counted.
+        const common::Status caughtUp = save(next);
+        if (!caughtUp.ok()) {
+            qCWarning(lcSecurity).noquote().nospace() << "event=pin.attempt result=denied reason=storage";
+            return outcome(PinOutcome::StorageError, caughtUp.error().code.c_str());
+        }
     }
     if (pinMatches(pin, *model_.pin)) {
-        Model cleared = model_;
-        cleared.attempts.failuresUtcMs.clear();
-        if (!save(cleared).ok()) model_.attempts.failuresUtcMs.clear();  // granted anyway; the file still counts it, harmless
+        // The log is cleared when it holds anything at all, failures older than the window included: a clock that jumps back would
+        // make them count again. If that cannot be saved the gate still opens; the file then counts too many, never too few.
+        if (!model_.attempts.failuresUtcMs.isEmpty()) {
+            Model cleared = model_;
+            cleared.attempts.failuresUtcMs.clear();
+            if (!save(cleared).ok()) model_.attempts.failuresUtcMs.clear();
+        }
         PinResult r = outcome(PinOutcome::Granted, "");
         r.attemptsLeft = kPinMaxFailures;
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.attempt result=granted";
         return r;
+    }
+    // Wrong: the caller hears it only after the failure is durable.
+    next = model_;
+    recordFailure(next.attempts, now);
+    const common::Status counted = save(next);
+    if (!counted.ok()) {
+        model_.attempts = next.attempts;
+        attemptsUnsaved_ = true;
+        qCWarning(lcSecurity).noquote().nospace() << "event=pin.attempt result=denied reason=storage";
+        return outcome(PinOutcome::StorageError, counted.error().code.c_str());
     }
     PinResult r = outcome(PinOutcome::Wrong, kErrPinWrong);
     r.attemptsLeft = attemptsLeft(model_.attempts);

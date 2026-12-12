@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <cstring>
@@ -44,6 +45,25 @@ common::Status writeAll(storage::FileOps& ops, const QString& path, const QByteA
     if (s) s = file->flush();
     if (s) s = file->close();
     return s;
+}
+
+/// `<ms>` of Date.now() in `<config>.corrupt-<ms>.bak` (old src/main/prayer-times/config.js load()).
+bool isCorruptCopyName(const QString& name, const QString& configName) {
+    const QString prefix = configName + QStringLiteral(".corrupt-");
+    const QString suffix = QStringLiteral(".bak");
+    if (!name.startsWith(prefix) || !name.endsWith(suffix) || name.size() <= prefix.size() + suffix.size()) return false;
+    for (int i = prefix.size(); i < name.size() - suffix.size(); ++i) {
+        if (name.at(i) < QLatin1Char('0') || name.at(i) > QLatin1Char('9')) return false;
+    }
+    return true;
+}
+
+/// The copies are files that did not parse, so this looks at the text. Latin-1 keeps every byte as one character.
+bool mayHoldPinHash(const QByteArray& bytes) {
+    const QString text = QString::fromLatin1(bytes.constData(), bytes.size());  // with the size: a torn file can hold NUL bytes
+    static const QRegularExpression field(QStringLiteral("settingsPinHash[^0-9A-Fa-f]{0,8}[0-9A-Fa-f]{4,}"));
+    static const QRegularExpression shape(QStringLiteral("[0-9A-Fa-f]{16,64}\\$[0-9A-Fa-f]{16,}"));
+    return field.match(text).hasMatch() || shape.match(text).hasMatch();
 }
 
 }  // namespace
@@ -107,6 +127,34 @@ common::Result<LegacyPinScrub> removeLegacyPinHash(storage::FileOps& ops, const 
     }
     (void)ops.syncDir(dirOf(legacyConfigPath));  // the rename is atomic either way; durability of the removal is best effort
     return LegacyPinScrub::Removed;
+}
+
+common::Result<LegacyCorruptCopies> removeLegacyCorruptCopies(storage::FileOps& ops, const QString& legacyConfigPath) {
+    const QString dir = dirOf(legacyConfigPath);
+    const QString configName = legacyConfigPath.mid(legacyConfigPath.lastIndexOf(QLatin1Char('/')) + 1);
+    LegacyCorruptCopies result;
+    const common::Result<QStringList> names = ops.listFiles(dir);
+    if (!names) {
+        const std::string& code = names.error().code;
+        if (code == storage::kErrNotFound) return result;
+        return common::Error{code == storage::kErrTransient ? kErrTransient : kErrIo, "legacy folder not listed: " + names.error().message};
+    }
+    for (const QString& name : names.value()) {
+        if (!isCorruptCopyName(name, configName)) continue;
+        const QString path = dir + QLatin1Char('/') + name;
+        const common::Result<QByteArray> bytes = readWithRetry(ops, path);
+        if (!bytes) {
+            ++result.failed;
+        } else if (!mayHoldPinHash(bytes.value())) {
+            ++result.kept;
+        } else if (ops.remove(path)) {
+            ++result.removed;
+        } else {
+            ++result.failed;
+        }
+    }
+    if (result.removed > 0) (void)ops.syncDir(dir);
+    return result;
 }
 
 }  // namespace mithnah::legacy_import

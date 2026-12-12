@@ -4,6 +4,7 @@
 //   - bounded numbers (lat -90..90, lng -180..180, (0,0) rejected, adjustments -60..60, maghrib delay 0..60, ...);
 //   - new: `zone` (IANA name), `textSize` (replaces features.largeText and the old zoom keys), `hijriCorrection` (the operator's
 //     correction of ONE Hijri month, hijri::MonthCorrection; it replaces the old global `calendarDayOffset`, which is dropped);
+//   - phase 7: `update.auto`, optional (a file without it means true and is not an issue, so schema 3 stays 3);
 //   - never in this file: the PIN hash and device tokens (secrets.json, work order 3B); `features.settingsPin` (whether a PIN is set
 //     is asked of the secrets store, so the flag can never disagree with it).
 //
@@ -60,7 +61,8 @@ inline constexpr const char kErrNotLoaded[] = "config.not_loaded";
 inline constexpr const char kErrWrongThread[] = "config.wrong_thread";
 /// undo() with an empty undo stack.
 inline constexpr const char kErrNothingToUndo[] = "config.nothing_to_undo";
-/// The save failed (the message carries the storage code); memory, undo stack and listeners are unchanged.
+/// The save failed (the message carries the storage code); memory, undo stack and listeners are unchanged. A locked file is not
+/// this: it is reported as storage::kErrTransient.
 inline constexpr const char kErrSaveFailed[] = "config.save_failed";
 /// A migration step failed or no step exists for the file's version.
 inline constexpr const char kErrMigration[] = "config.migration_failed";
@@ -118,6 +120,7 @@ struct Config {
     QString imamName;
     QStringList imamList;
     QString textSize;                   // "normal" | "large" | "x-large"
+    bool updateAuto = true;             // "update.auto": look for updates over the network by itself (phase 7, optional in files)
     Features features;
 };
 

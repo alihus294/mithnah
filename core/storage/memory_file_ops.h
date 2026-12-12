@@ -28,7 +28,7 @@ namespace mithnah::storage {
 class MemoryFileOps final : public FileOps {
 public:
     /// The kinds of call, for fault rules and step counting.
-    enum class Op { ReadAll, Create, Write, Flush, Close, Replace, SyncDir, Remove, Exists };
+    enum class Op { ReadAll, Create, Write, Flush, Close, Replace, SyncDir, Remove, Exists, List };
 
     MemoryFileOps();
     ~MemoryFileOps() override;
@@ -42,6 +42,7 @@ public:
     common::Status syncDir(const QString& dir) override;
     common::Status remove(const QString& path) override;
     bool exists(const QString& path) override;
+    common::Result<QStringList> listFiles(const QString& dir) override;
     void pause(int ms) override;
 
     // --- test control ---

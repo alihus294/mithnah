@@ -51,7 +51,13 @@ auto DurableFiles::retry(const RetryPolicy& policy, F&& step) -> decltype(step()
     for (int attempt = 1;; ++attempt) {
         auto r = step();
         if (r.ok() || !isTransient(r.error()) || attempt >= policy.attempts) return r;
-        ops_.pause(delay);
+        int wait = delay;
+        if (policy.budget) {
+            if (policy.budget->remainingMs <= 0) return r;
+            wait = std::min(wait, policy.budget->remainingMs);
+            policy.budget->remainingMs -= wait;
+        }
+        ops_.pause(wait);
         delay = std::min(policy.maxDelayMs, delay * 2);
     }
 }
@@ -149,12 +155,11 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
         if (!degraded) sawCorrupt = true;
     } else if (degraded) {
         // fall through: the main file's error is the one to report
-    } else if (isTransient(lastGood.error())) {
+    } else if (lastGood.error().code != kErrNotFound) {
+        // Main is missing or corrupt, and last-good exists but cannot be read now: neither "neither copy exists" nor "no intact
+        // copy". A caller that took it for kErrNotFound would start a first run (config) or open the PIN gate (secrets.json); one
+        // that took it for kErrCorrupt would restore an older backup, or declare the PIN store broken, over a good last-good.
         return lastGood.error();
-    } else if (lastGood.error().code != kErrNotFound && !sawCorrupt) {
-        // Main is missing but last-good exists and cannot be read now: not "neither copy exists". A caller that took this for
-        // kErrNotFound would start a first run (config) or open the PIN gate (secrets.json).
-        mainError = lastGood.error();
     }
 
     if (degraded) return mainError;  // no usable last-good: report why main could not be read (not "corrupt": main may be fine)
@@ -163,7 +168,7 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
                                               (out.corruptAside.isEmpty() ? std::string(" (aside copy failed)")
                                                                           : " (corrupt main kept as " +
                                                                                 out.corruptAside.toStdString() + ")")};
-    return mainError;  // kErrNotFound when neither copy exists, else last-good's I/O error
+    return mainError;  // kErrNotFound: neither copy exists
 }
 
 common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator,
@@ -207,7 +212,8 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
         // The main file is not the copy readers get: last-good is. If THAT copy is keep-untouched (a newer version's file), a
         // save would make the next write's last-good refresh overwrite it: refuse, exactly as for a keep-untouched main.
         common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
-        if (!lastGood && isTransient(lastGood.error())) return lastGood.error();
+        // It exists and cannot be read: it may be such a copy, or the only intact one. Refuse, the caller tries again later.
+        if (!lastGood && lastGood.error().code != kErrNotFound) return lastGood.error();
         if (lastGood && judge(validator, lastGood.value()) == Verdict::KeepUntouched)
             return common::Status::failure(kErrReadOnly, "last-good copy is marked keep-untouched: " + path.toStdString());
     }

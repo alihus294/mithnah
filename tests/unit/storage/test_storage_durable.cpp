@@ -332,6 +332,58 @@ private slots:
         }
     }
 
+    // Review A, B1: main corrupt and last-good there but unreadable right now. "No intact copy" would make config restore a daily
+    // backup over settings that are still on the disk, and the PIN store declare itself broken for good.
+    void corruptMainWithUnreadableLastGoodIsNotNoIntactCopy() {
+        for (int win32 : {8, 1450, 4, 170, 21, 23, 1117, 32}) {
+            const char* code = detail::classifyWin32Error(static_cast<unsigned long>(win32));
+            MemoryFileOps fs;
+            fs.putDurable(kPath, kTorn);
+            fs.putDurable(kLastGood, doc("good"));
+            fs.injectFailure(Op::ReadAll, kLastGood, code, 1000);
+            DurableFiles df(fs);
+            common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
+            QVERIFY(!r.ok());
+            QCOMPARE(r.error().code, std::string(code));
+            QVERIFY(fs.exists(DurableFiles::corruptAsidePath(kPath, 1)));
+            // and a save does not go over it either: last-good may be the only intact copy, or a newer version's
+            const common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck);
+            QVERIFY(!s.ok());
+            QCOMPARE(s.error().code, std::string(code));
+            fs.clearFailures();
+            QCOMPARE(fileOf(fs, kPath), kTorn);
+            QCOMPARE(df.readDurable(kPath, jsonCheck).value().bytes, doc("good"));
+        }
+    }
+
+    // Phase 7: several calls can share one budget of pauses.
+    void pauseBudgetIsSharedByCalls() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 1000);
+        DurableFiles df(fs);
+        PauseBudget budget{250};
+        RetryPolicy policy;
+        policy.budget = &budget;
+        ReadOptions options;
+        options.retry = policy;
+        QVERIFY(!df.readDurable(kPath, jsonCheck, options).ok());
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100, 100}));  // the third is cut to what is left
+        QCOMPARE(budget.remainingMs, 0);
+        const common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck, policy);
+        QCOMPARE(s.error().code, std::string(kErrTransient));
+        QCOMPARE(fs.pauses().size(), 3);  // nothing left: one try, no pause
+    }
+
+    void listFilesOfTheMemoryDisk() {
+        MemoryFileOps fs;
+        fs.putDurable(QStringLiteral("/data/b"), "1");
+        fs.putDurable(QStringLiteral("/data/a"), "1");
+        fs.putDurable(QStringLiteral("/data/sub/c"), "1");
+        QCOMPARE(fs.listFiles(QStringLiteral("/data")).value(), (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(fs.listFiles(QStringLiteral("/none")).error().code, std::string(kErrNotFound));
+    }
+
     void writesResumeWhenMainIsProvenAbsentOrCorrupt() {
         {  // missing main: last-good is the fallback and a save writes main
             MemoryFileOps fs;

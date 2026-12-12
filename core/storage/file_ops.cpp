@@ -2,6 +2,8 @@
 // winerror.h) so the Windows mapping is compiled and tested on Linux too.
 #include "file_ops.h"
 
+#include <QDir>
+
 #include <cerrno>
 
 namespace mithnah::storage::detail {
@@ -48,6 +50,12 @@ const char* classifyErrno(int err) {
         default:
             return kErrIo;
     }
+}
+
+common::Result<QStringList> listFilesWithQt(const QString& dir) {
+    const QDir d(dir);
+    if (!d.exists()) return common::Error{kErrNotFound, "no such directory: " + dir.toStdString()};
+    return d.entryList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name);
 }
 
 }  // namespace mithnah::storage::detail

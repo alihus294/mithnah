@@ -356,6 +356,26 @@ private slots:
         QCOMPARE(r.value().entries.at(0).errorCode, QString::fromLatin1(kErrItemInvalid));
     }
 
+    // Review A, B1: the list in last-good is intact but cannot be read at this start. "Nothing intact to lose" would let the next
+    // add save a list without the mosque's own texts over it.
+    void corruptMainWithUnreadableLastGoodRefusesChanges() {
+        for (const char* errorCode : {storage::kErrTransient, storage::kErrIo}) {
+            Fixture f;
+            QVERIFY(f.store->load().ok());
+            QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:mine"))).ok());
+            QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:second"))).ok());
+            f.fs.putDurable(kPath, QByteArray("{torn"));
+            f.fs.injectFailure(Op::ReadAll, kPath + QStringLiteral(".last-good"), errorCode, 100000);
+            CustomStore again(*f.files, kPath);
+            QCOMPARE(code(again.load()), QString::fromLatin1(errorCode));
+            QCOMPARE(code(again.add(CustomTab::Duas, item(QStringLiteral("custom:new")))), QString::fromLatin1(kErrNotLoaded));
+            f.fs.clearFailures();
+            QVERIFY(again.load().ok());
+            QCOMPARE(again.items(CustomTab::Duas).last().id, QStringLiteral("custom:mine"));
+            QVERIFY(again.add(CustomTab::Duas, item(QStringLiteral("custom:new"))).ok());
+        }
+    }
+
     // Power cut after every step of an add: after reboot the store holds the complete old or the complete new list.
     void powerCutDuringAdd() {
         int states = 0;

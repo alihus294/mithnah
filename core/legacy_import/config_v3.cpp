@@ -1,5 +1,9 @@
 #include "legacy_import/config_v3.h"
 
+#include <QJsonDocument>
+
+#include "legacy_import/errors.h"
+
 namespace mithnah::legacy_import {
 
 common::Result<config::Config> toConfigV3(const MappedConfig& mapped) {
@@ -14,6 +18,34 @@ common::Result<config::Config> toConfigV3(const MappedConfig& mapped) {
                              "legacy mapping produced fields schema v3 rejects: " + bad.join(QLatin1Char(',')).toStdString()};
     }
     return p.config;
+}
+
+bool isLegacyExport(const QJsonObject& json) {
+    if (json.contains(QLatin1String("format"))) return false;
+    const QJsonValue version = json.value(QLatin1String("schemaVersion"));
+    if (!version.isUndefined() && !(version.isDouble() && version.toDouble() >= 0 && version.toDouble() <= 2)) return false;
+    const QJsonObject location = json.value(QLatin1String("location")).toObject();
+    return location.value(QLatin1String("lat")).isDouble() && location.value(QLatin1String("lng")).isDouble() &&
+           json.value(QLatin1String("method")).isString();
+}
+
+common::Result<LegacyExportImport> importLegacyExport(const QByteArray& bytes, const MappingContext& ctx, const config::Config& current) {
+    // Stage 1 first: it has the size limit and the precise errors (too large, not JSON, newer schema).
+    const common::Result<ImportedConfig> imported = importLegacyConfig(bytes, ctx);
+    if (!imported) return imported.error();
+    if (!isLegacyExport(QJsonDocument::fromJson(bytes).object())) {
+        return common::Error{kErrCorrupt, "JSON, but not a settings file of the old app"};
+    }
+    common::Result<config::Config> mapped = toConfigV3(imported.value().config);
+    if (!mapped) return mapped.error();
+    LegacyExportImport out;
+    out.config = std::move(mapped).value();
+    out.config.updateAuto = current.updateAuto;
+    if (out.config.calendar == current.calendar) out.config.hijriCorrection = current.hijriCorrection;
+    for (const Notice& n : imported.value().notices) {
+        if (n.code != QLatin1String(kNoticePinDropped) && n.code != QLatin1String(kNoticeKioskLockOff)) out.notices.push_back(n);
+    }
+    return out;
 }
 
 }  // namespace mithnah::legacy_import

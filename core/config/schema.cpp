@@ -333,6 +333,12 @@ ParseOutcome parseConfig(const QJsonObject& j) {
     if (size.isString() && textSizes().contains(size.toString())) c.textSize = size.toString();
     else issue(QStringLiteral("textSize"));
 
+    // Optional: every schema 3 file written before phase 7 lacks it.
+    const QJsonValue update = j.value(key("update"));
+    const QJsonValue updateAuto = update.toObject().value(key("auto"));
+    if (updateAuto.isBool()) c.updateAuto = updateAuto.toBool();
+    else if (!updateAuto.isUndefined() || !(update.isUndefined() || update.isObject())) issue(QStringLiteral("update.auto"));
+
     {
         const QJsonObject f = j.value(key("features")).toObject();
         for (const FeatureField& ff : featureFields()) {
@@ -432,6 +438,7 @@ QJsonObject configToJson(const Config& c) {
     j.insert(key("imamName"), c.imamName);
     j.insert(key("imamList"), QJsonArray::fromStringList(c.imamList));
     j.insert(key("textSize"), c.textSize);
+    j.insert(key("update"), QJsonObject{{key("auto"), c.updateAuto}});
     QJsonObject f;
     for (const FeatureField& ff : featureFields()) f.insert(key(ff.name), c.features.*(ff.member));
     j.insert(key("features"), f);

@@ -2,7 +2,9 @@
 // through ONE entry (commit) in this order:
 //   1. edit a copy, normalise, validate STRICTLY (a broken rule refuses the whole change: kErrInvalidValue, nothing else happens);
 //   2. diff with the current config; no difference -> success with an empty change: no write, no undo entry, no signal;
-//   3. write durably (core/storage); failure -> kErrSaveFailed / kErrReadOnly: memory, undo stack and listeners untouched;
+//   3. write durably (core/storage); failure -> storage::kErrTransient (the file is locked: "busy, try again shortly"),
+//      kErrSaveFailed or kErrReadOnly: memory, undo stack and listeners untouched. All pauses of one change together, backups
+//      included, are at most kMaxSavePauseMs (phase 7: the save runs on the UI thread and a phone can trigger it);
 //   4. only then: swap the config in memory, record undo, take today's backup if not yet taken, emit `changed` once with the diff.
 // A slot connected to `changed` may call update() again: the outer change is complete when the signal fires.
 //
@@ -48,6 +50,9 @@
 #include "storage/atomic_file.h"
 
 namespace mithnah::config {
+
+/// The retry pauses of ONE save in total: main file, last-good, pre-migration and daily backup share it.
+inline constexpr int kMaxSavePauseMs = 250;
 
 enum class LoadState { NotLoaded, FirstRun, Loaded, RestoredFromLastGood, RestoredFromBackup, ResetToDefaults, ReadOnlyNewerSchema, Unavailable, Degraded };
 
@@ -137,9 +142,10 @@ private:
     common::Result<ConfigChange> commit(Config next, Origin origin, Mode mode,
                                         const std::function<void(const ConfigChange&)>& afterSave);
     common::Status checkWritable() const;
-    common::Status writeMain(const Config& config);
-    common::Status ensurePreMigrationBackup();
-    void maybeDailyBackup();
+    common::Status writeMain(const Config& config, const storage::RetryPolicy& retry);
+    common::Status ensurePreMigrationBackup(const storage::RetryPolicy& retry);
+    /// Skipped when the save's pause budget is used up (something is locking files): the next save tries again.
+    void maybeDailyBackup(const storage::RetryPolicy& retry);
     storage::Validator validator() const;
     common::CivilDate today() const { return clock_.osWallFields().date; }
 
