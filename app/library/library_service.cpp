@@ -1,0 +1,296 @@
+#include "library/library_service.h"
+
+#include <QDateTime>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+
+#include <algorithm>
+
+#include <array>
+
+#include "content/deck_builder.h"
+#include "storage/file_ops.h"
+
+namespace mithnah::library {
+
+namespace {
+constexpr int kAll = 100000;
+
+QByteArray readFile(const QString& path, bool* ok) {
+    QFile f(path);
+    *ok = f.open(QIODevice::ReadOnly);
+    return *ok ? f.readAll() : QByteArray();
+}
+
+content::CustomTab tabOf(int tab) { return content::kCustomTabs[static_cast<size_t>(std::max(0, std::min(2, tab)))]; }
+}  // namespace
+
+LibraryService::LibraryService(ServiceDeps deps, ContentPaths paths, QObject* parent)
+    : QObject(parent),
+      d_(deps),
+      paths_(std::move(paths)),
+      custom_(*deps.files, deps.dataDir + QStringLiteral("/custom-content.json")),
+      prefs_(*deps.files, deps.dataDir + QStringLiteral("/ui-prefs.json")) {}
+
+LibraryService::~LibraryService() = default;
+
+void LibraryService::note(const QString& what, const common::Error& e) {
+    problems_ << QString::fromStdString(e.code);
+    if (d_.logger) d_.logger->warning(QStringLiteral("library"), QStringLiteral("%1: %2").arg(what, QString::fromStdString(e.code)));
+}
+
+void LibraryService::ensureLoaded() {
+    if (loaded_) return;
+    loaded_ = true;
+    if (const common::Status s = prefs_.load(); !s.ok()) note(QStringLiteral("prefs"), s.error());
+    if (const common::Status s = custom_.load(); !s.ok()) note(QStringLiteral("custom"), s.error());
+
+    auto pack = content::PackReader::openFile(paths_.pack());
+    if (pack.ok()) {
+        pack_.emplace(std::move(pack).value());
+        index_.setPack(&*pack_);
+    } else {
+        note(QStringLiteral("pack"), pack.error());
+    }
+    bool ok = false;
+    QByteArray bytes = readFile(paths_.data(QStringLiteral("display-order.json")), &ok);
+    if (ok) {
+        auto order = content::parseDisplayOrderJson(bytes);
+        if (order.ok()) index_.setDisplayOrder(order.value());
+        else note(QStringLiteral("display-order"), order.error());
+    }
+    bytes = readFile(paths_.data(QStringLiteral("aliases.json")), &ok);
+    if (ok) {
+        auto aliases = content::parseAliasesJson(bytes);
+        if (aliases.ok()) index_.setAliases(aliases.value());
+        else note(QStringLiteral("aliases"), aliases.error());
+    }
+    bytes = readFile(paths_.data(QStringLiteral("tasbih.json")), &ok);
+    if (ok) {
+        auto t = content::parseTasbihJson(bytes);
+        if (t.ok()) tasbih_ = t.value();
+        else note(QStringLiteral("tasbih"), t.error());
+    }
+    index_.setTasbih(tasbih_);
+    rebuildIndex();
+    if (!todayProvider_ && d_.clock && d_.config) {
+        todaySource_ = std::make_unique<TodayDuaSource>(*d_.clock, *d_.config, paths_);
+        todayProvider_ = [this] { return todaySource_->pick(); };
+    }
+    emit loaded();
+}
+
+void LibraryService::rebuildIndex() {
+    std::array<QVector<content::CustomItem>, 3> tabs;
+    customOfDeckId_.clear();
+    for (int t = 0; t < kTabCount; ++t) {
+        tabs[static_cast<size_t>(t)] = custom_.items(tabOf(t));
+        for (const content::CustomItem& item : tabs[static_cast<size_t>(t)]) customOfDeckId_.insert(content::customDeckIdFor(item.id), qMakePair(t, item.id));
+    }
+    index_.setCustomItems(tabs);
+}
+
+Row LibraryService::rowFor(const content::LibraryEntry& e) const {
+    Row r;
+    r.entry = e;
+    if (e.kind == content::DeckKind::Custom) {
+        const auto it = customOfDeckId_.constFind(e.id);
+        if (it != customOfDeckId_.constEnd()) {
+            r.customTab = it->first;
+            r.storeId = it->second;
+        }
+    }
+    return r;
+}
+
+QVector<Row> LibraryService::rows(int tab, const QString& query) const {
+    const content::LibraryPage page = query.trimmed().isEmpty() ? index_.browse(std::nullopt, 0, kAll) : index_.search(query, std::nullopt, 0, kAll);
+    QVector<Row> own, shipped;
+    for (const content::LibraryEntry& e : page.items) {
+        const Row r = rowFor(e);
+        const int t = r.tab();
+        if (t != tab) continue;
+        (e.kind == content::DeckKind::Custom ? own : shipped).append(r);
+    }
+    own += shipped;
+    return own;
+}
+
+std::optional<Row> LibraryService::rowForKey(const QString& key) const {
+    const int colon = key.indexOf(QLatin1Char(':'));
+    if (colon <= 0) return std::nullopt;
+    const auto kind = content::parseDeckKind(key.left(colon));
+    if (!kind || *kind == content::DeckKind::Tasbih) return std::nullopt;
+    const content::LibraryEntry* e = index_.find(*kind, key.mid(colon + 1));
+    if (!e) return std::nullopt;
+    return rowFor(*e);
+}
+
+QVector<Row> LibraryService::favouriteRows() const {
+    QVector<Row> out;
+    for (const QString& k : prefs_.prefs().favourites)
+        if (auto r = rowForKey(k)) out.append(*r);
+    return out;
+}
+
+QVector<Row> LibraryService::recentRows() const {
+    QVector<Row> out;
+    for (const QString& k : prefs_.prefs().recents)
+        if (auto r = rowForKey(k)) out.append(*r);
+    return out;
+}
+
+bool LibraryService::isFavourite(const Row& row) const { return prefs_.prefs().favourites.contains(row.key()); }
+
+std::optional<Row> LibraryService::todaysDua() {
+    if (!todayProvider_) return std::nullopt;
+    const std::optional<events::DeckRef> ref = todayProvider_();
+    if (!ref) return std::nullopt;
+    const auto kind = content::parseDeckKind(QString::fromStdString(ref->kind));
+    if (!kind) return std::nullopt;
+    const content::LibraryEntry* e = index_.find(*kind, QString::fromStdString(ref->id));
+    if (!e) return std::nullopt;
+    return rowFor(*e);
+}
+
+common::Status LibraryService::open(const Row& row) {
+    ensureLoaded();
+    common::Result<content::Deck> deck = index_.open(row.entry.kind, row.entry.id);
+    if (!deck.ok()) return deck.error();
+    const appstate::CommandResult r = d_.state->openDeck(std::move(deck).value());
+    if (!r.accepted()) return common::Error{r.errorCode.empty() ? std::string("slideshow.open_failed") : r.errorCode, "open rejected"};
+    const QString key = row.key();
+    const common::Status s = prefs_.update([&](UiPrefs& p) {
+        p.recents.removeAll(key);
+        p.recents.prepend(key);
+    });
+    if (s.ok()) emit changed();   // a failed prefs write must not stop a deck from opening
+    return common::Status::success();
+}
+
+std::optional<int> LibraryService::pageCount(const Row& row) const {
+    if (!d_.paginator) return std::nullopt;
+    const common::Result<content::Deck> deck = index_.open(row.entry.kind, row.entry.id);
+    if (!deck.ok()) return std::nullopt;
+    return static_cast<int>(d_.paginator->paginate(deck.value()).size());
+}
+
+std::optional<int> LibraryService::pageCountById(const QString& deckId) const {
+    const content::LibraryEntry* e = index_.findVisibleById(deckId);
+    if (!e || !d_.paginator) return std::nullopt;
+    const common::Result<content::Deck> deck = index_.loadDeck(*e);
+    if (!deck.ok()) return std::nullopt;
+    const int n = static_cast<int>(d_.paginator->paginate(deck.value()).size());
+    return n > 0 ? std::optional<int>(n) : std::nullopt;
+}
+
+bool LibraryService::openById(const QString& deckId, int page) {
+    const content::LibraryEntry* e = index_.findVisibleById(deckId);
+    if (!e) return false;
+    common::Result<content::Deck> deck = index_.loadDeck(*e);
+    if (!deck.ok()) return false;
+    return d_.state->openDeck(std::move(deck).value(), page).accepted();
+}
+
+common::Status LibraryService::toggleFavourite(const Row& row) {
+    const QString key = row.key();
+    const common::Status s = prefs_.update([&](UiPrefs& p) {
+        if (!p.favourites.removeAll(key)) p.favourites.prepend(key);
+    });
+    if (s.ok()) emit changed();
+    return s;
+}
+
+common::Result<content::CustomItem> LibraryService::addCustom(int tab, const QString& title, const QString& source, const QString& body) {
+    content::CustomItem item;
+    item.title = title;
+    item.source = source;
+    item.body = body;
+    auto r = custom_.add(tabOf(tab), item);
+    if (!r.ok()) return r;
+    rebuildIndex();
+    emit changed();
+    return r;
+}
+
+common::Status LibraryService::updateCustom(int tab, const QString& storeId, const QString& title, const QString& source, const QString& body) {
+    content::CustomItem item;
+    item.id = storeId;
+    item.title = title;
+    item.source = source;
+    item.body = body;
+    const common::Status s = custom_.update(tabOf(tab), item);
+    if (!s.ok()) return s;
+    rebuildIndex();
+    emit changed();
+    return s;
+}
+
+common::Status LibraryService::removeCustom(int tab, const QString& storeId) {
+    const common::Status s = custom_.remove(tabOf(tab), storeId);
+    if (!s.ok()) return s;
+    const QString key = deckKey(QStringLiteral("custom"), content::customDeckIdFor(storeId));
+    prefs_.update([&](UiPrefs& p) {
+        p.favourites.removeAll(key);
+        p.recents.removeAll(key);
+    });
+    rebuildIndex();
+    emit changed();
+    return s;
+}
+
+std::optional<content::CustomItem> LibraryService::customItem(const Row& row) const {
+    if (row.customTab < 0) return std::nullopt;
+    for (const content::CustomItem& it : custom_.items(tabOf(row.customTab)))
+        if (it.id == row.storeId) return it;
+    return std::nullopt;
+}
+
+QByteArray LibraryService::exportBytes() const {
+    QJsonObject root;
+    root.insert(QStringLiteral("format"), QStringLiteral("mithnah.custom-content"));
+    root.insert(QStringLiteral("version"), 2);
+    root.insert(QStringLiteral("exportedAt"), QDateTime::fromMSecsSinceEpoch(d_.clock->nowUtc().ms, Qt::UTC).toString(Qt::ISODateWithMs));
+    for (int t = 0; t < kTabCount; ++t) {
+        QJsonArray arr;
+        for (const content::CustomItem& it : custom_.items(tabOf(t))) {
+            QJsonObject o;
+            o.insert(QStringLiteral("id"), it.id);
+            o.insert(QStringLiteral("title_ar"), it.title);
+            o.insert(QStringLiteral("source"), it.source);
+            o.insert(QStringLiteral("body"), it.body);
+            arr.append(o);
+        }
+        root.insert(QString::fromLatin1(content::customTabKey(tabOf(t))), arr);
+    }
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+common::Status LibraryService::exportToFile(const QString& path) {
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return common::Error{storage::kErrIo, "cannot open export file"};
+    f.write(exportBytes());
+    if (!f.commit()) return common::Error{storage::kErrIo, "cannot write export file"};
+    return common::Status::success();
+}
+
+common::Result<content::ImportReport> LibraryService::importFromFile(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return common::Error{storage::kErrIo, "cannot open import file"};
+    if (f.size() > content::kImportMaxBytes) return common::Error{content::kErrImportTooLarge, "import file too large"};
+    const QByteArray bytes = f.readAll();
+    auto r = custom_.importLegacyExport(bytes);
+    if (!r.ok()) return r;
+    rebuildIndex();
+    emit changed();
+    return r;
+}
+
+common::Status LibraryService::saveFontScale(double scale) {
+    return prefs_.update([&](UiPrefs& p) { p.fontScale = scale; });
+}
+
+}  // namespace mithnah::library

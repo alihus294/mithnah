@@ -1,0 +1,289 @@
+#include "library/library_dialogs.h"
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+#include "errors/catalogue.h"
+#include "library/strings_ar.h"
+#include "shell/paint_util.h"
+#include "text/text_style.h"
+
+namespace mithnah::library {
+
+// --- ConfirmOverlay ----------------------------------------------------------------------------------------------------------------------
+
+ConfirmOverlay::ConfirmOverlay(theme::ThemeController* theme, const QString& title, const QString& text, const QString& confirmLabel,
+                               std::function<void()> onConfirm, QWidget* parent)
+    : shell::Overlay(QStringLiteral("library.confirm"), shell::level::kModal, parent),
+      theme_(theme),
+      title_(title),
+      text_(text),
+      confirmLabel_(confirmLabel),
+      onConfirm_(std::move(onConfirm)) {
+    // RTL: the first button (cancel) is at the right, the second at the left, as in the quit dialog
+    keys_.add({Qt::Key_Left}, QStringLiteral("select-confirm"), QStringLiteral("اختيار زر الحذف"));
+    keys_.add({Qt::Key_Right}, QStringLiteral("select-cancel"), QStringLiteral("اختيار زر الإلغاء"));
+    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), QStringLiteral("تنفيذ الزر المحدّد"));
+}
+
+bool ConfirmOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("select-confirm")) confirmSelected_ = true;
+    else if (a == QLatin1String("select-cancel")) confirmSelected_ = false;
+    else if (a == QLatin1String("activate")) {
+        activate();
+        return true;
+    }
+    update();
+    return true;
+}
+
+void ConfirmOverlay::activate() {
+    if (done_) return;
+    done_ = true;
+    if (confirmSelected_ && onConfirm_) onConfirm_();
+    emit closeRequested();
+}
+
+ConfirmOverlay::Layout ConfirmOverlay::layout() const {
+    const theme::Metrics m = theme_->metrics(size());
+    const theme::Palette& pal = theme_->palette();
+    Layout l;
+    const int pad = static_cast<int>(m.px(theme::space::k6));
+    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1200)));
+    const int inner = cardW - 2 * pad;
+    int y = pad;
+    const int th = static_cast<int>(shell::measureTextBlock(title_, text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary), inner));
+    l.title = QRect(pad, y, inner, th);
+    y += th + pad / 2;
+    const int bh = static_cast<int>(shell::measureTextBlock(text_, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textSecondary), inner));
+    l.body = QRect(pad, y, inner, bh);
+    y += bh + pad;
+    const int btnH = static_cast<int>(m.px(110));
+    const int bw = (inner - pad) / 2;
+    l.cancel = QRect(pad + inner - bw, y, bw, btnH);
+    l.confirm = QRect(pad, y, bw, btnH);
+    y += btnH + pad;
+    l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
+    return l;
+}
+
+QRect ConfirmOverlay::confirmRect() const {
+    const Layout l = layout();
+    return l.confirm.translated(l.card.topLeft());
+}
+QRect ConfirmOverlay::cancelRect() const {
+    const Layout l = layout();
+    return l.cancel.translated(l.card.topLeft());
+}
+
+void ConfirmOverlay::mousePressEvent(QMouseEvent* e) {
+    if (confirmRect().contains(e->pos())) {
+        confirmSelected_ = true;
+        activate();
+    } else if (cancelRect().contains(e->pos())) {
+        confirmSelected_ = false;
+        activate();
+    }
+}
+
+void ConfirmOverlay::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size());
+    const Layout l = layout();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), pal.scrim);
+    p.setBrush(pal.bgRaised);
+    p.setPen(QPen(pal.hairlineBright, 2));
+    p.drawRoundedRect(l.card, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
+    const QPoint o = l.card.topLeft();
+    text::TextStyle ts = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary);
+    shell::drawTextBlock(&p, title_, ts, QRectF(l.title).translated(o));
+    text::TextStyle bs = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textSecondary);
+    shell::drawTextBlock(&p, text_, bs, QRectF(l.body).translated(o));
+    auto button = [&](const QRect& r, const QString& label, bool danger, bool selected) {
+        const QRect rr = r.translated(o);
+        p.setPen(QPen(selected ? pal.accentBright : pal.hairline, selected ? 4 : 2));
+        p.setBrush(danger ? pal.danger : pal.bgSurface);
+        p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(rr));
+    };
+    button(l.cancel, strings::cancel(), false, !confirmSelected_);
+    button(l.confirm, confirmLabel_, true, confirmSelected_);
+}
+
+// --- CustomEditorOverlay -----------------------------------------------------------------------------------------------------------------
+
+CustomEditorOverlay::CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent)
+    : shell::Overlay(QStringLiteral("library.editor"), shell::level::kModal, parent),
+      theme_(theme),
+      tab_(tab),
+      isNew_(existing == nullptr),
+      save_(std::move(save)),
+      title_(new QLineEdit(this)),
+      source_(new QLineEdit(this)),
+      body_(new QPlainTextEdit(this)),
+      saveBtn_(new QPushButton(strings::save(), this)),
+      cancelBtn_(new QPushButton(strings::cancel(), this)) {
+    setLayoutDirection(Qt::RightToLeft);
+    title_->setMaxLength(content::kTitleMax);
+    source_->setMaxLength(content::kSourceMax);
+    body_->setTabChangesFocus(true);
+    if (existing) {
+        title_->setText(existing->title);
+        source_->setText(existing->source);
+        body_->setPlainText(existing->body);
+    }
+    for (QWidget* w : {static_cast<QWidget*>(title_), static_cast<QWidget*>(source_), static_cast<QWidget*>(body_)}) {
+        w->setLayoutDirection(Qt::RightToLeft);
+        w->installEventFilter(this);
+    }
+    connect(title_, &QLineEdit::textChanged, this, [this] { refresh(); });
+    connect(body_, &QPlainTextEdit::textChanged, this, [this] { refresh(); });
+    connect(saveBtn_, &QPushButton::clicked, this, [this] { submit(); });
+    connect(cancelBtn_, &QPushButton::clicked, this, [this] { emit closeRequested(); });
+    style();
+    refresh();
+}
+
+void CustomEditorOverlay::style() {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size().isEmpty() ? QSize(1280, 720) : size());
+    const int px = static_cast<int>(m.textPx(theme::type::kBody));
+    const QFont f = text::makeFont(text::uiStyle(px));
+    for (QWidget* w : {static_cast<QWidget*>(title_), static_cast<QWidget*>(source_), static_cast<QWidget*>(body_), static_cast<QWidget*>(saveBtn_),
+                       static_cast<QWidget*>(cancelBtn_)})
+        w->setFont(f);
+    auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
+    setStyleSheet(QStringLiteral("QLineEdit, QPlainTextEdit { background: %1; color: %2; border: 2px solid %3; border-radius: 12px; padding: 6px 14px; "
+                                 "selection-background-color: %4; selection-color: %2; }"
+                                 "QPushButton { background: %5; color: %2; border: 2px solid %3; border-radius: 12px; padding: 6px 24px; }"
+                                 "QPushButton:focus { border: 4px solid %6; }"
+                                 "QPushButton:disabled { color: %7; }")
+                      .arg(css(pal.bgInset), css(pal.textPrimary), css(pal.hairlineBright), css(pal.primaryDim), css(pal.bgSurface), css(pal.accentBright),
+                           css(pal.textFaint)));
+}
+
+void CustomEditorOverlay::showEvent(QShowEvent*) {
+    style();
+    relayout();
+    title_->setFocus(Qt::OtherFocusReason);
+}
+
+bool CustomEditorOverlay::canSave() const {
+    return !title_->text().trimmed().isEmpty() && !body_->toPlainText().trimmed().isEmpty() && body_->toPlainText().size() <= content::kBodyMax;
+}
+
+QString CustomEditorOverlay::statusLine() const {
+    if (!error_.isEmpty()) return error_;
+    const int n = body_->toPlainText().size();
+    if (n > content::kBodyMax) return errors::describe(content::kErrBodyTooLong).title + QStringLiteral(" — ") + strings::bodyCounter(n, content::kBodyMax);
+    return strings::bodyCounter(n, content::kBodyMax);
+}
+
+void CustomEditorOverlay::refresh() {
+    error_.clear();
+    saveBtn_->setEnabled(canSave());
+    update();
+}
+
+bool CustomEditorOverlay::submit() {
+    if (!canSave()) return false;
+    const common::Status s = save_ ? save_(title_->text(), source_->text(), body_->toPlainText()) : common::Status::success();
+    if (!s.ok()) {
+        error_ = errors::describe(s.error().code).title;
+        update();
+        return false;
+    }
+    emit closeRequested();
+    return true;
+}
+
+bool CustomEditorOverlay::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::KeyPress) {
+        auto* k = static_cast<QKeyEvent*>(event);
+        if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) && (k->modifiers() & Qt::ControlModifier)) {
+            submit();
+            return true;
+        }
+        if (watched == title_ && (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter)) {
+            source_->setFocus();
+            return true;
+        }
+    }
+    return Overlay::eventFilter(watched, event);
+}
+
+void CustomEditorOverlay::relayout() {
+    // Heights follow the text size (about 1.9 em per control or label), see LibraryOverlay::layout().
+    const theme::Metrics m = theme_->metrics(size());
+    const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
+    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int pad = static_cast<int>(m.px(20));
+    const int gap = static_cast<int>(m.px(10));
+    const int labelH = static_cast<int>(std::lround(smallPx * 1.8));
+    const int fieldH = static_cast<int>(std::lround(bodyPx * 1.9));
+    const int headH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle * 0.8) * 1.8));
+    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1500)));
+    const int cardH = std::min(height() - pad, static_cast<int>(m.px(980)));
+    card_ = QRect((width() - cardW) / 2, (height() - cardH) / 2, cardW, cardH);
+    const int inner = cardW - 2 * pad;
+    const int x = card_.left() + pad;
+    int y = card_.top() + pad;
+    heading_ = QRect(x, y, inner, headH);
+    y += headH;
+    titleLabel_ = QRect(x, y, inner, labelH);
+    y += labelH;
+    title_->setGeometry(x, y, inner, fieldH);
+    y += fieldH + gap;
+    sourceLabel_ = QRect(x, y, inner, labelH);
+    y += labelH;
+    source_->setGeometry(x, y, inner, fieldH);
+    y += fieldH + gap;
+    bodyLabel_ = QRect(x, y, inner, labelH);
+    y += labelH;
+    const int btnH = fieldH;
+    const int bottom = card_.bottom() - pad - btnH;
+    const int counterH = labelH;
+    const int bodyH = std::max(static_cast<int>(m.px(100)), bottom - counterH - y - gap);
+    body_->setGeometry(x, y, inner, bodyH);
+    y += bodyH;
+    counter_ = QRect(x, y, inner, counterH);
+    const int bw = static_cast<int>(m.px(260));
+    saveBtn_->setGeometry(x + inner - bw, bottom, bw, btnH);                 // RTL: the main button at the start (right)
+    cancelBtn_->setGeometry(x + inner - 2 * bw - gap, bottom, bw, btnH);
+}
+
+void CustomEditorOverlay::resizeEvent(QResizeEvent*) {
+    style();
+    relayout();
+}
+
+void CustomEditorOverlay::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size());
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), pal.scrim);
+    p.setBrush(pal.bgRaised);
+    p.setPen(QPen(pal.hairlineBright, 2));
+    p.drawRoundedRect(card_, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
+    auto label = [&](const QRect& r, const QString& s, const QColor& c, double design) {
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(design)), c);
+        st.align = Qt::AlignRight;
+        const text::LaidText t = text::layoutText(s, st, r.width(), 1);
+        t.paint(&p, QPointF(r.left(), r.top() + (r.height() - t.height()) / 2));
+    };
+    label(heading_, isNew_ ? strings::editorTitleNew(tab_) : strings::editorTitleEdit(tab_), pal.textPrimary, theme::type::kTitle * 0.8);
+    label(titleLabel_, strings::fieldTitle(), pal.textSecondary, theme::type::kSmall);
+    label(sourceLabel_, strings::fieldSource(), pal.textSecondary, theme::type::kSmall);
+    label(bodyLabel_, strings::fieldBody(), pal.textSecondary, theme::type::kSmall);
+    const bool warn = !error_.isEmpty() || body_->toPlainText().size() >= kBodyWarnAt;
+    label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
+}
+
+}  // namespace mithnah::library

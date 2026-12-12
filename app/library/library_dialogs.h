@@ -1,0 +1,98 @@
+// The two small dialogs of the library, each an overlay of its own at level::kModal, so "Esc closes exactly one layer" holds with no special
+// case (old defect 10: Esc inside the editor or the delete confirmation also closed the whole picker and lost a pasted draft):
+//   ConfirmOverlay       "delete X permanently?"  The SAFE choice (cancel) is selected when it opens.
+//   CustomEditorOverlay  add / edit one of the operator's own items: title, source, body with a live counter (warning from 18,000 of 20,000).
+#pragma once
+
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+
+#include <functional>
+
+#include "common/result.h"
+#include "content/custom_store.h"
+#include "shell/overlay.h"
+#include "theme/theme_controller.h"
+
+namespace mithnah::library {
+
+inline constexpr int kBodyWarnAt = 18000;
+
+class ConfirmOverlay : public shell::Overlay {
+    Q_OBJECT
+public:
+    ConfirmOverlay(theme::ThemeController* theme, const QString& title, const QString& text, const QString& confirmLabel, std::function<void()> onConfirm,
+                   QWidget* parent);
+
+    bool isModal() const override { return true; }
+    const shell::KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString& action) override;
+
+    bool confirmSelected() const { return confirmSelected_; }
+    /// Runs the selected button (Enter). Confirm: calls the callback once and closes. Cancel: closes.
+    void activate();
+    QRect confirmRect() const;
+    QRect cancelRect() const;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+
+private:
+    struct Layout {
+        QRect card, title, body, cancel, confirm;
+    };
+    Layout layout() const;
+
+    theme::ThemeController* theme_;
+    QString title_, text_, confirmLabel_;
+    std::function<void()> onConfirm_;
+    shell::KeyMap keys_;
+    bool confirmSelected_ = false;
+    bool done_ = false;
+};
+
+class CustomEditorOverlay : public shell::Overlay {
+    Q_OBJECT
+public:
+    /// `existing` null: a new item. `save` returns the status of the store call; on failure the dialog stays open and shows the catalogue text.
+    using SaveFn = std::function<common::Status(const QString& title, const QString& source, const QString& body)>;
+    CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent);
+
+    bool isModal() const override { return true; }
+    QLineEdit* titleEdit() const { return title_; }
+    QLineEdit* sourceEdit() const { return source_; }
+    QPlainTextEdit* bodyEdit() const { return body_; }
+    QPushButton* saveButton() const { return saveBtn_; }
+    /// Validates and calls the save function; true when it saved (the overlay then asks to close).
+    bool submit();
+    /// The line under the body: the live counter text, or the reason the item cannot be saved yet.
+    QString statusLine() const;
+    bool canSave() const;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent*) override;
+
+private:
+    void relayout();
+    void refresh();
+    void style();
+
+    theme::ThemeController* theme_;
+    int tab_;
+    bool isNew_;
+    SaveFn save_;
+    QLineEdit* title_;
+    QLineEdit* source_;
+    QPlainTextEdit* body_;
+    QPushButton* saveBtn_;
+    QPushButton* cancelBtn_;
+    QString error_;
+    QRect titleLabel_, sourceLabel_, bodyLabel_, counter_, heading_, card_;
+};
+
+}  // namespace mithnah::library

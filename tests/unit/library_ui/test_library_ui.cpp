@@ -1,0 +1,613 @@
+// The library screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "hijri/hijri_calendar.h"
+#include "library/library_dialogs.h"
+#include "library/library_overlay.h"
+#include "library/library_wiring.h"
+#include "library/strings_ar.h"
+#include "library/today_dua.h"
+#include "library/ui_prefs.h"
+#include "pack_test_util.h"
+#include "shell_fixture.h"
+#include "slideshow/slideshow_wiring.h"
+#include "text/arabic_digits.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using library::LibraryOverlay;
+using packtest::TestDeck;
+using testutil::ShellFixture;
+
+namespace {
+
+QString g_contentDir;
+library::LibraryWiring g_wiring;
+void wireSlides(shell::FeatureHost& host) { slideshow::wireSlideshow(host); }
+void wire(shell::FeatureHost& host) {
+    library::ContentPaths p;
+    p.dir = g_contentDir;
+    g_wiring = library::wireLibrary(host, p);
+}
+
+TestDeck mk(const QString& id, const QString& title, const QString& cat = QStringLiteral("dua")) {
+    TestDeck d;
+    d.id = id;
+    d.category = cat;
+    d.title = title;
+    d.raw = packtest::deckJson(id, cat, title, {QStringLiteral("نص ") + id, QStringLiteral("نص ثانٍ ") + id});
+    return d;
+}
+
+QByteArray packBytes(const QStringList& omit = {}) {
+    QVector<TestDeck> decks = {mk(QStringLiteral("kumayl"), QStringLiteral("دعاء كُميل")),
+                               mk(QStringLiteral("iftitah"), QStringLiteral("دعاء الافتتاح")),
+                               mk(QStringLiteral("nudbah"), QStringLiteral("دعاء الندبة")),
+                               mk(QStringLiteral("sabah"), QStringLiteral("دعاء الصباح")),
+                               mk(QStringLiteral("ashura"), QStringLiteral("زيارة عاشوراء"), QStringLiteral("ziyarah")),
+                               mk(QStringLiteral("warith"), QStringLiteral("زيارة وارث"), QStringLiteral("ziyarah")),
+                               mk(QStringLiteral("fajr-taqib"), QStringLiteral("تعقيب الفجر"), QStringLiteral("taqib"))};
+    for (int i = 1; i <= 10; ++i) decks.append(mk(QStringLiteral("d%1").arg(i, 2, 10, QLatin1Char('0')), QStringLiteral("دعاء رقم %1").arg(i)));
+    QVector<TestDeck> kept;
+    for (const TestDeck& d : decks)
+        if (!omit.contains(d.id)) kept.append(d);
+    return packtest::build(kept);
+}
+
+void writeFile(const QString& path, const QByteArray& bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(bytes);
+}
+
+QByteArray readFile(const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+}  // namespace
+
+class TestLibraryUi : public QObject {
+    Q_OBJECT
+    ShellFixture f;
+    QTemporaryDir contentDir;
+
+    void makeContent(const QStringList& omit = {}) {
+        g_contentDir = contentDir.path();
+        writeFile(g_contentDir + QStringLiteral("/content.pack"), packBytes(omit));
+        for (const char* n : {"events.json", "auto-content.json", "aliases.json"})
+            writeFile(g_contentDir + QStringLiteral("/data/") + QString::fromLatin1(n),
+                      readFile(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/") + QString::fromLatin1(n)));
+    }
+    void startWall(const QStringList& omit = {}) {
+        makeContent(omit);
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        if (QTest::currentTestFailed()) return;
+        g_wiring.service->ensureLoaded();
+    }
+    library::LibraryService& svc() { return *g_wiring.service; }
+    LibraryOverlay* lib() { return qobject_cast<LibraryOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kLibrary))); }
+    appstate::AppState& st() { return f.rt->state(); }
+    QString dataPath(const QString& n) { return f.dir.path() + QLatin1Char('/') + n; }
+    void typeText(const QString& s) {
+        for (const QChar c : s) f.keyText(0, QString(c));
+    }
+    void openLib() {
+        f.key(Qt::Key_F4);
+        QVERIFY(lib());
+    }
+
+private slots:
+    void init() {
+        f.rt.reset();
+        f.clock.setUtc(common::UtcMs{1760000000000LL});
+        QDir(f.dir.path()).removeRecursively();   // every test starts from an empty data folder
+        QDir().mkpath(f.dir.path());
+        QDir(contentDir.path()).removeRecursively();
+        QDir().mkpath(contentDir.path());
+    }
+
+    // --- prefs file -----------------------------------------------------------------------------------------------------------------
+    void prefsParseIsTotalAndCapped() {
+        using library::UiPrefs;
+        QCOMPARE(library::parsePrefs(QByteArray("garbage")), UiPrefs());
+        QCOMPARE(library::parsePrefs(QByteArray("[1,2]")), UiPrefs());
+        QJsonArray favs, rec;
+        for (int i = 0; i < 80; ++i) favs.append(QStringLiteral("dua:f%1").arg(i));
+        for (int i = 0; i < 30; ++i) rec.append(QStringLiteral("dua:r%1").arg(i));
+        favs.append(5);                          // wrong type dropped
+        favs.append(QStringLiteral("nocolon"));  // not a key
+        QJsonObject o{{"schema", 1}, {"favourites", favs}, {"recents", rec}, {"slideshowFontScale", 9.0}};
+        int schema = 0;
+        const UiPrefs p = library::parsePrefs(QJsonDocument(o).toJson(), &schema);
+        QCOMPARE(schema, 1);
+        QCOMPARE(p.favourites.size(), library::kMaxFavourites);
+        QCOMPARE(p.recents.size(), library::kMaxRecents);
+        QCOMPARE(p.fontScale, 2.0);
+        QCOMPARE(library::parsePrefs(QByteArray("{\"schema\":1,\"slideshowFontScale\":0.1}")).fontScale, 0.7);
+        UiPrefs rt;
+        rt.favourites = QStringList{QStringLiteral("dua:a"), QStringLiteral("ziyarah:b")};
+        rt.recents = QStringList{QStringLiteral("dua:c")};
+        rt.fontScale = 1.15;
+        QCOMPARE(library::parsePrefs(library::serializePrefs(rt)), rt);
+        QCOMPARE(library::judgePrefs(QByteArray("{")), storage::Verdict::Corrupt);
+        QCOMPARE(library::judgePrefs(QByteArray("{\"schema\":2}")), storage::Verdict::KeepUntouched);
+        QCOMPARE(library::judgePrefs(library::serializePrefs(rt)), storage::Verdict::Intact);
+    }
+
+    // --- listing and keys ---------------------------------------------------------------------------------------------------------------
+    void f4OpensLibraryAndListsTabs() {
+        startWall();
+        openLib();
+        QCOMPARE(lib()->tab(), 0);
+        QCOMPARE(lib()->deckRowCount(), 14);   // 4 named duas + 10 numbered
+        lib()->setTab(1);
+        QCOMPARE(lib()->shownTitles(), (QStringList{QStringLiteral("زيارة عاشوراء"), QStringLiteral("زيارة وارث")}));
+        lib()->setTab(2);
+        QCOMPARE(lib()->deckRowCount(), 1);
+        // F4 again closes it
+        f.key(Qt::Key_F4);
+        QVERIFY(!lib());
+    }
+    void leftIsNextTabRightIsPrevious() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Left);
+        QCOMPARE(lib()->tab(), 1);
+        f.key(Qt::Key_Left);
+        QCOMPARE(lib()->tab(), 2);
+        f.key(Qt::Key_Left);
+        QCOMPARE(lib()->tab(), 2);   // no wrap
+        f.key(Qt::Key_Right);
+        QCOMPARE(lib()->tab(), 1);
+        f.key(Qt::Key_Right);
+        f.key(Qt::Key_Right);
+        QCOMPARE(lib()->tab(), 0);
+    }
+    void arrowsMoveSelectionHomeEnd() {
+        startWall();
+        openLib();
+        QCOMPARE(lib()->selectedRow(), 0);
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Down);
+        QCOMPARE(lib()->selectedRow(), 2);
+        f.key(Qt::Key_Up);
+        QCOMPARE(lib()->selectedRow(), 1);
+        f.key(Qt::Key_End);
+        QCOMPARE(lib()->selectedRow(), lib()->deckRowCount() - 1);
+        f.key(Qt::Key_Home);
+        QCOMPARE(lib()->selectedRow(), 0);
+        f.key(Qt::Key_Up);
+        QCOMPARE(lib()->selectedRow(), 0);
+    }
+    void escClosesLibrary() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Escape);
+        QVERIFY(!lib());
+    }
+
+    // --- search ------------------------------------------------------------------------------------------------------------------------
+    void searchIsDebouncedAndFolded() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Slash);
+        QVERIFY(lib()->searchEdit()->hasFocus());
+        QCOMPARE(lib()->searchDebounceMs(), 150);
+        QCOMPARE(lib()->searchEdit()->text(), QString());   // the slash itself is a command, not text
+        typeText(QStringLiteral("كميل"));                    // the title has a kasra on the mim
+        QCOMPARE(lib()->searchEdit()->text(), QStringLiteral("كميل"));
+        QVERIFY(lib()->searchPending());
+        QCOMPARE(lib()->appliedQuery(), QString());          // nothing applied before the debounce fires
+        QCOMPARE(lib()->deckRowCount(), 14);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib()->searchPending(), 1000);
+        QCOMPARE(lib()->appliedQuery(), QStringLiteral("كميل"));
+        QCOMPARE(lib()->shownTitles(), QStringList{QStringLiteral("دعاء كُميل")});
+        lib()->searchEdit()->clear();
+        lib()->flushSearch();
+        QCOMPARE(lib()->deckRowCount(), 14);
+    }
+    void searchOnlyInTheCurrentTab() {
+        startWall();
+        openLib();
+        lib()->searchEdit()->setText(QStringLiteral("عاشوراء"));
+        lib()->flushSearch();
+        QCOMPARE(lib()->deckRowCount(), 0);   // it is a ziyarah; the duas tab shows nothing
+        lib()->setTab(1);
+        QCOMPARE(lib()->shownTitles(), QStringList{QStringLiteral("زيارة عاشوراء")});
+    }
+    void letterTypedInListStartsASearchAndEscClearsFirst() {
+        startWall();
+        openLib();
+        f.keyText(0, QStringLiteral("د"));   // a printable key with nothing focused
+        QVERIFY(lib()->searchEdit()->hasFocus());
+        QCOMPARE(lib()->searchEdit()->text(), QStringLiteral("د"));
+        lib()->flushSearch();
+        f.key(Qt::Key_Escape);   // first Esc: the text goes, the screen stays
+        QVERIFY(lib());
+        QCOMPARE(lib()->searchEdit()->text(), QString());
+        QCOMPARE(lib()->appliedQuery(), QString());
+        f.key(Qt::Key_Escape);   // second Esc: closes
+        QVERIFY(!lib());
+    }
+    void spaceAndLettersInSearchNeverReachTheWall() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Slash);
+        f.keyText(Qt::Key_Space, QStringLiteral(" "));
+        f.keyText(Qt::Key_B, QStringLiteral("b"));
+        QCOMPARE(lib()->searchEdit()->text(), QStringLiteral(" b"));
+        QVERIFY(!st().slideshow().active());
+    }
+    void downFromSearchMovesToList() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Slash);
+        f.key(Qt::Key_Down);
+        QVERIFY(!lib()->searchEdit()->hasFocus());
+        f.key(Qt::Key_Down);
+        QCOMPARE(lib()->selectedRow(), 1);
+    }
+
+    // --- open, recents, favourites -----------------------------------------------------------------------------------------------------------
+    void enterOpensTheDeckAndClosesTheLibrary() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_Return);
+        QVERIFY(st().slideshow().active());
+        QVERIFY(!lib());
+        QVERIFY(!st().slideshow().snapshot().deck.id.isEmpty());
+    }
+    void recentsKeepEightMostRecentFirst() {
+        startWall();
+        for (int i = 1; i <= 10; ++i) {
+            const auto row = svc().rows(0, QStringLiteral("رقم %1").arg(i));
+            QVERIFY(!row.isEmpty());
+            QVERIFY(svc().open(row.first()).ok());
+            st().slideshowClose();
+        }
+        QCOMPARE(svc().prefs().recents.size(), library::kMaxRecents);
+        QCOMPARE(svc().recentRows().size(), library::kMaxRecents);
+        QCOMPARE(svc().recentRows().first().entry.title, QStringLiteral("دعاء رقم 10"));
+        // reopening an older one moves it to the front without a duplicate
+        const auto again = svc().rows(0, QStringLiteral("رقم 5"));
+        QVERIFY(svc().open(again.first()).ok());
+        st().slideshowClose();
+        QCOMPARE(svc().recentRows().first().entry.title, QStringLiteral("دعاء رقم 5"));
+        QCOMPARE(svc().recentRows().size(), library::kMaxRecents);
+        // persisted
+        const QByteArray disk = readFile(dataPath(QStringLiteral("ui-prefs.json")));
+        QCOMPARE(library::parsePrefs(disk).recents, svc().prefs().recents);
+    }
+    void recentsAndFavouritesSectionsShowAboveAll() {
+        startWall();
+        const auto r = svc().rows(0, QStringLiteral("رقم 3"));
+        QVERIFY(svc().open(r.first()).ok());
+        st().slideshowClose();
+        QVERIFY(svc().toggleFavourite(svc().rows(0, QStringLiteral("الندبة")).first()).ok());
+        openLib();
+        const QStringList withHeaders = lib()->shownTitles(true);
+        QCOMPARE(withHeaders.first(), library::strings::sectionFavourites());
+        QCOMPARE(withHeaders.at(1), QStringLiteral("دعاء الندبة"));
+        QCOMPARE(withHeaders.at(2), library::strings::sectionRecents());
+        QCOMPARE(withHeaders.at(3), QStringLiteral("دعاء رقم 3"));
+        QCOMPARE(withHeaders.at(4), library::strings::sectionAll());
+        QCOMPARE(lib()->deckRowCount(), 2 + 14);   // the two shortcuts, then every duas row
+        // searching shows one flat list
+        lib()->searchEdit()->setText(QStringLiteral("رقم"));
+        lib()->flushSearch();
+        QVERIFY(!lib()->shownTitles(true).contains(library::strings::sectionFavourites()));
+    }
+    void ctrlDTogglesFavouriteAndPersists() {
+        startWall();
+        openLib();
+        const QString first = lib()->rowAt(0)->entry.title;
+        f.key(Qt::Key_D, Qt::ControlModifier);
+        QVERIFY(svc().isFavourite(*lib()->rowAt(0)));
+        QCOMPARE(lib()->shownTitles().first(), first);   // it also shows in the favourites section, on top
+        QVERIFY(readFile(dataPath(QStringLiteral("ui-prefs.json"))).contains("favourites"));
+        QCOMPARE(library::parsePrefs(readFile(dataPath(QStringLiteral("ui-prefs.json")))).favourites.size(), 1);
+        f.key(Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(svc().prefs().favourites.size(), 0);
+    }
+    void favouritesScreenListsFavouritesOfEveryTab() {
+        startWall();
+        QVERIFY(svc().toggleFavourite(svc().rows(0, QStringLiteral("الندبة")).first()).ok());
+        QVERIFY(svc().toggleFavourite(svc().rows(1, QStringLiteral("وارث")).first()).ok());
+        f.ov().open(QString::fromLatin1(shell::ids::kFavourites));
+        auto* fav = qobject_cast<LibraryOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kFavourites)));
+        QVERIFY(fav);
+        QVERIFY(fav->favouritesOnly());
+        QCOMPARE(fav->shownTitles(), (QStringList{QStringLiteral("زيارة وارث"), QStringLiteral("دعاء الندبة")}));   // newest first
+    }
+    void favouriteOfDeletedItemDisappears() {
+        startWall();
+        auto r = svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("نص"));
+        QVERIFY(r.ok());
+        QVERIFY(svc().toggleFavourite(svc().rows(0, QStringLiteral("دعائي")).first()).ok());
+        QCOMPARE(svc().favouriteRows().size(), 1);
+        QVERIFY(svc().removeCustom(0, r.value().id).ok());
+        QCOMPARE(svc().favouriteRows().size(), 0);
+        QCOMPARE(svc().prefs().favourites.size(), 0);
+    }
+
+    // --- the operator's own items -----------------------------------------------------------------------------------------------------------
+    void customAddEditDeleteThroughTheScreen() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        QVERIFY(!ed->canSave());                 // empty
+        QVERIFY(!ed->submit());
+        ed->titleEdit()->setText(QStringLiteral("دعائي الخاص"));
+        ed->bodyEdit()->setPlainText(QStringLiteral("اللهم صل على محمد وآل محمد"));
+        QVERIFY(ed->canSave());
+        QTest::keyClick(ed->bodyEdit(), Qt::Key_Return, Qt::ControlModifier);   // Ctrl+Enter saves
+        QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(lib());                                                          // the library is still there
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
+        QCOMPARE(lib()->shownTitles(true).first(), library::strings::sectionOwn());
+        QCOMPARE(lib()->shownTitles().first(), QStringLiteral("دعائي الخاص"));
+        QVERIFY(readFile(dataPath(QStringLiteral("custom-content.json"))).contains("custom:"));
+
+        // edit with F2: the fields come pre-filled
+        QCOMPARE(lib()->selectedRow(), 0);
+        f.key(Qt::Key_F2);
+        ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        QCOMPARE(ed->titleEdit()->text(), QStringLiteral("دعائي الخاص"));
+        ed->titleEdit()->setText(QStringLiteral("دعائي المعدّل"));
+        QVERIFY(ed->submit());
+        QCOMPARE(lib()->shownTitles().first(), QStringLiteral("دعائي المعدّل"));
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
+
+        // delete: asks first, the safe button is selected, Esc closes only the question
+        f.key(Qt::Key_Delete);
+        auto* c = qobject_cast<library::ConfirmOverlay*>(f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(c);
+        QVERIFY(!c->confirmSelected());
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(lib());
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
+        f.key(Qt::Key_Delete);
+        f.key(Qt::Key_Return);   // Enter on the default = cancel
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
+        f.key(Qt::Key_Delete);
+        f.key(Qt::Key_Left);     // select the delete button (right-to-left: it is on the left)
+        c = qobject_cast<library::ConfirmOverlay*>(f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(c && c->confirmSelected());
+        f.key(Qt::Key_Return);
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 0);
+        QVERIFY(lib());
+        QCOMPARE(lib()->deckRowCount(), 14);
+    }
+    void escInEditorClosesOnlyTheEditor() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        ed->bodyEdit()->setPlainText(QStringLiteral("مسودة طويلة"));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(lib());   // old defect 10: Esc used to close the whole picker and lose the draft
+    }
+    void editorRefusesOverLimitAndShowsCounter() {
+        startWall();
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        ed->titleEdit()->setText(QStringLiteral("عنوان"));
+        ed->bodyEdit()->setPlainText(QString(content::kBodyMax + 1, QLatin1Char('x')));
+        QVERIFY(!ed->canSave());
+        QVERIFY(!ed->submit());
+        QVERIFY(ed->statusLine().contains(QStringLiteral("طويل")));
+        ed->bodyEdit()->setPlainText(QString(library::kBodyWarnAt, QLatin1Char('x')));
+        QVERIFY(ed->canSave());
+        QVERIFY(ed->statusLine().contains(text::arabicIndicNumber(library::kBodyWarnAt)));
+    }
+    void customItemOpensLikeAnyDeck() {
+        startWall();
+        auto r = svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("سطر أول\nسطر ثان"));
+        QVERIFY(r.ok());
+        const auto rows = svc().rows(0, QString());
+        QCOMPARE(rows.first().customTab, 0);
+        QVERIFY(svc().open(rows.first()).ok());
+        QVERIFY(st().slideshow().active());
+        QCOMPARE(st().slideshow().snapshot().deck.kind, content::DeckKind::Custom);
+    }
+
+    // --- export / import -----------------------------------------------------------------------------------------------------------------
+    void exportThenImportRoundTrips() {
+        startWall();
+        QVERIFY(svc().addCustom(0, QStringLiteral("دعاء أول"), QStringLiteral("مصدر"), QStringLiteral("نص أول")).ok());
+        QVERIFY(svc().addCustom(1, QStringLiteral("زيارة خاصة"), QString(), QStringLiteral("نص زيارة")).ok());
+        QVERIFY(svc().addCustom(2, QStringLiteral("تعقيب خاص"), QString(), QStringLiteral("نص تعقيب\nسطر")).ok());
+        const QString out = f.dir.path() + QStringLiteral("/export.json");
+        openLib();
+        lib()->setFilePicker([out](bool save) { return save ? out : QString(); });
+        lib()->exportFile();
+        const QJsonObject o = QJsonDocument::fromJson(readFile(out)).object();
+        QCOMPARE(o.value(QStringLiteral("format")).toString(), QStringLiteral("mithnah.custom-content"));
+        QCOMPARE(o.value(QStringLiteral("version")).toInt(), 2);
+        QCOMPARE(o.value(QStringLiteral("exportedAt")).toString(), QStringLiteral("2025-10-09T08:53:20.000Z"));   // the injected clock, not the OS
+        QCOMPARE(o.value(QStringLiteral("duas")).toArray().size(), 1);
+        QCOMPARE(o.value(QStringLiteral("taqibat")).toArray().at(0).toObject().value(QStringLiteral("body")).toString(), QStringLiteral("نص تعقيب\nسطر"));
+
+        const auto before = svc().custom().items(content::CustomTab::Duas);
+        const auto beforeZ = svc().custom().items(content::CustomTab::Ziyarat);
+        for (int t = 0; t < 3; ++t)
+            for (const auto& it : QVector<content::CustomItem>(svc().custom().items(content::kCustomTabs[static_cast<size_t>(t)])))
+                QVERIFY(svc().removeCustom(t, it.id).ok());
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 0);
+        lib()->setFilePicker([out](bool) { return out; });
+        lib()->importFile();
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas), before);
+        QCOMPARE(svc().custom().items(content::CustomTab::Ziyarat), beforeZ);
+        QCOMPARE(svc().custom().items(content::CustomTab::Taqibat).size(), 1);
+        // importing the same file again adds nothing
+        lib()->importFile();
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
+    }
+    void importsTheOldFixtures() {
+        startWall();
+        const QString v2 = QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/legacy/custom/export-v2.json");
+        const auto r = svc().importFromFile(v2);
+        QVERIFY(r.ok());
+        QVERIFY(r.value().added() > 0);
+        const auto bad = svc().importFromFile(QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/legacy/custom/export-future.json"));
+        QVERIFY(!bad.ok());
+        QCOMPARE(bad.error().code, std::string(content::kErrImportVersion));
+        const auto missing = svc().importFromFile(dataPath(QStringLiteral("nope.json")));
+        QVERIFY(!missing.ok());
+    }
+    void cancelledPickerDoesNothing() {
+        startWall();
+        openLib();
+        lib()->setFilePicker([](bool) { return QString(); });
+        lib()->importFile();
+        lib()->exportFile();
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+    }
+
+    // --- today's dua ---------------------------------------------------------------------------------------------------------------------------
+    void todaysDuaCardFollowsTheEventOfTheDay() {
+        startWall();
+        auto cal = hijri::HijriCalendar::create(hijri::CalendarId::Jafari);
+        QVERIFY(cal.ok());
+        const auto civil = cal.value().fromHijri({1447, 1, 10});   // 10 Muharram: Ashura
+        QVERIFY(civil.ok());
+        common::CivilDateTime dt;
+        dt.date = civil.value();
+        dt.hour = 9;   // 12:00 local at +3
+        f.clock.setUtc(common::utcMsFromUtcFields(dt));
+        // off by default (config feature flag)
+        QVERIFY(!svc().todaysDua());
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        const auto card = svc().todaysDua();
+        QVERIFY(card);
+        QCOMPARE(card->entry.id, QStringLiteral("ashura"));
+        openLib();
+        QVERIFY(lib()->todayRow());
+        QCOMPARE(lib()->todayRow()->entry.id, QStringLiteral("ashura"));
+        lib()->openToday();
+        QVERIFY(st().slideshow().active());
+        QCOMPARE(st().slideshow().snapshot().deck.id, QStringLiteral("ashura"));
+    }
+    void todaysDuaFallsBackToTheWeekdayAndIgnoresMissingDecks() {
+        startWall({QStringLiteral("kumayl")});
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        // pure function: Thursday 2025-10-09 (Rabi al-thani 1447, no event, not Ramadan) -> kumayl; the pack above lacks it -> no card
+        const auto card = svc().todaysDua();
+        QVERIFY(!card);
+        auto events = events::loadEvents(g_contentDir + QStringLiteral("/data/events.json"));
+        auto rules = events::loadAutoContent(g_contentDir + QStringLiteral("/data/auto-content.json"));
+        auto cal = hijri::HijriCalendar::create(hijri::CalendarId::Jafari);
+        QVERIFY(events.ok() && rules.ok() && cal.ok());
+        library::TodayInputs in;
+        in.events = &events.value();
+        in.rules = &rules.value();
+        in.calendar = &cal.value();
+        in.localDate = common::CivilDate{2025, 10, 9};
+        in.now = common::UtcMs{1760000000000LL};
+        const auto pick = library::pickTodaysDeck(in);
+        QVERIFY(pick);
+        QCOMPARE(QString::fromStdString(pick->id), QStringLiteral("kumayl"));
+    }
+    void todaysDuaPivotsAtMaghribButWeekdayStaysLocal() {
+        startWall();
+        auto events = events::loadEvents(g_contentDir + QStringLiteral("/data/events.json"));
+        auto rules = events::loadAutoContent(g_contentDir + QStringLiteral("/data/auto-content.json"));
+        auto cal = hijri::HijriCalendar::create(hijri::CalendarId::Jafari);
+        QVERIFY(events.ok() && rules.ok() && cal.ok());
+        const common::CivilDate ashura = cal.value().fromHijri({1447, 1, 10}).value();
+        const common::CivilDate eve = common::addDays(ashura, -1);   // the evening before: the Islamic day is already 10 Muharram
+        library::TodayInputs in;
+        in.events = &events.value();
+        in.rules = &rules.value();
+        in.calendar = &cal.value();
+        in.localDate = eve;
+        common::CivilDateTime evening;
+        evening.date = eve;
+        evening.hour = 17;
+        in.now = common::utcMsFromUtcFields(evening);
+        common::CivilDateTime mg;
+        mg.date = eve;
+        mg.hour = 15;
+        in.maghribToday = common::utcMsFromUtcFields(mg);
+        QCOMPARE(QString::fromStdString(library::pickTodaysDeck(in)->id), QStringLiteral("ashura"));
+        in.maghribToday = std::nullopt;   // no maghrib known: the plain date
+        QVERIFY(QString::fromStdString(library::pickTodaysDeck(in)->id) != QStringLiteral("ashura"));
+        in.maghribToday = common::utcMsFromUtcFields(mg);
+        in.pivotEnabled = false;
+        QVERIFY(QString::fromStdString(library::pickTodaysDeck(in)->id) != QStringLiteral("ashura"));
+    }
+
+    // --- robustness ----------------------------------------------------------------------------------------------------------------------------
+    void missingPackShowsAnEmptyLibraryNotACrash() {
+        g_contentDir = contentDir.path();   // nothing in it
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        g_wiring.service->ensureLoaded();
+        QVERIFY(!svc().loadProblems().isEmpty());
+        openLib();
+        QCOMPARE(lib()->deckRowCount(), 0);
+        lib()->grab();   // paints the "library unavailable" state
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Return);
+        QVERIFY(lib());
+    }
+    void corruptPrefsFileIsReplacedAndTheLibraryStillWorks() {
+        makeContent();
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}}, [](const QString& dir) { writeFile(dir + QStringLiteral("/ui-prefs.json"), QByteArray("{{{ not json")); });
+        g_wiring.service->ensureLoaded();
+        QCOMPARE(svc().prefs().favourites.size(), 0);
+        QVERIFY(svc().toggleFavourite(svc().rows(0, QString()).first()).ok());
+        QCOMPARE(library::parsePrefs(readFile(dataPath(QStringLiteral("ui-prefs.json")))).favourites.size(), 1);
+    }
+    void futurePrefsAreKeptUntouched() {
+        makeContent();
+        const QByteArray future("{\"schema\":7,\"favourites\":[\"dua:kumayl\"]}");
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}}, [&](const QString& dir) { writeFile(dir + QStringLiteral("/ui-prefs.json"), future); });
+        g_wiring.service->ensureLoaded();
+        const auto st1 = svc().toggleFavourite(svc().rows(0, QString()).first());
+        QVERIFY(!st1.ok());
+        QCOMPARE(readFile(dataPath(QStringLiteral("ui-prefs.json"))), future);
+    }
+    void pageCountsComeFromThePaginatorAndAreLazy() {
+        startWall();
+        openLib();
+        lib()->flushPageCounts();
+        const auto n = lib()->shownPageCount(*lib()->rowAt(0));
+        QVERIFY(n);
+        QVERIFY(*n > 0);
+        QCOMPARE(*n, *svc().pageCount(*lib()->rowAt(0)));
+        lib()->grab();   // painting never computes anything
+    }
+
+    // --- strings -------------------------------------------------------------------------------------------------------------------------------
+    void everyLibraryStringHasGlyphsInTheUiFont() {
+        QVERIFY(fonts::loadUiFont().ok());
+        const QStringList all = library::strings::all();
+        QVERIFY(all.size() > 30);
+        for (const QString& s : all) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            const text::GlyphStats gs = t.stats();
+            QVERIFY2(gs.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
+            QVERIFY2(gs.families.size() == 1, qPrintable(QStringLiteral("font fallback in: ") + s));
+        }
+    }
+};
+
+QTEST_MAIN(TestLibraryUi)
+#include "test_library_ui.moc"
