@@ -156,7 +156,10 @@ QStringList Integration::missingForHealth(shell::FeatureHost& host) const {
     else out << packProblems(library->loadProblems());
     using S = config::LoadState;
     const S state = host.config.state();
-    if (state == S::NotLoaded || state == S::Unavailable || state == S::Degraded) out << QStringLiteral("config");
+    // Also when a backup or the defaults took the place of a file that could not be read: an update on trial that does that to the mosque's
+    // settings must roll back, which brings the launcher's snapshot of them back. The next start reads an ordinary file again.
+    if (state == S::NotLoaded || state == S::Unavailable || state == S::Degraded || state == S::RestoredFromBackup || state == S::ResetToDefaults)
+        out << QStringLiteral("config");
     if (!controller_ || controller_->state().prayers == wall::PrayerAvailability::NoData) out << QStringLiteral("prayers");
     return out;
 }

@@ -162,6 +162,32 @@ private slots:
         QCOMPARE(a.launcher->healthy, 0);
     }
 
+    // An update that cannot read the mosque's settings must roll back (the launcher then puts its snapshot of them back), not be confirmed.
+    void aConfigThatHadToBeReplacedIsNotHealthy_data() {
+        QTest::addColumn<bool>("backups");
+        QTest::newRow("restored from a backup") << true;
+        QTest::newRow("defaults") << false;
+    }
+    void aConfigThatHadToBeReplacedIsNotHealthy() {
+        QFETCH(bool, backups);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
+        writeAll(data.filePath(QStringLiteral("config.json.last-good")), "ruined");
+        if (!backups) QVERIFY(QDir(data.filePath(QStringLiteral("backups"))).removeRecursively());
+        {
+            App a(full_.path(), data.path());
+            QCOMPARE(a.rt->config().health(), backups ? config::ConfigHealth::RestoredFromBackup : config::ConfigHealth::Defaults);
+            QVERIFY(a.settled());
+            QTest::qWait(150);
+            QCOMPARE(a.launcher->healthy, 0);
+            QCOMPARE(a.integration->health()->missing(), QStringList{QStringLiteral("config")});
+        }
+        if (!backups) return;
+        App next(full_.path(), data.path());   // the restored file is an ordinary, readable one now
+        QTRY_VERIFY_WITH_TIMEOUT(next.launcher->healthy == 1, 20000);
+    }
+
     void theOperatorsOwnBrokenFilesDoNotBlockHealthy() {
         QTemporaryDir data;
         seedConfig(data.path());

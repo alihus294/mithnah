@@ -45,7 +45,8 @@ A second start by the LAUNCHER does not exit 0: the launcher would take that for
 - `FeatureHost::timeSource()` (the same as `Integration::timeSource()`): the object for the remote server's `time.sync`, the device store and the settings' time confirmation. A
   confirmed correction is on disk when `confirmProposal()` returns. Null only when `content/tz` cannot be read.
 - `Integration::launcher()->underLauncher()`: whether exit codes 75 and 76 mean anything.
-- `Integration::health()->isHealthy()`: do not arm an update or restart on schedule before it.
+- `Integration::health()->isHealthy()`: do not arm an update or restart on schedule before it. It stays false for a whole run in which a
+  backup or the defaults replaced an unreadable config: an update on trial that does that rolls back and gets the snapshot back.
 - `ConfigGuard::noticeVisible()` / `noticeChanged()`: for the phone's status, if it should show the warning too.
 - Waiting for a caller (from U1): `platform::setCrashLogFile("<data>/logs/mithnah.crash.log")` and `PairingHub::setFirewallStatus()`.
 - `LauncherClient::uptimeMs()` (`launcher/client/heartbeat_client.h`) for the armed marker.

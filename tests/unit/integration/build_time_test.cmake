@@ -12,12 +12,12 @@ function(expect what s source want_s want_source)
   message("ok ${what}: ${s} (${source})")
 endfunction()
 
-# the file as it is committed: a placeholder, so nothing but the fallback is left without git
-configure_file("${SRC}/commit-time.txt" "${WORK}/plain/commit-time.txt" COPYONLY)
-file(STRINGS "${WORK}/plain/commit-time.txt" placeholder)
-if(NOT placeholder STREQUAL "$Format:%ct$")
-  message(FATAL_ERROR "commit-time.txt holds '${placeholder}', not the git archive placeholder")
+# the committed file holds a placeholder; in a tree that came out of git archive (this one, perhaps) it is filled in already
+file(STRINGS "${SRC}/commit-time.txt" committed)
+if(NOT committed STREQUAL "$Format:%ct$" AND NOT committed MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "commit-time.txt holds '${committed}', neither the git archive placeholder nor a time")
 endif()
+file(WRITE "${WORK}/plain/commit-time.txt" "$Format:%ct$\n")
 file(STRINGS "${SRC}/.gitattributes" attributes REGEX "^commit-time.txt .*export-subst")
 if(NOT attributes)
   message(FATAL_ERROR "core/time/.gitattributes does not mark commit-time.txt export-subst")
