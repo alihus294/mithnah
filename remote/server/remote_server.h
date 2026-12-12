@@ -152,8 +152,12 @@ private:
     QTcpServer* listenOn(const QHostAddress& address, quint16 port, bool& inUse);
     void closeListeners();
     void addressesChanged();
-    void acceptFrom(QTcpServer* listener);
-    void acceptFailed(QTcpServer* listener);
+    struct Listener;
+    /// acceptSome() in the next event-loop turn; nothing when it is already posted.
+    void postAccept(Listener* listener);
+    /// Takes at most maxAcceptsPerTurn waiting connections and posts itself again while more wait.
+    void acceptSome(Listener* listener);
+    void acceptFailed(Listener* listener);
     void enforcePreAuthTotal();
     QVector<QHostAddress> wantedAddresses() const;
 
@@ -274,7 +278,6 @@ private:
     QString lastUrl_;
     QTimer addressTimer_;
 
-    std::optional<quint64> acceptedAtError_;  ///< stats_.accepted at the last accept error
     QHash<ConnectionId, Connection*> connections_;
     ConnectionId nextId_ = 1;
     quint64 nextMessageId_ = 1;

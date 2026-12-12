@@ -48,6 +48,7 @@ struct RemoteLimits {
     // S10
     int addressPollMs = 8000;
     int portAttempts = 10;
+    int maxAcceptsPerTurn = 16;  ///< per listening address and event-loop turn; the rest waits for the next one
     int acceptRetryMs = 100;  ///< after the OS refused to hand over a connection (out of handles)
 };
 

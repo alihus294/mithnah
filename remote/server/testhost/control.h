@@ -12,6 +12,7 @@
 //   clockWarning {value: none|tz_mismatch|clock_behind}
 //   clock.advance {ms}                             moves the wall clock and every limiter/expiry clock; socket timers stay real
 //   addresses {list: ["192.168.1.5"]}              what the next address poll sees; applied at once
+//   gauges.reset                                   longestStallMs and peakObjects start again from zero
 //   quit
 #pragma once
 
@@ -32,6 +33,9 @@ public:
     Control(FakeWall& wall, QVector<QHostAddress>& addresses, QObject* parent = nullptr);
     bool listen(quint16 port) { return server_.listen(QHostAddress(QHostAddress::LocalHost), port); }
     quint16 port() const { return server_.serverPort(); }
+    /// Watches the remote server's listening sockets from inside Qt's accept loop: every accepted connection costs `slowUs` more (busy,
+    /// like the slow accept of a Windows PC; 0: nothing), and the most socket and connection objects alive at once are counted.
+    void watchAccepts(int slowUs);
 
 signals:
     void quitRequested();
@@ -47,6 +51,7 @@ private:
     QTimer beat_;
     QElapsedTimer sinceBeat_;
     qint64 longestStallMs_ = 0;
+    int peakObjects_ = 0;
 };
 
 }  // namespace mithnah::testhost

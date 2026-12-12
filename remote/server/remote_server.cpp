@@ -35,6 +35,20 @@ constexpr unsigned kAllTopics = 0x7;
 
 }  // namespace
 
+/// One listening socket and what its accept handling has to remember. Qt's accept loop (QTcpServerPrivate::readNotification, 5.15.2) runs
+/// until no client is waiting or maxPendingConnections() (30) accepted ones have not been fetched, and emits newConnection directly from
+/// inside the loop. Fetching them there would keep it running for as long as clients connect faster than one accept takes: no timer,
+/// phone or paint would get a turn. So newConnection only posts acceptSome(): the loop stops at 30, the event loop goes on, and
+/// nextPendingConnection() switches Qt's notifier on again.
+struct RemoteServer::Listener final : QTcpServer {
+    explicit Listener(QObject* parent) : QTcpServer(parent) { resume.setSingleShot(true); }
+
+    bool acceptPosted = false;              ///< one acceptSome() is in the event queue
+    quint64 arrived = 0;                    ///< connections Qt accepted, counted inside its loop (stats_.accepted follows later)
+    std::optional<quint64> arrivedAtError;  ///< `arrived` at the last accept error
+    QTimer resume;                          ///< one timer, so overlapping errors never add up to several retry chains
+};
+
 RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObject* parent)
     : QObject(parent), deps_(deps), options_(withDefaults(std::move(options))), assets_(WebAssets::embedded()), ipLimiter_(options_.limits),
       pairing_(deps.random, options_.limits) {
@@ -62,14 +76,20 @@ RemoteServer::~RemoteServer() {
 QVector<QHostAddress> RemoteServer::wantedAddresses() const { return rankPrivateAddresses(options_.addresses()); }
 
 QTcpServer* RemoteServer::listenOn(const QHostAddress& address, quint16 port, bool& inUse) {
-    auto* listener = new QTcpServer(this);
+    auto* listener = new Listener(this);
     if (!listener->listen(address, port)) {
         inUse = listener->serverError() == QAbstractSocket::AddressInUseError;
         delete listener;
         return nullptr;
     }
-    connect(listener, &QTcpServer::newConnection, this, [this, listener] { acceptFrom(listener); });
+    connect(listener, &QTcpServer::newConnection, this, [this, listener] {
+        ++listener->arrived;
+        postAccept(listener);
+    });
     connect(listener, &QTcpServer::acceptError, this, [this, listener] { acceptFailed(listener); });
+    connect(&listener->resume, &QTimer::timeout, listener, [listener] {
+        if (listener->isListening()) listener->resumeAccepting();
+    });
     listeners_.insert(address, listener);
     return listener;
 }
@@ -77,19 +97,20 @@ QTcpServer* RemoteServer::listenOn(const QHostAddress& address, quint16 port, bo
 // Qt stops listening for good after one failed accept() (QTcpServer::pauseAccepting), for example when the process is out of handles
 // for a moment: without this no phone could connect until the app restarts. The socket engine also keeps reporting that first error
 // after every later connection it did accept, so an error that comes with a new connection is stale: go on at once. A real one waits
-// a little, because the waiting connection would fail again in a tight loop.
-void RemoteServer::acceptFailed(QTcpServer* listener) {
-    const bool stale = acceptedAtError_ && *acceptedAtError_ != stats_.accepted;
-    acceptedAtError_ = stats_.accepted;
-    if (!stale) {
-        if (stats_.acceptErrors++ % 100 == 0) {  // one line per ten seconds at most
-            qCWarning(lcRemote).noquote().nospace() << "event=remote.accept result=failed error=" << static_cast<int>(listener->serverError())
-                                                    << " open=" << connections_.size() << " count=" << stats_.acceptErrors;
-        }
+// a little, because the waiting connection would fail again in a tight loop. "New" is what Qt's loop accepted, not stats_.accepted:
+// acceptSome() has not seen those connections yet.
+void RemoteServer::acceptFailed(Listener* listener) {
+    const bool stale = listener->arrivedAtError && *listener->arrivedAtError != listener->arrived;
+    listener->arrivedAtError = listener->arrived;
+    if (stale) {
+        listener->resume.start(0);
+        return;
     }
-    QTimer::singleShot(stale ? 0 : options_.limits.acceptRetryMs, listener, [listener] {
-        if (listener->isListening()) listener->resumeAccepting();
-    });
+    if (stats_.acceptErrors++ % 100 == 0) {  // one line per ten seconds at most
+        qCWarning(lcRemote).noquote().nospace() << "event=remote.accept result=failed error=" << static_cast<int>(listener->serverError())
+                                                << " open=" << connections_.size() << " count=" << stats_.acceptErrors;
+    }
+    if (!listener->resume.isActive()) listener->resume.start(options_.limits.acceptRetryMs);
 }
 
 void RemoteServer::closeListeners() {
@@ -221,8 +242,19 @@ QStringList RemoteServer::urls() const {
     return out;
 }
 
-void RemoteServer::acceptFrom(QTcpServer* listener) {
-    while (QTcpSocket* socket = listener->nextPendingConnection()) {
+void RemoteServer::postAccept(Listener* listener) {
+    if (listener->acceptPosted) return;
+    listener->acceptPosted = true;
+    // The listener is the context: deleting it drops the event.
+    QMetaObject::invokeMethod(listener, [this, listener] { acceptSome(listener); }, Qt::QueuedConnection);
+}
+
+void RemoteServer::acceptSome(Listener* listener) {
+    listener->acceptPosted = false;
+    if (!listener->isListening()) return;  // closed meanwhile: Qt has dropped what was pending
+    for (int i = 0; i < options_.limits.maxAcceptsPerTurn; ++i) {
+        QTcpSocket* socket = listener->nextPendingConnection();
+        if (socket == nullptr) return;
         ++stats_.accepted;
         const QHostAddress ip = socket->peerAddress();
         int fromIp = 0;
@@ -239,6 +271,8 @@ void RemoteServer::acceptFrom(QTcpServer* listener) {
         connections_.insert(id, new Connection(id, socket, *this, options_.limits, this));
         enforcePreAuthTotal();
     }
+    // The rest must not depend on another client arriving. An event posted from a posted event runs in the next turn.
+    if (listener->hasPendingConnections()) postAccept(listener);
 }
 
 void RemoteServer::enforcePreAuthTotal() {

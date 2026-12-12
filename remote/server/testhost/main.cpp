@@ -1,13 +1,14 @@
 // remote-testhost: the real remote server without a wall, for tests/integration/remote and tests/e2e. Never shipped.
 //
-//   remote-testhost --data <dir> [--port 0] [--control 0] [--address 192.168.1.5]... [--pack <content.pack>] [--fast] [--max-seconds 3600]
+//   remote-testhost --data <dir> [--port 0] [--control 0] [--address 192.168.1.5]... [--pack <content.pack>] [--fast] [--slow-accept-us 1300] [--max-seconds 3600]
 //
 // Listens on 127.0.0.1 only unless --address adds private addresses of this PC (never picked up automatically). --port 0 and --control 0
 // choose free ports. One line goes to stdout when it is ready:
 //   REMOTE-TESTHOST READY {"url":"http://127.0.0.1:41233/","port":41233,"control":"http://127.0.0.1:38817/"}
 // The same --data folder keeps paired phones, so "reconnect after a restart" is: quit, start again with the same --data and --port.
 // --fast shortens the socket timers (head and auth 1.2 s, response 2 s, ping 0.5 s, close linger 0.5 s); every other limit stays the
-// README's, and clock.advance (control.h) moves the clocks behind them.
+// README's, and clock.advance (control.h) moves the clocks behind them. --slow-accept-us makes every accept() cost that much more, so
+// that clients can connect faster than the server accepts on any machine (on Windows they can anyway).
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -26,10 +27,11 @@ int main(int argc, char** argv) {
     const QCommandLineOption address(QStringLiteral("address"), QStringLiteral("private address to listen on"), QStringLiteral("ip"));
     const QCommandLineOption pack(QStringLiteral("pack"), QStringLiteral("content pack"), QStringLiteral("file"));
     const QCommandLineOption fast(QStringLiteral("fast"), QStringLiteral("short socket timers"));
+    const QCommandLineOption slowAccept(QStringLiteral("slow-accept-us"), QStringLiteral("extra cost of one accept"), QStringLiteral("n"), QStringLiteral("0"));
     const QCommandLineOption maxSeconds(QStringLiteral("max-seconds"), QStringLiteral("exit by itself after"), QStringLiteral("n"), QStringLiteral("3600"));
-    args.addOptions({data, port, control, address, pack, fast, maxSeconds});
+    args.addOptions({data, port, control, address, pack, fast, slowAccept, maxSeconds});
     if (!args.parse(app.arguments()) || !args.isSet(data) || !args.positionalArguments().isEmpty()) {
-        std::fprintf(stderr, "usage: remote-testhost --data <dir> [--port n] [--control n] [--address ip]... [--pack file] [--fast] [--max-seconds n]\n");
+        std::fprintf(stderr, "usage: remote-testhost --data <dir> [--port n] [--control n] [--address ip]... [--pack file] [--fast] [--slow-accept-us n] [--max-seconds n]\n");
         return 2;
     }
 
@@ -59,6 +61,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "remote-testhost: control port in use\n");
         return 1;
     }
+    door.watchAccepts(args.value(slowAccept).toInt());
     QObject::connect(&door, &mithnah::testhost::Control::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
     QTimer::singleShot(args.value(maxSeconds).toInt() * 1000, &app, &QCoreApplication::quit);
 

@@ -37,15 +37,16 @@ def flood(h, run, rnd):
     stop = threading.Event()
 
     def knock(ip, data, **kw):
-        """Upgrades and sends. The server evicts waiting connections while the others flood it: come back until let in."""
-        for attempt in range(400):
+        """Upgrades and sends. The server evicts waiting connections while the others flood it: come back until let in. The pause grows and
+        is random: 240 clients that all return after the same 20 ms keep each other out, and on a slow machine run out of tries."""
+        for attempt in range(4000):
             did("knocks")
             try:
                 w = h.ws(ip, **kw)
                 w.send(data)
                 return w
             except OSError:
-                time.sleep(0.02)
+                time.sleep(0.02 + 0.02 * min(attempt, 20) * rnd.random())
         raise OSError("never let in")
 
     @quiet

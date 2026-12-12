@@ -21,6 +21,19 @@ Control::Control(FakeWall& wall, QVector<QHostAddress>& addresses, QObject* pare
     beat_.start(20);
 }
 
+void Control::watchAccepts(int slowUs) {
+    const QObject* server = &wall_.server();
+    for (QTcpServer* listener : server->findChildren<QTcpServer*>(QString(), Qt::FindDirectChildrenOnly)) {
+        connect(listener, &QTcpServer::newConnection, this, [this, server, listener, slowUs] {
+            peakObjects_ = qMax(peakObjects_, server->children().size() + listener->children().size());
+            QElapsedTimer t;
+            t.start();
+            while (t.nsecsElapsed() < slowUs * qint64(1000)) {
+            }
+        });
+    }
+}
+
 void Control::serve(QTcpSocket* socket) {
     if (socket->property("done").toBool()) return;
     const QByteArray all = socket->peek(64 * 1024);
@@ -105,6 +118,10 @@ QJsonObject Control::run(const QJsonObject& q) {
         addresses_.clear();
         for (const QJsonValue& v : q.value(QStringLiteral("list")).toArray()) addresses_.append(QHostAddress(v.toString()));
         server.checkAddresses();
+    } else if (cmd == QLatin1String("gauges.reset")) {
+        longestStallMs_ = 0;
+        peakObjects_ = 0;
+        sinceBeat_.restart();
     } else {
         ok = false;
         error = QStringLiteral("unknown cmd");
@@ -159,7 +176,7 @@ QJsonObject Control::status() const {
     const remote::RemoteStats& s = server.stats();
     const auto n = [](quint64 v) { return static_cast<qint64>(v); };
     o.insert(QStringLiteral("stats"),
-             QJsonObject{{QStringLiteral("accepted"), n(s.accepted)}, {QStringLiteral("acceptErrors"), n(s.acceptErrors)}, {QStringLiteral("longestStallMs"), longestStallMs_}, {QStringLiteral("refusedPerIp"), n(s.refusedPerIp)}, {QStringLiteral("evictedPreAuth"), n(s.evictedPreAuth)},
+             QJsonObject{{QStringLiteral("accepted"), n(s.accepted)}, {QStringLiteral("acceptErrors"), n(s.acceptErrors)}, {QStringLiteral("longestStallMs"), longestStallMs_}, {QStringLiteral("peakObjects"), peakObjects_}, {QStringLiteral("refusedPerIp"), n(s.refusedPerIp)}, {QStringLiteral("evictedPreAuth"), n(s.evictedPreAuth)},
                          {QStringLiteral("httpResponses"), n(s.httpResponses)}, {QStringLiteral("upgrades"), n(s.upgrades)}, {QStringLiteral("authOk"), n(s.authOk)},
                          {QStringLiteral("authFailures"), n(s.authFailures)}, {QStringLiteral("authTimeouts"), n(s.authTimeouts)}, {QStringLiteral("ipBackoffs"), n(s.ipBackoffs)},
                          {QStringLiteral("evictedAuthed"), n(s.evictedAuthed)}, {QStringLiteral("replacedAuthed"), n(s.replacedAuthed)}, {QStringLiteral("serverFull"), n(s.serverFull)},

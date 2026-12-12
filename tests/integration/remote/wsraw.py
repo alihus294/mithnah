@@ -50,7 +50,30 @@ class Host:
             with open("/proc/%d/status" % self.p.pid) as f:
                 return next(int(l.split()[1]) for l in f if l.startswith("VmRSS:"))
         except OSError:
+            return self._rss_kb_windows() if os.name == "nt" else None
+
+    def _rss_kb_windows(self):
+        """Working set through GetProcessMemoryInfo; None when Windows does not say."""
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                (n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                                               "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+
+        k32, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+        handle = k32.OpenProcess(0x0410, False, self.p.pid)  # QUERY_INFORMATION | VM_READ
+        if not handle:
             return None
+        c = Counters()
+        c.cb = ctypes.sizeof(c)
+        ok = psapi.GetProcessMemoryInfo(handle, ctypes.byref(c), c.cb)
+        k32.CloseHandle(handle)
+        return c.WorkingSetSize // 1024 if ok else None
 
     def stop(self):
         """Clean exit; returns (exit code, sanitizer report lines)."""

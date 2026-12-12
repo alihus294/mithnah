@@ -29,6 +29,18 @@ namespace {
 
 constexpr int kWaitMs = 5000;
 
+#ifdef Q_OS_LINUX
+/// A connected socket without any event loop: the kernel completes the connection, the server has not accepted it yet.
+int dial(quint16 port) {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in to = {};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(port);
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    return fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&to), sizeof to) == 0 ? fd : -1;
+}
+#endif
+
 /// A phone: one WebSocket to the server, everything it received, and how it was closed.
 class Phone : public QObject {
 public:
@@ -784,17 +796,9 @@ private slots:
             char buffer[64] = {};
             return QTest::qWaitFor([&] { return ::recv(fd, buffer, sizeof buffer - 1, MSG_DONTWAIT) > 0; }, 3000) && QByteArray(buffer).startsWith("HTTP/1.1 200");
         };
-        const auto dial = [&] {  // the kernel completes the connection: no event loop, no accept needed
-            const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-            sockaddr_in to = {};
-            to.sin_family = AF_INET;
-            to.sin_port = htons(w->server().port());
-            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            return fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&to), sizeof to) == 0 ? fd : -1;
-        };
         QTest::qWait(50);
-        const int first = dial();
-        const int second = dial();
+        const int first = dial(w->server().port());
+        const int second = dial(w->server().port());
         QVERIFY(first >= 0 && second >= 0);
         const int spare = ::dup(first);  // the lowest free descriptor
         ::close(spare);
@@ -812,16 +816,69 @@ private slots:
         QVERIFY(ask(first) && answered(first));
         QVERIFY(ask(second) && answered(second));
         // Later connections are not slowed down by the old error.
+        const quint64 errors = w->server().stats().acceptErrors;
         t.restart();
         for (int i = 0; i < 10; ++i) {
-            const int fd = dial();
+            const int fd = dial(w->server().port());
             QVERIFY(fd >= 0 && ask(fd) && answered(fd));
             ::close(fd);
         }
         QVERIFY2(t.elapsed() < 900, qPrintable(QStringLiteral("10 requests took %1 ms").arg(t.elapsed())));
-        QVERIFY(w->server().stats().acceptErrors >= 2 && w->server().stats().acceptErrors < 20);
+        QVERIFY(errors >= 2 && errors < 20);
+        QCOMPARE(w->server().stats().acceptErrors, errors);  // Qt repeats the old error after each of them: it is not a new one
         ::close(first);
         ::close(second);
+    }
+
+    // CR-1 B1: connections are taken in slices, so a burst never holds the event loop, and the last slice needs no further client to come.
+    void burstIsAcceptedInSlices() {
+        Wall w;
+        QTest::qWait(50);
+        constexpr int kClients = 45;  // below the listen backlog (50), above Qt's own limit of pending connections (30)
+        QVector<int> fds;
+        for (int i = 0; i < kClients; ++i) fds.append(dial(w->server().port()));
+        QVERIFY(!fds.contains(-1));
+        quint64 before = w->server().stats().accepted;
+        QCOMPARE(before, quint64(0));
+        quint64 most = 0;
+        QElapsedTimer t;
+        t.start();
+        while (w->server().stats().accepted < kClients && t.elapsed() < kWaitMs) {
+            QCoreApplication::processEvents();  // one turn
+            most = qMax(most, w->server().stats().accepted - before);
+            before = w->server().stats().accepted;
+        }
+        QCOMPARE(w->server().stats().accepted, quint64(kClients));
+        QVERIFY2(most <= 16, qPrintable(QStringLiteral("%1 connections in one turn").arg(most)));
+        for (const int fd : qAsConst(fds)) ::close(fd);
+        QTRY_COMPARE(w->server().openConnections(), 0);
+    }
+
+    // A slice is waiting in the event queue when the server stops or is deleted: it must find nothing to do.
+    void stoppedOrDeletedBetweenTwoSlices() {
+        for (const bool deleted : {false, true}) {
+            auto w = std::make_unique<Wall>();
+            QTest::qWait(50);
+            QVector<int> fds;
+            for (int i = 0; i < 40; ++i) fds.append(dial((*w)->server().port()));
+            QVERIFY(!fds.contains(-1));
+            QVERIFY(QTest::qWaitFor([&] { QCoreApplication::processEvents(); return (*w)->server().stats().accepted > 0; }, kWaitMs));
+            QVERIFY((*w)->server().stats().accepted < 40);
+            if (deleted) {
+                w->wall.reset();
+                QTest::qWait(50);
+            } else {
+                const quint64 accepted = (*w)->server().stats().accepted;
+                (*w)->server().stop();
+                QTest::qWait(50);
+                QCOMPARE((*w)->server().stats().accepted, accepted);
+                QCOMPARE((*w)->server().openConnections(), 0);
+                QVERIFY((*w)->server().start().ok());
+                Phone p(w->url());
+                QVERIFY(p.connected());
+            }
+            for (const int fd : qAsConst(fds)) ::close(fd);
+        }
     }
 #endif
 

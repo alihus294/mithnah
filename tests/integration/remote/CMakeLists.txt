@@ -13,7 +13,9 @@ if(Python3_Interpreter_FOUND)
     set(_remote_flood_runs 20)
   endif()
   add_test(NAME test_remote_flood COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/flood_suite.py" $<TARGET_FILE:remote-testhost> --runs ${_remote_flood_runs})
-  set_tests_properties(test_remote_raw test_remote_flood PROPERTIES TIMEOUT 900 RUN_SERIAL ON
+  # A PC that only connects, faster than accept() can follow (CR-1 B1): the event loop must keep its turns. About 20 seconds.
+  add_test(NAME test_remote_accept_storm COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/accept_storm.py" $<TARGET_FILE:remote-testhost>)
+  set_tests_properties(test_remote_raw test_remote_flood test_remote_accept_storm PROPERTIES TIMEOUT 900 RUN_SERIAL ON
     ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1;ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 else()
   message(WARNING "No Python 3: the raw-socket and flood tests of the remote server are not registered")
