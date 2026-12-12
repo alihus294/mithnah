@@ -1,0 +1,59 @@
+// Screenshot goldens of the first-run screen: search, results, confirm, coordinates, skip confirmation.
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "golden_compare.h"
+#include "onboarding/feature.h"
+#include "onboarding/location_overlay.h"
+#include "settings_fixture.h"
+
+using namespace mithnah;
+using namespace mithnah::onboarding;
+using testutil::SettingsFixture;
+using Stage = LocationOverlay::Stage;
+
+#define SHOT(o, name) MITHNAH_VERIFY_GOLDEN((o)->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name)
+
+class TestOnboardingGolden : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        MITHNAH_SKIP_GOLDEN_ON_WINDOWS();
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
+    }
+
+    void firstRunStages() {
+        SettingsFixture f;
+        f.start({{"onboarding", &mithnah::app::registerFeature_onboarding}, {"settings", &mithnah::app::registerFeature_settings}});
+        auto* o = qobject_cast<LocationOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(o);
+        o->setFocus(Qt::OtherFocusReason);
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-search-empty");
+        o->setQuery(QStringLiteral("najaf"));
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-search-results");
+        o->choose(0);
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-confirm");
+        o->confirmNo();
+        o->showCoords();
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-coords");
+        o->latEdit()->setText(QStringLiteral("99"));
+        o->lngEdit()->setText(QStringLiteral("44.3"));
+        o->submitCoords();
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-coords-error");
+        o->back();
+        o->askSkip();
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-skip-confirm");
+    }
+};
+
+QTEST_MAIN(TestOnboardingGolden)
+#include "test_onboarding_golden.moc"

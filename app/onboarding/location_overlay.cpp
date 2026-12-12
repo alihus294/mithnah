@@ -382,12 +382,15 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
             const int hintH = kit::blockHeight(str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
             l.card = QRect(x0, y, W, hintH);
             y += hintH + gap;
-            for (int i = 0; i < 3; ++i) {
-                l.coordLabel[i] = QRect(x0, y, W, labelH);
-                y += labelH;
-                l.coordField[i] = QRect(x0, y, W, fieldH);
-                y += fieldH + gap / 2;
-            }
+            // latitude (right) and longitude (left) share a row so the three fields and the message fit a 720 px screen
+            const int half = (W - gap) / 2;
+            l.coordLabel[0] = QRect(x0 + W - half, y, half, labelH);
+            l.coordLabel[1] = QRect(x0, y, half, labelH);
+            l.coordField[0] = QRect(x0 + W - half, y + labelH, half, fieldH);
+            l.coordField[1] = QRect(x0, y + labelH, half, fieldH);
+            y += labelH + fieldH + gap / 2;
+            l.coordLabel[2] = QRect(x0, y, W, labelH);
+            l.coordField[2] = QRect(x0, y + labelH, W, fieldH);
             break;
         }
         case Stage::Confirm:

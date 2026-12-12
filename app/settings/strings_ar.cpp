@@ -162,7 +162,9 @@ const Entry kTable[] = {
     {Str::UpdFailed, "تعذّر فحص التحديث"},
     {Str::UpdCheckNow, "افحص الآن"},
     {Str::UpdInstallNow, "تثبيت التحديث الآن"},
-    {Str::SettingsKeysHint, "الأسهم للتنقل، Enter للتغيير، PgUp وPgDn بين الأقسام"},
+    {Str::On, "مفعّل"},
+    {Str::Off, "معطّل"},
+    {Str::SettingsKeysHint, "اضغطوا %1 لعرض الأزرار المتاحة في هذه الشاشة"},
 
     {Str::FlowCurrentTitle, "الرمز الحالي"},
     {Str::FlowCurrentText, "أدخل رمز PIN الحالي"},

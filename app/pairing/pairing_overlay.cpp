@@ -1,5 +1,7 @@
 #include "pairing/pairing_overlay.h"
 
+#include <cmath>
+
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -8,6 +10,7 @@
 #include "pairing/strings_ar.h"
 #include "settings/kit.h"
 #include "text/arabic_digits.h"
+#include "text/text_layout.h"
 
 namespace mithnah::pairing {
 
@@ -165,10 +168,10 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         const QRect qrArea(content.left(), content.top() + (content.height() - qrSide) / 2, qrSide, qrSide);
         QRect text(content.left() + qrSide + gap, content.top(), content.width() - qrSide - gap, content.height());
         int y = text.top();
-        block(&text, &y, str(Str::Title), theme::type::kHeading * 0.8, look.pal.textPrimary);
-        block(&text, &y, str(Str::StepScan), theme::type::kBody, look.pal.textSecondary);
-        block(&text, &y, str(Str::StepType), theme::type::kBody, look.pal.textSecondary);
-        y += look.px(14);
+        block(&text, &y, str(Str::Title), theme::type::kHeading * 0.7, look.pal.textPrimary);
+        block(&text, &y, str(Str::StepScan), theme::type::kBody * 0.8, look.pal.textSecondary);
+        block(&text, &y, str(Str::StepType), theme::type::kBody * 0.8, look.pal.textSecondary);
+        y += look.px(4);
         if (!st.addresses.isEmpty()) {
             const int lh = kit::linePitch(look, theme::type::kBody);
             kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::AddressLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
@@ -178,7 +181,15 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
         if (!st.code.isEmpty()) {
             const int lh = kit::linePitch(look, theme::type::kHeading);
             kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), str(Str::CodeLabel), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignRight));
-            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), groupedCode(st.code), kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignLeft));
+            // The code reads left to right like on the phone keyboard. Bidi puts the space between two Arabic-Indic digit groups at the
+            // right-to-left level (UAX 9 N1), which swaps the groups; so each group of three is drawn on its own, left to right.
+            text::TextStyle codeStyle = kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignLeft);
+            codeStyle.direction = Qt::LeftToRight;
+            const QString g1 = text::toArabicIndic(st.code.left(3)), g2 = text::toArabicIndic(st.code.mid(3));
+            const text::LaidText laid1 = text::layoutText(g1, codeStyle, 100000);
+            const int w1 = static_cast<int>(std::ceil(laid1.lineWidth(0))) + look.px(28);
+            kit::drawLine(&p, QRect(text.left(), y, text.width(), lh), g1, codeStyle);
+            if (!g2.isEmpty()) kit::drawLine(&p, QRect(text.left() + w1, y, text.width() - w1, lh), g2, codeStyle);
             y += lh + look.px(10);
         }
         if (st.codeBlockedForMs > 0) block(&text, &y, str(Str::CodeLocked), theme::type::kSmall, look.pal.dangerText);

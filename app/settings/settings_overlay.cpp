@@ -453,9 +453,9 @@ void SettingsOverlay::activateRow(const QString& rowId) {
 // ---- layout and painting ---------------------------------------------------------------------------------------------------------
 
 int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look) const {
-    const int labelP = kit::linePitch(look, 36);
+    const int labelP = kit::linePitch(look, 32);
     const int smallP = kit::linePitch(look, 28);
-    const int pad = look.px(12);
+    const int pad = look.px(8);
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
         case RowKind::Info:
@@ -463,7 +463,6 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
             return labelP + pad * 2;
         default: break;
     }
-    if (twoLine(row)) return smallP + labelP + pad * 2;
     return labelP + pad * 2 + look.px(8);
 }
 
@@ -562,8 +561,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             if (row.label.isEmpty()) {
                 kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, row.id == QLatin1String("loc.warning") ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
             } else {
-                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 36, look.pal.textSecondary, Qt::AlignRight));
-                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 36, look.pal.accentBright, Qt::AlignLeft));
+                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, look.pal.textSecondary, Qt::AlignRight));
+                kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignLeft));
             }
             continue;
         }
@@ -572,26 +571,30 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(r, look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
         const QColor labelColor = (row.kind == RowKind::Action && row.danger) ? look.pal.dangerText : text;
         if (twoLine(row)) {
-            const int smallP = kit::linePitch(look, 28);
-            kit::drawLine(&p, QRect(r.left() + pad, r.top() + look.px(8), r.width() - 2 * pad, smallP), row.label, kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
+            // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
+            const int inner = r.width() - 2 * pad;
             const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
-            kit::drawLine(&p, QRect(r.left() + pad, r.top() + look.px(8) + smallP, r.width() - 2 * pad, r.height() - smallP - look.px(16)), v,
-                          kit::style(look, 36, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignRight));
+            kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
+            kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,
+                          kit::style(look, 32, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft));
         } else if (row.kind == RowKind::Toggle) {
-            kit::drawLine(&p, QRect(r.left() + g.sw.right() + pad * 2, r.top(), r.width() - g.sw.right() - pad * 3, r.height()), row.label,
-                          kit::style(look, 36, labelColor, Qt::AlignRight));
+            kit::drawLine(&p, QRect(r.left() + g.sw.right() + look.px(160) + pad * 2, r.top(), r.width() - g.sw.right() - look.px(160) - pad * 3, r.height()), row.label,
+                          kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawSwitch(&p, look, g.sw.translated(r.left(), 0).translated(0, r.top() - g.rect.top()), row.on, false, row.enabled);
+            // the state in words too: a switch alone does not say which end is "on"
+            kit::drawLine(&p, QRect(r.left() + g.sw.right() + pad, r.top(), look.px(160), r.height()), row.on ? str(Str::On) : str(Str::Off),
+                          kit::style(look, 30, row.on ? look.pal.accentBright : look.pal.textMuted, Qt::AlignLeft));
         } else if (row.kind == RowKind::Stepper) {
             const int ctlRight = g.minus.right() + pad * 2;
-            kit::drawLine(&p, QRect(r.left() + ctlRight, r.top(), r.width() - ctlRight - pad, r.height()), row.label, kit::style(look, 36, labelColor, Qt::AlignRight));
+            kit::drawLine(&p, QRect(r.left() + ctlRight, r.top(), r.width() - ctlRight - pad, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             const QPoint o(r.left(), r.top() - g.rect.top());
             kit::drawButton(&p, look, g.plus.translated(o), QStringLiteral("+"), kit::ButtonKind::Normal, false, row.step < row.max, 36);
             kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, 36);
             const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
-            kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 36, look.pal.accentBright, Qt::AlignHCenter));
+            kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
         } else {  // Action
             kit::drawLine(&p, QRect(r.left() + pad + (row.value.isEmpty() ? 0 : r.width() / 3), r.top(), r.width() - 2 * pad - (row.value.isEmpty() ? 0 : r.width() / 3), r.height()),
-                          row.label, kit::style(look, 36, labelColor, Qt::AlignRight));
+                          row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             if (!row.value.isEmpty())
                 kit::drawLine(&p, QRect(r.left() + pad, r.top(), r.width() / 3 - pad, r.height()), row.value, kit::style(look, 30, look.pal.textMuted, Qt::AlignLeft));
         }
@@ -607,7 +610,11 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         p.setBrush(look.pal.hairlineBright);
         p.drawRoundedRect(QRect(l.viewport.left() - look.px(2), by, look.px(8), bh), 4, 4);
     }
-    kit::drawLine(&p, l.footer, str(Str::SettingsKeysHint), kit::style(look, 28, look.pal.textFaint, Qt::AlignHCenter));
+    for (const shell::KeyBinding& b : host_.keys().globalBindings()) {  // the footer names the REAL help key (never a hand-written one)
+        if (b.action != QLatin1String("toggle:help")) continue;
+        kit::drawLine(&p, l.footer, str(Str::SettingsKeysHint).arg(text::ltrIsolate(shell::KeyMap::keyName(b))), kit::style(look, 28, look.pal.textFaint, Qt::AlignHCenter));
+        break;
+    }
 }
 
 void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
