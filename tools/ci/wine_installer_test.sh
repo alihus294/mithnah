@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Install / upgrade / uninstall of the real Mithnah installer under Wine (32-bit prefix, Windows 7 mode), inside the mithnah-wine image
+# (spikes/env/Dockerfile.wine). The same script runs locally and in the `wine-installer` job of ci.yml.
+#
+#   tools/ci/wine_installer_test.sh --new Mithnah-setup.exe [--old previous-setup.exe] [--outdir out/wine-installer]
+#     --new   the installer under test (CI artifact, or one built with tools/ci/build_installer.ps1 / makensis)
+#     --old   optional: an installer of a previous version; it is installed first, so the upgrade starts from a REAL older tree
+#   Needs: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+#
+# What is asserted (every line prints PASS or FAIL; the exit code is 1 when anything failed):
+#   1  [old installed] -> new installed over it: launcher.exe + app\mithnah.exe + platforms\qwindows.dll in place, stale files in app\ and the
+#      leftovers of an interrupted update (app.old, app.new, staging) gone, Run value "Mithnah" = quoted launcher path (exactly one value),
+#      uninstall key says the new version, install-info.ini written, Start Menu shortcut present, %APPDATA%\Mithnah\config.json untouched
+#   2  second install over the same version (idempotent), stale files planted again and removed again
+#   3  upgrade while the launcher and app are RUNNING: both are stopped, the install completes
+#   4  /S /FIREWALL: the install still succeeds and install-info.ini records an outcome (Wine has no real firewall: the outcome value is
+#      reported, not judged; the rule itself is asserted on the Windows runner, see tools/ci/installer_lifecycle.ps1)
+#   5  uninstall (silent): files, Run value, shortcut, uninstall key gone; %APPDATA%\Mithnah survives byte for byte
+#   6  custom folder with a space and a foreign file in it (/D=): install works, uninstall removes only our files and leaves the foreign file
+# Not provable under Wine: the UAC prompt and its decline (ShellExecute "runas"), the real Windows Firewall, the Arabic installer UI.
+set -uo pipefail
+
+if [ "${1:-}" != "--inner" ]; then
+  new=""; old=""; outdir="out/wine-installer"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --new) new="$(readlink -f "$2")"; shift 2;;
+      --old) old="$(readlink -f "$2")"; shift 2;;
+      --outdir) outdir="$2"; shift 2;;
+      *) echo "unknown argument $1" >&2; exit 2;;
+    esac
+  done
+  [ -n "$new" ] && [ -f "$new" ] || { echo "usage: $0 --new <installer.exe> [--old <installer.exe>] [--outdir dir]" >&2; exit 2; }
+  mkdir -p "$outdir"; outdir="$(readlink -f "$outdir")"
+  mounts=(-v "$new":/in/new.exe:ro)
+  [ -n "$old" ] && mounts+=(-v "$old":/in/old.exe:ro)
+  here="$(cd "$(dirname "$0")" && pwd)"
+  exec docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "$here":/ci:ro "${mounts[@]}" -v "$outdir":/out mithnah-wine \
+    bash -c 'xvfb-run -a -s "-screen 0 1280x800x24" bash /ci/wine_installer_test.sh --inner; rc=$?; chown -R "$HOST_UID:$HOST_GID" /out; exit $rc'
+fi
+
+fail=0
+pass() { echo "PASS  $*"; }
+bad()  { echo "FAIL  $*"; fail=1; }
+check() { local what="$1"; shift; if "$@"; then pass "$what"; else bad "$what"; fi; }
+export WINEDEBUG=-all WINEARCH=win32
+LOG=/out/wine-installer.log
+: > "$LOG"
+
+wine --version
+wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win7 /f >/dev/null 2>&1
+LOCALAPPDATA_WIN="$(wine cmd /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r\n')"
+APPDATA_WIN="$(wine cmd /c 'echo %APPDATA%' 2>/dev/null | tr -d '\r\n')"
+LOCALAPPDATA="$(winepath -u "$LOCALAPPDATA_WIN")"
+APPDATA="$(winepath -u "$APPDATA_WIN")"
+INST="$LOCALAPPDATA/Programs/Mithnah"
+INST_WIN="$LOCALAPPDATA_WIN\\Programs\\Mithnah"
+DATA="$APPDATA/Mithnah"
+RUNKEY='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+UNKEY='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah'
+echo "LOCALAPPDATA=$LOCALAPPDATA_WIN  APPDATA=$APPDATA_WIN  install dir=$INST_WIN"
+
+regval() { wine reg query "$1" /v "$2" 2>/dev/null | tr -d '\r' | awk -v n="$2" '$1==n {sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+/, ""); print; exit}'; }
+regcount() { wine reg query "$1" 2>/dev/null | tr -d '\r' | grep -ciE "^[[:space:]]*$2[[:space:]]+REG_"; }
+inifw() { tr -d '\r' < "$1/install-info.ini" 2>/dev/null | awk -F= '$1=="firewall" {print $2}'; }
+inistr() { tr -d '\r' < "$1/install-info.ini" 2>/dev/null | awk -F= -v k="$2" '$1==k {print $2}'; }
+run_installer() {  # run_installer <exe> <args...>   (the installer exe is copied next to the others so Wine runs it from a plain path)
+  local exe="$1"; shift
+  timeout 240 wine "$exe" "$@" >>"$LOG" 2>&1; local rc=$?
+  return $rc
+}
+seed_user_data() {
+  mkdir -p "$DATA"
+  printf '{"sentinel":"keep-me","n":%s}\n' "$RANDOM" > "$DATA/config.json"
+  sha256sum "$DATA/config.json" | cut -d' ' -f1 > /tmp/data.sha
+}
+data_intact() { [ -f "$DATA/config.json" ] && [ "$(sha256sum "$DATA/config.json" | cut -d' ' -f1)" = "$(cat /tmp/data.sha)" ]; }
+plant_leftovers() {
+  mkdir -p "$INST/app.old" "$INST/app.new" "$INST/staging"
+  echo old > "$INST/app/stale-qt-plugin.dll"
+  echo old > "$INST/app.old/x"; echo old > "$INST/app.new/x"; echo old > "$INST/staging/x"
+}
+assert_installed() {  # assert_installed <label> <expected version>
+  local l="$1" v="$2"
+  check "$l: launcher.exe at the root"            test -f "$INST/launcher.exe"
+  check "$l: app/mithnah.exe"                      test -f "$INST/app/mithnah.exe"
+  check "$l: app/platforms/qwindows.dll"           test -f "$INST/app/platforms/qwindows.dll"
+  check "$l: uninstall.exe"                        test -f "$INST/uninstall.exe"
+  check "$l: stale file in app/ removed (no overlay)" test ! -e "$INST/app/stale-qt-plugin.dll"
+  check "$l: app.old / app.new / staging removed"  bash -c "! [ -e '$INST/app.old' ] && ! [ -e '$INST/app.new' ] && ! [ -e '$INST/staging' ]"
+  local run; run="$(regval "$RUNKEY" Mithnah)"
+  check "$l: Run value is the quoted launcher path (got: $run)" test "$run" = "\"$INST_WIN\\launcher.exe\""
+  check "$l: exactly one Run value named Mithnah"  test "$(regcount "$RUNKEY" Mithnah)" = 1
+  check "$l: uninstall key DisplayVersion=$v"      test "$(regval "$UNKEY" DisplayVersion)" = "$v"
+  check "$l: uninstall key InstallLocation"        test "$(regval "$UNKEY" InstallLocation)" = "$INST_WIN"
+  check "$l: install-info.ini has the version"     test "$(inistr "$INST" version)" = "$v"
+  check "$l: Start Menu shortcut"                  test -n "$(find "$WINEPREFIX/drive_c" -iname Mithnah.lnk | head -1)"
+  check "$l: user data untouched"                  data_intact
+}
+
+# version of the installer under test, read from its own version resource (the installer is the only source of truth we have here)
+NEWVER="$(python3 - <<'PY'
+import re
+d = open('/in/new.exe','rb').read()
+# NSIS stores VIAddVersionKey strings UTF-16LE in the version resource: "ProductVersion" followed by the value
+m = re.search('P\0r\0o\0d\0u\0c\0t\0V\0e\0r\0s\0i\0o\0n\0\0\0((?:[0-9.]\0)+)'.encode('latin-1'), d)
+print(m.group(1).decode('utf-16le') if m else '')
+PY
+)"
+[ -n "$NEWVER" ] && pass "installer under test reports ProductVersion $NEWVER" || { bad "cannot read ProductVersion from the installer"; NEWVER="?"; }
+
+# ---- 1. [old ->] new --------------------------------------------------------------------------------------------------------------
+seed_user_data
+if [ -f /in/old.exe ]; then
+  run_installer /in/old.exe /S; rc=$?
+  check "old installer: silent install rc=0 (rc=$rc)" test $rc -eq 0
+  check "old installer: app/mithnah.exe present" test -f "$INST/app/mithnah.exe"
+  plant_leftovers
+else
+  echo "NOTE  no --old installer given: the upgrade starts from a first install of the new one"
+  run_installer /in/new.exe /S; rc=$?
+  check "first install rc=0 (rc=$rc)" test $rc -eq 0
+  plant_leftovers
+fi
+wine reg add "$RUNKEY" /v 'com.squirrel.Mithnah.Mithnah' /t REG_SZ /d 'C:\old\electron.exe' /f >/dev/null 2>&1   # an old Squirrel value
+t0=$(date +%s.%N)
+run_installer /in/new.exe /S; rc=$?
+t1=$(date +%s.%N)
+check "new installer over the old install: rc=0 (rc=$rc, $(python3 -c "print('%.1f' % ($t1-$t0))") s)" test $rc -eq 0
+assert_installed "upgrade" "$NEWVER"
+check "upgrade: install-info.ini firewall=skipped (silent without /FIREWALL)" test "$(inifw "$INST")" = skipped
+check "upgrade: old Squirrel Run value removed"  test "$(regcount "$RUNKEY" 'com\.squirrel\.Mithnah\.Mithnah')" = 0
+
+# ---- 2. same version again ----------------------------------------------------------------------------------------------------------
+plant_leftovers
+run_installer /in/new.exe /S; rc=$?
+check "same version over itself: rc=0 (rc=$rc)" test $rc -eq 0
+assert_installed "reinstall" "$NEWVER"
+
+# ---- 3. upgrade while launcher + app run ---------------------------------------------------------------------------------------------
+( cd "$INST" && wine ./launcher.exe --size 800x600 >>"$LOG" 2>&1 ) &
+sleep 1
+running=0
+for _ in $(seq 1 40); do
+  if ps -eo args | grep -v grep | grep -qi 'mithnah\.exe'; then running=1; break; fi
+  sleep 1
+done
+check "launcher started the app under Wine (precondition of the running-upgrade test)" test $running -eq 1
+plant_leftovers
+run_installer /in/new.exe /S; rc=$?
+check "upgrade with the app running: rc=0 (rc=$rc)" test $rc -eq 0
+sleep 1; left="$(ps -eo args | grep -v grep | grep -ciE 'mithnah\.exe|launcher\.exe')"
+check "upgrade with the app running: launcher and app were stopped (processes left: $left)" test "$left" = 0
+assert_installed "upgrade-while-running" "$NEWVER"
+
+# ---- 4. /FIREWALL ------------------------------------------------------------------------------------------------------------------
+run_installer /in/new.exe /S /FIREWALL; rc=$?
+check "/S /FIREWALL: install still succeeds (rc=$rc)" test $rc -eq 0
+fw="$(inifw "$INST")"
+check "/S /FIREWALL: outcome recorded in install-info.ini (value: '$fw')" bash -c "case '$fw' in ok|declined|unconfirmed) true;; *) false;; esac"
+echo "INFO  firewall outcome under Wine: $fw (Wine has no Windows Firewall; this is a report, not a gate)"
+assert_installed "after-firewall" "$NEWVER"
+
+# ---- 5. uninstall -------------------------------------------------------------------------------------------------------------------
+# NSIS copies the uninstaller to %TEMP% and relaunches it, so the original returns at once: wait for the folder to disappear.
+timeout 120 wine "$INST/uninstall.exe" /S >>"$LOG" 2>&1; rc=$?
+for _ in $(seq 1 60); do [ -e "$INST" ] || break; sleep 1; done
+check "uninstall: launched (rc=$rc)" test $rc -eq 0
+check "uninstall: install folder gone"           test ! -e "$INST"
+check "uninstall: Run value gone"                test "$(regcount "$RUNKEY" Mithnah)" = 0
+check "uninstall: uninstall key gone"            bash -c "! wine reg query '$UNKEY' >/dev/null 2>&1"
+check "uninstall: Start Menu shortcut gone"      test -z "$(find "$WINEPREFIX/drive_c" -iname Mithnah.lnk | head -1)"
+check "uninstall: %APPDATA%\\Mithnah survives byte for byte" data_intact
+
+# ---- 6. custom folder with a space and a foreign file ---------------------------------------------------------------------------------
+CUSTOM_WIN='C:\Test Folder\Mithnah'
+CUSTOM="$(winepath -u "$CUSTOM_WIN")"
+mkdir -p "$CUSTOM"; echo mine > "$CUSTOM/not-ours.txt"
+# /D= must be the LAST argument and must NOT be quoted, even with a space in it: Wine would quote an argv word that holds a space, so the
+# command line is handed over verbatim through cmd (start /wait makes cmd wait for the installer).
+timeout 240 wine cmd /c "start /wait Z:\\in\\new.exe /S /D=$CUSTOM_WIN" >>"$LOG" 2>&1; rc=$?
+check "custom folder: install rc=0 (rc=$rc)" test $rc -eq 0
+check "custom folder: launcher.exe and app/mithnah.exe there" bash -c "[ -f '$CUSTOM/launcher.exe' ] && [ -f '$CUSTOM/app/mithnah.exe' ]"
+check "custom folder: Run value points into it"  test "$(regval "$RUNKEY" Mithnah)" = "\"$CUSTOM_WIN\\launcher.exe\""
+timeout 120 wine "$CUSTOM/uninstall.exe" /S >>"$LOG" 2>&1
+for _ in $(seq 1 60); do [ -e "$CUSTOM/launcher.exe" ] || break; sleep 1; done
+check "custom folder: our files removed"         bash -c "[ ! -e '$CUSTOM/launcher.exe' ] && [ ! -e '$CUSTOM/app' ] && [ ! -e '$CUSTOM/uninstall.exe' ]"
+check "custom folder: the foreign file is still there" test -f "$CUSTOM/not-ours.txt"
+check "custom folder: user data still intact"    data_intact
+
+echo
+if [ $fail -eq 0 ]; then echo "RESULT: PASS (wine installer lifecycle)"; else echo "RESULT: FAIL (see FAIL lines above; installer log: $LOG)"; fi
+exit $fail

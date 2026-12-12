@@ -1,9 +1,33 @@
-; Mithnah installer (Phase 1 skeleton). Per-user, no elevation: installs to %LOCALAPPDATA%\Programs\Mithnah. Silent: Mithnah-setup.exe /S
-; Build: makensis /DSRCDIR=<staged folder> /DVERSION=<x.y.z> /DOUTFILE=<installer.exe> packaging\nsis\mithnah.nsi
-; Staged folder layout (built by CI): launcher.exe + app\mithnah.exe + app\<Qt and MinGW DLLs, plugins>. `app\` is swapped as a whole
-; by the updater (Phase 6), so everything the app needs lives inside it; user data lives in %APPDATA%\Mithnah and is never touched here.
-; Not here yet (Phase 6 ship path): Windows Firewall rule (one elevation), HKCU Run autostart, update journal.
+; Mithnah installer (work order 6C). Per-user, no elevation for the install itself: installs to %LOCALAPPDATA%\Programs\Mithnah.
+; Silent: Mithnah-setup.exe /S            Silent + firewall rule (one UAC prompt, or none when the session is already elevated): /S /FIREWALL
+; Build (UTF-8 source with Arabic strings, so the charset flag is mandatory; tools/ci/build_installer.ps1 does it):
+;   makensis /INPUTCHARSET UTF8 /DSRCDIR=<staged folder> /DVERSION=<x.y.z> /DOUTFILE=<installer.exe> packaging\nsis\mithnah.nsi
+; Staged folder layout (built by tools/ci/stage.ps1): launcher.exe + app\mithnah.exe + app\<Qt and MinGW DLLs, plugins>.
+;
+; Rules this script keeps (DIRECTOR-VERDICT "Install and privilege model", PHASE4-6-ORDERS 6C):
+;   * launcher.exe at the root, everything the app needs inside app\ (the updater swaps app\ as a whole, so the exe path, the firewall
+;     rule and the autostart entry stay valid).
+;   * Upgrade over an existing install: the running launcher and app are stopped (launcher first, it restarts the app), app\ is removed
+;     COMPLETELY before the new files go in (an overlay would leave stale DLLs and defeat the trimmed DLL set), leftovers of an
+;     interrupted update are removed, the install folder of the previous install is reused.
+;   * Autostart: HKCU Run value "Mithnah" -> launcher.exe. Old Electron / Squirrel Run values are removed.
+;   * Firewall: a SEPARATE elevated step (ShellExecute "runas" of cmd.exe -> netsh advfirewall). Allow inbound for app\mithnah.exe, remote
+;     address LocalSubnet, all profiles (a phone hotspot network is often classed public). The rule is deleted before it is added, so an
+;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
+;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
+;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
+;   * Uninstall: removes only what this installer put down (never RMDir /r on $INSTDIR, the user may have chosen a shared folder with /D=),
+;     removes the Run value, the shortcut and the uninstall key, and NEVER touches %APPDATA%\Mithnah (config, secrets, content, logs).
+; Names of the updater's working folders (app.new, app.old, staging) come from DIRECTOR-VERDICT "Updates"; the journal's location is 6A's
+; and is NOT yet known here (open item: a stale journal must not survive a reinstall).
 Unicode true
+!include "LogicLib.nsh"
+!include "FileFunc.nsh"
+!insertmacro GetParameters
+!insertmacro GetOptions
+!insertmacro un.GetParameters
+!insertmacro un.GetOptions
+
 !ifndef SRCDIR
   !error "pass /DSRCDIR=<folder with launcher.exe and app\>"
 !endif
@@ -14,10 +38,16 @@ Unicode true
   !define OUTFILE "Mithnah-setup.exe"
 !endif
 
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah"
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define FW_RULE "Mithnah remote (local network)"
+
 Name "Mithnah"
 OutFile "${OUTFILE}"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\Arabic.nlf"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Mithnah"
+InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 SetDatablockOptimize on
@@ -33,32 +63,200 @@ VIAddVersionKey "FileDescription" "Mithnah installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah"
+; Arabic texts (the only language). MB_RIGHT|MB_RTLREADING is set on the boxes that show them.
+!define TXT_FW_ASK "لاستخدام الهاتف في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
+!define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد، وعند ربط الهاتف قد يسألك ويندوز عن السماح بالاتصال، فاختر «السماح»."
+!define TXT_CANNOT_CLOSE "تعذّر إغلاق Mithnah. أغلقه ثم أعد المحاولة."
+!define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
 
-Page directory
 Page instfiles
 UninstPage instfiles
 
+Var InstArgs
+Var Tmp
+
+; ---- helpers shared by installer and uninstaller (a macro, because uninstaller functions need the un. prefix) -----------------------
+!macro StopMithnahMacro un
+  Function ${un}StopMithnah
+    ; The launcher first (it would restart the app), then the app. Failure to find a process is normal. (No /T: Wine's taskkill rejects it.)
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM launcher.exe'
+    Pop $Tmp
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM mithnah.exe'
+    Pop $Tmp
+  FunctionEnd
+
+  ; Removes $INSTDIR\<name> as a whole; retries for a few seconds while the OS still holds the files of a process that was just killed.
+  ; Result in $Tmp: 0 = gone, 1 = still there.
+  Function ${un}RemoveTree
+    ; in: $0 = full path of a folder
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      RMDir /r "$0"
+      ${IfNot} ${FileExists} "$0"
+        StrCpy $Tmp 0
+        Return
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 >= 20
+        StrCpy $Tmp 1
+        Return
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+  FunctionEnd
+
+  ; Runs netsh elevated (one UAC prompt). in: $0 = the command line after "cmd.exe /c". Error flag set = declined or not started.
+  Function ${un}RunElevatedCmd
+    ClearErrors
+    ExecShellWait "runas" "$SYSDIR\cmd.exe" '/c $0' SW_HIDE
+  FunctionEnd
+!macroend
+!insertmacro StopMithnahMacro ""
+!insertmacro StopMithnahMacro "un."
+
+Function .onInit
+  ${GetParameters} $InstArgs
+FunctionEnd
+
+; Adds (after deleting) the firewall rule. Out: $Tmp = ok | declined | unconfirmed
+Function AddFirewallRule
+  ; cmd /c ""netsh" ... delete ... & "netsh" ... add ..." - the whole line sits in one more pair of quotes, which cmd strips.
+  StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
+  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="$INSTDIR\app\mithnah.exe" description="Mithnah phone remote on the local network only"'
+  StrCpy $0 '"$0"'
+  Call RunElevatedCmd
+  ${If} ${Errors}
+    StrCpy $Tmp "declined"
+    Return
+  ${EndIf}
+  ; Reading the rule needs no elevation on current Windows; if the read itself is refused the outcome stays honest ("unconfirmed").
+  nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose'
+  Pop $1
+  Pop $2
+  ${If} $1 == 0
+  ${AndIf} $2 != ""
+    StrCpy $Tmp "ok"
+  ${Else}
+    StrCpy $Tmp "unconfirmed"
+  ${EndIf}
+FunctionEnd
+
 Section "Install"
+  Call StopMithnah
+
+  ; app\ goes as a whole; so do the folders an interrupted update may have left.
+  Push $0
+  StrCpy $0 "$INSTDIR\app"
+  Call RemoveTree
+  ${If} $Tmp == 1
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP|MB_RIGHT|MB_RTLREADING "${TXT_CANNOT_CLOSE}"
+    ${EndIf}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  StrCpy $0 "$INSTDIR\app.new"
+  Call RemoveTree
+  StrCpy $0 "$INSTDIR\app.old"
+  Call RemoveTree
+  StrCpy $0 "$INSTDIR\staging"
+  Call RemoveTree
+  Pop $0
+
   SetOutPath "$INSTDIR"
   File /r "${SRCDIR}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\Mithnah.lnk" "$INSTDIR\launcher.exe" "" "$INSTDIR\launcher.exe" 0
+
+  ; Autostart. The Run value names of the old Electron app ("mithnah" is the same value as "Mithnah": value names are case-insensitive) and
+  ; of its Squirrel predecessor are removed so nothing starts the old app.
+  DeleteRegValue HKCU "${RUN_KEY}" "com.squirrel.Mithnah.Mithnah"
+  WriteRegStr HKCU "${RUN_KEY}" "Mithnah" '"$INSTDIR\launcher.exe"'
+
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Mithnah"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\launcher.exe"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+
+  ; Firewall: interactive installs ask first; a silent install only with /FIREWALL. Never fails the install.
+  StrCpy $Tmp "skipped"
+  ClearErrors
+  ${GetOptions} $InstArgs "/FIREWALL" $1
+  ${If} ${Errors}
+    ${IfNot} ${Silent}
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_FW_ASK}" IDNO fw_done
+      Call AddFirewallRule
+      ${If} $Tmp != "ok"
+        MessageBox MB_OK|MB_ICONINFORMATION|MB_RIGHT|MB_RTLREADING "${TXT_FW_DECLINED}"
+      ${EndIf}
+    ${EndIf}
+  ${Else}
+    Call AddFirewallRule
+  ${EndIf}
+  fw_done:
+  WriteINIStr "$INSTDIR\install-info.ini" "install" "version" "${VERSION}"
+  WriteINIStr "$INSTDIR\install-info.ini" "install" "firewall" "$Tmp"
+
+  ; An interactive install starts the program (non-elevated, like the installer); a silent one leaves that to its caller.
+  ${IfNot} ${Silent}
+    Exec '"$INSTDIR\launcher.exe"'
+  ${EndIf}
 SectionEnd
 
+Function un.onInit
+  ${un.GetParameters} $InstArgs
+  ${IfNot} ${Silent}
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_RIGHT|MB_RTLREADING "${TXT_UNINSTALL_ASK}" IDYES +2
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
-  ; Remove only what we installed (the user may have picked a shared folder with /D=). User data in %APPDATA%\Mithnah stays.
+  Call un.StopMithnah
+  ; Remove only what we installed. User data in %APPDATA%\Mithnah stays.
   Delete "$SMPROGRAMS\Mithnah.lnk"
-  RMDir /r "$INSTDIR\app"
+  DeleteRegValue HKCU "${RUN_KEY}" "Mithnah"
+  Push $0
+  StrCpy $0 "$INSTDIR\app"
+  Call un.RemoveTree
+  StrCpy $0 "$INSTDIR\app.new"
+  Call un.RemoveTree
+  StrCpy $0 "$INSTDIR\app.old"
+  Call un.RemoveTree
+  StrCpy $0 "$INSTDIR\staging"
+  Call un.RemoveTree
+  Pop $0
+
+  ; The firewall rule needs elevation to remove. Only when this installation added it and the user is looking at the screen
+  ; (or asked for it with /FIREWALL); declining just leaves a harmless rule for a program that no longer exists.
+  ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
+  ClearErrors
+  ${un.GetOptions} $InstArgs "/FIREWALL" $1
+  ${If} $2 == "ok"
+    ${If} ${Errors}
+      ; no /FIREWALL: only when somebody is there to see the UAC prompt
+      ${IfNot} ${Silent}
+        Call un.RemoveFirewallRule
+      ${EndIf}
+    ${Else}
+      Call un.RemoveFirewallRule
+    ${EndIf}
+  ${EndIf}
+
+  Delete "$INSTDIR\install-info.ini"
   Delete "$INSTDIR\launcher.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd
+
+Function un.RemoveFirewallRule
+  StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
+  StrCpy $0 '"$0"'
+  Call un.RunElevatedCmd
+FunctionEnd

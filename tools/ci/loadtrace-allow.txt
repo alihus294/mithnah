@@ -1,0 +1,3 @@
+# Shipped DLLs that a normal run of the app need not load, one rule per line: <path relative to the stage root, wildcards allowed> # reason
+# (tools/ci/loadtrace.ps1 fails when a shipped DLL is not loaded and not listed here; the reason is mandatory and shows up in the report.)
+# Start empty: every DLL windeployqt copies is imported by mithnah.exe or a Qt module, so it loads at start. Add a line only with evidence.

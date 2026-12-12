@@ -30,19 +30,36 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
   $warmMs = 600
   $coldMs = 3500
   switch ($script:Scenario) {
-    'fail'       { $coldMs = 7200 }
+    'fail'       { $coldMs = 11500 }               # median over the 10 s limit
+    'warmslow'   { $warmMs = 1500 }                # warm first paint over the 1 s limit, cold fine
     'notslower'  { $coldMs = 640 }                 # purge "worked" on paper but cold == warm
-    'notslower-slow' { $coldMs = 9000; $warmMs = 8900 }   # over the limit, but nothing proves it is cold
+    'notslower-slow' { $coldMs = 12000; $warmMs = 11900 }   # over the limit, but nothing proves it is cold (and warm is over its limit too)
     'unpainted'  { }
   }
   $ms = $warmMs
   if ($cold) {
     $script:ColdN++
     $ms = $coldMs + 37 * ($script:ColdN % 5)
+    if ($script:Scenario -eq 'maxover' -and -not $Capped -and ($script:ColdN % 5) -eq 3) { $ms = 12000 }   # one slow cold run: the max is reported, the median gates
     if ($Capped) { $ms = $ms * 3 }
     if ($script:Scenario -eq 'unpainted' -and -not $Capped -and $script:ColdN -eq 3) { $ms = $null }
   } elseif ($Capped) { $ms = $warmMs * 3 }
   $kv = $null
   if ($null -ne $ms) { $kv = [ordered]@{ first_paint_ms = ($ms - 20); shown_ms = ($ms - 40) } }
   return [ordered]@{ first_paint_ms_outside = $ms; exited = $true; startup = $kv }
+}
+
+# Launcher splash (ruling 1). Scenarios: 'splash-slow' (cold 2.4 s), 'splash-none' (no window ever: the stub launcher of Phase 1),
+# 'splash-notslower' (cold == warm), anything else: cold 900 ms, warm 300 ms.
+$script:SplashN = 0
+function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
+  $cold = ($Tag -match 'cold')
+  $ms = 300
+  if ($cold) { $script:SplashN++; $ms = 900 + 20 * ($script:SplashN % 5) }
+  switch ($script:Scenario) {
+    'splash-slow'      { if ($cold) { $ms = 2400 + 20 * ($script:SplashN % 5) } }
+    'splash-notslower' { $ms = 320 }
+    'splash-none'      { $ms = $null }
+  }
+  return [ordered]@{ splash_ms_outside = $ms; method = 'stub' }
 }

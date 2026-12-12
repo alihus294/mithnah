@@ -6,6 +6,8 @@
 #   Get-DefenderInfo                                 -> ordered hashtable (available, realtime_protection, ...)
 #   Set-DefenderExclusion [string]path [bool]on      -> $true only when the exclusion list really has / lacks the path afterwards
 #   Invoke-AppLaunch exe args dir capped rate startup timeoutMs -> @{ first_paint_ms_outside; exited; startup = key/value object or $null }
+#   Invoke-SplashLaunch launcherExe dir tag timeoutMs -> @{ splash_ms_outside } : process creation of launcher.exe -> its first VISIBLE top-level
+#                                                       window (the splash), or $null when none appears; the launcher and the app are killed afterwards
 . (Join-Path $PSScriptRoot 'jobrun.ps1')
 
 Add-Type -TypeDefinition @'
@@ -96,4 +98,54 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
   if ($Capped) { $exited = [JobRun]::Wait(60000); if (-not $exited) { [JobRun]::Kill() }; [JobRun]::Close() }
   else { $exited = $proc.WaitForExit(60000); if (-not $exited) { $proc.Kill() } }
   return [ordered]@{ first_paint_ms_outside = $firstPaint; exited = $exited; startup = (Get-KvFile $Startup) }
+}
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WinProbe {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // True when the process owns a visible top-level window (any size: a splash is a window as soon as it is shown).
+  public static bool HasVisibleWindow(int pid) {
+    bool found = false;
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if ((int)p == pid && IsWindowVisible(h)) { found = true; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+
+# Ruling 1: the launcher shows its splash within 1.5 s cold. Primary metric: 6A's measurement hook (launcher/README.md section 9),
+# `launcher.exe --launcher-splash-only --launcher-splash-timing=<file>` paints the splash, writes splash_painted_ms=<ms since the launcher
+# process was CREATED (GetProcessTimes, so loader time counts) to the first paint> and exits 0 without starting the app. Fallback for a
+# launcher without the hook (or when the hook file stays empty): the time from CreateProcess to the first visible top-level window, polled
+# from outside. $null = no splash seen. `method` says which one produced the number; both end up in coldstart.json.
+function Invoke-SplashLaunch([string]$LauncherExe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
+  $timingFile = Join-Path $Dir "$Tag.splash-timing.txt"
+  if (Test-Path $timingFile) { Remove-Item $timingFile -Force }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $proc = Start-Process -FilePath $LauncherExe -ArgumentList "--launcher-splash-only `"--launcher-splash-timing=$timingFile`"" -WorkingDirectory $Dir -PassThru
+  $null = $proc.Handle
+  $win = $null
+  while ($sw.ElapsedMilliseconds -lt $TimeoutMs -and -not $proc.HasExited) {
+    if ($null -eq $win -and [WinProbe]::HasVisibleWindow($proc.Id)) { $win = $sw.ElapsedMilliseconds }
+    Start-Sleep -Milliseconds 5
+  }
+  $exitedMs = if ($proc.HasExited) { $sw.ElapsedMilliseconds } else { $null }
+  try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
+  Get-Process -Name mithnah -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -and $_.Path.StartsWith($Dir, [StringComparison]::OrdinalIgnoreCase) } catch { $false } } | ForEach-Object { try { $_.Kill() } catch {} }
+  $hook = $null
+  if (Test-Path $timingFile) {
+    $m = [regex]::Matches((Get-Content $timingFile -Raw), 'splash_painted_ms=(\d+)')
+    if ($m.Count) { $hook = [int64]$m[$m.Count - 1].Groups[1].Value }
+  }
+  Start-Sleep -Milliseconds 300
+  if ($null -ne $hook) { return [ordered]@{ splash_ms_outside = $hook; method = 'launcher hook splash_painted_ms'; window_probe_ms = $win; process_exit_ms = $exitedMs } }
+  return [ordered]@{ splash_ms_outside = $win; method = 'first visible window polled from outside'; window_probe_ms = $win; process_exit_ms = $exitedMs }
 }
