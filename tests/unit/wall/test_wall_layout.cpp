@@ -110,16 +110,25 @@ private slots:
         QVERIFY(C.textScale < 1.5 && C.textScale >= kLowestTextScale);
     }
 
-    /// Reported for the record (the numbers behind the "plain wall keeps its text size" rule).
+    /// Reported for the record (the numbers behind the "plain wall keeps its text size" rule), and pinned so a layout change that makes
+    /// the three text sizes collapse into one is noticed: with the event strip (always there in practice) the sizes may be reduced, but
+    /// "normal" must stay below "large" and "large" at or below "x-large"'s effective value.
     void reportEffectiveScales() {
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
             for (bool ev : {false, true}) {
-                LayoutInput in;
-                in.size = sz;
-                in.textScale = 1.25;
-                in.hasEvent = ev;
-                const WallLayout L = computeLayout(in);
-                qInfo("%dx%d event=%d requested 1.25 effective %.3f clock %.0f px", sz.width(), sz.height(), ev, L.textScale, L.clock.height());
+                double eff[3];
+                int i = 0;
+                for (double req : {1.0, 1.25, 1.5}) {
+                    LayoutInput in;
+                    in.size = sz;
+                    in.textScale = req;
+                    in.hasEvent = ev;
+                    const WallLayout L = computeLayout(in);
+                    eff[i++] = L.textScale;
+                    qInfo("%dx%d event=%d requested %.2f effective %.3f clock %.0f px", sz.width(), sz.height(), ev, req, L.textScale, L.clock.height());
+                }
+                QVERIFY(eff[0] <= eff[1] + 1e-9 && eff[1] <= eff[2] + 1e-9);
+                QVERIFY2(eff[0] < eff[1], "normal and large must differ");
             }
     }
 

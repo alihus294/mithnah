@@ -38,9 +38,8 @@ private slots:
         const common::UtcMs end = common::plusMs(start, 26 * 3600 * 1000LL);   // 14:00 -> 16:00 next day
 
         QString lastClock = c->state().clockTime, lastHijri = c->state().hijri, lastGreg = c->state().gregorian, lastNext = c->state().nextName;
-        int minuteChanges = 0, hijriChanges = 0, gregChanges = 0, nextChanges = 0, noOps = 0, ticks = 0, maxTicksNoChange = 0;
+        int minuteChanges = 0, hijriChanges = 0, gregChanges = 0, nextChanges = 0, noOps = 0, ticks = 0;
         QVector<common::UtcMs> nextTurnedAt, hijriTurnedAt, gregTurnedAt;
-        common::UtcMs prevNextAt = c->state().nextAtMs ? common::UtcMs{c->state().nextAtMs} : common::UtcMs{0};
         std::vector<std::pair<qint64, QString>> countdownMismatch;
         const auto t0 = std::chrono::steady_clock::now();
         while (rig.clock.read().utc < end) {
@@ -48,6 +47,7 @@ private slots:
             const qint64 expectedArm = std::min<qint64>(c->computation().nextChangeMs, 60000);
             QCOMPARE(armed, expectedArm);   // the timer is armed for exactly what the model says
             const common::UtcMs before = rig.clock.read().utc;
+            const qint64 announcedNext = c->state().nextAtMs;
             advance(rig, *c);
             ++ticks;
             const WallState& s = c->state();
@@ -81,12 +81,12 @@ private slots:
             if (s.nextName != lastNext) {
                 ++nextChanges;
                 nextTurnedAt.push_back(now);
+                QVERIFY2(now.ms >= announcedNext, "the next prayer turned before the instant the wall announced");
+                QVERIFY2(now.ms - announcedNext < 1000, "the next prayer turned later than the instant the wall announced");
                 lastNext = s.nextName;
             }
             // the countdown on screen always matches the model's own remaining time to the next prayer
             if (s.hasNext && s.countdown != QStringLiteral("بعد ") + countdownText(s.nextAtMs - now.ms)) countdownMismatch.push_back({now.ms, s.countdown});
-            (void)prevNextAt;
-            maxTicksNoChange = std::max(maxTicksNoChange, noOps);
         }
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         qInfo("accelerated day: %d ticks, %d no-op wake-ups, %d minute changes, %d next-prayer changes, %.1f ms total (%.3f ms/tick)", ticks, noOps,
@@ -101,8 +101,6 @@ private slots:
         QCOMPARE(gregChanges, 1);
         QCOMPARE(gregTurnedAt[0].ms, baghdadUtc(2027, 3, 16, 0, 0, 0).ms);   // at local midnight, not at maghrib
         QVERIFY(nextChanges >= 4);   // maghrib, the night, fajr, sunrise ... over the 26 hours
-        // every next-prayer change lands on an instant the model announced
-        QVERIFY(std::all_of(nextTurnedAt.begin(), nextTurnedAt.end(), [&](const common::UtcMs t) { return t.ms >= start.ms; }));
         QVERIFY2(ms / ticks < 5.0, "a wake-up costs more than 5 ms");
     }
 
@@ -191,11 +189,9 @@ private slots:
         QCOMPARE(c->state().clockTime, QStringLiteral("١٠:٠٠"));
         QVERIFY(c->state().clockSuffix.isEmpty());
 
-        const QString hijriBefore = c->state().hijri;
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.calendar = QStringLiteral("umm-al-qura"); }).ok());
         QVERIFY(!c->state().hijri.isEmpty());
         QVERIFY(c->context().calendar != nullptr);
-        Q_UNUSED(hijriBefore);
 
         // the timer was re-armed from the new state
         QVERIFY(c->armedDelayMs() >= 1);

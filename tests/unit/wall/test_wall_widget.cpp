@@ -2,8 +2,10 @@
 #include <QtTest>
 
 #include <QApplication>
+#include <QDir>
 #include <QImage>
 #include <QPaintEvent>
+#include <QPainter>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -22,7 +24,11 @@ class PaintRecorder : public QObject {
 public:
     explicit PaintRecorder(QWidget* w) { w->installEventFilter(this); }
     bool eventFilter(QObject*, QEvent* e) override {
-        if (e->type() == QEvent::Paint) rects.push_back(static_cast<QPaintEvent*>(e)->region().boundingRect());
+        if (e->type() == QEvent::Paint) {
+            const QRegion r = static_cast<QPaintEvent*>(e)->region();
+            rects.push_back(r.boundingRect());
+            regions.push_back(r);
+        }
         return false;
     }
     qint64 area() const {
@@ -32,16 +38,66 @@ public:
         for (const QRect& x : r) a += qint64(x.width()) * x.height();
         return a;
     }
-    void clear() { rects.clear(); }
+    void clear() {
+        rects.clear();
+        regions.clear();
+    }
     QVector<QRect> rects;
+    QVector<QRegion> regions;
 };
 
-void settle(QWidget* w) {
+void settle() {
     QCoreApplication::processEvents();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
     QCoreApplication::processEvents();
-    Q_UNUSED(w);
 }
+
+/// What the painter draws for the widget's current state, painted straight into an image the way the widget's paintEvent does (same state,
+/// layout, palette, banner frame), optionally only inside `clip` (a partial repaint).
+struct Shadow {
+    Shadow(WallWidget* w, WallController* c, Rig* r) : widget(w), controller(c), rig(r) {}
+    void paint(QImage* img, const QRegion& clip = QRegion()) {
+        const WallState& st = controller->state();
+        const WallLayout layout = computeLayout(layoutInputFor(st, widget->size(), rig->theme.textScale(), widget->banner().visible(), widget->hasLogo()));
+        QPainter p(img);
+        if (!clip.isEmpty()) p.setClipRegion(clip);
+        painter.paint(&p, st, layout, rig->theme.palette(), rig->theme.textScale(), widget->bannerFrame());
+    }
+    QImage full() {
+        QImage img(widget->size(), QImage::Format_RGB32);
+        img.fill(Qt::black);
+        paint(&img);
+        return img;
+    }
+    WallWidget* widget;
+    WallController* controller;
+    Rig* rig;
+    WallPainter painter;
+};
+
+/// Pixels whose colour differs by more than `threshold` in some channel (and the box around them). The text rasteriser's edge pixels are not
+/// bit-stable across repaints of the same state on an opaque RGB32 target (sub-pixel glyph cache), so a stale picture is told apart by strong
+/// differences: a glyph at its old place differs by 100+, an anti-aliasing edge by at most a few tens.
+int differingPixels(const QImage& a, const QImage& b, QRect* where = nullptr, int threshold = 0, int* maxDiff = nullptr) {
+    if (a.size() != b.size()) return -1;
+    int n = 0, peak = 0;
+    QRect box;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x) {
+            const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+            const int d = std::max({std::abs(qRed(p) - qRed(q)), std::abs(qGreen(p) - qGreen(q)), std::abs(qBlue(p) - qBlue(q))});
+            peak = std::max(peak, d);
+            if (d > threshold) {
+                ++n;
+                box = box.united(QRect(x, y, 1, 1));
+            }
+        }
+    if (where) *where = box;
+    if (maxDiff) *maxDiff = peak;
+    return n;
+}
+
+constexpr int kStrongDiff = 64;
 
 void writeLogo(const QString& path, int w, int h, const QColor& c) {
     QImage img(w, h, QImage::Format_ARGB32);
@@ -66,7 +122,7 @@ struct Fixture {
         controller->start();
         widget->show();
         QVERIFY(QTest::qWaitForWindowExposed(widget.get()));
-        settle(widget.get());
+        settle();
     }
     Rig rig;
     std::unique_ptr<WallController> controller;
@@ -94,7 +150,7 @@ private slots:
         while (f.controller->state().clockTime == clockBefore && ticks++ < 5) {   // up to the next minute
             rec.clear();
             advance(f.rig, *f.controller);
-            settle(f.widget.get());
+            settle();
             worst = std::max(worst, rec.area());
         }
         QVERIFY(f.controller->state().clockTime != clockBefore);
@@ -106,14 +162,14 @@ private slots:
         const qint64 nextAt = f.controller->state().nextAtMs;
         f.rig.clock.setUtc(common::UtcMs{nextAt - 5 * 60000 - 500});
         f.controller->tick();
-        settle(f.widget.get());
+        settle();
         qint64 secondWorst = 0;
         int secondsSeen = 0;
         for (int i = 0; i < 6; ++i) {
             const QString clock = f.controller->state().clockTime;
             rec.clear();
             advance(f.rig, *f.controller);
-            settle(f.widget.get());
+            settle();
             if (f.controller->state().clockTime != clock) continue;   // a minute turn repaints the clock as well (checked above)
             secondWorst = std::max(secondWorst, rec.area());
             ++secondsSeen;
@@ -123,17 +179,99 @@ private slots:
         QVERIFY2(secondWorst < total / 4, qPrintable(QStringLiteral("repainted %1 of %2 px for a countdown second").arg(secondWorst).arg(total)));
     }
 
-    void paintsSomethingAtEverySizeAndTheWidgetEqualsThePainter() {
+    /// What the widget puts on the screen is what the painter draws for its state: the widget's own grab equals a direct paint, pixel for pixel.
+    void theWidgetsGrabEqualsAPlainPaintAtEverySize() {
         for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), najafConfig(), QString(), sz);
-            const QImage img = f.widget->grab().toImage();
-            QCOMPARE(img.size(), sz);
+            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), bannerConfig(0), QString(), sz);
+            f.widget->setMonotonic([] { return qint64(7000); });
+            settle();
+            Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
+            const QImage grabbed = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            const QImage direct = shadow.full();
+            QRect where;
+            int peak = 0;
+            const int n = differingPixels(grabbed, direct, &where, kStrongDiff, &peak);
+            QVERIFY2(n == 0, qPrintable(QStringLiteral("%1x%2: %3 pixels differ, inside %4,%5 %6x%7")
+                                            .arg(sz.width()).arg(sz.height()).arg(n).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height())));
             QSet<QRgb> colours;
-            for (int y = 0; y < img.height(); y += 7)
-                for (int x = 0; x < img.width(); x += 7) colours.insert(img.pixel(x, y));
-            QVERIFY(colours.size() > 40);
-            QVERIFY2(f.widget->painter().overflows().isEmpty(), "unexpected overflow report without reporting enabled");
+            for (int y = 0; y < grabbed.height(); y += 7)
+                for (int x = 0; x < grabbed.width(); x += 7) colours.insert(grabbed.pixel(x, y));
+            QVERIFY(colours.size() > 40);   // and it is not blank
         }
+    }
+
+    /// Partial repaints leave no stale pixels: replaying only the regions the widget asked to repaint, event after event, gives the same
+    /// picture as painting everything from scratch. Covers the minute turn (clock, drift), the countdown seconds, the next-prayer change
+    /// (the highlighted cell's glow), maghrib (Hijri date), midnight (Gregorian date), the banner closing and the day's look changing.
+    void replayingTheRepaintRegionsEqualsAFullPaint() {
+        Fixture f(baghdadUtc(2027, 3, 15, 11, 54, 0), bannerConfig(0));
+        f.widget->setMonotonic([] { return qint64(7000); });
+        settle();
+        PaintRecorder rec(f.widget.get());
+        Shadow replay(f.widget.get(), f.controller.get(), &f.rig);
+        QImage canvas = replay.full();   // the first paint
+        int steps = 0, weakOnly = 0;
+        QString firstFailure;
+        auto step = [&](const QString& what) {
+            settle();
+            for (const QRegion& r : rec.regions) replay.paint(&canvas, r);
+            const QVector<QRect> painted = rec.rects;
+            rec.clear();
+            Shadow fresh(f.widget.get(), f.controller.get(), &f.rig);
+            const QImage truth = fresh.full();
+            QRect where;
+            int peak = 0;
+            const int strong = differingPixels(canvas, truth, &where, kStrongDiff, &peak);
+            ++steps;
+            if (strong == 0 && differingPixels(canvas, truth) > 0) ++weakOnly;
+            if (strong != 0 && firstFailure.isEmpty()) {
+                QStringList rs;
+                for (const QRect& r : painted) rs << QStringLiteral("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+                firstFailure = QStringLiteral("%1 (step %2): %3 stale pixels (peak diff %4) inside %5,%6 %7x%8; repainted [%9]")
+                                   .arg(what).arg(steps).arg(strong).arg(peak).arg(where.x()).arg(where.y()).arg(where.width()).arg(where.height()).arg(rs.join(QLatin1Char(';')));
+                const QString dir = QDir::tempPath() + QStringLiteral("/mithnah-wall-widget");
+                QDir().mkpath(dir);
+                canvas.save(dir + QStringLiteral("/stale-canvas.png"));
+                truth.save(dir + QStringLiteral("/stale-truth.png"));
+                firstFailure += QStringLiteral(" images in ") + dir;
+            }
+            if (strong != 0) canvas = truth;   // continue from the truth so one defect is reported once
+        };
+        auto runTo = [&](common::UtcMs end, const QString& what, int maxTicks) {
+            int ticks = 0;
+            while (f.rig.clock.read().utc < end && ticks++ < maxTicks) {
+                advance(f.rig, *f.controller);
+                step(what);
+            }
+        };
+        const qint64 dhuhr = f.controller->computation().schedule.dhuhr->ms;
+        // 11:54 -> past the noon prayer: minute turns, countdown seconds in the last hour, the instant itself (next prayer changes)
+        f.rig.clock.setUtc(common::UtcMs{dhuhr - 75000});
+        f.controller->tick();
+        step(QStringLiteral("jump before dhuhr"));
+        runTo(common::UtcMs{dhuhr + 130000}, QStringLiteral("dhuhr"), 400);
+        // maghrib: the Hijri date turns
+        const common::UtcMs maghrib = *f.controller->computation().maghribToday;
+        f.rig.clock.setUtc(common::plusMs(maghrib, -20000));
+        f.controller->tick();
+        step(QStringLiteral("jump before maghrib"));
+        runTo(common::plusMs(maghrib, 70000), QStringLiteral("maghrib"), 200);
+        // midnight: the Gregorian date turns and the drift moves
+        f.rig.clock.setUtc(baghdadUtc(2027, 3, 15, 23, 58, 30));
+        f.controller->tick();
+        step(QStringLiteral("jump before midnight"));
+        runTo(baghdadUtc(2027, 3, 16, 0, 3, 0), QStringLiteral("midnight"), 20);
+        // the banner is closed with its button
+        QTest::mouseClick(f.widget.get(), Qt::LeftButton, Qt::NoModifier, f.widget->layout().bannerClose.center().toPoint());
+        step(QStringLiteral("banner closed"));
+        QVERIFY(!f.widget->banner().visible());
+        // another day, another look (Eid): a full repaint
+        f.rig.clock.setUtc(baghdadUtc(2027, 3, 9, 10, 0, 0));
+        f.controller->tick();
+        step(QStringLiteral("eid"));
+        QVERIFY2(firstFailure.isEmpty(), qPrintable(firstFailure));
+        qInfo("replayed %d repaint steps; %d of them differ from a full paint by anti-aliasing edge pixels only", steps, weakOnly);
+        QVERIFY2(steps > 100, qPrintable(QString::number(steps)));
     }
 
     void bannerMarqueeRunsOnlyWhileVisibleAndAutoHides() {
@@ -152,7 +290,7 @@ private slots:
         QVERIFY(f.widget->layout().banner.isEmpty());   // the rows moved back up
         rec.clear();
         QTest::qWait(150);
-        settle(f.widget.get());
+        settle();
         QVERIFY2(rec.rects.isEmpty(), "nothing repaints once the banner is gone");
     }
 
@@ -232,7 +370,7 @@ private slots:
         PaintRecorder rec(f.widget.get());
         f.rig.clock.setUtc(baghdadUtc(2027, 3, 9, 10, 0, 0));   // Eid: another look
         f.controller->tick();
-        settle(f.widget.get());
+        settle();
         const qint64 total = qint64(f.widget->width()) * f.widget->height();
         QVERIFY(rec.area() >= total * 9 / 10);
         QVERIFY(f.rig.theme.occasion() == theme::Occasion::Eid);

@@ -91,8 +91,7 @@ private slots:
     void nextPrayerAfterTheLastOneIsTomorrowsFajr() {
         const WallContext ctx = contextFor(najafConfig());
         const WallComputation noon = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 12, 30)));
-        const common::UtcMs midnightPrayer = *noon.maghribToday;   // placeholder to read the cells below
-        Q_UNUSED(midnightPrayer);
+        QVERIFY(noon.maghribToday.has_value());
         const WallComputation late = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 23, 59, 59)));
         QVERIFY(late.state.hasNext);
         QCOMPARE(late.state.nextName, QStringLiteral("الفجر"));
@@ -213,7 +212,6 @@ private slots:
         QVector<common::UtcMs> instants;
         for (int i = 0; i < 24 * 60 / 7; ++i) instants.push_back(common::plusMs(baghdadUtc(2027, 3, 15, 0, 0, 0, 0), i * 7 * 60000LL + (i % 5) * 1237));
         const WallComputation day = computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 12, 0)));
-        for (const PrayerCell& cell : day.state.cells) Q_UNUSED(cell);
         for (const common::UtcMs t : {day.schedule.fajr.value(), day.schedule.dhuhr.value(), day.schedule.asr.value(), day.schedule.maghrib.value(), day.schedule.isha.value()})
             for (int d : {-3700000, -61000, -3000, -1001, -1, 0, 1, 999, 1001, 61000}) instants.push_back(common::plusMs(t, d));
         for (const common::UtcMs t : instants) {
@@ -221,8 +219,7 @@ private slots:
             const qint64 d = a.nextChangeMs;
             QVERIFY2(d >= 1 && d <= 60000, qPrintable(QString::number(d)));
             const WallComputation before = computeWall(ctx, momentAt(common::plusMs(t, d - 1)));
-            WallState b = before.state, a0 = a.state;
-            QVERIFY2(changedGroups(a0, b) == kGroupNone, qPrintable(QStringLiteral("t=%1 d=%2 groups=%3").arg(t.ms).arg(d).arg(changedGroups(a0, b))));
+            QVERIFY2(changedGroups(a.state, before.state) == kGroupNone, qPrintable(QStringLiteral("t=%1 d=%2 groups=%3").arg(t.ms).arg(d).arg(changedGroups(a.state, before.state))));
             const WallComputation at = computeWall(ctx, momentAt(common::plusMs(t, d)));
             QVERIFY2(changedGroups(a.state, at.state) != kGroupNone, qPrintable(QStringLiteral("t=%1 d=%2: nothing changed at the boundary").arg(t.ms).arg(d)));
             ++checked;
