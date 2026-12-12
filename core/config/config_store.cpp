@@ -61,13 +61,43 @@ common::Status ConfigStore::checkWritable() const {
     }
 }
 
+ConfigHealth ConfigStore::health() const {
+    if (shown_ == Shown::Backup) return ConfigHealth::RestoredFromBackup;
+    if (shown_ == Shown::Defaults) return ConfigHealth::Defaults;
+    return isWritable() || state_ == LoadState::NotLoaded ? ConfigHealth::Normal : ConfigHealth::ReadOnly;
+}
+
 LoadReport ConfigStore::load() {
     retryPending_ = false;
     retryDelayMs_ = 0;
+    waitedForCopiesMs_ = 0;
+    lastGoodGivenUp_ = false;
+    lastReadAtMs_ = clock_.nowUtc().ms;
+    storage::PauseBudget budget{kMaxSavePauseMs};
+    return applyRead(readFiles(std::nullopt, within(budget)), false);
+}
+
+ConfigStore::Reading ConfigStore::readFiles(const std::optional<storage::RetryPolicy>& mainRetry, const storage::RetryPolicy& backupRetry) {
+    QString mainIssue;
     storage::ReadOptions opts;
     opts.serveDegraded = true;  // ruling 4: an unreadable main shows last-good, read-only
-    lastReadAtMs_ = clock_.nowUtc().ms;
-    return applyRead(files_.readDurable(configPath_, validator(), opts));
+    opts.retry = mainRetry;
+    opts.mainIssue = &mainIssue;
+    Reading x{files_.readDurable(configPath_, validator(), opts), Waiting::No, QString(), BackupScan()};
+    if (x.main) return x;
+    const std::string& c = x.main.error().code;
+    x.errorCode = QString::fromStdString(c);
+    if (c == storage::kErrNotFound) return x;  // first run
+    x.backups = backups_.scanDaily(options_.migrations.minReadableVersion(), kSchemaVersion, backupRetry);
+    if (mainIssue != QLatin1String(storage::kErrCorrupt) && mainIssue != QLatin1String(storage::kErrNotFound)) {
+        x.waiting = Waiting::Main;
+    } else if (c != storage::kErrCorrupt) {
+        x.waiting = Waiting::Copies;  // last-good exists and cannot be read
+    } else if (x.backups.unreadable) {
+        x.waiting = Waiting::Copies;
+        x.errorCode = x.backups.errorCode;
+    }
+    return x;
 }
 
 void ConfigStore::scheduleRetry(bool first) {
@@ -75,6 +105,8 @@ void ConfigStore::scheduleRetry(bool first) {
     const std::int64_t initial = std::max(1, options_.retryInitialMs);
     const std::int64_t cap = std::max<std::int64_t>(initial, options_.retryMaxMs);
     retryDelayMs_ = first ? initial : std::min(cap, retryDelayMs_ * 2);
+    const std::int64_t left = options_.giveUpAfterMs - waitedForCopiesMs_;
+    if (waiting_ == Waiting::Copies && left > 0) retryDelayMs_ = std::min(retryDelayMs_, left);  // decide on time, not a backoff later
 }
 
 std::int64_t ConfigStore::retryDueInMs() const {
@@ -91,77 +123,93 @@ bool ConfigStore::retryIfDue() {
 
 bool ConfigStore::retryNow() {
     if (!retryPending_) return false;
-    storage::ReadOptions opts;
-    opts.serveDegraded = true;
-    opts.retry = storage::RetryPolicy::noWait();  // UI thread, and repeated on schedule anyway: no pause here
-    lastReadAtMs_ = clock_.nowUtc().ms;
-    const common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator(), opts);
-    const bool stillUnreadable = r ? r.value().degraded
-                                   : (r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt);
-    if (stillUnreadable) {
-        if (r && state_ == LoadState::Unavailable) {
-            // Last-good became readable while main still is not: show it (still read-only).
-            const LoadState before = state_;
-            applyRead(r);
-            if (state_ != before) emit stateChanged();
-        } else {
-            scheduleRetry(false);
-            qCInfo(lcConfig) << "event=config.retry result=still_unreadable next_ms=" << retryDelayMs_;
-        }
+    const std::int64_t now = clock_.nowUtc().ms;
+    if (state_ == LoadState::Unavailable && waiting_ == Waiting::Copies) {
+        waitedForCopiesMs_ += std::max<std::int64_t>(0, std::min(now - lastReadAtMs_, retryDelayMs_));
+    }
+    lastReadAtMs_ = now;
+    const storage::RetryPolicy noPause = storage::RetryPolicy::noWait();  // UI thread, and repeated on schedule anyway
+    const Reading x = readFiles(noPause, noPause);
+    const bool degraded = x.main && x.main.value().degraded;
+    // In Degraded the wall shows last-good from memory, which is newer than any backup: it only waits, it never gives up.
+    if (state_ != LoadState::Unavailable || x.waiting != Waiting::Copies) waitedForCopiesMs_ = 0;
+    const bool giveUp = x.waiting == Waiting::Copies && state_ == LoadState::Unavailable && waitedForCopiesMs_ >= options_.giveUpAfterMs &&
+                        (x.backups.newest || !x.backups.unreadable);
+    waiting_ = x.waiting;
+    const bool betterCopy = state_ == LoadState::Unavailable && (degraded || (shown_ == Shown::Defaults && x.backups.newest));
+    if ((degraded || x.waiting != Waiting::No) && !giveUp && !betterCopy) {
+        scheduleRetry(false);
+        qCInfo(lcConfig) << "event=config.retry result=still_unreadable next_ms=" << retryDelayMs_;
         return false;
     }
-    // Main read OK, or proven missing/corrupt: leave the degraded mode exactly as a normal load would.
+    // The files can be read, or the wait is over, or there is something better to show: go on exactly as a load would.
     const Config shown = config_;
+    const LoadState stateBefore = state_;
+    const ConfigHealth healthBefore = health();
     retryPending_ = false;
     retryDelayMs_ = 0;
-    applyRead(r);
-    qCInfo(lcConfig) << "event=config.retry result=recovered state=" << static_cast<int>(state_);
-    emit stateChanged();
+    applyRead(x, giveUp);
+    qCInfo(lcConfig) << "event=config.retry result=" << (giveUp ? "gave_up" : retryPending_ ? "better_copy" : "recovered")
+                     << "state=" << static_cast<int>(state_);
+    const bool done = !retryPending_;
     ConfigChange change;
     change.origin = Origin::Import;
     change.fields = diffConfigs(shown, config_);
+    if (state_ != stateBefore || health() != healthBefore) emit stateChanged();
     if (!change.fields.isEmpty()) emit changed(change);
+    return done;
+}
+
+bool ConfigStore::showBackup(const BackupScan& backups) {
+    if (!backups.newest) return false;
+    const QJsonObject& raw = backups.newest->config;
+    const common::Result<QJsonObject> migrated = options_.migrations.migrate(raw, static_cast<int>(*schemaVersionOf(raw)));
+    if (!migrated) return false;
+    const ParseOutcome p = parseConfig(migrated.value());
+    config_ = p.config;
+    report_.issues = p.issues;
+    shown_ = Shown::Backup;
     return true;
 }
 
-LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r) {
+LoadReport ConfigStore::applyRead(const Reading& reading, bool giveUp) {
+    const common::Result<storage::DurableRead>& r = reading.main;
     report_ = LoadReport();
     config_ = defaultConfig();
     undo_.clear();
     pendingMigrationOriginal_.reset();
     dailyBackupDone_.reset();
-    const int minVersion = options_.migrations.minReadableVersion();
+    shown_ = Shown::Own;
+    waiting_ = reading.waiting;
     storage::PauseBudget budget{kMaxSavePauseMs};  // for what this load has to write (retryNow() runs it on the UI thread)
     const storage::RetryPolicy saveRetry = within(budget);
 
     if (!r) {
-        const std::string& c = r.error().code;
-        report_.errorCode = QString::fromStdString(c);
-        if (c == storage::kErrNotFound) {
+        report_.errorCode = reading.errorCode;
+        if (r.error().code == storage::kErrNotFound) {
             state_ = LoadState::FirstRun;
-        } else if (c == storage::kErrCorrupt) {
-            const auto b = backups_.newestDaily(minVersion, kSchemaVersion);
-            common::Result<QJsonObject> migrated =
-                b ? options_.migrations.migrate(b->config, static_cast<int>(*schemaVersionOf(b->config)))
-                  : common::Result<QJsonObject>(common::Error{kErrMigration, "no backup"});
-            if (b && migrated) {
-                ParseOutcome p = parseConfig(migrated.value());
-                config_ = p.config;
-                report_.issues = p.issues;
+        } else if (reading.waiting != Waiting::No && !giveUp) {
+            // Something that may hold newer settings cannot be read: show the best copy there is, write nothing. Retried with backoff
+            // (retryIfDue).
+            state_ = LoadState::Unavailable;
+            if (!showBackup(reading.backups)) shown_ = Shown::Defaults;
+            scheduleRetry(true);
+            qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode
+                                << "shown=" << (shown_ == Shown::Backup ? "backup" : "defaults");
+        } else {
+            lastGoodGivenUp_ = giveUp;
+            waiting_ = Waiting::No;
+            if (showBackup(reading.backups)) {
                 state_ = LoadState::RestoredFromBackup;
                 const common::Status s = writeMain(config_, saveRetry);
                 if (!s) qCWarning(lcConfig) << "event=config.restore_save result=failed code=" << code(s.error());
-                qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << b->path;
+                qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << reading.backups.newest->path
+                                    << "gave_up=" << giveUp;
             } else {
                 state_ = LoadState::ResetToDefaults;
-                qCWarning(lcConfig) << "event=config.load result=reset_to_defaults";
+                shown_ = Shown::Defaults;
+                qCWarning(lcConfig) << "event=config.load result=reset_to_defaults gave_up=" << giveUp;
             }
-        } else {
-            // Transient past the retries, I/O or resource error, and no intact last-good: nothing to show but defaults, nothing
-            // may be written. Retried with backoff (retryIfDue).
-            state_ = LoadState::Unavailable;
-            scheduleRetry(true);
-            qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode;
         }
         report_.state = state_;
         if (state_ == LoadState::RestoredFromBackup) maybeDailyBackup(saveRetry);
@@ -209,6 +257,7 @@ LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r)
     common::Result<QJsonObject> migrated = options_.migrations.migrate(raw, version);
     if (!migrated) {
         state_ = LoadState::Unavailable;
+        shown_ = Shown::Defaults;
         report_.errorCode = code(migrated.error());
         report_.state = state_;
         qCWarning(lcConfig) << "event=config.load result=migration_failed from=" << version;
@@ -249,7 +298,8 @@ common::Status ConfigStore::writeMain(const Config& config, const storage::Retry
     // The pre-migration backup must be durable before the migrated file replaces the old one.
     const common::Status b = ensurePreMigrationBackup(retry);
     if (!b) return b;
-    return files_.writeDurable(configPath_, serializeConfig(config), validator(), retry);
+    return files_.writeDurable(configPath_, serializeConfig(config), validator(), retry,
+                               lastGoodGivenUp_ ? storage::UnreadableLastGood::Leave : storage::UnreadableLastGood::Refuse);
 }
 
 void ConfigStore::maybeDailyBackup(const storage::RetryPolicy& retry) {

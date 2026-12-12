@@ -29,6 +29,9 @@ std::optional<common::CivilDate> parseDay(const QString& s) {
     return d;
 }
 
+/// The slot is empty or its content is damaged. Any other error: it exists and cannot be read now.
+bool saysNothingUsable(const common::Error& e) { return e.code == storage::kErrNotFound || e.code == storage::kErrCorrupt; }
+
 }  // namespace
 
 EnsureDir defaultEnsureDir() {
@@ -73,53 +76,59 @@ common::Status ConfigBackups::write(const QString& path, const QJsonObject& conf
     return files_.writeDurable(path, QJsonDocument(w).toJson(QJsonDocument::Indented), &ConfigBackups::judge, retry);
 }
 
-std::optional<BackupRead> ConfigBackups::read(const QString& path, const storage::RetryPolicy& retry) {
+common::Result<BackupRead> ConfigBackups::read(const QString& path, const storage::RetryPolicy& retry) {
     storage::ReadOptions options;
     options.retry = retry;
     common::Result<storage::DurableRead> r = files_.readDurable(path, &ConfigBackups::judge, options);
-    if (!r) return std::nullopt;
+    if (!r) return r.error();
     const QJsonObject o = QJsonDocument::fromJson(r.value().bytes).object();
     const auto day = parseDay(o.value(QStringLiteral("day")).toString());
-    if (!day) return std::nullopt;
+    if (!day) return common::Error{storage::kErrCorrupt, "backup without a day"};  // unreachable: judge() checked it
     return BackupRead{o.value(QStringLiteral("config")).toObject(), *day, path};
 }
 
 bool ConfigBackups::hasDaily(const common::CivilDate& day, const storage::RetryPolicy& retry) {
     for (int k = 0; k < kDailyBackups; ++k) {
         const auto b = read(dailyPath(k), retry);
-        if (b && b->day == day) return true;
+        if (b && b.value().day == day) return true;
     }
     return false;
 }
 
-int ConfigBackups::chooseDailySlot(const common::CivilDate& day, const storage::RetryPolicy& retry) {
+common::Result<int> ConfigBackups::chooseDailySlot(const common::CivilDate& day, const storage::RetryPolicy& retry) {
     std::optional<int> empty;
     std::optional<int> future;
-    int oldest = 0;
-    std::optional<common::CivilDate> oldestDay;
+    std::optional<int> oldest;
+    common::CivilDate oldestDay;
+    common::Error unreadable;
     for (int k = 0; k < kDailyBackups; ++k) {
         const auto b = read(dailyPath(k), retry);
         if (!b) {
-            if (!empty) empty = k;
+            if (!saysNothingUsable(b.error())) unreadable = b.error();  // it may hold a good backup: not ours to overwrite
+            else if (!empty) empty = k;
             continue;
         }
-        if (b->day == day) return k;
-        if (day < b->day) {
+        const common::CivilDate& held = b.value().day;
+        if (held == day) return k;
+        if (day < held) {
             if (!future) future = k;
             continue;
         }
-        if (!oldestDay || b->day < *oldestDay) {
-            oldestDay = b->day;
+        if (!oldest || held < oldestDay) {
+            oldestDay = held;
             oldest = k;
         }
     }
     if (empty) return *empty;
     if (future) return *future;
-    return oldest;
+    if (oldest) return *oldest;
+    return unreadable;
 }
 
 common::Status ConfigBackups::writeDaily(const QJsonObject& config, const common::CivilDate& day, const storage::RetryPolicy& retry) {
-    return write(dailyPath(chooseDailySlot(day, retry)), config, "daily", day, retry);
+    const common::Result<int> slot = chooseDailySlot(day, retry);
+    if (!slot) return slot.error();
+    return write(dailyPath(slot.value()), config, "daily", day, retry);
 }
 
 common::Status ConfigBackups::writePreMigration(const QJsonObject& originalConfig, int fromVersion, const common::CivilDate& day,
@@ -127,16 +136,22 @@ common::Status ConfigBackups::writePreMigration(const QJsonObject& originalConfi
     return write(preMigrationPath(fromVersion), originalConfig, "pre-migration", day, retry);
 }
 
-std::optional<BackupRead> ConfigBackups::newestDaily(int minVersion, int maxVersion) {
-    std::optional<BackupRead> best;
+BackupScan ConfigBackups::scanDaily(int minVersion, int maxVersion, const storage::RetryPolicy& retry) {
+    BackupScan out;
     for (int k = 0; k < kDailyBackups; ++k) {
-        const auto b = read(dailyPath(k), storage::RetryPolicy());
-        if (!b) continue;
-        const auto v = schemaVersionOf(b->config);
+        const auto b = read(dailyPath(k), retry);
+        if (!b) {
+            if (!saysNothingUsable(b.error())) {
+                out.unreadable = true;
+                out.errorCode = QString::fromStdString(b.error().code);
+            }
+            continue;
+        }
+        const auto v = schemaVersionOf(b.value().config);
         if (!v || *v < minVersion || *v > maxVersion) continue;
-        if (!best || best->day < b->day) best = b;
+        if (!out.newest || out.newest->day < b.value().day) out.newest = b.value();
     }
-    return best;
+    return out;
 }
 
 }  // namespace mithnah::config

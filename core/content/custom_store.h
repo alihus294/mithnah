@@ -103,11 +103,15 @@ public:
 
     /// Reads the file. Missing -> empty store. Corrupt with no good copy -> empty store (the damaged file is copied aside) and the
     /// storage error is returned for a notice; saving is allowed. Transient or other read errors -> the error, and every change is
-    /// refused (kErrNotLoaded) until a later load() succeeds. A file from a newer app version loads read-only.
+    /// refused (kErrNotLoaded) until a later load() succeeds, in practice the next start (phase 7 ruling 13: there is no giving up
+    /// here, the mosque's own texts exist nowhere else). A file from a newer app version loads read-only.
     common::Status load();
 
     const QVector<CustomItem>& items(CustomTab tab) const { return tabs_[static_cast<int>(tab)]; }
-    bool readOnly() const { return readOnly_; }
+    /// No change can be saved: the file is from a newer app version, or unreadable().
+    bool readOnly() const { return readOnly_ || unreadable_; }
+    /// The last load() found the file or its last-good copy but could not read it: the tabs are empty although texts may exist.
+    bool unreadable() const { return unreadable_; }
 
     /// Adds a normalised, valid item at the top of the tab. Empty id -> newCustomId().
     common::Result<CustomItem> add(CustomTab tab, CustomItem item);
@@ -133,6 +137,7 @@ private:
     std::array<QVector<CustomItem>, 3> tabs_;
     bool loaded_ = false;
     bool readOnly_ = false;
+    bool unreadable_ = false;
 };
 
 }  // namespace mithnah::content

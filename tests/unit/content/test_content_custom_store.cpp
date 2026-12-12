@@ -368,9 +368,12 @@ private slots:
             f.fs.injectFailure(Op::ReadAll, kPath + QStringLiteral(".last-good"), errorCode, 100000);
             CustomStore again(*f.files, kPath);
             QCOMPARE(code(again.load()), QString::fromLatin1(errorCode));
+            QVERIFY(again.unreadable() && again.readOnly());  // ruling 13: empty and read-only, and the caller can say why
+            QVERIFY(again.items(CustomTab::Duas).isEmpty());
             QCOMPARE(code(again.add(CustomTab::Duas, item(QStringLiteral("custom:new")))), QString::fromLatin1(kErrNotLoaded));
             f.fs.clearFailures();
             QVERIFY(again.load().ok());
+            QVERIFY(!again.unreadable() && !again.readOnly());
             QCOMPARE(again.items(CustomTab::Duas).last().id, QStringLiteral("custom:mine"));
             QVERIFY(again.add(CustomTab::Duas, item(QStringLiteral("custom:new"))).ok());
         }

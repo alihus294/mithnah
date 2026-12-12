@@ -90,6 +90,15 @@ struct ReadOptions {
     bool serveDegraded = false;
     /// Overrides the object's RetryPolicy for this call (empty: the object's policy).
     std::optional<RetryPolicy> retry;
+    /// When set: receives why the main file was not used (as DurableRead::mainIssue, empty when it was), also when the call fails.
+    /// kErrNotFound or kErrCorrupt there with another error returned means: last-good exists but cannot be read.
+    QString* mainIssue = nullptr;
+};
+
+/// writeDurable: what to do about a last-good copy that exists but cannot be read.
+enum class UnreadableLastGood {
+    Refuse,  ///< it may be the newest intact copy: no write over a missing or corrupt main; next to an intact main it is replaced
+    Leave,   ///< the caller has given up on it (phase 7 ruling 13): main is written, last-good stays as it is while it cannot be read
 };
 
 enum class Copy { Main, LastGood };
@@ -124,7 +133,8 @@ public:
     /// (the directory does not exist), or the main file's own read error (ruling 4: an unreadable main is never replaced).
     /// `retry` overrides the object's RetryPolicy for this call.
     common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator(),
-                                const std::optional<RetryPolicy>& retry = std::nullopt);
+                                const std::optional<RetryPolicy>& retry = std::nullopt,
+                                UnreadableLastGood unreadableLastGood = UnreadableLastGood::Refuse);
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }

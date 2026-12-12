@@ -356,6 +356,33 @@ private slots:
         }
     }
 
+    // Phase 7 ruling 13: a caller that gave up on last-good can write main; last-good stays byte for byte, also in later saves.
+    void leavingAnUnreadableLastGoodAlone() {
+        for (const bool mainMissing : {false, true}) {
+            for (const char* code : {kErrIo, kErrTransient}) {
+                MemoryFileOps fs;
+                if (!mainMissing) fs.putDurable(kPath, kTorn);
+                fs.putDurable(kLastGood, doc("newest"));
+                fs.injectFailure(Op::ReadAll, kLastGood, code, 100000);
+                DurableFiles df(fs);
+                QString mainIssue;
+                ReadOptions options;
+                options.mainIssue = &mainIssue;
+                QCOMPARE(df.readDurable(kPath, jsonCheck, options).error().code, std::string(code));
+                QCOMPARE(mainIssue, QString::fromLatin1(mainMissing ? kErrNotFound : kErrCorrupt));
+                QVERIFY(!df.writeDurable(kPath, doc("a"), jsonCheck).ok());
+                QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
+                fs.clearFailures();
+                QCOMPARE(fileOf(fs, kPath), doc("b"));
+                QCOMPARE(fileOf(fs, kLastGood), doc("newest"));
+                // Readable again: the normal rotation.
+                QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
+                QCOMPARE(fileOf(fs, kLastGood), doc("b"));
+            }
+        }
+    }
+
     // Phase 7: several calls can share one budget of pauses.
     void pauseBudgetIsSharedByCalls() {
         MemoryFileOps fs;

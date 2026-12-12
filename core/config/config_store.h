@@ -13,8 +13,10 @@
 //                         keys on this state and calls replaceAll()).
 //   Loaded                main file read (fields that broke a rule got their default and are listed in LoadReport::issues).
 //   RestoredFromLastGood  main corrupt (copied aside by storage), the last-good copy was used.
-//   RestoredFromBackup    main and last-good corrupt; the newest daily backup was used and saved as the main file.
-//   ResetToDefaults       nothing readable anywhere: defaults (onboarding runs again); the corrupt file stays aside.
+//   RestoredFromBackup    main and last-good corrupt (or given up on, see below); the newest daily backup was used and saved as the
+//                         main file.
+//   ResetToDefaults       main corrupt, no last-good and no daily backup exists: defaults (onboarding runs again); the corrupt file
+//                         stays aside.
 //   ReadOnlyNewerSchema   written by a newer app version: readable (known fields), every change refused (kErrReadOnly), the file
 //                         is never written, migrated or backed up.
 //   Degraded              phase 4-6 ruling 4: the main file exists but could not be read (transient past the retries, I/O or
@@ -23,8 +25,19 @@
 //                         (no migration, no backup, no restore). retryIfDue() re-reads main with backoff; once main reads OK (or is
 //                         proven missing/corrupt) the store leaves this state like a normal load(), without writing over main.
 //   Unavailable           read failed with no usable copy (transient/I/O error and no intact last-good, or a failed migration):
-//                         defaults shown, every change refused (kErrUnavailable) so the newer data on disk is never overwritten.
-//                         A read error is retried by retryIfDue() as for Degraded; a failed migration needs load() again.
+//                         every change refused (kErrUnavailable) so the newer data on disk is never overwritten. The newest readable
+//                         daily backup is shown, defaults when there is none (always after a failed migration). A read error is
+//                         retried by retryIfDue() as for Degraded; a failed migration needs load() again.
+//
+// Giving up on unreadable copies (phase 7 rulings 13 and 30/N2). Main is missing or corrupt, and last-good or a daily backup exists but
+// cannot be read: that file may hold the newest settings, so the store waits in Unavailable. After giveUpAfterMs of failed retries:
+//   a daily backup is readable       RestoredFromBackup: saved as the main file, changes are accepted again;
+//   no daily backup exists           ResetToDefaults;
+//   backups exist, none is readable  still Unavailable, still retried: never defaults over a backup that is there.
+// The unreadable last-good is not touched, then or by later saves of this run. A main file that exists but cannot be read is never given
+// up on: it is never replaced (ruling 4), and the best copy stays on the wall, read-only.
+//
+// health() is the question the wall asks: are these the mosque's own settings? (ruling 37)
 //
 // Undo never restores onboardingCompleted or features.kioskLock (undo.h). Consequence: if onboarding finishes through update()
 // in the same change as location/method, undoing that entry reverts location/method while onboarding stays completed.
@@ -56,6 +69,14 @@ inline constexpr int kMaxSavePauseMs = 250;
 
 enum class LoadState { NotLoaded, FirstRun, Loaded, RestoredFromLastGood, RestoredFromBackup, ResetToDefaults, ReadOnlyNewerSchema, Unavailable, Degraded };
 
+/// What config() is worth, in one word, for the warning on the wall (ruling 37).
+enum class ConfigHealth {
+    Normal,              ///< the mosque's own settings, changes accepted (also: first run, and last-good after a damaged main file)
+    RestoredFromBackup,  ///< an older daily backup is shown; while isWritable() is false the store still waits for the newer file
+    Defaults,            ///< the settings could not be recovered and the built-in defaults are shown: wrong city, wrong times
+    ReadOnly,            ///< the mosque's own settings, but no change can be saved (Degraded, ReadOnlyNewerSchema)
+};
+
 struct LoadReport {
     LoadState state = LoadState::NotLoaded;
     /// Leaf keys repaired by parseConfig (see schema.h).
@@ -76,6 +97,8 @@ struct ConfigStoreOptions {
     /// failed retry, capped at retryMaxMs.
     int retryInitialMs = 2000;
     int retryMaxMs = 60000;
+    /// Ruling 13: failed retries for this long end the wait for an unreadable last-good or daily backup (see the file comment).
+    int giveUpAfterMs = 60000;
 };
 
 /// One entry of the undo list for the settings screen.
@@ -94,6 +117,9 @@ public:
 
     LoadReport load();
     LoadState state() const { return state_; }
+    /// Follows every retry (stateChanged). It describes this run's load and does not change with a later save; the next start finds a
+    /// saved restore as an ordinary main file and reports Normal.
+    ConfigHealth health() const;
     const LoadReport& lastLoad() const { return report_; }
     const Config& config() const { return config_; }
     /// No config file exists yet (FirstRun until the first successful save).
@@ -116,28 +142,44 @@ public:
     QString configPath() const { return configPath_; }
     QString backupDir() const { return backupDir_; }
 
-    /// True in Degraded, and in Unavailable caused by a read error: a re-read of the main file is pending.
+    /// True in Degraded, and in Unavailable caused by a read error: a re-read of the files is pending.
     bool retryPending() const { return retryPending_; }
     /// Milliseconds until retryIfDue() will re-read (0 = due now; -1 = nothing pending). For the caller's single-shot timer: core
     /// does not own a timer here (it reads time only through the injected Clock); the app calls retryIfDue() when this elapses.
     std::int64_t retryDueInMs() const;
-    /// Re-reads the main file when a retry is pending and due (clock rollback counts as due). Returns true when the store left
-    /// Degraded/Unavailable. A failed retry changes nothing shown and doubles the wait. One try, no pause (UI thread).
+    /// Re-reads the files when a retry is pending and due (clock rollback counts as due). Returns true when the store left
+    /// Degraded/Unavailable. A failed retry doubles the wait and changes nothing shown, unless a copy became readable that is better than
+    /// the defaults. Reads: one try, no pause (UI thread). This call is also what gives up after giveUpAfterMs: without it the store
+    /// waits for ever. Only time spent waiting counts, at most the scheduled delay per retry, so a clock that jumps forward (a dead
+    /// battery, then network time) does not shorten the wait.
     bool retryIfDue();
     /// The same, ignoring the backoff (the "try again" button of an error panel).
     bool retryNow();
 
 signals:
     /// Emitted once per saved change that changed something; never for no-ops or failed saves. Also emitted (origin Import) when a
-    /// retry leaves Degraded/Unavailable and the config read from the main file differs from the one shown.
+    /// retry replaced the config shown by a different one.
     void changed(const mithnah::config::ConfigChange& change);
-    /// The load state changed outside load() (a retry recovered, or Unavailable became Degraded because last-good became readable).
+    /// state() or health() changed outside load() (a retry recovered, gave up, or found a better copy to show).
     void stateChanged();
 
 private:
     enum class Mode { Normal, ForceWrite };
-    /// The body of load() for one storage read result.
-    LoadReport applyRead(const common::Result<storage::DurableRead>& r);
+    /// What cannot be read yet, when nothing may be decided: the main file, or (main missing or corrupt) last-good or a daily backup.
+    enum class Waiting { No, Main, Copies };
+    enum class Shown { Own, Backup, Defaults };
+    struct Reading {
+        common::Result<storage::DurableRead> main;  ///< readDurable of config.json
+        Waiting waiting = Waiting::No;
+        QString errorCode;   ///< when `main` failed: why
+        BackupScan backups;  ///< when `main` failed and it is not a first run
+    };
+    /// `mainRetry` empty: the retries of `files_`.
+    Reading readFiles(const std::optional<storage::RetryPolicy>& mainRetry, const storage::RetryPolicy& backupRetry);
+    /// The body of load() for one reading. `giveUp`: do not wait for the copies that cannot be read.
+    LoadReport applyRead(const Reading& reading, bool giveUp);
+    /// Puts the backup into config_ (migrated in memory). False when there is none.
+    bool showBackup(const BackupScan& backups);
     void scheduleRetry(bool first);
     common::Result<ConfigChange> commit(Config next, Origin origin, Mode mode,
                                         const std::function<void(const ConfigChange&)>& afterSave);
@@ -167,6 +209,11 @@ private:
     bool retryPending_ = false;
     std::int64_t retryDelayMs_ = 0;
     std::int64_t lastReadAtMs_ = 0;
+    Shown shown_ = Shown::Own;
+    Waiting waiting_ = Waiting::No;
+    std::int64_t waitedForCopiesMs_ = 0;
+    /// This run gave up on an unreadable last-good: saves leave it alone.
+    bool lastGoodGivenUp_ = false;
 };
 
 }  // namespace mithnah::config

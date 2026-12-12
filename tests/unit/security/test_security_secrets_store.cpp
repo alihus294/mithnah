@@ -674,6 +674,13 @@ private slots:
             QVERIFY(s->retryDueInMs() >= 0);  // a retry is scheduled
             QVERIFY(!s->authorize(QStringLiteral("4321")).granted());
             QVERIFY(!s->setPin(QStringLiteral("9999"), QString()).granted());
+            // Ruling 13: unlike the config, this store never gives up by itself, however long it takes.
+            for (int i = 0; i < 100; ++i) {
+                rig.clock.advanceMs(s->retryDueInMs());
+                QVERIFY(!s->retryIfDue());
+            }
+            QCOMPARE(s->pinState(), PinState::Unavailable);
+            QCOMPARE(rig.fs->readAll(kPath).value(), QByteArray("{torn"));
             rig.fs->clearFailures();
             rig.clock.advanceMs(kMin * 60);
             QVERIFY(s->retryIfDue());

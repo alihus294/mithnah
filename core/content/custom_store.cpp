@@ -185,6 +185,7 @@ storage::Verdict CustomStore::judge(const QByteArray& bytes) {
 common::Status CustomStore::load() {
     loaded_ = false;
     readOnly_ = false;
+    unreadable_ = false;
     for (QVector<CustomItem>& t : tabs_) t.clear();
     common::Result<storage::DurableRead> r = files_.readDurable(path_, &CustomStore::judge);
     if (!r) {
@@ -193,6 +194,7 @@ common::Status CustomStore::load() {
             loaded_ = true;  // nothing intact to lose; the damaged bytes were copied aside by the storage module
             return code == storage::kErrNotFound ? common::Status::success() : common::Status(r.error());
         }
+        unreadable_ = true;
         return r.error();  // transient / io: keep refusing changes, a save now would replace data we could not read
     }
     const storage::DurableRead& read = r.value();
