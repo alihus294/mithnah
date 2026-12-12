@@ -33,7 +33,7 @@ def make_stage(root, tree_manifest=False):
     os.makedirs(os.path.join(app, "platforms"))
     with open(os.path.join(stage, "launcher.exe"), "wb") as f:
         f.write(b"MZ-launcher")
-    for rel in ("mithnah.exe", "platforms/qwindows.dll", "Qt5Core.dll", "Qt5Gui.dll", "Qt5Widgets.dll", "Qt5Network.dll", "Qt5WebSockets.dll",
+    for rel in ("mithnah.exe", "platforms/qwindows.dll", "Qt5Core.dll", "Qt5Gui.dll", "Qt5Widgets.dll",
                 "libgcc_s_dw2-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll"):
         with open(os.path.join(app, *rel.split("/")), "wb") as f:
             f.write(b"MZ-" + rel.encode())
@@ -245,6 +245,53 @@ class CheckStage(unittest.TestCase):
         rc, out = quiet(check_stage.main, [self.stage, "--repo", REPO])
         self.assertEqual(rc, 1)
         self.assertIn("events.json", out)
+
+
+class ImportClosure(unittest.TestCase):
+    """--pe-imports: a Qt/MinGW DLL that a shipped PE imports must be shipped; Network/WebSockets become required exactly when the exe imports them."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="check-imports-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stage = make_stage(self.tmp)
+        self.app = os.path.join(self.stage, "app")
+        self.imports = {"mithnah.exe": ["kernel32.dll", "qt5core.dll", "qt5gui.dll", "qt5widgets.dll", "libstdc++-6.dll", "msvcrt.dll"]}
+
+    def run_check(self):
+        fn = lambda path: self.imports.get(os.path.basename(path).lower(), ["kernel32.dll"])  # noqa: E731
+        return quiet(check_stage.run, self.stage, REPO, "", False, os.path.join(CI, "stage-required.txt"), fn)[0]
+
+    def test_todays_import_set_passes_without_network_dlls(self):
+        self.assertEqual(self.run_check(), [])
+
+    def test_exe_importing_qt5network_needs_it_staged(self):
+        self.imports["mithnah.exe"] += ["qt5network.dll", "qt5websockets.dll"]
+        p = self.run_check()
+        self.assertTrue(any("qt5network.dll" in x for x in p) and any("qt5websockets.dll" in x for x in p), p)
+        for n in ("Qt5Network.dll", "Qt5WebSockets.dll"):
+            with open(os.path.join(self.app, n), "wb") as f:
+                f.write(b"MZ")
+        self.assertEqual(self.run_check(), [])
+
+    def test_a_plugin_importing_a_missing_runtime_dll_fails(self):
+        self.imports["qwindows.dll"] = ["qt5gui.dll", "libwinpthread-1.dll", "libfoo-1.dll"]
+        self.assertTrue(any("qwindows.dll" in x and "libfoo-1.dll" in x for x in self.run_check()))
+
+    def test_an_unparsable_pe_is_a_problem(self):
+        def boom(path):
+            raise ValueError("not a PE file")
+        p = quiet(check_stage.run, self.stage, REPO, "", False, os.path.join(CI, "stage-required.txt"), boom)[0]
+        self.assertTrue(any("import check" in x and "not a PE" in x for x in p), p)
+
+    def test_the_command_line_flag_needs_pefile_or_fails(self):
+        try:
+            import pefile  # noqa: F401
+            self.skipTest("pefile is installed here; the failure path is the ValueError test above")
+        except ImportError:
+            pass
+        rc, out = quiet(check_stage.main, [self.stage, "--repo", REPO, "--pe-imports"])
+        self.assertEqual(rc, 1)
+        self.assertIn("pefile", out)
 
 
 class RequiredListTracksTheApp(unittest.TestCase):

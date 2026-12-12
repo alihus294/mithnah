@@ -1,7 +1,8 @@
 # Files the shipped tree must contain, relative to the staged folder (tools/ci/check_stage.py, run by ci.yml and release.yml right after stage.ps1).
-# The checker ALSO compares app/content/data and app/content/tz with the source tree byte for byte and checks the licence texts of
+# Qt5Network.dll and Qt5WebSockets.dll are not listed: the app links the remote server only in phase 7 (7-INT). From then on check_stage.py --pe-imports
+# requires them because mithnah.exe imports them. The checker ALSO compares app/content/data and app/content/tz with the source tree byte for byte and checks the licence texts of
 # packaging/licenses/manifest.json, so this list only names what a comparison cannot: the programs, the Qt/MinGW runtime, the pack, and the
-# data files the app reads by name. tests/unit/ci_tools (test_check_stage.py) fails when app/, core/ or remote/ read a content/data file
+# data files the app reads by name. tools/ci/test/test_check_stage.py fails when app/, core/ or remote/ read a content/data file
 # that is not listed here.
 launcher.exe
 app/mithnah.exe
@@ -9,8 +10,6 @@ app/platforms/qwindows.dll
 app/Qt5Core.dll
 app/Qt5Gui.dll
 app/Qt5Widgets.dll
-app/Qt5Network.dll
-app/Qt5WebSockets.dll
 app/libgcc_s_dw2-1.dll
 app/libstdc++-6.dll
 app/libwinpthread-1.dll

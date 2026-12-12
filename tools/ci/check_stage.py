@@ -4,6 +4,7 @@
   python tools/ci/check_stage.py <staged folder> [--repo .] [--pack content.pack] [--tree]
     <staged folder>   what tools/ci/stage.ps1 wrote: launcher.exe + app\\...
     --pack FILE       the content pack that was handed to stage.ps1: the staged app/content/content.pack must be byte-identical
+    --pe-imports      also check the import closure of the shipped PE files (see 6 below)
     --tree            app/.mithnah-tree (the launcher's tree manifest, tools/ci/tree_manifest.ps1) must exist and list EVERY file under
                       app/ with the right SHA-512 and size, so the licences and the content are part of the update rollback source
 
@@ -14,12 +15,16 @@ What is checked (every problem is printed; exit 1 when there is one):
      would leave the wall on the wrong clock)
   4  every notice of packaging/licenses/manifest.json is in app/licenses with the recorded SHA-256, plus NOTICES.txt and manifest.json
   5  the content pack is not an empty file and starts with the pack magic
+  6  (--pe-imports) every Qt5*.dll / lib*.dll that any shipped .exe/.dll imports is itself shipped in app/ (the closure the load trace later
+     proves at run time). This is what decides whether Qt5Network / Qt5WebSockets are required: only when mithnah.exe imports them.
+     Needs the pefile package (the Windows jobs install it); --pe-imports fails when pefile or a parsable PE is missing.
 Only the Python standard library. Used on the Windows runner by ci.yml and release.yml, and on Linux by the self-test.
 """
 import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -99,7 +104,40 @@ def check_tree_manifest(app_dir, problems):
             problems.append("tree manifest: app/%s does not match its entry" % rel)
 
 
-def run(stage, repo, pack, want_tree, required_file):
+def pe_imports(path):
+    """Lower-case names of the DLLs the PE file imports. Raises ValueError (not a PE / pefile missing)."""
+    try:
+        import pefile
+    except ImportError:
+        raise ValueError("the pefile package is not installed")
+    try:
+        pe = pefile.PE(path, fast_load=True)
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+    except pefile.PEFormatError as ex:
+        raise ValueError("not a PE file: %s" % ex)
+    return [e.dll.decode("ascii", "replace").lower() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
+
+
+def check_imports(stage, imports_fn, problems):
+    app = os.path.join(stage, "app")
+    shipped = {n.lower() for n in os.listdir(app)} if os.path.isdir(app) else set()
+    checked = 0
+    for rel, path in sorted(tree(stage).items()):
+        if not rel.lower().endswith((".exe", ".dll")) or rel == "launcher.exe":   # launcher.exe links fully static, no Qt
+            continue
+        try:
+            imports = imports_fn(path)
+        except ValueError as ex:
+            problems.append("import check: %s: %s" % (rel, ex))
+            continue
+        checked += 1
+        for dll in imports:
+            if re.match(r"^(qt5.*|lib.*)\.dll$", dll) and dll not in shipped:
+                problems.append("import check: %s imports %s, which is not in app/" % (rel, dll))
+    return checked
+
+
+def run(stage, repo, pack, want_tree, required_file, imports_fn=None):
     problems = []
     stage = os.path.abspath(stage)
     if not os.path.isdir(stage):
@@ -168,6 +206,9 @@ def run(stage, repo, pack, want_tree, required_file):
             problems.append("app/content/content.pack does not start with the pack magic %r" % PACK_MAGIC)
         if pack and file_hash(pack) != file_hash(staged_pack):
             problems.append("app/content/content.pack differs from %s" % pack)
+    # 6
+    if imports_fn is not None:
+        check_imports(stage, imports_fn, problems)
     # tree manifest
     if want_tree:
         check_tree_manifest(os.path.join(stage, "app"), problems)
@@ -183,9 +224,10 @@ def main(argv):
     ap.add_argument("--repo", default=os.path.join(HERE, "..", ".."))
     ap.add_argument("--pack", default="")
     ap.add_argument("--tree", action="store_true")
+    ap.add_argument("--pe-imports", action="store_true")
     ap.add_argument("--required", default=os.path.join(HERE, "stage-required.txt"))
     a = ap.parse_args(argv)
-    problems = run(a.stage, os.path.abspath(a.repo), a.pack, a.tree, a.required)
+    problems = run(a.stage, os.path.abspath(a.repo), a.pack, a.tree, a.required, pe_imports if a.pe_imports else None)
     for p in problems:
         print("check_stage FAIL: " + p)
     if problems:

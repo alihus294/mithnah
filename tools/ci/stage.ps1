@@ -10,7 +10,7 @@
    app\licenses\               the licence notices of packaging/licenses/manifest.json (tools/ci/licences.py: Qt LGPLv3 text and source offer,
                                 fonts, GeoNames, the GCC/MinGW runtime and every vendored library, each from its own licence file)
  Everything sits under app\, so the launcher's tree manifest (tools/ci/tree_manifest.ps1) and the update packages cover it. The step that follows
- in ci.yml and release.yml is   python tools/ci/check_stage.py stage --pack content.pack   (see that script): it fails when any file
+ in ci.yml and release.yml is   python tools/ci/check_stage.py stage --pack content.pack --pe-imports   (see that script): it fails when any file
  the app needs is missing.
  Needs QT_ROOT_DIR (Qt 5.15.2 win32_mingw81) and MINGW_BIN (MinGW 8.1 bin folder) in the environment, like the windows job sets them.
  What stays is decided by two things: windeployqt (the exe's import table) minus the plugin folders pruned below, and the load trace

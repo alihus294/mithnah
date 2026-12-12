@@ -8,9 +8,9 @@ the GNU General Public License version 3 with the GCC Runtime Library Exception
 parts is and how you can replace them.
 
 1. Qt 5.15.2  (LGPL-3.0, see Qt-LGPL-3.0.txt and GPL-3.0.txt)
-   Shipped files: app\Qt5Core.dll, Qt5Gui.dll, Qt5Widgets.dll, Qt5Network.dll,
-   Qt5WebSockets.dll and app\platforms\qwindows.dll (and the other Qt plugins in
-   app\). They are the UNMODIFIED official Qt 5.15.2 binaries for MinGW 8.1
+   Shipped files: the Qt5*.dll files in app\ (Qt5Core, Qt5Gui, Qt5Widgets and, in
+   the versions that include the phone remote, Qt5Network and Qt5WebSockets) and
+   app\platforms\qwindows.dll (and the other Qt plugins in app\). They are the UNMODIFIED official Qt 5.15.2 binaries for MinGW 8.1
    (32 bit) published by The Qt Company on download.qt.io. Mithnah loads them as
    shared libraries (DLLs); it is not linked statically with Qt.
    The complete corresponding source code of Qt 5.15.2:
