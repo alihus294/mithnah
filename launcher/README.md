@@ -148,13 +148,14 @@ Apply (`UpdateApplier::apply`) and its recovery (`UpdateApplier::recover`, run a
 | `swap` | re-verify `app.new\` from disk; delete `app.old\`; rename `app\`->`app.old\`; rename `app.new\`->`app\` | finish by disk state: `app.new\` and `app\` present -> attempts+1 (after 8: refuse) and take the snapshot again (the old version may have run since); `app.new\` present -> re-verify it, then continue (a partly deleted `app.old\` is just deleted again; it is never a rollback source in this phase); `app.new\` gone and `app.old\` present -> both renames done |
 | `trial` (attempts+1 at every start of the new version) | delete `staging\`; start the app; wait for healthy | start the new version again; after 3 starts without healthy -> rollback. A power cut inside the 60 s window is not a failed trial. |
 | healthy | write `last-result.txt` `confirmed`; delete `journal.txt` (the commit point); delete `snapshot\` | before the commit point: another trial start, snapshot intact |
-| `rollback` | if `app.old\` present: rename `app\`->`app.failed\`, `app.old\`->`app\`; restore the snapshot; add the version to `bad-versions.txt`; delete `staging\`; write `last-result.txt` `rolled-back`; delete `journal.txt`, then `snapshot\`, `app.failed\` | every step is idempotent: run them all again |
+| `rollback` | if `app.old\` present: rename `app\`->`app.failed\`, `app.old\`->`app\`; restore the snapshot, then rename `snapshot\`->`snapshot.tmp\` (used up: never restored twice); add the version to `bad-versions.txt`; delete `staging\`; write `last-result.txt` `rolled-back`; delete `journal.txt`, then `snapshot.tmp\`, `app.failed\` | every step is idempotent or marks itself done: run them all again |
 
 Invariant (checked after every single file-system operation by the fault-injection tests): **`app\` or `app.old\` is always a complete
 tree that matches a known manifest**. A failed rename (sharing violation: antivirus, an open handle) is retried a bounded number of times by
 the shell, then the step returns an error and the journal stays where it is. The supervisor tries again after 1, 2 and 5 s; if the 4th try
 fails too, the `app\` that is there is started anyway, without a trial (the wall must not stay dark), and the next start resumes the
-update. `app\` is complete whenever it exists, whatever the phase. Leftovers that cannot be deleted never hold up a start.
+update (the waits come on top of the time each try itself takes). While an update is blocked like this, exit code 75 is followed by the
+restart backoff of section 8. `app\` is complete whenever it exists, whatever the phase. Leftovers that cannot be deleted never hold up a start.
 A journal that cannot be parsed is handled conservatively: if `app\` is missing and `app.old\` exists, `app.old\` is renamed back; `app.new\`
 is deleted; the journal is deleted.
 

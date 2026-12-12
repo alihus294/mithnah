@@ -479,6 +479,34 @@ private slots:
         QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-changed-meanwhile"));
     }
 
+    // A rollback that is blocked after the data was restored: the old version runs meanwhile, so the resumed rollback must not put the
+    // snapshot over the operator's newer settings a second time.
+    void resumedRollbackRestoresTheSnapshotOnce_data() {
+        QTest::addColumn<QString>("blocked");
+        QTest::newRow("bad-versions.txt") << "write /inst/update/bad-versions.txt";
+        QTest::newRow("last-result.txt") << "write /inst/update/last-result.txt";
+        QTest::newRow("journal") << "rm /inst/update/journal.txt";
+    }
+    void resumedRollbackRestoresTheSnapshotOnce() {
+        QFETCH(QString, blocked);
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        UpdateApplier a(fs, kRoot, kData);
+        QVERIFY(a.prepareLaunch().ok());
+        fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+        fs.failPrefix = blocked.toStdString();
+        QVERIFY(!a.rollback("trial.crash").ok());
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-original"));
+        fs.files[kData + "/config.json"] = "cfg-changed-after-rollback";
+        fs.failPrefix.clear();
+        UpdateApplier b(fs, kRoot, kData);
+        QVERIFY(b.prepareLaunch().ok());
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg-changed-after-rollback"));
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+        QVERIFY(settled(fs));
+        QVERIFY(!fs.exists(kRoot + "/update/snapshot") && !fs.exists(kRoot + "/update/snapshot.tmp"));
+    }
+
     // A swap that stays blocked is given up after a bounded number of tries (every start would otherwise re-verify and wait again).
     void blockedSwapIsGivenUp() {
         FakeFileSystem fs;

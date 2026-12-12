@@ -399,6 +399,20 @@ private slots:
         QVERIFY2(h.startTimes[0] - 1000000 <= 10000, "the display stayed dark for more than 10 s of retries");
     }
 
+    // The app sees the staged update and exits 75 again and again while the update is blocked: restarts are spaced by the backoff.
+    void exit75WhileBlockedBacksOff() {
+        FakeFileSystem fs = install(true);
+        fs.failPrefix = "write /inst/update/journal.txt";
+        UpdateApplier a(fs, kRoot, kData);
+        FakeHost h;
+        FakeUi ui;
+        for (int i = 0; i < 3; ++i) h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 75)}});
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.startTimes.size(), std::size_t(4));
+        QCOMPARE(h.sleeps, (std::vector<std::int64_t>{1000, 2000, 5000, /* after each exit 75: */ 1000, 2000, 5000}));
+    }
+
     // --launcher-no-restart: one run, its exit code is returned.
     void noRestartForwardsExitCode() {
         FakeFileSystem fs = install(false);

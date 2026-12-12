@@ -304,7 +304,7 @@ Status UpdateApplier::rollback(const std::string& reason) {
     return runRollback(r);
 }
 
-// Every step is idempotent, so a cut anywhere just runs them all again.
+// Every step is idempotent or marks itself done, so a cut anywhere just runs them all again.
 Status UpdateApplier::runRollback(Journal j) {
     log("event=update.rollback version=" + j.version + " reason=" + j.reason);
     if (fs_.exists(appOld())) {
@@ -329,6 +329,10 @@ Status UpdateApplier::runRollback(Journal j) {
             if (Status s = fs_.makeDirectories(dataDir_); !s) return s;
         for (const std::string& f : files.value())
             if (Status s = fs_.copyFileReplace(snapshot() + "/" + f, dataDir_ + "/" + f); !s) return s;
+        // Used up, in one atomic step. If a later step is blocked, the old version may run before the rollback is resumed, and a second
+        // restore would overwrite what the operator changed meanwhile. snapshot.tmp/ is never read, only cleaned up.
+        if (Status s = fs_.removeTree(snapshotTmp()); !s) return s;
+        if (Status s = fs_.rename(snapshot(), snapshotTmp()); !s) return s;
     }
     {
         Result<std::string> bad = fs_.readFile(badVersionsPath());
@@ -341,7 +345,7 @@ Status UpdateApplier::runRollback(Journal j) {
     if (Status s = fs_.removeTree(staging()); !s) return s;
     if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({"rolled-back", j.version, j.reason})); !s) return s;
     if (Status s = fs_.removeTree(journalPath()); !s) return s;
-    cleanLeftovers();  // snapshot/ and app.failed/, after the journal: from here on the snapshot must never be restored again
+    cleanLeftovers();
     return Status::success();
 }
 

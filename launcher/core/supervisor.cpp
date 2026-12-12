@@ -63,6 +63,12 @@ int Supervisor::run() {
         case RunEnd::Restart:
             log(std::string("event=app.") + (r.end == RunEnd::ApplyUpdate ? "apply_update" : "restart"));
             if (config_.noRestart) return r.exitCode;
+            if (r.end == RunEnd::ApplyUpdate && prepareFailures >= config_.prepareTries) {
+                // The update is blocked and the app will ask for it again as soon as it runs: space the restarts out like crashes.
+                if (r.ranMs >= config_.stableMs) failures = 0;
+                if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
+                continue;
+            }
             failures = 0;
             continue;
         case RunEnd::Crash:
