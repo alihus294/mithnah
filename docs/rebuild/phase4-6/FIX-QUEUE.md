@@ -18,3 +18,9 @@
 4. **Empty PIN used to fetch a message** (app/settings/pin_flow.cpp:27 and app/settings/pin_gate.cpp:43, found while checking item 3). Same defect as the known one in
    app/shell/quit_dialog.cpp:35: `authorize(QString())` in the unavailable mode can be counted as a wrong attempt if the store becomes readable in between. Fix all three
    with a call that never reaches `attempt()` (U1 for the shell, U2 for settings).
+5. **`test_remote_flood` on Windows: possible regression, not diagnosed** (CI 49018283652, d8e2ef8; green in 49010324678, 72d6f98).
+   Before: 2/2 runs, 6.9 s, 3965 connections accepted in total. Now: run 1 of 2 failed, 88.8 s, 63255 accepted. In the failed run 36 auth and 32 garbage clients never
+   got in, and the **already connected phone got no answer within its 10 s socket timeout** after 7 answers. The other tests of that run were only about 1.1-1.5x slower.
+   What changed in the server's path in between: 144f13d (storage retries, PIN gate) and 3046cc3 (accept-error resume, eviction, no expiry). No cause is proven. Two things to
+   separate: (a) the test's own cliff - the clock stops advancing after 10 steps, so on a slow start the IP back-offs never expire and clients knock up to 400 times; (b) a server
+   that is really slow or blocked (blocking saves on the event loop, the 0 ms accept-resume path on Windows). The unanswered phone must be explained before this is called a test defect.
