@@ -1,0 +1,22 @@
+// UI strings of the slideshow (one table; CONVENTIONS 7). Numbers are Arabic-Indic. Arrows and the close mark are drawn with QPainter, never
+// typed (the UI font has no arrow glyphs and fonts are not merged). `all()` feeds the glyph test.
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+namespace mithnah::slideshow::strings {
+
+QString pageBadge(int page0, int count);    // الصفحة ٣ من ١٢
+QString sourceLine(const QString& source);  // المصدر: ...
+QString hint();                              // the key line at the bottom
+QString close();                             // إغلاق
+QString fontSmaller();                       // تصغير
+QString fontLarger();                        // تكبير
+QString fontScaleLabel(double scale);        // ١٠٠٪
+QString prev();                              // السابق
+QString next();                              // التالي
+QString blankLabel();                        // إخفاء الشاشة
+QStringList all();
+
+}  // namespace mithnah::slideshow::strings

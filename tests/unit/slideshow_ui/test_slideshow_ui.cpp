@@ -1,0 +1,402 @@
+// The slideshow screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router),
+// never into the overlay directly.
+#include <QLineEdit>
+#include <QTest>
+
+#include <functional>
+#include <limits>
+
+#include "fonts/font_set.h"
+#include "shell_fixture.h"
+#include "slideshow/reading_layout.h"
+#include "slideshow/slideshow_overlay.h"
+#include "slideshow/slideshow_wiring.h"
+#include "slideshow/strings_ar.h"
+#include "slideshow/text_paginator.h"
+#include "text/arabic_digits.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using testutil::ShellFixture;
+using slideshow::Page;
+
+namespace {
+
+slideshow::SlideshowWiring g_wiring;
+void wire(shell::FeatureHost& host) { g_wiring = slideshow::wireSlideshow(host); }
+
+QString verse(int n) {
+    // long enough to wrap to several lines at 1280x720 / 80 px; distinct per n so a page is recognisable
+    QString s;
+    for (int i = 0; i < 9; ++i) s += QStringLiteral("اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ ") + text::arabicIndicNumber(n) + QLatin1Char(' ');
+    return s.trimmed();
+}
+
+content::Deck makeDeck(const QString& id, int verses, bool withSection = true) {
+    content::Deck d;
+    d.kind = content::DeckKind::Dua;
+    d.id = id;
+    d.title = QStringLiteral("دعاء الاختبار");
+    d.subtitle = QStringLiteral("فرعي");
+    d.source = QStringLiteral("مفاتيح الجنان");
+    content::Slide t;
+    t.kind = QStringLiteral("title");
+    t.ar = d.title;
+    t.subtitle = d.subtitle;
+    d.slides.append(t);
+    for (int i = 1; i <= verses; ++i) {
+        content::Slide s;
+        s.kind = QStringLiteral("text");
+        s.ar = verse(i);
+        d.slides.append(s);
+        if (withSection && i == verses / 2) {
+            content::Slide sec;
+            sec.kind = QStringLiteral("section");
+            sec.ar = QStringLiteral("قسم");
+            d.slides.append(sec);
+        }
+    }
+    return d;
+}
+
+}  // namespace
+
+class TestSlideshowUi : public QObject {
+    Q_OBJECT
+    ShellFixture f;
+
+    void startWall() {
+        f.start({{"slideshow", &wire}});
+        if (QTest::currentTestFailed()) return;
+    }
+    appstate::AppState& st() { return f.rt->state(); }
+    slideshow::SlideshowOverlay* ov() { return qobject_cast<slideshow::SlideshowOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow))); }
+    int page() { return st().slideshow().page(); }
+    QStringList shown() { return st().slideshow().currentPage() ? st().slideshow().currentPage()->lines : QStringList(); }
+
+private slots:
+    void init() { f.rt.reset(); }
+
+    // --- geometry -------------------------------------------------------------------------------------------------------------------
+    void geometryIsAPureFunctionAndFitsTheStage() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(800, 600), QSize(10, 10)}) {
+            for (double ts : {1.0, 1.25, 1.5}) {
+                for (double fs : {0.7, 1.0, 1.15, 2.0}) {
+                    const auto a = slideshow::readingGeometry(sz, ts, fs);
+                    const auto b = slideshow::readingGeometry(sz, ts, fs);
+                    QVERIFY(a == b);
+                    QVERIFY2(a.pitch * a.linesPerPage <= a.stage.height() + 0.01, qPrintable(QStringLiteral("%1x%2 ts=%3 fs=%4").arg(sz.width()).arg(sz.height()).arg(ts).arg(fs)));
+                    QVERIFY(a.linesPerPage >= 1 && a.linesPerPage <= slideshow::kDefaultLinesPerPage);
+                    QVERIFY(a.pixelSize >= 12);
+                }
+            }
+        }
+        // the default really is two lines per page at the normal wall size, and the largest scale on a small wall is capped, not overflowing
+        QCOMPARE(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).linesPerPage, 2);
+        const auto big = slideshow::readingGeometry(QSize(1280, 720), 1.5, 2.0);
+        QVERIFY(big.linesPerPage >= 1);
+        QVERIFY(big.pitch <= big.stage.height());
+        QVERIFY(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 2.0).pixelSize > slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize);
+    }
+
+    void fontScaleClampsAndStepsLikeTheOldRange() {
+        using namespace slideshow;
+        QCOMPARE(clampFontScale(0.1), 0.7);
+        QCOMPARE(clampFontScale(9), 2.0);
+        QCOMPARE(clampFontScale(std::numeric_limits<double>::quiet_NaN()), 1.0);
+        QCOMPARE(steppedFontScale(1.0, +1), 1.15);
+        QCOMPARE(steppedFontScale(1.0, -1), 0.85);
+        QCOMPARE(steppedFontScale(2.0, +1), 2.0);
+        QCOMPARE(steppedFontScale(0.7, -1), 0.7);
+        double s = 1.0;
+        for (int i = 0; i < 20; ++i) s = steppedFontScale(s, +1);
+        QCOMPARE(s, 2.0);
+    }
+
+    // --- paginator -------------------------------------------------------------------------------------------------------------------
+    void paginatorIsStableAndKeepsTheTextExactly() {
+        QVERIFY(fonts::loadReadingFont().ok());
+        const content::Deck d = makeDeck(QStringLiteral("t"), 6);
+        const auto g = slideshow::readingGeometry(QSize(1280, 720), 1.25, 1.0);
+        const QVector<Page> a = slideshow::TextPaginator::paginateWith(d, g);
+        const QVector<Page> b = slideshow::TextPaginator::paginateWith(d, g);
+        QCOMPARE(a, b);
+        QVERIFY(a.size() > d.slides.size());  // verses really wrap into several pages
+        int last = -1;
+        QString joined;
+        for (const Page& p : a) {
+            QVERIFY(!p.lines.isEmpty());
+            QVERIFY(p.slideIndex >= last);
+            last = p.slideIndex;
+            if (p.kind == QLatin1String("text")) {
+                QVERIFY(p.lines.size() <= g.linesPerPage);
+                joined += p.lines.join(QString());
+            }
+        }
+        QString source;
+        for (const auto& s : d.slides)
+            if (s.kind == QLatin1String("text")) source += s.ar;
+        // whitespace at the wrap points is the only difference allowed
+        auto strip = [](QString s) { return s.remove(QLatin1Char(' ')); };
+        QCOMPARE(strip(joined), strip(source));
+        // every text page really is laid out in as many lines as it holds (the overlay draws exactly Page::lines)
+        const text::TextStyle style = text::readingStyle(g.pixelSize);
+        for (const Page& p : a) {
+            if (p.kind != QLatin1String("text")) continue;
+            const text::LaidText t = text::layoutText(p.lines, style, g.stage.width());
+            QCOMPARE(t.lineCount(), p.lines.size());
+            QVERIFY(!t.truncated());
+        }
+        // another size gives other pages (the badge follows the screen, not the other way round)
+        const auto g2 = slideshow::readingGeometry(QSize(1280, 720), 1.25, 2.0);
+        QVERIFY(slideshow::TextPaginator::paginateWith(d, g2) != a);
+    }
+
+    void aTasbihStyleSlideIsOnePageWhateverTheSize() {
+        content::Deck d = makeDeck(QStringLiteral("k"), 0, false);
+        content::Slide keep;
+        keep.kind = QStringLiteral("text");
+        keep.ar = QStringLiteral("٣٤ × اللهُ أَكْبَرُ\n٣٣ × الْحَمْدُ لِلّٰهِ\n٣٣ × سُبْحانَ اللهِ");
+        keep.keepTogether = true;
+        d.slides.append(keep);
+        const QVector<Page> pages = slideshow::TextPaginator::paginateWith(d, slideshow::readingGeometry(QSize(1280, 720), 1.5, 2.0));
+        QCOMPARE(pages.size(), 2);
+        QCOMPARE(pages.at(1).lines.size(), 3);
+    }
+
+    // --- overlay: keys (RTL) ---------------------------------------------------------------------------------------------------------
+    void leftIsNextRightIsPrevious() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        QVERIFY(ov());
+        QCOMPARE(page(), 0);
+        f.key(Qt::Key_Left);
+        QCOMPARE(page(), 1);
+        f.key(Qt::Key_Left);
+        QCOMPARE(page(), 2);
+        f.key(Qt::Key_Right);
+        QCOMPARE(page(), 1);
+        f.key(Qt::Key_PageDown);
+        QCOMPARE(page(), 2);
+        f.key(Qt::Key_PageUp);
+        QCOMPARE(page(), 1);
+        f.key(Qt::Key_Space);
+        QCOMPARE(page(), 2);
+        f.key(Qt::Key_End);
+        QCOMPARE(page(), st().slideshow().pageCount() - 1);
+        f.key(Qt::Key_Left);  // already last: nothing moves and nothing is broadcast
+        QCOMPARE(page(), st().slideshow().pageCount() - 1);
+        f.key(Qt::Key_Home);
+        QCOMPARE(page(), 0);
+        f.key(Qt::Key_Right);  // already first
+        QCOMPARE(page(), 0);
+    }
+
+    void blankKeysToggleAndNavigationClearsBlank() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        f.key(Qt::Key_B);
+        QVERIFY(st().slideshow().blanked());
+        f.key(Qt::Key_B);
+        QVERIFY(!st().slideshow().blanked());
+        f.key(Qt::Key_Period);
+        QVERIFY(st().slideshow().blanked());
+        f.key(Qt::Key_Left);
+        QVERIFY(!st().slideshow().blanked());
+    }
+
+    void escClosesTheDeckAndTheOverlayOnlyOnce() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!st().slideshow().active());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+        QCOMPARE(f.ov().count(), 0);
+    }
+
+    void aDeckOpenedByThePhoneShowsAndClosesTheOverlay() {
+        startWall();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+        st().openDeck(makeDeck(QStringLiteral("phone"), 3));
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+        st().slideshowClose();  // the phone's close
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+
+    void typingInAFieldOnTopNeverReachesTheSlideshow() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 4)).applied());
+        struct SearchPanel : shell::Overlay {
+            QLineEdit* edit;
+            explicit SearchPanel(QWidget* p) : shell::Overlay(QString::fromLatin1(shell::ids::kLibrary), shell::level::kLibrary, p), edit(new QLineEdit(this)) {}
+        };
+        f.ov().registerFactory(QString::fromLatin1(shell::ids::kLibrary), [](QWidget* p) -> shell::Overlay* { return new SearchPanel(p); });
+        auto* panel = static_cast<SearchPanel*>(f.ov().open(QString::fromLatin1(shell::ids::kLibrary)));
+        QVERIFY(panel);
+        panel->edit->setFocus();
+        QCOMPARE(QApplication::focusWidget(), panel->edit);
+        const auto before = st().slideshow().snapshot();
+        const qint64 rev = st().rev();
+        f.key(Qt::Key_B);
+        f.key(Qt::Key_Period);
+        f.key(Qt::Key_Space);
+        f.key(Qt::Key_Left);  // moves the cursor in the field, not the page
+        QCOMPARE(st().slideshow().snapshot(), before);
+        QCOMPARE(st().rev(), rev);
+        QCOMPARE(panel->edit->text().size(), 3);  // b . and space were typed
+        // Esc closes the panel only; the deck stays open
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kLibrary)));
+        QVERIFY(st().slideshow().active());
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+
+    // --- the two guarantees of the work order -----------------------------------------------------------------------------------------
+    void backLandsOnThePreviousPageNotTheFirstSubPageOfThePreviousSlide() {
+        startWall();
+        const content::Deck d = makeDeck(QStringLiteral("a"), 6);
+        QVERIFY(st().openDeck(d).applied());
+        const QVector<Page> pages = slideshow::TextPaginator::paginateWith(d, ov()->geometry());
+        // find the section page and the first page after it
+        int section = -1;
+        for (int i = 0; i < pages.size(); ++i)
+            if (pages.at(i).kind == QLatin1String("section")) section = i;
+        QVERIFY(section > 2);
+        // the section follows a multi-page run of text: its last sub-page is what Right must show
+        QVERIFY(pages.at(section - 1).slideIndex != pages.at(section - 2).slideIndex || pages.at(section - 1).kind == pages.at(section - 2).kind);
+        f.key(Qt::Key_End);
+        st().slideshowGoto(section + 1);
+        QCOMPARE(page(), section + 1);
+        f.key(Qt::Key_Right);
+        QCOMPARE(page(), section);
+        f.key(Qt::Key_Right);  // across the boundary: N-1 is the LAST page of the earlier slide, not its first
+        QCOMPARE(page(), section - 1);
+        QCOMPARE(shown(), pages.at(section - 1).lines);
+        QVERIFY(section - 1 > 1);  // the earlier run has several pages, and we did not jump to its first
+        f.key(Qt::Key_Left);
+        QCOMPARE(page(), section);
+    }
+
+    void theBadgeEqualsThePagesShownAndEveryPageShowsOnce() {
+        startWall();
+        const content::Deck d = makeDeck(QStringLiteral("a"), 5);
+        QVERIFY(st().openDeck(d).applied());
+        const QVector<Page> pages = slideshow::TextPaginator::paginateWith(d, ov()->geometry());
+        const int count = st().slideshow().pageCount();
+        QCOMPARE(count, pages.size());
+        QVERIFY(count > 5);
+        QSet<int> seen;
+        for (int i = 0; i < count; ++i) {
+            QCOMPARE(page(), i);
+            QCOMPARE(ov()->badgeText(), slideshow::strings::pageBadge(i, count));
+            QVERIFY(ov()->badgeText().contains(text::arabicIndicNumber(i + 1)));
+            QCOMPARE(shown(), pages.at(i).lines);
+            QCOMPARE(st().snapshot().slideshow.pageCount, count);  // what the phone is told
+            seen.insert(i);
+            f.key(Qt::Key_Left);
+        }
+        QCOMPARE(seen.size(), count);
+        QCOMPARE(page(), count - 1);
+    }
+
+    // --- chrome ----------------------------------------------------------------------------------------------------------------------
+    void chromeShowsOnMouseActivityAndHidesAfterTenSeconds() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        auto* o = ov();
+        QVERIFY(!o->chromeVisible());
+        QVERIFY(o->closeButtonRect().isNull());
+        QCOMPARE(o->chromeTimeoutMs(), 10000);
+        QTest::mouseMove(o, QPoint(200, 200));
+        QTest::mouseMove(o, QPoint(210, 210));
+        QVERIFY(o->chromeVisible());
+        QVERIFY(!o->closeButtonRect().isNull());
+        o->chromeTimedOut();
+        QVERIFY(!o->chromeVisible());
+    }
+
+    void clickingTheChromeButtonsCommandsTheState() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        auto* o = ov();
+        QTest::mouseMove(o, QPoint(200, 200));
+        QTest::mouseMove(o, QPoint(210, 210));
+        QVERIFY(o->chromeVisible());
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->nextButtonRect().center());
+        QCOMPARE(page(), 1);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->prevButtonRect().center());
+        QCOMPARE(page(), 0);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, o->closeButtonRect().center());
+        QVERIFY(!st().slideshow().active());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+
+    // --- font scale --------------------------------------------------------------------------------------------------------------------
+    void fontKeysChangeTheScaleRepaginateAndPersist() {
+        startWall();
+        QVector<double> saved;
+        g_wiring.settings->setPersist([&](double s) { saved << s; });
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        const int before = st().slideshow().pageCount();
+        f.key(Qt::Key_Equal, Qt::ControlModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 1.15);
+        QVERIFY(st().slideshow().pageCount() > before);  // bigger text, more pages: the badge follows
+        f.key(Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 1.3);
+        f.key(Qt::Key_Minus, Qt::ControlModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 1.15);
+        f.key(Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 1.0);
+        QCOMPARE(st().slideshow().pageCount(), before);
+        QCOMPARE(saved, (QVector<double>{1.15, 1.3, 1.15, 1.0}));
+        for (int i = 0; i < 12; ++i) f.key(Qt::Key_Minus, Qt::ControlModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 0.7);
+        for (int i = 0; i < 20; ++i) f.key(Qt::Key_Equal, Qt::ControlModifier);
+        QCOMPARE(g_wiring.settings->fontScale(), 2.0);
+        // the page count and the badge still agree at the extreme size
+        QCOMPARE(ov()->badgeText(), slideshow::strings::pageBadge(page(), st().slideshow().pageCount()));
+    }
+
+    void aTextSizeChangeInTheConfigRepaginatesWithoutMovingTheReader() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        f.key(Qt::Key_End);
+        const int count = st().slideshow().pageCount();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.textSize = QStringLiteral("x-large"); }).ok());
+        QVERIFY(st().slideshow().pageCount() > count);
+        QVERIFY(page() < st().slideshow().pageCount());
+    }
+
+    // --- session record -----------------------------------------------------------------------------------------------------------------
+    void everyPageTurnIsRecordedForCrashResume() {
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("resume-me"), 5)).applied());
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Left);
+        QVERIFY(f.rt->session().flush().ok());
+        const auto d = f.rt->session().resume([](const QString& id) -> std::optional<int> { return id == QLatin1String("resume-me") ? std::optional<int>(100) : std::nullopt; });
+        QVERIFY(d.point.has_value());
+        QCOMPARE(d.point->deckId, QStringLiteral("resume-me"));
+        QCOMPARE(d.point->page, 2);
+        f.key(Qt::Key_Escape);
+        QVERIFY(f.rt->session().flush().ok());
+        QVERIFY(!f.rt->session().resume([](const QString&) -> std::optional<int> { return 100; }).point.has_value());
+    }
+
+    // --- text coverage -------------------------------------------------------------------------------------------------------------------
+    void everyStringHasGlyphsInTheUiFont() {
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+        for (const QString& s : slideshow::strings::all()) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            const text::GlyphStats gs = t.stats();
+            QVERIFY2(gs.glyphs > 0, qPrintable(s));
+            QVERIFY2(gs.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
+            for (const QString& fam : gs.families) QVERIFY2(fam == QLatin1String("Noto Naskh Arabic"), qPrintable(fam + QStringLiteral(" in ") + s));
+        }
+    }
+};
+
+QTEST_MAIN(TestSlideshowUi)
+#include "test_slideshow_ui.moc"

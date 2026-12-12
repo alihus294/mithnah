@@ -1,0 +1,73 @@
+// The slideshow screen (old SlideshowOverlay.jsx, rebuilt): the open deck's current PAGE, drawn with the same geometry the paginator cut it
+// with. It is a view of AppState, never a state of its own: every key and click is a command (next, prev, goto, blank, close), so the wall
+// and the phone cannot disagree (old defects 9-11, 20: a keydown handler per overlay, GOTO round trips, DOM measurement).
+//
+// Keys (the router offers them only when no text field has focus and this is the top overlay; the table is also what help prints):
+//   Left, PageDown, Space   next page          (right-to-left reading: "forward" is leftwards, as the presenter remote and the old handler)
+//   Right, PageUp           previous page
+//   Home / End              first / last page
+//   B, .                    blank layer on/off
+//   Ctrl + / Ctrl - / Ctrl 0  font scale up / down / back to 100 %
+//   Esc                     closes (the router -> requestClose -> AppState); nothing else closes it
+// Chrome (close, font, prev/next buttons) shows on mouse or touch activity and hides after 10 s. Controls are painted, not widgets, so no
+// control can own Space or the arrows.
+#pragma once
+
+#include <QTimer>
+
+#include "appstate/app_state.h"
+#include "shell/overlay.h"
+#include "slideshow/reading_settings.h"
+#include "theme/theme_controller.h"
+
+namespace mithnah::slideshow {
+
+inline constexpr int kChromeHideMs = 10000;
+
+class SlideshowOverlay : public shell::Overlay {
+    Q_OBJECT
+public:
+    SlideshowOverlay(appstate::AppState* state, theme::ThemeController* theme, ReadingSettings* settings, QWidget* parent = nullptr);
+
+    const shell::KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString& action) override;
+    /// Commands AppState to close; the overlay is removed by the manager (or earlier by the feature reacting to the state change).
+    bool requestClose() override;
+
+    /// What the screen says now (tests compare these with AppState).
+    QString badgeText() const;
+    bool chromeVisible() const { return chromeVisible_; }
+    int chromeTimeoutMs() const { return chromeTimer_.interval(); }
+    /// The chrome timer fired (tests do not wait ten seconds).
+    void chromeTimedOut();
+    /// The geometry the current page was cut with versus the one the window has now.
+    ReadingGeometry geometry() const;
+    /// Click targets in window coordinates (empty while the chrome is hidden).
+    QRect closeButtonRect() const;
+    QRect smallerButtonRect() const;
+    QRect largerButtonRect() const;
+    QRect prevButtonRect() const;
+    QRect nextButtonRect() const;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+
+private:
+    void showChrome();
+    void changeFont(int direction);
+    QRect buttonRect(int index) const;
+
+    appstate::AppState* state_;
+    theme::ThemeController* theme_;
+    ReadingSettings* settings_;
+    shell::KeyMap keys_;
+    QTimer chromeTimer_;
+    bool chromeVisible_ = false;
+    bool repaginatePending_ = false;
+    QSize paginatedFor_;
+};
+
+}  // namespace mithnah::slideshow

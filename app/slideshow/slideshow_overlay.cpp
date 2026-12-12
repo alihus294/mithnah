@@ -1,0 +1,286 @@
+#include "slideshow/slideshow_overlay.h"
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+#include <cmath>
+
+#include "shell/paint_util.h"
+#include "slideshow/reading_layout.h"
+#include "slideshow/strings_ar.h"
+#include "text/fit.h"
+#include "text/text_layout.h"
+
+namespace mithnah::slideshow {
+
+namespace {
+// chrome button indices
+enum Button { kClose = 0, kSmaller, kLarger, kPrev, kNext };
+
+// Draws `lines` as paragraphs, centred in `area`; shrinks to fit when the lines do not fit the height (title, note, tasbih pages).
+void paintLines(QPainter* p, const QStringList& lines, text::TextStyle style, const QRectF& area, int minPx) {
+    if (lines.isEmpty() || area.height() < 10) return;
+    text::LaidText t = text::layoutText(lines, style, area.width());
+    if (t.height() > area.height()) {
+        const text::FitResult fr = text::fitToBox(lines.join(QLatin1Char('\n')), style, area.size(), minPx, style.pixelSize, 0);
+        style.pixelSize = fr.pixelSize;
+        t = text::layoutText(lines, style, area.width());
+    }
+    t.paint(p, QPointF(area.left(), area.top() + std::max(0.0, (area.height() - t.height()) / 2)));
+}
+
+void drawChevron(QPainter* p, const QRectF& r, bool pointLeft, const QColor& c, double width) {
+    const double cx = r.center().x(), cy = r.center().y(), s = r.width() * 0.16;
+    const double dir = pointLeft ? -1 : 1;
+    QPainterPath path;
+    path.moveTo(cx - dir * s * 0.6, cy - s * 1.2);
+    path.lineTo(cx + dir * s * 0.6, cy);
+    path.lineTo(cx - dir * s * 0.6, cy + s * 1.2);
+    p->setPen(QPen(c, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p->setBrush(Qt::NoBrush);
+    p->drawPath(path);
+}
+}  // namespace
+
+SlideshowOverlay::SlideshowOverlay(appstate::AppState* state, theme::ThemeController* theme, ReadingSettings* settings, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kSlideshow), shell::level::kSlideshow, parent), state_(state), theme_(theme), settings_(settings) {
+    setMouseTracking(true);
+    chromeTimer_.setSingleShot(true);
+    chromeTimer_.setInterval(kChromeHideMs);
+    connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
+    connect(state_, &appstate::AppState::changed, this, [this](int, qint64) { update(); });
+    connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+
+    // RTL: reading goes leftwards, so Left is "next" (the old handler and the old on-screen hint agree; the old HELP rows said the opposite)
+    keys_.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), QStringLiteral("الصفحة التالية"));
+    keys_.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), QStringLiteral("الصفحة السابقة"));
+    keys_.add({Qt::Key_Home}, QStringLiteral("first"), QStringLiteral("أول صفحة"));
+    keys_.add({Qt::Key_End}, QStringLiteral("last"), QStringLiteral("آخر صفحة"));
+    keys_.add({Qt::Key_B, Qt::Key_Period}, QStringLiteral("blank"), QStringLiteral("إخفاء الشاشة أو إظهارها"));
+    keys_.add({Qt::Key_Equal, Qt::Key_Plus}, QStringLiteral("font-up"), QStringLiteral("تكبير الخط"), Qt::ControlModifier);
+    keys_.add({Qt::Key_Plus}, QStringLiteral("font-up"), QStringLiteral("تكبير الخط"), Qt::ControlModifier | Qt::ShiftModifier);
+    keys_.add({Qt::Key_Minus}, QStringLiteral("font-down"), QStringLiteral("تصغير الخط"), Qt::ControlModifier);
+    keys_.add({Qt::Key_Underscore, Qt::Key_Minus}, QStringLiteral("font-down"), QStringLiteral("تصغير الخط"), Qt::ControlModifier | Qt::ShiftModifier);
+    keys_.add({Qt::Key_0}, QStringLiteral("font-reset"), QStringLiteral("حجم الخط الأصلي"), Qt::ControlModifier);
+    keys_.add({Qt::Key_Escape}, QStringLiteral("close"), QStringLiteral("إغلاق"));
+}
+
+bool SlideshowOverlay::requestClose() {
+    if (state_->slideshow().active()) state_->slideshowClose();
+    return true;
+}
+
+bool SlideshowOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("next")) state_->slideshowNext();
+    else if (a == QLatin1String("prev")) state_->slideshowPrev();
+    else if (a == QLatin1String("first")) state_->slideshowFirst();
+    else if (a == QLatin1String("last")) state_->slideshowLast();
+    else if (a == QLatin1String("blank")) state_->slideshowBlank();
+    else if (a == QLatin1String("font-up")) changeFont(+1);
+    else if (a == QLatin1String("font-down")) changeFont(-1);
+    else if (a == QLatin1String("font-reset")) {
+        if (settings_->setFontScale(1.0)) state_->repaginateSlideshow();
+        update();
+    } else if (a == QLatin1String("close")) requestClose();
+    else return false;
+    return true;
+}
+
+void SlideshowOverlay::changeFont(int direction) {
+    if (settings_->setFontScale(steppedFontScale(settings_->fontScale(), direction))) state_->repaginateSlideshow();
+    update();
+}
+
+QString SlideshowOverlay::badgeText() const {
+    const slideshow::SlideshowSnapshot& s = state_->slideshow().snapshot();
+    return strings::pageBadge(s.page, s.pageCount);
+}
+
+ReadingGeometry SlideshowOverlay::geometry() const {
+    return readingGeometry(size(), theme_->textScale(), settings_->fontScale(), settings_->linesPerPage());
+}
+
+void SlideshowOverlay::chromeTimedOut() {
+    chromeVisible_ = false;
+    update();
+}
+
+void SlideshowOverlay::showChrome() {
+    chromeVisible_ = true;
+    chromeTimer_.start();
+    update();
+}
+
+void SlideshowOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
+
+QRect SlideshowOverlay::buttonRect(int index) const {
+    if (!chromeVisible_) return QRect();
+    const theme::Metrics m = theme_->metrics(size());
+    const int h = static_cast<int>(m.px(84));
+    const int margin = static_cast<int>(m.px(36));
+    switch (index) {
+        case kClose: {  // top, at the start side (right in RTL)
+            const int w = static_cast<int>(m.px(250));
+            return QRect(width() - margin - w, margin, w, h);
+        }
+        case kLarger: {  // top, at the end side (left): "+" then "-" reading leftwards
+            const int w = static_cast<int>(m.px(190));
+            return QRect(margin, margin, w, h);
+        }
+        case kSmaller: {
+            const int w = static_cast<int>(m.px(190));
+            return QRect(margin + w + static_cast<int>(m.px(150)), margin, w, h);
+        }
+        case kPrev:
+        case kNext: {
+            const int s = static_cast<int>(m.px(130));
+            const int y = (height() - s) / 2;
+            return index == kPrev ? QRect(width() - margin - s, y, s, s) : QRect(margin, y, s, s);
+        }
+    }
+    return QRect();
+}
+QRect SlideshowOverlay::closeButtonRect() const { return buttonRect(kClose); }
+QRect SlideshowOverlay::smallerButtonRect() const { return buttonRect(kSmaller); }
+QRect SlideshowOverlay::largerButtonRect() const { return buttonRect(kLarger); }
+QRect SlideshowOverlay::prevButtonRect() const { return buttonRect(kPrev); }
+QRect SlideshowOverlay::nextButtonRect() const { return buttonRect(kNext); }
+
+void SlideshowOverlay::mousePressEvent(QMouseEvent* e) {
+    const bool wasVisible = chromeVisible_;
+    showChrome();
+    const slideshow::SlideshowSnapshot& snap = state_->slideshow().snapshot();
+    if (snap.blanked) {  // a click on a blank wall brings the page back
+        state_->slideshowBlank(false);
+        return;
+    }
+    if (!wasVisible) return;  // the first touch only reveals the controls
+    if (closeButtonRect().contains(e->pos())) requestClose();
+    else if (largerButtonRect().contains(e->pos())) changeFont(+1);
+    else if (smallerButtonRect().contains(e->pos())) changeFont(-1);
+    else if (prevButtonRect().contains(e->pos())) state_->slideshowPrev();
+    else if (nextButtonRect().contains(e->pos())) state_->slideshowNext();
+}
+
+void SlideshowOverlay::resizeEvent(QResizeEvent*) {
+    if (repaginatePending_ || !state_->slideshow().active()) return;
+    repaginatePending_ = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            repaginatePending_ = false;
+            state_->repaginateSlideshow();
+            update();
+        },
+        Qt::QueuedConnection);
+}
+
+void SlideshowOverlay::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size());
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const slideshow::Slideshow& show = state_->slideshow();
+    const slideshow::SlideshowSnapshot& snap = show.snapshot();
+    if (snap.blanked || !show.active()) {
+        p.fillRect(rect(), Qt::black);
+        return;
+    }
+    p.fillRect(rect(), pal.bgBase);
+    const Page* page = show.currentPage();
+    const ReadingGeometry g = geometry();
+
+    // frame
+    const double fm = m.px(20);
+    p.setPen(QPen(pal.hairline, std::max(1.0, m.px(2))));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(QRectF(rect()).adjusted(fm, fm, -fm, -fm), m.px(theme::radius::kLg), m.px(theme::radius::kLg));
+
+    // deck title band (one line, shrunk to fit)
+    {
+        const QRectF band(g.stage.left(), m.px(36), g.stage.width(), m.px(96));
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.accent);
+        const text::FitResult fr = text::fitToBox(snap.deck.title, st, band.size(), 20, st.pixelSize, 1);
+        st.pixelSize = fr.pixelSize;
+        shell::drawCentered(&p, snap.deck.title, st, band);
+    }
+
+    // the page
+    if (page) {
+        QRectF area(g.stage);
+        const bool isTitle = page->kind == QLatin1String("title");
+        if (isTitle) {
+            const double h = area.height();
+            paintLines(&p, page->lines, text::readingStyle(g.pixelSize, pal.textPrimary), QRectF(area.left(), area.top(), area.width(), h * 0.55), 14);
+            QRectF sub(area.left(), area.top() + h * 0.58, area.width(), h * 0.2);
+            if (!page->subtitle.isEmpty())
+                paintLines(&p, QStringList{page->subtitle}, text::uiStyle(static_cast<int>(m.textPx(theme::type::kHeading)), pal.textSecondary), sub, 20);
+            if (!page->latin.isEmpty()) {
+                text::TextStyle ls = text::readingStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textMuted);
+                ls.direction = Qt::LeftToRight;
+                paintLines(&p, QStringList{page->latin}, ls, QRectF(area.left(), area.top() + h * 0.8, area.width(), h * 0.2), 16);
+            }
+        } else {
+            if (!page->heading.isEmpty()) {
+                text::TextStyle hs = text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.accentBright);
+                const double hh = text::lineGeometry(text::makeFont(hs)).pitch;
+                paintLines(&p, QStringList{page->heading}, hs, QRectF(area.left(), area.top(), area.width(), hh), 20);
+                area.setTop(area.top() + hh + m.px(theme::space::k4));
+            }
+            paintLines(&p, page->lines, text::readingStyle(g.pixelSize, pal.textPrimary), area, 14);
+        }
+    }
+
+    // footer: the badge (what the phone shows too), the source, the key hint
+    {
+        const double y0 = height() - m.px(170) + m.px(20);
+        const QRectF badge(g.stage.left() + g.stage.width() / 2, y0, g.stage.width() / 2, m.px(70));
+        const QRectF source(g.stage.left(), y0, g.stage.width() / 2, m.px(70));
+        text::TextStyle bs = text::uiStyle(static_cast<int>(m.textPx(34)), pal.textPrimary);
+        bs.align = Qt::AlignRight;
+        {
+            const text::LaidText t = text::layoutText(badgeText(), bs, badge.width(), 1);
+            t.paint(&p, badge.topLeft());
+        }
+        if (!snap.deck.source.isEmpty()) {
+            text::TextStyle ss = text::uiStyle(static_cast<int>(m.textPx(28)), pal.textMuted);
+            ss.align = Qt::AlignLeft;
+            const QString s = strings::sourceLine(snap.deck.source);
+            const text::FitResult fr = text::fitToBox(s, ss, source.size(), 14, ss.pixelSize, 1);
+            ss.pixelSize = fr.pixelSize;
+            const text::LaidText t = text::layoutText(s, ss, source.width(), 1);
+            t.paint(&p, source.topLeft());
+        }
+        shell::drawCentered(&p, strings::hint(), text::uiStyle(static_cast<int>(m.textPx(26)), pal.textFaint), QRectF(g.stage.left(), y0 + m.px(66), g.stage.width(), m.px(60)));
+    }
+
+    // chrome
+    if (chromeVisible_) {
+        auto button = [&](const QRect& r, const QString& label, bool danger) {
+            p.setPen(QPen(pal.hairlineBright, 2));
+            p.setBrush(danger ? pal.danger : pal.bgRaised);
+            p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+            if (!label.isEmpty()) shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary), QRectF(r));
+        };
+        const QRect c = closeButtonRect();
+        button(c, strings::close(), true);
+        const QRect lg = largerButtonRect(), sm = smallerButtonRect();
+        button(lg, strings::fontLarger(), false);
+        button(sm, strings::fontSmaller(), false);
+        shell::drawCentered(&p, strings::fontScaleLabel(settings_->fontScale()), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textSecondary),
+                            QRectF(lg.right(), lg.top(), sm.left() - lg.right(), lg.height()));
+        const QRect pv = prevButtonRect(), nx = nextButtonRect();
+        for (const QRect& r : {pv, nx}) {
+            p.setPen(QPen(pal.hairlineBright, 2));
+            p.setBrush(pal.bgRaised);
+            p.drawEllipse(r);
+        }
+        drawChevron(&p, QRectF(pv), false, pal.textPrimary, std::max(3.0, m.px(8)));  // previous points right (RTL)
+        drawChevron(&p, QRectF(nx), true, pal.textPrimary, std::max(3.0, m.px(8)));
+    }
+}
+
+}  // namespace mithnah::slideshow
