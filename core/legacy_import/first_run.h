@@ -1,8 +1,11 @@
 // First-run import of the old app's prayer-config.json (PHASE3-ORDERS 3C): only when the new config does not exist yet, reading the
-// old file through FileOps::readAll and nothing else, so the old file is never modified, renamed, copied aside or locked for write.
+// old file through FileOps::readAll and nothing else. importOnFirstRun() never modifies, renames, copies aside or locks the old file.
 //
 // The caller (3A's ConfigStore start-up, Phase 5 wiring) passes both paths; this module does not guess the old Electron userData
-// folder. On Imported, the caller saves the mapped config through its own store and shows the notices.
+// folder. On Imported, the caller saves the mapped config through its own store and shows the notices, and THEN calls
+// removeLegacyPinHash() (phase 4-6 ruling 9, which amends "never modify" for that one field): the old scrypt hash of a 4-8 digit
+// PIN would otherwise stay on disk, crackable offline. The old file is rewritten atomically (temp -> flush -> replace -> directory
+// sync); every other field stays, so the old app could still be started on it.
 #pragma once
 
 #include <QString>
@@ -32,5 +35,18 @@ struct FirstRunImport {
 /// stays as it is).
 common::Result<FirstRunImport> importOnFirstRun(storage::FileOps& ops, const QString& newConfigPath, const QString& legacyConfigPath,
                                                 const MappingContext& ctx);
+
+enum class LegacyPinScrub {
+    Removed,     ///< the file was rewritten atomically without "settingsPinHash"
+    NotPresent,  ///< the file has no "settingsPinHash" key: nothing written (idempotent)
+};
+
+/// Ruling 9. Call only after the imported config was saved successfully. Reads the old file again (transient locks retried as in
+/// importOnFirstRun), removes the top-level "settingsPinHash" key and writes the rest back atomically through `<path>.mithnah-tmp`
+/// (NOT through core/storage's writeDurable: that would keep the old bytes, hash included, as a last-good copy). Nothing else is
+/// created next to the old file; a failed write removes its temp file and leaves the old file as it was.
+/// Errors: kErrTransient (still locked), kErrCorrupt (no longer a JSON object: untouched),
+/// kErrIo (missing, unreadable, or the write failed).
+common::Result<LegacyPinScrub> removeLegacyPinHash(storage::FileOps& ops, const QString& legacyConfigPath);
 
 }  // namespace mithnah::legacy_import

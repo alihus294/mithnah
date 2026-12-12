@@ -6,6 +6,7 @@
 #include <QLoggingCategory>
 #include <QSet>
 
+#include <algorithm>
 #include <utility>
 
 namespace mithnah::security {
@@ -50,6 +51,16 @@ bool onlyKeys(const QJsonObject& o, std::initializer_list<const char*> allowed) 
 }
 
 std::int64_t nowMs(const common::Clock& clock) { return clock.nowUtc().ms; }
+
+// Ruling 7 (phase 4-6): every storage call of this store is one try with no pause, so no gate call blocks the UI thread on a locked
+// secrets.json (DurableFiles' default would sleep up to 750 ms per read). A lock fails the call at once ("busy, try again shortly");
+// the store stays Retryable and the next gate call, or retryIfDue(), tries again.
+storage::RetryPolicy noWait() { return storage::RetryPolicy::noWait(); }
+
+/// The code a caller shows for a failed write: the friendly "busy, try again shortly" for a lock, else security.storage.
+const char* writeFailureCode(const std::string& storageCode) {
+    return storageCode == storage::kErrTransient ? storage::kErrTransient : kErrStorage;
+}
 
 PinResult outcome(PinOutcome o, const char* code) {
     PinResult r;
@@ -186,7 +197,10 @@ QByteArray SecretsStore::serialize(const Model& m) {
 // --- loading and saving -------------------------------------------------------------------------------------------------------
 
 common::Status SecretsStore::load() {
-    const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SecretsStore::judge);
+    storage::ReadOptions opts;
+    opts.retry = noWait();  // ruling 7; and never serveDegraded: authorisation never rests on a copy that may be stale
+    lastLoadAtMs_ = nowMs(clock_);
+    const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SecretsStore::judge, opts);
     if (!r.ok()) {
         const std::string& code = r.error().code;
         if (code == storage::kErrNotFound) {
@@ -197,8 +211,15 @@ common::Status SecretsStore::load() {
             return common::Status();
         }
         // Transient and other I/O errors may pass; a file with no intact copy will not.
-        state_ = (code == storage::kErrCorrupt) ? LoadState::Broken : LoadState::Retryable;
-        unavailableCode_ = kErrUnavailable;
+        if (code == storage::kErrCorrupt) {
+            state_ = LoadState::Broken;
+            unavailableCode_ = kErrUnavailable;
+        } else {
+            // Ruling 7: fail closed with the friendly "busy, try again shortly" (storage.transient), retry scheduled.
+            retryDelayMs_ = state_ == LoadState::Retryable ? std::min<std::int64_t>(kRetryMaxMs, retryDelayMs_ * 2) : kRetryInitialMs;
+            state_ = LoadState::Retryable;
+            unavailableCode_ = storage::kErrTransient;
+        }
         qCWarning(lcSecurity).noquote().nospace() << "event=secrets.load result=unavailable reason=" << code.c_str();
         return common::Error{kErrUnavailable, "secrets.json unavailable: " + code};
     }
@@ -227,33 +248,49 @@ common::Status SecretsStore::load() {
 bool SecretsStore::ensureLoaded() {
     if (state_ == LoadState::Ready) return true;
     if (state_ == LoadState::Broken) return false;
+    return load().ok();  // NotLoaded / Retryable: one try, no pause (ruling 7)
+}
+
+std::int64_t SecretsStore::retryDueInMs() const {
+    if (state_ != LoadState::Retryable) return -1;
+    const std::int64_t now = nowMs(clock_);
+    if (now < lastLoadAtMs_) return 0;  // clock went back
+    return std::max<std::int64_t>(0, lastLoadAtMs_ + retryDelayMs_ - now);
+}
+
+bool SecretsStore::retryIfDue() {
+    if (retryDueInMs() != 0) return false;
     return load().ok();
 }
 
-common::Status SecretsStore::saveRotated(const Model& next) {
-    const common::Status s = save(next);
-    if (!s.ok()) return s;
-    // Write the same state once more (only "seq" differs; storage skips byte-identical writes): storage then refreshes <p>.last-good
-    // from the new main, so a later corrupt main falls back to THIS state, not to the one before it (which could be "no PIN", the
-    // old PIN, or a device that was just revoked). If this second write fails the change still stands; last-good lags one step.
-    const common::Status again = save(model_);
-    if (!again.ok()) qCWarning(lcSecurity).noquote().nospace() << "event=secrets.rotate result=failed";
-    return common::Status();
-}
-
-common::Status SecretsStore::save(const Model& nextIn) {
+common::Status SecretsStore::writeOnce(const Model& nextIn) {
     Model next = nextIn;
     next.seq = model_.seq + 1;
-    const common::Status s = files_.writeDurable(path_, serialize(next), &SecretsStore::judge);
+    const common::Status s = files_.writeDurable(path_, serialize(next), &SecretsStore::judge, noWait());
     if (!s.ok()) {
         qCWarning(lcSecurity).noquote().nospace() << "event=secrets.write result=failed reason=" << s.error().code.c_str();
-        return common::Error{kErrStorage, "secrets.json write failed: " + s.error().code};
+        return common::Error{writeFailureCode(s.error().code), "secrets.json write failed: " + s.error().code};
     }
     model_ = next;
     lastSeenOnDisk_.clear();
     for (const DeviceRecord& d : model_.devices) lastSeenOnDisk_.insert(d.id, d.lastSeenUtcMs);
     return common::Status();
 }
+
+common::Status SecretsStore::save(const Model& next) {
+    const common::Status s = writeOnce(next);
+    if (!s.ok()) return s;
+    // Ruling 8: every successful save also refreshes <p>.last-good. The same state is written once more (only "seq" differs;
+    // storage skips byte-identical writes), and storage copies the new main into last-good before replacing it. A later corrupt
+    // main then falls back to THIS state (PIN, attempt log, devices), never to the one before it ("no PIN", the old PIN, a revoked
+    // device, an attempt log one guess shorter). If this second write fails the change still stands; last-good lags one step until
+    // the next successful save, and the failure is logged.
+    const common::Status again = writeOnce(model_);
+    if (!again.ok()) qCWarning(lcSecurity).noquote().nospace() << "event=secrets.rotate result=failed";
+    return common::Status();
+}
+
+common::Status SecretsStore::saveRotated(const Model& next) { return save(next); }
 
 PinResult SecretsStore::unavailable() const {
     return outcome(PinOutcome::Unavailable, unavailableCode_.empty() ? kErrUnavailable : unavailableCode_.c_str());
@@ -294,7 +331,7 @@ PinResult SecretsStore::attempt(const QString& pin) {
     if (!counted.ok()) {
         model_.attempts = next.attempts;  // deny, and still count it in memory
         qCWarning(lcSecurity).noquote().nospace() << "event=pin.attempt result=denied reason=storage";
-        return outcome(PinOutcome::StorageError, kErrStorage);
+        return outcome(PinOutcome::StorageError, counted.error().code.c_str());
     }
     if (pinMatches(pin, *model_.pin)) {
         Model cleared = model_;
@@ -335,7 +372,8 @@ PinResult SecretsStore::setPin(const QString& newPin, const QString& currentPin)
     Model next = model_;
     next.pin = h.value();
     next.attempts.failuresUtcMs.clear();
-    if (!saveRotated(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
+    const common::Status saved = saveRotated(next);
+    if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.set result=ok changed=" << hadPin;
     if (!hadPin) emit pinStateChanged(true);
     PinResult r = outcome(PinOutcome::Granted, "");
@@ -351,7 +389,8 @@ PinResult SecretsStore::clearPin(const QString& currentPin) {
     Model next = model_;
     next.pin.reset();
     next.attempts.failuresUtcMs.clear();
-    if (!saveRotated(next).ok()) return outcome(PinOutcome::StorageError, kErrStorage);
+    const common::Status saved = saveRotated(next);
+    if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.clear result=ok";
     emit pinStateChanged(false);
     return gate;
@@ -389,7 +428,8 @@ common::Result<PairedDevice> SecretsStore::addDevice(const QString& name) {
     if (!isValidDeviceName(name)) return common::Error{kErrDeviceName, "device name is not valid wall text of 1-40 chars"};
     Model next = model_;
     QVector<QString> removed;
-    if (!pruneInto(next, removed).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
+    const common::Status pruned = pruneInto(next, removed);
+    if (!pruned.ok()) return pruned.error();
     emitRemoved(removed);
     if (next.devices.size() >= kMaxDevices) return common::Error{kErrDeviceLimit, "device limit reached"};
 
@@ -409,7 +449,8 @@ common::Result<PairedDevice> SecretsStore::addDevice(const QString& name) {
     const std::int64_t now = nowMs(clock_);
     DeviceRecord rec{id, name, deviceTokenHash(raw), now, now};
     next.devices.append(rec);
-    if (!saveRotated(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
+    const common::Status saved = saveRotated(next);
+    if (!saved.ok()) return saved.error();
     qCInfo(lcSecurity).noquote().nospace() << "event=device.paired id=" << id << " devices=" << model_.devices.size();
     emit devicesChanged();
     return PairedDevice{publicInfo(rec), encodeDeviceToken(raw)};
@@ -461,7 +502,8 @@ common::Status SecretsStore::revokeDevice(const QString& deviceId) {
     }
     if (index < 0) return common::Error{kErrDeviceUnknown, "no device with that id"};
     next.devices.removeAt(index);
-    if (!saveRotated(next).ok()) return common::Error{kErrStorage, "secrets.json write failed"};
+    const common::Status saved = saveRotated(next);
+    if (!saved.ok()) return saved.error();
     qCInfo(lcSecurity).noquote().nospace() << "event=device.removed reason=revoked id=" << deviceId;
     emit deviceRemoved(deviceId);
     emit devicesChanged();

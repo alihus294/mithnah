@@ -51,13 +51,15 @@ public:
     /// Whole file contents. kErrNotFound when it does not exist.
     virtual common::Result<QByteArray> readAll(const QString& path) = 0;
     /// Creates `path` (truncating an existing file) for writing. Not durable until flush() and, for the directory entry, syncDir().
+    /// POSIX: the file is mode 0600 afterwards, also when it existed with another mode (ruling 10). Windows: the new file inherits
+    /// the folder's ACL (the user profile's).
     virtual common::Result<std::unique_ptr<WritableFile>> createTruncate(const QString& path) = 0;
     /// Atomically renames `from` onto `to`, replacing `to` when it exists. Readers see the old or the new `to`, never a mix.
-    /// Windows: MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH), durable on return. POSIX: rename(2); durable after
-    /// syncDir() of the directory.
+    /// Windows: MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); atomic, durability best effort (ruling 5).
+    /// POSIX: rename(2); durable after syncDir() of the directory.
     virtual common::Status replace(const QString& from, const QString& to) = 0;
-    /// Makes the directory's entries (creates, renames, removes) durable. POSIX: fsync of the directory. Windows: nothing to do,
-    /// the rename was already written through.
+    /// Makes the directory's entries (creates, renames, removes) durable. POSIX: fsync of the directory. Windows: best effort
+    /// FlushFileBuffers on a directory handle, failure ignored (ruling 5).
     virtual common::Status syncDir(const QString& dir) = 0;
     /// Removes a file. kErrNotFound when it does not exist.
     virtual common::Status remove(const QString& path) = 0;

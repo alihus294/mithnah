@@ -14,7 +14,10 @@ category Mn or Me inside an Arabic block (U+0600-06FF, 0750-077F, 08A0-08FF, FB5
 harakat, shadda, superscript alef, the Quranic waqf and small signs, U+0610-061A. "Immediately" = the
 next code point, nothing between (no ZWJ, no space). U+06DD itself is category Cf, hence pattern (b).
 
-Hidden reason string (index of the pack): REASON_QURAN.
+Hidden reason strings (index of the pack): REASON_QURAN; for a deck hidden in the file (hidden:true, set by migrate.py)
+REASON_MISSING_GLYPH when its text has a character the display font has no glyph for (phase 2 ruling 12, no font fallback;
+phase 4-6 ruling 13: samat), else REASON_INCOMPLETE. The glyph reason is computed from the text and the shipped font every
+time, like the Quran rule, so the deck file needs no extra field (content/schema/deck.schema.json is closed).
 """
 import unicodedata
 
@@ -22,6 +25,7 @@ import deckio as D
 
 REASON_QURAN = "pending-quran-text-review"
 REASON_INCOMPLETE = "incomplete"
+REASON_MISSING_GLYPH = "missing-glyph"
 END_OF_AYAH = "۝"
 
 _ARABIC_BLOCKS = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
@@ -71,14 +75,24 @@ def deck_sites(deck):
     return res
 
 
+def has_missing_glyph(deck, have=None):
+    """True when a displayed text field of the deck has a character without a glyph in the display font (exempt controls and
+    format characters excluded; glyph_coverage.missing_sites). have = code points of the font (default: the shipped,
+    hash-checked Scheherazade New)."""
+    import glyph_coverage as G  # imported here: glyph_coverage imports this module
+    if have is None:
+        have = G.default_codepoints()
+    return any(G.missing_sites(text, have) for _si, _field, text in D.iter_text(deck))
+
+
 def visibility(deck):
     """-> (hidden: bool, reason: str|None).
 
-    hidden:true in the file (incomplete text, set by migrate.py) -> REASON_INCOMPLETE;
-    otherwise any site -> REASON_QURAN; otherwise visible.
+    hidden:true in the file (set by migrate.py) -> REASON_MISSING_GLYPH when the text has a character without a glyph,
+    else REASON_INCOMPLETE; otherwise any Quran-text site -> REASON_QURAN; otherwise visible.
     """
     if deck.get("hidden") is True:
-        return True, REASON_INCOMPLETE
+        return True, (REASON_MISSING_GLYPH if has_missing_glyph(deck) else REASON_INCOMPLETE)
     if deck_sites(deck):
         return True, REASON_QURAN
     return False, None

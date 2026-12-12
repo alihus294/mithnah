@@ -2,7 +2,10 @@
 //
 // Why MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) and not ReplaceFileW:
 //  - MoveFileExW is one NTFS rename, a single journaled metadata operation: after a power cut the target is the old or the new file.
-//    MOVEFILE_WRITE_THROUGH makes it return only after the move is on disk, so no directory flush is needed (syncDir is a no-op).
+//    MOVEFILE_WRITE_THROUGH is passed, but Microsoft documents its guarantee for the copy-and-delete move only; for a same-volume
+//    rename we do NOT rely on it (phase 4-6 ruling 5). syncDir then tries FlushFileBuffers on a directory handle and ignores
+//    failure: atomicity is required and holds; surviving a power cut right after a save is best effort. Accepted loss = the last
+//    change, never the file.
 //  - ReplaceFileW has no write-through flag, fails when the destination does not exist yet (the first save), and documents
 //    partial-failure results (ERROR_UNABLE_TO_MOVE_REPLACEMENT / _2) in which the original has already been renamed to the backup
 //    name and the main path can be left missing. It also merges the old file's attributes, ACL and streams, which we do not want.
@@ -109,7 +112,18 @@ public:
         return {};
     }
 
-    common::Status syncDir(const QString&) override { return {}; }  // MOVEFILE_WRITE_THROUGH already made the rename durable
+    // Best effort (ruling 5): open the directory itself (FILE_FLAG_BACKUP_SEMANTICS is required to get a directory handle) and
+    // flush it. Windows 7 and some file systems refuse either step (ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION); that is ignored,
+    // so a save never fails here. Unverified on real Windows until CI.
+    common::Status syncDir(const QString& dir) override {
+        HANDLE h = CreateFileW(nativePath(dir).c_str(), GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return {};
+        (void)FlushFileBuffers(h);
+        CloseHandle(h);
+        return {};
+    }
 
     common::Status remove(const QString& path) override {
         if (!DeleteFileW(nativePath(path).c_str())) return osError("DeleteFileW", path, GetLastError());

@@ -24,10 +24,14 @@ QString dirOf(const QString& path) {
 
 }  // namespace
 
-DurableFiles::DurableFiles(FileOps& ops, RetryPolicy retry) : ops_(ops), retry_(retry) {
-    retry_.attempts = std::max(1, retry_.attempts);
-    retry_.initialDelayMs = std::max(0, retry_.initialDelayMs);
-    retry_.maxDelayMs = std::max(retry_.initialDelayMs, retry_.maxDelayMs);
+DurableFiles::DurableFiles(FileOps& ops, RetryPolicy retry) : ops_(ops), retry_(retry) { retry_ = sanitized(retry); }
+
+RetryPolicy DurableFiles::sanitized(const std::optional<RetryPolicy>& override) const {
+    RetryPolicy p = override ? *override : retry_;
+    p.attempts = std::max(1, p.attempts);
+    p.initialDelayMs = std::max(0, p.initialDelayMs);
+    p.maxDelayMs = std::max(p.initialDelayMs, p.maxDelayMs);
+    return p;
 }
 
 QMutex* DurableFiles::lockFor(const QString& path) {
@@ -42,23 +46,23 @@ QMutex* DurableFiles::lockFor(const QString& path) {
 }
 
 template <typename F>
-auto DurableFiles::retry(F&& step) -> decltype(step()) {
-    int delay = retry_.initialDelayMs;
+auto DurableFiles::retry(const RetryPolicy& policy, F&& step) -> decltype(step()) {
+    int delay = policy.initialDelayMs;
     for (int attempt = 1;; ++attempt) {
         auto r = step();
-        if (r.ok() || !isTransient(r.error()) || attempt >= retry_.attempts) return r;
+        if (r.ok() || !isTransient(r.error()) || attempt >= policy.attempts) return r;
         ops_.pause(delay);
-        delay = std::min(retry_.maxDelayMs, delay * 2);
+        delay = std::min(policy.maxDelayMs, delay * 2);
     }
 }
 
-common::Result<QByteArray> DurableFiles::readWithRetry(const QString& path) {
-    return retry([&] { return ops_.readAll(path); });
+common::Result<QByteArray> DurableFiles::readWithRetry(const QString& path, const RetryPolicy& policy) {
+    return retry(policy, [&] { return ops_.readAll(path); });
 }
 
-common::Status DurableFiles::writeFileWithRetry(const QString& path, const QByteArray& bytes) {
+common::Status DurableFiles::writeFileWithRetry(const QString& path, const QByteArray& bytes, const RetryPolicy& policy) {
     // create + write + flush + close is retried as one unit: a retry starts again from an empty file.
-    return retry([&]() -> common::Status {
+    return retry(policy, [&]() -> common::Status {
         common::Result<std::unique_ptr<WritableFile>> f = ops_.createTruncate(path);
         if (!f) return f.error();
         std::unique_ptr<WritableFile> file = std::move(f).value();
@@ -70,31 +74,28 @@ common::Status DurableFiles::writeFileWithRetry(const QString& path, const QByte
     });
 }
 
-common::Status DurableFiles::replaceWithRetry(const QString& from, const QString& to) {
-    return retry([&] { return ops_.replace(from, to); });
-}
-
-common::Status DurableFiles::putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes) {
-    common::Status s = writeFileWithRetry(tmp, bytes);
-    if (s) s = replaceWithRetry(tmp, target);
+common::Status DurableFiles::putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes,
+                                           const RetryPolicy& policy) {
+    common::Status s = writeFileWithRetry(tmp, bytes, policy);
+    if (s) s = retry(policy, [&] { return ops_.replace(tmp, target); });
     if (!s) {
         (void)ops_.remove(tmp);  // best effort; a leftover temp file is harmless and overwritten by the next write
         return s;
     }
-    return retry([&] { return ops_.syncDir(dirOf(target)); });
+    return retry(policy, [&] { return ops_.syncDir(dirOf(target)); });
 }
 
-common::Result<QString> DurableFiles::copyAside(const QString& path, const QByteArray& corruptBytes) {
+common::Result<QString> DurableFiles::copyAside(const QString& path, const QByteArray& corruptBytes, const RetryPolicy& policy) {
     for (int n = 1; n <= kMaxCorruptAsides; ++n) {
         const QString aside = corruptAsidePath(path, n);
         if (ops_.exists(aside)) {
-            common::Result<QByteArray> existing = readWithRetry(aside);
+            common::Result<QByteArray> existing = readWithRetry(aside, policy);
             if (existing && existing.value() == corruptBytes) return aside;  // already kept: a restart loop adds no copies
             continue;
         }
         // Written in place, not via a temp file: a torn aside copy differs from the bytes and the next attempt uses the next N.
-        common::Status s = writeFileWithRetry(aside, corruptBytes);
-        if (s) s = retry([&] { return ops_.syncDir(dirOf(aside)); });
+        common::Status s = writeFileWithRetry(aside, corruptBytes, policy);
+        if (s) s = retry(policy, [&] { return ops_.syncDir(dirOf(aside)); });
         if (!s) {
             (void)ops_.remove(aside);  // best effort: do not leave a partial copy that would push the next attempt to N+1
             return s.error();
@@ -104,14 +105,16 @@ common::Result<QString> DurableFiles::copyAside(const QString& path, const QByte
     return QString();  // kMaxCorruptAsides distinct corrupt versions already kept: keep no more
 }
 
-common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const Validator& validator) {
+common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const Validator& validator, const ReadOptions& options) {
+    const RetryPolicy policy = sanitized(options.retry);
     QMutexLocker guard(lockFor(path));
 
     DurableRead out;
     bool sawCorrupt = false;
+    bool degraded = false;
     common::Error mainError;
 
-    common::Result<QByteArray> main = readWithRetry(path);
+    common::Result<QByteArray> main = readWithRetry(path, policy);
     if (main) {
         const Verdict v = judge(validator, main.value());
         if (v != Verdict::Corrupt) {
@@ -122,80 +125,92 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
         }
         sawCorrupt = true;
         out.mainIssue = QLatin1String(kErrCorrupt);
-        out.corruptAside = copyAside(path, main.value()).valueOr(QString());
+        out.corruptAside = copyAside(path, main.value(), policy).valueOr(QString());
     } else {
-        if (isTransient(main.error())) return main.error();
         mainError = main.error();
         out.mainIssue = QString::fromStdString(mainError.code);
+        if (mainError.code != kErrNotFound) {
+            // Ruling 4: neither missing nor invalid. Main may hold newer data than last-good: never a silent fallback.
+            if (!options.serveDegraded) return mainError;
+            degraded = true;
+        }
     }
 
-    common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path));
+    common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
     if (lastGood) {
         const Verdict v = judge(validator, lastGood.value());
         if (v != Verdict::Corrupt) {
             out.bytes = std::move(lastGood).value();
             out.source = Copy::LastGood;
             out.readOnly = v == Verdict::KeepUntouched;
+            out.degraded = degraded;
             return out;
         }
-        sawCorrupt = true;
+        if (!degraded) sawCorrupt = true;
+    } else if (degraded) {
+        // fall through: the main file's error is the one to report
     } else if (isTransient(lastGood.error())) {
         return lastGood.error();
     } else if (lastGood.error().code != kErrNotFound && mainError.code.empty()) {
         mainError = lastGood.error();
     }
 
+    if (degraded) return mainError;  // no usable last-good: report why main could not be read (not "corrupt": main may be fine)
     if (sawCorrupt)
         return common::Error{kErrCorrupt, "no intact copy of " + path.toStdString() +
                                               (out.corruptAside.isEmpty() ? std::string(" (aside copy failed)")
                                                                           : " (corrupt main kept as " +
                                                                                 out.corruptAside.toStdString() + ")")};
-    return mainError;  // kErrNotFound when neither copy exists, else the main file's (or last-good's) I/O error
+    return mainError;  // kErrNotFound when neither copy exists, else last-good's I/O error
 }
 
-common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator) {
+common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator,
+                                          const std::optional<RetryPolicy>& retryOverride) {
     if (judge(validator, bytes) != Verdict::Intact)
         return common::Status::failure(kErrInvalidPayload, "refusing to write bytes the store's own check rejects: " +
                                                                path.toStdString());
+    const RetryPolicy policy = sanitized(retryOverride);
     QMutexLocker guard(lockFor(path));
 
-    common::Result<QByteArray> main = readWithRetry(path);
+    common::Result<QByteArray> main = readWithRetry(path, policy);
     if (main) {
         switch (judge(validator, main.value())) {
             case Verdict::KeepUntouched:
                 return common::Status::failure(kErrReadOnly, "main file is marked keep-untouched: " + path.toStdString());
             case Verdict::Corrupt: {
                 // Never replace a corrupt main before it is kept aside. Last-good stays as it is: it is the newest intact copy.
-                common::Result<QString> aside = copyAside(path, main.value());
+                common::Result<QString> aside = copyAside(path, main.value(), policy);
                 if (!aside) return aside.error();
                 break;
             }
             case Verdict::Intact: {
                 // Same bytes: nothing to write; sync the directory in case an earlier save failed after its rename.
-                if (main.value() == bytes) return retry([&] { return ops_.syncDir(dirOf(path)); });
-                common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path));
+                if (main.value() == bytes) return retry(policy, [&] { return ops_.syncDir(dirOf(path)); });
+                common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
                 if (!lastGood || lastGood.value() != main.value()) {
-                    common::Status s = putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), main.value());
+                    common::Status s = putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), main.value(), policy);
                     if (!s) return s;
                 }
                 break;
             }
         }
-    } else if (isTransient(main.error())) {
-        return main.error();  // the main file is held by someone else; replacing it now would very likely fail the same way
+    } else if (main.error().code != kErrNotFound) {
+        // Ruling 4: a main file that exists but cannot be read (held by another process, out of memory or handles, device not
+        // ready, bad sector ...) may hold newer data than anything we have. It is never replaced; the caller retries later.
+        return main.error();
     }
-    // Not found: first write. Other read errors: the main file is unreadable and replacing it is the repair.
+    // Here main is missing (first write) or proven corrupt (and kept aside).
 
     if (!main || judge(validator, main.value()) != Verdict::Intact) {
         // The main file is not the copy readers get: last-good is. If THAT copy is keep-untouched (a newer version's file), a
         // save would make the next write's last-good refresh overwrite it: refuse, exactly as for a keep-untouched main.
-        common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path));
+        common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
         if (!lastGood && isTransient(lastGood.error())) return lastGood.error();
         if (lastGood && judge(validator, lastGood.value()) == Verdict::KeepUntouched)
             return common::Status::failure(kErrReadOnly, "last-good copy is marked keep-untouched: " + path.toStdString());
     }
 
-    return putAtomically(tempPath(path), path, bytes);
+    return putAtomically(tempPath(path), path, bytes, policy);
 }
 
 }  // namespace mithnah::storage

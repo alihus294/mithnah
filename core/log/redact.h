@@ -6,6 +6,8 @@
 //   2. The value of a sensitive KEY, in key=value, key: value and JSON "key":"value" / "key":1234 forms. Sensitive keys are those
 //      whose name (case, "_" and "-" ignored) ends in pin, pincode, passcode, password, secret, token, salt, paircode, pairingcode,
 //      apikey, authorization, bearer, or in pinhash / tokenhash / passwordhash / secrethash ("bytes", "port", "year" are not).
+//      Also (phase 4-6 ruling 8) a key ending in hash / sha256 / digest whose value is base64 (standard or url-safe, 16+ chars):
+//      secrets.json's "hash" and "tokenSha256" are standard base64, which rule 4 cannot see whole.
 //   3. A value after a bare word that names a code: "pin 1234", "PIN: 1234", "pair code 123456", "رمز 1234", "الرمز: 1234" (4-8
 //      digits, Latin / Arabic-Indic / Persian digits).
 //   4. Shapes of known secrets wherever they stand: 32 or more hex digits (SHA-256 token hashes, PBKDF2 hashes and salts, 256-bit

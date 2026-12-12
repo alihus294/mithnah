@@ -16,8 +16,19 @@
 // On success the new bytes are durable. Transient OS errors are retried with backoff (RetryPolicy).
 //
 // readDurable(p): <p> if Intact (or KeepUntouched, flagged read-only); else <p>.last-good if Intact; a Corrupt main is copied aside.
-// A TRANSIENT error on <p> that outlasts the retries is returned as kErrTransient: it never falls back to last-good and never copies
-// aside (a stale read followed by a save would lose the newer data).
+// Phase 4-6 ruling 4 (storage B1): last-good stands in for <p> ONLY when <p> is missing (kErrNotFound) or its content is invalid
+// (Corrupt). Any other read error on <p> (transient past the retries, kErrIo, kErrNoSpace: e.g. Win32 8 NOT_ENOUGH_MEMORY, 1450
+// NO_SYSTEM_RESOURCES, 4 TOO_MANY_OPEN_FILES, 170 BUSY, 21 NOT_READY) is returned as that error and never copies aside: a stale read
+// followed by a save would lose the newer data. A caller that must keep showing something (config: the wall keeps its prayer
+// times) opts in with ReadOptions::serveDegraded and gets an intact last-good flagged `degraded`: for display only.
+//
+// writeDurable never replaces a main file it could not read for a reason other than "missing" or "corrupt": it returns that read
+// error and writes nothing (no last-good refresh, no temp file). Writes resume once <p> reads OK or is proven absent/corrupt.
+//
+// Durability (ruling 5): atomicity (old or new bytes, never a mix) holds on both platforms. A save that returned success survives a
+// power cut on POSIX (fsync of file and directory). On Windows survival right after a save is best effort: the temp file is flushed
+// (FlushFileBuffers) before the rename, MoveFileExW is asked to write through, and the directory handle is flushed if Windows allows
+// it (failure ignored). Accepted loss on a power cut right after a save: that last change, never the file.
 //
 // Contract for the stores: the directory must exist (else kErrNotFound); always pass a validator (a null one judges every byte
 // sequence Intact, so garbage could become last-good); the validator runs under the file's lock and must not call back into
@@ -34,6 +45,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "common/result.h"
 #include "storage/file_ops.h"
@@ -54,6 +66,17 @@ struct RetryPolicy {
     int attempts = 5;
     int initialDelayMs = 50;
     int maxDelayMs = 1000;
+    /// One try, no pause: for calls on the UI thread that must return at once (PIN gates, ruling 7). The caller schedules the retry.
+    static RetryPolicy noWait() { return RetryPolicy{1, 0, 0}; }
+};
+
+/// Per-call options of readDurable.
+struct ReadOptions {
+    /// Ruling 4: when the main file cannot be read for a reason other than "missing" or "corrupt", return an intact last-good
+    /// flagged DurableRead::degraded instead of the error. Display only: writeDurable keeps refusing until main reads again.
+    bool serveDegraded = false;
+    /// Overrides the object's RetryPolicy for this call (empty: the object's policy).
+    std::optional<RetryPolicy> retry;
 };
 
 enum class Copy { Main, LastGood };
@@ -65,6 +88,9 @@ struct DurableRead {
     bool readOnly = false;
     /// Why the main file was not used (empty when source == Main): kErrCorrupt, kErrNotFound, kErrIo ...
     QString mainIssue;
+    /// Only with ReadOptions::serveDegraded: the main file could not be read (mainIssue says why: kErrIo, kErrTransient, ...) and
+    /// these are the last-good bytes, for display only. writeDurable on this path fails with the same error until main reads again.
+    bool degraded = false;
     /// Where the corrupt main was copied aside (empty if it was not corrupt, or the copy could not be made).
     QString corruptAside;
 };
@@ -76,12 +102,15 @@ public:
     DurableFiles& operator=(const DurableFiles&) = delete;
 
     /// Reads `path` (see the file comment). Errors: kErrNotFound (neither copy exists), kErrCorrupt (no intact copy),
-    /// kErrTransient, kErrIo. A null validator judges every byte sequence Intact.
-    common::Result<DurableRead> readDurable(const QString& path, const Validator& validator = Validator());
+    /// kErrTransient, kErrIo, kErrNoSpace (the main file's read error, ruling 4). A null validator judges every byte sequence Intact.
+    common::Result<DurableRead> readDurable(const QString& path, const Validator& validator = Validator(),
+                                            const ReadOptions& options = ReadOptions());
     /// Replaces `path` with `bytes` durably (see the file comment). `bytes` must be judged Intact by `validator`
     /// (kErrInvalidPayload otherwise). Errors: kErrReadOnly, kErrInvalidPayload, kErrTransient, kErrNoSpace, kErrIo, kErrNotFound
-    /// (the directory does not exist).
-    common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator());
+    /// (the directory does not exist), or the main file's own read error (ruling 4: an unreadable main is never replaced).
+    /// `retry` overrides the object's RetryPolicy for this call.
+    common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator(),
+                                const std::optional<RetryPolicy>& retry = std::nullopt);
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }
@@ -94,15 +123,15 @@ public:
 
 private:
     QMutex* lockFor(const QString& path);
-    common::Result<QByteArray> readWithRetry(const QString& path);
-    common::Status writeFileWithRetry(const QString& path, const QByteArray& bytes);
-    common::Status replaceWithRetry(const QString& from, const QString& to);
-    common::Status putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes);
+    common::Result<QByteArray> readWithRetry(const QString& path, const RetryPolicy& policy);
+    common::Status writeFileWithRetry(const QString& path, const QByteArray& bytes, const RetryPolicy& policy);
+    common::Status putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes, const RetryPolicy& policy);
     /// The aside path (existing copy with the same bytes, or a new one); empty when kMaxCorruptAsides copies exist; error when
     /// the copy could not be written.
-    common::Result<QString> copyAside(const QString& path, const QByteArray& corruptBytes);
+    common::Result<QString> copyAside(const QString& path, const QByteArray& corruptBytes, const RetryPolicy& policy);
+    RetryPolicy sanitized(const std::optional<RetryPolicy>& override) const;
     template <typename F>
-    auto retry(F&& step) -> decltype(step());
+    auto retry(const RetryPolicy& policy, F&& step) -> decltype(step());
 
     FileOps& ops_;
     RetryPolicy retry_;

@@ -1,7 +1,7 @@
 # fdlibm 5.3 (netlib), vendored unmodified; provenance and SHA-256 in README.md. Only the files the prayer port needs.
 # Target name `fdlibm` is required by core/CMakeLists.txt.
 add_library(fdlibm STATIC
-  e_acos.c e_asin.c e_atan2.c e_pow.c e_rem_pio2.c e_sqrt.c
+  e_acos.c e_asin.c e_atan2.c e_fmod.c e_pow.c e_rem_pio2.c e_sqrt.c
   k_cos.c k_rem_pio2.c k_sin.c k_tan.c
   s_atan.c s_copysign.c s_cos.c s_fabs.c s_floor.c s_scalbn.c s_sin.c s_tan.c)
 target_include_directories(fdlibm PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

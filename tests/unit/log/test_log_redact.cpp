@@ -223,6 +223,41 @@ private slots:
         }
     }
 
+    // Ruling 8: the exact shape of secrets.json (standard base64 salt / hash / tokenSha256, '+' '/' '=' included) never survives,
+    // compact or indented, and redaction stays idempotent. Values of hash-named keys that are not base64 are kept.
+    void secretsJsonBase64ValuesNeverSurvive() {
+        std::mt19937 gen(777);
+        auto b64 = [&](int n) {
+            QByteArray raw(n, 0);
+            for (char& c : raw) c = static_cast<char>(gen() & 0xff);
+            return QString::fromLatin1(raw.toBase64());
+        };
+        int withPlusOrSlash = 0;
+        for (int round = 0; round < 200; ++round) {
+            const QString salt = b64(16), hash = b64(32), tok = b64(32);
+            if (hash.contains(QLatin1Char('+')) || hash.contains(QLatin1Char('/'))) ++withPlusOrSlash;
+            const QString compact = QStringLiteral(
+                "{\"schema\":1,\"seq\":7,\"pin\":{\"kdf\":\"pbkdf2-hmac-sha256\",\"iterations\":120000,\"salt\":\"%1\",\"hash\":\"%2\"},"
+                "\"pinFailuresUtcMs\":[],\"devices\":[{\"id\":\"d_0123456789abcdef\",\"name\":\"phone\",\"tokenSha256\":\"%3\","
+                "\"createdAtUtcMs\":1,\"lastSeenUtcMs\":2}]}").arg(salt, hash, tok);
+            const QString indented = QString(compact).replace(QLatin1String(","), QLatin1String(",\n    "))
+                                         .replace(QLatin1String("\":"), QLatin1String("\": "));
+            const QString logLine = QStringLiteral("event=x hash=%1 tokenSha256=%2 salt=%3").arg(hash, tok, salt);
+            for (const QString& text : {compact, indented, logLine}) {
+                const QString out = redact(text);
+                for (const QString& secret : {salt, hash, tok}) {
+                    QVERIFY2(!out.contains(secret), qPrintable(out));
+                    // no fragment of 12+ characters of the secret either
+                    for (int i = 0; i + 12 <= secret.size(); ++i) QVERIFY2(!out.contains(secret.mid(i, 12)), qPrintable(out));
+                }
+                QCOMPARE(redact(out), out);
+            }
+            QCOMPARE(QString::fromUtf8(mithnah::log::redactUtf8(compact.toUtf8())), redact(compact));
+        }
+        QVERIFY(withPlusOrSlash > 100);  // the values really exercised '+' and '/' (about 3 in 4 hashes contain one)
+        QCOMPARE(redact(QStringLiteral("\"hash\":\"none\" contentHash=on")), QStringLiteral("\"hash\":\"none\" contentHash=on"));
+    }
+
     void sensitiveKeyNames() {
         for (const char* k : {"pin", "PIN", "newPin", "current_pin", "pinCode", "settingsPinHash", "pin_hash", "token", "deviceToken", "pair-token",
                               "pairCode", "pairing_code", "secret", "clientSecret", "salt", "password", "passcode", "apiKey", "authorization",

@@ -82,6 +82,19 @@ bool isPairCodeField(const QString& key, QString value) {
     return true;
 }
 
+// Phase 4-6 ruling 8: secrets.json stores the PBKDF2 salt, the PIN hash and the device token hashes as STANDARD base64 ('+', '/',
+// '='), which the base64url shape rule below never matches whole. A key ending in hash / sha256 / digest (pin "hash",
+// "tokenSha256", ...) with a base64-looking value of 16 or more characters is therefore redacted too. Other values of such keys
+// ("hash":"none", "hash=on") are kept; 32+ hex digits are caught by the hex rule anyway.
+bool isHashLikeField(const QString& key, QString value) {
+    const QString k = normalisedKey(key);
+    if (!endsWithAny(k, {"hash", "sha256", "digest"})) return false;
+    if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
+        value = value.mid(1, value.size() - 2);
+    static const QRegularExpression b64(QStringLiteral("^[A-Za-z0-9+/_-]{16,}={0,2}$"));
+    return b64.match(value).hasMatch();
+}
+
 bool isMarker(QString value) {
     if (value.size() >= 2 && (value.startsWith(QLatin1Char('"')) || value.startsWith(QLatin1Char('\''))))
         value = value.mid(1, value.size() - 2);
@@ -127,7 +140,8 @@ QString redactKeyValues(const QString& text) {
     while (it.hasNext()) {
         const auto m = it.next();
         const QString value = m.captured(3);
-        if (!isSensitiveKey(m.captured(1)) && !isPairCodeField(m.captured(1), value)) continue;
+        if (!isSensitiveKey(m.captured(1)) && !isPairCodeField(m.captured(1), value) && !isHashLikeField(m.captured(1), value))
+            continue;
         if (isMarker(value)) continue;  // already redacted: keeps redact() idempotent
         out += text.mid(last, m.capturedStart(3) - last);
         if (value.startsWith(QLatin1Char('"'))) out += QStringLiteral("\"") + kMarker + QStringLiteral("\"");

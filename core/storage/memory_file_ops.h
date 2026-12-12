@@ -66,6 +66,8 @@ public:
     bool powerCut() const { return cut_; }
     /// Makes the next `count` calls of kind `op` on `path` (empty: any path) fail with `code` (kErrTransient, kErrIo ...).
     void injectFailure(Op op, const QString& path, const char* code, int count);
+    /// Drops every injected failure still pending (the file becomes readable/writable again).
+    void clearFailures() { rules_.clear(); }
     /// Pauses requested so far, in order (the backoff schedule).
     const QVector<int>& pauses() const { return pauses_; }
     /// Every disk state the power cut can leave (see the file comment). Capped at `limit` states; the order is deterministic.

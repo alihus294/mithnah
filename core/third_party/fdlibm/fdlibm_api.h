@@ -21,6 +21,10 @@ double mithnah_fdlibm_pow(double x, double y);
 double mithnah_fdlibm_sqrt(double x);
 double mithnah_fdlibm_floor(double x);
 double mithnah_fdlibm_fabs(double x);
+/* C fmod (exact remainder, sign of x): fdlibm's __ieee754_fmod, vendored by phase 4-6 ruling 11 so a remainder never has to come
+ * from the platform libm. Equals JavaScript's `%` (ECMA-262 Number::remainder) for every input; core/prayer's jsRemainder is
+ * checked against it in tests/unit/fdlibm. */
+double mithnah_fdlibm_fmod(double x, double y);
 
 #ifdef __cplusplus
 }

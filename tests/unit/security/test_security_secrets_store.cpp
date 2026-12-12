@@ -8,6 +8,10 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 
+#include <QElapsedTimer>
+#include <QThread>
+
+#include <functional>
 #include <memory>
 
 #include "common/clock.h"
@@ -51,6 +55,26 @@ struct Rig {
         return r ? QJsonDocument::fromJson(r.value()).object() : QJsonObject();
     }
     int failuresOnDisk() { return file().value(QStringLiteral("pinFailuresUtcMs")).toArray().size(); }
+};
+
+/// FileOps decorator whose pause() really sleeps (and is recorded by the wrapped MemoryFileOps): wall-clock time then shows any
+/// retry backoff a call would cost on the UI thread.
+class SleepingFileOps final : public storage::FileOps {
+public:
+    explicit SleepingFileOps(MemoryFileOps& m) : m_(m) {}
+    common::Result<QByteArray> readAll(const QString& p) override { return m_.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override { return m_.createTruncate(p); }
+    common::Status replace(const QString& a, const QString& b) override { return m_.replace(a, b); }
+    common::Status syncDir(const QString& d) override { return m_.syncDir(d); }
+    common::Status remove(const QString& p) override { return m_.remove(p); }
+    bool exists(const QString& p) override { return m_.exists(p); }
+    void pause(int ms) override {
+        QThread::msleep(static_cast<unsigned long>(ms));
+        m_.pause(ms);
+    }
+
+private:
+    MemoryFileOps& m_;
 };
 
 QByteArray withSchema(int schema) {
@@ -310,8 +334,8 @@ private slots:
             auto s = rig.store();
             QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
         }
-        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 5);  // outlasts the 5 tries of one read
-        auto s = rig.store();  // load() exhausts its retries: Unavailable for now, never "no PIN"
+        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1);  // one read = one try (ruling 7: no pause)
+        auto s = rig.store();  // load() fails: Unavailable for now, never "no PIN"
         // The lock (antivirus scan) is gone now: the next call reloads and works.
         QCOMPARE(s->pinState(), PinState::Set);
         QVERIFY(s->authorize(QStringLiteral("4321")).granted());
@@ -323,11 +347,135 @@ private slots:
             auto s = rig.store();
             QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
         }
-        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 10);  // two whole reads fail
+        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 2);  // two reads fail (one try each, ruling 7)
         auto s = rig.store();                                                   // read 1 fails
         const PinResult r = s->authorize(QStringLiteral("4321"));               // read 2 fails: denied, never "no PIN"
         QCOMPARE(r.outcome, PinOutcome::Unavailable);
+        QCOMPARE(r.code, std::string(storage::kErrTransient));  // friendly "busy, try again shortly"
         QVERIFY(s->authorize(QStringLiteral("4321")).granted());  // read 3 works
+    }
+
+    // --- ruling 7 (phase 4-6): no gate call blocks the UI thread > 50 ms while secrets.json is locked ---------------------------
+    // Measured as wall-clock time per call over a FileOps whose pause() really sleeps, plus the backoff schedule requested (must be
+    // empty). A real Windows lock (antivirus handle) is not reproduced here; that is unverified until Windows CI.
+    void gateCallsReturnWithin50msWhileLocked_data() {
+        QTest::addColumn<bool>("lockedBeforeLoad");
+        QTest::newRow("locked at start (Retryable)") << true;
+        QTest::newRow("locked after a good load (Ready)") << false;
+    }
+    void gateCallsReturnWithin50msWhileLocked() {
+        QFETCH(bool, lockedBeforeLoad);
+        Rig rig;
+        PairedDevice phone;
+        {
+            auto s = rig.store();
+            QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+            phone = s->addDevice(QStringLiteral("هاتف")).value();
+        }
+        SleepingFileOps sleepy(*rig.fs);
+        storage::DurableFiles files(sleepy);  // the production default RetryPolicy (5 tries, up to 750 ms of pauses)
+        auto make = [&] { return std::make_unique<SecretsStore>(files, kPath, rig.clock, rig.rnd, fastOptions()); };
+        std::unique_ptr<SecretsStore> s = make();
+        if (lockedBeforeLoad) {
+            rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
+            rig.fs->resetCounters();
+            QElapsedTimer t;
+            t.start();
+            QVERIFY(!s->load().ok());
+            QVERIFY2(t.elapsed() < 50, qPrintable(QStringLiteral("load took %1 ms").arg(t.elapsed())));
+        } else {
+            QVERIFY(s->load().ok());
+            rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
+            rig.fs->resetCounters();
+        }
+        const QByteArray before = rig.fs->readAll(kPath + QStringLiteral(".last-good")).value();
+
+        struct Call {
+            const char* name;
+            std::function<bool()> run;  // true = the call failed closed / did not grant
+        };
+        const QVector<Call> calls = {
+            {"pinState", [&] { return s->pinState() != PinState::NotSet; }},
+            {"pinLockedForMs", [&] { return s->pinLockedForMs() >= 0; }},
+            {"authorize", [&] {
+                 const PinResult r = s->authorize(QStringLiteral("4321"));
+                 return !r.granted() && r.code == storage::kErrTransient;
+             }},
+            {"setPin", [&] {
+                 const PinResult r = s->setPin(QStringLiteral("5678"), QStringLiteral("4321"));
+                 return !r.granted() && r.code == storage::kErrTransient;
+             }},
+            {"clearPin", [&] {
+                 const PinResult r = s->clearPin(QStringLiteral("4321"));
+                 return !r.granted() && r.code == storage::kErrTransient;
+             }},
+            {"addDevice", [&] {
+                 const auto r = s->addDevice(QStringLiteral("آخر"));
+                 return !r.ok() && r.error().code == storage::kErrTransient;
+             }},
+            {"resumeDevice", [&] {
+                 const auto r = s->resumeDevice(phone.token);
+                 return lockedBeforeLoad ? (!r.ok() && r.error().code == storage::kErrTransient) : r.ok();
+             }},
+            {"devices", [&] { return s->devices().size() == (lockedBeforeLoad ? 0 : 1); }},
+            {"revokeDevice", [&] {
+                 const auto r = s->revokeDevice(phone.info.id);
+                 return !r.ok() && r.error().code == storage::kErrTransient;
+             }},
+            {"pruneExpiredDevices", [&] {
+                 const auto r = s->pruneExpiredDevices();
+                 return lockedBeforeLoad ? (!r.ok() && r.error().code == storage::kErrTransient) : r.ok();
+             }},
+            {"retryIfDue", [&] { return !s->retryIfDue(); }},
+        };
+        for (const Call& c : calls) {
+            QElapsedTimer t;
+            t.start();
+            const bool asExpected = c.run();
+            const qint64 ms = t.elapsed();
+            QVERIFY2(asExpected, c.name);
+            QVERIFY2(ms < 50, qPrintable(QStringLiteral("%1 took %2 ms").arg(QLatin1String(c.name)).arg(ms)));
+        }
+        QVERIFY2(rig.fs->pauses().isEmpty(), "a gate call asked for a retry pause on the UI thread");
+        QCOMPARE(rig.fs->readAll(kPath + QStringLiteral(".last-good")).value(), before);  // nothing was written
+
+        // The lock goes away: the next call works (Retryable reloads with one read), the PIN is intact.
+        rig.fs->clearFailures();
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QCOMPARE(s->pinState(), PinState::Set);
+    }
+
+    void retryIsScheduledWithBackoff() {
+        Rig rig;
+        { QVERIFY(rig.store()->setPin(QStringLiteral("4321"), QString()).granted()); }
+        rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1000000);
+        auto s = rig.store();
+        QCOMPARE(s->retryDueInMs(), SecretsStore::kRetryInitialMs);
+        QVERIFY(!s->retryIfDue());  // not due
+        rig.clock.advanceMs(SecretsStore::kRetryInitialMs);
+        QVERIFY(!s->retryIfDue());  // due, still locked: wait doubles
+        QCOMPARE(s->retryDueInMs(), 2 * SecretsStore::kRetryInitialMs);
+        rig.fs->clearFailures();
+        rig.clock.advanceMs(2 * SecretsStore::kRetryInitialMs);
+        QVERIFY(s->retryIfDue());
+        QCOMPARE(s->retryDueInMs(), std::int64_t(-1));
+        QCOMPARE(s->pinState(), PinState::Set);
+    }
+
+    // --- ruling 8: last-good refreshed on every successful save, the attempt log included -------------------------------------
+    void lastGoodHoldsTheAttemptLogToo() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+        QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::Wrong);
+        QCOMPARE(s->authorize(QStringLiteral("2222")).outcome, PinOutcome::Wrong);
+        const QJsonObject lastGood =
+            QJsonDocument::fromJson(rig.fs->readAll(kPath + QStringLiteral(".last-good")).value()).object();
+        QCOMPARE(lastGood.value(QStringLiteral("pinFailuresUtcMs")).toArray().size(), 2);
+        QCOMPARE(rig.failuresOnDisk(), 2);
+        rig.fs->putDurable(kPath, QByteArray("garbage"));
+        auto after = rig.store();
+        QCOMPARE(after->authorize(QStringLiteral("3333")).attemptsLeft, kPinMaxFailures - 3);
     }
 
     void attemptThatCannotBeCountedIsDenied() {

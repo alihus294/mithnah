@@ -73,6 +73,12 @@ class DeckRuleTests(unittest.TestCase):
         self.assertEqual(autohide.visibility(mk("a", "م" + D1 + "ۚ")), (True, "pending-quran-text-review"))
         self.assertEqual(autohide.visibility(mk("a", hidden=True)), (True, "incomplete"))
         self.assertEqual(autohide.visibility(mk("a", "م" + D1 + "ۚ", hidden=True)), (True, "incomplete"))
+        # Phase 4-6 ruling 13: hidden in the file AND a character without a glyph (U+2735, as in samat) -> missing-glyph.
+        self.assertEqual(autohide.visibility(mk("a", "\u2735 وَأَنْتَ", hidden=True)), (True, "missing-glyph"))
+        # A missing glyph alone does not hide a deck here (validate.py's ruling-12 gate refuses such a visible deck instead).
+        self.assertEqual(autohide.visibility(mk("a", "\u2735 x")), (False, None))
+        # Exempt characters (line feed, ZWJ) are not missing glyphs.
+        self.assertEqual(autohide.visibility(mk("a", "م\n\u200dم", hidden=True)), (True, "incomplete"))
 
     def test_deck_level_fields_and_other_slide_fields_count(self):
         d = mk("a")
@@ -165,9 +171,9 @@ class RealCorpusTests(unittest.TestCase):
         quran = sorted(k for k, v in hid.items() if v == "pending-quran-text-review")
         self.assertEqual(quran, EXPECTED_HIDDEN)
         self.assertEqual(sorted(k for k, v in hid.items() if v == "incomplete"),
-                         ["al-hujja", "arbaeen", "asr", "jamia-kabira", "samat"])
-        # samat is hidden by migrate.py for a missing glyph (ruling 12; hidden:true in the file). pack.py/autohide.py have no reason
-        # for it yet, so it ships as "incomplete" (open item for the owner of those two files).
+                         ["al-hujja", "arbaeen", "asr", "jamia-kabira"])
+        # Phase 4-6 ruling 13: samat (hidden:true by migrate.py for U+2735, ruling 12) ships with its own reason.
+        self.assertEqual(sorted(k for k, v in hid.items() if v == "missing-glyph"), ["samat"])
         self.assertEqual(len(hid), 22)
 
     def test_validate_exits_zero_on_the_corpus(self):

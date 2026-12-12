@@ -15,8 +15,14 @@
 //   ResetToDefaults       nothing readable anywhere: defaults (onboarding runs again); the corrupt file stays aside.
 //   ReadOnlyNewerSchema   written by a newer app version: readable (known fields), every change refused (kErrReadOnly), the file
 //                         is never written, migrated or backed up.
-//   Unavailable           read failed (transient error past the retries, I/O error, failed migration): defaults shown, every
-//                         change refused (kErrUnavailable) so the newer data on disk is never overwritten; call load() again.
+//   Degraded              phase 4-6 ruling 4: the main file exists but could not be read (transient past the retries, I/O or
+//                         resource error such as Win32 8/1450/4/170/21) and an intact last-good copy exists: last-good is SHOWN
+//                         (the wall keeps its prayer times) but every change is refused (kErrUnavailable) and nothing is written
+//                         (no migration, no backup, no restore). retryIfDue() re-reads main with backoff; once main reads OK (or is
+//                         proven missing/corrupt) the store leaves this state like a normal load(), without writing over main.
+//   Unavailable           read failed with no usable copy (transient/I/O error and no intact last-good, or a failed migration):
+//                         defaults shown, every change refused (kErrUnavailable) so the newer data on disk is never overwritten.
+//                         A read error is retried by retryIfDue() as for Degraded; a failed migration needs load() again.
 //
 // Undo never restores onboardingCompleted or features.kioskLock (undo.h). Consequence: if onboarding finishes through update()
 // in the same change as location/method, undoing that entry reverts location/method while onboarding stays completed.
@@ -43,7 +49,7 @@
 
 namespace mithnah::config {
 
-enum class LoadState { NotLoaded, FirstRun, Loaded, RestoredFromLastGood, RestoredFromBackup, ResetToDefaults, ReadOnlyNewerSchema, Unavailable };
+enum class LoadState { NotLoaded, FirstRun, Loaded, RestoredFromLastGood, RestoredFromBackup, ResetToDefaults, ReadOnlyNewerSchema, Unavailable, Degraded };
 
 struct LoadReport {
     LoadState state = LoadState::NotLoaded;
@@ -61,6 +67,10 @@ struct ConfigStoreOptions {
     MigrationChain migrations = MigrationChain::production();
     /// Creates the data folder (before every save) and backups/ (before every backup). Production: QDir().mkpath.
     EnsureDir ensureDir = defaultEnsureDir();
+    /// Ruling 4 backoff of retryIfDue() in Degraded / Unavailable-after-a-read-error: first retry after this many ms, x2 each
+    /// failed retry, capped at retryMaxMs.
+    int retryInitialMs = 2000;
+    int retryMaxMs = 60000;
 };
 
 /// One entry of the undo list for the settings screen.
@@ -101,12 +111,29 @@ public:
     QString configPath() const { return configPath_; }
     QString backupDir() const { return backupDir_; }
 
+    /// True in Degraded, and in Unavailable caused by a read error: a re-read of the main file is pending.
+    bool retryPending() const { return retryPending_; }
+    /// Milliseconds until retryIfDue() will re-read (0 = due now; -1 = nothing pending). For the caller's single-shot timer: core
+    /// owns no timer (CONVENTIONS), the app's main loop calls retryIfDue() when this elapses (or on any tick).
+    std::int64_t retryDueInMs() const;
+    /// Re-reads the main file when a retry is pending and due (clock rollback counts as due). Returns true when the store left
+    /// Degraded/Unavailable. A failed retry changes nothing shown and doubles the wait.
+    bool retryIfDue();
+    /// The same, ignoring the backoff (the "try again" button of an error panel).
+    bool retryNow();
+
 signals:
-    /// Emitted once per saved change that changed something; never for no-ops or failed saves.
+    /// Emitted once per saved change that changed something; never for no-ops or failed saves. Also emitted (origin Import) when a
+    /// retry leaves Degraded/Unavailable and the config read from the main file differs from the one shown.
     void changed(const mithnah::config::ConfigChange& change);
+    /// The load state changed outside load() (a retry recovered, or Unavailable became Degraded because last-good became readable).
+    void stateChanged();
 
 private:
     enum class Mode { Normal, ForceWrite };
+    /// The body of load() for one storage read result.
+    LoadReport applyRead(const common::Result<storage::DurableRead>& r);
+    void scheduleRetry(bool first);
     common::Result<ConfigChange> commit(Config next, Origin origin, Mode mode,
                                         const std::function<void(const ConfigChange&)>& afterSave);
     common::Status checkWritable() const;
@@ -131,6 +158,9 @@ private:
     std::optional<QJsonObject> pendingMigrationOriginal_;
     int pendingMigrationFrom_ = 0;
     std::optional<common::CivilDate> dailyBackupDone_;
+    bool retryPending_ = false;
+    std::int64_t retryDelayMs_ = 0;
+    std::int64_t lastReadAtMs_ = 0;
 };
 
 }  // namespace mithnah::config

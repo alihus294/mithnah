@@ -10,13 +10,18 @@
 //    "devices":[{"id":"d_<16 hex>","name":"...","tokenSha256":"<base64 32 B>","createdAtUtcMs":N,"lastSeenUtcMs":N}]}
 // Unknown keys are refused (Corrupt): this file is never edited by hand. A higher "schema" is KeepUntouched (never overwritten).
 //
-// Fail closed (CONVENTIONS section 3): only a MISSING file means "no PIN". Every change of the PIN or of the device list is written
-// twice ("seq" differs), so <p>.last-good always holds the current PIN and device list too: a corrupt main then falls back to the same state, never
-// to "no PIN", an old PIN or a revoked device. (The attempt log is written once per attempt: a corrupt main can fall back to a log
-// one attempt shorter. Whoever can corrupt the file can also delete it, which is the forgotten-PIN path anyway.) A file that is corrupt with no intact last-good copy,
-// unreadable, or written by a newer version makes the store Unavailable: every PIN gate is denied, no device can pair or resume,
-// and nothing is written. A transient/IO read error is retried on the next call; a corrupt or newer file stays Unavailable until
-// the forgotten-PIN reset (USB marker + wall confirmation, a later phase) replaces it.
+// Fail closed (CONVENTIONS section 3): only a MISSING file means "no PIN". Every save is written twice ("seq" differs; phase 4-6
+// ruling 8), so <p>.last-good always holds the current PIN, attempt log and device list too: a corrupt main then falls back to the
+// same state, never to "no PIN", an old PIN, a revoked device or a shorter attempt log. A file that is corrupt with no intact
+// last-good copy, unreadable, or written by a newer version makes the store Unavailable: every PIN gate is denied, no device can
+// pair or resume, and nothing is written. A corrupt or newer file stays Unavailable until the forgotten-PIN reset (USB marker +
+// wall confirmation, a later phase) replaces it.
+//
+// Ruling 7 (no gate call blocks the UI thread > 50 ms): every read and write here is ONE try with no pause
+// (storage::RetryPolicy::noWait()). A locked or unreadable secrets.json (transient or I/O error) makes the store Retryable: every
+// call fails closed at once with code storage.transient ("busy, try again shortly"); each later call tries one read again, and
+// retryIfDue() is the scheduled retry (backoff 1 s .. 60 s, retryDueInMs() for the app's timer). A write that hits a lock is
+// denied the same way (PinOutcome::StorageError, code storage.transient). A degraded last-good is never used to authorise.
 //
 // PIN gates are synchronous (no async verification: defect C4). Each attempt is counted BEFORE PBKDF2 runs and persisted first, so
 // cutting the power during the check cannot hide a wrong guess; a correct PIN then clears the log. If that first write fails the
@@ -58,7 +63,7 @@ enum class PinOutcome {
     Locked,       ///< too many failures; nothing was checked
     BadFormat,    ///< setPin: the NEW PIN is not 4-8 ASCII digits; nothing was counted
     NotSet,       ///< clearPin with no PIN set
-    Unavailable,  ///< store unavailable (see file comment)
+    Unavailable,  ///< store unavailable (see file comment); code storage.transient when it is only busy (retry scheduled)
     StorageError, ///< the attempt or the change could not be saved: denied, nothing changed
 };
 
@@ -99,19 +104,27 @@ public:
     /// How long the lockout still lasts (0 = none). Not an attempt.
     std::int64_t pinLockedForMs();
 
-    /// Pairs a new device. Errors: kErrDeviceName, kErrDeviceLimit (after expired records are pruned), kErrUnavailable, kErrStorage.
+    /// Pairs a new device. Errors: kErrDeviceName, kErrDeviceLimit (after expired records are pruned), kErrUnavailable, kErrStorage,
+    /// storage::kErrTransient (file busy: try again shortly, ruling 7).
     common::Result<PairedDevice> addDevice(const QString& name);
     /// The device whose token this is (and slides its expiry). Errors: kErrAuthFailed (unknown, malformed, revoked or expired:
     /// indistinguishable on purpose), kErrUnavailable.
     common::Result<DeviceInfo> resumeDevice(const QString& token);
     QVector<DeviceInfo> devices();
-    /// Removes a device (wall revoke, or device.forget). Errors: kErrDeviceUnknown, kErrUnavailable, kErrStorage.
+    /// Removes a device (wall revoke, or device.forget). Errors: kErrDeviceUnknown, kErrUnavailable, kErrStorage, storage::kErrTransient.
     common::Status revokeDevice(const QString& deviceId);
     /// Removes expired devices now (the server also calls this periodically); returns their ids.
     common::Result<QVector<QString>> pruneExpiredDevices();
 
     /// The validator handed to core/storage for secrets.json (also used by tests).
     static storage::Verdict judge(const QByteArray& bytes);
+
+    /// Ruling 7: ms until retryIfDue() re-reads a locked/unreadable file (0 = due, -1 = nothing pending).
+    std::int64_t retryDueInMs() const;
+    /// The scheduled retry: one read, no pause, when due. True when the store is usable afterwards.
+    bool retryIfDue();
+    static constexpr std::int64_t kRetryInitialMs = 1000;
+    static constexpr std::int64_t kRetryMaxMs = 60000;
 
 signals:
     void pinStateChanged(bool pinSet);
@@ -132,8 +145,11 @@ private:
     static QByteArray serialize(const Model& model);
 
     bool ensureLoaded();
+    /// One durable write (seq + 1), no retry pause. Error code: storage.transient for a lock, else security.storage.
+    common::Status writeOnce(const Model& next);
+    /// writeOnce() and then the same state again, so last-good holds this state too (ruling 8: every save).
     common::Status save(const Model& next);
-    /// save() and then the same bytes again, so last-good holds this state too (PIN set/clear, device added/removed).
+    /// Same as save() (kept for the call sites that change the PIN or the device list).
     common::Status saveRotated(const Model& next);
     PinResult unavailable() const;
     /// One counted attempt against the stored PIN (store must be Ready with a PIN).
@@ -150,6 +166,8 @@ private:
     std::string unavailableCode_;
     Model model_;
     QHash<QString, std::int64_t> lastSeenOnDisk_;
+    std::int64_t lastLoadAtMs_ = 0;
+    std::int64_t retryDelayMs_ = 0;
 };
 
 }  // namespace mithnah::security

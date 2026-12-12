@@ -1,9 +1,12 @@
 # fdlibm 5.3 (vendored)
 
 - **What:** FDLIBM 5.3, "Freely Distributable LIBM", developed at Sun Microsystems. Only the files the prayer-time port needs:
-  sin, cos, tan, asin, acos, atan, atan2, pow and their kernels (argument reduction, sqrt, floor, scalbn, copysign, fabs).
+  sin, cos, tan, asin, acos, atan, atan2, pow and their kernels (argument reduction, sqrt, floor, scalbn, copysign, fabs), and
+  fmod (`e_fmod.c`, phase 4-6 ruling 11).
 - **Source:** https://www.netlib.org/fdlibm/ (official netlib distribution), each file fetched individually as
   `https://www.netlib.org/fdlibm/<name>` on 2026-12-11. Version from the upstream `readme`: "Announcing FDLIBM Version 5.3".
+  `e_fmod.c` was fetched on 2026-12-12 from `https://netlib.org/fdlibm/e_fmod.c` (the `www.` address now answers with a 301 to it);
+  the same fetch of `e_acos.c` reproduced the SHA-256 recorded below, so it is the same distribution.
 - **Licence:** every file carries Sun's notice: "Permission to use, copy, modify, and distribute this software is freely granted,
   provided that this notice is preserved." The notices are kept unmodified in each file.
 - **Unmodified:** the upstream files below are byte-identical to netlib. Our additions are only `CMakeLists.txt`,
@@ -27,6 +30,7 @@ the C library's pow (`--use-std-math-pow`); see core/prayer/README.md for why fd
 bc9fbb24c214030604c0df4c811370f37d511e0c72580767d8c81bd68b0c3a5a  e_acos.c
 4ec96c4c7747df94911404b1577e404e13efc51e104f1934e72b536b61adc911  e_asin.c
 61dbf9edc927468280ccde872ecfb7cb1ea7cbaf6e1b28e7021c968abe5f7c6e  e_atan2.c
+2657de1a6c8ab69116449769e0c9e7bb4f71dae3233b35be65421cba635f5809  e_fmod.c
 763b86baa63eb3518b43f7f3e44e5ed10992b62650f4a45c3a2ea6015e6d5122  e_pow.c
 3a08dd4a38f9f9fc9478a33ca05cb81a6566f1010ab14412e97cae091bede16b  e_rem_pio2.c
 2a6e784d1089eb6351df7e59037de4240d11a5c61967611732f81ad96fe869ce  e_sqrt.c

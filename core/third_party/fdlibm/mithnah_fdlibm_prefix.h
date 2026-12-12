@@ -17,6 +17,7 @@
 #define __ieee754_acos mithnah_fdlibm_acos
 #define __ieee754_asin mithnah_fdlibm_asin
 #define __ieee754_atan2 mithnah_fdlibm_atan2
+#define __ieee754_fmod mithnah_fdlibm_fmod
 #define __ieee754_pow mithnah_fdlibm_pow
 #define __ieee754_sqrt mithnah_fdlibm_sqrt
 #define sqrt mithnah_fdlibm_sqrt

@@ -23,7 +23,8 @@ blob decompresses to compact UTF-8 JSON:
    "contentSha256":hex,"decks":[{"id","category","title","subtitle"?,"titleFolded",
    "slides","hidden","hiddenReason"?,"reviewed","offset","size","rawSize","rawSha256"}, ...]}
 Each deck blob decompresses to the deck JSON bytes, verbatim file bytes. No text transform exists.
-"hidden" in the index is the EFFECTIVE flag: the file's own hidden:true (hiddenReason "incomplete") or the
+"hidden" in the index is the EFFECTIVE flag: the file's own hidden:true (hiddenReason "missing-glyph" when the text has a
+character the display font cannot draw, phase 4-6 ruling 13, else "incomplete") or the
 auto-hide rule of autohide.py (hiddenReason "pending-quran-text-review": a digit directly followed by an Arabic
 combining mark or directly before U+06DD). The rule is applied here, at pack time, from the deck text, so a pack
 can never offer a matching deck even when it was built with --no-validate. The reader uses the index flag.

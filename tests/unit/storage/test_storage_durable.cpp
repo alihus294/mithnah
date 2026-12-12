@@ -237,17 +237,123 @@ private slots:
         QVERIFY(r.value().corruptAside.isEmpty());
     }
 
-    void unreadableMainUsesLastGood() {
+    // --- ruling 4 (phase 4-6): an unreadable main is never replaced by last-good -----------------------------------------------
+    // Win32 codes injected by number through the real classifier, so the mapping itself is part of what is tested: the resource
+    // errors of a weak PC, the transient ones, and codes no table lists.
+    void unreadableMainIsDegraded_data() {
+        QTest::addColumn<int>("win32");
+        QTest::newRow("8 NOT_ENOUGH_MEMORY") << 8;
+        QTest::newRow("1450 NO_SYSTEM_RESOURCES") << 1450;
+        QTest::newRow("4 TOO_MANY_OPEN_FILES") << 4;
+        QTest::newRow("170 BUSY") << 170;
+        QTest::newRow("21 NOT_READY") << 21;
+        QTest::newRow("5 ACCESS_DENIED") << 5;
+        QTest::newRow("32 SHARING_VIOLATION") << 32;
+        QTest::newRow("23 CRC (unlisted)") << 23;
+        QTest::newRow("1117 IO_DEVICE (unlisted)") << 1117;
+        QTest::newRow("6 INVALID_HANDLE (unlisted)") << 6;
+    }
+    void unreadableMainIsDegraded() {
+        QFETCH(int, win32);
+        const char* code = detail::classifyWin32Error(static_cast<unsigned long>(win32));
+        QVERIFY(std::string(code) != kErrNotFound);
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("newer"));
+        fs.putDurable(kLastGood, doc("older"));
+        fs.injectFailure(Op::ReadAll, kPath, code, 1000);
+        DurableFiles df(fs);
+        fs.resetCounters();
+
+        // Default: the error, never the older last-good as if it were current.
+        common::Result<DurableRead> plain = df.readDurable(kPath, jsonCheck);
+        QVERIFY(!plain.ok());
+        QCOMPARE(plain.error().code, std::string(code));
+
+        // Opt-in (config: the wall keeps showing prayer times): last-good, flagged degraded, display only.
+        ReadOptions shown;
+        shown.serveDegraded = true;
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck, shown);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().bytes, doc("older"));
+        QVERIFY(r.value().source == Copy::LastGood);
+        QVERIFY(r.value().degraded);
+        QCOMPARE(r.value().mainIssue, QString::fromLatin1(code));
+        QVERIFY(r.value().corruptAside.isEmpty());
+
+        // No write of any kind while main is unreadable.
+        common::Status s = df.writeDurable(kPath, doc("from-stale-copy"), jsonCheck);
+        QVERIFY(!s.ok());
+        QCOMPARE(s.error().code, std::string(code));
+        for (Op op : fs.log()) QVERIFY(op == Op::ReadAll || op == Op::Exists);
+        QCOMPARE(fs.paths(), (QVector<QString>{kPath, kLastGood}));
+
+        // Main readable again: normal mode, main itself, nothing was overwritten.
+        fs.clearFailures();
+        common::Result<DurableRead> back = df.readDurable(kPath, jsonCheck, shown);
+        QVERIFY(back.ok());
+        QVERIFY(back.value().source == Copy::Main);
+        QVERIFY(!back.value().degraded);
+        QCOMPARE(back.value().bytes, doc("newer"));
+        QCOMPARE(fileOf(fs, kPath), doc("newer"));
+        QCOMPARE(fileOf(fs, kLastGood), doc("older"));
+    }
+
+    void degradedWithoutUsableLastGoodReportsTheMainError() {
+        // Last-good missing or corrupt: report why main could not be read, never "corrupt" (main may be fine).
+        for (const QByteArray& lg : {QByteArray(), kTorn}) {
+            MemoryFileOps fs;
+            fs.putDurable(kPath, doc("main"));
+            if (!lg.isNull()) fs.putDurable(kLastGood, lg);
+            fs.injectFailure(Op::ReadAll, kPath, kErrIo, 1000);
+            DurableFiles df(fs);
+            ReadOptions shown;
+            shown.serveDegraded = true;
+            common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck, shown);
+            QVERIFY(!r.ok());
+            QCOMPARE(r.error().code, std::string(kErrIo));
+            QVERIFY(!fs.exists(DurableFiles::corruptAsidePath(kPath, 1)));
+        }
+    }
+
+    void writesResumeWhenMainIsProvenAbsentOrCorrupt() {
+        {  // missing main: last-good is the fallback and a save writes main
+            MemoryFileOps fs;
+            fs.putDurable(kLastGood, doc("good"));
+            DurableFiles df(fs);
+            QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck).ok());
+            QCOMPARE(fileOf(fs, kPath), doc("new"));
+        }
+        {  // corrupt main: copied aside, then replaced
+            MemoryFileOps fs;
+            fs.putDurable(kPath, kTorn);
+            fs.putDurable(kLastGood, doc("good"));
+            DurableFiles df(fs);
+            QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck).ok());
+            QCOMPARE(fileOf(fs, kPath), doc("new"));
+            QCOMPARE(fileOf(fs, DurableFiles::corruptAsidePath(kPath, 1)), kTorn);
+        }
+    }
+
+    // --- ruling 7: a per-call no-wait policy ------------------------------------------------------------------------------------
+    void noWaitPolicyNeverPauses() {
         MemoryFileOps fs;
         fs.putDurable(kPath, doc("main"));
-        fs.putDurable(kLastGood, doc("good"));
-        fs.injectFailure(Op::ReadAll, kPath, kErrIo, 1);
+        fs.injectFailure(Op::ReadAll, kPath, kErrTransient, 1000);
         DurableFiles df(fs);
-        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck);
-        QVERIFY(r.ok());
-        QCOMPARE(r.value().bytes, doc("good"));
-        QCOMPARE(r.value().mainIssue, QString::fromLatin1(kErrIo));
+        ReadOptions now;
+        now.retry = RetryPolicy::noWait();
+        common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck, now);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(kErrTransient));
+        common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck, RetryPolicy::noWait());
+        QVERIFY(!s.ok());
         QVERIFY(fs.pauses().isEmpty());
+        QVERIFY(!fs.log().contains(Op::Create));
+        // the object's own policy is unchanged
+        QVERIFY(!df.readDurable(kPath, jsonCheck).ok());
+        QCOMPARE(fs.pauses(), (QVector<int>{50, 100, 200, 400}));
+        fs.clearFailures();
+        QCOMPARE(fileOf(fs, kPath), doc("main"));
     }
 
     void asideCopiesAreBounded() {

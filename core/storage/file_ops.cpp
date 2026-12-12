@@ -21,6 +21,9 @@ const char* classifyWin32Error(unsigned long code) {
         case 112:   // ERROR_DISK_FULL
             return kErrNoSpace;
         default:
+            // Includes resource errors a weak PC can hit (8 NOT_ENOUGH_MEMORY, 1450 NO_SYSTEM_RESOURCES, 4 TOO_MANY_OPEN_FILES,
+            // 170 BUSY, 21 NOT_READY). Ruling 4: on a read of a main file these never mean "use last-good and save over main";
+            // atomic_file.cpp refuses writes until main reads again.
             return kErrIo;
     }
 }

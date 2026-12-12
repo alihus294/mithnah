@@ -15,6 +15,11 @@
 #include "storage/atomic_file.h"
 #include "storage/file_ops.h"
 
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
+
 using namespace mithnah;
 using namespace mithnah::storage;
 
@@ -134,6 +139,43 @@ private slots:
         QCOMPARE(slurp(path), payload('b', 10));
         QVERIFY(!QFile::exists(DurableFiles::tempPath(path)));
     }
+
+#ifndef Q_OS_WIN
+    // Phase 4-6 ruling 10: every file the storage module writes is 0600 on POSIX, whatever the umask, including last-good and
+    // corrupt-aside copies, and also when a leftover temp file already existed with a wider mode. (Windows: the data folder inherits
+    // the user profile's ACL; nothing to test here.)
+    void posixFilesAreOwnerOnly() {
+        const mode_t oldMask = ::umask(0);
+        QTemporaryDir tmp;
+        const QString path = tmp.path() + QStringLiteral("/secrets.json");
+        auto modeOf = [](const QString& p) -> int {
+            struct stat st;
+            if (::stat(QFile::encodeName(p).constData(), &st) != 0) return -1;
+            return static_cast<int>(st.st_mode & 07777);
+        };
+        DurableFiles df(platformFileOps());
+        // a leftover temp from an older build, world-writable
+        spit(DurableFiles::tempPath(path), QByteArrayLiteral("x"));
+        QVERIFY(QFile::setPermissions(DurableFiles::tempPath(path), QFile::Permissions(0x7777)));
+        QVERIFY(df.writeDurable(path, payload('a', 10), patternCheck).ok());
+        QVERIFY(df.writeDurable(path, payload('b', 10), patternCheck).ok());
+        spit(path, QByteArrayLiteral("torn"));
+        QVERIFY(df.readDurable(path, patternCheck).ok());  // copies the corrupt main aside
+        QVERIFY(df.writeDurable(path, payload('c', 10), patternCheck).ok());
+        ::umask(oldMask);
+        QCOMPARE(modeOf(path), 0600);
+        QCOMPARE(modeOf(DurableFiles::lastGoodPath(path)), 0600);
+        QCOMPARE(modeOf(DurableFiles::corruptAsidePath(path, 1)), 0600);
+        QVERIFY(!QFile::exists(DurableFiles::tempPath(path)));
+        // created directly by the platform ops (temp files, aside copies, the legacy rewrite's temp)
+        const QString direct = tmp.path() + QStringLiteral("/direct");
+        spit(direct, QByteArrayLiteral("old"));
+        QVERIFY(QFile::setPermissions(direct, QFile::Permissions(0x6666)));
+        auto f = platformFileOps().createTruncate(direct);
+        QVERIFY(f.ok());
+        QCOMPARE(modeOf(direct), 0600);
+    }
+#endif
 
     void realOsErrorsMapToCodes() {
         QTemporaryDir tmp;

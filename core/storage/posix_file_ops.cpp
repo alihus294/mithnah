@@ -1,4 +1,7 @@
 // FileOps on POSIX (Linux CI and developer machines): open/write/fsync/close, rename(2), fsync of the directory.
+// Every file this module creates is 0600 (phase 4-6 ruling 10): main files are written through a temp file that is renamed, so the
+// temp's mode is the file's mode; last-good copies and corrupt-aside copies are created here too. fchmod after open also narrows a
+// leftover temp or aside file that already existed with a wider mode (O_CREAT's mode applies only when the file is created).
 #include "file_ops.h"
 
 #include <QFile>
@@ -94,9 +97,14 @@ public:
     common::Result<std::unique_ptr<WritableFile>> createTruncate(const QString& path) override {
         int fd;
         do {
-            fd = ::open(nativePath(path).constData(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+            fd = ::open(nativePath(path).constData(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
         } while (fd < 0 && errno == EINTR);
         if (fd < 0) return osError("open-for-write", path, errno);
+        if (::fchmod(fd, S_IRUSR | S_IWUSR) != 0) {
+            const int err = errno;
+            ::close(fd);
+            return osError("fchmod", path, err);
+        }
         return std::unique_ptr<WritableFile>(new PosixWritableFile(fd, path));
     }
 

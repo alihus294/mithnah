@@ -217,6 +217,144 @@ private slots:
         QCOMPARE(later.store.config().mosqueName, QStringLiteral("محفوظ"));
     }
 
+    // --- ruling 4 (phase 4-6): main unreadable -> Degraded: last-good shown, nothing written, retried, recovers without a write ---
+    void degradedShowsLastGoodWritesNothingAndRecovers_data() {
+        QTest::addColumn<int>("win32");
+        QTest::newRow("8 NOT_ENOUGH_MEMORY") << 8;
+        QTest::newRow("1450 NO_SYSTEM_RESOURCES") << 1450;
+        QTest::newRow("4 TOO_MANY_OPEN_FILES") << 4;
+        QTest::newRow("170 BUSY") << 170;
+        QTest::newRow("21 NOT_READY") << 21;
+        QTest::newRow("32 SHARING_VIOLATION") << 32;
+        QTest::newRow("1117 IO_DEVICE (unlisted)") << 1117;
+    }
+    void degradedShowsLastGoodWritesNothingAndRecovers() {
+        QFETCH(int, win32);
+        const char* code = storage::detail::classifyWin32Error(static_cast<unsigned long>(win32));
+        MemoryFileOps fs;
+        const QByteArray newer = bytesOf(namedConfig(QStringLiteral("الإعداد الأحدث")));
+        const QByteArray older = bytesOf(namedConfig(QStringLiteral("الإعداد الأقدم")));
+        fs.putDurable(kConfig, newer);
+        fs.putDurable(kConfig + QStringLiteral(".last-good"), older);
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, code, 100000);
+        auto clk = clockAt();
+        ConfigStoreOptions opts;
+        opts.retryInitialMs = 2000;
+        opts.retryMaxMs = 8000;
+        Rig rig(fs, clk, opts);
+        fs.resetCounters();
+
+        const LoadReport r = rig.store.load();
+        QCOMPARE(r.state, LoadState::Degraded);
+        QCOMPARE(r.errorCode, QString::fromLatin1(code));
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("الإعداد الأقدم"));  // the wall keeps showing something
+        QVERIFY(!rig.store.isWritable());
+        QVERIFY(rig.store.retryPending());
+
+        // Every mutation entry is refused; nothing is written.
+        QCOMPARE(codeOf(rig.store.update([](Config& c) { c.hideAsr = true; })), std::string(kErrUnavailable));
+        QCOMPARE(codeOf(rig.store.replaceAll(namedConfig(QStringLiteral("استيراد")))), std::string(kErrUnavailable));
+        QCOMPARE(codeOf(rig.store.undo()), std::string(kErrNothingToUndo));
+
+        // Backoff: not due yet; due after 2 s; a failed retry doubles the wait (capped) and changes nothing shown.
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(2000));
+        QVERIFY(!rig.store.retryIfDue());
+        clk.advanceMs(2000);
+        QVERIFY(!rig.store.retryIfDue());
+        QCOMPARE(rig.store.state(), LoadState::Degraded);
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(4000));
+        clk.advanceMs(4000);
+        QVERIFY(!rig.store.retryIfDue());
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(8000));
+        clk.advanceMs(8000);
+        QVERIFY(!rig.store.retryIfDue());
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(8000));  // capped
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("الإعداد الأقدم"));
+        QVERIFY2(!writesHappened(fs), "a degraded store must write nothing (no save, backup, migration or restore)");
+
+        // The main file becomes readable: normal mode with ITS content, and main / last-good are not overwritten.
+        fs.clearFailures();
+        QSignalSpy changedSpy(&rig.store, &ConfigStore::changed);
+        QSignalSpy stateSpy(&rig.store, &ConfigStore::stateChanged);
+        clk.advanceMs(8000);
+        QVERIFY(rig.store.retryIfDue());
+        QCOMPARE(rig.store.state(), LoadState::Loaded);
+        QVERIFY(!rig.store.retryPending());
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("الإعداد الأحدث"));
+        QCOMPARE(stateSpy.count(), 1);
+        QCOMPARE(changedSpy.count(), 1);
+        QVERIFY(changedSpy.at(0).at(0).value<ConfigChange>().touches(QStringLiteral("mosqueName")));
+        QCOMPARE(fs.readAll(kConfig).value(), newer);
+        QCOMPARE(fs.readAll(kConfig + QStringLiteral(".last-good")).value(), older);
+
+        // Writes resume, on top of the newer data.
+        QVERIFY(rig.store.update([](Config& c) { c.hideAsr = true; }).ok());
+        const Config saved = parseConfig(QJsonDocument::fromJson(fs.readAll(kConfig).value()).object()).config;
+        QCOMPARE(saved.mosqueName, QStringLiteral("الإعداد الأحدث"));
+        QCOMPARE(fs.readAll(kConfig + QStringLiteral(".last-good")).value(), newer);
+    }
+
+    void degradedOldLastGoodIsMigratedInMemoryOnly() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("x"))));
+        fs.putDurable(kConfig + QStringLiteral(".last-good"), v2File());
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrIo, 100000);
+        const auto clk = clockAt();
+        ConfigStoreOptions opts;
+        opts.migrations = syntheticChain();
+        Rig rig(fs, clk, opts);
+        fs.resetCounters();
+        QCOMPARE(rig.store.load().state, LoadState::Degraded);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("مسجد قديم"));
+        QVERIFY(!writesHappened(fs));  // no pre-migration backup, no migrated file, no daily backup
+    }
+
+    void degradedRecoversWhenMainIsProvenMissing() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("رئيسي"))));
+        fs.putDurable(kConfig + QStringLiteral(".last-good"), bytesOf(namedConfig(QStringLiteral("احتياطي"))));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrIo, 100000);
+        auto clk = clockAt();
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::Degraded);
+        fs.clearFailures();
+        QVERIFY(fs.remove(kConfig).ok());
+        QVERIFY(rig.store.retryNow());
+        QCOMPARE(rig.store.state(), LoadState::RestoredFromLastGood);
+        QVERIFY(rig.store.isWritable());
+        QVERIFY(rig.store.update([](Config& c) { c.hideAsr = true; }).ok());
+    }
+
+    void unavailableAfterReadErrorIsRetried() {
+        // No last-good: Unavailable (defaults, nothing written), retried; the lock clears -> the saved data, not defaults.
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("محفوظ"))));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrTransient, 100000);
+        auto clk = clockAt();
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::Unavailable);
+        QVERIFY(rig.store.retryPending());
+        QVERIFY(!rig.store.retryNow());
+        QCOMPARE(rig.store.state(), LoadState::Unavailable);
+        fs.clearFailures();
+        clk.advanceMs(1);
+        QVERIFY(rig.store.retryNow());
+        QCOMPARE(rig.store.state(), LoadState::Loaded);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("محفوظ"));
+    }
+
+    void retryAfterClockRollbackIsDue() {
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("a"))));
+        fs.putDurable(kConfig + QStringLiteral(".last-good"), bytesOf(namedConfig(QStringLiteral("b"))));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrIo, 100000);
+        auto clk = clockAt();
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::Degraded);
+        clk.advanceMs(-3600 * 1000);
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(0));
+    }
+
     void mutationOrderAndNoOps() {
         MemoryFileOps fs;
         fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("قديم"))));

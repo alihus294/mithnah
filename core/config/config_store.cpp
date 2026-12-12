@@ -4,6 +4,7 @@
 #include <QLoggingCategory>
 #include <QThread>
 
+#include <algorithm>
 #include <string>
 
 namespace mithnah::config {
@@ -46,6 +47,7 @@ common::Status ConfigStore::checkWritable() const {
         case LoadState::ReadOnlyNewerSchema:
             return common::Status::failure(kErrReadOnly, "config.json was written by a newer version");
         case LoadState::Unavailable:
+        case LoadState::Degraded:
             return common::Status::failure(kErrUnavailable, "config.json could not be read: " + report_.errorCode.toStdString());
         default:
             return common::Status();
@@ -53,6 +55,68 @@ common::Status ConfigStore::checkWritable() const {
 }
 
 LoadReport ConfigStore::load() {
+    retryPending_ = false;
+    retryDelayMs_ = 0;
+    storage::ReadOptions opts;
+    opts.serveDegraded = true;  // ruling 4: an unreadable main shows last-good, read-only
+    lastReadAtMs_ = clock_.nowUtc().ms;
+    return applyRead(files_.readDurable(configPath_, validator(), opts));
+}
+
+void ConfigStore::scheduleRetry(bool first) {
+    retryPending_ = true;
+    const std::int64_t initial = std::max(1, options_.retryInitialMs);
+    const std::int64_t cap = std::max<std::int64_t>(initial, options_.retryMaxMs);
+    retryDelayMs_ = first ? initial : std::min(cap, retryDelayMs_ * 2);
+}
+
+std::int64_t ConfigStore::retryDueInMs() const {
+    if (!retryPending_) return -1;
+    const std::int64_t now = clock_.nowUtc().ms;
+    if (now < lastReadAtMs_) return 0;  // the clock went back: do not wait for it to catch up
+    return std::max<std::int64_t>(0, lastReadAtMs_ + retryDelayMs_ - now);
+}
+
+bool ConfigStore::retryIfDue() {
+    if (retryDueInMs() != 0) return false;
+    return retryNow();
+}
+
+bool ConfigStore::retryNow() {
+    if (!retryPending_) return false;
+    storage::ReadOptions opts;
+    opts.serveDegraded = true;
+    lastReadAtMs_ = clock_.nowUtc().ms;
+    const common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator(), opts);
+    const bool stillUnreadable = r ? r.value().degraded
+                                   : (r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt);
+    if (stillUnreadable) {
+        if (r && state_ == LoadState::Unavailable) {
+            // Last-good became readable while main still is not: show it (still read-only).
+            const LoadState before = state_;
+            applyRead(r);
+            if (state_ != before) emit stateChanged();
+        } else {
+            scheduleRetry(false);
+            qCInfo(lcConfig) << "event=config.retry result=still_unreadable next_ms=" << retryDelayMs_;
+        }
+        return false;
+    }
+    // Main read OK, or proven missing/corrupt: leave the degraded mode exactly as a normal load would.
+    const Config shown = config_;
+    retryPending_ = false;
+    retryDelayMs_ = 0;
+    applyRead(r);
+    qCInfo(lcConfig) << "event=config.retry result=recovered state=" << static_cast<int>(state_);
+    emit stateChanged();
+    ConfigChange change;
+    change.origin = Origin::Import;
+    change.fields = diffConfigs(shown, config_);
+    if (!change.fields.isEmpty()) emit changed(change);
+    return true;
+}
+
+LoadReport ConfigStore::applyRead(const common::Result<storage::DurableRead>& r) {
     report_ = LoadReport();
     config_ = defaultConfig();
     undo_.clear();
@@ -60,7 +124,6 @@ LoadReport ConfigStore::load() {
     dailyBackupDone_.reset();
     const int minVersion = options_.migrations.minReadableVersion();
 
-    common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator());
     if (!r) {
         const std::string& c = r.error().code;
         report_.errorCode = QString::fromStdString(c);
@@ -84,11 +147,35 @@ LoadReport ConfigStore::load() {
                 qCWarning(lcConfig) << "event=config.load result=reset_to_defaults";
             }
         } else {
+            // Transient past the retries, I/O or resource error, and no intact last-good: nothing to show but defaults, nothing
+            // may be written. Retried with backoff (retryIfDue).
             state_ = LoadState::Unavailable;
+            scheduleRetry(true);
             qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode;
         }
         report_.state = state_;
         if (state_ == LoadState::RestoredFromBackup) maybeDailyBackup();
+        return report_;
+    }
+
+    if (r.value().degraded) {
+        // Ruling 4: main exists but could not be read. Show last-good (migrated in memory only if it is older); write nothing:
+        // no migration, no pre-migration or daily backup, no restore. Every change is refused until main reads again.
+        const storage::DurableRead& read = r.value();
+        report_.errorCode = read.mainIssue;
+        const QJsonObject raw = objectOf(read.bytes);
+        QJsonObject shown = raw;
+        if (!read.readOnly) {
+            common::Result<QJsonObject> migrated = options_.migrations.migrate(raw, static_cast<int>(*schemaVersionOf(raw)));
+            if (migrated) shown = migrated.value();
+        }
+        ParseOutcome p = parseConfig(shown);
+        config_ = p.config;
+        report_.issues = p.issues;
+        state_ = LoadState::Degraded;
+        report_.state = state_;
+        scheduleRetry(true);
+        qCWarning(lcConfig) << "event=config.load result=degraded code=" << report_.errorCode;
         return report_;
     }
 
