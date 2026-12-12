@@ -81,15 +81,21 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-/* Value of "--launcher-splash-timing=<file>" in the command line (quoted or not), copied to out; false when absent. */
+/* Value of "--launcher-splash-timing=<file>" in the command line, copied to out; false when absent. The measurement passes the whole argument quoted,
+ * "--launcher-splash-timing=C:\path with space\f.txt" (quote BEFORE the flag), and a hand-typed call may quote only the value (--x="C:\a b\f"):
+ * a value that sits in quotes runs to the closing quote, an unquoted one to the next space. */
 static BOOL timing_arg(const WCHAR* cmd, WCHAR* out, size_t cap) {
     static const WCHAR key[] = L"--launcher-splash-timing=";
     const WCHAR* p = wcsstr(cmd, key);
     size_t n = 0;
     BOOL quoted;
     if (!p) return FALSE;
+    quoted = (p > cmd && p[-1] == L'"'); /* the quote in front of the flag: the whole argument is quoted */
     p += wcslen(key);
-    quoted = (p > cmd && p[-1] == L'"');
+    if (*p == L'"') { /* --flag="value" */
+        quoted = TRUE;
+        ++p;
+    }
     while (*p && n + 1 < cap && (quoted ? *p != L'"' : *p != L' ')) out[n++] = *p++;
     out[n] = 0;
     return n > 0;

@@ -106,6 +106,7 @@ jobs:
           sh -n tools/ci/goldens_inner.sh
           sh -n tools/ci/goldens_check_logs.sh
           sh -n tools/ci/test/goldens_check_logs.tests.sh
+          sh -n tools/ci/test/control_timing_arg.tests.sh
           bash -n tools/ci/nolibm_check.sh
           bash -n tools/ci/wine_installer_test.sh
           for f in tools/ci/*.ps1 tools/ci/test/*.ps1; do
@@ -119,6 +120,8 @@ jobs:
           pwsh -NoProfile -File tools/ci/test/tree_manifest.tests.ps1
           python3 -m unittest discover -s tools/ci/test -p 'test_*.py'
           sh tools/ci/test/goldens_check_logs.tests.sh
+          # the control program's --launcher-splash-timing parser (cut out of the Windows source, compiled with the host gcc)
+          sh tools/ci/test/control_timing_arg.tests.sh
           python3 tools/ci/licences.py verify --repo .
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in ('.github/workflows/ci.yml', '.github/workflows/release.yml')]; print('ci.yml and release.yml parse')"
 
