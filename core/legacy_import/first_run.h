@@ -5,7 +5,8 @@
 // folder. On Imported, the caller saves the mapped config through its own store and shows the notices, and THEN calls
 // removeLegacyPinHash() (phase 4-6 ruling 9, which amends "never modify" for that one field): the old scrypt hash of a 4-8 digit
 // PIN would otherwise stay on disk, crackable offline. And removeLegacyCorruptCopies() for the same reason: the old app renamed a config
-// it could not read to `<config>.corrupt-<ms>.bak`. The old file is rewritten atomically (temp -> flush -> replace -> directory
+// it could not read to `<config>.corrupt-<ms>.bak`. And removeLegacyTempFiles(): a crash of the old app left whole configs, hash
+// included, as `<config>.<pid>.<hex>.tmp`. The old file is rewritten atomically (temp -> flush -> replace -> directory
 // sync); every other field stays, so the old app could still be started on it.
 #pragma once
 
@@ -62,5 +63,16 @@ struct LegacyCorruptCopies {
 /// call's result and is safe to repeat. Errors: kErrTransient / kErrIo when the folder cannot be listed (a missing folder is success
 /// with zeros).
 common::Result<LegacyCorruptCopies> removeLegacyCorruptCopies(storage::FileOps& ops, const QString& legacyConfigPath);
+
+struct LegacyTempFiles {
+    int removed = 0;
+    int failed = 0;  ///< could not be deleted now: call again at the next start
+};
+
+/// Phase 7 ruling 16: deletes the temp files that interrupted saves of the old app left next to its config. Only regular files named
+/// exactly `<legacyConfigPath>.<pid>.<12 lower-case hex digits>.tmp` (old config.js save() and loadSync()), whatever they hold: the old
+/// app never read one back and deleted them itself after an hour. Every other file, folder or link is left alone. Call it like
+/// removeLegacyCorruptCopies(), with the same errors; safe to repeat.
+common::Result<LegacyTempFiles> removeLegacyTempFiles(storage::FileOps& ops, const QString& legacyConfigPath);
 
 }  // namespace mithnah::legacy_import

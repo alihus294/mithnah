@@ -65,7 +65,7 @@ public:
     /// Removes a file. kErrNotFound when it does not exist.
     virtual common::Status remove(const QString& path) = 0;
     virtual bool exists(const QString& path) = 0;
-    /// Names (not paths) of the files directly in `dir`, sorted; hidden files included, folders not. kErrNotFound when the directory
+    /// Names (not paths) of the regular files directly in `dir`, sorted; hidden files included, folders and links not. kErrNotFound when the directory
     /// does not exist.
     virtual common::Result<QStringList> listFiles(const QString& dir) = 0;
     /// Waits `ms` milliseconds between retries. Injected so tests never sleep and can assert the backoff schedule.

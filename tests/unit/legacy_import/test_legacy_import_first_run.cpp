@@ -4,10 +4,12 @@
 // old file atomically without "settingsPinHash" (and only that field), idempotently, never leaving a temp or last-good copy.
 #include <QtTest>
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 
 #include <memory>
 
@@ -301,6 +303,74 @@ private slots:
         QCOMPARE(removeLegacyCorruptCopies(fs, kLegacy).value().removed, 1);
         MemoryFileOps empty;
         QCOMPARE(removeLegacyCorruptCopies(empty, kLegacy).value().removed, 0);  // no old app on this PC
+    }
+
+    // Phase 7 ruling 16: a crash between write and rename left a whole config as <config>.<pid>.<12 hex>.tmp. On the real disk, because
+    // "regular files only" is a property of the disk.
+    void tempFilesOfTheOldAppAreDeleted() {
+        QTemporaryDir disk;
+        const QDir dir(disk.path());
+        const QString config = disk.path() + QStringLiteral("/prayer-config.json");
+        const QByteArray bytes = fixture("typical-v2.input.json");
+        const auto put = [&](const QString& name) {
+            QFile f(dir.filePath(name));
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        const QStringList gone = {QStringLiteral("prayer-config.json.1234.0123456789ab.tmp"), QStringLiteral("prayer-config.json.7.ffffffffffff.tmp"),
+                                  QStringLiteral("prayer-config.json.4294967295.abcdefabcdef.tmp")};
+        const QStringList stay = {QStringLiteral("prayer-config.json"),
+                                  QStringLiteral("prayer-config.json.tmp"),
+                                  QStringLiteral("prayer-config.json.mithnah-tmp"),
+                                  QStringLiteral("prayer-config.json.1234.0123456789a.tmp"),     // 11 digits
+                                  QStringLiteral("prayer-config.json.1234.0123456789abc.tmp"),   // 13 digits
+                                  QStringLiteral("prayer-config.json.1234.0123456789AC.tmp"),    // the old app wrote lower case
+                                  QStringLiteral("prayer-config.json.1234.0123456789xy.tmp"),
+                                  QStringLiteral("prayer-config.json.12a4.0123456789ab.tmp"),
+                                  QStringLiteral("prayer-config.json..0123456789ab.tmp"),
+                                  QStringLiteral("prayer-config.json.1234.0123456789ab.tmp.bak"),
+                                  QStringLiteral("prayer-config.json.1234.0123456789ab"),
+                                  QStringLiteral("prayer-configXjson.1234.0123456789ab.tmp"),
+                                  QStringLiteral("my-prayer-config.json.1234.0123456789ab.tmp"),
+                                  QStringLiteral("slideshow-state.json.1234.0123456789ab.tmp")};
+        for (const QString& name : gone + stay) QVERIFY2(put(name), qPrintable(name));
+        // The exact name, but no regular file directly in the folder.
+        const QString folder = QStringLiteral("prayer-config.json.5.0123456789ab.tmp");
+        QVERIFY(dir.mkpath(folder + QStringLiteral("/prayer-config.json.6.0123456789ab.tmp")));
+        QVERIFY(put(folder + QStringLiteral("/prayer-config.json.8.0123456789ab.tmp")));
+#ifdef Q_OS_UNIX
+        const QString link = QStringLiteral("prayer-config.json.9.0123456789ab.tmp");
+        QVERIFY(QFile::link(config, dir.filePath(link)));
+#endif
+
+        const common::Result<LegacyTempFiles> r = removeLegacyTempFiles(storage::platformFileOps(), config);
+        QVERIFY(r.ok());
+        QCOMPARE(r.value().removed, 3);
+        QCOMPARE(r.value().failed, 0);
+        for (const QString& name : gone) QVERIFY2(!dir.exists(name), qPrintable(name));
+        for (const QString& name : stay) QVERIFY2(QFileInfo(dir.filePath(name)).size() == bytes.size(), qPrintable(name));
+        QVERIFY(dir.exists(folder + QStringLiteral("/prayer-config.json.6.0123456789ab.tmp")));
+        QVERIFY(dir.exists(folder + QStringLiteral("/prayer-config.json.8.0123456789ab.tmp")));
+#ifdef Q_OS_UNIX
+        QVERIFY(QFileInfo(dir.filePath(link)).isSymLink());
+#endif
+        QCOMPARE(removeLegacyTempFiles(storage::platformFileOps(), config).value().removed, 0);  // repeatable
+    }
+
+    void tempFileThatIsLockedIsReportedAndRetriedLater() {
+        MemoryFileOps fs;
+        const QString locked = kLegacy + QStringLiteral(".1.0123456789ab.tmp");
+        fs.putDurable(locked, "x");
+        fs.putDurable(kLegacy + QStringLiteral(".2.0123456789ab.tmp"), "x");
+        fs.injectFailure(Op::Remove, locked, storage::kErrTransient, 1000);
+        const LegacyTempFiles r = removeLegacyTempFiles(fs, kLegacy).value();
+        QCOMPARE(r.removed, 1);
+        QCOMPARE(r.failed, 1);
+        fs.clearFailures();
+        fs.injectFailure(Op::List, QString(), storage::kErrIo, 1);
+        QCOMPARE(QString::fromStdString(removeLegacyTempFiles(fs, kLegacy).error().code), QString::fromLatin1(kErrIo));
+        QCOMPARE(removeLegacyTempFiles(fs, kLegacy).value().removed, 1);
+        MemoryFileOps empty;
+        QCOMPARE(removeLegacyTempFiles(empty, kLegacy).value().removed, 0);  // no old app on this PC
     }
 };
 

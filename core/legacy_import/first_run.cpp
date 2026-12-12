@@ -58,6 +58,24 @@ bool isCorruptCopyName(const QString& name, const QString& configName) {
     return true;
 }
 
+/// `<config>.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp` (old src/main/prayer-times/config.js).
+bool isTempName(const QString& name, const QString& configName) {
+    if (!name.startsWith(configName)) return false;  // compared as text: the config's own name is no pattern
+    static const QRegularExpression rest(QStringLiteral("\\A\\.[0-9]{1,10}\\.[0-9a-f]{12}\\.tmp\\z"));
+    return rest.match(name.mid(configName.size())).hasMatch();
+}
+
+QString nameOf(const QString& path) { return path.mid(path.lastIndexOf(QLatin1Char('/')) + 1); }
+
+/// The regular files next to the old config; a missing folder is an empty list.
+common::Result<QStringList> filesNextTo(storage::FileOps& ops, const QString& legacyConfigPath) {
+    common::Result<QStringList> names = ops.listFiles(dirOf(legacyConfigPath));
+    if (names) return names;
+    const std::string& code = names.error().code;
+    if (code == storage::kErrNotFound) return QStringList();
+    return common::Error{code == storage::kErrTransient ? kErrTransient : kErrIo, "legacy folder not listed: " + names.error().message};
+}
+
 /// The copies are files that did not parse, so this looks at the text. Latin-1 keeps every byte as one character.
 bool mayHoldPinHash(const QByteArray& bytes) {
     const QString text = QString::fromLatin1(bytes.constData(), bytes.size());  // with the size: a torn file can hold NUL bytes
@@ -131,14 +149,10 @@ common::Result<LegacyPinScrub> removeLegacyPinHash(storage::FileOps& ops, const 
 
 common::Result<LegacyCorruptCopies> removeLegacyCorruptCopies(storage::FileOps& ops, const QString& legacyConfigPath) {
     const QString dir = dirOf(legacyConfigPath);
-    const QString configName = legacyConfigPath.mid(legacyConfigPath.lastIndexOf(QLatin1Char('/')) + 1);
+    const QString configName = nameOf(legacyConfigPath);
     LegacyCorruptCopies result;
-    const common::Result<QStringList> names = ops.listFiles(dir);
-    if (!names) {
-        const std::string& code = names.error().code;
-        if (code == storage::kErrNotFound) return result;
-        return common::Error{code == storage::kErrTransient ? kErrTransient : kErrIo, "legacy folder not listed: " + names.error().message};
-    }
+    const common::Result<QStringList> names = filesNextTo(ops, legacyConfigPath);
+    if (!names) return names.error();
     for (const QString& name : names.value()) {
         if (!isCorruptCopyName(name, configName)) continue;
         const QString path = dir + QLatin1Char('/') + name;
@@ -152,6 +166,21 @@ common::Result<LegacyCorruptCopies> removeLegacyCorruptCopies(storage::FileOps& 
         } else {
             ++result.failed;
         }
+    }
+    if (result.removed > 0) (void)ops.syncDir(dir);
+    return result;
+}
+
+common::Result<LegacyTempFiles> removeLegacyTempFiles(storage::FileOps& ops, const QString& legacyConfigPath) {
+    const QString dir = dirOf(legacyConfigPath);
+    const QString configName = nameOf(legacyConfigPath);
+    LegacyTempFiles result;
+    const common::Result<QStringList> names = filesNextTo(ops, legacyConfigPath);
+    if (!names) return names.error();
+    for (const QString& name : names.value()) {
+        if (!isTempName(name, configName)) continue;
+        if (ops.remove(dir + QLatin1Char('/') + name)) ++result.removed;
+        else ++result.failed;
     }
     if (result.removed > 0) (void)ops.syncDir(dir);
     return result;

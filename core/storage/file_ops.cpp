@@ -55,7 +55,12 @@ const char* classifyErrno(int err) {
 common::Result<QStringList> listFilesWithQt(const QString& dir) {
     const QDir d(dir);
     if (!d.exists()) return common::Error{kErrNotFound, "no such directory: " + dir.toStdString()};
-    return d.entryList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name);
+    QStringList names;
+    // QDir::System is needed for files with Windows' system attribute; on Unix it also lists pipes and devices.
+    for (const QFileInfo& f : d.entryInfoList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name)) {
+        if (f.isFile() && !f.isSymLink()) names << f.fileName();
+    }
+    return names;
 }
 
 }  // namespace mithnah::storage::detail
