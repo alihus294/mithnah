@@ -1,0 +1,451 @@
+// Key routing and the overlay stack (work order 4-1): typing in a field never reaches the slideshow; Esc closes exactly one layer; the
+// close request is intercepted; the PIN gate fails closed. All through the real key path of an offscreen window.
+#include <QLineEdit>
+#include <QPushButton>
+
+#include "errors/catalogue.h"
+#include "shell/idle_monitor.h"
+#include "shell/quit_dialog.h"
+#include "shell/strings_ar.h"
+#include "shell_fixture.h"
+
+using namespace mithnah;
+using namespace mithnah::shell;
+using testutil::ShellFixture;
+
+namespace {
+
+content::Deck makeDeck(int slides) {
+    content::Deck d;
+    d.id = QStringLiteral("t1");
+    d.title = QStringLiteral("test");
+    for (int i = 0; i < slides; ++i) {
+        content::Slide s;
+        s.kind = QStringLiteral("dua");
+        s.ar = QStringLiteral("سطر %1").arg(i);
+        d.slides.push_back(s);
+    }
+    return d;
+}
+
+// The slideshow's keys, through the overlay's key map (the real one lives in app/slideshow, 4-3).
+class DeckOverlay : public Overlay {
+public:
+    DeckOverlay(appstate::AppState* st, QWidget* parent, bool withField = false)
+        : Overlay(QString::fromLatin1(ids::kSlideshow), level::kSlideshow, parent), st_(st) {
+        keys_.add({Qt::Key_Right, Qt::Key_Space, Qt::Key_PageDown}, QStringLiteral("next"), QStringLiteral("التالي"));
+        keys_.add({Qt::Key_Left, Qt::Key_PageUp}, QStringLiteral("prev"), QStringLiteral("السابق"));
+        keys_.add({Qt::Key_B, Qt::Key_Period}, QStringLiteral("blank"), QStringLiteral("إخفاء"));
+        if (withField) {
+            field = new QLineEdit(this);   // a "go to page" box inside the slideshow itself
+            field->setGeometry(10, 10, 200, 30);
+        }
+    }
+    const KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString& a) override {
+        ++handled;
+        if (a == QLatin1String("next")) st_->slideshowNext();
+        else if (a == QLatin1String("prev")) st_->slideshowPrev();
+        else if (a == QLatin1String("blank")) st_->slideshowBlank();
+        return true;
+    }
+    QLineEdit* field = nullptr;
+    int handled = 0;
+
+private:
+    appstate::AppState* st_;
+    KeyMap keys_;
+};
+
+class Panel : public Overlay {
+public:
+    Panel(const QString& id, int lvl, QWidget* parent, bool modal = false, bool refuseClose = false)
+        : Overlay(id, lvl, parent), modal_(modal), refuse_(refuseClose) {
+        search = new QLineEdit(this);
+        search->setGeometry(10, 10, 300, 30);
+        button = new QPushButton(QStringLiteral("x"), this);
+        button->setGeometry(10, 60, 100, 30);
+    }
+    QString exclusiveGroup() const override { return modal_ ? QString() : QStringLiteral("panel"); }
+    bool isModal() const override { return modal_; }
+    bool requestClose() override { return !refuse_; }
+    bool handleKey(QKeyEvent*) override {
+        ++keysSeen;
+        return false;
+    }
+    QLineEdit* search;
+    QPushButton* button;
+    int keysSeen = 0;
+
+private:
+    bool modal_, refuse_;
+};
+
+}  // namespace
+
+class TestAppOverlays : public QObject {
+    Q_OBJECT
+private:
+    static QStringList ids(ShellFixture& f) { return f.ov().openIds(); }
+
+private slots:
+    void typingInAFieldNeverReachesTheSlideshow() {
+        ShellFixture f;
+        f.start();
+        auto& st = f.rt->state();
+        QVERIFY(st.openDeck(makeDeck(3)).applied());
+        auto* deck = new DeckOverlay(&st, &f.win(), /*withField=*/true);
+        f.ov().open(deck);
+        QCOMPARE(f.ov().top(), deck);
+        // the field inside the slideshow itself has focus: Space, "b", ".", Left/Right all belong to the field
+        deck->field->setFocus();
+        QVERIFY(QApplication::focusWidget() == deck->field);
+        f.key(Qt::Key_Space);
+        f.key(Qt::Key_B);
+        f.key(Qt::Key_Period);
+        f.key(Qt::Key_Right);
+        f.key(Qt::Key_Left);
+        QCOMPARE(deck->field->text(), QStringLiteral(" b."));
+        QCOMPARE(deck->handled, 0);
+        QCOMPARE(st.slideshow().snapshot().page, 0);
+        QVERIFY(!st.slideshow().snapshot().blanked);
+        // the same keys with the focus on the overlay itself drive the slideshow
+        deck->setFocus();
+        f.key(Qt::Key_Right);
+        QCOMPARE(st.slideshow().snapshot().page, 1);
+        f.key(Qt::Key_Space);
+        QCOMPARE(st.slideshow().snapshot().page, 2);
+        f.key(Qt::Key_B);
+        QVERIFY(st.slideshow().snapshot().blanked);
+    }
+
+    void aPanelOnTopOwnsTheKeyboardNotTheSlideshowBelow() {
+        ShellFixture f;
+        f.start();
+        auto& st = f.rt->state();
+        QVERIFY(st.openDeck(makeDeck(3)).applied());
+        auto* deck = new DeckOverlay(&st, &f.win());
+        f.ov().open(deck);
+        auto* lib = new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win());
+        f.ov().open(lib);
+        QCOMPARE(f.ov().top(), lib);
+        lib->search->setFocus();
+        f.key(Qt::Key_Space);
+        f.key(Qt::Key_B);
+        f.key(Qt::Key_Right);
+        QCOMPARE(lib->search->text(), QStringLiteral(" b"));
+        QCOMPARE(st.slideshow().snapshot().page, 0);
+        QVERIFY(!st.slideshow().snapshot().blanked);
+        QCOMPARE(deck->handled, 0);
+        // a key with no field focused goes to the top overlay only
+        lib->setFocus();
+        f.key(Qt::Key_Right);
+        QCOMPARE(lib->keysSeen, 1);
+        QCOMPARE(deck->handled, 0);
+    }
+
+    void spaceOnAFocusedButtonClicksTheButtonNotTheOverlay() {
+        ShellFixture f;
+        f.start();
+        auto* lib = new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win());
+        f.ov().open(lib);
+        int clicks = 0;
+        connect(lib->button, &QPushButton::clicked, this, [&clicks] { ++clicks; });
+        lib->button->setFocus();
+        f.key(Qt::Key_Space);
+        QCOMPARE(clicks, 1);
+        QCOMPARE(lib->keysSeen, 0);
+    }
+
+    void escClosesExactlyOneLayer() {
+        ShellFixture f;
+        f.start();
+        auto& st = f.rt->state();
+        QVERIFY(st.openDeck(makeDeck(2)).applied());
+        auto* deck = new DeckOverlay(&st, &f.win());
+        f.ov().open(deck);
+        f.ov().open(new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win()));
+        // settings replaces the library (one "panel" group), the confirmation sits above settings
+        f.ov().open(new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win()));
+        auto* confirm = new Panel(QStringLiteral("confirm"), level::kModal, &f.win(), /*modal=*/true);
+        f.ov().open(confirm);
+        QCOMPARE(ids(f), (QStringList{"slideshow", "settings", "confirm"}));
+        // a text field with focus does not keep Esc to itself
+        confirm->search->setFocus();
+        f.key(Qt::Key_Escape);
+        QCOMPARE(ids(f), (QStringList{"slideshow", "settings"}));
+        f.key(Qt::Key_Escape);
+        QCOMPARE(ids(f), (QStringList{"slideshow"}));
+        f.key(Qt::Key_Escape);
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
+        f.key(Qt::Key_Escape);   // nothing open: nothing happens (and the app does not quit)
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
+        QVERIFY(f.win().isVisible());
+    }
+
+    void autoRepeatOfEscDoesNotCloseTheWholeStack() {
+        ShellFixture f;
+        f.start();
+        f.ov().open(new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win()));
+        f.ov().open(new Panel(QStringLiteral("confirm"), level::kModal, &f.win(), true));
+        QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : &f.win();
+        for (int i = 0; i < 5; ++i) {
+            QKeyEvent rep(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), /*autorep=*/true);
+            QApplication::sendEvent(target, &rep);
+        }
+        QCOMPARE(f.ov().count(), 2);
+        f.key(Qt::Key_Escape);
+        QCOMPARE(f.ov().count(), 1);
+    }
+
+    void stackOrderIsByLevelNotByOpeningOrder() {
+        ShellFixture f;
+        f.start();
+        auto& st = f.rt->state();
+        QVERIFY(st.openDeck(makeDeck(2)).applied());
+        f.ov().open(new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win()));
+        f.ov().open(new DeckOverlay(&st, &f.win()));   // opened later, but a lower level
+        QCOMPARE(ids(f), (QStringList{"slideshow", "settings"}));
+        QCOMPARE(f.ov().top()->overlayId(), QStringLiteral("settings"));
+    }
+
+    void anOverlayThatRefusesToCloseKeepsTheNewcomerOut() {
+        ShellFixture f;
+        f.start();
+        f.ov().open(new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win(), false, /*refuse=*/true));
+        QVERIFY(f.ov().open(new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win())) == nullptr);
+        QCOMPARE(ids(f), (QStringList{"settings"}));
+        f.key(Qt::Key_Escape);   // refuses too: still open
+        QCOMPARE(ids(f), (QStringList{"settings"}));
+    }
+
+    void functionKeysToggleTheirOverlayAndAModalSwallowsThem() {
+        ShellFixture f;
+        f.start();
+        f.ov().registerFactory(QString::fromLatin1(ids::kSettings), [](QWidget* p) -> Overlay* { return new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, p); });
+        f.key(Qt::Key_F3);
+        QCOMPARE(ids(f), (QStringList{"settings"}));
+        f.key(Qt::Key_F3);
+        QCOMPARE(ids(f), QStringList());
+        f.key(Qt::Key_F4);   // no factory for the library: nothing happens
+        QCOMPARE(ids(f), QStringList());
+        // the quit dialog is modal: F3 does not open settings behind or above it
+        f.win().requestQuit();
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        f.key(Qt::Key_F3);
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+    }
+
+    void escWithNoOverlayGoesToTheBaseHandlerOnly() {
+        ShellFixture f;
+        f.start();
+        int base = 0;
+        f.win().keys()->setBaseHandler([&base](QKeyEvent*) {
+            ++base;
+            return true;
+        });
+        f.key(Qt::Key_Space);
+        QCOMPARE(base, 1);
+        f.ov().open(new Panel(QString::fromLatin1(ids::kLibrary), level::kLibrary, &f.win()));
+        f.key(Qt::Key_Space);   // an overlay is open: the wall does not get it
+        QCOMPARE(base, 1);
+    }
+
+    // ---- close interception and the PIN gate -------------------------------------------------------------------------------------
+
+    void closeRequestOpensTheConfirmationAndNeverCloses() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(!f.win().close());   // ignored
+        QVERIFY(f.win().isVisible());
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Confirm);
+        QVERIFY(f.exits.empty());
+        // Enter cancels by default
+        f.key(Qt::Key_Return);
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
+        // Left selects "stop", Enter confirms it
+        f.win().close();
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.exits, (std::vector<int>{0}));
+    }
+
+    void escCancelsTheQuitDialog() {
+        ShellFixture f;
+        f.start();
+        f.win().close();
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        f.key(Qt::Key_Escape);
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
+    }
+
+    void aWrongPinNeverQuitsAndTheRightOneDoes() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Pin);
+        // short entry: Enter does nothing
+        f.typeAscii(QStringLiteral("24"));
+        f.key(Qt::Key_Return);
+        QVERIFY(f.exits.empty());
+        QVERIFY(q->message().isEmpty());
+        f.key(Qt::Key_Backspace);
+        f.key(Qt::Key_Backspace);
+        QCOMPARE(q->pad()->pin(), QString());
+        // wrong
+        f.typeAscii(QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QVERIFY(f.exits.empty());
+        QVERIFY2(!q->message().isEmpty(), "a wrong PIN must say so");
+        QVERIFY2(q->message().contains(strings::wrongPinAttemptsLeft(4)), qPrintable(q->message()));
+        QCOMPARE(q->pad()->pin(), QString());   // the entry is cleared
+        // right, typed with an Arabic keyboard layout (Arabic-Indic digits)
+        const QString indic = QString::fromUtf16(u"٢٤٦٨");
+        for (int i = 0; i < 4; ++i) f.keyText(Qt::Key_2 + 2 * i, indic.mid(i, 1));
+        QCOMPARE(q->pad()->pin(), QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.exits, (std::vector<int>{0}));
+    }
+
+    void lockoutBlocksEvenTheRightPin() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        for (int i = 0; i < 12 && f.rt->secrets().pinLockedForMs() == 0; ++i) {
+            q->submitPin(QStringLiteral("0000"));
+        }
+        QVERIFY(f.rt->secrets().pinLockedForMs() > 0);
+        QVERIFY(!q->submitPin(QStringLiteral("2468")));
+        QVERIFY(f.exits.empty());
+        QVERIFY(!q->message().isEmpty());
+    }
+
+    void anUnreadableSecretsFileFailsClosed() {
+        ShellFixture f;
+        f.start({}, [](const QString& dir) {
+            QFile file(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{ this is not json");
+        });
+        QCOMPARE(f.rt->secrets().pinState(), security::PinState::Unavailable);
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Unavailable);
+        QVERIFY(!q->message().isEmpty());
+        f.key(Qt::Key_Return);   // "try again" re-reads: still unreadable
+        f.typeAscii(QStringLiteral("1234"));
+        f.key(Qt::Key_Return);
+        QVERIFY(f.exits.empty());
+        QVERIFY(f.ov().isOpen(QStringLiteral("quit")));
+    }
+
+    void theLauncherQuitPathNeedsNoPin() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().quitNow(76);
+        QCOMPARE(f.exits, (std::vector<int>{76}));
+        QVERIFY(f.win().quitting());
+        f.win().close();   // once quitting, a close is accepted
+    }
+
+    // ---- toasts, idle -----------------------------------------------------------------------------------------------------------
+
+    void toastNewestWinsAndSameKeyRefreshes() {
+        ShellFixture f;
+        f.start();
+        auto& t = *f.win().toasts();
+        ToastSpec a;
+        a.key = QStringLiteral("a");
+        a.title = QStringLiteral("أ");
+        a.durationMs = 60000;
+        t.post(a);
+        QVERIFY(t.isShowing());
+        QCOMPARE(t.currentKey(), QStringLiteral("a"));
+        ToastSpec b = a;
+        b.key = QStringLiteral("b");
+        t.post(b);
+        QCOMPARE(t.currentKey(), QStringLiteral("b"));
+        b.title = QStringLiteral("ب");
+        t.post(b);   // same key: refreshed, still one toast
+        QCOMPARE(t.current()->title, QStringLiteral("ب"));
+        t.dismiss(QStringLiteral("a"));   // not the visible one: no effect
+        QVERIFY(t.isShowing());
+        t.dismiss(QStringLiteral("b"));
+        QVERIFY(!t.isShowing());
+    }
+
+    void toastTimesOutClickDismissesAndActionRuns() {
+        ShellFixture f;
+        f.start();
+        auto& t = *f.win().toasts();
+        ToastSpec s;
+        s.key = QStringLiteral("k");
+        s.title = QStringLiteral("رسالة");
+        s.durationMs = 80;
+        t.post(s);
+        QTRY_VERIFY_WITH_TIMEOUT(!t.isShowing(), 2000);
+        s.durationMs = 0;
+        t.post(s);
+        QTest::qWait(150);
+        QVERIFY(t.isShowing());   // sticky
+        QVERIFY(t.remainingMs() < 0);
+        QTest::mouseClick(&t, Qt::LeftButton, Qt::NoModifier, QPoint(t.width() / 2, t.height() / 2));
+        QVERIFY(!t.isShowing());
+        bool undone = false;
+        s.actionLabel = QStringLiteral("تراجع");
+        s.action = [&undone] { undone = true; };
+        t.post(s);
+        QTest::mouseClick(&t, Qt::LeftButton, Qt::NoModifier, QPoint(40, t.height() / 2));
+        QVERIFY(undone);
+        QVERIFY(!t.isShowing());
+    }
+
+    void friendlyErrorsComeFromTheCatalogue() {
+        const ToastSpec s = ErrorPresenter::specFor("security.pin_wrong");
+        const errors::ErrorInfo info = errors::describe("security.pin_wrong");
+        QVERIFY(!info.title.isEmpty());
+        QCOMPARE(s.title, info.title);
+        QCOMPARE(s.hint, info.hint);
+        QCOMPARE(s.kind, ToastSpec::Kind::Error);
+        QVERIFY(s.footer.contains(errors::supportNumberText(info.supportNumber)));
+        QVERIFY2(s.footer.contains(QChar(0x2066)) && s.footer.contains(QChar(0x2069)), "the Latin support number is an LTR isolate");
+        // an unknown code still gives a friendly toast (9000), never a developer message
+        const ToastSpec u = ErrorPresenter::specFor("nope.unknown");
+        QVERIFY(!u.title.isEmpty());
+        QVERIFY(u.footer.contains(QStringLiteral("9000")));
+    }
+
+    void idleWatchFiresOnceAndWakesOnActivity() {
+        IdleMonitor mon;
+        IdleWatch* w = mon.watch(60);
+        QSignalSpy idle(w, &IdleWatch::becameIdle), active(w, &IdleWatch::becameActive);
+        QTRY_COMPARE_WITH_TIMEOUT(idle.count(), 1, 2000);
+        QVERIFY(w->idle());
+        QTest::qWait(150);
+        QCOMPARE(idle.count(), 1);   // once, not repeatedly
+        mon.noteActivity();
+        QCOMPARE(active.count(), 1);
+        QVERIFY(!w->idle());
+        w->setHeld(true);
+        QTest::qWait(200);
+        QVERIFY2(!w->idle(), "a held watch (a focused field) never idles");
+    }
+};
+
+QTEST_MAIN(TestAppOverlays)
+#include "test_app_overlays.moc"

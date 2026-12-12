@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/mithnah/fonts">
+    <file alias="ScheherazadeNew-Regular.ttf">data/ScheherazadeNew-Regular.ttf</file>
+    <file alias="NotoNaskhArabic-Regular.ttf">data/NotoNaskhArabic-Regular.ttf</file>
+    <file alias="OFL-ScheherazadeNew.txt">data/OFL-ScheherazadeNew.txt</file>
+    <file alias="OFL-NotoNaskhArabic.txt">data/OFL-NotoNaskhArabic.txt</file>
+  </qresource>
+</RCC>

@@ -91,6 +91,30 @@ mithnah_add_unit_test(test_prayer_golden SOURCES golden.cpp helpers.cpp TIMEOUT 
   apply them. A shared file (`CMakeLists.txt`, `cmake/`, `core/CMakeLists.txt`, `tests/CMakeLists.txt`, `ci.yml`) is changed only by the work order that owns it.
 - A module that needs another module writes `target_link_libraries(mithnah_hijri PUBLIC mithnah_time)` in its own CMakeLists (order of `add_subdirectory` does not matter).
 
+**The app (`app/`, work order 4-1).** `app/CMakeLists.txt` discovers sub-libraries the same way: every `app/<dir>/CMakeLists.txt` is added (glob, sorted,
+`CONFIGURE_DEPENDS`; the directory name must be lower_snake) and must define the target `mithnah_app_<dir>`, normally with
+```cmake
+# app/slideshow/CMakeLists.txt
+mithnah_add_app_module(slideshow SOURCES slideshow_overlay.cpp pages.cpp LIBRARIES mithnah_app_shell mithnah_app_text FEATURE)
+```
+`mithnah_add_app_module` builds the static library `mithnah_app_<dir>` (include root `app/`, so `#include "shell/overlay.h"`; links `mithnah_core` and `Qt5::Widgets`; same warning and fp flags) and the executable `mithnah` links every discovered module. A library is a **feature** when its module is
+built with `FEATURE` and defines `void mithnah::app::registerFeature_<dir>(mithnah::shell::FeatureHost& host);` (a generated `feature_table.cpp` calls the
+features in directory-name order, after the shell is built and before the wall is chosen). A feature uses the `FeatureHost` it is handed (clock, files,
+logger, config, secrets, session, `AppState`, theme, `OverlayManager`, `ToastHost`, `KeyRouter`, `IdleMonitor`) and registers: overlay factories
+(`host.overlays().registerFactory("settings", ...)`; the well-known ids are in `shell/overlay.h`), global keys (`host.keys().bindToggle(...)`), the wall
+(`host.setWallFactory(...)`), and connections to `AppState::changed` / `ConfigStore::changed`. Rules every feature follows: (1) no key listener of its own
+(an overlay declares a `KeyMap`; `KeyRouter` is the only filter, so typing in a field never reaches the slideshow and Esc closes exactly one layer);
+(2) no `QTimer` that fires without a reason (idle gate; use `IdleWatch` / a timer to the next real event); (3) text only through `text::layoutText`
+(policy line boxes, bundled fonts, Arabic-Indic digits via `text/arabic_digits.h`), colours and sizes only from `theme::` (`ThemeController`, `Metrics`);
+(4) user-visible strings of a module in one table; errors shown through `ErrorPresenter` (catalogue text + support number), never a raw message;
+(5) no Qt private headers. App tests live in `tests/unit/app_<area>/` (they link the `mithnah_app_*` libraries, not the exe) and use `shell/AppRuntime`
+with a temp data folder, a `FakeClock` and an offscreen platform; send keys through the window (`QTest::keyClick(window->windowHandle(), ...)`), never by calling the router.
+
+**Visual tests (`tests/visual/<dir>/`).** `tests/CMakeLists.txt` (a shared file) discovers `tests/unit/*` only, so a visual test directory is pulled in from the
+`CMakeLists.txt` of its owner's `tests/unit/<dir>/` with `add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/<dir>" "${CMAKE_CURRENT_BINARY_DIR}/visual_<dir>")`
+(4-1 does this for `tests/visual/text`; a later work order that owns `tests/CMakeLists.txt` may replace it by a glob). A test that needs the real content pack
+builds its own copy with `tools/content/pack.py pack content/decks -o <build dir>/<name>.pack --no-validate` (custom command in its own directory).
+
 ## 3. Error handling (decision: no exceptions across module boundaries)
 - **We do not throw.** Own code reports failure with return values: `bool` + out-parameter, `std::optional<T>`, or a small result struct
   carrying an error code and a developer-facing message. Public APIs never rely on a caller catching.

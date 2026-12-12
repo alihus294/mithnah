@@ -1,0 +1,139 @@
+#include "shell/main_window.h"
+
+#include <QApplication>
+#include <QCloseEvent>
+#include <QGuiApplication>
+#include <QPaintEvent>
+#include <QTimer>
+
+#include "shell/quit_dialog.h"
+#include "shell/strings_ar.h"
+
+namespace mithnah::shell {
+
+MainWindow::MainWindow(theme::ThemeController* theme, const common::Clock* clock, security::SecretsStore* secrets, QWidget* parent)
+    : QWidget(parent, Qt::Window | Qt::FramelessWindowHint),
+      theme_(theme),
+      clock_(clock),
+      secrets_(secrets),
+      overlays_(new OverlayManager(this, this)),
+      toasts_(new ToastHost(theme, this)),
+      errors_(toasts_),
+      router_(new KeyRouter(overlays_, this, this)),
+      idle_(new IdleMonitor(this)),
+      menu_(new FloatingMenu(overlays_, theme, idle_, this)) {
+    setWindowTitle(QStringLiteral("Mithnah"));
+    setLayoutDirection(Qt::RightToLeft);
+    setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    setAutoFillBackground(false);
+    setMouseTracking(true);
+
+    overlays_->registerFactory(QString::fromLatin1(ids::kQuit), [this](QWidget* parent) -> Overlay* {
+        return new QuitDialog(secrets_, theme_, [this] { quitNow(0); }, parent);
+    });
+    menu_->attach();
+    registerDefaultBindings();
+    router_->install();
+    idle_->install();
+    qApp->installEventFilter(this);  // first-paint detection; removes itself
+
+    IdleWatch* cursorWatch = idle_->watch(10000);
+    connect(cursorWatch, &IdleWatch::becameIdle, this, [this] {
+        cursorHidden_ = true;
+        setCursor(Qt::BlankCursor);
+    });
+    connect(cursorWatch, &IdleWatch::becameActive, this, [this] {
+        cursorHidden_ = false;
+        unsetCursor();
+    });
+    connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
+    toasts_->raise();
+    menu_->show();
+}
+
+MainWindow::~MainWindow() {
+    qApp->removeEventFilter(this);
+}
+
+void MainWindow::registerDefaultBindings() {
+    router_->bindToggle(Qt::Key_F1, QString::fromLatin1(ids::kHelp), QStringLiteral("المساعدة"));
+    router_->bindToggle(Qt::Key_F3, QString::fromLatin1(ids::kSettings), strings::menuSettings());
+    router_->bindToggle(Qt::Key_F4, QString::fromLatin1(ids::kLibrary), strings::menuLibrary());
+    router_->bindToggle(Qt::Key_F5, QString::fromLatin1(ids::kTracker), strings::menuTracker());
+}
+
+void MainWindow::setWall(QWidget* wall) {
+    if (wall_) {
+        wall_->hide();
+        wall_->deleteLater();
+    }
+    wall_ = wall;
+    if (!wall_) return;
+    wall_->setParent(this);
+    wall_->setGeometry(rect());
+    wall_->lower();
+    wall_->show();
+    update();
+}
+
+void MainWindow::showWall(bool fullscreen, const QSize& size) {
+    if (fullscreen) {
+        showFullScreen();
+    } else {
+        resize(size);
+        show();
+    }
+    setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::relayoutAll() {
+    if (wall_) wall_->setGeometry(rect());
+    overlays_->relayout();
+    menu_->relayout();
+    toasts_->relayout();
+}
+
+void MainWindow::resizeEvent(QResizeEvent* e) {
+    QWidget::resizeEvent(e);
+    relayoutAll();
+}
+
+void MainWindow::requestQuit() { overlays_->open(QString::fromLatin1(ids::kQuit)); }
+
+void MainWindow::quitNow(int exitCode) {
+    allowClose_ = true;
+    emit quitRequested(exitCode);
+    if (exit_) exit_(exitCode);
+    else QCoreApplication::exit(exitCode);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    // A session end (logoff/shutdown) must not be blocked by a PIN prompt nobody can answer.
+    if (allowClose_ || qGuiApp->isSavingSession()) {
+        event->accept();
+        return;
+    }
+    event->ignore();
+    requestQuit();
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* event) {
+    // Keys are the router's business. Whatever reaches here was not consumed by anyone: it is ignored on purpose.
+    event->ignore();
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (!firstPaintSeen_ && event->type() == QEvent::Paint) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (w && (w == this || isAncestorOf(w))) {
+            firstPaintSeen_ = true;
+            qApp->removeEventFilter(this);
+            // the paint event is delivered right after this filter returns: the zero-timer fires once it (and the rest of the flush) is done
+            QTimer::singleShot(0, this, [this] { emit firstPaint(); });
+        }
+    }
+    return false;
+}
+
+}  // namespace mithnah::shell

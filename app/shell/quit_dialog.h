@@ -1,0 +1,72 @@
+// The quit guard (work order 4-1: "close interception with PIN"; spec-renderer-1 "Kiosk unlock modal"; old defect C4: the PIN check was
+// async and not awaited, so ANY PIN quit the app; C7: kioskLock was dead).
+//
+// Closing the window (Alt+F4, the menu's last item, the launcher's quit request is separate and PIN-free) opens this dialog at the top
+// level. The mode follows the secrets store:
+//   NotSet        "هل تريد إيقاف التطبيق؟" with "نعم، إيقاف" / "إلغاء"; cancel is the default (Enter cancels, Left selects stop)
+//   Set           PIN prompt with an on-screen keypad; the check is SecretsStore::authorize(), synchronous and counted, so a wrong PIN, a
+//                 lockout and a busy store each show their own catalogue message and nothing quits
+//   Unavailable   secrets.json cannot be trusted or read: FAIL CLOSED, nothing quits; a "try again" button re-reads the store (phase 4-6
+//                 ruling 7: friendly message, retry scheduled by the store)
+// quitNow() is called exactly once, only after a granted PIN or an explicit confirmation when no PIN is set.
+#pragma once
+
+#include <QString>
+
+#include <functional>
+
+#include "security/secrets_store.h"
+#include "shell/overlay.h"
+#include "shell/pin_pad.h"
+#include "theme/theme_controller.h"
+
+namespace mithnah::shell {
+
+class QuitDialog : public Overlay {
+    Q_OBJECT
+public:
+    enum class Mode { Confirm, Pin, Unavailable };
+
+    QuitDialog(security::SecretsStore* secrets, theme::ThemeController* theme, std::function<void()> quitNow, QWidget* parent);
+
+    Mode mode() const { return mode_; }
+    /// The line under the prompt (wrong PIN, lockout, store problem); empty when there is none.
+    const QString& message() const { return message_; }
+    PinPad* pad() { return pad_; }
+
+    /// Confirm mode: the "stop" button.
+    void confirmStop();
+    /// Pin mode: checks `pin` now (the "stop" button, Enter). Returns true when the app is quitting.
+    bool submitPin(const QString& pin);
+    /// Unavailable mode: reads the store again; the dialog changes mode when it became usable.
+    void retry();
+
+    bool isModal() const override { return true; }
+    bool handleKey(QKeyEvent* event) override;
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void showEvent(QShowEvent*) override;
+
+private:
+    struct Layout {
+        QRect card, title, body, hint, message, pad, primary, secondary;
+    };
+    Layout computeLayout() const;
+    void refreshMode();
+    void applyResult(const security::PinResult& result);
+    void activatePrimary();
+
+    security::SecretsStore* secrets_;
+    theme::ThemeController* theme_;
+    std::function<void()> quitNow_;
+    PinPad* pad_;
+    Mode mode_ = Mode::Confirm;
+    QString message_;
+    bool stopSelected_ = false;  ///< Confirm mode: which button Enter activates (cancel by default)
+    bool quitting_ = false;
+};
+
+}  // namespace mithnah::shell

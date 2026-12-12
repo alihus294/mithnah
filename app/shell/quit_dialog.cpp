@@ -1,0 +1,234 @@
+#include "shell/quit_dialog.h"
+
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+#include "errors/catalogue.h"
+#include "shell/paint_util.h"
+#include "shell/strings_ar.h"
+
+namespace mithnah::shell {
+
+QuitDialog::QuitDialog(security::SecretsStore* secrets, theme::ThemeController* theme, std::function<void()> quitNow, QWidget* parent)
+    : Overlay(QString::fromLatin1(ids::kQuit), level::kCritical, parent),
+      secrets_(secrets),
+      theme_(theme),
+      quitNow_(std::move(quitNow)),
+      pad_(new PinPad(theme, this)) {
+    connect(pad_, &PinPad::changed, this, [this](int) { update(); });
+    refreshMode();
+}
+
+void QuitDialog::refreshMode() {
+    message_.clear();
+    pad_->clear();
+    switch (secrets_->pinState()) {
+        case security::PinState::NotSet: mode_ = Mode::Confirm; break;
+        case security::PinState::Set: mode_ = Mode::Pin; break;
+        case security::PinState::Unavailable: {
+            mode_ = Mode::Unavailable;
+            // authorize() on an unavailable store is denied without counting anything and says why (storage.transient: busy, retry)
+            const security::PinResult r = secrets_->authorize(QString());
+            message_ = errors::describe(r.code).title;
+            break;
+        }
+    }
+    pad_->setVisible(mode_ == Mode::Pin);
+    stopSelected_ = false;
+    update();
+}
+
+void QuitDialog::showEvent(QShowEvent*) { refreshMode(); }
+
+void QuitDialog::confirmStop() {
+    if (mode_ != Mode::Confirm || quitting_) return;
+    // the PIN may have been set since the dialog opened: re-check, never trust the mode shown
+    if (secrets_->pinState() != security::PinState::NotSet) {
+        refreshMode();
+        return;
+    }
+    quitting_ = true;
+    quitNow_();
+}
+
+void QuitDialog::applyResult(const security::PinResult& r) {
+    if (r.granted()) {
+        quitting_ = true;
+        quitNow_();
+        return;
+    }
+    pad_->clear();
+    switch (r.outcome) {
+        case security::PinOutcome::Wrong:
+            if (r.attemptsLeft > 0) message_ = errors::describe(r.code).title + QStringLiteral(" — ") + strings::wrongPinAttemptsLeft(r.attemptsLeft);
+            else message_ = strings::lockedForMinutes(std::max<int>(1, static_cast<int>(std::ceil(r.retryAfterMs / 60000.0))));
+            break;
+        case security::PinOutcome::Locked:
+            message_ = strings::lockedForMinutes(std::max<int>(1, static_cast<int>(std::ceil(r.retryAfterMs / 60000.0))));
+            break;
+        case security::PinOutcome::Unavailable:
+        case security::PinOutcome::StorageError:
+        case security::PinOutcome::BadFormat:
+        case security::PinOutcome::NotSet:
+        default: {
+            const errors::ErrorInfo info = errors::describe(r.code);
+            message_ = info.title;
+            break;
+        }
+    }
+    update();
+}
+
+bool QuitDialog::submitPin(const QString& rawPin) {
+    if (mode_ != Mode::Pin || quitting_) return false;
+    const QString pin = PinPad::normalizeDigits(rawPin);
+    if (pin.size() < security::kPinMinDigits) return false;
+    applyResult(secrets_->authorize(pin));
+    return quitting_;
+}
+
+void QuitDialog::retry() {
+    if (mode_ != Mode::Unavailable) return;
+    secrets_->retryIfDue();
+    refreshMode();
+}
+
+void QuitDialog::activatePrimary() {
+    switch (mode_) {
+        case Mode::Confirm: confirmStop(); break;
+        case Mode::Pin: submitPin(pad_->pin()); break;
+        case Mode::Unavailable: retry(); break;
+    }
+}
+
+bool QuitDialog::handleKey(QKeyEvent* e) {
+    switch (mode_) {
+        case Mode::Confirm:
+            if (e->key() == Qt::Key_Left) stopSelected_ = true;
+            else if (e->key() == Qt::Key_Right) stopSelected_ = false;
+            else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter || e->key() == Qt::Key_Space) {
+                if (stopSelected_) confirmStop();
+                else emit closeRequested();
+            } else return true;  // modal: swallow everything else
+            update();
+            return true;
+        case Mode::Pin:
+            if (e->key() == Qt::Key_Backspace) pad_->backspace();
+            else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) submitPin(pad_->pin());
+            else if (!e->text().isEmpty()) pad_->typeCharacter(e->text());
+            return true;
+        case Mode::Unavailable:
+            if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) retry();
+            return true;
+    }
+    return true;
+}
+
+QuitDialog::Layout QuitDialog::computeLayout() const {
+    const theme::Metrics m = theme_->metrics(size());
+    Layout l;
+    const int pad = static_cast<int>(m.px(theme::space::k6));
+    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(mode_ == Mode::Pin ? 1000 : 1200)));
+    const int inner = cardW - 2 * pad;
+    const theme::Palette& pal = theme_->palette();
+    auto st = [&](double design, QColor c) { return text::uiStyle(static_cast<int>(m.textPx(design)), c); };
+    int y = pad;
+    const bool pin = mode_ == Mode::Pin;
+    const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
+    const QString body = mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
+    auto place = [&](QRect* r, const QString& s, double design, QColor c) {
+        const int h = static_cast<int>(measureTextBlock(s, st(design, c), inner));
+        *r = QRect(pad, y, inner, h);
+        y += h;
+    };
+    place(&l.title, title, theme::type::kTitle, pal.textPrimary);
+    place(&l.body, body, theme::type::kBody, pal.textSecondary);
+    place(&l.hint, pin ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
+    place(&l.message, message_, theme::type::kSmall, pal.dangerText);
+    y += pad / 2;
+    const int bh = static_cast<int>(m.px(110));
+    if (pin) {
+        // the keypad takes what is left of the window, never more than its design size (a 720 p window still shows the buttons)
+        const int fixedBelow = pad / 2 + bh + pad;
+        const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
+        const int ph = std::max(static_cast<int>(m.px(240)), std::min(static_cast<int>(m.px(640)), room));
+        const int pw = ph * 520 / 640;
+        l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
+        y += ph + pad / 2;
+    }
+    const int bw = (inner - pad) / 2;
+    // RTL reading order: the first button (cancel) sits at the right
+    l.secondary = QRect(pad + inner - bw, y, bw, bh);
+    l.primary = QRect(pad, y, bw, bh);
+    y += bh + pad;
+    l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
+    return l;
+}
+
+void QuitDialog::resizeEvent(QResizeEvent*) {
+    const Layout l = computeLayout();
+    pad_->setGeometry(l.pad.translated(l.card.topLeft()));
+}
+
+void QuitDialog::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size());
+    const Layout l = computeLayout();
+    pad_->setGeometry(l.pad.translated(l.card.topLeft()));
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), pal.scrim);
+    p.setBrush(pal.bgRaised);
+    p.setPen(QPen(pal.hairlineBright, 2));
+    p.drawRoundedRect(l.card, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
+    auto st = [&](double design, QColor c) {
+        text::TextStyle s = text::uiStyle(static_cast<int>(m.textPx(design)), c);
+        s.align = Qt::AlignHCenter;
+        return s;
+    };
+    const QPoint o = l.card.topLeft();
+    const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
+    const QString body = mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
+    drawTextBlock(&p, title, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title).translated(o));
+    drawTextBlock(&p, body, st(theme::type::kBody, pal.textSecondary), QRectF(l.body).translated(o));
+    if (mode_ == Mode::Pin) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
+    drawTextBlock(&p, message_, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
+
+    auto button = [&](const QRect& r, const QString& label, bool primary, bool selected) {
+        const QRect rr = r.translated(o);
+        p.setPen(QPen(selected ? pal.accentBright : pal.hairline, selected ? 4 : 2));
+        p.setBrush(primary ? pal.danger : pal.bgSurface);
+        p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(rr));
+    };
+    switch (mode_) {
+        case Mode::Confirm:
+            button(l.secondary, strings::cancel(), false, !stopSelected_);
+            button(l.primary, strings::quitConfirmYes(), true, stopSelected_);
+            break;
+        case Mode::Pin:
+            button(l.secondary, strings::cancel(), false, false);
+            button(l.primary, strings::quitPinStop(), true, pad_->pin().size() >= security::kPinMinDigits);
+            break;
+        case Mode::Unavailable:
+            button(l.secondary, strings::cancel(), false, false);
+            button(l.primary, strings::tryAgain(), false, true);
+            break;
+    }
+}
+
+void QuitDialog::mousePressEvent(QMouseEvent* e) {
+    const Layout l = computeLayout();
+    const QPoint pt = e->pos() - l.card.topLeft();
+    if (l.secondary.contains(pt)) {
+        emit closeRequested();
+    } else if (l.primary.contains(pt)) {
+        activatePrimary();
+    }
+}
+
+}  // namespace mithnah::shell

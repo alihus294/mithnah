@@ -1,0 +1,6 @@
+# LeakSanitizer suppressions for the app_shell widget tests (ASan build only). Qt 5.15's offscreen platform plugin never frees its
+# QOffscreenScreen (and fontconfig keeps its caches) at exit: the same 9 allocations / 656 bytes in every test that creates a QApplication,
+# including test_app_fonts, which has no code of ours in the stack (checked: every frame is libQt5Core/libQt5Gui/libqoffscreen/libfontconfig).
+# Nothing of ours is suppressed: leaks from mithnah code keep failing the test.
+leak:libqoffscreen.so
+leak:libfontconfig.so

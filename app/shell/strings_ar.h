@@ -1,0 +1,39 @@
+// UI strings of the shell, in ONE table (CONVENTIONS section 7). Arabic only; numbers are Arabic-Indic (text::toArabicIndic), the support
+// code is the one Latin-digit item (errors/catalogue.h). Wording follows the old app (spec-renderer-1: kiosk unlock, FloatingMenu, ErrorToast).
+// `all()` lists every string (with sample numbers) so a test can prove the UI font has a glyph for each.
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+namespace mithnah::shell::strings {
+
+QString menuTrigger();               // القائمة
+QString menuHint();
+QString menuSettings();
+QString menuLibrary();
+QString menuFavourites();
+QString menuTracker();
+QString menuPairing();
+QString menuHelp();
+QString menuQuit();
+
+QString quitConfirmTitle();          // إغلاق التطبيق
+QString quitConfirmText();           // هل تريد إيقاف التطبيق؟
+QString quitConfirmYes();            // نعم، إيقاف
+QString quitPinTitle();              // قفل التطبيق
+QString quitPinText();               // أدخل رمز PIN لإيقاف التطبيق
+QString quitPinHint();               // ٤ إلى ٨ أرقام
+QString quitPinStop();               // إيقاف
+QString cancel();                    // إلغاء
+QString tryAgain();
+QString wrongPinAttemptsLeft(int attemptsLeft);
+QString lockedForMinutes(int minutes);
+QString backspaceLabel();
+QString supportCodeLabel();          // رمز الدعم
+QString toastDismiss();
+QString placeholderTitle();
+
+QStringList all();
+
+}  // namespace mithnah::shell::strings
