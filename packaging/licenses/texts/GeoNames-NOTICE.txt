@@ -1,0 +1,16 @@
+GeoNames - attribution notice
+=============================
+
+The offline city list of Mithnah (app\content\data\cities.json: names, countries,
+coordinates, time zones, populations) is derived from the GeoNames geographical
+database.
+
+  Place data: GeoNames (https://www.geonames.org), licensed under the
+  Creative Commons Attribution 4.0 International licence (CC BY 4.0),
+  https://creativecommons.org/licenses/by/4.0/ . The full legal text is in
+  CC-BY-4.0.txt in this folder.
+
+Changes made: the records were filtered, de-duplicated, given Arabic display names
+and written in the compact format of cities.json. The exact source files (URL and
+SHA-256 of each GeoNames dump, retrieved 2026-12-11) are recorded in cities.json
+("source") and in tools/content/geonames-sources.json of the project source code.

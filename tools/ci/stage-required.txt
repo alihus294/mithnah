@@ -1,0 +1,33 @@
+# Files the shipped tree must contain, relative to the staged folder (tools/ci/check_stage.py, run by ci.yml and release.yml right after stage.ps1).
+# The checker ALSO compares app/content/data and app/content/tz with the source tree byte for byte and checks the licence texts of
+# packaging/licenses/manifest.json, so this list only names what a comparison cannot: the programs, the Qt/MinGW runtime, the pack, and the
+# data files the app reads by name. tests/unit/ci_tools (test_check_stage.py) fails when app/, core/ or remote/ read a content/data file
+# that is not listed here.
+launcher.exe
+app/mithnah.exe
+app/platforms/qwindows.dll
+app/Qt5Core.dll
+app/Qt5Gui.dll
+app/Qt5Widgets.dll
+app/Qt5Network.dll
+app/Qt5WebSockets.dll
+app/libgcc_s_dw2-1.dll
+app/libstdc++-6.dll
+app/libwinpthread-1.dll
+
+# the content folder the app resolves as <folder of mithnah.exe>/content (app/wall/wall_data.cpp, app/library/content_paths.cpp, app/onboarding/hub.cpp)
+app/content/content.pack
+app/content/data/regions.json
+app/content/data/events.json
+app/content/data/cities.json
+app/content/data/display-order.json
+app/content/data/aliases.json
+app/content/data/tasbih.json
+app/content/data/auto-content.json
+app/content/tz/manifest.json
+
+# licence notices (the full list comes from packaging/licenses/manifest.json; these are the ones the LGPL obliges us to ship)
+app/licenses/NOTICES.txt
+app/licenses/Source-offer.txt
+app/licenses/Qt-LGPL-3.0.txt
+app/licenses/GPL-3.0.txt

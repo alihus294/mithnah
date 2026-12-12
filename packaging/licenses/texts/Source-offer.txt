@@ -1,0 +1,50 @@
+Mithnah - source code of the LGPL / GPL components (written offer)
+====================================================================
+
+Mithnah is released under the MIT License (Mithnah-MIT.txt). It ships with parts
+that are licensed under the GNU Lesser General Public License version 3 (Qt) and
+the GNU General Public License version 3 with the GCC Runtime Library Exception
+(the GCC runtime libraries). This file tells you where the source code of those
+parts is and how you can replace them.
+
+1. Qt 5.15.2  (LGPL-3.0, see Qt-LGPL-3.0.txt and GPL-3.0.txt)
+   Shipped files: app\Qt5Core.dll, Qt5Gui.dll, Qt5Widgets.dll, Qt5Network.dll,
+   Qt5WebSockets.dll and app\platforms\qwindows.dll (and the other Qt plugins in
+   app\). They are the UNMODIFIED official Qt 5.15.2 binaries for MinGW 8.1
+   (32 bit) published by The Qt Company on download.qt.io. Mithnah loads them as
+   shared libraries (DLLs); it is not linked statically with Qt.
+   The complete corresponding source code of Qt 5.15.2:
+     https://download.qt.io/archive/qt/5.15/5.15.2/single/qt-everywhere-src-5.15.2.tar.xz
+     SHA-256 published by The Qt Company, from
+     https://download.qt.io/archive/qt/5.15/5.15.2/single/qt-everywhere-src-5.15.2.tar.xz.sha256 :
+     3a530d1b243b5dec00bc54937455471aaa3e56849d2593edb8ded07228202240
+   Git: https://code.qt.io/cgit/qt/qtbase.git/ (tag v5.15.2)
+   Qt contains third-party components with their own licences; their notices are in
+   this folder (Qt-bundled-*.txt).
+
+2. GCC runtime libraries 8.1.0 (GPL-3.0 with the GCC Runtime Library Exception 3.1)
+   Shipped files: app\libgcc_s_dw2-1.dll, app\libstdc++-6.dll
+   (from the MinGW 8.1.0 toolchain shipped with Qt, 32 bit, posix threads, dwarf).
+   Source code: https://ftp.gnu.org/gnu/gcc/gcc-8.1.0/ (gcc-8.1.0.tar.xz)
+   See GCC-Runtime-Library-Exception-3.1.txt and GPL-3.0.txt.
+
+3. winpthreads (mingw-w64 v6)  (MIT-style licence, winpthreads-MIT.txt)
+   Shipped file: app\libwinpthread-1.dll
+   Source code: https://github.com/mingw-w64/mingw-w64 (tag v6.0.0,
+   mingw-w64-libraries/winpthreads)
+
+Replacing the libraries (LGPL-3.0 section 4, GPL-3.0 section 6)
+---------------------------------------------------------------
+Because the Qt and runtime libraries are separate DLLs in the app\ folder, you can
+replace any of them with a version you built yourself from the source above: stop
+Mithnah, put your DLL in the app\ folder in place of the shipped one (keep the
+file name) and start Mithnah again. The program and its own source code are on
+https://github.com/alihus294/mithnah.
+
+Offer
+-----
+If you received Mithnah without a way to download this source code, write to the
+project at https://github.com/alihus294/mithnah (open an issue named "source
+request") and the corresponding source code will be made available to you for at
+least three years after the version you hold was released, for the cost of
+performing the distribution.
