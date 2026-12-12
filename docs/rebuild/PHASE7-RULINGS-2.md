@@ -110,3 +110,13 @@ I read the relevant parts of `CR-1b.md` (points 4–7 and the CI note). No build
 64. **Re-check:** CR-1 continued once more, limited to the launcher items (56–59 and 50), since they decide whether the wall can go dark. The F7-A items go to CR-2.
 
 One item from the CI note needs an owner: the 64-byte leak in `test_app_pin_check` fails all three ASan jobs. U1 owns it (ruling 4's PIN worker) and it must be green before wave 3; the failed installer lifecycle and load trace in that run stay with P.
+
+# Rulings 65-66
+
+65. **Confirmed as you propose, with a back-off.**
+   - An interrupted build never counts towards "bad", but it uses up the arming: on the next start the launcher sees phase `build` with the same marker and no result, deletes the marker, keeps `staging\`, starts the app, and writes the postpone reason `build_interrupted`.
+   - So there is at most one dark build per arming, and power cuts never bar a good package.
+   - **Back-off, 7-INT commit 3:** after three `build_interrupted` results in a row for the same version, the app stops arming it automatically and shows the update as "needs attention" in the settings panel; the operator can retry from there or by USB. A wall that nobody maintains must not go dark every night for a PC that always dies in the build.
+   - The launcher records the consecutive count in `last-result.txt`; a successful build resets it. Owner of that part: F7-B.
+
+66. **Yes, F7-B's part of wave 2b may start now.** `launcher/`, `core/update` and `tools/update` are touched by nobody else, and it keeps the laptop at two builders only if it replaces a finished one: start it when either U1 or 7-INT finishes, or now if you count P's freed slot and one of the two is only waiting on CI.
