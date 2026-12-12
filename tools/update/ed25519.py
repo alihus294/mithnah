@@ -2,7 +2,7 @@
 
 Written from the algorithm in RFC 8032 section 5.1 so the update tools run anywhere Python 3.8+ runs (the build image has no
 `cryptography` package). Not constant-time: use it only on the owner's offline signing machine (ruling 14), never on a server.
-test_tools.py pins it to the RFC 8032 section 7.1 vectors and, when `cryptography` is importable, cross-checks random messages.
+tests/unit/update/test_update_tools.py pins it to the RFC 8032 section 7.1 vectors and, when `cryptography` is importable, cross-checks random messages.
 """
 
 import hashlib

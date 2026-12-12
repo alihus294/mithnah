@@ -39,8 +39,10 @@ struct StagedUpdate {
     QString dir;  ///< absolute path of update\staging
 };
 
-/// Verifies `mupPath` (package.h, every check) and, only if all pass, publishes it as update\staging. On failure an existing staged
-/// update is left as it was and staging.tmp\ is removed.
+/// Verifies `mupPath` (package.h, every check; update\bad-versions.txt is added to ctx.badVersions) and, only if all pass, publishes it
+/// as update\staging. When verification or writing fails, an existing staged update is left as it was and staging.tmp\ is removed.
+/// Only the last step (delete staging\, rename; retried for up to 750 ms each) can fail with the older staged update already gone:
+/// errors::kIo, nothing staged, stage again. Blocking: call it on the update worker thread.
 common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir);
 
 /// The staged update, if any (nothing when update\staging is absent). A staging\ without a readable descriptor header is an error

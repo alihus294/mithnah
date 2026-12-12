@@ -15,7 +15,7 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 | `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
 | `feed.h` | signed `latest.json` + `latest.json.sig`; package choice (delta for this base, else full); URL policy (https only) |
 | `http_client.h`, `resumable_download.h` | the one network seam and the portable resume/verify logic above it |
-| `wininet_http_client.h` | Windows implementation over WinINet (no TLS library shipped). **Unverified until Windows CI.** |
+| `wininet_http_client.h` | Windows implementation over WinINet (no TLS library shipped). **Unverified on real Windows until CI**; one manual run of this source under Wine 6 passed (Range, cut, redirect, abort) |
 | `update_errors.h` | stable `update.*` error codes |
 
 ## Package format (`.mup`)
@@ -64,6 +64,12 @@ ignores Range (200), 416, or a lying Content-Range, keeps the part on a cut conn
 after size and SHA-512 equal the signed feed. Plain http is refused except for loopback when a test opts in. Tests:
 `tests/unit/update/test_update_download.cpp` against `local_http_server.cpp` (portable socket client double on every platform, the real
 WinINet client as well on Windows).
+
+## Notes for the Phase 7 wiring
+- `choosePackage` prefers a delta. If its staging fails with `update.wrong_base`, call it again with `DeltaPolicy::FullOnly`.
+- `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
+- `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).
+- `removableDriveRoots()` lists `DRIVE_REMOVABLE` only; large USB disks that Windows reports as fixed are not scanned.
 
 ## Not here (Phase 7 / other orders)
 The update state machine and UI binding (check at start/midnight, offline retry, state shown in settings), drive-arrival notification,

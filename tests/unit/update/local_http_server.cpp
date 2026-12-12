@@ -120,10 +120,12 @@ void LocalHttpServer::handle(QTcpSocket& sock) {
     sock.write(head);
     if (cut >= 0 && cut < payload.size()) {
         sock.write(payload.left(cut));
-        sock.waitForBytesWritten(2000);
-        sock.flush();
-        QThread::msleep(20);
-        sock.abort();  // connection cut mid-body
+        while (sock.bytesToWrite() > 0 && sock.waitForBytesWritten(2000)) {
+        }
+        // Cut mid-body: an orderly close (FIN) short of Content-Length. Not abort(): its RST lets the receiver's stack drop bytes it
+        // has not read yet, so the exact offsets the tests check would depend on timing.
+        sock.disconnectFromHost();
+        if (sock.state() != QAbstractSocket::UnconnectedState) sock.waitForDisconnected(2000);
         return;
     }
     sock.write(payload);

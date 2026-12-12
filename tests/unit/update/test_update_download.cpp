@@ -61,6 +61,17 @@ private:
 #endif
         return std::unique_ptr<HttpClient>(new SocketHttpClient);
     }
+    /// The socket double delivers every byte sent before a cut, so offsets are exact. WinINet may drop the tail it had buffered, so there
+    /// a resume offset only has to be plausible: something was kept, never more than was sent.
+    bool offsetOk(qint64 actual, qint64 sent) {
+        QFETCH_GLOBAL(QString, transport);
+        return transport == QLatin1String("socket") ? actual == sent : (actual > 0 && actual <= sent);
+    }
+    static qint64 rangeOffset(const QString& header) {
+        bool ok = false;
+        const qint64 n = header.mid(6, header.size() - 7).toLongLong(&ok);
+        return header.startsWith(QLatin1String("bytes=")) && header.endsWith(QLatin1Char('-')) && ok ? n : -1;
+    }
     DownloadTarget target(const QString& name, QByteArray sha = QByteArray()) {
         DownloadTarget t;
         t.url = server_->url();
@@ -112,7 +123,12 @@ private slots:
         QCOMPARE(r.value().requests, 3);
         QCOMPARE(r.value().resumedRequests, 2);
         QCOMPARE(r.value().restartsFromZero, 0);
-        QCOMPARE(server_->rangesSeen(), (QStringList{QString(), QStringLiteral("bytes=70000-"), QStringLiteral("bytes=140000-")}));
+        const QStringList ranges = server_->rangesSeen();
+        QCOMPARE(ranges.size(), 3);
+        QCOMPARE(ranges.at(0), QString());
+        QVERIFY2(offsetOk(rangeOffset(ranges.at(1)), 70000), qPrintable(ranges.at(1)));
+        QVERIFY2(offsetOk(rangeOffset(ranges.at(2)), 140000), qPrintable(ranges.at(2)));
+        QVERIFY(rangeOffset(ranges.at(2)) > rangeOffset(ranges.at(1)));
         QCOMPARE(fileBytes(t.finalPath), body_);
     }
 
@@ -133,12 +149,13 @@ private slots:
         auto c = client();
         auto r = downloadResumable(*c, t, opts(2));
         QCOMPARE(r.error().code, std::string(errors::kTransport));
-        QCOMPARE(QFileInfo(t.partPath).size(), qint64(60000));  // two cut requests of 30000 bytes each, kept
+        const qint64 kept = QFileInfo(t.partPath).size();
+        QVERIFY2(offsetOk(kept, 60000), qPrintable(QString::number(kept)));  // two cut requests of 30000 bytes each, kept
         QVERIFY(!QFile::exists(t.finalPath));
         server_->cutNext(0, 0);
         auto r2 = downloadResumable(*c, t, opts());
         QVERIFY(r2.ok());
-        QCOMPARE(server_->rangesSeen().last(), QStringLiteral("bytes=60000-"));
+        QCOMPARE(rangeOffset(server_->rangesSeen().last()), kept);
         QCOMPARE(fileBytes(t.finalPath), body_);
     }
 
@@ -149,6 +166,7 @@ private slots:
         auto c = client();
         auto r = downloadResumable(*c, t, opts());
         QVERIFY(r.ok());
+        QCOMPARE(r.value().requests, 1);  // the 200 body is used as it comes, not thrown away and fetched again
         QCOMPARE(r.value().restartsFromZero, 1);
         QCOMPARE(fileBytes(t.finalPath), body_);  // not 9000 bytes + the whole file
     }
@@ -234,9 +252,11 @@ private slots:
         DownloadOptions o = opts(1);
         o.cancel = &cancel;
         QCOMPARE(downloadResumable(*c, t, o).error().code, std::string(errors::kTransport));
+        const qint64 kept = QFileInfo(t.partPath).size();
+        QVERIFY2(offsetOk(kept, 40000), qPrintable(QString::number(kept)));
         cancel = true;
         QCOMPARE(downloadResumable(*c, t, o).error().code, std::string(errors::kCancelled));
-        QCOMPARE(QFileInfo(t.partPath).size(), qint64(40000));
+        QCOMPARE(QFileInfo(t.partPath).size(), kept);
     }
 };
 

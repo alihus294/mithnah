@@ -94,14 +94,15 @@ common::Result<Feed> parseSignedFeed(const QByteArray& json, const QByteArray& s
     return feed;
 }
 
-common::Result<FeedPackage> choosePackage(const Feed& feed, const Version& installed, const std::vector<Version>& badVersions) {
+common::Result<FeedPackage> choosePackage(const Feed& feed, const Version& installed, const std::vector<Version>& badVersions,
+                                          DeltaPolicy policy) {
     if (compareVersions(feed.version, installed) <= 0) return common::Error{errors::kNoPackage, "no newer version"};
     for (const Version& b : badVersions) {
         if (b == feed.version) return common::Error{errors::kNoPackage, "newest version is marked bad"};
     }
     const FeedPackage* full = nullptr;
     for (const FeedPackage& p : feed.packages) {
-        if (p.kind == PackageKind::Delta && p.baseVersion && *p.baseVersion == installed) return p;
+        if (policy == DeltaPolicy::PreferDelta && p.kind == PackageKind::Delta && p.baseVersion && *p.baseVersion == installed) return p;
         if (p.kind == PackageKind::Full && !full) full = &p;
     }
     if (!full) return common::Error{errors::kNoPackage, "no package fits this install"};

@@ -18,7 +18,7 @@ PAYLOAD_PREFIX = "files/"
 PRODUCT = "mithnah"
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 
-_VERSION_RE = re.compile(r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$")
+_VERSION_RE = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
 
 
 def fail(msg):
@@ -27,7 +27,7 @@ def fail(msg):
 
 
 def parse_version(text):
-    if not _VERSION_RE.match(text):
+    if not _VERSION_RE.fullmatch(text):
         fail("bad version %r (expected N.N.N)" % text)
     return tuple(int(p) for p in text.split("."))
 
@@ -58,7 +58,7 @@ def read_public(path):
 
 # ---- paths (mirror of core/update/path_rules.cpp) ---------------------------------------------------------------------------------
 
-_DEVICES = {"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(1, 10)} | {"LPT%d" % i for i in range(1, 10)}
+_DEVICES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {p + d for p in ("COM", "LPT") for d in "123456789\u00b9\u00b2\u00b3"}
 
 
 def check_path(path):
@@ -83,7 +83,7 @@ def check_path(path):
             return "segment ends in dot or space"
         if re.search(r"~[0-9]", s):
             return "8.3 alias"
-        if s.split(".")[0].upper() in _DEVICES:
+        if s.split(".")[0].rstrip(" ").upper() in _DEVICES:
             return "DOS device name"
     return None
 
@@ -184,7 +184,10 @@ def set_signature(mup_path, seed):
 
 
 def verify_package(mup_path, public):
-    entries = dict(read_zip(mup_path))
+    pairs = read_zip(mup_path)
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        return "duplicate zip entry"
     if MANIFEST_ENTRY not in entries:
         return "no manifest"
     if SIGNATURE_ENTRY not in entries:
@@ -200,6 +203,10 @@ def verify_package(mup_path, public):
             return "payload missing: %s" % f["path"]
         if len(data) != f["size"] or hashlib.sha512(data).hexdigest() != f["sha512"]:
             return "hash mismatch: %s" % f["path"]
+    listed = {PAYLOAD_PREFIX + f["path"] for f in manifest["files"] if f["source"] == "package"}
+    for name in entries:
+        if name not in listed and name not in (MANIFEST_ENTRY, SIGNATURE_ENTRY):
+            return "unexpected entry: %s" % name
     return None
 
 

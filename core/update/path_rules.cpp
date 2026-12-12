@@ -12,14 +12,16 @@ common::Result<void> bad(const QString& path, const char* why) {
 }
 
 bool isDeviceName(const QString& segment) {
-    const QString base = segment.section(QLatin1Char('.'), 0, 0).toUpper();
-    static const char* const kFixed[] = {"CON", "PRN", "AUX", "NUL"};
+    QString base = segment.section(QLatin1Char('.'), 0, 0).toUpper();
+    while (base.endsWith(QLatin1Char(' '))) base.chop(1);  // Windows ignores spaces before the extension: "CON .txt" is CON
+    static const char* const kFixed[] = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"};
     for (const char* name : kFixed) {
         if (base == QLatin1String(name)) return true;
     }
     if (base.size() == 4 && (base.startsWith(QLatin1String("COM")) || base.startsWith(QLatin1String("LPT")))) {
         const QChar d = base.at(3);
-        return d >= QLatin1Char('1') && d <= QLatin1Char('9');
+        // Windows also reserves the Latin-1 superscripts 1, 2, 3 here.
+        return (d >= QLatin1Char('1') && d <= QLatin1Char('9')) || d == QChar(0x00B9) || d == QChar(0x00B2) || d == QChar(0x00B3);
     }
     return false;
 }

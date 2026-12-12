@@ -73,14 +73,19 @@ common::Result<void> WinInetHttpClient::get(const HttpGet& request, HttpSink& si
     }
     if (!sink.onHead(head)) return common::Error{errors::kCancelled, "sink stopped after head"};
 
-    char data[64 * 1024];
+    char data[16 * 1024];  // InternetReadFile waits for a full buffer: smaller = quicker cancel and less lost when the line is cut
     qint64 received = 0;
     for (;;) {
         DWORD got = 0;
-        if (!InternetReadFile(conn.get(), data, sizeof(data), &got)) return transport("InternetReadFile");
-        if (got == 0) break;
+        const BOOL readOk = InternetReadFile(conn.get(), data, sizeof(data), &got);
+        const common::Error readError = readOk ? common::Error{} : transport("InternetReadFile");
+        if (got == 0) {
+            if (!readOk) return readError;
+            break;
+        }
         received += got;
         if (!sink.onData(data, got)) return common::Error{errors::kCancelled, "sink stopped"};
+        if (!readOk) return readError;  // the bytes that did arrive are kept for the resume
     }
     if (head.contentLength && received < *head.contentLength) return common::Error{errors::kTransport, "body shorter than Content-Length"};
     return {};

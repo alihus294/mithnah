@@ -58,6 +58,21 @@ private slots:
         QCOMPARE(choosePackage(f.value(), Version{1, 3, 2}, {Version{1, 4, 0}}).error().code, std::string(errors::kNoPackage));
     }
 
+    // After a delta was refused on this install (update.wrong_base: an installed file was changed), the caller must be able to get the
+    // full package instead; otherwise the same delta would be chosen and refused for ever.
+    void fullPackageWhenDeltaDidNotFit() {
+        auto f = parseSigned(feedObject());
+        QVERIFY(f.ok());
+        auto full = choosePackage(f.value(), Version{1, 3, 2}, {}, DeltaPolicy::FullOnly);
+        QVERIFY(full.ok());
+        QCOMPARE(full.value().kind, PackageKind::Full);
+        QJsonObject onlyDelta = feedObject();
+        onlyDelta.insert("packages", QJsonArray{pkg("delta", "https://x/d132.mup", "1.3.2")});
+        auto d = parseSigned(onlyDelta);
+        QVERIFY(d.ok());
+        QCOMPARE(choosePackage(d.value(), Version{1, 3, 2}, {}, DeltaPolicy::FullOnly).error().code, std::string(errors::kNoPackage));
+    }
+
     void signatureCheckedFirst() {
         const QByteArray json = toJson(feedObject());
         const QByteArray sig = ed25519Sign(testSeed("test-key-a"), json);

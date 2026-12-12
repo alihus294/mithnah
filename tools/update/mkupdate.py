@@ -8,7 +8,8 @@
 APP is the complete app\\ tree of the new version (what the launcher must end up with). A delta carries only files whose bytes
 changed or are new; unchanged files are listed with "source":"base" and copied by the launcher from the installed app\\ after their
 hash is checked; files absent from APP disappear. Without --key the output is UNSIGNED (CI, ruling 14): the device rejects it until
-the owner runs sign.py. Output is deterministic (fixed zip dates, sorted entries, canonical JSON).
+the owner runs sign.py. `latest` accepts signed packages only: it records the hash of each .mup file, and signing rewrites the file.
+Output is deterministic (fixed zip dates, sorted entries, canonical JSON).
 """
 
 import argparse
@@ -64,6 +65,8 @@ def latest(args):
             version = m["version"]
         elif version != m["version"]:
             mup.fail("all packages must be the same version (%s vs %s)" % (version, m["version"]))
+        if not any(name == mup.SIGNATURE_ENTRY for name, _ in mup.read_zip(path)):
+            mup.fail("%s is not signed: the feed pins the hash of the file and signing changes it; run sign.py --mup first" % path)
         if not url.startswith("https://"):
             mup.fail("package URLs must be https: %s" % url)
         with open(path, "rb") as f:

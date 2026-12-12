@@ -181,6 +181,24 @@ def test_round_trip(tmp):
     rc, _ = run(os.path.join(TOOLS, "mkupdate.py"), "latest", "--full", full, "--full-url", "http://example.invalid/x", "--out", feed, expect=2)
     check(rc == 2, "feed refuses a non-https URL")
 
+    # The feed pins the hash of the .mup FILE and signing rewrites that file, so a feed over an unsigned package would go stale the
+    # moment the owner signs it (every device: update.download_mismatch). Refused at build time.
+    unsigned = os.path.join(tmp, "unsigned.mup")
+    run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", v2, "--version", "1.1.0", "--out", unsigned)
+    stale = os.path.join(tmp, "stale.json")
+    rc, out = run(os.path.join(TOOLS, "mkupdate.py"), "latest", "--full", unsigned, "--full-url", "https://example.invalid/x",
+                  "--out", stale, expect=2)
+    check(rc == 2 and "not signed" in out and not os.path.exists(stale), "feed refuses an unsigned package")
+
+    # Packages the device would refuse are refused by the tools too.
+    t3 = os.path.join(tmp, "t3.mup")
+    mup.write_zip(t3, entries + [("files/extra.dll", b"x")])
+    rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", t3, expect=1)
+    check(rc == 1 and "unexpected" in out, "package with an unlisted payload file rejected")
+    rc, _ = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", v2, "--version", "1.1.0\n", "--out", os.path.join(tmp, "nl.mup"), expect=2)
+    check(rc == 2, "version with a trailing newline refused")
+    check(mup.check_path("CON .txt") and mup.check_path("conin$") and mup.check_path("COM\u00b9.txt"), "device name variants refused")
+
     # Production key refused inside a git tree.
     gitdir = os.path.join(tmp, "repo")
     os.makedirs(os.path.join(gitdir, ".git"))

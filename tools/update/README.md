@@ -20,8 +20,12 @@ Output is deterministic: fixed zip timestamps, sorted entries, canonical JSON, s
   Keep the `.key` offline with a backup. Its `.pub` (public, not secret) goes to the release build as
   `-DMITHNAH_UPDATE_PUBKEY_A=<hex>`; slot `_B` is for a rotation key.
 - CI builds **unsigned** packages (`mkupdate.py` without `--key`); devices reject them (`update.unsigned`). The release stays a draft
-  until the owner signs offline (`sign.py --key prod.key --mup X.mup`, and `latest.json` with `sign.py --key prod.key latest.json`) and
-  attaches the signed files.
+  until the owner signs offline and attaches the signed files. **The order matters**, because signing rewrites the `.mup` file and
+  `latest.json` pins that file's size and SHA-512:
+  1. `sign.py --key prod.key --mup X.mup` for the full package and every delta;
+  2. `mkupdate.py latest --full ... --delta ... --out latest.json --key prod.key` over the **signed** packages (writes `latest.json.sig`
+     too). CI cannot build the feed: `latest` refuses an unsigned package;
+  3. attach the signed `.mup` files, `latest.json` and `latest.json.sig`.
 - `test-keys/test-key-a.*` and `test-key-b.*` are **TEST KEYS**, committed on purpose for the unit tests (a is "trusted" by tests, b is
   the "wrong key"). No build ever trusts them: the C++ code receives trusted keys only from the configure-time variables or from tests.
 - `ed25519.py` is not constant-time: fine for offline signing on the owner's machine, not for a server.

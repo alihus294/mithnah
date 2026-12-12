@@ -185,6 +185,10 @@ private slots:
         QTest::newRow("trailing space") << "mithnah.exe ";
         QTest::newRow("device") << "lib/CON.txt";
         QTest::newRow("device lower") << "nul";
+        QTest::newRow("device, space before the extension") << "lib/CON .txt";
+        QTest::newRow("console device") << "conin$";
+        QTest::newRow("console device out") << "lib/CONOUT$.log";
+        QTest::newRow("device, superscript digit") << QStringLiteral("COM\u00B9.txt");
         QTest::newRow("short name") << "MITHNA~1.EXE";
         QTest::newRow("control char") << QStringLiteral("a\nb");
         QTest::newRow("empty") << "";
@@ -391,6 +395,17 @@ private slots:
         QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kBadVersion));
         writeTreeFile(root.path(), "bad-versions.txt", "something else\n1.1.0\n");
         QVERIFY(readBadVersions(root.path()).empty());
+    }
+
+    // launcher/README.md section 7: "6B must not stage a version listed in bad-versions.txt", also when the caller forgot to pass it.
+    void stagingReadsBadVersionsItself() {
+        QTemporaryDir root;
+        const QString update = root.filePath("update");
+        writeTreeFile(update, "bad-versions.txt", "mithnah-bad-versions 1\n1.1.0\n");
+        auto r = stagePackage(goodFull(), ctxFor("1.0.0"), update);
+        QVERIFY(!r.ok());
+        QCOMPARE(r.error().code, std::string(errors::kBadVersion));
+        QVERIFY(!QFile::exists(update + "/staging"));
     }
 
     void usbScanPicksNewestValid() {

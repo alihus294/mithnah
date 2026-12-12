@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QThread>
 
 #include "update/update_errors.h"
 
@@ -12,6 +13,19 @@ namespace {
 common::Error io(const std::string& why) { return common::Error{errors::kIo, why}; }
 
 bool removeDir(const QString& path) { return !QFileInfo::exists(path) || QDir(path).removeRecursively(); }
+
+/// Windows: an antivirus scanning the fresh .exe/.dll files holds them open for a moment, which makes deleting or renaming their
+/// directory fail. 5 tries, 750 ms of pauses at most (same shape as storage::RetryPolicy); staging runs on the update worker thread.
+template <typename F>
+bool withRetry(F&& step) {
+    int delay = 50;
+    for (int attempt = 1;; ++attempt) {
+        if (step()) return true;
+        if (attempt == 5) return false;
+        QThread::msleep(static_cast<unsigned long>(delay));
+        delay *= 2;
+    }
+}
 
 }  // namespace
 
@@ -40,7 +54,10 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
     const QString filesDir = tmp + QLatin1Char('/') + QLatin1String(kStagedFilesDir);
     if (!QDir().mkpath(filesDir)) return io("cannot create staging.tmp");
 
-    auto verified = verifyAndExtract(mupPath, ctx, filesDir);
+    // README section 7: never stage a version in bad-versions.txt. Read here too, so it holds even if the caller forgot.
+    VerifyContext full = ctx;
+    for (const Version& v : readBadVersions(updateDir)) full.badVersions.push_back(v);
+    auto verified = verifyAndExtract(mupPath, full, filesDir);
     if (!verified) {
         removeDir(tmp);
         return verified.error();
@@ -56,11 +73,11 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
         }
     }
     // README section 3: delete staging\ first, then rename staging.tmp\ onto it.
-    if (!removeDir(finalDir)) {
+    if (!withRetry([&] { return removeDir(finalDir); })) {
         removeDir(tmp);
         return io("cannot remove the previous staged update");
     }
-    if (!QDir().rename(tmp, finalDir)) {
+    if (!withRetry([&] { return QDir().rename(tmp, finalDir); })) {
         removeDir(tmp);
         return io("cannot rename staging.tmp to staging");
     }

@@ -37,9 +37,13 @@ struct Feed {
 /// Verifies the signature over `json` first (kNoTrustedKey / kBadSignature), then parses strictly (kBadFeed).
 common::Result<Feed> parseSignedFeed(const QByteArray& json, const QByteArray& signature, const TrustedKeys& trusted);
 
+enum class DeltaPolicy { PreferDelta, FullOnly };
+
 /// The package to fetch for this install: nothing newer or the newest is marked bad -> errors::kNoPackage; a delta whose
-/// baseVersion equals `installed` is preferred, otherwise the full package.
-common::Result<FeedPackage> choosePackage(const Feed& feed, const Version& installed, const std::vector<Version>& badVersions);
+/// baseVersion equals `installed` is preferred, otherwise the full package. After a delta failed with errors::kWrongBase (an installed
+/// file differs from the release) call again with FullOnly, or the same delta would be chosen and refused for ever.
+common::Result<FeedPackage> choosePackage(const Feed& feed, const Version& installed, const std::vector<Version>& badVersions,
+                                          DeltaPolicy policy = DeltaPolicy::PreferDelta);
 
 /// https only. Plain http is accepted only for a loopback host (127.0.0.1, localhost, [::1]) and only when allowLoopbackHttp is set
 /// (tests against the local server). Anything else: errors::kUrlRefused.
