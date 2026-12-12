@@ -450,12 +450,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
           $log = "$PWD\out-ci\launcher-run.csv"
-          $p = Start-Process -FilePath "$PWD\stage\launcher.exe" -ArgumentList "--size 800x600 --exit-after-first-paint 2 --tick-log `"$log`"" -PassThru -Wait
+          # A copy: the launcher writes update\launcher.log beside itself, and the tree that W1 checks and the installer packs must stay as staged.
+          Copy-Item -Recurse stage stage-run
+          $p = Start-Process -FilePath "$PWD\stage-run\launcher.exe" -ArgumentList "--size 800x600 --exit-after-first-paint 2 --tick-log `"$log`"" -PassThru -Wait
           "launcher exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { throw "launcher/app exit code $($p.ExitCode)" }
           Get-Content "$log.startup"
           if (-not (Select-String -Path "$log.startup" -Pattern '^font_engine_request=freetype$' -Quiet)) { throw "staged app did not request the FreeType engine" }
           if (-not (Select-String -Path "$log.startup" -Pattern '^hinting=none$' -Quiet)) { throw "staged app hinting is not none" }
+          Remove-Item -Recurse -Force stage-run
 
       - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes
         shell: pwsh
