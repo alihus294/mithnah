@@ -45,7 +45,7 @@ function Measure-Scenario([string]$name, [bool]$RequireSplash = $false, [bool]$R
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 
-Write-Host "scenario pass (purge proven, cold 3.5 s <= 10 s, warm 0.6 s <= 1 s, 10 pairs +200 ms (alarm above 1000), warm splash 60 ms <= 100, entry to paint 90 / 40 ms <= 200, launcher 460,800 bytes with allowed imports)"
+Write-Host "scenario pass (purge proven, cold 3.5 s <= 10 s, warm 0.6 s <= 1 s, 10 pairs +200 ms (alarm above 1000), warm splash 60 ms <= 100, entry to paint cold 90 ms (control 90: difference 0 <= 100) / warm 40 ms <= 100, launcher 460,800 bytes with allowed imports)"
 $r = Measure-Scenario 'pass'
 Assert ($r.mexit -eq 0) 'measurement exits 0'
 Assert ($r.json.gate.state -eq 'pass') 'cold gate.state = pass'
@@ -66,7 +66,8 @@ Assert (@($r.json.splash.control_warm_controls).Count -eq 3) '3 warm control-pro
 Assert ($r.gateLog -match 'reported, not gated' -and $r.gateLog -match 'launcher cold median \d+ / max \d+ ms, control cold median \d+ / max \d+ ms') 'the absolute cold figures are printed, not gated'
 Assert ((@([regex]::Matches($r.gateLog, '  pair \d+ \((launcher|control)-first\): launcher \d+ ms, control \d+ ms, difference 200 ms')).Count) -eq 10) 'EVERY one of the 10 pairs is printed with its order and difference'
 Assert ($r.json.gate_splash.median_delta_ms -eq 200 -and $r.json.gate_splash.pair_count -eq 10 -and $r.json.gate_splash.limit_ms -eq 1000) 'median +200 over 10 pairs, alarm limit 1000 recorded'
-Assert (@($r.json.gate_phase.runs_over_limit).Count -eq 0 -and $r.json.gate_phase.phase_cold_max_ms -eq 90 -and $r.json.gate_phase.phase_warm_max_ms -eq 40) 'the phase gate saw cold (90 ms) AND warm (40 ms) runs'
+Assert ($r.json.gate_phase.cold_median_diff_ms -eq 0 -and $r.json.gate_phase.cold_pairs_complete -eq 10 -and $r.json.gate_phase.launcher_cold_max_ms -eq 90 -and $r.json.gate_phase.control_cold_max_ms -eq 90 -and $r.json.gate_phase.warm_max_ms -eq 40) 'the phase gate saw 10 complete cold pairs (difference 0, absolute 90 ms each side) and the warm runs (40 ms)'
+Assert ($r.gateLog -match 'PHASES \(reported, not gated\): entry to first paint, cold launcher median 90 / max 90 ms, cold control median 90 / max 90 ms') 'the absolute cold phase numbers are printed'
 Assert ($r.json.gate_splash_warm.warm_max_ms -eq 60) 'the warm splash gate saw the slowest warm run (60 ms)'
 Assert ($r.json.launcher_static.size_bytes -eq 460800 -and $r.json.gate_launcher.size_limit_bytes -eq 576000) 'launcher.exe 460,800 bytes, cap 576,000 (baseline + 25%)'
 Assert ($r.gateLog -match 'LAUNCHER SIZE: launcher.exe is 460800 bytes' -and $r.gateLog -match 'LAUNCHER IMPORTS \(load-time\): advapi32.dll, gdi32.dll, kernel32.dll, msvcrt.dll, user32.dll') 'size and imports printed on every run'
@@ -157,18 +158,36 @@ Write-Host "scenario phases-partial (only some runs wrote phases: inconsistent, 
 $r = Measure-Scenario 'phases-partial'
 Assert ($r.json.gate_phase.state -eq 'fail' -and $r.gateExit -eq 1) 'phase gate.state = fail'
 
-Write-Host "scenario phase-slow (entry to first paint 350 ms > 200 ms)"
+Write-Host "scenario phase-slow (launcher 350 ms entry to paint cold, control 90: median difference 260 > 100)"
 $r = Measure-Scenario 'phase-slow'
-Assert ($r.json.gate_phase.state -eq 'fail') 'phase gate.state = fail'
-Assert ($r.json.gate_phase.phase_cold_max_ms -eq 350) 'the 350 ms is in the json'
-Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'PHASE GATE: FAIL') '-Gate exits 1'
-Assert ($r.json.gate_splash.state -eq 'pass') 'the differential gate is independent'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.cold_median_diff_ms -eq 260) 'phase gate.state = fail by the cold median (260 ms)'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'PHASE GATE: FAIL' -and $r.gateLog -match 'cold median of \(launcher - control\)' -and $r.gateLog -match 'per-phase split for the director \(ruling 41\)') '-Gate exits 1 and prints the split (ruling 41)'
+Assert ($r.json.gate_splash.state -eq 'pass') 'the differential splash alarm is independent'
 
-Write-Host "scenario phase-slow-warm (a WARM run takes 350 ms from entry to paint: the phase gate covers cold AND warm)"
+Write-Host "scenario phase-onepair (one launcher pair 350 ms among nine at 90: the median holds, the pair is printed in the json)"
+$r = Measure-Scenario 'phase-onepair'
+Assert ($r.json.gate_phase.state -eq 'pass' -and $r.json.gate_phase.cold_median_diff_ms -eq 0 -and $r.json.gate_phase.cold_max_diff_ms -eq 260) 'pass: median 0, slowest pair 260'
+
+Write-Host "scenario phase-majority (launcher 250 ms in six of ten pairs: difference 160 at the median)"
+$r = Measure-Scenario 'phase-majority'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.cold_median_diff_ms -eq 160) 'fail by the median (160 ms)'
+
+Write-Host "scenario phase-both-slow (launcher AND control 350 ms cold: the absolute cold number is not gated, the 200 ms limit is gone)"
+$r = Measure-Scenario 'phase-both-slow'
+Assert ($r.json.gate_phase.state -eq 'pass' -and $r.json.gate_phase.launcher_cold_median_ms -eq 350 -and $r.json.gate_phase.cold_median_diff_ms -eq 0) 'pass although the absolute cold phase is 350 ms'
+Assert ($r.gateExit -eq 0 -and $r.gateLog -match 'cold launcher median 350 / max 350 ms, cold control median 350 / max 350 ms') 'printed, not gated'
+
+Write-Host "scenario phase-slow-warm (a WARM launcher run takes 350 ms from entry to paint: the warm limit is absolute, slowest run)"
 $r = Measure-Scenario 'phase-slow-warm'
-Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.phase_warm_max_ms -eq 350 -and $r.json.gate_phase.phase_cold_max_ms -eq 90) 'phase gate fail on the warm runs only'
-Assert (@($r.json.gate_phase.runs_over_limit).Count -eq 3 -and $r.gateLog -match 'splash-warm1 350 ms') 'the runs over the limit are named'
-Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'per-phase split for the director \(ruling 41\)') '-Gate exits 1 and prints the per-phase split (ruling 41)'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.warm_max_ms -eq 350 -and $r.json.gate_phase.cold_median_diff_ms -eq 0) 'phase gate fail on the warm runs only'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'slowest warm launcher run takes 350 ms') '-Gate exits 1 and names the warm run time'
+
+Write-Host "scenario ctl-phases-none (the control wrote no phase keys), without and with -RequireLauncherPhases"
+$r = Measure-Scenario 'ctl-phases-none'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.cold_pairs_complete -eq 0) 'launcher keys but no control keys: no pair is complete, the warm runs alone cannot pass the cold differential: fail'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'control keys missing in pair\(s\) \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10\]') 'the log names the pairs whose control keys are missing'
+$r = Measure-Scenario 'ctl-phases-none' $false $true
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.gateExit -eq 1) 'with -RequireLauncherPhases: fail too'
 
 Write-Host "scenario warmsplash-slow / warmsplash-onerun (warm launcher splash: the SLOWEST run must be <= 100 ms)"
 $r = Measure-Scenario 'warmsplash-slow'
@@ -266,7 +285,7 @@ Assert ($md -match 'purge was NOT proven for the splash runs') 'the markdown sum
 $r = Measure-Scenario 'purgefailed,splash-slow'
 Assert ($r.json.gate_splash.state -eq 'fail' -and $r.gateExit -eq 1) 'purge not proven AND the median over the alarm limit: fail without any purge proof'
 $r = Measure-Scenario 'purgefailed,phase-slow'
-Assert ($r.json.gate_phase.state -eq 'fail') 'purge not proven AND a phase over the limit: fail'
+Assert ($r.json.gate_phase.state -eq 'fail') 'purge not proven AND the cold phase differential over the limit: fail'
 
 foreach ($case in @(
     @{ n = 'purgefailed'; why = 'purge status' },

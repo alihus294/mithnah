@@ -40,10 +40,13 @@
                 written in this script, never taken from the build under test; 0 = "NOT SET": reported loudly with the measured size, a warning, never a pass); (2) the load-time imports (everything needed before the
                 first paint) may only be kernel32, user32, gdi32, advapi32, msvcrt ($LauncherImportAllow); delay-loaded and runtime-loaded DLLs are allowed.
                 Anything else is a FAIL and is listed. msvcrt.dll is the C runtime MinGW 8.1 always links, a system DLL on Windows 7-11 (ruling 42).
-   gate_phase   (ruling 39) PER RUN: wWinMain entry -> first paint (splash_painted_ms - main_entry_ms) <= -PhaseGateMs (200 ms) for EVERY launcher run, cold
-                AND warm. Needs main_entry_ms from the launcher; until it writes it the state is not_measured (a warning, not a pass, not a crash), and
-                -RequireLauncherPhases turns not_measured into a FAIL. window_created_ms is reported (entry -> window, window -> paint), not gated.
-                Ruling 41: if cold runs exceed 200 ms the per-phase split goes to the director; the limit is not adjusted in advance.
+   gate_phase   (ruling 55, replaces the absolute 200 ms of ruling 39) a DIFFERENTIAL on the launcher's own phases (splash_painted_ms - main_entry_ms):
+                COLD: the median over the cold pairs of (launcher - control) <= -PhaseGateMs (100 ms); the absolute cold numbers (the smallest program takes ~480 ms
+                after the purge, which is Windows paging in its own window code) are PRINTED, not gated. WARM: the launcher's own entry to first paint <= 100 ms,
+                slowest run. Needs main_entry_ms from the launcher AND the control; until the launcher writes it the state is not_measured (a warning, not a pass,
+                not a crash). -RequireLauncherPhases turns not_measured into a FAIL, and then missing keys on either side or fewer complete pairs than pairs
+                measured also fail (without it a mix of complete and incomplete pairs is still a fail). window_created_ms is reported (entry -> window, window ->
+                paint, launcher and control), not gated. Ruling 41: if the cold differential exceeds the limit, the per-phase split goes to the director.
    gate_splash_warm (ruling 39) WARM launcher splash (process creation -> first paint, hook value): the SLOWEST warm run <= -WarmSplashGateMs (100 ms). No purge needed.
    gate_splash  (ruling 40) the differential is an ALARM, not a precision gate: -SplashRuns (10) cold PAIRS of launcher and control, alternating order, EVERY pair
                 printed; it fails only when the MEDIAN of the per-pair differences (launcher - control; the lower middle value for an even count, as everywhere in this script) exceeds -SplashMedianAlarmMs (1000 ms). The 300 ms
@@ -76,7 +79,7 @@ param(
   [int]$GateMs = 10000,
   [int]$WarmGateMs = 1000,
   [int]$SplashMedianAlarmMs = 1000,
-  [int]$PhaseGateMs = 200,
+  [int]$PhaseGateMs = 100,
   [int]$WarmSplashGateMs = 100,
   [int64]$LauncherSizeBaselineBytes = 460800,
   [double]$LauncherSizeGrowth = 1.25,
@@ -294,45 +297,71 @@ function Get-WarmSplashGate($Splash, [int]$Limit, [bool]$Require) {
     warm_max_ms = $max; warm_median_ms = (Get-Median $w); warm_runs_ms = $w }
 }
 
-# Ruling 39: wWinMain entry -> first paint (splash_painted_ms - main_entry_ms) of EVERY launcher run, cold AND warm, <= Limit.
+# Ruling 55 (replaces the absolute 200 ms of ruling 39): the phase gate is a DIFFERENTIAL.
+#   Cold: the median over the cold pairs of (launcher - control), each side's entry to first paint (splash_painted_ms - main_entry_ms), <= Limit (100 ms).
+#         The smallest possible program takes ~480 ms in the same phases after the purge (Windows paging in its own window code), so the absolute cold
+#         numbers are PRINTED, not gated.
+#   Warm: the launcher's own entry to first paint <= Limit (100 ms), slowest warm run (absolute).
+# Missing keys on either side of a pair, a warm run without keys, or fewer complete pairs than pairs measured: a FAIL when -RequireLauncherPhases is set;
+# without it, a launcher that wrote no phase keys at all is "not_measured" (a warning) and a control without keys is "not_measured" too. A mix (some pairs
+# complete, some not) is inconsistent and always a fail.
+function Get-PhaseSpan($Run) {
+  if ($Run -and $null -ne $Run.main_entry_ms -and $null -ne $Run.splash_painted_ms) { return ([int]$Run.splash_painted_ms - [int]$Run.main_entry_ms) }
+  return $null
+}
 function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhases) {
-  $metric = ('launcher: main_entry_ms to splash_painted_ms (timing file), every cold and every warm run <= {0} ms' -f $Limit)
+  $metric = ('launcher phases (timing file, wWinMain entry to first paint): COLD median over the pairs of (launcher - control) <= {0} ms (absolute cold numbers reported, not gated); WARM launcher <= {0} ms, slowest run' -f $Limit)
   if (Test-NoSplashSeen $Splash) {
     $state = if ($Require -or $RequirePhases) { 'fail' } else { 'not_measured' }
     return [ordered]@{ state = $state; pass = $false; limit_ms = $Limit; require = $RequirePhases; metric = $metric
       reason = 'no splash window was seen, so there are no launcher phases' }
   }
-  $cold = @(@($Splash.pairs) | Where-Object { $_ -and $_.launcher } | ForEach-Object { $_.launcher })
+  $pairs = @($Splash.pairs | Where-Object { $_ -ne $null })
   $warm = @(@($Splash.warm_controls) | Where-Object { $_ -ne $null })
-  $runs = @($cold) + @($warm)
-  $phaseCold = @(); $phaseWarm = @(); $missing = @(); $toWindow = @(); $toPaint = @(); $over = @()
-  foreach ($r in $runs) {
-    if ($null -ne $r.main_entry_ms -and $null -ne $r.splash_painted_ms) {
-      $ph = [int]$r.splash_painted_ms - [int]$r.main_entry_ms
-      if ($r.kind -eq 'cold') { $phaseCold += $ph } else { $phaseWarm += $ph }
-      if ($ph -gt $Limit) { $over += ('{0} {1} ms' -f $r.tag, $ph) }
-      if ($null -ne $r.window_created_ms) { $toWindow += ([int]$r.window_created_ms - [int]$r.main_entry_ms); $toPaint += ([int]$r.splash_painted_ms - [int]$r.window_created_ms) }
-    } else { $missing += $r.tag }
+  $diffs = @(); $lSpan = @(); $cSpan = @(); $toWindowL = @(); $toPaintL = @(); $toWindowC = @(); $toPaintC = @()
+  $missL = @(); $missC = @(); $coldRuns = @(); $ctlRuns = @()
+  foreach ($pr in $pairs) {
+    $l = $pr.launcher; $c = $pr.control
+    if ($l) { $coldRuns += $l }
+    if ($c) { $ctlRuns += $c }
+    $ls = Get-PhaseSpan $l; $cs = Get-PhaseSpan $c
+    if ($null -ne $ls) { $lSpan += $ls; if ($null -ne $l.window_created_ms) { $toWindowL += ([int]$l.window_created_ms - [int]$l.main_entry_ms); $toPaintL += ([int]$l.splash_painted_ms - [int]$l.window_created_ms) } } else { $missL += $pr.index }
+    if ($null -ne $cs) { $cSpan += $cs; if ($null -ne $c.window_created_ms) { $toWindowC += ([int]$c.window_created_ms - [int]$c.main_entry_ms); $toPaintC += ([int]$c.splash_painted_ms - [int]$c.window_created_ms) } } else { $missC += $pr.index }
+    if ($null -ne $ls -and $null -ne $cs) { $diffs += ($ls - $cs) }
   }
-  if (($phaseCold.Count + $phaseWarm.Count) -eq 0) {
+  $warmSpan = @(); $missW = @()
+  foreach ($r in $warm) { $ph = Get-PhaseSpan $r; if ($null -ne $ph) { $warmSpan += $ph } else { $missW += $r.tag } }
+  $expected = $pairs.Count
+  $complete = $diffs.Count
+  $got = ('{0} of {1} cold pairs complete (launcher keys missing in pair(s) [{2}], control keys missing in pair(s) [{3}]); warm runs without keys [{4}]' -f $complete, $expected, ($missL -join ', '), ($missC -join ', '), ($missW -join ', '))
+  if ($complete -eq 0 -and $warmSpan.Count -eq 0) {
     $state = if ($RequirePhases) { 'fail' } else { 'not_measured' }
-    return [ordered]@{ state = $state; pass = $false; limit_ms = $Limit; require = $RequirePhases; metric = $metric
-      reason = 'the launcher wrote no main_entry_ms / splash_painted_ms pair to its timing file (see the timing-file contract above)' }
+    $why = if ($lSpan.Count -eq 0) { 'the launcher wrote no main_entry_ms / splash_painted_ms pair to its timing file (the launcher side of the timing-file contract is not implemented yet)' } else { 'the control wrote no main_entry_ms / splash_painted_ms pair, so there is no cold differential' }
+    return [ordered]@{ state = $state; pass = $false; limit_ms = $Limit; require = $RequirePhases; metric = $metric; reason = ($why + ' - ' + $got) }
   }
-  $why = @(Get-PurgeProblems $cold 'launcher')
-  $all = @($phaseCold) + @($phaseWarm)
-  $max = ($all | Measure-Object -Maximum).Maximum
-  $cmax = $null; if ($phaseCold.Count) { $cmax = ($phaseCold | Measure-Object -Maximum).Maximum }
-  $wmax = $null; if ($phaseWarm.Count) { $wmax = ($phaseWarm | Measure-Object -Maximum).Maximum }
+  $why = @(Get-PurgeProblems $coldRuns 'launcher') + @(Get-PurgeProblems $ctlRuns 'control')
+  $why = @($why | Where-Object { $_ })
+  $medDiff = Get-Median $diffs
+  $wmax = $null; if ($warmSpan.Count) { $wmax = ($warmSpan | Measure-Object -Maximum).Maximum }
   $reason = $null
-  if ($missing.Count) { $state = 'fail'; $reason = ('some runs wrote no phases ({0}) while others did: the launcher writes them on every run' -f ($missing -join ', ')) }
-  elseif ($over.Count) { $state = 'fail'; $reason = ('{0} run(s) over {1} ms from wWinMain to the first paint: {2}' -f $over.Count, $Limit, ($over -join ', ')) }
+  if ($complete -lt $expected -or $missW.Count) {
+    $state = 'fail'; $reason = ('phase keys missing: ' + $got + ' - the launcher and the control write them on every run')
+  }
+  elseif ($medDiff -gt $Limit) { $state = 'fail'; $reason = ('the cold median of (launcher - control) from wWinMain entry to the first paint is {0} ms over {1} pairs, above {2} ms' -f $medDiff, $complete, $Limit) }
+  elseif ($wmax -gt $Limit) { $state = 'fail'; $reason = ('the slowest warm launcher run takes {0} ms from wWinMain entry to the first paint, above {1} ms (runs: {2})' -f $wmax, $Limit, ($warmSpan -join ', ')) }
   elseif ($why.Count) { $state = 'cold_not_achieved' }
   else { $state = 'pass' }
+  $lmax = $null; if ($lSpan.Count) { $lmax = ($lSpan | Measure-Object -Maximum).Maximum }
+  $cmax = $null; if ($cSpan.Count) { $cmax = ($cSpan | Measure-Object -Maximum).Maximum }
+  $dmax = $null; if ($diffs.Count) { $dmax = ($diffs | Measure-Object -Maximum).Maximum }
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $RequirePhases; metric = $metric; reason = $reason
-    phase_max_ms = $max; phase_cold_max_ms = $cmax; phase_warm_max_ms = $wmax; phase_cold_median_ms = (Get-Median $phaseCold); phase_warm_median_ms = (Get-Median $phaseWarm)
-    entry_to_window_median_ms = (Get-Median $toWindow); window_to_paint_median_ms = (Get-Median $toPaint)
-    runs_over_limit = $over; runs_without_phases = $missing; purge_proven = ($why.Count -eq 0); not_proven_because = $why }
+    cold_pairs_complete = $complete; cold_pairs_measured = $expected; cold_median_diff_ms = $medDiff; cold_max_diff_ms = $dmax
+    launcher_cold_median_ms = (Get-Median $lSpan); launcher_cold_max_ms = $lmax; control_cold_median_ms = (Get-Median $cSpan); control_cold_max_ms = $cmax
+    warm_max_ms = $wmax; warm_median_ms = (Get-Median $warmSpan); warm_runs_ms = $warmSpan
+    launcher_entry_to_window_median_ms = (Get-Median $toWindowL); launcher_window_to_paint_median_ms = (Get-Median $toPaintL)
+    control_entry_to_window_median_ms = (Get-Median $toWindowC); control_window_to_paint_median_ms = (Get-Median $toPaintC)
+    launcher_pairs_without_keys = $missL; control_pairs_without_keys = $missC; warm_runs_without_keys = $missW
+    purge_proven = ($why.Count -eq 0); not_proven_because = $why }
 }
 
 function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
@@ -399,16 +428,19 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
       Write-Host "::warning title=warm splash gate::the warm launcher splash was not measured (no splash window)"
     }
   }
+  if ($gp.Contains('launcher_cold_max_ms')) {
+    Write-Host ("PHASES (reported, not gated): entry to first paint, cold launcher median {0} / max {1} ms, cold control median {2} / max {3} ms; launcher entry to window {4} ms, window to paint {5} ms (control {6} / {7} ms)" -f $gp.launcher_cold_median_ms, $gp.launcher_cold_max_ms, $gp.control_cold_median_ms, $gp.control_cold_max_ms, $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms)
+  }
   switch ($gp.state) {
-    'pass' { Write-Host ("PHASE GATE: PASS - wWinMain entry to first paint: slowest run {0} ms (cold {1}, warm {2}; limit {3} ms), median cold {4} / warm {5} ms (entry to window {6} ms, window to paint {7} ms); purge proven" -f $gp.phase_max_ms, $gp.phase_cold_max_ms, $gp.phase_warm_max_ms, $gp.limit_ms, $gp.phase_cold_median_ms, $gp.phase_warm_median_ms, $gp.entry_to_window_median_ms, $gp.window_to_paint_median_ms) }
+    'pass' { Write-Host ("PHASE GATE: PASS - cold median (launcher - control) entry to first paint = {0} ms over {1} pairs (limit {2} ms; slowest pair {3} ms); warm launcher slowest run {4} ms (limit {2} ms); purge proven" -f $gp.cold_median_diff_ms, $gp.cold_pairs_complete, $gp.limit_ms, $gp.cold_max_diff_ms, $gp.warm_max_ms) }
     'fail' {
-      Write-Host ("PHASE GATE: FAIL - {0}{1}" -f $gp.reason, $(if ($gp.require -and $gp.reason -match 'no main_entry') { ' (-RequireLauncherPhases is set)' } else { '' }))
-      if ($gp.Contains('phase_cold_max_ms')) { Write-Host ("  per-phase split for the director (ruling 41): entry to window median {0} ms, window to paint median {1} ms; cold max {2} / warm max {3} ms" -f $gp.entry_to_window_median_ms, $gp.window_to_paint_median_ms, $gp.phase_cold_max_ms, $gp.phase_warm_max_ms) }
+      Write-Host ("PHASE GATE: FAIL - {0}{1}" -f $gp.reason, $(if ($gp.require -and $gp.reason -match 'no main_entry|no splash|wrote no') { ' (-RequireLauncherPhases is set)' } else { '' }))
+      if ($gp.Contains('launcher_cold_max_ms')) { Write-Host ("  per-phase split for the director (ruling 41): launcher entry to window {0} ms, window to paint {1} ms; control {2} / {3} ms (medians over the cold pairs)" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms) }
     }
     'cold_not_achieved' {
-      Write-Host ("PHASE GATE: COLD NOT ACHIEVED - slowest run {0} ms (limit {1} ms), but the purge was NOT proven (not a pass, not a fail)" -f $gp.phase_max_ms, $gp.limit_ms)
+      Write-Host ("PHASE GATE: COLD NOT ACHIEVED - cold median difference {0} ms and warm slowest {1} ms are within {2} ms, but the purge was NOT proven (not a pass, not a fail)" -f $gp.cold_median_diff_ms, $gp.warm_max_ms, $gp.limit_ms)
       foreach ($w in @($gp.not_proven_because)) { Write-Host ("  phase: {0}" -f $w) }
-      Write-Host "::warning title=phase gate::cold not achieved - the launcher's wWinMain-to-paint time was NOT verified cold on this runner"
+      Write-Host "::warning title=phase gate::cold not achieved - the launcher's cold phase differential was NOT verified on this runner"
     }
     default {
       Write-Host ("PHASE GATE: NOT MEASURED - {0}" -f $gp.reason)
@@ -687,9 +719,9 @@ $md += "Cold app gate: **$($g.state)** (median of the proven uncapped legs = $($
 $md += "Warm app gate: **$($gw.state)** (worst warm median = $($gw.worst_warm_median_ms) ms, limit $WarmGateMs ms)."
 $md += "Launcher splash ALARM (ruling 40: median over $($gs.pair_count) cold pairs of launcher - control <= $SplashMedianAlarmMs ms): **$($gs.state)**" + $(if ($gs.Contains('launcher_cold_max_ms')) { " (median difference $($gs.median_delta_ms) ms, slowest pair $($gs.max_delta_ms) ms; absolute cold, reported not gated: launcher median $($gs.launcher_cold_median_ms) / max $($gs.launcher_cold_max_ms) ms, control median $($gs.control_cold_median_ms) / max $($gs.control_cold_max_ms) ms)." } else { " ($($gs.reason))." })
 $md += "Warm launcher splash gate (slowest warm run <= $WarmSplashGateMs ms): **$($gsw.state)**" + $(if ($gsw.Contains('warm_max_ms')) { " (slowest $($gsw.warm_max_ms) ms, runs $(@($gsw.warm_runs_ms) -join ', '))." } else { " ($($gsw.reason))." })
-if ($gp.Contains('phase_cold_max_ms')) {
-  $md += "Launcher phase gate (wWinMain entry to first paint <= $PhaseGateMs ms, every cold and warm run): **$($gp.state)** (slowest cold run $($gp.phase_cold_max_ms) ms, slowest warm run $($gp.phase_warm_max_ms) ms; median cold $($gp.phase_cold_median_ms) ms; entry to window median $($gp.entry_to_window_median_ms) ms, window to paint median $($gp.window_to_paint_median_ms) ms)."
-} else { $md += "Launcher phase gate (wWinMain entry to first paint <= $PhaseGateMs ms): **$($gp.state)** ($($gp.reason))." }
+if ($gp.Contains('launcher_cold_max_ms')) {
+  $md += "Launcher phase gate (ruling 55: cold median of launcher - control, wWinMain entry to first paint, <= $PhaseGateMs ms; warm launcher slowest run <= $PhaseGateMs ms): **$($gp.state)** (cold median difference $($gp.cold_median_diff_ms) ms over $($gp.cold_pairs_complete) pairs, slowest pair $($gp.cold_max_diff_ms) ms; absolute cold, reported not gated: launcher median $($gp.launcher_cold_median_ms) / max $($gp.launcher_cold_max_ms) ms, control median $($gp.control_cold_median_ms) / max $($gp.control_cold_max_ms) ms; warm launcher slowest $($gp.warm_max_ms) ms; launcher entry to window $($gp.launcher_entry_to_window_median_ms) ms, window to paint $($gp.launcher_window_to_paint_median_ms) ms)."
+} else { $md += "Launcher phase gate (ruling 55, cold differential <= $PhaseGateMs ms, warm <= $PhaseGateMs ms): **$($gp.state)** ($($gp.reason))." }
 if ($gl.Contains('size_bytes')) {
   $md += "Launcher static gate (ruling 39): **$($gl.state)** - launcher.exe is $($gl.size_bytes) bytes (baseline $(if ($gl.size_baseline_bytes) { $gl.size_baseline_bytes } else { 'NOT SET' }), cap $(if ($null -ne $gl.size_limit_bytes) { $gl.size_limit_bytes } else { 'none' })); load-time imports: $(@($gl.imports) -join ', ')$(if ($gl.reason) { '; ' + $gl.reason })."
 } else { $md += "Launcher static gate (ruling 39): **$($gl.state)** ($($gl.reason))." }
