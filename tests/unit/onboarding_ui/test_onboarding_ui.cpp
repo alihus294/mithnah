@@ -265,6 +265,9 @@ private slots:
         QCOMPARE(o->stage(), Stage::Search);
         f.key(Qt::Key_Return);  // Enter in the field chooses the selected row
         QCOMPARE(o->stage(), Stage::Confirm);
+        // the Enter that picked the city must not also press the primary button of the next stage (QLineEdit ignores Enter, the window
+        // would route it again): nothing is saved yet
+        QVERIFY(!f.cfg().config().onboardingCompleted);
         f.key(Qt::Key_Return);  // the primary button
         QVERIFY(f.cfg().config().onboardingCompleted);
     }

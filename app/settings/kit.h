@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QColor>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPainter>
 #include <QRect>
@@ -45,6 +46,20 @@ void drawCard(QPainter* p, const Look& look, const QRect& r, bool raised = true)
 void drawSwitch(QPainter* p, const Look& look, const QRect& r, bool on, bool focused, bool enabled = true);
 /// A focus ring around `r` (rows, list items).
 void drawFocusRing(QPainter* p, const Look& look, const QRect& r);
+/// A line edit that ACCEPTS Enter/Return after handling it. QLineEdit ignores those keys so a parent can use them; MainWindow then routes the
+/// propagated key again, and by then the screen has already moved on (a stage changed, a dialog closed), so Enter would act twice
+/// (found by the ASan run: the first-run screen saved on the Enter that had only picked the city).
+class LineEdit : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void keyPressEvent(QKeyEvent* e) override {
+        QLineEdit::keyPressEvent(e);
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) e->accept();
+    }
+};
+
 /// Colours, bundled font and right-to-left alignment of a line edit (the only widget text of the app: typing needs a real editor).
 void styleLineEdit(QLineEdit* edit, const Look& look, double designPx = 40);
 

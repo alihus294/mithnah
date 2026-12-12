@@ -175,7 +175,7 @@ void ListDialog::wheelEvent(QWheelEvent* e) {
 
 TextDialog::TextDialog(const QString& id, theme::ThemeController* theme, const QString& title, const QString& hint, const QString& initial,
                        int maxChars, QWidget* parent)
-    : shell::Overlay(id, shell::level::kModal, parent), theme_(theme), title_(title), hint_(hint), edit_(new QLineEdit(initial, this)) {
+    : shell::Overlay(id, shell::level::kModal, parent), theme_(theme), title_(title), hint_(hint), edit_(new kit::LineEdit(initial, this)) {
     edit_->setMaxLength(maxChars);
     edit_->setFrame(false);
     edit_->setLayoutDirection(Qt::RightToLeft);

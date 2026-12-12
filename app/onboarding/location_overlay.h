@@ -13,6 +13,7 @@
 #include "onboarding/city_search.h"
 #include "onboarding/hub.h"
 #include "onboarding/location_logic.h"
+#include "settings/kit.h"
 #include "shell/feature_host.h"
 #include "shell/overlay.h"
 
@@ -23,10 +24,10 @@ inline constexpr char kLocationPicker[] = "location-picker";
 }
 
 /// A line edit that hands Up/Down/PageUp/PageDown to its screen (the list under it) instead of moving the caret.
-class QueryEdit : public QLineEdit {
+class QueryEdit : public settings::kit::LineEdit {
     Q_OBJECT
 public:
-    using QLineEdit::QLineEdit;
+    using settings::kit::LineEdit::LineEdit;
 signals:
     void moveRequested(int delta);
 

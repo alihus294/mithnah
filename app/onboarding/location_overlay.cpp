@@ -29,7 +29,7 @@ void QueryEdit::keyPressEvent(QKeyEvent* e) {
         case Qt::Key_Down: emit moveRequested(1); e->accept(); return;
         case Qt::Key_PageUp: emit moveRequested(-5); e->accept(); return;
         case Qt::Key_PageDown: emit moveRequested(5); e->accept(); return;
-        default: QLineEdit::keyPressEvent(e);
+        default: settings::kit::LineEdit::keyPressEvent(e);
     }
 }
 
@@ -40,9 +40,9 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
       hub_(hub),
       mode_(mode),
       query_(new QueryEdit(this)),
-      lat_(new QLineEdit(this)),
-      lng_(new QLineEdit(this)),
-      name_(new QLineEdit(this)) {
+      lat_(new kit::LineEdit(this)),
+      lng_(new kit::LineEdit(this)),
+      name_(new kit::LineEdit(this)) {
     setFocusPolicy(Qt::StrongFocus);
     for (QLineEdit* e : {static_cast<QLineEdit*>(query_), lat_, lng_, name_}) {
         e->setFrame(false);
