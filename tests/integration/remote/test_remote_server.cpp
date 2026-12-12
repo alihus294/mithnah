@@ -1,5 +1,6 @@
 // The remote server over real sockets, against real core objects (README 3.3, 4, 7, 8; S15). One FakeWall per test; its clock is moved
 // by hand, so nothing here waits for a real minute.
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include <QDir>
@@ -644,8 +645,13 @@ private slots:
         const Paired p = pair(w);
         w->advance(5000);
         int limited = 0;
+        QElapsedTimer asking;
+        asking.start();
         for (int i = 0; i < 8; ++i) limited += codeOf(p.phone->ask(QStringLiteral("library.search"), {{"query", "دعاء"}, {"offset", 0}, {"limit", 1}})) == QLatin1String("rate_limited") ? 1 : 0;
-        QVERIFY2(limited >= 2 && limited <= 3, qPrintable(QString::number(limited)));
+        // Burst 5, so 3 of 8 are refused; the bucket refills in real time (3 a second), which on a slow machine lets more of them through.
+        const int refilled = static_cast<int>(asking.elapsed() * 3 / 1000) + 1;
+        QVERIFY2(limited <= 3 && limited >= 3 - refilled, qPrintable(QStringLiteral("%1 limited, up to %2 refilled").arg(limited).arg(refilled)));
+        QVERIFY2(limited >= 1 || asking.elapsed() >= 600, "nothing was limited");
         const qint64 rev = w->state().rev();
         w->advance(5000);
         p.phone->inbox.clear();

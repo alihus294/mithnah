@@ -24,7 +24,7 @@
      main_entry_ms=         the first statement of wWinMain
      window_created_ms=     CreateWindowExW returned
      splash_painted_ms=     the first paint finished and GDI flushed          (exists in the launcher today; the other two do not yet)
-   A key may be missing (phase not reached or not implemented yet); never write a placeholder such as 0. When a key appears twice, the LAST
+   A key may be missing (phase not reached); never write a placeholder such as 0. When a key appears twice, the LAST
    one wins. Unknown keys are ignored. The measurement reads exactly these three names (tools/ci/coldstart-win.ps1, Invoke-SplashLaunch).
 
  THE CONTROL (ruling 3): tools/ci/control/splash_control.c, a minimal static Win32 exe (one window, solid fill, no Qt, no C++ runtime), built in CI with
@@ -317,7 +317,7 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
   if (($phaseCold.Count + $phaseWarm.Count) -eq 0) {
     $state = if ($RequirePhases) { 'fail' } else { 'not_measured' }
     return [ordered]@{ state = $state; pass = $false; limit_ms = $Limit; require = $RequirePhases; metric = $metric
-      reason = 'the launcher wrote no main_entry_ms / splash_painted_ms pair to its timing file (the launcher side of the timing-file contract is not implemented yet)' }
+      reason = 'the launcher wrote no main_entry_ms / splash_painted_ms pair to its timing file (see the timing-file contract above)' }
   }
   $why = @(Get-PurgeProblems $cold 'launcher')
   $all = @($phaseCold) + @($phaseWarm)
