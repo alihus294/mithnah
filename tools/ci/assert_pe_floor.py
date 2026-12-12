@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """W2, linker half: every executable we built must carry the Windows 7 SP1 x86 floor in its PE header, exactly.
 
-  assert_pe_floor.py <build-dir>     checks every *.exe under it (CMakeFiles/ excluded)
+  assert_pe_floor.py <build-dir>              checks every *.exe under it (CMakeFiles/ excluded); at least 4 must exist (mithnah, launcher, tests)
+  assert_pe_floor.py <dir> --expect N         the same checks, but exactly N executables must exist (for a folder that holds a known small set,
+                                              e.g. the one control program); the main call without --expect keeps its floor of 4
 
 Required in each: Machine i386, PE32, OS version 6.1, subsystem version 6.1 (the CMake link options -Wl,--major-os-version,6 ... put them
 there), DEP (NX_COMPAT 0x100) and ASLR (DYNAMIC_BASE 0x40). The PE audit (tools/pe-audit/audit.py) only requires "<= 6.1", so a
@@ -41,20 +43,28 @@ def check(path):
 
 
 def main():
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    expect = None
+    if len(args) == 3 and args[1] == "--expect" and args[2].isdigit() and int(args[2]) > 0:
+        expect = int(args[2])
+        args = args[:1]
+    if len(args) != 1:
         sys.exit(__doc__)
+    root_dir = args[0]
     exes = []
-    for root, dirs, files in os.walk(sys.argv[1]):
+    for root, dirs, files in os.walk(root_dir):
         dirs[:] = [d for d in dirs if d != "CMakeFiles"]
         exes += [os.path.join(root, f) for f in files if f.lower().endswith(".exe")]
     exes.sort()
-    if len(exes) < 4:
-        sys.exit("W2 FAIL: found only %d executables under %s (expected mithnah, launcher and the tests)" % (len(exes), sys.argv[1]))
+    if expect is None and len(exes) < 4:
+        sys.exit("W2 FAIL: found only %d executables under %s (expected mithnah, launcher and the tests)" % (len(exes), root_dir))
+    if expect is not None and len(exes) != expect:
+        sys.exit("W2 FAIL: found %d executables under %s, expected exactly %d" % (len(exes), root_dir, expect))
     bad = 0
     for p in exes:
         problems, osv, sub = check(p)
         status = "FAIL" if problems else "PASS"
-        print("W2-PE %s %s os=%d.%d subsystem=%d.%d%s" % (status, os.path.relpath(p, sys.argv[1]), osv[0], osv[1], sub[0], sub[1],
+        print("W2-PE %s %s os=%d.%d subsystem=%d.%d%s" % (status, os.path.relpath(p, root_dir), osv[0], osv[1], sub[0], sub[1],
                                                          (" :: " + "; ".join(problems)) if problems else ""))
         bad += bool(problems)
     if bad:

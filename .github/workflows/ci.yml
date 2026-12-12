@@ -545,6 +545,7 @@ jobs:
           [IO.File]::AppendAllText("$PWD/mup-tamper/mithnah.exe", 'x')
           python tools/ci/mup_tool.py check out-ci/ci-full.mup mup-tamper
           if ($LASTEXITCODE -ne 1) { throw "mup_tool check accepted a tampered tree (exit $LASTEXITCODE)" }
+          $global:LASTEXITCODE = 0   # the refusal (exit 1) was the expected result: do not let it become the exit code of the step
           Remove-Item -Recurse -Force mup-tamper
           $mb = [math]::Round((Get-Item out-ci/ci-full.mup).Length / 1MB, 1)
           "### Update package of the staged tree`n`nversion $v, full package $mb MB; rebuilds exactly stage/app (every file, size and SHA-512); signature verifies with the throwaway key; a one-byte change is refused." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
@@ -567,7 +568,7 @@ jobs:
           .\tools\ci\build_control.ps1 -Gcc "$env:MINGW_BIN/gcc.exe" -OutDir ci-control
           if ($LASTEXITCODE) { exit 1 }
           # same Windows 7 floor as the launcher (OS/subsystem 6.1, i386, DEP, ASLR) and the import audit: only system DLLs
-          python tools/ci/assert_pe_floor.py ci-control
+          python tools/ci/assert_pe_floor.py ci-control --expect 1
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force out-ci | Out-Null
           python tools/pe-audit/audit.py ci-control --report out-ci/pe-audit-control.json
