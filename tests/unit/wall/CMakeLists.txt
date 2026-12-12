@@ -21,3 +21,6 @@ endforeach()
 
 # tests/visual/wall: the screenshot goldens (own directory, pulled in from here)
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/wall" "${CMAKE_CURRENT_BINARY_DIR}/visual_wall")
+mithnah_add_unit_test(test_wall_prayer_order LIBRARIES mithnah_app_wall)
+set_property(TEST test_wall_prayer_order APPEND PROPERTY ENVIRONMENT
+  "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")

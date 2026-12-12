@@ -103,7 +103,8 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     L.dates = row(headSide, rowHeight(TextRole::Dates, s, 12));
     const double topEnd = y;
 
-    // ---- the logo takes the top-right corner (RTL trailing edge) ----
+    // ---- the logo takes the top-right corner: physical right, as the spec says (the old app's CSS used inset-inline-end, which under dir=rtl
+    //      puts it top-LEFT over the other ornament: a defect of the old app, not a rule to copy) ----
     if (in.hasLogo) L.logo = QRectF(W - 56 * u - 132 * u, logoTop, 132 * u, 132 * u);
 
     // ---- bottom, upwards: salawat, prayer row + tile band, event strip ----
@@ -155,7 +156,8 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     const double cellGap = 16 * u;
     if (L.cellCount > 0) {
         const double cw = (L.prayerRow.width() - cellGap * (L.cellCount - 1)) / L.cellCount;
-        for (int i = 0; i < L.cellCount; ++i) L.cells.push_back(QRectF(L.prayerRow.left() + i * (cw + cellGap), L.prayerRow.top(), cw, L.prayerRow.height()));
+        // Arabic reads from the right: cell 0 (fajr) is the rightmost, the last one (the night) the leftmost (the old app's grid is dir="rtl")
+        for (int i = 0; i < L.cellCount; ++i) L.cells.push_back(QRectF(L.prayerRow.right() - (i + 1) * cw - i * cellGap, L.prayerRow.top(), cw, L.prayerRow.height()));
     }
 
     // ---- corner ornaments (78 design px), the top-right one yields to the logo ----

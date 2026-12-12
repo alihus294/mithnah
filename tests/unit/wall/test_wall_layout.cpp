@@ -163,10 +163,27 @@ private slots:
         LayoutInput in;
         in.size = QSize(1920, 1080);
         const WallLayout L = computeLayout(in);
-        for (int i = 0; i + 1 < L.cells.size(); ++i) QVERIFY(L.cells[i].right() < L.cells[i + 1].left());
-        QVERIFY(std::abs(L.cells.first().left() - L.prayerRow.left()) < 0.01);
-        QVERIFY(std::abs(L.cells.last().right() - L.prayerRow.right()) < 0.01);
+        // cell 0 is the rightmost (Arabic reads from the right), the last cell the leftmost
+        for (int i = 0; i + 1 < L.cells.size(); ++i) QVERIFY(L.cells[i + 1].right() < L.cells[i].left());
+        QVERIFY(std::abs(L.cells.last().left() - L.prayerRow.left()) < 0.01);
+        QVERIFY(std::abs(L.cells.first().right() - L.prayerRow.right()) < 0.01);
         for (const QRectF& c : L.cells) QCOMPARE(c.height(), L.prayerRow.height());
+    }
+
+    void thePrayerCellsReadFromTheRight() {
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1440, 900), QSize(1920, 1080)}) {
+            LayoutInput in;
+            in.size = size;
+            const WallLayout L = computeLayout(in);
+            QVERIFY(L.cellCount == 4 || L.cellCount == 5);
+            QCOMPARE(L.cells.size(), L.cellCount);
+            for (int i = 0; i + 1 < L.cells.size(); ++i) {
+                QVERIFY2(L.cells[i].center().x() > L.cells[i + 1].center().x(), qPrintable(QStringLiteral("cell %1 is not right of cell %2 at %3x%4").arg(i).arg(i + 1).arg(size.width()).arg(size.height())));
+                QCOMPARE(L.cells[i].top(), L.cells[i + 1].top());
+            }
+            // the first cell is nearer to the right edge than the last cell is to the left one: nothing is mirrored off-centre
+            QVERIFY(std::abs((L.prayerRow.right() - L.cells.first().right()) - (L.cells.last().left() - L.prayerRow.left())) < 0.01);
+        }
     }
 
     void theBannerPushesTheContentDown() {
