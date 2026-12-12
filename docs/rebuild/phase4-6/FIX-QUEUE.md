@@ -12,6 +12,9 @@
    **Accepted for now:** the PIN is never reachable over the network, so the attacker sits at the PC, where each guess costs a process kill or a restart, and where
    the same person can delete `secrets.json` or (decision 1) clear the PIN with a USB stick. CR-1 was asked to test this path; the director confirms or reverses it
    with CR-1's result.
+   Second review of the same code (on push) adds a variant: with a disk that refuses writes (for example full), a wrong guess cannot be saved, and a restart
+   forgets it; the correct PIN is still granted. Same attacker position, same cost of one restart per guess. Two independent flags: put the choice to the director
+   explicitly - keep the ruling, or write the failure before the check (one extra save on a correct PIN; measure it on the Windows runner first).
 4. **Empty PIN used to fetch a message** (app/settings/pin_flow.cpp:27 and app/settings/pin_gate.cpp:43, found while checking item 3). Same defect as the known one in
    app/shell/quit_dialog.cpp:35: `authorize(QString())` in the unavailable mode can be counted as a wrong attempt if the store becomes readable in between. Fix all three
    with a call that never reaches `attempt()` (U1 for the shell, U2 for settings).
