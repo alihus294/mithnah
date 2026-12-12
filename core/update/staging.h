@@ -14,7 +14,8 @@
 //
 // To replace a staged update: staging.tmp\ is filled and verified first, then staging\ is deleted and staging.tmp\ renamed onto it
 // (README section 3). A power cut leaves either no staging\ or a complete one; a leftover staging.tmp\ is ignored by the launcher and
-// deleted by the next staging run. Only call this while the app runs (the launcher touches update\ only while the app is stopped).
+// deleted by the next staging run. Only call this while the app runs, after its healthy signal (launcher/README.md sections
+// 1 and 3: until then staging\ still belongs to the launcher).
 #pragma once
 
 #include <QByteArray>

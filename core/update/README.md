@@ -33,8 +33,8 @@ bytes), and `files/<path>` for every manifest file with `"source":"package"`. Bu
 ## Trusted keys (ruling 14)
 `productionTrustedKeys()` returns the keys given at configure time: `-DMITHNAH_UPDATE_PUBKEY_A=<64 hex>` (and `_B`, the rotation slot).
 The repository build sets none, so it trusts nothing and rejects every package and feed (`update.no_trusted_key`, fail closed).
-The test keys in `tools/update/test-keys/` are only ever injected by tests. **Open item:** the owner's production public key must be
-passed by the release build (CI variable) once the owner has generated it offline.
+The test keys in `tools/update/test-keys/` are only ever injected by tests. `release.yml` (6C) passes the
+production public key(s) from the repository variables of the same names; the owner sets those after generating the key offline.
 
 ## Staging layout
 Exactly `launcher/README.md` sections 1, 3 and 7 (6A's contract; this module originally proposed a different layout and adopted 6A's
@@ -67,6 +67,8 @@ WinINet client as well on Windows).
 
 ## Notes for the Phase 7 wiring
 - `choosePackage` prefers a delta. If its staging fails with `update.wrong_base`, call it again with `DeltaPolicy::FullOnly`.
+- Stage only after the app has given its healthy signal: until then the launcher may still be using or deleting `update\staging\`
+  (`launcher/README.md` sections 1 and 3).
 - `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).
 - `removableDriveRoots()` lists `DRIVE_REMOVABLE` only; large USB disks that Windows reports as fixed are not scanned.
