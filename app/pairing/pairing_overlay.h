@@ -38,7 +38,6 @@ public:
     /// The QR of the current pairing URL (nullopt when there is none).
     const std::optional<QrCode>& qr();
     /// "٤٨٢ ٩٣٧": the code as shown.
-    static QString groupedCode(const QString& asciiCode);
     /// Hotspot button / Enter.
     void openHotspotSettings();
 

@@ -103,11 +103,6 @@ const std::optional<QrCode>& PairingOverlay::qr() {
     return qr_;
 }
 
-QString PairingOverlay::groupedCode(const QString& code) {
-    if (code.size() != 6) return text::ltrIsolate(text::toArabicIndic(code));
-    return text::ltrIsolate(text::toArabicIndic(code.left(3) + QLatin1Char(' ') + code.mid(3)));
-}
-
 void PairingOverlay::openHotspotSettings() { hub_->backend()->openHotspotSettings(); }
 
 bool PairingOverlay::handleKey(QKeyEvent* e) {

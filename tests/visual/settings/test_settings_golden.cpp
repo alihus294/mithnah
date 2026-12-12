@@ -1,4 +1,4 @@
-// Screenshot goldens of the settings screen: every tab, the PIN gate, a PIN flow dialog and a choice list.
+// Screenshot goldens of the settings screen: every tab, the PIN gate (also after a wrong PIN) and a choice list.
 #include <QTest>
 
 #include "fonts/font_set.h"

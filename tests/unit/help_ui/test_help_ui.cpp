@@ -225,6 +225,21 @@ private slots:
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)));
     }
 
+    void realF1OverTheSettingsScreenListsItsOwnKeys() {
+        // the settings footer tells people to press F1 for the keys of the screen: prove that it does that, with real keys
+        HelpFixture f;
+        f.startHelp();
+        f.key(Qt::Key_F3);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        f.key(Qt::Key_F1);
+        auto* h = qobject_cast<HelpOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kHelp)));
+        QVERIFY2(h && f.ov().isOpen(QString::fromLatin1(shell::ids::kHelp)), "F1 over the settings screen opens help");
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)), "and does not close the screen it explains");
+        const Section* sec = sectionFor(h->content(), QStringLiteral("settings"));
+        QVERIFY(sec);
+        QVERIFY(!sec->rows.isEmpty());
+    }
+
     void scrollKeysMoveAndStayInRange() {
         HelpFixture f;
         f.startHelp();

@@ -50,7 +50,6 @@ const Entry kTable[] = {
     {Str::HijriEarlier, "يوم واحد قبل"},
     {Str::SupportTitle, "للمساعدة الفنية اتصلوا بـ"},
     {Str::SupportNone, "لم تُسجَّل جهة للدعم الفني. يمكنكم كتابتها في الإعدادات"},
-    {Str::Footer, "الأسهم للتمرير"},
     {Str::KeyScroll, "تمرير سطراً سطراً"},
     {Str::KeyPage, "تمرير صفحة"},
     {Str::KeyEnds, "أول القائمة أو آخرها"},
@@ -65,7 +64,6 @@ const Entry kTable[] = {
     {Str::TitleQuit, "إغلاق البرنامج"},
     {Str::TitlePicker, "اختيار الموقع"},
     {Str::TitleConfirm, "تأكيد"},
-    {Str::KeysOr, "أو"},
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

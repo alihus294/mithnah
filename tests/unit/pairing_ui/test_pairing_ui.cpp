@@ -96,7 +96,7 @@ private slots:
             QVERIFY(!str(static_cast<Str>(i)).isEmpty());
         }
         QStringList all = allStrings();
-        all << PairingOverlay::groupedCode(QStringLiteral("482937")) << text::ltrIsolate(QStringLiteral("192.168.1.20:3100"));
+        all << text::toArabicIndic(QStringLiteral("482 937")) << text::ltrIsolate(QStringLiteral("192.168.1.20:3100"));
         for (const QString& s : all) {
             const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
             QVERIFY2(t.stats().missing == 0, qPrintable(s));
@@ -209,7 +209,6 @@ private slots:
         for (int y = 0; y < q->size(); ++y)
             for (int x = 0; x < q->size(); ++x) QCOMPARE(q->dark(x, y), expected->dark(x, y));
         QVERIFY(f.backend.st.pairingUrl.contains(QStringLiteral("/#p=")));  // the token rides in the fragment
-        QCOMPARE(PairingOverlay::groupedCode(QStringLiteral("482937")), text::ltrIsolate(QStringLiteral("٤٨٢ ٩٣٧")));
         f.ov().closeTop();
         QCOMPARE(f.backend.closes, 1);  // closing the screen closes pairing: the secrets are forgotten at once
     }

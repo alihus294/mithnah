@@ -585,6 +585,11 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("abc"));
         QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        // the same Enter must not also reach the screen under the dialog (QLineEdit ignores Enter; the window would route it again)
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        QCoreApplication::processEvents();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("abc"));
     }
 
     // ---- a failed write shows the truth --------------------------------------------------------------------------------------------------
