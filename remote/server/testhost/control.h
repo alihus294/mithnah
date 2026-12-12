@@ -15,9 +15,11 @@
 //   quit
 #pragma once
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QTcpServer>
+#include <QTimer>
 #include <QVector>
 
 #include "fake_wall.h"
@@ -42,6 +44,9 @@ private:
     FakeWall& wall_;
     QVector<QHostAddress>& addresses_;
     QTcpServer server_;
+    QTimer beat_;
+    QElapsedTimer sinceBeat_;
+    qint64 longestStallMs_ = 0;
 };
 
 }  // namespace mithnah::testhost

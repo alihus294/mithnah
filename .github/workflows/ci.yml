@@ -385,6 +385,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: ctest - the FULL suite (unit tests, font engine probe and app smoke on the real windows platform plugin)
+        # A failed test must not hide the stage, installer and lifecycle results of the same run: the job goes on, and its LAST step fails it.
+        id: ctest
+        continue-on-error: true
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
@@ -392,7 +395,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Failed tests - the reason, from the per-test log files
-        if: failure()
+        if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
         shell: pwsh
         run: |
           Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
@@ -612,6 +615,11 @@ jobs:
           name: ci-evidence
           path: out-ci/
           if-no-files-found: warn
+
+      - name: The ctest step of this run must have passed
+        if: ${{ !cancelled() && steps.ctest.outcome != 'success' }}
+        shell: pwsh
+        run: throw "ctest did not pass (${{ steps.ctest.outcome }}); see the ctest step above"
 
   wine-installer:
     # The installer under Wine 6 (32-bit prefix, Windows 7 mode): install, upgrade over the previous successful CI installer (when one exists), upgrade

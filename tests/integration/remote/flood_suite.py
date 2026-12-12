@@ -15,7 +15,7 @@ from wsraw import Host, frame, msg, wait_until
 
 def flood(h, run, rnd):
     problems = []
-    tally = dict.fromkeys(("idle", "auth", "churn", "garbage", "pings", "served"), 0)
+    tally = dict.fromkeys(("idle", "auth", "churn", "garbage", "pings", "served", "knocks"), 0)
     lock = threading.Lock()
 
     def did(what):
@@ -39,6 +39,7 @@ def flood(h, run, rnd):
     def knock(ip, data, **kw):
         """Upgrades and sends. The server evicts waiting connections while the others flood it: come back until let in."""
         for attempt in range(400):
+            did("knocks")
             try:
                 w = h.ws(ip, **kw)
                 w.send(data)
@@ -202,6 +203,7 @@ def main():
             stats = h.cmd("status")["stats"]
             print("run %2d  %s  clients %s  phone answers %d  rss %s KiB  total accepted %d, auth failures %d" % (
                 run, "FAIL " + "; ".join(problems) if problems else "ok", tally, answered, h.rss_kb(), stats["accepted"], stats["authFailures"]), flush=True)
+            print("        server totals %s" % {k: v for k, v in stats.items() if v}, flush=True)
     finally:
         wait_until(lambda: h.p.poll() is not None, 5 if failed else 0)
         crashed = h.p.poll()

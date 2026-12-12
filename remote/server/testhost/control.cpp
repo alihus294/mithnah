@@ -15,6 +15,10 @@ Control::Control(FakeWall& wall, QVector<QHostAddress>& addresses, QObject* pare
             connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
         }
     });
+    // How long the event loop was blocked at worst: a phone that gets no answer is either starved by this or not served at all.
+    sinceBeat_.start();
+    connect(&beat_, &QTimer::timeout, this, [this] { longestStallMs_ = qMax(longestStallMs_, sinceBeat_.restart() - beat_.interval()); });
+    beat_.start(20);
 }
 
 void Control::serve(QTcpSocket* socket) {
@@ -155,7 +159,7 @@ QJsonObject Control::status() const {
     const remote::RemoteStats& s = server.stats();
     const auto n = [](quint64 v) { return static_cast<qint64>(v); };
     o.insert(QStringLiteral("stats"),
-             QJsonObject{{QStringLiteral("accepted"), n(s.accepted)}, {QStringLiteral("refusedPerIp"), n(s.refusedPerIp)}, {QStringLiteral("evictedPreAuth"), n(s.evictedPreAuth)},
+             QJsonObject{{QStringLiteral("accepted"), n(s.accepted)}, {QStringLiteral("acceptErrors"), n(s.acceptErrors)}, {QStringLiteral("longestStallMs"), longestStallMs_}, {QStringLiteral("refusedPerIp"), n(s.refusedPerIp)}, {QStringLiteral("evictedPreAuth"), n(s.evictedPreAuth)},
                          {QStringLiteral("httpResponses"), n(s.httpResponses)}, {QStringLiteral("upgrades"), n(s.upgrades)}, {QStringLiteral("authOk"), n(s.authOk)},
                          {QStringLiteral("authFailures"), n(s.authFailures)}, {QStringLiteral("authTimeouts"), n(s.authTimeouts)}, {QStringLiteral("ipBackoffs"), n(s.ipBackoffs)},
                          {QStringLiteral("evictedAuthed"), n(s.evictedAuthed)}, {QStringLiteral("replacedAuthed"), n(s.replacedAuthed)}, {QStringLiteral("serverFull"), n(s.serverFull)},
