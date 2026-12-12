@@ -1,0 +1,457 @@
+#include "tracker/tracker_overlay.h"
+
+#include <QAbstractItemView>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+#include <cmath>
+
+#include "common/civil_date.h"
+#include "shell/paint_util.h"
+#include "text/arabic_digits.h"
+#include "text/fit.h"
+#include "text/text_style.h"
+#include "tracker/strings_ar.h"
+
+namespace mithnah::tracker {
+
+namespace {
+constexpr Prayer kPresetOrder[] = {Prayer::Fajr, Prayer::Dhuhr, Prayer::Jumuah, Prayer::Asr, Prayer::Maghrib, Prayer::Isha};
+
+void chevron(QPainter* p, const QRectF& box, bool pointsLeft, const QColor& c) {
+    const double h = box.height() * 0.5, w = h * 0.55;
+    const double cx = box.center().x(), cy = box.center().y();
+    p->setPen(QPen(c, std::max(2.0, box.height() / 9), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p->setBrush(Qt::NoBrush);
+    const double s = pointsLeft ? -1.0 : 1.0;
+    QPainterPath path;
+    path.moveTo(cx - s * w / 2, cy - h / 2);
+    path.lineTo(cx + s * w / 2, cy);
+    path.lineTo(cx - s * w / 2, cy + h / 2);
+    p->drawPath(path);
+}
+void cross(QPainter* p, const QRectF& r, const QColor& c) {
+    p->setPen(QPen(c, std::max(3.0, r.width() / 10), Qt::SolidLine, Qt::RoundCap));
+    const QRectF q = r.adjusted(r.width() * 0.3, r.height() * 0.3, -r.width() * 0.3, -r.height() * 0.3);
+    p->drawLine(q.topLeft(), q.bottomRight());
+    p->drawLine(q.topRight(), q.bottomLeft());
+}
+}  // namespace
+
+TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
+    : shell::Overlay(QString::fromLatin1(shell::ids::kTracker), shell::level::kTracker, parent), d_(std::move(deps)), imam_(new QComboBox(this)) {
+    setLayoutDirection(Qt::RightToLeft);
+    setMouseTracking(true);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+
+    // RTL reading: the next rakah is leftwards, as the slideshow and the presenter remote.
+    keys_.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), QStringLiteral("الركعة التالية"));
+    keys_.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), QStringLiteral("الركعة السابقة"));
+    keys_.add({Qt::Key_Home}, QStringLiteral("reset"), QStringLiteral("العودة إلى الركعة الأولى"));
+    keys_.add({Qt::Key_End}, QStringLiteral("last"), QStringLiteral("الانتقال إلى التسبيح"));
+
+    chromeTimer_.setSingleShot(true);
+    chromeTimer_.setInterval(kChromeHideMs);
+    connect(&chromeTimer_, &QTimer::timeout, this, [this] { chromeTimedOut(); });
+
+    imam_->setFocusPolicy(Qt::NoFocus);
+    imam_->setLayoutDirection(Qt::RightToLeft);
+    imam_->setMaxVisibleItems(8);
+    connect(imam_, QOverload<int>::of(&QComboBox::activated), this, [this](int index) {
+        if (refreshing_) return;
+        chooseImam(index <= 0 ? QString() : imam_->itemData(index).toString());
+    });
+    connect(d_.state, &appstate::AppState::changed, this, [this](int topic, qint64) {
+        if (topic == static_cast<int>(appstate::Topic::Tracker)) {
+            applyChromeVisibility();
+            update();
+        }
+    });
+    connect(d_.config, &config::ConfigStore::changed, this, [this] { refreshImam(); });
+    connect(d_.theme, &theme::ThemeController::changed, this, [this] {
+        restyle();
+        update();
+    });
+    restyle();
+    refreshImam();
+}
+
+// ---- model --------------------------------------------------------------------------------------------------------------------------------
+
+TrackerOverlay::Screen TrackerOverlay::screen() const {
+    const TrackerSnapshot& s = d_.state->tracker().snapshot();
+    if (s.displayOnly) return Screen::DisplayOnly;
+    return s.phase == Phase::Tasbih ? Screen::Tasbih : Screen::Rakah;
+}
+
+const content::TasbihData* TrackerOverlay::tasbihData() const {
+    if (!tasbihCache_ && d_.tasbih) tasbihCache_ = d_.tasbih();
+    return tasbihCache_ ? &*tasbihCache_ : nullptr;
+}
+
+QVector<TrackerOverlay::TasbihTile> TrackerOverlay::tasbihTiles() const {
+    QVector<TasbihTile> tiles;
+    if (const content::TasbihData* t = tasbihData(); t && !t->phrases.isEmpty()) {
+        for (const content::TasbihPhrase& ph : t->phrases) tiles.append({ph.count, ph.phrase});
+    } else {
+        tiles = {{34, strings::tasbihPhraseFallback(1)}, {33, strings::tasbihPhraseFallback(2)}, {33, strings::tasbihPhraseFallback(3)}};
+    }
+    return tiles;
+}
+
+QString TrackerOverlay::hadithText() const {
+    const content::TasbihData* t = tasbihData();
+    return t ? t->virtueText : QString();
+}
+
+QString TrackerOverlay::hadithSource() const {
+    const content::TasbihData* t = tasbihData();
+    if (!t) return QString();
+    QString src = t->virtueAttribution;
+    if (!t->virtueSource.isEmpty()) src += (src.isEmpty() ? QString() : QStringLiteral("، ")) + t->virtueSource;
+    return src;
+}
+
+QString TrackerOverlay::headline() const {
+    const TrackerSnapshot& s = d_.state->tracker().snapshot();
+    switch (screen()) {
+        case Screen::Rakah: return strings::ordinal(s.rakah);
+        case Screen::Tasbih: {
+            const content::TasbihData* t = tasbihData();
+            return t ? t->title : strings::tasbihTitleFallback();
+        }
+        case Screen::DisplayOnly: return strings::prayerTitle(s);
+    }
+    return QString();
+}
+
+QString TrackerOverlay::progressText() const {
+    const TrackerSnapshot& s = d_.state->tracker().snapshot();
+    return screen() == Screen::Rakah ? strings::progress(s.rakah, s.rakahs) : QString();
+}
+
+int TrackerOverlay::dotsFilled() const {
+    const TrackerSnapshot& s = d_.state->tracker().snapshot();
+    return s.phase == Phase::Tasbih ? s.rakahs : s.rakah;
+}
+
+QString TrackerOverlay::currentImam() const { return d_.config->config().imamName; }
+
+bool TrackerOverlay::isFriday() const { return d_.clock && common::weekday(d_.clock->osWallFields().date) == 5; }
+
+QVector<Prayer> TrackerOverlay::shownPresets() const {
+    QVector<Prayer> out;
+    const auto cur = d_.state->tracker().snapshot().prayer;
+    for (Prayer p : kPresetOrder) {
+        if (p == Prayer::Jumuah && !isFriday() && cur != Prayer::Jumuah) continue;
+        out.append(p);
+    }
+    return out;
+}
+
+// ---- commands -----------------------------------------------------------------------------------------------------------------------------
+
+bool TrackerOverlay::onAction(const QString& a) {
+    if (a == QLatin1String("next")) d_.state->trackerNext();
+    else if (a == QLatin1String("prev")) d_.state->trackerPrev();
+    else if (a == QLatin1String("reset")) d_.state->trackerReset();
+    else if (a == QLatin1String("last")) d_.state->trackerLast();
+    else return false;
+    return true;
+}
+
+void TrackerOverlay::aboutToOpen() {
+    if (d_.ensureLoaded) d_.ensureLoaded();
+    tasbihCache_.reset();
+    if (!d_.state->tracker().isOpen()) d_.state->trackerOpen();   // F5 and the menu open the screen first; the state follows
+    refreshImam();
+    showChrome();
+}
+
+bool TrackerOverlay::requestClose() {
+    d_.state->trackerClose();
+    return true;
+}
+
+void TrackerOverlay::chooseImam(const QString& name) {
+    if (name == currentImam()) {
+        setFocus();
+        return;
+    }
+    const auto r = d_.config->update([&](config::Config& c) { c.imamName = name; });
+    if (!r.ok() && d_.errors) d_.errors->show(r.error());
+    refreshImam();   // on failure this puts the saved choice back
+    setFocus();
+    showChrome();
+}
+
+void TrackerOverlay::refreshImam() {
+    refreshing_ = true;
+    imam_->clear();
+    imam_->addItem(strings::imamPlaceholder(), QString());
+    const QString cur = currentImam();
+    const QStringList roster = d_.config->config().imamList;
+    for (const QString& n : roster) imam_->addItem(n, n);
+    int idx = 0;
+    if (!cur.isEmpty()) {
+        idx = static_cast<int>(roster.indexOf(cur)) + 1;
+        if (idx == 0) {   // the saved name is no longer in the roster: still shown, so the choice is never silently lost
+            imam_->addItem(cur, cur);
+            idx = imam_->count() - 1;
+        }
+    }
+    imam_->setCurrentIndex(idx);
+    imamEmpty_ = roster.isEmpty() && cur.isEmpty();
+    refreshing_ = false;
+    applyChromeVisibility();
+    update();
+}
+
+void TrackerOverlay::restyle() {
+    const theme::Palette& pal = d_.theme->palette();
+    const theme::Metrics m = d_.theme->metrics(size().isEmpty() ? QSize(1280, 720) : size());
+    const QFont f = text::makeFont(text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))));
+    imam_->setFont(f);
+    imam_->view()->setFont(f);
+    auto css = [](const QColor& c) { return c.name(QColor::HexRgb); };
+    imam_->setStyleSheet(QStringLiteral("QComboBox { background: %1; color: %2; border: 2px solid %3; border-radius: 12px; padding: 2px 14px; }"
+                                        "QComboBox::drop-down { border: none; width: 0px; }"
+                                        "QComboBox QAbstractItemView { background: %4; color: %2; selection-background-color: %5; selection-color: %2; "
+                                        "border: 2px solid %3; outline: 0; }")
+                             .arg(css(pal.bgSurface), css(pal.textPrimary), css(pal.hairlineBright), css(pal.bgRaised), css(pal.primaryDim)));
+}
+
+// ---- chrome ------------------------------------------------------------------------------------------------------------------------------
+
+void TrackerOverlay::showChrome() {
+    chromeVisible_ = true;
+    chromeTimer_.start();
+    applyChromeVisibility();
+    update();
+}
+
+void TrackerOverlay::chromeTimedOut() {
+    if (imam_->view() && imam_->view()->isVisible()) {   // the list is open: keep the chrome (the old tracker kept it while the select had focus)
+        chromeTimer_.start();
+        return;
+    }
+    chromeVisible_ = false;
+    applyChromeVisibility();
+    update();
+}
+
+void TrackerOverlay::applyChromeVisibility() {
+    const bool show = chromeVisible_ && !imamEmpty_;
+    if (show) imam_->setGeometry(layout().imam);
+    imam_->setVisible(show);
+}
+
+void TrackerOverlay::mouseMoveEvent(QMouseEvent*) { showChrome(); }
+
+void TrackerOverlay::resizeEvent(QResizeEvent*) {
+    restyle();
+    applyChromeVisibility();
+}
+
+QRect TrackerOverlay::presetRect(Prayer p) const {
+    const Layout l = layout();
+    const QVector<Prayer> shown = shownPresets();
+    const int i = static_cast<int>(shown.indexOf(p));
+    return i < 0 ? QRect() : l.presets[i];
+}
+QRect TrackerOverlay::modeRect() const { return chromeVisible_ ? layout().mode : QRect(); }
+QRect TrackerOverlay::prevRect() const { return chromeVisible_ ? layout().prev : QRect(); }
+QRect TrackerOverlay::nextRect() const { return chromeVisible_ ? layout().next : QRect(); }
+QRect TrackerOverlay::resetRect() const { return chromeVisible_ ? layout().reset : QRect(); }
+QRect TrackerOverlay::closeRect() const { return chromeVisible_ ? layout().close : QRect(); }
+
+void TrackerOverlay::mousePressEvent(QMouseEvent* e) {
+    const bool wasVisible = chromeVisible_;
+    showChrome();
+    if (!wasVisible) return;   // the first touch only brings the controls back
+    const QPoint pt = e->pos();
+    const Layout l = layout();
+    const bool tracking = !d_.state->tracker().snapshot().displayOnly;
+    if (l.close.contains(pt)) {
+        d_.state->trackerClose();
+    } else if (l.mode.contains(pt)) {
+        d_.state->trackerSetDisplayOnly(tracking);
+    } else if (tracking && l.next.contains(pt)) {
+        d_.state->trackerNext();
+    } else if (tracking && l.prev.contains(pt)) {
+        d_.state->trackerPrev();
+    } else if (tracking && l.reset.contains(pt)) {
+        d_.state->trackerReset();
+    } else {
+        const QVector<Prayer> shown = shownPresets();
+        for (int i = 0; i < shown.size(); ++i)
+            if (l.presets[i].contains(pt)) {
+                d_.state->trackerSelectPrayer(shown[i]);
+                break;
+            }
+    }
+}
+
+// ---- layout ------------------------------------------------------------------------------------------------------------------------------
+
+TrackerOverlay::Layout TrackerOverlay::layout() const {
+    const theme::Metrics m = d_.theme->metrics(size());
+    Layout l;
+    const int margin = static_cast<int>(m.px(64));
+    const int gap = static_cast<int>(m.px(14));
+    const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
+    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    const int ctl = static_cast<int>(std::lround(bodyPx * 1.9));
+    const int ctlS = static_cast<int>(std::lround(smallPx * 1.9));
+    const int inner = width() - 2 * margin;
+    int y = static_cast<int>(m.px(28));
+    const int titleH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle) * 1.9));
+    l.title = QRect(margin, y, inner, titleH);
+    y += titleH;
+    l.imamLine = QRect(margin, y, inner, ctl);
+    y += ctl;
+
+    // chrome bar at the bottom: presets row over controls row
+    const int barH = ctlS + gap + ctl;
+    const int barTop = height() - static_cast<int>(m.px(24)) - barH;
+    l.chromeBar = QRect(margin, barTop, inner, barH);
+    const int n = shownPresets().size();
+    l.presetCount = n;
+    const int pw = n > 0 ? (inner - (n - 1) * gap) / n : inner;
+    for (int i = 0; i < n; ++i) l.presets[i] = QRect(width() - margin - (i + 1) * pw - i * gap, barTop, pw, ctlS);   // first preset at the right
+    const int rowY = barTop + ctlS + gap;
+    l.close = QRect(width() - margin - ctl, rowY, ctl, ctl);
+    const int modeW = static_cast<int>(m.px(330));
+    l.mode = QRect(l.close.left() - gap - modeW, rowY, modeW, ctl);
+    const int btnW = static_cast<int>(m.px(200));
+    l.next = QRect(margin, rowY, btnW, ctl);
+    l.prev = QRect(l.next.right() + gap, rowY, btnW, ctl);
+    l.reset = QRect(l.prev.right() + gap, rowY, static_cast<int>(m.px(170)), ctl);
+    const int imamLeft = l.reset.right() + gap;
+    l.imam = QRect(imamLeft, rowY, std::max(50, l.mode.left() - gap - imamLeft), ctl);
+
+    l.hero = QRect(margin, y + gap, inner, std::max(0, barTop - gap - (y + gap)));
+    return l;
+}
+
+// ---- paint --------------------------------------------------------------------------------------------------------------------------------
+
+void TrackerOverlay::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = d_.theme->palette();
+    const theme::Metrics m = d_.theme->metrics(size());
+    const Layout l = layout();
+    const TrackerSnapshot& s = d_.state->tracker().snapshot();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), pal.bgBase);
+
+    const int bodyPx = static_cast<int>(m.textPx(theme::type::kBody));
+    const int smallPx = static_cast<int>(m.textPx(theme::type::kSmall));
+    auto centred = [&](const QString& s2, const QRectF& r, text::TextStyle st) {
+        st.align = Qt::AlignHCenter;
+        const text::LaidText t = text::layoutText(s2, st, r.width(), 1);
+        t.paint(&p, QPointF(r.left(), r.top() + (r.height() - t.height()) / 2));
+    };
+    auto fitted = [&](const QString& s2, const QRectF& r, int minPx, int maxPx, const QColor& c, bool reading, int maxLines) {
+        text::TextStyle st = reading ? text::readingStyle(maxPx, c) : text::uiStyle(maxPx, c);
+        const text::FitResult fr = text::fitToBox(s2, st, r.size(), minPx, maxPx, maxLines);
+        st.pixelSize = fr.pixelSize;
+        const text::LaidText t = text::layoutText(s2, st, r.width(), maxLines);
+        t.paint(&p, QPointF(r.left(), r.top() + std::max(0.0, (r.height() - t.height()) / 2)));
+    };
+
+    const Screen sc = screen();
+    const QString imam = currentImam();
+    if (sc == Screen::DisplayOnly) {
+        // the hall sees the prayer and the imam, large
+        QRectF area = QRectF(l.hero);
+        const double imamH = imam.isEmpty() ? 0 : area.height() * 0.3;
+        fitted(strings::prayerTitle(s), QRectF(area.left(), area.top(), area.width(), area.height() - imamH), 40, static_cast<int>(m.textPx(theme::type::kHeading * 2.4)),
+               pal.textPrimary, false, 1);
+        if (!imam.isEmpty())
+            fitted(strings::imamLine(imam), QRectF(area.left(), area.bottom() - imamH, area.width(), imamH), 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.1)),
+                   pal.accentBright, false, 1);
+    } else {
+        centred(sc == Screen::Tasbih ? headline() : strings::prayerTitle(s), QRectF(l.title), text::uiStyle(static_cast<int>(m.textPx(theme::type::kTitle)), pal.textPrimary));
+        if (!imam.isEmpty()) centred(strings::imamLine(imam), QRectF(l.imamLine), text::uiStyle(bodyPx, pal.accentBright));
+
+        if (sc == Screen::Rakah) {
+            const double dotD = std::min(m.px(46), static_cast<double>(l.hero.height()) / 6.0);
+            const double dotsH = dotD * 1.6;
+            const double progressH = smallPx * 1.9;
+            const QRectF heroText(l.hero.left(), l.hero.top(), l.hero.width(), l.hero.height() - dotsH - progressH);
+            fitted(headline(), heroText, 40, static_cast<int>(m.textPx(theme::type::kHeading * 2.2)), pal.textPrimary, false, 1);
+            centred(progressText(), QRectF(l.hero.left(), heroText.bottom(), l.hero.width(), progressH), text::uiStyle(smallPx, pal.textMuted));
+            const int n = s.rakahs;
+            const double gapD = dotD * 0.6;
+            const double total = n * dotD + (n - 1) * gapD;
+            double x = l.hero.center().x() + total / 2 - dotD;   // first dot at the right
+            const double yy = l.hero.bottom() - dotsH + (dotsH - dotD) / 2;
+            for (int i = 1; i <= n; ++i) {
+                const bool done = i < s.rakah, cur = i == s.rakah;
+                p.setPen(QPen(cur ? pal.accentBright : pal.hairlineBright, cur ? 4 : 2));
+                p.setBrush(done ? QBrush(pal.primary) : cur ? QBrush(pal.accent) : QBrush(Qt::NoBrush));
+                p.drawEllipse(QRectF(x, yy, dotD, dotD));
+                x -= dotD + gapD;
+            }
+        } else {
+            const QVector<TasbihTile> tiles = tasbihTiles();
+            const bool hasHadith = !hadithText().isEmpty();
+            const double tilesH = l.hero.height() * (hasHadith ? 0.5 : 0.8);
+            const int nt = tiles.size();
+            const double tgap = m.px(18);
+            const double tw = (l.hero.width() - (nt - 1) * tgap) / nt;
+            for (int i = 0; i < nt; ++i) {
+                const QRectF r(l.hero.right() - (i + 1) * tw - i * tgap, l.hero.top(), tw, tilesH);   // first phrase at the right
+                p.setPen(QPen(pal.hairlineBright, 2));
+                p.setBrush(pal.bgRaised);
+                p.drawRoundedRect(r, m.px(theme::radius::kLg), m.px(theme::radius::kLg));
+                const QRectF countR(r.left() + 8, r.top() + 8, r.width() - 16, r.height() * 0.5 - 8);
+                fitted(strings::times(tiles[i].count), countR, 24, static_cast<int>(m.textPx(theme::type::kHeading * 1.6)), pal.accentBright, false, 1);
+                const QRectF phraseR(r.left() + 12, r.top() + r.height() * 0.5, r.width() - 24, r.height() * 0.5 - 8);
+                fitted(tiles[i].phrase, phraseR, 20, static_cast<int>(m.textPx(theme::type::kDuaText * 0.55)), pal.textPrimary, true, 2);
+            }
+            if (hasHadith) {
+                const double top = l.hero.top() + tilesH + m.px(16);
+                const QRectF hr(l.hero.left(), top, l.hero.width(), l.hero.bottom() - top);
+                const double srcH = smallPx * 1.9;
+                const QRectF textR(hr.left(), hr.top(), hr.width(), hr.height() - srcH);
+                fitted(hadithText(), textR, 18, static_cast<int>(m.textPx(theme::type::kDuaText * 0.5)), pal.textSecondary, true, 4);
+                const QString src = hadithSource();
+                centred(src, QRectF(hr.left(), hr.bottom() - srcH, hr.width(), srcH), text::uiStyle(smallPx, pal.textMuted));
+            }
+        }
+    }
+
+    if (!chromeVisible_) return;
+    auto button = [&](const QRect& r, const QString& label, bool active, bool enabled, int px, int leftPad = 0, int rightPad = 0) {
+        p.setPen(QPen(active ? pal.accentBright : pal.hairlineBright, active ? 3 : 2));
+        p.setBrush(active ? pal.primaryDim : pal.bgSurface);
+        p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        centred(label, QRectF(r.adjusted(leftPad, 0, -rightPad, 0)), text::uiStyle(px, enabled ? pal.textPrimary : pal.textFaint));
+    };
+    const QVector<Prayer> shown = shownPresets();
+    for (int i = 0; i < shown.size(); ++i) button(l.presets[i], strings::presetLabel(shown[i]), s.prayer == shown[i], true, smallPx);
+    const bool tracking = !s.displayOnly;
+    button(l.mode, tracking ? strings::modeTrack() : strings::modeDisplay(), !tracking, true, smallPx);
+    const int chevW = static_cast<int>(l.next.height() * 0.7) + 8;
+    button(l.next, strings::next(), false, tracking, smallPx, chevW, 0);   // the chevron sits at the left edge
+    button(l.prev, strings::prev(), false, tracking, smallPx, 0, chevW);   // and at the right edge
+    button(l.reset, strings::reset(), false, tracking, smallPx);
+    chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, tracking ? pal.textPrimary : pal.textFaint);
+    chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, tracking ? pal.textPrimary : pal.textFaint);
+    p.setPen(QPen(pal.hairlineBright, 2));
+    p.setBrush(pal.bgSurface);
+    p.drawRoundedRect(l.close, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+    cross(&p, QRectF(l.close), pal.textPrimary);
+    if (imamEmpty_) {
+        text::TextStyle hs = text::uiStyle(smallPx, pal.textMuted);
+        hs.align = Qt::AlignRight;
+        const text::LaidText t = text::layoutText(strings::imamEmptyHint(), hs, l.imam.width(), 2);
+        t.paint(&p, QPointF(l.imam.left(), l.imam.top() + (l.imam.height() - t.height()) / 2));
+    }
+}
+
+}  // namespace mithnah::tracker

@@ -1,0 +1,362 @@
+// The tracker screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
+#include <QComboBox>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "library/library_wiring.h"
+#include "shell_fixture.h"
+#include "text/arabic_digits.h"
+#include "text/text_layout.h"
+#include "tracker/strings_ar.h"
+#include "tracker/tracker_overlay.h"
+#include "tracker/tracker_wiring.h"
+
+using namespace mithnah;
+using tracker::Phase;
+using tracker::Prayer;
+using tracker::TrackerOverlay;
+using testutil::ShellFixture;
+
+namespace {
+QString g_contentDir;
+void wireLib(shell::FeatureHost& host) {
+    library::ContentPaths p;
+    p.dir = g_contentDir;
+    library::wireLibrary(host, p);
+}
+void wireTrack(shell::FeatureHost& host) { tracker::wireTracker(host); }
+}  // namespace
+
+class TestTrackerUi : public QObject {
+    Q_OBJECT
+    ShellFixture f;
+    QTemporaryDir contentDir;
+
+    void startWall(bool withTasbihData = true) {
+        g_contentDir = contentDir.path();
+        if (withTasbihData) {
+            QDir().mkpath(g_contentDir + QStringLiteral("/data"));
+            QVERIFY(QFile::copy(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/tasbih.json"), g_contentDir + QStringLiteral("/data/tasbih.json")));
+        }
+        f.start({{"library", &wireLib}, {"tracker", &wireTrack}});
+        if (QTest::currentTestFailed()) return;
+        f.rt->config().update([](config::Config& c) {
+            c.imamList = QStringList{QStringLiteral("الشيخ أحمد"), QStringLiteral("الشيخ علي")};
+        });
+    }
+    appstate::AppState& st() { return f.rt->state(); }
+    const tracker::TrackerSnapshot& snap() { return st().tracker().snapshot(); }
+    TrackerOverlay* ov() { return qobject_cast<TrackerOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kTracker))); }
+    void openTracker() {
+        f.key(Qt::Key_F5);
+        QVERIFY(ov());
+    }
+    void click(const QRect& r) { QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, r.center()); }
+    void wake() {
+        QTest::mouseMove(ov(), QPoint(5, 5));
+        QTest::mouseMove(ov(), QPoint(9, 9));
+    }
+
+private slots:
+    void init() {
+        f.rt.reset();
+        f.clock.setUtc(common::UtcMs{1760000000000LL});   // Thursday
+        QDir(f.dir.path()).removeRecursively();
+        QDir().mkpath(f.dir.path());
+        QDir(contentDir.path()).removeRecursively();
+        QDir().mkpath(contentDir.path());
+    }
+
+    // --- open / close ---------------------------------------------------------------------------------------------------------------------
+    void f5OpensAndClosesTheTrackerAndTheState() {
+        startWall();
+        QVERIFY(!snap().open);
+        openTracker();
+        QVERIFY(snap().open);
+        QCOMPARE(ov()->screen(), TrackerOverlay::Screen::Rakah);
+        f.key(Qt::Key_F5);
+        QVERIFY(!ov());
+        QVERIFY(!snap().open);
+    }
+    void phoneOpensAndClosesTheScreen() {
+        startWall();
+        st().trackerOpen();
+        QVERIFY(ov());
+        st().trackerClose();
+        QVERIFY(!ov());
+    }
+    void escClosesTheTrackerThroughTheState() {
+        startWall();
+        openTracker();
+        f.key(Qt::Key_Escape);
+        QVERIFY(!ov());
+        QVERIFY(!snap().open);
+    }
+
+    // --- keys (right-to-left) ---------------------------------------------------------------------------------------------------------------
+    void leftNextRightPrevious() {
+        startWall();
+        QVERIFY(st().trackerSetRakahs(4).accepted());
+        openTracker();
+        QCOMPARE(snap().rakah, 1);
+        f.key(Qt::Key_Left);
+        QCOMPARE(snap().rakah, 2);
+        f.key(Qt::Key_Space);
+        QCOMPARE(snap().rakah, 3);
+        f.key(Qt::Key_PageDown);
+        QCOMPARE(snap().rakah, 4);
+        f.key(Qt::Key_Right);
+        QCOMPARE(snap().rakah, 3);
+        f.key(Qt::Key_PageUp);
+        QCOMPARE(snap().rakah, 2);
+        f.key(Qt::Key_Home);
+        QCOMPARE(snap().rakah, 1);
+        f.key(Qt::Key_Right);   // at the first rakah: nothing
+        QCOMPARE(snap().rakah, 1);
+    }
+    void endGoesToTheTasbihAndLeftFromTheLastRakahToo() {
+        startWall();
+        st().trackerSetRakahs(2);
+        openTracker();
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Left);   // after the last rakah: the tasbih
+        QCOMPARE(snap().phase, Phase::Tasbih);
+        QCOMPARE(ov()->screen(), TrackerOverlay::Screen::Tasbih);
+        f.key(Qt::Key_Right);
+        QCOMPARE(snap().phase, Phase::Rakah);
+        QCOMPARE(snap().rakah, 2);
+        f.key(Qt::Key_Home);
+        f.key(Qt::Key_End);
+        QCOMPARE(snap().phase, Phase::Tasbih);
+        f.key(Qt::Key_Home);
+        QCOMPARE(snap().phase, Phase::Rakah);
+        QCOMPARE(snap().rakah, 1);
+    }
+    void screenAlwaysSaysWhatTheStateSays() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        for (int i = 1; i <= 4; ++i) {
+            QCOMPARE(ov()->headline(), tracker::strings::ordinal(i));
+            QCOMPARE(ov()->progressText(), tracker::strings::progress(i, 4));
+            QCOMPARE(ov()->dotsFilled(), i);
+            f.key(Qt::Key_Left);
+        }
+        QCOMPARE(ov()->progressText(), QString());
+        QCOMPARE(ov()->dotsFilled(), 4);
+        // a phone command changes the screen too
+        st().trackerReset();
+        QCOMPARE(ov()->headline(), tracker::strings::ordinal(1));
+        st().trackerSelectPrayer(Prayer::Maghrib);
+        QCOMPARE(ov()->progressText(), tracker::strings::progress(1, 3));
+    }
+
+    // --- display only ---------------------------------------------------------------------------------------------------------------------------
+    void displayOnlyShowsThePrayerAndKeysDoNothing() {
+        startWall();
+        openTracker();
+        st().trackerSelectPrayer(Prayer::Asr);
+        wake();
+        click(ov()->modeRect());
+        QVERIFY(snap().displayOnly);
+        QCOMPARE(ov()->screen(), TrackerOverlay::Screen::DisplayOnly);
+        QCOMPARE(ov()->headline(), QStringLiteral("صلاة العصر"));
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_End);
+        f.key(Qt::Key_Space);
+        QCOMPARE(snap().rakah, 1);
+        QCOMPARE(snap().phase, Phase::Rakah);
+        click(ov()->nextRect());   // the buttons are dead too
+        QCOMPARE(snap().rakah, 1);
+        click(ov()->modeRect());
+        QVERIFY(!snap().displayOnly);
+        f.key(Qt::Key_Left);
+        QCOMPARE(snap().rakah, 2);
+    }
+    void openingClearsDisplayOnlyFromTheOldVisit() {
+        startWall();
+        openTracker();
+        st().trackerSetDisplayOnly(true);
+        f.key(Qt::Key_F5);
+        openTracker();
+        QVERIFY(!snap().displayOnly);
+    }
+
+    // --- presets --------------------------------------------------------------------------------------------------------------------------------
+    void presetButtonsSelectThePrayer() {
+        startWall();
+        openTracker();
+        wake();
+        click(ov()->presetRect(Prayer::Fajr));
+        QCOMPARE(snap().rakahs, 2);
+        QCOMPARE(*snap().prayer, Prayer::Fajr);
+        click(ov()->presetRect(Prayer::Maghrib));
+        QCOMPARE(snap().rakahs, 3);
+        click(ov()->presetRect(Prayer::Isha));
+        QCOMPARE(snap().rakahs, 4);
+        QCOMPARE(*snap().prayer, Prayer::Isha);
+    }
+    void fridayPrayerOnlyOnFridays() {
+        startWall();
+        openTracker();
+        QVERIFY(!ov()->shownPresets().contains(Prayer::Jumuah));   // Thursday
+        QCOMPARE(ov()->shownPresets().size(), 5);
+        f.clock.advanceMs(86400LL * 1000);                          // Friday
+        QVERIFY(ov()->shownPresets().contains(Prayer::Jumuah));
+        QCOMPARE(ov()->shownPresets().size(), 6);
+        wake();
+        click(ov()->presetRect(Prayer::Jumuah));
+        QCOMPARE(snap().rakahs, 2);
+        QCOMPARE(*snap().prayer, Prayer::Jumuah);
+        f.clock.advanceMs(86400LL * 1000);                          // Saturday, but the phone chose Jumuah: the button stays
+        QVERIFY(ov()->shownPresets().contains(Prayer::Jumuah));
+    }
+
+    // --- imam -----------------------------------------------------------------------------------------------------------------------------------
+    void imamPickIsSavedAndLeftStillSteps() {
+        startWall();
+        openTracker();
+        QVERIFY(!ov()->imamRosterEmpty());
+        QComboBox* c = ov()->imamCombo();
+        QCOMPARE(c->count(), 3);   // placeholder + two names
+        QCOMPARE(c->itemText(0), tracker::strings::imamPlaceholder());
+        QCOMPARE(c->focusPolicy(), Qt::NoFocus);
+        c->setCurrentIndex(2);
+        emit c->activated(2);
+        QCOMPARE(f.rt->config().config().imamName, QStringLiteral("الشيخ علي"));
+        QVERIFY(!c->hasFocus());
+        QCOMPARE(snap().rakah, 1);
+        f.key(Qt::Key_Left);   // old defect 3: the select kept focus and swallowed the arrows
+        QCOMPARE(snap().rakah, 2);
+        f.key(Qt::Key_Space);
+        QCOMPARE(snap().rakah, 3);
+        // clearing the choice
+        c->setCurrentIndex(0);
+        emit c->activated(0);
+        QCOMPARE(f.rt->config().config().imamName, QString());
+    }
+    void failedImamSaveRevertsAndShowsAnError() {
+        startWall();
+        openTracker();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.imamName = QStringLiteral("الشيخ أحمد"); }).ok());
+        QCOMPARE(ov()->imamCombo()->currentIndex(), 1);
+        ov()->chooseImam(QString(2000, QLatin1Char('x')));   // refused by the config rules
+        QCOMPARE(f.rt->config().config().imamName, QStringLiteral("الشيخ أحمد"));
+        QCOMPARE(ov()->imamCombo()->currentIndex(), 1);   // back to the saved choice
+        QVERIFY(f.win().toasts()->isShowing());
+    }
+    void imamChangedElsewhereUpdatesTheScreen() {
+        startWall();
+        openTracker();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.imamName = QStringLiteral("الشيخ علي"); }).ok());
+        QCOMPARE(ov()->imamCombo()->currentIndex(), 2);
+    }
+    void emptyRosterShowsTheHintNotAList() {
+        startWall();
+        QVERIFY(f.rt->config().update([](config::Config& c) {
+                    c.imamList.clear();
+                    c.imamName.clear();
+                }).ok());
+        openTracker();
+        QVERIFY(ov()->imamRosterEmpty());
+        QVERIFY(!ov()->imamCombo()->isVisible());
+        ov()->grab();
+    }
+    void savedImamMissingFromTheRosterIsStillShown() {
+        startWall();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.imamName = QStringLiteral("إمام آخر"); }).ok());
+        openTracker();
+        QCOMPARE(ov()->imamCombo()->currentText(), QStringLiteral("إمام آخر"));
+    }
+
+    // --- chrome -------------------------------------------------------------------------------------------------------------------------------
+    void chromeHidesAfterTenSecondsAndFirstTouchOnlyRevealsIt() {
+        startWall();
+        openTracker();
+        QCOMPARE(ov()->chromeTimeoutMs(), 10000);
+        QVERIFY(ov()->chromeVisible());
+        QVERIFY(ov()->imamCombo()->isVisible());
+        ov()->chromeTimedOut();
+        QVERIFY(!ov()->chromeVisible());
+        QVERIFY(!ov()->imamCombo()->isVisible());
+        QVERIFY(ov()->nextRect().isNull());
+        QTest::mouseClick(ov(), Qt::LeftButton, Qt::NoModifier, QPoint(50, 600));   // reveals only
+        QVERIFY(ov()->chromeVisible());
+        QCOMPARE(snap().rakah, 1);
+        // keys work with the chrome hidden
+        ov()->chromeTimedOut();
+        f.key(Qt::Key_Left);
+        QCOMPARE(snap().rakah, 2);
+    }
+    void buttonsAreCommands() {
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        click(ov()->nextRect());
+        click(ov()->nextRect());
+        QCOMPARE(snap().rakah, 3);
+        click(ov()->prevRect());
+        QCOMPARE(snap().rakah, 2);
+        click(ov()->resetRect());
+        QCOMPARE(snap().rakah, 1);
+        click(ov()->closeRect());
+        QVERIFY(!ov());
+        QVERIFY(!snap().open);
+    }
+
+    // --- tasbih -------------------------------------------------------------------------------------------------------------------------------------
+    void tasbihShowsThirtyFourThirtyThreeThirtyThreeAndTheHadithFromTheData() {
+        startWall();
+        openTracker();
+        f.key(Qt::Key_End);
+        QCOMPARE(ov()->screen(), TrackerOverlay::Screen::Tasbih);
+        const auto tiles = ov()->tasbihTiles();
+        QCOMPARE(tiles.size(), 3);
+        QCOMPARE(tiles[0].count, 34);
+        QCOMPARE(tiles[1].count, 33);
+        QCOMPARE(tiles[2].count, 33);
+        // the wording comes from tasbih.json, not from the code
+        const auto data = QJsonDocument::fromJson([] {
+                              QFile fl(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/tasbih.json"));
+                              fl.open(QIODevice::ReadOnly);
+                              return fl.readAll();
+                          }()).object().value(QStringLiteral("tasbih")).toObject();
+        QCOMPARE(ov()->headline(), data.value(QStringLiteral("title")).toString());
+        QCOMPARE(tiles[0].phrase, data.value(QStringLiteral("phrases")).toArray().at(0).toObject().value(QStringLiteral("phrase")).toString());
+        QCOMPARE(ov()->hadithText(), data.value(QStringLiteral("virtue")).toObject().value(QStringLiteral("text")).toString());
+        QVERIFY(ov()->hadithSource().contains(data.value(QStringLiteral("virtue")).toObject().value(QStringLiteral("attribution")).toString()));
+        ov()->grab();
+    }
+    void tasbihWithoutTheDataFileStillShowsTheCounts() {
+        startWall(false);
+        openTracker();
+        f.key(Qt::Key_End);
+        const auto tiles = ov()->tasbihTiles();
+        QCOMPARE(tiles.size(), 3);
+        QCOMPARE(tiles[0].count, 34);
+        QCOMPARE(tiles[2].count, 33);
+        QCOMPARE(ov()->hadithText(), QString());
+        QCOMPARE(ov()->headline(), tracker::strings::tasbihTitleFallback());
+        ov()->grab();
+    }
+
+    // --- strings -------------------------------------------------------------------------------------------------------------------------------------
+    void everyTrackerStringHasGlyphsInTheUiFont() {
+        QVERIFY(fonts::loadUiFont().ok());
+        const QStringList all = tracker::strings::all();
+        QVERIFY(all.size() > 30);
+        for (const QString& s : all) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            const text::GlyphStats gs = t.stats();
+            QVERIFY2(gs.missing == 0, qPrintable(QStringLiteral("missing glyph in: ") + s));
+            QVERIFY2(gs.families.size() == 1, qPrintable(QStringLiteral("font fallback in: ") + s));
+        }
+    }
+};
+
+QTEST_MAIN(TestTrackerUi)
+#include "test_tracker_ui.moc"
