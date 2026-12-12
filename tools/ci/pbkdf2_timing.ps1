@@ -26,6 +26,7 @@ function Read-Pbkdf2Timing([string]$Text) {
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by the self-test: functions only
 
 $null = New-Item -ItemType Directory -Force $OutDir
+$OutDir = (Resolve-Path $OutDir).Path   # the capped run starts in another working directory
 if (-not $TestExe) { $TestExe = Join-Path $BuildDir 'tests/unit/security/test_security_pbkdf2.exe' }
 if (-not (Test-Path $TestExe)) { $c = Get-ChildItem $BuildDir -Recurse -Filter 'test_security_pbkdf2*' -File | Where-Object { $_.Extension -in '.exe', '' } | Select-Object -First 1; if ($c) { $TestExe = $c.FullName } }
 if (-not (Test-Path $TestExe)) { Write-Host "PBKDF2 TIMING: FAIL - test binary not found ($TestExe)"; exit 1 }
@@ -33,7 +34,11 @@ $TestExe = (Resolve-Path $TestExe).Path
 $dir = Split-Path $TestExe
 $R = [ordered]@{ binary = $TestExe; target_ms = $TargetMs; runner = $env:RUNNER_NAME; machine = $env:PROCESSOR_ARCHITECTURE; logical_processors = [Environment]::ProcessorCount }
 
-$out = & $TestExe 'timing120k' 2>&1 | Out-String
+# The result is read from a log file: on the Windows runner QtTest's console output does not reach a pipe or a redirection.
+$ulog = Join-Path $OutDir 'pbkdf2-uncapped.txt'
+Remove-Item $ulog -ErrorAction SilentlyContinue
+& $TestExe 'timing120k' '-o' "$ulog,txt" | Out-Null
+$out = if (Test-Path $ulog) { Get-Content $ulog -Raw } else { '(no log file was written)' }
 $u = Read-Pbkdf2Timing $out
 if (-not $u) { Write-Host $out; Write-Host 'PBKDF2 TIMING: FAIL - no event=pbkdf2.timing line in the test output (the measurement did not happen)'; exit 1 }
 $R.uncapped = $u
@@ -43,9 +48,8 @@ if (-not $SkipCapped -and $IsLinux -ne $true) {
   $ncpu = [Environment]::ProcessorCount
   $rate = [uint32][math]::Max(1, [math]::Round(1000 / $ncpu))
   $cout = Join-Path $OutDir 'pbkdf2-capped.txt'
-  # the Job Object helper starts a process, not a pipeline: a cmd wrapper redirects its stdout to a file
-  $cmd = "$env:SystemRoot\System32\cmd.exe"
-  $null = [JobRun]::StartInJob($cmd, "/c `"`"$TestExe`" timing120k > `"$cout`" 2>&1`"", 1, $rate, 512MB, $dir)
+  Remove-Item $cout -ErrorAction SilentlyContinue
+  $null = [JobRun]::StartInJob($TestExe, "timing120k -o `"$cout,txt`"", 1, $rate, 512MB, $dir)
   $done = [JobRun]::Wait(300000)
   if (-not $done) { [JobRun]::Kill() }
   [JobRun]::Close()

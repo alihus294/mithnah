@@ -1,7 +1,8 @@
 # Mithnah CI (work orders 1A, F-A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on
 # push with a paths filter. EXTEND the filter when a new top-level build input appears.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
-#                 ctest under TZ=UTC / Asia/Baghdad / America/New_York; second build with ASan + UBSan -> the same three-zone ctest
+#                 ctest under TZ=UTC / Asia/Baghdad / America/New_York
+#   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
 #                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh)
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
@@ -61,7 +62,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-22.04
-    timeout-minutes: 75  # the sanitizer suite takes about 14 minutes per time zone
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -130,12 +131,47 @@ jobs:
       - name: No platform libm in core/prayer (GNU nm on the ELF archives) + negative control
         run: bash tools/ci/nolibm_check.sh build
 
+  # The sanitizer suite takes about 25 minutes per zone: one job per zone, in parallel.
+  linux-asan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tz: [UTC, Asia/Baghdad, America/New_York]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+          # ASan with the runner's default vm.mmap_rnd_bits=32 can die with DEADLYSIGNAL on older toolchains; 28 is the documented workaround.
+          sudo sysctl vm.mmap_rnd_bits=28 || true
+
+      - name: Install Qt 5.15.2 gcc_64
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: true
+          setup-python: false
+
       - name: Configure + build (ASan + UBSan)
         run: |
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMITHNAH_SANITIZE=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-asan -j 4
 
-      - name: ctest (ASan + UBSan) under the same three zones
+      - name: ctest (ASan + UBSan) under TZ=${{ matrix.tz }}
+        env:
+          CTEST_TZ_ZONES: ${{ matrix.tz }}
         run: tools/ci/ctest-tz.sh build-asan
 
   goldens:

@@ -15,7 +15,8 @@ for tz in UTC Asia/Baghdad America/New_York; do
     *) echo "ctest-tz: TZ=$tz gives offset $off here: the zone database is missing or wrong; refusing to run a vacuous matrix" >&2; exit 2 ;;
   esac
 done
-for tz in UTC Asia/Baghdad America/New_York; do
+# CTEST_TZ_ZONES limits the run to some of the three (CI runs the slow sanitizer suite as one job per zone).
+for tz in ${CTEST_TZ_ZONES:-UTC Asia/Baghdad America/New_York}; do
   echo "=== ctest under TZ=$tz ==="
   if ! TZ="$tz" MITHNAH_REQUIRE_TZ=1 ctest --test-dir "$build" --output-on-failure "$@"; then
     echo "=== FAILED under TZ=$tz ===" >&2
