@@ -205,11 +205,12 @@ FunctionEnd
 ; matches rules by program path, so without the second rule the phone remote would be silently blocked until the next successful update.
 ; Both are deleted by name + program first, so an upgrade never duplicates them. Both are removed by the uninstaller.
 Function AddFirewallRule
-  ; cmd /c ""netsh" ... delete ... & "netsh" ... add ..." - the whole line sits in one more pair of quotes, which cmd strips.
-  StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
-  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app.old\mithnah.exe" >nul 2>&1'
-  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="$INSTDIR\app\mithnah.exe" description="Mithnah phone remote on the local network only"'
-  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program="$INSTDIR\app.old\mithnah.exe" description="Mithnah phone remote on the local network only (the previous version, used after a rolled-back update)"'
+  ; ONE cmd line, one UAC prompt: `for %p in (<program> <program>) do (netsh delete ... program=%p & netsh add ... program=%p)`. The loop keeps the line
+  ; short: NSIS cuts every string at NSIS_MAX_STRLEN = 1024 characters WITHOUT an error, and four spelled-out netsh commands are already ~1030
+  ; characters with the default install folder (the single-rule version was ~510). This form is ~540 with the default folder and ~840 with a
+  ; 200-character one (tools/ci/test/test_nsis_firewall.py expands it and fails above 1000). cmd strips the outer pair of quotes (/c "..."), %p keeps
+  ; the quotes of its set item, so program=%p is program="<path>". In command-line mode cmd leaves an unmatched %p as it is.
+  StrCpy $0 'for %p in ("$INSTDIR\app\mithnah.exe" "$INSTDIR\app.old\mithnah.exe") do ("$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program=%p >nul 2>&1 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description="Mithnah phone remote on the local network only")'
   StrCpy $0 '"$0"'
   Call RunElevatedCmd
   ${If} ${Errors}
@@ -368,9 +369,8 @@ Section "Uninstall"
 SectionEnd
 
 Function un.RemoveFirewallRule
-  ; both rules (app\ and app.old\), one elevated command line
-  StrCpy $0 '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app\mithnah.exe" >nul 2>&1'
-  StrCpy $0 '$0 & "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program="$INSTDIR\app.old\mithnah.exe" >nul 2>&1'
+  ; both rules (app\ and app.old\) in one elevated command line, same loop form as AddFirewallRule (string length: see there)
+  StrCpy $0 'for %p in ("$INSTDIR\app\mithnah.exe" "$INSTDIR\app.old\mithnah.exe") do "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program=%p >nul 2>&1'
   StrCpy $0 '"$0"'
   Call un.RunElevatedCmd
 FunctionEnd
