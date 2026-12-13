@@ -36,9 +36,11 @@ struct MethodName {
     const char* id;
     const char* ar;
 };
-// content/data/methods.json "ar" (tests/unit/settings_ui compares every name with the file, so a rename there cannot drift unseen)
+// content/data/methods.json "ar" (tests/unit/settings_ui compares every name with the file, so a rename there cannot drift unseen).
+// ONE documented exception: "Auto" differs on purpose. The file keeps «GPS» (pinned to the old app's data); operator text has no Latin
+// abbreviations (ruling 155), and the wall has no GPS, the place is the mosque's.
 const MethodName kMethods[] = {
-    {"Auto", "تلقائي — من موقع GPS"},
+    {"Auto", "تلقائي — حسب موقع المسجد"},
     {"Jafari", "الجعفري — مؤسسة ليوا للأبحاث (قم)"},
     {"JafariWide", "الجعفري — تقويم الأحساء والقطيف (الفجر الفلكي ١٨°)"},
     {"QatifShia", "جمعية الفلك بالقطيف — الرصد الميداني"},

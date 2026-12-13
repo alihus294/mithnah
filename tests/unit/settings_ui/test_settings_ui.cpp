@@ -196,6 +196,7 @@ private slots:
     }
 
     void methodNamesAreTheOnesInMethodsJson() {
+        const QString kAutoMethodId = QStringLiteral("Auto");   // the one method whose screen name differs from methods.json on purpose
         QFile f(QStringLiteral(MITHNAH_CONTENT_DIR "/data/methods.json"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("methods")).toArray();
@@ -203,7 +204,11 @@ private slots:
         for (int i = 0; i < arr.size(); ++i) {
             const QJsonObject m = arr[i].toObject();
             QCOMPARE(methodIds()[i], m.value(QStringLiteral("id")).toString());
-            QCOMPARE(methodNameAr(m.value(QStringLiteral("id")).toString()), m.value(QStringLiteral("ar")).toString());
+            const QString id = m.value(QStringLiteral("id")).toString();
+            // the one documented exception (ruling 155): methods.json keeps «GPS» for the old app's data, the screen says the mosque's place
+            const QString expected = id == kAutoMethodId ? QStringLiteral("تلقائي — حسب موقع المسجد") : m.value(QStringLiteral("ar")).toString();
+            QCOMPARE(methodNameAr(id), expected);
+            QVERIFY2(!methodNameAr(id).contains(QLatin1String("GPS")), "no Latin abbreviation in operator text");
             const text::LaidText t = text::layoutText(methodNameAr(methodIds()[i]), text::uiStyle(40), 4000);
             QCOMPARE(t.stats().missing, 0);
         }
