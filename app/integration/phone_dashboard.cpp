@@ -8,6 +8,8 @@
 #include "hijri/calendar_id.h"
 #include "hijri/maghrib_pivot.h"
 #include "prayer/prayer_service.h"
+#include "wall/prayer_instants.h"
+#include "wall/wall_state.h"
 #include "settings/settings_model.h"
 #include "settings/strings_ar.h"
 
@@ -22,23 +24,6 @@ constexpr std::int64_t kMaxUtcMs = 4102444800000;
 bool inRange(common::UtcMs t) { return t.ms >= kMinUtcMs && t.ms <= kMaxUtcMs; }
 
 QString two(int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); }
-
-prayer::DayRequest requestFor(const config::Config& c, const common::CivilDate& date) {
-    prayer::DayRequest r;
-    r.latitude = c.location.lat;
-    r.longitude = c.location.lng;
-    r.date = date;
-    r.method = c.method.toStdString();
-    r.madhab = c.madhab == QLatin1String("Hanafi") ? prayer::adhan::Madhab::Hanafi : prayer::adhan::Madhab::Shafi;
-    r.adjustments.fajr = c.adjustmentsMinutes[0];
-    r.adjustments.sunrise = c.adjustmentsMinutes[1];
-    r.adjustments.dhuhr = c.adjustmentsMinutes[2];
-    r.adjustments.asr = c.adjustmentsMinutes[3];
-    r.adjustments.maghrib = c.adjustmentsMinutes[4];
-    r.adjustments.isha = c.adjustmentsMinutes[5];
-    r.maghribDelayMinutes = c.maghribDelayMinutes;
-    return r;
-}
 
 const char* nameOf(prayer::NextPrayerName n) {
     switch (n) {
@@ -61,13 +46,9 @@ struct Day {
 
     explicit Day(const DashboardInputs& i) : in(i) {
         const config::Config& c = *in.config;
-        // "Auto" without the region table would silently calculate with a fallback method: the wall shows no times then, so does the phone
-        if (in.data->regions || c.method != QLatin1String("Auto")) {
-            if (auto r = prayer::calculateDay(requestFor(c, in.now.wall.date), regions()); r.ok()) today = r.value();
-            if (today) {
-                if (auto r = prayer::calculateDay(requestFor(c, common::addDays(in.now.wall.date, -1)), regions()); r.ok()) yesterday = r.value();
-            }
-        }
+        // the wall's own functions (ruling 125): "Auto" without the region table gives no times on the wall, so none here either
+        today = wall::prayerDayFor(c, *in.data, in.now.wall.date).day;
+        if (today) yesterday = wall::prayerDayFor(c, *in.data, common::addDays(in.now.wall.date, -1)).day;
         pivot = hijri::pivotedDay(in.now.wall.date, in.now.utc, today ? std::optional<common::UtcMs>(today->maghrib) : std::nullopt, c.features.maghribPivot);
     }
     const prayer::RegionTable& regions() const { return in.data->regions ? *in.data->regions : noRegions; }
@@ -96,7 +77,7 @@ QJsonObject prayerJson(const Day& day) {
     }
     out.insert(QStringLiteral("status"), QStringLiteral("ok"));
     out.insert(QStringLiteral("times"), times);
-    const auto next = prayer::nextPrayer(requestFor(*in.config, d), in.now.utc, day.regions());
+    const auto next = prayer::nextPrayer(wall::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
     if (next.ok() && next.value().next && inRange(next.value().next->at)) {
         QJsonObject n = timeJson(*in.zone, next.value().next->at);
         n.insert(QStringLiteral("name"), QLatin1String(nameOf(next.value().next->name)));
@@ -190,9 +171,14 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
         }
     }
 
+    // the wall's order of the time warnings (ruling 104): a wrong date or a lost correction before a zone mismatch
     const char* warning = "none";
-    if (in.now.warnings & time::kTimeWarningOsOffsetDisagrees) warning = "tz_mismatch";
-    else if (in.now.warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) warning = "clock_behind";
+    switch (wall::timeWarningFor(in.now.warnings)) {
+        case wall::TimeWarning::ClockDate: warning = "clock_behind"; break;
+        case wall::TimeWarning::ZoneOffset: warning = "tz_mismatch"; break;
+        case wall::TimeWarning::None:
+        case wall::TimeWarning::NoTimeSource: break;   // never returned for time bits
+    }
 
     return QJsonObject{
         {QStringLiteral("mosque"), QJsonObject{{QStringLiteral("nameAr"), remote::wireText(c.mosqueName, 80)}, {QStringLiteral("imamNameAr"), remote::wireText(c.imamName, 80)}}},

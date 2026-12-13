@@ -52,39 +52,63 @@ logo copy and the exports of the settings screen (all need the operator).
   month's edge where an active correction moves the shown day into the neighbouring month, the phone sends that month and gets `conflict`.
 - The dashboard is rebuilt when the wall's dates, prayers, names or look change, not every minute. `location.cityId` stays null until the
   city list is loaded, and that happens when a phone first searches or sets a place (`city_table.h`).
-- Changes from a phone are answered `busy` while the first-run screen is open (`PhoneRemote::acceptsRemoteChanges`; commit 3 adds "an update
-  is being applied" there).
+- Changes from a phone are answered `busy` while the first-run screen is open (`PhoneRemote::acceptsRemoteChanges`).
 - No network: the server listens on 127.0.0.1 only, no toast, no log line, no file. A taken port: ten are tried; if none works one line is
   logged, the pairing screen says "stopped", and it is tried again every 8 s.
 - A phone never reaches the PIN, an update, a reset or the exit: `test_int_remote`
-  `noMessageReachesThePinAnUpdateAResetOrTheExit`. Commit 3 must keep it passing with the update controller installed.
+  `noMessageReachesThePinAnUpdateAResetOrTheExit`, with the update controller running and with the USB PIN-reset question open.
 
 ## Files in the data folder that belong here
 
 - `time.json` (`core/time/file_time_store.h`)
 - `"restoreNotice": true` in `session.json` (`core/session/session_store.h`)
 
-## For commit 3
+## The firewall rule (rulings 120, 128, 130, 131)
 
-- `Integration::phone()`: null before the library is loaded, without zone rules and beside another wall.
-- `IntegrationOptions::besideAnotherWall`: arm nothing and restart nothing in that run; the stores refuse writes.
+- The server starts only when `install-info.ini` (next to `launcher.exe`) says `firewall=ok`, so Windows never shows its own firewall
+  prompt over the wall. A missing record counts as "no rule", except under `--test-hooks`. Otherwise the pairing screen gets `Missing`:
+  no code, no QR, one button.
+- The button (`PairingHub::firewallRuleRequested`) runs `firewall_step.h` off the UI thread: Windows' `cmd.exe` by its full path with
+  "runas", with the installer's own line from `packaging/nsis/firewall_rule.h`. `{INSTDIR}` comes from the app's own path only. Then the
+  unelevated confirmation. On success the app writes `firewall=ok` (keeping the installer's other lines), starts the server, and only then
+  sets `Ok`. A declined prompt gives `Missing` again.
+
+## Test hooks (ruling 128)
+
+`--test-hooks` on the command line only (main.cpp takes it out before the parser), logged at start; the launcher never passes it. It does
+two things: the current pairing code goes to `<data>/pairing-code.txt` while pairing is open (ruling 116), and a missing install record
+counts as a firewall rule. `test_int_firewall` fails when any other source file names it.
+
+## Updates (rulings 50, 65, 89, 115, 129, 133; CR-1d)
+
+- `update_controller.h` is the settings panel's `UpdateBackend` and the whole update path: check (24 h, only with a feed URL compiled in by
+  `MITHNAH_UPDATE_FEED_URL`; empty means no network request ever), download, stage, arm at a quiet moment and exit 75. It starts when the
+  wall first reports healthy, and arms nothing beside another wall or without the launcher.
+- `update_ledger.h` (`<data>/update-state.json`) counts per version across restarts: discards of a staged package (`kMaxDiscards`, 3),
+  builds cut short (3), and packages that failed their signed manifest (3). Any of them at its limit stops that version and the panel shows
+  `Failed` with `update.needs_attention`. "Check now" (or a USB package the operator confirms) clears the counts. A base mismatch asks for the
+  full package of the same version. `last-result.txt` is deleted only after the ledger was saved.
+- Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
+  still at a quiet moment.
+- Weekly restart: after 7 days of uptime, exit 76 at the same quiet window, sharing the once-per-night slot.
+
+## USB (decision 1; rulings 76, 132)
+
+- `usb_watch.h` looks at the removable drives every 3 s; a new drive is read once. Nothing is ever written to a drive.
+- `mithnah-reset-pin.txt` in a drive's root, when a PIN is set or the secrets store cannot be read: the wall asks (`usb_prompt.h`, Enter yes,
+  Esc no), then `security::UsbPinReset::run`. That is its only caller; a phone cannot open, see or answer the question.
+- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other.
+
+## Notes for others
+
+- `Integration::phone()`: null before the library is loaded, without zone rules, without the firewall rule and beside another wall.
 - `MainWindow::quitNow(75 / 76)` stops the phone remote and saves the time; nothing else has to be done before it.
-- `SettingsHub::setUpdateBackend()` is still the null object.
-- `FeatureHost::timeSource()` (the same as `Integration::timeSource()`). A confirmed correction is on disk when `confirmProposal()` returns.
-  Null only when `content/tz` cannot be read. `WallClock` (`phone_remote.h`) is the same time as a `common::Clock`.
-- `Integration::launcher()->underLauncher()`: whether exit codes 75 and 76 mean anything.
-- `Integration::health()->isHealthy()`: do not arm an update or restart on schedule before it. It stays false for a whole run in which a
-  backup or the defaults replaced an unreadable config: an update on trial that does that rolls back and gets the snapshot back.
-- `LauncherClient::uptimeMs()` (`launcher/client/heartbeat_client.h`) for the armed marker.
+- `FeatureHost::timeSource()`: null only when `content/tz` cannot be read; the app is then never healthy (ruling 105).
 
 ## First run again after the defaults (ruling 78)
 
 Needs no memory of its own: the built-in defaults carry `onboardingCompleted = false`, so once they are the saved settings the next start
 opens the first-run screen, and the restore warning stays until the settings are opened.
-
-## Needs from the wall (app/wall)
-
-`requestFor()` in `wall_model.cpp` (config to prayer request) is file-local; `phone_dashboard.cpp` has a copy. Export it and the copy goes.
 
 ## Tests
 

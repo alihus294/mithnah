@@ -312,6 +312,9 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد من اتصال الإنترنت. التطبيق يعمل بدونه، وسيحاول التحديث لاحقاً من نفسه."));
     add("update.download_mismatch", 9126, QStringLiteral("لم يكتمل تنزيل التحديث بشكل سليم"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
+    // 7-INT commit 3 (rulings 65, 89, 133): the same version failed three times in a row; the app stopped trying by itself
+    add("update.needs_attention", 9127, QStringLiteral("التحديث يحتاج إلى متابعة"),
+        QStringLiteral("فشل تثبيت التحديث ثلاث مرات متتالية فتوقّف التطبيق عن المحاولة. اضغط «افحص الآن» لإعادة المحاولة، أو ثبّت التحديث من فلاش. التطبيق الحالي يعمل كما هو."));
 
     // The message for a code nobody wrote an entry for. Looked up by the reserved code "unknown".
     add("unknown", 9000, QStringLiteral("حدث خطأ غير متوقّع"),

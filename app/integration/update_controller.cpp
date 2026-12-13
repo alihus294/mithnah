@@ -1,0 +1,371 @@
+#include "integration/update_controller.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMetaObject>
+
+#include "update/arming.h"
+#include "update/feed.h"
+#include "update/package.h"
+#include "update/resumable_download.h"
+#include "update/staging.h"
+#include "update/update_errors.h"
+
+namespace mithnah::integration {
+
+namespace {
+
+using Phase = settings::UpdateStatus::Phase;
+namespace E = update::errors;
+
+constexpr const char* kKeptPackage = "staged.mup";   ///< the last package staged, kept until its version is confirmed (to stage it again)
+
+QString versionText(const Version& v) { return QString::fromStdString(versionToString(v)); }
+
+/// An error of the package itself (not of this PC, the network or the version policy): the file is deleted and counted.
+bool isBadPackage(const std::string& code) {
+    return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
+           code != E::kOpenFailed && code != E::kTransport && code != E::kHttpStatus && code != E::kUrlRefused && code != E::kBadFeed &&
+           code != E::kNoPackage;
+}
+
+storage::Verdict anyJson(const QByteArray& b) { return parseLedger(b) ? storage::Verdict::Intact : storage::Verdict::Corrupt; }
+
+}  // namespace
+
+UpdateController::UpdateController(UpdateDeps deps, QObject* parent) : UpdateBackend(parent), d_(std::move(deps)) {
+    started_.start();
+    pool_.setMaxThreadCount(1);
+    tick_.setInterval(kTickMs);
+    connect(&tick_, &QTimer::timeout, this, [this] { tick(); });
+    status_.currentVersion = versionText(d_.installed);
+    status_.phase = Phase::Idle;
+}
+
+UpdateController::~UpdateController() {
+    cancel_ = true;
+    pool_.waitForDone();
+}
+
+std::int64_t UpdateController::uptime() const { return d_.monotonicMs ? d_.monotonicMs() : started_.elapsed(); }
+
+void UpdateController::run(std::function<void()> work) {
+    busy_ = true;
+    if (d_.runAsync) d_.runAsync(std::move(work));
+    else pool_.start(std::move(work));
+}
+
+void UpdateController::post(std::function<void()> fn) {
+    QPointer<UpdateController> self(this);
+    QMetaObject::invokeMethod(this, [self, fn = std::move(fn)] {
+        if (self) fn();
+    }, Qt::QueuedConnection);
+}
+
+void UpdateController::setPhase(Phase phase, const std::string& error) {
+    status_.phase = phase;
+    status_.errorCode = error;
+    status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+    emit changed();
+}
+
+void UpdateController::save() {
+    if (!d_.files) return;
+    const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
+    if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
+    lastSaveOk_ = s.ok();
+}
+
+void UpdateController::readStaged() {
+    const auto r = update::readStaged(d_.updateDir);
+    stagedVersion_.reset();
+    if (r.ok() && r.value()) stagedVersion_ = versionText(r.value()->version);
+}
+
+void UpdateController::start() {
+    if (started__) return;
+    started__ = true;
+    if (d_.files) {
+        const auto r = d_.files->readDurable(d_.stateFile, anyJson);
+        if (r.ok()) {
+            if (auto l = parseLedger(r.value().bytes)) ledger_ = *l;
+        }
+    }
+    ResultAction action = ResultAction::None;
+    if (const auto result = update::readApplyResult(d_.updateDir)) {
+        action = applyResult(ledger_, *result);
+        if (d_.logger)
+            d_.logger->info(QStringLiteral("update"), QStringLiteral("last result %1 %2 count=%3 -> %4")
+                                                          .arg(result->version, result->reason)
+                                                          .arg(result->count)
+                                                          .arg(static_cast<int>(action)));
+        save();
+        // only once the decision is on disk: the file is the launcher's only record of it
+        if (lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
+    }
+    readStaged();
+    const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
+    switch (action) {
+        case ResultAction::Updated:
+            QFile::remove(kept);
+            setPhase(Phase::UpToDate);
+            break;
+        case ResultAction::NeedsAttention: setPhase(Phase::Failed, kErrUpdateNeedsAttention); break;
+        case ResultAction::StageAgain:
+            if (QFileInfo::exists(kept)) stageFile(kept, ledger_.version, false);
+            else check(false);
+            break;
+        case ResultAction::TakeFull: check(false); break;
+        default: setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle); break;
+    }
+    tick_.start();
+    if (!busy_ && d_.autoEnabled && d_.autoEnabled()) check(false);
+}
+
+void UpdateController::tick() {
+    if (exiting_) return;
+    armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
+    if (exiting_) return;
+    restartIfDue();
+    if (exiting_) return;
+    if (!busy_ && lastCheckMs_ >= 0 && uptime() - lastCheckMs_ >= kCheckEveryMs && d_.autoEnabled && d_.autoEnabled()) check(false);
+}
+
+void UpdateController::checkNow() {
+    operatorRetry(ledger_);
+    save();
+    if (busy_) return;
+    const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
+    // staged packages thrown away by the launcher are staged again from the kept copy
+    if (!stagedVersion_ && !ledger_.version.isEmpty() && ledger_.discards == 0 && QFileInfo::exists(kept) && !ledger_.fullOnly && d_.feedUrl.isEmpty()) {
+        stageFile(kept, ledger_.version, true);
+        return;
+    }
+    if (!d_.feedUrl.isEmpty() && d_.http) {
+        check(true);
+        return;
+    }
+    setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle);
+}
+
+void UpdateController::installNow() {
+    operatorRetry(ledger_);
+    save();
+    operatorArm_ = true;
+    armIfQuiet(update::ApplyTrigger::OperatorRequest);
+}
+
+void UpdateController::stageFromUsb(const QString& mupPath) {
+    // the back-off is lifted once the package has passed (a bad one is counted like a bad download)
+    if (busy_) return;
+    stageFile(mupPath, QString(), true);
+}
+
+void UpdateController::check(bool byOperator) {
+    if (busy_ || d_.feedUrl.isEmpty() || !d_.http) return;
+    lastCheckMs_ = uptime();
+    setPhase(Phase::Checking);
+    const UpdateLedger ledger = ledger_;
+    const UpdateDeps& d = d_;
+    std::atomic<bool>* cancel = &cancel_;
+    const QString url = d.feedUrl;
+    run([this, ledger, url, byOperator, cancel, &d] {
+        Outcome out;
+        const auto finish = [&] { post([this, out, byOperator] { onOutcome(out, byOperator); }); };
+        std::unique_ptr<update::HttpClient> client = d.http();
+        const auto json = update::fetchSmall(*client, url, update::kMaxFeedBytes, d.allowLoopbackHttp);
+        const auto sig = json.ok() ? update::fetchSmall(*client, url + QStringLiteral(".sig"), 64, d.allowLoopbackHttp) : common::Result<QByteArray>(json.error());
+        if (!sig.ok()) {
+            out.code = sig.error().code;
+            return finish();
+        }
+        const auto feed = update::parseSignedFeed(json.value(), sig.value(), d.trusted);
+        if (!feed.ok()) {
+            out.code = feed.error().code;
+            return finish();
+        }
+        const QString newest = versionText(feed.value().version);
+        const bool fullOnly = ledger.fullOnly && ledger.version == newest;
+        const auto pkg = update::choosePackage(feed.value(), d.installed, update::readBadVersions(d.updateDir),
+                                               fullOnly ? update::DeltaPolicy::FullOnly : update::DeltaPolicy::PreferDelta);
+        if (!pkg.ok()) {
+            out.kind = pkg.error().code == E::kNoPackage ? Outcome::Kind::UpToDate : Outcome::Kind::Failed;
+            out.code = pkg.error().code;
+            return finish();
+        }
+        out.version = newest;
+        if (ledger.version == newest && ledger.stopStaging() && !byOperator) {
+            out.code = kErrUpdateNeedsAttention;
+            return finish();
+        }
+        QDir().mkpath(d.downloadDir);
+        update::DownloadTarget target;
+        target.url = pkg.value().url;
+        target.size = pkg.value().size;
+        target.sha512 = pkg.value().sha512;
+        target.finalPath = QDir(d.downloadDir).filePath(newest + (pkg.value().kind == update::PackageKind::Delta ? QStringLiteral("-delta.mup") : QStringLiteral("-full.mup")));
+        target.partPath = target.finalPath + QStringLiteral(".part");
+        update::DownloadOptions o;
+        o.allowLoopbackHttp = d.allowLoopbackHttp;
+        o.cancel = cancel;
+        const auto got = update::downloadResumable(*client, target, o);
+        if (!got.ok()) {
+            out.code = got.error().code;
+            return finish();
+        }
+        out = stageWorker(target.finalPath, newest);
+        finish();
+    });
+}
+
+UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, const QString& version) const {
+    // runs on the worker: verification, extraction and flushing block
+    Outcome out;
+    out.version = version;
+    update::VerifyContext ctx;
+    ctx.trusted = d_.trusted;
+    ctx.installed = d_.installed;
+    ctx.installedAppDir = d_.appDir;
+    ctx.cancel = &cancel_;
+    const auto staged = update::stagePackage(mupPath, ctx, d_.updateDir, d_.ops ? *d_.ops : storage::platformFileOps());
+    if (staged.ok()) {
+        out.kind = Outcome::Kind::Staged;
+        out.version = versionText(staged.value().version);
+        const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
+        if (QFileInfo(mupPath).absoluteFilePath() != QFileInfo(kept).absoluteFilePath()) {
+            QDir().mkpath(d_.downloadDir);
+            QFile::remove(kept);
+            if (!QFile::copy(mupPath, kept)) QFile::remove(kept);
+        }
+        return out;
+    }
+    out.code = staged.error().code;
+    if (out.code == E::kWrongBase) out.kind = Outcome::Kind::WrongBase;
+    else if (isBadPackage(out.code)) out.kind = Outcome::Kind::BadPackage;
+    return out;
+}
+
+void UpdateController::stageFile(const QString& mupPath, const QString& version, bool byOperator) {
+    if (busy_) return;
+    setPhase(Phase::Checking);
+    const bool own = mupPath.startsWith(d_.downloadDir);
+    run([this, mupPath, version, byOperator, own] {
+        Outcome out = stageWorker(mupPath, version);
+        // a package that fails its own manifest is deleted where it is ours (a USB stick is never written to)
+        if (out.kind == Outcome::Kind::BadPackage && own) QFile::remove(mupPath);
+        post([this, out, byOperator] { onOutcome(out, byOperator); });
+    });
+}
+
+void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
+    busy_ = false;
+    using K = Outcome::Kind;
+    switch (out.kind) {
+        case K::UpToDate:
+            readStaged();
+            setPhase(stagedVersion_ ? Phase::Ready : Phase::UpToDate);
+            break;
+        case K::Staged:
+            readStaged();
+            if (ledger_.version != out.version) {
+                ledger_.version = out.version;
+                ledger_.buildsCut = ledger_.discards = ledger_.badDownloads = 0;
+                ledger_.fullOnly = false;
+            }
+            ledger_.stagedAtMs = d_.osClock ? d_.osClock->nowUtc().ms : -1;
+            if (byOperator) {
+                operatorRetry(ledger_);
+                operatorArm_ = true;
+            }
+            save();
+            setPhase(Phase::Ready);
+            break;
+        case K::WrongBase:
+            ledger_.version = out.version.isEmpty() ? ledger_.version : out.version;
+            ledger_.fullOnly = true;
+            save();
+            setPhase(Phase::Failed, out.code);
+            if (!wrongBaseRetried_) {
+                wrongBaseRetried_ = true;
+                check(byOperator);
+            }
+            break;
+        case K::BadPackage: {
+            const bool stop = countBadDownload(ledger_, out.version);
+            save();
+            if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("package refused (%1): deleted, %2 in a row").arg(QString::fromStdString(out.code)).arg(ledger_.badDownloads));
+            setPhase(Phase::Failed, stop ? std::string(kErrUpdateNeedsAttention) : out.code);
+            break;
+        }
+        case K::Failed:
+            readStaged();
+            if (stagedVersion_ && out.code != kErrUpdateNeedsAttention) setPhase(Phase::Ready);
+            else setPhase(Phase::Failed, out.code);
+            break;
+    }
+}
+
+update::VerifyContext UpdateController::verifyContext() const {
+    update::VerifyContext ctx;
+    ctx.trusted = d_.trusted;
+    ctx.installed = d_.installed;
+    ctx.installedAppDir = d_.appDir;
+    ctx.badVersions = update::readBadVersions(d_.updateDir);
+    return ctx;
+}
+
+std::optional<std::int64_t> UpdateController::tonight() const {
+    if (!d_.quietNow) return std::nullopt;
+    const auto in = d_.quietNow();
+    if (!in) return std::nullopt;
+    return nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
+}
+
+void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
+    if (!stagedVersion_ || busy_ || exiting_) return;
+    const bool byOperator = trigger == update::ApplyTrigger::OperatorRequest;
+    if (!byOperator && (ledger_.stopArming() || !d_.autoEnabled || !d_.autoEnabled())) return;
+    if (!d_.mayExit || !d_.mayExit() || !d_.quietNow || !d_.activity) return;
+    std::optional<update::QuietInputs> in = d_.quietNow();
+    if (!in) return;
+    const std::int64_t night = nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
+    if (!byOperator && night == ledger_.lastArmNight) return;   // one arming per quiet window
+    in->trigger = trigger;
+    if (ledger_.stagedAtMs >= 0) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
+    if (q.verdict != update::QuietVerdict::ApplyNow) return;
+    // the night first: a start that comes back without applying must not arm again tonight
+    ledger_.lastArmNight = night;
+    save();
+    if (!lastSaveOk_) return;
+    const auto armed = update::armStagedUpdate(d_.updateDir, d_.osClock ? *d_.osClock : common::systemClock(), d_.uptimeMs ? d_.uptimeMs() : 0);
+    if (!armed.ok()) {
+        if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("not armed: %1").arg(QString::fromStdString(armed.error().code)));
+        return;
+    }
+    if (d_.logger) d_.logger->info(QStringLiteral("update"), QStringLiteral("armed %1 (%2): exit 75").arg(*stagedVersion_, QString::fromStdString(q.reason)));
+    exiting_ = true;
+    operatorArm_ = false;
+    d_.exit(kExitUpdate);
+}
+
+void UpdateController::restartIfDue() {
+    if (exiting_ || uptime() < kWeeklyRestartMs) return;
+    if (!d_.mayExit || !d_.mayExit() || !d_.quietNow || !d_.activity) return;
+    std::optional<update::QuietInputs> in = d_.quietNow();
+    if (!in) return;
+    const std::int64_t night = nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
+    if (night == ledger_.lastArmNight) return;
+    in->trigger = update::ApplyTrigger::Scheduled;
+    in->stagedAt.reset();   // no 48 h grace: only the 02:00-03:30 window
+    if (update::decideQuiet(*in, *d_.activity).verdict != update::QuietVerdict::ApplyNow) return;
+    ledger_.lastArmNight = night;
+    save();
+    if (!lastSaveOk_) return;
+    if (d_.logger) d_.logger->info(QStringLiteral("update"), QStringLiteral("weekly restart: exit 76"));
+    exiting_ = true;
+    d_.exit(kExitRestart);
+}
+
+}  // namespace mithnah::integration

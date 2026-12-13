@@ -507,6 +507,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"update.http_status", 9124},
         {"update.transport", 9125},
         {"update.download_mismatch", 9126},
+        {"update.needs_attention", 9127},
         };
         QCOMPARE(int(errors::allEntries().size()), int(sizeof(kPinned) / sizeof(kPinned[0])) + 1);  // + "unknown" (9000)
         for (const Pinned& p : kPinned) {

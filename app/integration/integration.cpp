@@ -2,17 +2,34 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QMetaObject>
+#include <QSaveFile>
+#include <QThreadPool>
 #include <QTimer>
 
 #include "integration/content_check.h"
+#include "integration/firewall_step.h"
 #include "integration/install_info.h"
 #include "integration/strings_ar.h"
+#include "integration/usb_prompt.h"
+#include "security/usb_pin_reset.h"
+#include "text/arabic_digits.h"
+#include "update/usb_scan.h"
+#include <QFileInfo>
+#include "launcher/client/heartbeat_client.h"
 #include "library/library_service.h"
 #include "pairing/backend.h"
+#include "settings/hub.h"
 #include "settings/settings_overlay.h"
 #include "shell/platform.h"
 #include "time/build_time.h"
+#include "update/crypto.h"
+#include "wall/prayer_instants.h"
 #include "wall/wall_data.h"
+#ifdef Q_OS_WIN
+#include "update/wininet_http_client.h"
+#endif
 
 namespace mithnah::integration {
 
@@ -32,6 +49,7 @@ void Integration::install(shell::RuntimeOptions& options) {
     options.onConfigLoaded = [this](shell::AppRuntime& runtime) { onConfigLoaded(runtime); };
     options.onFeaturesReady = [this](shell::FeatureHost& host) { onFeaturesReady(host); };
     options.onShutdown = [this] {
+        updates_.reset();   // cancels and waits for its worker
         phone_.reset();
         todaysDua_.reset();
     };
@@ -56,6 +74,7 @@ ConfigGuard& Integration::guardOf(shell::AppRuntime& runtime) {
 
 void Integration::onFeaturesReady(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
+    host_ = h;
     shell::MainWindow* window = &host.window;
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
@@ -70,6 +89,8 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
 
     health_ = new HealthMonitor([this, h] { return missingForHealth(*h); }, window);
     connect(health_, &HealthMonitor::healthy, launcher_.get(), &LauncherLink::reportHealthy);
+    // staging\ belongs to the launcher until the healthy signal (launcher/README.md sections 1 and 3)
+    connect(health_, &HealthMonitor::healthy, window, [this, h] { startUpdates(*h); });
     connect(health_, &HealthMonitor::overdue, window, [h](const QStringList& missing) {
         h->logger.warning(QStringLiteral("health"), QStringLiteral("not healthy, missing: %1").arg(missing.join(QLatin1Char(' '))));
     });
@@ -117,6 +138,8 @@ void Integration::startPhone(shell::FeatureHost& host) {
     auto* library = library::LibraryService::find(&host.window);
     // without zone rules the wall shows Windows' own clock and is never healthy; there are no times to send either
     if (!library || !controller_ || !timeSource()) return;
+    // ruling 120: nothing listens without the firewall rule, so Windows never shows its prompt over the wall
+    if (!firewallOk_) return;
     PhoneRemote::Deps d;
     d.host = &host;
     d.controller = controller_;
@@ -125,6 +148,214 @@ void Integration::startPhone(shell::FeatureHost& host) {
     d.contentDir = options_.contentDir;
     phone_ = std::make_unique<PhoneRemote>(d, options_.remote);
     phone_->start();
+    if (options_.testHooks) {
+        if (auto* hub = host.window.findChild<pairing::PairingHub*>()) {
+            connect(hub->backend(), &pairing::PairingBackend::changed, phone_.get(), [this] { writePairingCode(); });
+            writePairingCode();
+        }
+    }
+}
+
+// Ruling 116, only under --test-hooks: an acceptance script reads the code the wall shows. Whoever can pass the switch and read the data folder
+// can read the secrets store already.
+void Integration::writePairingCode() {
+    if (!options_.testHooks || !phone_) return;
+    shell::FeatureHost* h = host_;
+    auto* hub = h ? h->window.findChild<pairing::PairingHub*>() : nullptr;
+    if (!hub) return;
+    const pairing::PairingState s = hub->backend()->state();
+    const QString file = h->dataDir + QStringLiteral("/pairing-code.txt");
+    if (!s.open || s.code.isEmpty()) {
+        QFile::remove(file);
+        return;
+    }
+    QSaveFile f(file);
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(s.code.toLatin1() + '\n');
+        (void)f.commit();
+    }
+}
+
+void Integration::watchFirewall(shell::FeatureHost& host) {
+    auto* hub = host.window.findChild<pairing::PairingHub*>();
+    using S = pairing::FirewallStatus;
+    const S recorded = firewallStatus(options_.installInfo);
+    // the installer's record says the rule is there; no record at all is "no rule" except under --test-hooks (ruling 128)
+    firewallOk_ = recorded == S::Allowed || (recorded == S::Unknown && options_.testHooks);
+    if (options_.testHooks && recorded == S::Unknown) host.logger.warning(QStringLiteral("app"), QStringLiteral("test hooks: no install record, taken as firewall ok"));
+    if (!hub) return;
+    hub->setFirewallStatus(firewallOk_ ? S::Allowed : S::Missing);
+    if (firewallOk_) return;
+    shell::FeatureHost* h = &host;
+    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, h, hub] {
+        if (askingFirewall_ || firewallOk_) return;
+        askingFirewall_ = true;
+        std::function<bool()> step = options_.addFirewallRule;
+        if (!step) step = [] { return addFirewallRuleNow(firewallCommands(systemDir(), installDirOfThisApp())); };
+        QPointer<pairing::PairingHub> guard(hub);
+        // the prompt waits for the operator: never on the UI thread
+        QThreadPool::globalInstance()->start([this, h, guard, step] {
+            const bool ok = step();
+            QMetaObject::invokeMethod(&h->window, [this, h, guard, ok] {
+                askingFirewall_ = false;
+                if (!guard) return;
+                if (!ok) {
+                    h->logger.warning(QStringLiteral("app"), QStringLiteral("firewall rule not made"));
+                    guard->setFirewallStatus(pairing::FirewallStatus::Missing);
+                    return;
+                }
+                if (!recordFirewallOk(options_.installInfo)) h->logger.warning(QStringLiteral("app"), QStringLiteral("install-info.ini not written"));
+                firewallOk_ = true;
+                startPhone(*h);   // the server first, then the screen opens pairing by itself
+                guard->setFirewallStatus(pairing::FirewallStatus::Ok);
+            }, Qt::QueuedConnection);
+        });
+    });
+}
+
+namespace {
+
+/// What the wall is doing, for the quiet-time policy.
+class WallActivity final : public update::ActivityView {
+public:
+    explicit WallActivity(const appstate::AppState& state) : state_(state) {}
+    bool slideshowOpen() const override { return state_.slideshow().active(); }
+    bool trackerOpen() const override { return state_.tracker().isOpen(); }
+
+private:
+    const appstate::AppState& state_;
+};
+
+}  // namespace
+
+void Integration::startUpdates(shell::FeatureHost& host) {
+    if (updates_ || options_.besideAnotherWall) return;
+    shell::FeatureHost* h = &host;
+    const IntegrationOptions::Update& u = options_.update;
+    const QString root = !u.installRoot.isEmpty() ? u.installRoot : QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/..")).absolutePath();
+    activity_ = std::make_unique<WallActivity>(host.state);
+    UpdateDeps d;
+    d.updateDir = root + QStringLiteral("/update");
+    d.appDir = QCoreApplication::applicationDirPath();
+    d.stateFile = host.dataDir + QStringLiteral("/update-state.json");
+    d.downloadDir = d.updateDir + QStringLiteral("/downloads");
+    d.installed = u.installed.value_or(currentVersion());
+    d.trusted = u.trusted.value_or(update::productionTrustedKeys());
+    d.feedUrl = u.feedUrl.value_or(QStringLiteral(MITHNAH_UPDATE_FEED_URL));
+    d.allowLoopbackHttp = u.allowLoopbackHttp;
+    d.http = u.http;
+#ifdef Q_OS_WIN
+    if (!d.http) d.http = [] { return std::unique_ptr<update::HttpClient>(new update::WinInetHttpClient()); };
+#endif
+    d.files = &host.files;
+    d.logger = &host.logger;
+    d.osClock = u.osClock ? u.osClock : &common::systemClock();
+    d.uptimeMs = u.uptimeMs ? u.uptimeMs : [] { return launcher::LauncherClient::uptimeMs(); };
+    d.monotonicMs = u.monotonicMs;
+    d.runAsync = u.runAsync;
+    d.autoEnabled = [h] { return h->config.config().updateAuto; };
+    d.activity = activity_.get();
+    d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {
+        time::TimeSource* source = timeSource();
+        if (!source) return std::nullopt;
+        const time::TimeReading now = source->read();
+        update::QuietInputs in;
+        in.now = now.utc;
+        in.localNow = now.wall;
+        // the wall's own prayer times (ruling 125): yesterday's isha to tomorrow's fajr all count
+        if (controller_) {
+            for (int day = -1; day <= 1; ++day) {
+                const auto p = wall::prayerDayFor(h->config.config(), controller_->data(), common::addDays(now.wall.date, day)).day;
+                if (p) in.prayers.insert(in.prayers.end(), {p->fajr, p->dhuhr, p->asr, p->maghrib, p->isha});
+            }
+        }
+        return in;
+    };
+    d.mayExit = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall; };
+    d.exit = [h](int code) { h->window.quitNow(code); };
+    updates_ = std::make_unique<UpdateController>(std::move(d));
+    if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
+    updates_->start();
+    connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this, h] {
+        if (!usbStaging_ || !updates_ || updates_->status().phase == settings::UpdateStatus::Phase::Checking) return;
+        usbStaging_ = false;
+        if (updates_->status().phase != settings::UpdateStatus::Phase::Ready) return;   // a refusal is in the settings panel and the log
+        shell::ToastSpec t;
+        t.key = QStringLiteral("usb-update");
+        t.title = strings::usbStagedTitle();
+        t.hint = strings::usbStagedHint();
+        t.durationMs = 15000;
+        h->toasts().post(t);
+    });
+    // USB: at the start and whenever a drive is put in (decision 1)
+    usb_ = std::make_unique<UsbWatch>(options_.usbRoots, options_.usbPollMs);
+    connect(usb_.get(), &UsbWatch::arrived, &host.window, [this](const QStringList& roots) { onUsb(roots); });
+    usb_->start();
+}
+
+// Decision 1 and rulings 76, 132: the forgotten-PIN marker in a drive's root, only when a PIN is set or the store cannot be read; then any
+// update package on it. Each is a question on the wall, answered by its keyboard only; nothing is ever written to the drive.
+void Integration::onUsb(const QStringList& roots) {
+    shell::FeatureHost* h = host_;
+    if (!h || options_.besideAnotherWall) return;
+    bool marker = false;
+    for (const QString& r : roots) marker = marker || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
+    if (marker && h->secrets.pinState() != security::PinState::NotSet) {
+        questions_ << Question{strings::usbResetTitle(), strings::usbResetBody(), [h] {
+                                   const common::Status s = security::UsbPinReset::run(h->secrets);
+                                   h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(s.ok() ? QStringLiteral("ok") : QString::fromStdString(s.error().code)));
+                                   if (!s.ok()) {
+                                       h->errors().show(s.error().code);
+                                       return;
+                                   }
+                                   shell::ToastSpec t;
+                                   t.key = QStringLiteral("pin-reset");
+                                   t.title = strings::resetDoneTitle();
+                                   t.hint = strings::resetDoneHint();
+                                   t.durationMs = 20000;
+                                   h->toasts().post(t);
+                               }};
+    }
+    if (updates_) {
+        // reading and verifying a package blocks: on a worker, the answer comes back here
+        const update::VerifyContext ctx = updates_->verifyContext();
+        QPointer<shell::MainWindow> window(&h->window);
+        const auto scan = [this, window, roots, ctx] {
+            const update::UsbScanResult r = update::scanForPackages(roots, ctx);
+            if (r.best < 0) return;
+            const QString path = r.candidates[static_cast<size_t>(r.best)].path;
+            const QString version = QString::fromStdString(versionToString(r.candidates[static_cast<size_t>(r.best)].result.value().manifest.version));
+            QMetaObject::invokeMethod(window, [this, window, path, version] {
+                if (!window || !updates_) return;
+                questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), strings::usbUpdateBody(), [this, path] {
+                                           if (!updates_) return;
+                                           usbStaging_ = true;
+                                           updates_->stageFromUsb(path);
+                                       }};
+                askNext();
+            }, Qt::QueuedConnection);
+        };
+        if (options_.update.runAsync) options_.update.runAsync(scan);
+        else QThreadPool::globalInstance()->start(scan);
+    }
+    askNext();
+}
+
+void Integration::askNext() {
+    shell::FeatureHost* h = host_;
+    if (asking_ || questions_.isEmpty() || !h) return;
+    const Question q = questions_.takeFirst();
+    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body, &h->window);
+    asking_ = true;
+    connect(prompt, &UsbPrompt::answered, &h->window, [this, yes = q.yes](bool ok) {
+        asking_ = false;
+        if (ok) yes();
+        QTimer::singleShot(0, &host_->window, [this] { askNext(); });
+    });
+    if (!h->overlays().open(prompt)) {   // another overlay refused to give way: asked again at the next drive
+        asking_ = false;
+        questions_.clear();
+    }
 }
 
 void Integration::prepareCrashLog(shell::FeatureHost& host) {
@@ -164,7 +395,7 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         }
         legacy_->cleanUp();
         prepareCrashLog(*h);
-        if (auto* hub = h->window.findChild<pairing::PairingHub*>()) hub->setFirewallStatus(firewallStatus(options_.installInfo));
+        watchFirewall(*h);
         // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
         if (auto* library = library::LibraryService::find(&h->window)) {
             const auto later = [this, h] { QTimer::singleShot(0, &h->window, [this, h] { startPhone(*h); }); };
@@ -219,6 +450,8 @@ QStringList Integration::missingForHealth(shell::FeatureHost& host) const {
     if (state == S::NotLoaded || state == S::Unavailable || state == S::Degraded || state == S::RestoredFromBackup || state == S::ResetToDefaults)
         out << QStringLiteral("config");
     if (!controller_ || controller_->state().prayers == wall::PrayerAvailability::NoData) out << QStringLiteral("prayers");
+    // a broken install (ruling 105): the wall says so, and an update that causes it rolls back
+    if (!host.timeSource()) out << QStringLiteral("time_source");
     return out;
 }
 

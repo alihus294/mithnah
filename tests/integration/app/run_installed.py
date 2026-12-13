@@ -45,6 +45,9 @@ def load_tree(d):
 def install(name, files, version):
     root = s.fresh_install(name, files, version)
     os.remove(os.path.join(root, "data", "config.json"))  # a first run
+    # what the installer writes when its firewall step succeeded: without it the wall starts no phone server (ruling 120)
+    with open(os.path.join(root, "install-info.ini"), "wb") as f:
+        f.write(b"[install]\r\nversion=" + version.encode() + b"\r\nfirewall=ok\r\n")
     return root
 
 

@@ -2,8 +2,7 @@
 // the wall computes from: config, data files, calendar, zone and ONE reading of the shared time source. The phone and the wall must never
 // disagree, so every rule here is the wall's (app/wall/wall_model.cpp): the prayer day is the mosque's civil date, the Hijri day and the
 // events turn at maghrib, "ليلة" lasts until fajr, a prayer time is cut (not rounded) to its minute. test_int_remote compares the two.
-//
-// requestFor() in wall_model.cpp is file-local, so the prayer request is built here a second time ("Needs from the wall" in README.md).
+// The prayer times come from the wall's own functions (app/wall/prayer_instants.h, ruling 125).
 #pragma once
 
 #include <QJsonObject>

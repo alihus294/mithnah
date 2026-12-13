@@ -55,6 +55,7 @@ struct App {
     common::FakeClock clock;
     std::shared_ptr<testutil::LauncherLog> launcher = std::make_shared<testutil::LauncherLog>();
     std::vector<int> exits;
+    QTemporaryDir install;
     std::unique_ptr<Integration> integration;
     std::unique_ptr<shell::AppRuntime> rt;
 
@@ -79,6 +80,16 @@ struct App {
         io.launcher = std::make_unique<testutil::FakeLauncher>(launcher);
         io.beatIntervalMs = 20;
         io.buildTime = common::UtcMs{kBuild};
+        // the install folder (update path, install-info.ini) is the test's own, never next to the test binary and never in the data folder
+        if (io.update.installRoot.isEmpty()) io.update.installRoot = install.path();
+        if (io.installInfo.isEmpty()) {
+            io.installInfo = install.filePath(QStringLiteral("install-info.ini"));
+            QFile f(io.installInfo);
+            if (f.open(QIODevice::WriteOnly)) f.write("[install]\r\nfirewall=ok\r\n");   // the installer made the rule
+        }
+        if (!io.update.osClock) io.update.osClock = &clock;
+        if (!io.update.runAsync) io.update.runAsync = [](std::function<void()> work) { work(); };
+        if (!io.update.feedUrl) io.update.feedUrl = QString();
         integration = std::make_unique<Integration>(std::move(io));
         shell::RuntimeOptions o = std::move(options.runtime);
         o.dataDir = dataDir;

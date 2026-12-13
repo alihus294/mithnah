@@ -1,0 +1,139 @@
+// The update path of the running app (PHASE7-ORDERS wave 4, commit 3; core/update/README.md "Notes for the Phase 7 wiring"; launcher/README.md
+// sections 3, 3b and 7). Also the backend of the settings panel's update rows (settings::UpdateBackend).
+//
+//   after the healthy signal   read last-result.txt, act on it (update_ledger.h), save, delete it; then look at what is staged
+//   online check               only with a feed URL compiled in (MITHNAH_UPDATE_FEED_URL, ruling 129; empty = no request ever) and update.auto on:
+//                              at the start and every 24 h. Feed -> package (delta, or the full one after a base-mismatch) -> download -> stage
+//   USB                        a verified package on a removable drive is staged after the operator says yes on the wall (usb_prompt in
+//                              integration.cpp); it lifts the back-off
+//   arming                     once a minute: something staged, not stopped, update.auto on (or the operator asked), at most once per night
+//                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
+//                              exit 75. Never without a launcher to apply it, never beside another wall
+//   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
+//
+// Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
+// only decides. The worker is cancelled and waited for in the destructor.
+//
+// What a phone can do here: nothing. No message of remote/server reaches this object (tests: test_int_remote noMessageReaches...).
+#pragma once
+
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QThreadPool>
+#include <QTimer>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+
+#include "integration/update_ledger.h"
+#include "log/logger.h"
+#include "mithnah/version.h"
+#include "settings/backends.h"
+#include "storage/atomic_file.h"
+#include "update/crypto.h"
+#include "update/http_client.h"
+#include "update/package.h"
+#include "update/quiet_time.h"
+
+namespace mithnah::integration {
+
+/// The one error code the panel shows for a stopped version (ruling 133): "needs attention"; "check now" lifts it.
+constexpr const char* kErrUpdateNeedsAttention = "update.needs_attention";
+
+struct UpdateDeps {
+    QString updateDir;        ///< R\update (R: the folder of launcher.exe)
+    QString appDir;           ///< the running app's folder: delta base files are hashed here (app\, or app.old\ during a blocked rollback)
+    QString stateFile;        ///< <data>\update-state.json
+    QString downloadDir;      ///< R\update\downloads: the .mup being fetched, and the last staged one until it is confirmed
+    Version installed;
+    update::TrustedKeys trusted;
+    QString feedUrl;          ///< empty: no online check, ever
+    bool allowLoopbackHttp = false;   ///< tests only
+    std::function<std::unique_ptr<update::HttpClient>()> http;   ///< null: no online check
+    storage::DurableFiles* files = nullptr;
+    storage::FileOps* ops = nullptr;
+    log::Logger* logger = nullptr;
+    const common::Clock* osClock = nullptr;   ///< the raw PC clock (armStagedUpdate compares with it)
+    std::function<std::int64_t()> uptimeMs;    ///< time since Windows started (launcher::LauncherClient::uptimeMs)
+    std::function<std::int64_t()> monotonicMs; ///< time since this app started; null: a QElapsedTimer
+    std::function<bool()> autoEnabled;         ///< config update.auto
+    /// The wall's time and prayer instants now (trigger and stagedAt are filled in here). Nothing: no time source, nothing is armed.
+    std::function<std::optional<update::QuietInputs>()> quietNow;
+    const update::ActivityView* activity = nullptr;
+    std::function<bool()> mayExit;            ///< a launcher supervises this app and it is not beside another wall
+    std::function<void(int)> exit;            ///< MainWindow::quitNow
+    /// Runs `work` off the UI thread; null: one worker thread of this object. Tests run it inline.
+    std::function<void(std::function<void()> work)> runAsync;
+};
+
+class UpdateController final : public settings::UpdateBackend {
+    Q_OBJECT
+public:
+    static constexpr int kTickMs = 60 * 1000;
+    static constexpr std::int64_t kCheckEveryMs = 24LL * 3600 * 1000;
+    static constexpr std::int64_t kWeeklyRestartMs = 7LL * 24 * 3600 * 1000;
+    static constexpr int kExitUpdate = 75;
+    static constexpr int kExitRestart = 76;
+
+    explicit UpdateController(UpdateDeps deps, QObject* parent = nullptr);
+    ~UpdateController() override;
+
+    /// After the healthy signal (staging\ belongs to the launcher until then).
+    void start();
+    /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
+    void tick();
+
+    // settings::UpdateBackend
+    settings::UpdateStatus status() const override { return status_; }
+    void checkNow() override;
+    void installNow() override;
+
+    /// A USB package the operator confirmed: verify and stage it, lifting the back-off; armed at the next quiet moment as an operator request.
+    void stageFromUsb(const QString& mupPath);
+
+    const UpdateLedger& ledger() const { return ledger_; }
+    /// What a package must pass here (for the USB scan): the trusted keys, the installed version, the delta base, bad-versions.txt.
+    update::VerifyContext verifyContext() const;
+    /// Something is staged and waits for a quiet moment.
+    bool staged() const { return stagedVersion_.has_value(); }
+
+private:
+    /// What the worker found; handled on the UI thread.
+    struct Outcome {
+        enum class Kind { UpToDate, Staged, WrongBase, BadPackage, Failed } kind = Kind::Failed;
+        QString version;
+        std::string code;
+    };
+    void check(bool byOperator);
+    void stageFile(const QString& mupPath, const QString& version, bool byOperator);
+    Outcome stageWorker(const QString& mupPath, const QString& version) const;
+    void onOutcome(const Outcome& out, bool byOperator);
+    void armIfQuiet(update::ApplyTrigger trigger);
+    void restartIfDue();
+    std::optional<std::int64_t> tonight() const;
+    void readStaged();
+    void setPhase(settings::UpdateStatus::Phase phase, const std::string& error = std::string());
+    void save();
+    void run(std::function<void()> work);
+    void post(std::function<void()> fn);
+    std::int64_t uptime() const;
+
+    UpdateDeps d_;
+    UpdateLedger ledger_;
+    settings::UpdateStatus status_;
+    std::optional<QString> stagedVersion_;
+    QTimer tick_;
+    QElapsedTimer started_;
+    std::int64_t lastCheckMs_ = -1;
+    bool busy_ = false;
+    bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
+    bool started__ = false;
+    bool exiting_ = false;
+    bool lastSaveOk_ = false;
+    bool wrongBaseRetried_ = false;
+    std::atomic<bool> cancel_{false};
+    QThreadPool pool_;
+};
+
+}  // namespace mithnah::integration

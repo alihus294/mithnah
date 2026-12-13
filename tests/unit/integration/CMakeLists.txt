@@ -8,6 +8,9 @@ target_include_directories(test_int_launcher_link PRIVATE "${PROJECT_SOURCE_DIR}
 mithnah_add_unit_test(test_int_instance_guard LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_legacy_migration TIMEOUT 240 LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_config_guard LIBRARIES mithnah_app_integration)
+mithnah_add_unit_test(test_int_update LIBRARIES mithnah_app_integration)
+mithnah_add_unit_test(test_int_firewall LIBRARIES mithnah_app_integration)
+target_include_directories(test_int_firewall PRIVATE "${PROJECT_SOURCE_DIR}")
 
 # Under ASan with full stacks (LSAN_OPTIONS below) the power-cut sweep and the composed app run about five times slower.
 if(MITHNAH_SANITIZE)
@@ -36,9 +39,12 @@ add_custom_command(
 add_custom_target(mithnah_int_pack DEPENDS "${MITHNAH_INT_PACK}")
 
 # The features the composed test uses are named in the test itself; every app library is linked, as into the exe.
-foreach(_t test_int_app test_int_remote)
+foreach(_t test_int_app test_int_remote test_int_usb)
   mithnah_add_unit_test(${_t} TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_pairing mithnah_app_slideshow
     mithnah_app_settings mithnah_app_tracker)
+  if(_t STREQUAL "test_int_usb")
+    target_sources(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/update/update_test_support.cpp")   # signed test packages (test key A)
+  endif()
   add_dependencies(${_t} mithnah_int_pack)
   target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}")
   target_compile_definitions(${_t} PRIVATE "MITHNAH_INT_PACK=\"${MITHNAH_INT_PACK}\"")
@@ -47,7 +53,7 @@ foreach(_t test_int_app test_int_remote)
   endif()
 endforeach()
 
-foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int_remote)
+foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int_remote test_int_usb)
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
     "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()

@@ -26,6 +26,20 @@ private slots:
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
     }
 
+    /// Ruling 105: without zone rules there is no time source; the wall warns and the app never reports healthy.
+    void neverHealthyWithoutATimeSource() {
+        QTemporaryDir content, data;
+        copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/data"), content.path() + QStringLiteral("/data"));
+        QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), content.filePath(QStringLiteral("content.pack"))));
+        seedConfig(data.path());
+        App a(content.path(), data.path());
+        QVERIFY(a.settled());
+        QTest::qWait(300);
+        QCOMPARE(a.launcher->healthy, 0);
+        QVERIFY2(a.integration->health()->missing().contains(QStringLiteral("time_source")), qPrintable(a.integration->health()->missing().join(' ')));
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::NoTimeSource);
+    }
+
     void healthyOnceWithEverythingInPlace() {
         QTemporaryDir data;
         seedConfig(data.path());

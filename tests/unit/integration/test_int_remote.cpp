@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <QDirIterator>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTemporaryDir>
 
@@ -17,6 +18,9 @@
 #include "prayer/prayer_service.h"
 #include "remote/server/address_watch.h"
 #include "settings/hub.h"
+#include "settings/settings_model.h"
+#include "remote/server/protocol.h"
+#include "wall/wall_data.h"
 #include "settings/settings_overlay.h"
 #include "shell/toast_host.h"
 #include "text/arabic_digits.h"
@@ -287,7 +291,10 @@ private slots:
         QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
         a.clock.setUtc(common::UtcMs{kNow});
         a.clock.setOsOffsetSeconds(7200);
-        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("tz_mismatch"));
+        // back before a time this PC has already shown AND a zone mismatch: the wrong date wins, on the wall and the phone (ruling 104)
+        a.wall().tick();
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDate);
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
     }
 
     void theWallsOwnChangesReachThePhone() {
@@ -338,6 +345,96 @@ private slots:
         QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", QJsonObject{{"year", 1440}, {"month", 1}}}}), QStringLiteral("conflict"));
         a.clock.advanceMs(40LL * 24 * 3600000);   // another month: the old correction is no longer one
         QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 0);
+    }
+
+    /// Ruling 117: on the day an active correction shows the neighbouring month, the phone is told why in a fixed text, and the wall's own
+    /// settings still change the correction.
+    void theMonthEdgeTellsThePhoneWhyAndTheWallCanStillChangeIt() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const auto hijriNow = [&] { return dashboardNow(a).value(QStringLiteral("hijri")).toObject(); };
+        a.clock.setUtc(common::UtcMs{kNow + 2 * 3600000});   // 14:00, before maghrib
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        // the second day of a month: correct it +1, then walk to the day the correction shows the next month
+        int days = 0;
+        while (hijriNow().value(QStringLiteral("day")).toInt() != 2 && days < 40) { a.clock.advanceMs(24 * 3600000); ++days; }
+        QVERIFY(days < 40);
+        const QJsonObject base = hijriNow();
+        const QJsonObject baseMonth{{"year", base.value(QStringLiteral("year"))}, {"month", base.value(QStringLiteral("month"))}};
+        QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", baseMonth}}), QStringLiteral("ack"));
+        days = 0;
+        while (hijriNow().value(QStringLiteral("month")) == base.value(QStringLiteral("month")) && days < 40) { a.clock.advanceMs(24 * 3600000); ++days; }
+        QVERIFY(days < 40);
+        QVERIFY(a.rt->config().config().hijriCorrection.has_value());   // still the active one
+        const QJsonObject seen = hijriNow();
+        QCOMPARE(seen.value(QStringLiteral("day")).toInt(), 1);
+        QJsonObject error;
+        QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 0}, {"forMonth", QJsonObject{{"year", seen.value(QStringLiteral("year"))}, {"month", seen.value(QStringLiteral("month"))}}}}, &error),
+                 QStringLiteral("conflict"));
+        QCOMPARE(error.value(QStringLiteral("reason")).toString(), QStringLiteral("hijri_month_edge"));
+        QCOMPARE(error.value(QStringLiteral("messageAr")).toString(), remote::messageAr(remote::ErrorReason::HijriMonthEdge));
+        QVERIFY(error.value(QStringLiteral("messageAr")).toString() != remote::messageAr(remote::ErrorCode::Conflict));
+        // an ordinary stale month gets the ordinary text
+        QTest::qWait(2100);   // the settings rate of one phone (2 at once, then 1 a second)
+        QJsonObject plain;
+        QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", QJsonObject{{"year", 1440}, {"month", 1}}}}, &plain), QStringLiteral("conflict"));
+        QVERIFY(!plain.contains(QStringLiteral("reason")));
+        // the wall's settings take it away
+        settings::ModelEnv env;
+        env.config = &a.rt->config();
+        env.secrets = &a.rt->secrets();
+        env.clock = &a.clock;
+        env.hub = a.win().findChild<settings::SettingsHub*>();
+        env.dataDir = data.path();
+        settings::SettingsModel model(env);
+        model.unlock();   // past the PIN gate (no PIN is set)
+        QVERIFY(model.setChoice(QStringLiteral("hijriCorrection"), QStringLiteral("none")).ok());
+        QVERIFY(!a.rt->config().config().hijriCorrection.has_value());
+    }
+
+    /// Ruling 104: the phone's clockWarning has the wall's order, from the same function.
+    void thePhoneOrdersTheClockWarningsAsTheWallDoes() {
+        config::Config c = config::defaultConfig();
+        c.method = QStringLiteral("Auto");
+        const wall::WallData noData;
+        namespace T = mithnah::time;
+        const auto warning = [&](unsigned bits) {
+            DashboardInputs in;
+            in.config = &c;
+            in.data = &noData;
+            in.now.warnings = bits;
+            return phoneDashboard(in).value(QStringLiteral("clockWarning")).toString();
+        };
+        QCOMPARE(warning(T::kTimeWarningNone), QStringLiteral("none"));
+        QCOMPARE(warning(T::kTimeWarningOsOffsetDisagrees), QStringLiteral("tz_mismatch"));
+        for (unsigned bits : {unsigned(T::kTimeWarningBeforeBuild), unsigned(T::kTimeWarningBeforeLastSeen),
+                              unsigned(T::kTimeWarningCorrectionUnconfirmed | T::kTimeWarningBeforeLastSeen), unsigned(T::kTimeWarningCorrectionUnconfirmed)}) {
+            QCOMPARE(warning(bits), QStringLiteral("clock_behind"));
+            QCOMPARE(warning(bits | T::kTimeWarningOsOffsetDisagrees), QStringLiteral("clock_behind"));   // the zone never hides a wrong date
+        }
+    }
+
+    /// Ruling 112 (decision 3): the four removed toggles are nowhere in what the phone gets or in the page's settings.
+    void theRemovedTogglesAreNotOnThePhone() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const QByteArray dashboard = QJsonDocument(dashboardNow(a)).toJson();
+        QByteArray page;
+        for (const char* f : {"index.html", "app.js", "core.js"}) page += readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/web/") + QLatin1String(f));
+        const int settings = page.indexOf("id=\"set-mosque\"");
+        QVERIFY(settings > 0);   // the page's settings section is where it was looked for
+        for (const char* key : {"autoLaunch", "kioskLock", "qiblaDisplay", "ramadanCountdown"}) {
+            QVERIFY2(!dashboard.contains(key), key);
+            QVERIFY2(!page.contains(key), key);
+        }
+        // and nothing the phone can send names them: no message type and no settings command for a feature switch
+        const QByteArray schema = readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/remote-protocol.schema.json"));
+        for (const char* key : {"autoLaunch", "kioskLock", "qiblaDisplay", "ramadanCountdown"}) QVERIFY2(!schema.contains(key), key);
     }
 
     // --- part 2: pairing, devices ------------------------------------------------------------------------------------------------------
@@ -400,30 +497,123 @@ private slots:
         if (qEnvironmentVariableIsSet("MITHNAH_SHOT_DIR")) a.win().grab().save(qEnvironmentVariable("MITHNAH_SHOT_DIR") + QStringLiteral("/evicted.png"));
     }
 
-    void theInstallersFirewallResultReachesThePairingScreen_data() {
+    /// Ruling 120: only a recorded firewall rule lets the server listen; otherwise nothing listens (no Windows prompt) and the pairing screen
+    /// explains it. A missing record is "no rule", except under --test-hooks (ruling 128).
+    void withoutTheFirewallRuleNothingListens_data() {
         QTest::addColumn<QByteArray>("ini");
-        QTest::addColumn<int>("status");
-        using S = pairing::FirewallStatus;
-        QTest::newRow("no file") << QByteArray() << int(S::Unknown);
-        QTest::newRow("ok") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=ok\r\n") << int(S::Allowed);
-        QTest::newRow("declined") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=declined\r\nfirewall_show_exit=1\r\n") << int(S::Blocked);
-        QTest::newRow("unconfirmed") << QByteArray("[install]\r\nfirewall=unconfirmed\r\n") << int(S::Blocked);
-        QTest::newRow("skipped") << QByteArray("[install]\r\nfirewall=skipped") << int(S::Blocked);
-        QTest::newRow("another section") << QByteArray("[other]\r\nfirewall=declined\r\n") << int(S::Unknown);
-        QTest::newRow("another word") << QByteArray("[install]\r\nfirewall=maybe\r\n") << int(S::Unknown);
+        QTest::addColumn<bool>("testHooks");
+        QTest::addColumn<bool>("listens");
+        QTest::newRow("ok") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=ok\r\n") << false << true;
+        QTest::newRow("no file") << QByteArray() << false << false;
+        QTest::newRow("no file, test hooks") << QByteArray() << true << true;
+        QTest::newRow("declined") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=declined\r\nfirewall_show_exit=1\r\n") << false << false;
+        QTest::newRow("declined, test hooks") << QByteArray("[install]\r\nfirewall=declined\r\n") << true << false;
+        QTest::newRow("unconfirmed") << QByteArray("[install]\r\nfirewall=unconfirmed\r\n") << false << false;
+        QTest::newRow("skipped") << QByteArray("[install]\r\nfirewall=skipped") << false << false;
+        QTest::newRow("another section") << QByteArray("[other]\r\nfirewall=ok\r\n") << false << false;
+        QTest::newRow("another word") << QByteArray("[install]\r\nfirewall=maybe\r\n") << false << false;
     }
-    void theInstallersFirewallResultReachesThePairingScreen() {
+    void withoutTheFirewallRuleNothingListens() {
         QFETCH(QByteArray, ini);
-        QFETCH(int, status);
+        QFETCH(bool, testHooks);
+        QFETCH(bool, listens);
         QTemporaryDir data, install;
         seedConfig(data.path());
         const QString file = install.filePath(QStringLiteral("install-info.ini"));
         if (!ini.isEmpty()) writeAll(file, ini);
         App::Options o = App::defaults();
         o.integration.installInfo = file;
+        o.integration.testHooks = testHooks;
+        o.integration.remote.port = 3100;   // the real ports, to see that none is taken
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTest::qWait(200);
+        using S = pairing::FirewallStatus;
+        QCOMPARE(int(pairingHub(a)->firewallStatus()), int(listens ? S::Allowed : S::Missing));
+        QCOMPARE(a.integration->phone() != nullptr, listens);
+        if (!listens) {
+            for (quint16 port = 3100; port <= 3109; ++port) {
+                QTcpServer probe;
+                QVERIFY2(probe.listen(QHostAddress::Any, port), qPrintable(QString::number(port)));   // nobody listens there
+            }
+        }
+    }
+    /// The button of the Missing screen: the elevated step runs off the UI thread; on success the server starts first, then the screen opens.
+    void theFirewallButtonMakesTheRuleAndStartsTheServer_data() {
+        QTest::addColumn<bool>("allowed");
+        QTest::newRow("the operator says yes") << true;
+        QTest::newRow("the operator declines") << false;
+    }
+    void theFirewallButtonMakesTheRuleAndStartsTheServer() {
+        QFETCH(bool, allowed);
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString file = install.filePath(QStringLiteral("install-info.ini"));
+        writeAll(file, "[install]\r\nversion=1.0.0\r\nfirewall=declined\r\nfirewall_rule_count=0\r\n");
+        App::Options o = App::defaults();
+        o.integration.installInfo = file;
+        std::atomic<int> asked{0};
+        o.integration.addFirewallRule = [&asked, allowed] { ++asked; return allowed; };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTest::qWait(100);
+        auto* hub = pairingHub(a);
+        QCOMPARE(hub->firewallStatus(), pairing::FirewallStatus::Missing);
+        QVERIFY(!a.integration->phone());
+        bool serverFirst = false;
+        connect(hub, &pairing::PairingHub::firewallChanged, hub, [&] { if (hub->firewallStatus() == pairing::FirewallStatus::Ok) serverFirst = a.integration->phone() != nullptr; });
+        hub->requestFirewallRule();
+        QTRY_VERIFY(hub->firewallStatus() != pairing::FirewallStatus::Asking);
+        QCOMPARE(asked.load(), 1);
+        if (allowed) {
+            QCOMPARE(hub->firewallStatus(), pairing::FirewallStatus::Ok);
+            QVERIFY(serverFirst);
+            QVERIFY(a.integration->phone());
+            const QByteArray ini = readAll(file);
+            QVERIFY(ini.contains("firewall=ok"));
+            QVERIFY(!ini.contains("firewall=declined"));
+            QVERIFY(ini.contains("version=1.0.0") && ini.contains("firewall_rule_count=0"));   // the installer's other lines stay
+        } else {
+            QCOMPARE(hub->firewallStatus(), pairing::FirewallStatus::Missing);
+            QVERIFY(!a.integration->phone());
+            QVERIFY(readAll(file).contains("firewall=declined"));
+        }
+    }
+
+    /// Ruling 116: the pairing code goes to a file only under --test-hooks, and nowhere at all without it.
+    void thePairingCodeIsWrittenOnlyUnderTheTestHooks_data() {
+        QTest::addColumn<bool>("testHooks");
+        QTest::newRow("without") << false;
+        QTest::newRow("with --test-hooks") << true;
+    }
+    void thePairingCodeIsWrittenOnlyUnderTheTestHooks() {
+        QFETCH(bool, testHooks);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.integration.testHooks = testHooks;
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(phoneOf(a));
-        QCOMPARE(int(pairingHub(a)->firewallStatus()), status);
+        auto* backend = pairingHub(a)->backend();
+        QVERIFY(backend->open().ok());
+        const QString code = backend->state().code;
+        QCOMPARE(code.size(), 6);
+        const QString file = data.filePath(QStringLiteral("pairing-code.txt"));
+        if (testHooks) {
+            QTRY_COMPARE(readAll(file).trimmed(), code.toLatin1());
+            backend->close();
+            QTRY_VERIFY(!QFile::exists(file));
+        } else {
+            QTest::qWait(200);
+            (void)a.rt->session().flush();
+            QVERIFY(!QFile::exists(file));
+            // the code as a word of its own (a longer number, e.g. a time stamp, may contain the same digits)
+            const QRegularExpression word(QStringLiteral("(?<![0-9])%1(?![0-9])").arg(code));
+            for (const QString& dir : {data.path(), a.install.path()}) {
+                const auto all = contents(dir);
+                for (auto it = all.begin(); it != all.end(); ++it) QVERIFY2(!word.match(QString::fromLatin1(it.value())).hasMatch(), qPrintable(it.key()));
+            }
+        }
     }
 
     // --- part 3: the phone's time -------------------------------------------------------------------------------------------------------
@@ -613,6 +803,7 @@ private slots:
         QTest::newRow("settings, PIN given") << QString::fromLatin1(shell::ids::kSettings) << true;
         QTest::newRow("pairing, PIN asked") << QString::fromLatin1(shell::ids::kPairing) << false;
         QTest::newRow("quit dialog") << QString::fromLatin1(shell::ids::kQuit) << false;
+        QTest::newRow("USB PIN reset asked") << QStringLiteral("usb-reset") << false;
     }
     void noMessageReachesThePinAnUpdateAResetOrTheExit() {
         QFETCH(QString, screen);
@@ -632,7 +823,12 @@ private slots:
         QTemporaryDir data;
         seedConfig(data.path());
         writeAll(data.filePath(QStringLiteral("session.json")), R"({"schema":1,"deckId":null,"page":0,"updatedAtUtcMs":0,"restoreNotice":true})");
+        QTemporaryDir stick;
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        auto sticks = std::make_shared<QStringList>();
         App::Options o = App::defaults();
+        o.integration.usbRoots = [sticks] { return *sticks; };
+        o.integration.usbPollMs = 30;
         o.integration.remote.limits.allRatePerSec = o.integration.remote.limits.settingsRatePerSec = o.integration.remote.limits.searchRatePerSec = 1e6;
         o.integration.remote.limits.allBurst = o.integration.remote.limits.settingsBurst = o.integration.remote.limits.searchBurst = 1e6;
         o.integration.remote.limits.timeSyncRatePerSec = o.integration.remote.limits.timeSyncBurst = 1e6;
@@ -644,7 +840,11 @@ private slots:
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         pairingHub(a)->backend()->close();
-        if (!screen.isEmpty()) {
+        if (screen == QLatin1String("usb-reset")) {   // the forgotten-PIN question is on the wall, waiting for its keyboard
+            QTRY_VERIFY(a.integration->updates());
+            *sticks << stick.path();
+            QTRY_VERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));
+        } else if (!screen.isEmpty()) {
             if (screen == QLatin1String(shell::ids::kQuit)) a.win().requestQuit();
             else QVERIFY(a.win().overlays()->open(screen));
             QVERIFY(a.win().overlays()->isOpen(screen));
@@ -710,6 +910,8 @@ private slots:
         QVERIFY2(now == before, "a setting outside the protocol changed");
         for (const QString& f : contents(data.path()).keys())
             QVERIFY2(files.contains(f) || f.startsWith(QLatin1String("/backups/")) || f.startsWith(QLatin1String("/config.json")) || f.startsWith(QLatin1String("/session.json")), qPrintable(f));
+        if (screen == QLatin1String("usb-reset")) QVERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));   // still unanswered
+        QVERIFY(!QFile::exists(a.install.filePath(QStringLiteral("update/armed"))));   // nothing armed an update
         QVERIFY(a.rt->secrets().setPin(QStringLiteral("1357"), QStringLiteral("2468")).granted());   // the PIN is still the operator's
     }
 

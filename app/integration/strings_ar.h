@@ -12,6 +12,16 @@ QString importedHintAllFine();
 /// A toast after a new phone took the place of the one that was not used for the longest time (the limit of paired phones was reached).
 QString evictedTitle(const QString& deviceName);
 QString evictedHint();
+/// The USB question (usb_prompt.h) and its answers.
+QString usbKeys();
+QString usbUpdateTitle(const QString& version);
+QString usbUpdateBody();
+QString usbResetTitle();
+QString usbResetBody();
+QString resetDoneTitle();
+QString resetDoneHint();
+QString usbStagedTitle();
+QString usbStagedHint();
 
 QStringList all();
 

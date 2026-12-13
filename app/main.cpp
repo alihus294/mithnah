@@ -63,7 +63,10 @@ int runApp(int argc, char** argv) {
     app.setLayoutDirection(Qt::RightToLeft);
     mithnah::fontpolicy::applyHintingPolicy();
 
-    const mithnah::shell::CliOptions cli = mithnah::shell::parseCommandLine(app.arguments());
+    // --test-hooks (ruling 128): command line only, never from the environment; the launcher never passes it. Taken out before the parser.
+    QStringList arguments = app.arguments();
+    const bool testHooks = arguments.removeAll(QStringLiteral("--test-hooks")) > 0;
+    const mithnah::shell::CliOptions cli = mithnah::shell::parseCommandLine(arguments);
     if (!cli.ok) {
         QTextStream(stderr) << cli.error << "\n";
         return kExitBadCommandLine;
@@ -88,11 +91,13 @@ int runApp(int argc, char** argv) {
     mithnah::integration::IntegrationOptions parts;
     parts.launcher = std::move(launcher);
     parts.besideAnotherWall = outcome == Guard::Outcome::Beside;
+    parts.testHooks = testHooks;
     mithnah::integration::Integration integration(std::move(parts));   // before the runtime: it must outlive the wall
     integration.install(options);
     mithnah::shell::AppRuntime runtime(options);
     runtime.start();
     if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall does not answer and cannot be ended: no phone remote, nothing is saved"));
+    if (testHooks) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("test hooks on: pairing code file, missing install record taken as firewall ok"));
     if (outcome == Guard::Outcome::Replaced) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall did not answer: its process was ended"));
     if (!environment.removed.isEmpty())
         runtime.logger().info(QStringLiteral("app"), QStringLiteral("ignored environment: %1").arg(environment.removed.join(QLatin1Char(' '))));

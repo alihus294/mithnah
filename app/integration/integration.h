@@ -21,6 +21,8 @@
 #include "integration/legacy_migration.h"
 #include "integration/phone_remote.h"
 #include "integration/time_hub.h"
+#include "integration/update_controller.h"
+#include "integration/usb_watch.h"
 #include "library/today_dua.h"
 #include "shell/app_runtime.h"
 #include "wall/wall_controller.h"
@@ -38,6 +40,28 @@ struct IntegrationOptions {
     remote::RemoteOptions remote;                   ///< tests: a free port, fixed addresses
     QString installInfo;                            ///< empty: installInfoPath()
     std::function<void(const std::string&)> setCrashLog;   ///< empty: shell::platform::setCrashLogFile
+    /// --test-hooks (ruling 128; main.cpp, command line only): the current pairing code goes to <data>/pairing-code.txt (ruling 116), and a
+    /// missing install record counts as "firewall rule present" (ruling 120). Nothing else may read it (test_int_firewall checks the sources).
+    bool testHooks = false;
+    /// The elevated firewall step of ruling 130 (blocking; run off the UI thread). Empty: firewall_step.h addFirewallRuleNow.
+    std::function<bool()> addFirewallRule;
+    /// The removable drives now (usb_watch.h); empty: update::removableDriveRoots. `usbPollMs`: how often they are looked at.
+    std::function<QStringList()> usbRoots;
+    int usbPollMs = 3000;
+    /// The update path (update_controller.h). Empty fields: the real ones (the install folder above applicationDirPath(), the compiled-in
+    /// feed and keys, WinINet on Windows, the PC clock, GetTickCount64, a worker thread).
+    struct Update {
+        QString installRoot;                  ///< R, the folder of launcher.exe
+        std::optional<QString> feedUrl;
+        std::optional<update::TrustedKeys> trusted;
+        std::optional<Version> installed;
+        bool allowLoopbackHttp = false;
+        std::function<std::unique_ptr<update::HttpClient>()> http;
+        const common::Clock* osClock = nullptr;
+        std::function<std::int64_t()> uptimeMs;
+        std::function<std::int64_t()> monotonicMs;
+        std::function<void(std::function<void()>)> runAsync;
+    } update;
 };
 
 class Integration : public QObject {
@@ -58,6 +82,8 @@ public:
     LegacyMigration* legacy() { return legacy_; }
     /// Null until the library is loaded (after the first paint), without zone rules, beside another wall, and after the shutdown began.
     PhoneRemote* phone() { return phone_.get(); }
+    /// Null until the healthy signal, and beside another wall.
+    UpdateController* updates() { return updates_.get(); }
 
 private:
     ConfigGuard& guardOf(shell::AppRuntime& runtime);
@@ -66,6 +92,11 @@ private:
     QWidget* buildWall(QWidget* parent);
     void afterFirstPaint(shell::FeatureHost& host);
     void startPhone(shell::FeatureHost& host);
+    void startUpdates(shell::FeatureHost& host);
+    void watchFirewall(shell::FeatureHost& host);
+    void onUsb(const QStringList& roots);
+    void askNext();
+    void writePairingCode();
     void prepareCrashLog(shell::FeatureHost& host);
     void tellAboutImport(shell::FeatureHost& host);
     void watchSettings(shell::FeatureHost& host);
@@ -78,12 +109,22 @@ private:
     std::unique_ptr<WallClock> wallClock_;
     std::unique_ptr<library::TodayDuaSource> todaysDua_;
     std::unique_ptr<PhoneRemote> phone_;              // over the runtime's stores: reset by onShutdown, before they go
+    std::unique_ptr<UpdateController> updates_;       // the same
+    std::unique_ptr<update::ActivityView> activity_;
+    std::unique_ptr<UsbWatch> usb_;
+    struct Question { QString title, body; std::function<void()> yes; };
+    QList<Question> questions_;    ///< USB questions waiting for the one on screen
+    bool asking_ = false;
+    bool usbStaging_ = false;      ///< a USB package is being staged: say so when it is ready
     // children of the window or of the runtime; gone with them, hence QPointer
     QPointer<LegacyMigration> legacy_;
     QPointer<ConfigGuard> guard_;
     QPointer<HealthMonitor> health_;
     QPointer<wall::WallController> controller_;
+    shell::FeatureHost* host_ = nullptr;   // the runtime's; lives as long as the window
     bool painted_ = false;
+    bool firewallOk_ = false;      ///< the rule is recorded (or --test-hooks without a record): the phone server may listen
+    bool askingFirewall_ = false;
     bool contentChecked_ = false;
     QStringList wallProblems_;
     QStringList contentProblems_;

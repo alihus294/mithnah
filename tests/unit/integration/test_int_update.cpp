@@ -1,0 +1,297 @@
+// The update controller (app/integration/update_controller.h) on a real folder: what last-result.txt makes it do, the three back-offs, arming
+// at most once per night, exit 75 and 76 only with a launcher, update.auto, and packages that fail their own manifest.
+#include <QtTest>
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include "common/clock.h"
+#include "integration/update_controller.h"
+#include "storage/file_ops.h"
+#include "update/arming.h"
+#include "update/staging.h"
+
+using namespace mithnah;
+using namespace mithnah::integration;
+
+namespace {
+
+void write(const QString& path, const QByteArray& bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) qFatal("cannot write %s", qPrintable(path));
+    f.write(bytes);
+}
+
+QByteArray result(const char* kind, const char* version, const char* reason, int count = -1) {
+    QByteArray b = QByteArray("mithnah-update-result 1\nresult ") + kind + "\nversion " + version + "\nreason " + reason + "\n";
+    if (count >= 0) b += "count " + QByteArray::number(count) + "\n";
+    return b;
+}
+
+struct Idle final : update::ActivityView {
+    bool slideshowOpen() const override { return slideshow; }
+    bool trackerOpen() const override { return false; }
+    bool slideshow = false;
+};
+
+/// One start of the app: a controller over the same folders.
+struct Start {
+    QTemporaryDir& root;
+    common::FakeClock clock{common::UtcMs{1797200000000}, 10800};
+    storage::DurableFiles files{storage::platformFileOps()};
+    Idle idle;
+    std::vector<int> exits;
+    bool launcher = true;
+    bool autoOn = true;
+    int hour = 2;   // 02:30, inside the window
+    std::int64_t uptime = 0;
+    std::unique_ptr<UpdateController> c;
+
+    explicit Start(QTemporaryDir& r) : root(r) {}
+    QString updateDir() const { return root.filePath(QStringLiteral("update")); }
+    UpdateController& make() {
+        UpdateDeps d;
+        d.updateDir = updateDir();
+        d.appDir = root.filePath(QStringLiteral("app"));
+        d.stateFile = root.filePath(QStringLiteral("data/update-state.json"));
+        d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
+        d.installed = Version{1, 0, 0};
+        d.files = &files;
+        d.osClock = &clock;
+        d.uptimeMs = [] { return std::int64_t(1000); };
+        d.monotonicMs = [this] { return uptime; };
+        d.autoEnabled = [this] { return autoOn; };
+        d.quietNow = [this] {
+            update::QuietInputs in;
+            in.now = clock.nowUtc();
+            in.localNow = common::CivilDateTime{common::CivilDate{2026, 12, 13}, hour, 30, 0};
+            return std::optional<update::QuietInputs>(in);
+        };
+        d.activity = &idle;
+        d.mayExit = [this] { return launcher; };
+        d.exit = [this](int code) { exits.push_back(code); };
+        d.runAsync = [](std::function<void()> work) { work(); };
+        QDir().mkpath(root.filePath(QStringLiteral("data")));
+        c = std::make_unique<UpdateController>(std::move(d));
+        return *c;
+    }
+    void stage(const char* version) { write(updateDir() + QStringLiteral("/staging/staging.txt"), QByteArray("mithnah-staging 1\nversion ") + version + "\n"); }
+    bool armed() const { return QFile::exists(updateDir() + QStringLiteral("/armed")); }
+    void lastResult(const QByteArray& b) { write(updateDir() + QStringLiteral("/last-result.txt"), b); }
+    void settle() { QCoreApplication::processEvents(); QCoreApplication::processEvents(); }
+};
+
+}  // namespace
+
+class TestIntUpdate : public QObject {
+    Q_OBJECT
+private slots:
+    /// CR-1d (required): three packages of one version thrown away in a row, and the app stops staging it by itself; the operator lifts it.
+    void threeDiscardsInARowStopTheVersion() {
+        QTemporaryDir root;
+        for (int n = 1; n <= 3; ++n) {
+            Start s(root);
+            s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", n));
+            s.make().start();
+            s.settle();
+            QVERIFY(!QFile::exists(s.updateDir() + QStringLiteral("/last-result.txt")));   // read once, and the decision kept
+            QCOMPARE(s.c->ledger().discards, n);
+            QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+            const bool stop = n >= update::kMaxDiscards;
+            QCOMPARE(s.c->status().errorCode == kErrUpdateNeedsAttention, stop);
+            QCOMPARE(s.c->ledger().stopStaging(), stop);
+        }
+        Start s(root);
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->ledger().stopStaging());   // across a restart without a new result
+        s.c->checkNow();
+        QVERIFY(!s.c->ledger().stopStaging());
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+    }
+    void anotherVersionStartsTheCountAgain() {
+        QTemporaryDir root;
+        { Start s(root); s.lastResult(result("rejected", "2.0.0", "build.io", 3)); s.make().start(); QVERIFY(s.c->ledger().stopStaging()); }
+        Start s(root);
+        s.lastResult(result("rejected", "2.0.1", "staging.incomplete", 1));
+        s.make().start();
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.1"));
+        QCOMPARE(s.c->ledger().discards, 1);
+        QVERIFY(!s.c->ledger().needsAttention());
+    }
+    void aRejectionWithoutACountChangesNothing() {
+        QTemporaryDir root;
+        Start s(root);
+        s.lastResult(result("rejected", "2.0.0", "staging.same_version"));
+        s.make().start();
+        QCOMPARE(s.c->ledger().discards, 0);
+        QVERIFY(!s.c->ledger().needsAttention());
+    }
+    void aMalformedStagingCountsForTheVersionThatWasStaged() {
+        QTemporaryDir root;
+        { Start s(root); s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", 1)); s.make().start(); }
+        Start s(root);
+        s.lastResult(result("rejected", "unknown", "staging.malformed", 2));
+        s.make().start();
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->ledger().discards, 2);
+    }
+
+    /// Ruling 65/89: three builds cut in a row: still staged, but no longer armed by itself; the operator's "install now" still arms it.
+    void threeCutBuildsStopTheArming() {
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.lastResult(result("postponed", "2.0.0", "build_interrupted", 3));
+        s.make().start();
+        QVERIFY(s.c->ledger().stopArming());
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(s.armed());
+    }
+    void twoCutBuildsArmAgain() {
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.lastResult(result("postponed", "2.0.0", "build_interrupted", 2));
+        s.make().start();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    void aBaseMismatchAsksForTheFullPackage() {
+        QTemporaryDir root;
+        Start s(root);
+        s.lastResult(result("base-mismatch", "2.0.0", "staging.base_mismatch"));
+        s.make().start();
+        QVERIFY(s.c->ledger().fullOnly);
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->ledger().discards, 0);   // not a bad version, not a discard
+    }
+    void aConfirmedVersionClearsEverything() {
+        QTemporaryDir root;
+        { Start s(root); s.lastResult(result("postponed", "2.0.0", "build_interrupted", 3)); s.make().start(); }
+        Start s(root);
+        s.lastResult(result("confirmed", "2.0.0", "-"));
+        s.make().start();
+        QVERIFY(!s.c->ledger().needsAttention());
+        QVERIFY(s.c->ledger().version.isEmpty());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::UpToDate);
+    }
+
+    /// Decision 2: only a quiet moment arms, once per night, and only with a launcher to apply it.
+    void armsOnlyWhenQuiet() {
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.make().start();
+        s.hour = 14;   // outside the window, staged just now: no grace yet
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.hour = 2;
+        s.idle.slideshow = true;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.idle.slideshow = false;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(s.armed());
+    }
+    /// A launcher that does not apply (no space, an old marker) brings the app back: the same night is not armed again, so N starts are not N
+    /// dark minutes.
+    void oneArmingPerNight() {
+        QTemporaryDir root;
+        { Start s(root); s.stage("2.0.0"); s.make().start(); s.c->tick(); QCOMPARE(s.exits.size(), size_t(1)); }
+        QFile::remove(root.filePath(QStringLiteral("update/armed")));   // the launcher deleted the marker and started the app again
+        for (int n = 0; n < 5; ++n) {
+            Start s(root);
+            s.make().start();
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QVERIFY(!s.armed());
+        }
+    }
+    void noExitWithoutALauncher() {
+        QTemporaryDir root;
+        Start s(root);
+        s.launcher = false;
+        s.stage("2.0.0");
+        s.make().start();
+        s.c->tick();
+        s.c->installNow();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+    }
+    void updateAutoOffWaitsForTheOperator() {
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        s.make().start();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    void installNowWaitsForAQuietMomentToo() {
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.make().start();
+        s.idle.slideshow = true;
+        s.c->installNow();
+        QVERIFY(s.exits.empty());
+        s.idle.slideshow = false;
+        s.hour = 15;   // the operator asked: no window needed, only no slideshow and no prayer
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+
+    /// Decision 4: exit 76 after 7 days, in the window, once per night; never without a launcher.
+    void theWeeklyRestart() {
+        QTemporaryDir root;
+        Start s(root);
+        s.make().start();
+        s.uptime = UpdateController::kWeeklyRestartMs - 60000;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.uptime = UpdateController::kWeeklyRestartMs;
+        s.hour = 14;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.launcher = false;
+        s.hour = 2;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.launcher = true;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitRestart});
+        QVERIFY(!s.armed());
+    }
+
+    /// A package that fails its own manifest is not the version's fault: counted by the app, three in a row stop it.
+    void packagesThatFailTheirManifestAreCounted() {
+        QTemporaryDir root, usb;
+        const QString bad = usb.filePath(QStringLiteral("mithnah-2.0.0.mup"));
+        write(bad, "not a zip at all");
+        for (int n = 1; n <= kMaxBadDownloads; ++n) {
+            Start s(root);
+            s.make().start();
+            s.c->stageFromUsb(bad);
+            s.settle();
+            QCOMPARE(s.c->ledger().badDownloads, n);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+            QCOMPARE(s.c->status().errorCode == kErrUpdateNeedsAttention, n >= kMaxBadDownloads);
+            QVERIFY(QFile::exists(bad));   // never written to a USB stick
+        }
+        QVERIFY(!QDir(root.filePath(QStringLiteral("update/staging"))).exists());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestIntUpdate)
+#include "test_int_update.moc"
