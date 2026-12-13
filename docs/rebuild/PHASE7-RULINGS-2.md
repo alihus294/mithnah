@@ -150,3 +150,28 @@ I ruled from your summary of `wave2-U1.md`; I did not open the report.
    - **"Done" condition:** the final SHA needs one conclusive pass of the cold gate (quiet-runner branch, or noisy branch with median ≤ 100 ms). A rerun of the job is allowed for that; an "inconclusive" result does not count as the pass.
 
 Reason: the launcher's own cold cost is bounded by the deterministic checks; the differential only has to catch a launcher that is consistently slower than the smallest possible program, and 8 of 10 is the weakest evidence I accept for "consistently" at ±2 s of noise.
+
+# Rulings 73–80 (F7-A wave 2b)
+
+I ruled from your summary; I did not open `wave2b-F7-A.md`.
+
+73. **(1) Yes: at the ruling 45 give-up, the defaults are written to the main file,** and the unreadable backups stay untouched. The next start is Normal, and the ruling 43 flag keeps the warning. 7-INT's rule stays: a run with `RestoredFromBackup` or `ResetToDefaults` is never healthy. Owner: F7-A.
+
+74. **(2) Splash: also hidden 15 s after the first heartbeat,** trial or not. Healthy keeps its meaning and still hides it at once. Owner: F7-B.
+
+75. **(3) A marker, not a hash and not "newest copy".** The PC clock is not trustworthy enough to pick the newest.
+    - When a save cannot replace last-good, the store writes a small `last-good.stale` marker next to it.
+    - At load, a last-good with that marker is skipped: the daily backup is used, with the warning.
+    - The marker is removed when last-good is next replaced successfully.
+    - If the marker itself cannot be written, the case is accepted and logged.
+    - Owner: F7-A.
+
+76. **(4) Accepted: secrets stay fail-closed with a stuck last-good.** The USB reset in 7-INT commit 3 must be able to delete or replace that last-good and must end in `load()`.
+
+77. **(5) Yes, ruling 60 applies to the three other stores:** saving succeeds when the main file is writable, with the stuck last-good skipped and logged. Owners: F7-A for `core/session/session_store.cpp` and `core/time/file_time_store.cpp` (it owns the pattern and the core stores; 7-INT stays out of `core/`), U2 for `app/library/ui_prefs.cpp`.
+
+78. **(6) Yes.** When the ruling 43 flag says the origin is Defaults, the next start offers onboarding. Owner: 7-INT commit 2.
+
+79. **(7) Confirmed.** Settings save when the main file is damaged mid-run and last-good is stuck, because memory holds the newest copy.
+
+80. **Nothing here blocks wave 3.** F7-A's part (73, 75, 77) runs as "2c" when a builder slot is free and must land before wave 4, because commit 3's USB reset and health rule depend on it. Ruling 74 rides with F7-B's current work. CR-2 reviews 2c with the rest.
