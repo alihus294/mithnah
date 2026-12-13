@@ -389,7 +389,8 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
         if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("not armed: %1").arg(QString::fromStdString(armed.error().code)));
         return;
     }
-    if (d_.logger) d_.logger->info(QStringLiteral("update"), QStringLiteral("armed %1 (%2): exit 75").arg(*stagedVersion_, QString::fromStdString(q.reason)));
+    // warning: the app log keeps warnings and above only, and this is the line that says why the app went away
+    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("armed %1 (%2): exit 75").arg(*stagedVersion_, QString::fromStdString(q.reason)));
     exiting_ = true;
     operatorArm_ = false;
     d_.exit(kExitUpdate);
@@ -408,7 +409,7 @@ void UpdateController::restartIfDue() {
     ledger_.lastArmNight = night;
     save();
     if (!lastSaveOk_) return;
-    if (d_.logger) d_.logger->info(QStringLiteral("update"), QStringLiteral("weekly restart: exit 76"));
+    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("weekly restart: exit 76"));
     exiting_ = true;
     d_.exit(kExitRestart);
 }

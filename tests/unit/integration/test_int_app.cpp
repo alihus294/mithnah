@@ -125,6 +125,10 @@ private slots:
         if (screen.isEmpty()) {
             QCOMPARE(a.exits, std::vector<int>{code});
             QVERIFY(a.integration->phone()->restarting());   // from the arming on, the phone is told the screen is restarting
+            // and the app log says why the app went away (it keeps warnings and above only)
+            const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+            QVERIFY2(log.contains(staged ? QByteArray("armed 99.0.0") : QByteArray("weekly restart: exit 76")), log.right(400).constData());
+            if (staged) QVERIFY(log.contains("exit 75"));
             return;
         }
         QCOMPARE(a.exits, std::vector<int>());
