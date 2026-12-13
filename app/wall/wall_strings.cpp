@@ -37,11 +37,13 @@ QString tomorrow() { return QStringLiteral("غداً"); }
 QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicIndicNumber(days) + QStringLiteral(" يوم"); }
 
 QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — اضغط F3 لضبط موقع مسجدك"); }
+QString timeTabName() { return QStringLiteral("الوقت"); }
+QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 QString timeZoneWarning() {
     return QStringLiteral("فرق التوقيت في ويندوز لا يطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز");
 }
 QString clockDateWarning() {
-    return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح. أوقات الصلاة قد تكون خاطئة — اضبط ساعة ويندوز");
+    return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة. راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
 QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع"); }
 QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة"); }
@@ -66,7 +68,7 @@ QStringList all() {
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
-        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning()
+        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning()
         << timeZoneWarning() << clockDateWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);

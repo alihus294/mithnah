@@ -27,6 +27,7 @@ struct WallContext {
     const WallData* data = nullptr;                  ///< required
     const hijri::HijriCalendar* calendar = nullptr;  ///< null: no Hijri date, no events
     const time::Zone* zone = nullptr;                ///< null: prayer times are shown in the OS offset of the reading
+    bool restoreWarning = false;                     ///< the settings were restored from a backup or reset to the defaults: a warning row
 };
 
 /// One reading of the application's time (core/time TimeReading reduced to what the wall uses).

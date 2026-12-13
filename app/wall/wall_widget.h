@@ -24,6 +24,9 @@ namespace mithnah::wall {
 class WallWidget : public QWidget {
     Q_OBJECT
 public:
+    /// The warning row "the settings were restored" (WallController::setRestoreWarning); for the code that only holds the wall as a QWidget.
+    void setRestoreWarning(bool on) { controller_->setRestoreWarning(on); }
+    WallController* controller() const { return controller_; }
     WallWidget(WallController* controller, theme::ThemeController* theme, const QString& logoPath, QWidget* parent = nullptr);
 
     const WallLayout& layout() const { return layout_; }

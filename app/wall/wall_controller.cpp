@@ -75,6 +75,12 @@ void WallController::onConfig() {
     if (started_) tick();
 }
 
+void WallController::setRestoreWarning(bool on) {
+    if (ctx_.restoreWarning == on) return;
+    ctx_.restoreWarning = on;
+    if (started_) tick();
+}
+
 void WallController::start() {
     started_ = true;
     tick();

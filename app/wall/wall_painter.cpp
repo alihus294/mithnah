@@ -218,6 +218,7 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
     const QRectF clip = dirtyRect(p);
     if (clip.intersects(L.masthead)) drawLine(p, s.mosqueName, TextRole::Masthead, L.mastheadTitle, pal.textPrimary);
     if (!L.location.isEmpty() && clip.intersects(L.location)) drawLine(p, s.locationName, TextRole::Location, L.location, pal.textMuted);
+    if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) warningLine(p, L.restoreWarning, strings::restoreWarning(), pal.dangerText, true, pal);
     if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.accentBright, false, pal);
     if (!L.timeWarning.isEmpty() && clip.intersects(L.timeWarning))
         warningLine(p, L.timeWarning, s.timeWarning == TimeWarning::ZoneOffset ? strings::timeZoneWarning() : strings::clockDateWarning(), pal.dangerText, true, pal);

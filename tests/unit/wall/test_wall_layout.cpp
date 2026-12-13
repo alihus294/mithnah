@@ -75,6 +75,42 @@ private slots:
         QVERIFY(checked > 1000);
     }
 
+    /// The restore warning is a row of its own: above the default-location and clock warnings, below the location line, and with every
+    /// row present at once nothing overlaps or leaves the frame (ruling 84).
+    void theRestoreWarningIsTheTopmostWarningRow() {
+        int checked = 0;
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (double scale : {1.0, 1.25, 1.5})
+                for (int banner = 0; banner < 2; ++banner)
+                    for (int logo = 0; logo < 2; ++logo) {
+                        LayoutInput in;
+                        in.size = sz;
+                        in.textScale = scale;
+                        in.bannerVisible = banner;
+                        in.hasLogo = logo;
+                        in.restoreWarning = true;
+                        in.defaultLocationWarning = true;
+                        in.timeWarning = true;
+                        const WallLayout L = computeLayout(in);
+                        const QString why = QStringLiteral("%1x%2 scale %3 banner %4 logo %5").arg(sz.width()).arg(sz.height()).arg(scale).arg(banner).arg(logo);
+                        QVERIFY2(!L.restoreWarning.isEmpty() && !L.defaultWarning.isEmpty() && !L.timeWarning.isEmpty(), qPrintable(why));
+                        QVERIFY2(L.location.bottom() <= L.restoreWarning.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.restoreWarning.bottom() <= L.defaultWarning.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.defaultWarning.bottom() <= L.timeWarning.top() + 0.01, qPrintable(why));
+                        QVERIFY2(L.timeWarning.bottom() <= L.dates.top() + 0.01, qPrintable(why));
+                        const QVector<QRectF> zones = L.zones();
+                        for (int i = 0; i < zones.size(); ++i) {
+                            QVERIFY2(L.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside").arg(i)));
+                            for (int j = i + 1; j < zones.size(); ++j)
+                                QVERIFY2(!zones[i].adjusted(0.01, 0.01, -0.01, -0.01).intersects(zones[j]), qPrintable(why + QStringLiteral(" zones %1 and %2 overlap").arg(i).arg(j)));
+                        }
+                        in.restoreWarning = false;   // without the input there is no row and nothing moves for the others
+                        QVERIFY2(computeLayout(in).restoreWarning.isEmpty(), qPrintable(why));
+                        ++checked;
+                    }
+        QCOMPARE(checked, 36);
+    }
+
     /// The clock keeps its room: the text size is honoured only as far as the clock zone allows (WallLayout::textScale is what was used).
     void theClockKeepsItsRoomWhateverTheTextSize() {
         int reduced = 0;

@@ -66,6 +66,13 @@ QVector<Scene> extraScenes() {
         s.textScale = 1.0;
         out.push_back(s);
     }
+    {   // the settings were restored from a backup (or the defaults): all three warning rows at once, the hardest case at 720p
+        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
+        Scene s = scene(QStringLiteral("restored"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeBuild);
+        s.state.restoreWarning = true;
+        s.logo = true;
+        out.push_back(s);
+    }
     return out;
 }
 

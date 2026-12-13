@@ -81,6 +81,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.mosqueName = cfg.mosqueName;
     s.locationName = cfg.location.name;
     s.defaultLocation = isDefaultLocation(cfg);
+    s.restoreWarning = ctx.restoreWarning;
     if (now.warnings & time::kTimeWarningOsOffsetDisagrees) s.timeWarning = TimeWarning::ZoneOffset;
     else if (now.warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) s.timeWarning = TimeWarning::ClockDate;
     s.gregorian = gregorianText(now.wall.date);

@@ -55,6 +55,10 @@ public:
     /// Number of tick() calls, for tests that count wake-ups.
     int tickCount() const { return ticks_; }
     const WallData& data() const { return data_; }
+    /// The warning row "the settings were restored from a backup or the defaults": on or off at once (a tick when it changed). Off by default;
+    /// whoever knows about the restore (the integration) calls this, the wall only paints it.
+    void setRestoreWarning(bool on);
+    bool restoreWarning() const { return ctx_.restoreWarning; }
 
 signals:
     /// Something shown changed: the field groups (wall_state.h). The first tick reports every group.

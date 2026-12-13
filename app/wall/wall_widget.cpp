@@ -28,7 +28,7 @@ QImage loadLogo(const QString& path) {
 namespace {
 bool sameInput(const LayoutInput& a, const LayoutInput& b) {
     return a.size == b.size && a.textScale == b.textScale && a.bannerVisible == b.bannerVisible && a.hasLogo == b.hasLogo &&
-           a.hasLocation == b.hasLocation && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
+           a.hasLocation == b.hasLocation && a.restoreWarning == b.restoreWarning && a.defaultLocationWarning == b.defaultLocationWarning && a.timeWarning == b.timeWarning &&
            a.hasEvent == b.hasEvent && a.prayersAvailable == b.prayersAvailable && a.hasNext == b.hasNext;
 }
 }  // namespace
@@ -138,7 +138,7 @@ void WallWidget::onState(unsigned groups) {
     auto add = [this](const QRectF& r) {
         if (!r.isEmpty()) update(r.adjusted(-3, -3, 3, 3).toAlignedRect());
     };
-    if (groups & kGroupMasthead) add(layout_.masthead.united(layout_.location).united(layout_.defaultWarning).united(layout_.timeWarning));
+    if (groups & kGroupMasthead) add(layout_.masthead.united(layout_.location).united(layout_.restoreWarning).united(layout_.defaultWarning).united(layout_.timeWarning));
     if (groups & kGroupDates) add(layout_.dates);
     if (groups & kGroupClock) add(layout_.clock.translated(drift));
     if (groups & kGroupNextBlock) add(layout_.nextBlock.united(layout_.unavailable).translated(drift));

@@ -41,6 +41,7 @@ WallState crowded(TimeWarning w) {
     s.locationName = QStringLiteral("النجف الأشرف، العراق");
     s.defaultLocation = true;
     s.timeWarning = w;
+    s.restoreWarning = true;   // all three warning rows: the hardest case for the 20 px floor
     s.hasEvent = true;
     s.event.today = true;
     s.event.kind = QStringLiteral("ولادة");

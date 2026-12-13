@@ -48,6 +48,15 @@ private slots:
         }
     }
 
+    /// Ruling 85: the clock warning says where to go (F3, then the time tab by its name); the restore warning says F3 too.
+    void theWarningsSayWhereToGo() {
+        const QString clock = wall::strings::clockDateWarning();
+        QVERIFY(clock.contains(QLatin1String("F3")));
+        QVERIFY(clock.contains(wall::strings::timeTabName()));
+        QVERIFY(wall::strings::restoreWarning().contains(QLatin1String("F3")));
+        QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));
+    }
+
     void noStringCarriesAnEmojiOrALatinDigit() {
         for (const QString& s : wall::strings::all())
             for (const QChar c : s) {

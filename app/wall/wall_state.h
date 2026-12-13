@@ -50,6 +50,7 @@ struct WallState {
     QString locationName;
     bool defaultLocation = false;
     TimeWarning timeWarning = TimeWarning::None;
+    bool restoreWarning = false;   ///< the settings on the wall are an older backup or the defaults (WallController::setRestoreWarning)
     QString hijri;
     QString gregorian;
 

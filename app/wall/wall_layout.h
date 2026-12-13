@@ -37,6 +37,7 @@ struct LayoutInput {
     bool bannerVisible = false;      ///< the announcement banner is on screen (one predicate for layout and paint)
     bool hasLogo = false;
     bool hasLocation = true;
+    bool restoreWarning = false;     ///< the settings were restored: the topmost warning row
     bool defaultLocationWarning = false;
     bool timeWarning = false;
     bool hasEvent = true;
@@ -54,7 +55,7 @@ struct WallLayout {
     QRectF frameOuter, frameInner;
     QRectF banner, bannerText, bannerClose;
     QRectF masthead, mastheadTitle, ruleStart, ruleEnd, starStart, starEnd;
-    QRectF location, defaultWarning, timeWarning, dates;
+    QRectF location, restoreWarning, defaultWarning, timeWarning, dates;
     QRectF logo;
     QRectF corners[4];         ///< top-left, top-right, bottom-left, bottom-right; an empty rect when the logo takes the top-right one
     QRectF clockZone, clock;

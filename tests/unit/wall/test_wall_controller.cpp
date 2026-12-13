@@ -224,6 +224,34 @@ private slots:
         QCOMPARE(c->state().utcMs, utcBefore);
     }
 
+    /// Ruling 84: the restore warning is an input of the wall. Off at first; setting it changes the masthead rows (and only those groups)
+    /// at once, setting the same value again does nothing, and it survives a config change.
+    void theRestoreWarningIsAnInputOfTheWall() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
+        auto c = rig.make();
+        std::vector<unsigned> groups;
+        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
+        c->start();
+        QVERIFY(!c->state().restoreWarning);
+        QVERIFY(!c->restoreWarning());
+        groups.clear();
+        const int ticks = c->tickCount();
+        c->setRestoreWarning(false);   // no change: no work
+        QCOMPARE(c->tickCount(), ticks);
+        QVERIFY(groups.empty());
+        c->setRestoreWarning(true);
+        QVERIFY(c->state().restoreWarning);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);   // only the rows at the top are repainted
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
+        QVERIFY(c->state().restoreWarning);   // a config change does not clear it: only the caller does
+        groups.clear();
+        c->setRestoreWarning(false);
+        QVERIFY(!c->state().restoreWarning);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+    }
+
     void aClockBeforeTheBuildIsAWarning() {
         Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
         auto c = rig.make();

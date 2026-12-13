@@ -31,8 +31,10 @@ QString tomorrow();                       // غداً
 QString afterDays(int days);              // بعد N يوم
 
 QString defaultLocationWarning();         // موقع افتراضي — اضغط F3 لضبط موقع مسجدك
+QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)
+QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
 QString timeZoneWarning();                // the Windows offset disagrees with the mosque's zone
-QString clockDateWarning();               // the PC date is older than this program or than a date it already showed
+QString clockDateWarning();               // the PC date is older than this program or than a date it already showed; says F3, then the time tab
 QString prayersUnavailable();             // no prayer times at this latitude
 QString prayersNoData();                  // the zone / region data could not be read
 QString salawat();
