@@ -2,8 +2,8 @@
  PBKDF2 timing on the real 32-bit build (PHASE4-6-ORDERS ruling 12: measure on the i686 Windows runner, target <= 500 ms uncapped at the
  shipped 120000 iterations; lower the iteration count only on evidence). Runs the existing test binary test_security_pbkdf2, whose
  timing120k slot prints  event=pbkdf2.timing iterations=N runs=R mean_ms=M  (tests/unit/security/test_security_pbkdf2.cpp), once uncapped and
- once inside the weak-PC Job Object (1 core, 10% of one core; informational). It REPORTS: above the target it emits a ::warning::, it never
- fails the job, except when no timing line could be read (a broken measurement must not pass as "fast").
+ once inside the weak-PC Job Object (1 core, 10% of one core; informational). It is a GATE (ruling 170): above the target the job fails, and so it does
+ when no timing line could be read (a broken measurement must not pass as "fast"). The capped figure is information only.
  Usage: powershell -File tools\ci\pbkdf2_timing.ps1 -BuildDir build -OutDir out-ci [-TargetMs 500]
  Platform-free parts (Read-Pbkdf2Timing) are exercised by tools/ci/test/pbkdf2_timing.tests.ps1.
 #>
@@ -23,6 +23,8 @@ function Read-Pbkdf2Timing([string]$Text) {
   $l = $m[$m.Count - 1]
   return [ordered]@{ iterations = [int]$l.Groups[1].Value; runs = [int]$l.Groups[2].Value; mean_ms = [double]::Parse($l.Groups[3].Value, [Globalization.CultureInfo]::InvariantCulture) }
 }
+# ruling 170: the uncapped limit is a gate (ruling 12 rules <= 500 ms; 145 ms measured)
+function Test-Pbkdf2Limit([double]$MeanMs, [int]$LimitMs) { return ($MeanMs -le $LimitMs) }
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by the self-test: functions only
 
 $null = New-Item -ItemType Directory -Force $OutDir
@@ -62,5 +64,6 @@ $line = "PBKDF2-HMAC-SHA256 $($u.iterations) iterations: $($u.mean_ms) ms uncapp
 if ($R.Contains('capped_10pct_of_one_core') -and $R.capped_10pct_of_one_core -ne 'not measured') { $line += "; $($R.capped_10pct_of_one_core.mean_ms) ms in the weak-PC cap" }
 Write-Host $line
 if ($env:GITHUB_STEP_SUMMARY) { "### PBKDF2 timing`n`n$line" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
-if ($u.mean_ms -gt $TargetMs) { Write-Host "::warning title=PBKDF2 timing::$($u.mean_ms) ms uncapped is above the $TargetMs ms target (ruling 12: lower the iteration count only on evidence)" }
+# ruling 170: the limit is ruled (ruling 12), so it is a gate: above it the job fails. The capped figure stays information.
+if (-not (Test-Pbkdf2Limit $u.mean_ms $TargetMs)) { Write-Host "PBKDF2 TIMING: FAIL - $($u.mean_ms) ms uncapped is above the $TargetMs ms limit (ruling 12 / 170: lower the iteration count only on evidence)"; exit 1 }
 exit 0

@@ -8,6 +8,9 @@ Assert ($t -and $t.iterations -eq 120000 -and $t.runs -eq 3 -and $t.mean_ms -eq 
 $t = Read-Pbkdf2Timing "event=pbkdf2.timing iterations=1 runs=3 mean_ms=1.0`nevent=pbkdf2.timing iterations=120000 runs=3 mean_ms=612"
 Assert ($t.iterations -eq 120000 -and $t.mean_ms -eq 612) 'last line wins, integer ms accepted'
 Assert ($null -eq (Read-Pbkdf2Timing 'PASS : nothing here')) 'no line -> null (the caller fails the step)'
+Assert (Test-Pbkdf2Limit 145 500) 'ruling 170: 145 ms is inside the 500 ms limit'
+Assert (Test-Pbkdf2Limit 500 500) 'exactly the limit passes'
+Assert (-not (Test-Pbkdf2Limit 500.5 500)) 'ruling 170: above the limit the gate fails (red control)'
 if ($fails) { Write-Host "$fails assertion(s) FAILED"; exit 1 }
 Write-Host 'pbkdf2_timing self-test: all assertions passed'
 exit 0

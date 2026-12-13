@@ -438,7 +438,7 @@ jobs:
         shell: bash
         run: bash tools/ci/nolibm_check.sh build
 
-      - name: 'PBKDF2 timing of the shipped 120000 iterations on the 32-bit build (ruling 12: target <= 500 ms uncapped; reports, warns above the target)'
+      - name: 'PBKDF2 timing of the shipped 120000 iterations on the 32-bit build (ruling 12 + 170: <= 500 ms uncapped is a gate, the job fails above it)'
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: |

@@ -188,24 +188,31 @@ def step_install(ctx, st):
     st.data["version"] = osx.installed_version(ctx.inst)
 
 
-def mup_tree_copy(ctx, st, installed_app):
-    """The installed app\\ holds the launcher's own tree manifest (.mithnah-tree), which a package may never carry (the launcher writes it itself). The copy the
-    package is built from and compared with is the installed tree WITHOUT the launcher's reserved files; which files are reserved is decided by the rule the app
-    and mkupdate share (tools/update/mup.py check_path = core/update/path_rules.cpp validatePackagePath), not by a list here. Everything else is kept byte for byte."""
+def copy_without_reserved(src, dst):
+    """Copies the installed app\\ tree to `dst` WITHOUT the launcher's reserved files (a package may never carry them: the launcher writes .mithnah-tree itself).
+    Which files are reserved is decided by the rule the app and mkupdate share (tools/update/mup.py check_path = core/update/path_rules.cpp
+    validatePackagePath), not by a list here. Everything else is kept byte for byte. Returns the reserved relative paths found."""
     sys.path.insert(0, os.path.join(REPO, "tools", "update"))
     import mup
-    dst = os.path.join(ctx.work, "mup-tree")
     shutil.rmtree(dst, ignore_errors=True)
     reserved = []
-    for d, _dirs, files in os.walk(installed_app):
+    for d, _dirs, files in os.walk(src):
         for f in files:
             full = os.path.join(d, f)
-            rel = os.path.relpath(full, installed_app).replace(os.sep, "/")
+            rel = os.path.relpath(full, src).replace(os.sep, "/")
             if mup.check_path(rel) == "reserved launcher file name":
                 reserved.append(rel)
                 continue
             os.makedirs(os.path.dirname(os.path.join(dst, *rel.split("/"))), exist_ok=True)
             shutil.copyfile(full, os.path.join(dst, *rel.split("/")))
+    os.makedirs(dst, exist_ok=True)
+    return reserved
+
+
+def mup_tree_copy(ctx, st, installed_app):
+    """The tree a package is built from and compared with in mup-check: the installed tree without the launcher's reserved files."""
+    dst = os.path.join(ctx.work, "mup-tree")
+    reserved = copy_without_reserved(installed_app, dst)
     st.check(reserved == [".mithnah-tree"], "the installed tree holds exactly one launcher-reserved file, left out of the package (found %s)" % reserved)
     st.check(os.path.isdir(dst), "the rest of the installed tree is copied for the package")
     return dst if os.path.isdir(dst) else None
@@ -631,18 +638,73 @@ def step_bad_version(ctx, st):
     ri.stop(proc) if proc.poll() is None else None
     log = log_of(root)
     st.check(s.tree_version(app) == "1.0.0" and "event=update.rejected" in log, "staged again: rejected by the launcher, never applied (update.rejected logged)")
-    # the app side (it must not stage a version marked bad) is the update controller of commit 3
-    if not ctx.caps.has("test_hooks", "update_feed", "update_pub"):
-        st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks", "update_feed", "update_pub"),
-                                 "the app's update controller not staging a version marked bad again is 7-INT commit 3")))
-    else:
-        st.note("the app's controller not staging a version marked bad again: covered by feed-delta once the feed offers the bad version (see README)")
+    # the app side (ruling 170, a real assert): the REAL app's update controller is offered the bad version by a signed feed and must not download or stage it;
+    # the same feed then offers a good 2.0.1, which it must stage: that is the proof the controller really looked at the feed
+    need = ("test_hooks", "update_feed", "update_pub")
+    if not ctx.caps.has(*need):
+        return st.waits(str(hooks.Waits(ctx.caps.missing(*need), "the app's update controller must be shown refusing a version marked bad: needs the acceptance build")))
+    if not ctx.app_dir:
+        return st.skip("the app-side check needs the real app (not the Wine stand-in tree)")
+    _bad_version_not_staged_again(ctx, st, root, app)
+
+
+def _find_mups(root, names):
+    out = []
+    for d, _dirs, files in os.walk(root):
+        for f in files:
+            if f.endswith(".mup") and any(n in f for n in names):
+                out.append(os.path.join(d, f))
+    return out
+
+
+def _bad_version_not_staged_again(ctx, st, root, app):
+    key = _throwaway_key(ctx)
+    try:
+        feed = os.path.join(ctx.work, "bad-feed")
+        shutil.rmtree(feed, ignore_errors=True)
+        os.makedirs(feed)
+        mk = os.path.join(REPO, "tools", "update", "mkupdate.py")
+        k = os.path.join(key, "acc.key")
+        pkgs = {}
+        for ver in ("2.0.0", "2.0.1"):
+            tree = os.path.join(ctx.work, "bad-tree-" + ver)
+            copy_without_reserved(app, tree)
+            with open(os.path.join(tree, "acceptance-marker.txt"), "w") as f:
+                f.write("acceptance %s\n" % ver)
+            pkgs[ver] = os.path.join(feed, "full-%s.mup" % ver)
+            subprocess.run([sys.executable, mk, "full", "--app-dir", tree, "--version", ver, "--out", pkgs[ver], "--key", k], check=True)
+            shutil.rmtree(tree, ignore_errors=True)
+        data = os.path.join(root, "data")
+        seed.write(data)
+        seed.write_time_store(data, int(time.time() * 1000) - 60000)
+        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("update_feed", feed))
+
+        def run_with_feed(full_ver, wait_s, until):
+            feedlib.write_latest(os.path.join(feed, "latest.json"), pkgs[full_ver], None, k)
+            proc = start_launcher(ctx, root, data, ["--launcher-no-restart"] + CLICK_SIZE + extra, fast=True)
+            try:
+                return poll(until, wait_s, 1.0)
+            finally:
+                ri.stop(proc)
+
+        staged_dir = os.path.join(root, "update", "staging")
+        shutil.rmtree(staged_dir, ignore_errors=True)       # what the launcher rejected earlier in this stage is not what the app staged
+        # 1. only the bad version is offered: after the controller had time to check (the app checks as it starts) nothing is downloaded or staged
+        run_with_feed("2.0.0", 60, lambda: bool(_find_mups(root, ["2.0.0"])) or os.path.isdir(staged_dir))
+        st.check(not _find_mups(root, ["2.0.0"]) and not os.path.isdir(staged_dir),
+                 "the app was offered 2.0.0 (marked bad) by a signed feed for 60 s and did not download or stage it (downloads %s, staging folder %s)" %
+                 (_find_mups(root, ["2.0.0"]), os.path.isdir(staged_dir)))
+        # 2. positive control: the same app, the same feed, a good 2.0.1: it is staged. Without this the check above would also pass for an app that never looked.
+        got = run_with_feed("2.0.1", 180, lambda: os.path.isdir(staged_dir) or bool(_find_mups(root, ["2.0.1"])))
+        st.check(got, "positive control: offered 2.0.1 by the same feed the app downloaded or staged it (so the app does read the feed)")
+    finally:
+        shutil.rmtree(key, ignore_errors=True)
 
 
 def _new_tree_copy(ctx, name, version):
+    """The installed tree minus the launcher's reserved files (a package cannot carry .mithnah-tree), plus a marker file: the tree of the next version."""
     dst = os.path.join(ctx.work, name)
-    shutil.rmtree(dst, ignore_errors=True)
-    shutil.copytree(os.path.join(ctx.inst, "app"), dst)
+    copy_without_reserved(os.path.join(ctx.inst, "app"), dst)
     with open(os.path.join(dst, "acceptance-marker.txt"), "w") as f:
         f.write("acceptance %s\n" % version)
     return dst
@@ -715,7 +777,9 @@ def step_feed_delta(ctx, st):
         delta = os.path.join(feed, "delta.mup")
         mk = os.path.join(REPO, "tools", "update", "mkupdate.py")
         subprocess.run([sys.executable, mk, "full", "--app-dir", tree, "--version", ctx.version_new, "--out", full, "--key", k], check=True)
-        subprocess.run([sys.executable, mk, "delta", "--app-dir", tree, "--base-dir", os.path.join(ctx.inst, "app"), "--base-version", cur, "--version", ctx.version_new,
+        base = os.path.join(ctx.work, "feed-base")
+        copy_without_reserved(os.path.join(ctx.inst, "app"), base)      # the base the delta is cut against: the installed tree as a package would describe it
+        subprocess.run([sys.executable, mk, "delta", "--app-dir", tree, "--base-dir", base, "--base-version", cur, "--version", ctx.version_new,
                         "--out", delta, "--key", k], check=True)
         # the acceptance build's loopback feed serves the --test-update-feed folder at http://127.0.0.1/<file> and core/update refuses file:/// package URLs;
         # mkupdate `latest` only writes https URLs, so lib/feed.py writes the same document with the loopback URLs (equivalence is unit-tested)
