@@ -395,3 +395,20 @@ I ruled from your summary; I did not open `CR-2.md`.
 145. **Unencrypted LAN traffic:** already accepted, and already on the residual-risk list from the Phase 7 orders. DOC adds CR-2's detail: a captured token reaches only the remote-control commands, never the PIN, updates or the PIN reset, and removing the phone in settings ends it.
 
 Sequence: 7-INT does B1, B2 and 142–144 as one increment; CR-2 continued re-checks that increment only; R-3 and VIS proceed in parallel once CI is green.
+
+# Rulings 146–149
+
+146. **Idle close: yes, not a residual risk.** A wall whose updates and weekly restart silently never happen is the kind of failure nobody at the mosque would notice.
+     - **Panels** (settings, library, pairing, help, time panel, dialogs): close after 10 minutes without a key press or mouse input. Settings are saved per change, so nothing is lost; an unfinished PIN entry is discarded.
+     - **Exception:** the custom-content editor with unsaved typed text does not close itself. An elderly operator's half-typed dua is worth more than one night's update. It blocks only that night, and the editor shows a plain "not saved yet" line.
+     - **Slideshow and tracker:** close after 3 hours without any input and return to the prayer wall. They are wall content, not panels, and a long prayer or a long night programme must not be cut; three hours without a single page turn means it was left behind.
+     - Closing never happens during a running consent prompt or a USB question; those have their own handling.
+     - Owner: U1 for the overlay manager in `app/shell`, U2 for the editor exception; one test per overlay, plus one proving that exit 75 goes through after the idle close.
+
+147. **B2 test rows:** 7-INT adds the slideshow and time-panel rows, and one row for the unsaved editor (blocks, as ruled).
+
+148. **Yes, start R-3 and VIS now.**
+     - R-3 reviews at the current green SHA; ruling 146 arrives later as a small diff that R-3 re-reads when continued.
+     - VIS uses the screenshots from CI 49072175694's artefact plus the unopened goldens. If the idle-close work changes any screen, VIS is continued for those images only.
+
+149. **Still open before FINAL:** P's acceptance script fixes pushed with 7-INT's ruling 135 switches, then one run where the USB, feed-delta, rollback and both soak rows pass instead of waiting (ruling 140).
