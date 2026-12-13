@@ -288,6 +288,10 @@ private slots:
         QVERIFY(!f.widget->marqueeRunning());
         QCOMPARE(f.widget->autoHideDelayMs(), -1);
         QVERIFY(f.widget->layout().banner.isEmpty());   // the rows moved back up
+        // The hiding itself asks for ONE repaint (the rows moved up), posted as an UpdateRequest from inside the timer that hid the banner: the
+        // condition above can already be true while that event is still queued, and it then arrived inside the quiet window below (CI flake
+        // 49039723796, linux-asan). Deliver it first; what must stay quiet is everything after it.
+        settle();
         rec.clear();
         QTest::qWait(150);
         settle();
