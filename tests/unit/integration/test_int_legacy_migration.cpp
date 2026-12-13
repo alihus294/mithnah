@@ -194,7 +194,8 @@ private slots:
         fs.putDurable(QStringLiteral("/data/backups/config.daily-0.json"), "{}");
         Start s(fs, content_.path());
         QCOMPARE(s.legacy.result(), Result::NotNeeded);
-        QVERIFY(!fs.exists(kNew));
+        QVERIFY(s.config.config() == config::defaultConfig());  // ruling 96: the defaults are saved, nothing is imported
+        QCOMPARE(fs.readAll(kOld).value(), withHash());
     }
 
     void unusableOldFilesAndMissingTablesSaveNothing_data() {

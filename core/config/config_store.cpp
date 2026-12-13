@@ -229,10 +229,8 @@ LoadReport ConfigStore::applyRead(const Reading& reading, bool giveUp) {
             } else {
                 state_ = LoadState::ResetToDefaults;
                 shown_ = Shown::Defaults;
-                if (giveUp) {  // ruling 73: the next start must not wait again
-                    const common::Status s = writeMain(config_, saveRetry);
-                    if (!s) qCWarning(lcConfig) << "event=config.reset_save result=failed code=" << code(s.error());
-                }
+                const common::Status s = writeMain(config_, saveRetry);  // rulings 73 and 96: the next start is an ordinary one
+                if (!s) qCWarning(lcConfig) << "event=config.reset_save result=failed code=" << code(s.error());
                 qCWarning(lcConfig) << "event=config.load result=reset_to_defaults gave_up=" << giveUp;
             }
         }

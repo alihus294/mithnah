@@ -194,15 +194,63 @@ private slots:
         QCOMPARE(r.errorCode, QString::fromLatin1(storage::kErrCorrupt));
         QVERIFY(rig.store.config() == defaultConfig());
         QVERIFY(rig.store.isWritable());
+        QCOMPARE(fs.readAll(kConfig).value(), bytesOf(defaultConfig()));  // ruling 96
         QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
         // The corrupt bytes were copied aside and are still there.
         QVERIFY(fs.exists(storage::DurableFiles::corruptAsidePath(kConfig, 1)));
     }
 
+    // Ruling 96: every copy is damaged. The defaults are saved at once, the next start is an ordinary one, and what support could still use is
+    // there weeks later: each damaged file, byte for byte, in its place or copied aside.
+    void everyCopyDamagedSavesTheDefaultsAndKeepsTheDamagedFiles() {
+        for (const bool mainMissing : {false, true}) {
+            MemoryFileOps fs;
+            auto clk = clockAt();
+            QVector<QByteArray> damaged{QByteArrayLiteral("{torn main"), QByteArrayLiteral("{torn last-good")};
+            if (!mainMissing) fs.putDurable(kConfig, damaged[0]);
+            fs.putDurable(kLastGood, damaged[1]);
+            for (int k = 0; k < 3; ++k) {
+                damaged.append("{torn backup " + QByteArray::number(k));
+                fs.putDurable(slotPath(k), damaged.last());
+            }
+            if (mainMissing) damaged.removeFirst();
+            {
+                Rig rig(fs, clk);
+                QCOMPARE(rig.store.load().state, LoadState::ResetToDefaults);
+                QVERIFY(rig.store.health() == ConfigHealth::Defaults);
+                QCOMPARE(fs.readAll(kConfig).value(), bytesOf(defaultConfig()));
+            }
+            {
+                Rig rig(fs, clk);
+                QCOMPARE(rig.store.load().state, LoadState::Loaded);
+                QVERIFY(rig.store.health() == ConfigHealth::Normal);
+            }
+            for (int day = 0; day < 20; ++day) {
+                Rig rig(fs, clk);
+                rig.store.load();
+                QVERIFY(rig.store.update([day](Config& c) { c = namedConfig(QString::number(day)); }).ok());
+                clk.advanceMs(common::kMsPerDay);
+            }
+            for (const QByteArray& bytes : damaged) {
+                bool kept = false;
+                for (const QString& p : fs.paths()) kept = kept || fs.readAll(p).value() == bytes;
+                QVERIFY2(kept, bytes.constData());
+            }
+        }
+        // A damaged main that cannot be copied aside is not replaced; the next start tries again.
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+        fs.injectFailure(MemoryFileOps::Op::Create, storage::DurableFiles::corruptAsidePath(kConfig, 1), storage::kErrNoSpace, 100);
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::ResetToDefaults);
+        QCOMPARE(fs.readAll(kConfig).value(), QByteArrayLiteral("{torn"));
+    }
+
     // Ruling 94: the hook runs before anything of a foreign write is on the disk, in every way such a write comes about, and never otherwise.
     void beforeForeignSave_data() {
         QTest::addColumn<QString>("origin");
-        for (const char* o : {"backup at load", "missing files, backup", "stale last-good", "give-up, backup", "give-up, defaults"})
+        for (const char* o : {"backup at load", "missing files, backup", "stale last-good", "every copy damaged", "give-up, backup", "give-up, defaults"})
             QTest::newRow(o) << QString::fromLatin1(o);
     }
     void beforeForeignSave() {
@@ -219,6 +267,8 @@ private slots:
             } else if (origin == "stale last-good") {
                 fs.putDurable(kLastGood, bytesOf(namedConfig(QStringLiteral("عتيق"))));
                 fs.putDurable(storage::DurableFiles::staleMarkPath(kConfig), "stale\n");
+                removeTodaysBackup(fs);
+            } else if (origin == "every copy damaged") {
                 removeTodaysBackup(fs);
             } else if (origin == "give-up, backup") {
                 fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);

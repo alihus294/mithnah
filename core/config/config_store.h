@@ -18,8 +18,10 @@
 //   RestoredFromBackup    main and last-good corrupt or missing (or given up on, see below); the newest daily backup was used and saved
 //                         as the main file.
 //                         Also a last-good marked stale when no daily backup is usable (see "A stuck last-good").
-//   ResetToDefaults       nothing usable is left of main, last-good and the daily backups: defaults (onboarding runs again); a corrupt
-//                         main stays aside.
+//   ResetToDefaults       nothing usable is left of main, last-good and the daily backups: defaults, saved as the main file at once
+//                         (ruling 96; onboarding runs again). What support could still use is kept: the damaged main and last-good are
+//                         copied aside first (config.json.corrupt-N; without a copy of main nothing is written), damaged backups stay
+//                         in their slots until a new backup takes the slot, and are then copied aside as well.
 //   ReadOnlyNewerSchema   written by a newer app version: readable (known fields), every change refused (kErrReadOnly), the file
 //                         is never written, migrated or backed up.
 //   Degraded              phase 4-6 ruling 4: the main file exists but could not be read (transient past the retries, I/O or

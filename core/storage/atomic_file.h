@@ -6,7 +6,8 @@
 //   <p>.last-good     the previous intact version (refreshed before each write, only from bytes read back and judged Intact)
 //   <p>.last-good.tmp its temp file
 //   <p>.last-good.stale  the mark of an out-of-date last-good, see below (and .tmp, its temp file)
-//   <p>.corrupt-<N>   a main file judged Corrupt, copied aside (N = 1, 2, ...; the same bytes are never copied twice). Never deleted.
+//   <p>.corrupt-<N>   a main file judged Corrupt, copied aside (N = 1, 2, ...; the same bytes are never copied twice). Never deleted. A
+//                     Corrupt last-good too, when no copy is intact: the store starts over, and its saves would replace it.
 //
 // writeDurable(p, bytes):
 //   1. read <p>; Intact and different from <p>.last-good -> write <p>.last-good.tmp, flush, close, replace onto <p>.last-good, syncDir

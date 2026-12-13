@@ -202,7 +202,10 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
             out.degraded = degraded;
             return out;
         }
-        if (!degraded) sawCorrupt = true;
+        if (!degraded) {
+            (void)copyAside(path, lastGood.value(), policy);  // best effort
+            sawCorrupt = true;
+        }
     } else if (degraded) {
         // fall through: the main file's error is the one to report
     } else if (lastGood.error().code != kErrNotFound) {

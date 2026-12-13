@@ -50,6 +50,7 @@ private slots:
         QTest::addColumn<bool>("backup");
         QTest::addColumn<bool>("giveUp");
         QTest::newRow("backup at load") << true << false;
+        QTest::newRow("defaults at load") << false << false;
         QTest::newRow("backup at the give-up") << true << true;
         QTest::newRow("defaults at the give-up") << false << true;
     }
