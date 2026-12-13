@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -369,6 +370,46 @@ class PairingUi(unittest.TestCase):
             self.assertEqual(len(clicks), 4)
             self.assertEqual(len(esc), 2)           # the first layout failed: the menu was closed again
             self.assertTrue(all(c[0] >= 100 and c[1] >= 50 for c in clicks))
+
+    def test_the_key_sequence_resets_the_selection_then_walks_to_the_row(self):
+        self.assertEqual(pairing_ui.key_sequence(7, 4), ["F2"] + ["Up"] * 7 + ["Down"] * 4 + ["Return"])
+        self.assertEqual(pairing_ui.key_sequence(6, 3)[-4:], ["Down", "Down", "Down", "Return"])
+
+    def test_keys_are_tried_first_and_no_click_is_made_when_they_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            pf = os.path.join(d, "test-pairing.json")
+            keys, clicks = [], []
+            sel = {"open": False, "i": 0}
+
+            def press(name):                     # a model of the menu: 6 rows, selection kept between openings
+                keys.append(name)
+                if name == "F2":
+                    sel["open"] = True
+                elif name == "Up":
+                    sel["i"] = max(0, sel["i"] - 1)
+                elif name == "Down":
+                    sel["i"] = min(5, sel["i"] + 1)
+                elif name == "Return" and sel["open"] and sel["i"] == 3:
+                    open(pf, "w").write("{}")
+            with mock.patch.object(pairing_ui.time, "sleep", lambda s: None):
+                got = pairing_ui.open_pairing((0, 0, 1024, 576), lambda x, y: clicks.append((x, y)), pf, lambda: keys.append("Esc"), wait_s=0.01, press=press)
+            self.assertEqual(got, (6, 3))
+            self.assertEqual(clicks, [])
+            self.assertEqual(keys.count("F2"), 2)          # the 7-row attempt landed on another row, then the 6-row attempt worked
+
+    def test_clicks_follow_when_the_keys_open_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            pf = os.path.join(d, "test-pairing.json")
+            clicks = []
+
+            def click(x, y):
+                clicks.append((x, y))
+                if len(clicks) == 2:
+                    open(pf, "w").write("{}")
+            with mock.patch.object(pairing_ui.time, "sleep", lambda s: None):
+                got = pairing_ui.open_pairing((0, 0, 1024, 576), click, pf, lambda: None, wait_s=0.01, press=lambda n: None)
+            self.assertEqual(got, (7, 4))
+            self.assertEqual(len(clicks), 2)
 
 
 if __name__ == "__main__":

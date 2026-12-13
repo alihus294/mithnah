@@ -1,6 +1,9 @@
 """Opens the pairing screen of the real wall (7-INT writes test-pairing.json only WHILE it is open, so the scripts open it first).
 
-The way in is the floating menu, as an operator would: a click on the "القائمة" button in the corner, then on the row "إقران الجوال". Both positions
+The way in is the floating menu, as an operator would. First by KEYS (ruling 168: F2 opens the menu, Up/Down move, Enter opens the entry; no pointer,
+no window geometry, no focus tricks beyond the key going to the front window), then, when the keys did not bring the screen up, by clicks: the
+"القائمة" button in the corner, then the row "إقران الجوال". The selection of the menu is kept between openings (it starts at the first row and
+is never reset), so the keys first press Up as many times as there are rows (it stops at the first row) and then Down to the entry. Click positions
 follow from the layout code (app/shell/floating_menu.cpp, app/theme/tokens.cpp: one design unit u = min(W / 1920, H / 1080), clamped to 0.4..3):
 
   button: x = 24u, y = H - 96u - 24u, 280u x 96u
@@ -30,28 +33,49 @@ def menu_click_points(w, h, rows=7, row=4):
 LAYOUTS = ((7, 4), (6, 3))     # (rows shown, index of the pairing row)
 
 
-def open_pairing(client_rect, click, pairing_file, escape, wait_s=8.0):
-    """Tries each known layout of the menu until `pairing_file` appears. client_rect = (x, y, w, h) on the screen; click(x, y); escape() closes an overlay.
-    Returns the layout that worked, or None."""
+def key_sequence(rows, row):
+    """The key names that open entry `row` of a menu with `rows` entries: F2, Up x rows (to the first row), Down x row, Enter."""
+    return ["F2"] + ["Up"] * rows + ["Down"] * row + ["Return"]
+
+
+def open_row_by_keys(press, rows, row, pause=0.35):
+    """press(name) sends one key ("F2", "Up", "Down", "Return") to the wall's window."""
+    for i, name in enumerate(key_sequence(rows, row)):
+        press(name)
+        time.sleep(1.0 if i == 0 else pause)
+
+
+def open_row_by_clicks(client_rect, click, rows, row):
     x0, y0, w, h = client_rect
-    for rows, row in LAYOUTS:
-        try:
-            os.remove(pairing_file)
-        except OSError:
-            pass
-        (bx, by), (rx, ry) = menu_click_points(w, h, rows, row)
-        click(x0 + bx, y0 + by)
-        time.sleep(1.0)
-        click(x0 + rx, y0 + ry)
-        end = time.monotonic() + wait_s
-        while time.monotonic() < end:
-            if os.path.exists(pairing_file):
-                return (rows, row)
-            time.sleep(0.25)
-        escape()
-        time.sleep(0.5)
-        escape()
-        time.sleep(0.5)
+    (bx, by), (rx, ry) = menu_click_points(w, h, rows, row)
+    click(x0 + bx, y0 + by)
+    time.sleep(1.0)
+    click(x0 + rx, y0 + ry)
+
+
+def open_pairing(client_rect, click, pairing_file, escape, wait_s=8.0, press=None):
+    """Tries each known layout of the menu until `pairing_file` appears: first by keys (when `press` is given), then by clicks.
+    client_rect = (x, y, w, h) on the screen; click(x, y); press(name); escape() closes an overlay. Returns the layout that worked, or None."""
+    methods = (["keys"] if press else []) + ["clicks"]
+    for method in methods:
+        for rows, row in LAYOUTS:
+            try:
+                os.remove(pairing_file)
+            except OSError:
+                pass
+            if method == "keys":
+                open_row_by_keys(press, rows, row)
+            else:
+                open_row_by_clicks(client_rect, click, rows, row)
+            end = time.monotonic() + wait_s
+            while time.monotonic() < end:
+                if os.path.exists(pairing_file):
+                    return (rows, row)
+                time.sleep(0.25)
+            escape()
+            time.sleep(0.5)
+            escape()
+            time.sleep(0.5)
     return None
 
 
@@ -65,4 +89,4 @@ def open_pairing_x11(pid, pairing_file, timeout=60.0):
         time.sleep(0.5)
     if not rect:
         return None
-    return open_pairing(rect, osx.x11_click, pairing_file, osx.x11_escape)
+    return open_pairing(rect, osx.x11_click, pairing_file, osx.x11_escape, press=osx.x11_key)

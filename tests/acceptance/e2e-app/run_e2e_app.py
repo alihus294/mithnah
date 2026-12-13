@@ -4,7 +4,7 @@
     xvfb-run -a python3 tests/acceptance/e2e-app/run_e2e_app.py --app build/app/mithnah [--e2e-node-modules tests/e2e/node_modules]
 
 The SHIPPED build (ruling 135) is started on a virtual display with --test-hooks (tests/acceptance/contract.json), which makes it write its pairing code and
-port to a file in its data folder (ruling 116) while the pairing screen is open: the script opens that screen with xdotool first (7-INT), then reads the
+port to a file in its data folder (ruling 116) while the pairing screen is open: the script opens that screen with xdotool first, by keys F2 + arrows + Enter (ruling 168), clicks only as a fallback, then reads the
 file and runs specs/real-app.spec.mjs with E2E_APP_URL / E2E_APP_CODE set.
 Exit codes: 0 passed, 1 failed, 3 WAITS FOR COMMIT 3 (the app has no such switch yet: never reported as a pass; the CI step shows it as a warning).
 """

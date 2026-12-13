@@ -117,6 +117,14 @@ def process_counters(pid):
         k32.CloseHandle(h)
 
 
+VK_NAMES = {"F2": 0x71, "Up": 0x26, "Down": 0x28, "Return": 0x0D, "Escape": 0x1B}
+
+
+def press_named_key(hwnd, name):
+    """press_key by key name (the names pairing_ui uses)."""
+    return press_key(hwnd, VK_NAMES[name])
+
+
 def press_key(hwnd, vk):
     """Bring a window to the front and press one virtual key (keybd_event). Best effort: a CI desktop may refuse the focus change."""
     if not IS_WINDOWS:
@@ -206,6 +214,11 @@ def x11_window_rect(pid):
 def x11_click(x, y):
     subprocess.run(["xdotool", "mousemove", str(int(x)), str(int(y)), "click", "1"])
     return True
+
+
+def x11_key(name):
+    """One key (xdotool key name: F2, Up, Down, Return, Escape) to the focused window."""
+    subprocess.run(["xdotool", "key", name])
 
 
 def x11_escape():

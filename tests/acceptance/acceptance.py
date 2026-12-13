@@ -278,12 +278,12 @@ def open_pairing_screen(ctx, st, pf, timeout=60, wait_s=8.0):
         return False
     osx.bring_to_front(hwnd)
     t_open = time.monotonic()
-    layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=wait_s)
+    layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=wait_s, press=lambda k: osx.press_named_key(hwnd, k))
     took = time.monotonic() - t_open
     if layout is None:
         osx.desktop_screenshot(os.path.join(ctx.shots, "pairing-not-opened.png"))
-    st.check(layout is not None, "the pairing screen was opened through the floating menu (window %dx%d, menu layout %s)" % (rect[2], rect[3], layout))
-    st.note("pairing screen: window found after %.1f s, the menu clicks to the pairing file took %.1f s (waits of %.0f s per menu layout)" % (t_window, took, wait_s))
+    st.check(layout is not None, "the pairing screen was opened through the floating menu, keys first (window %dx%d, menu layout %s)" % (rect[2], rect[3], layout))
+    st.note("pairing screen: window found after %.1f s, the menu keys (then clicks) to the pairing file took %.1f s (waits of %.0f s per menu layout)" % (t_window, took, wait_s))
     st.data["pairing_open_s"] = round(took, 1)
     return layout is not None
 
@@ -902,7 +902,7 @@ def step_screens(ctx, st):
                 time.sleep(1.0)
             # the pairing screen: through the floating menu, like an operator; it is open when the app writes its pairing file
             pf = ctx.caps.pairing_file(data)
-            layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=15.0) if ctx.caps.has("test_hooks") else None
+            layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=15.0, press=lambda k: osx.press_named_key(hwnd, k)) if ctx.caps.has("test_hooks") else None
             st.check(layout is not None, "the pairing screen opened for its screenshot (menu layout %s)" % (layout,))
             if layout is not None:
                 time.sleep(1.0)
@@ -926,10 +926,7 @@ def step_screens(ctx, st):
             osx.press_key(hwnd, 0x1B)
             time.sleep(1.0)
             rows, row = layout or pairing_ui.LAYOUTS[0]
-            (bx, by), (rx, ry) = pairing_ui.menu_click_points(rect[2], rect[3], rows, row)
-            osx.click(rect[0] + bx, rect[1] + by)
-            time.sleep(1.0)
-            osx.click(rect[0] + rx, rect[1] + ry)
+            pairing_ui.open_row_by_keys(lambda k: osx.press_named_key(hwnd, k), rows, row)
             time.sleep(3.0)
             window_shot(hwnd, "pin-gate-pairing-1280x720.png")
             osx.press_key(hwnd, 0x1B)
