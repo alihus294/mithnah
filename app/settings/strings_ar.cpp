@@ -204,7 +204,7 @@ const Entry kTable[] = {
     {Str::TimeApplied, "تم ضبط الوقت"},
 
     {Str::TimeTabHeader, "تاريخ هذا الجهاز ووقته"},
-    {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟"},
+    {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟ إن لم يكونا صحيحين فاضغط السهم للأسفل لتقرأ طريقة تصحيحهما."},
     {Str::TimeYes, "نعم، صحيحان"},
     {Str::TimeConfirmedToast, "تم تأكيد التاريخ والوقت"},
     {Str::TimeFixHeader, "إن كانا خاطئين"},

@@ -95,6 +95,21 @@ private slots:
             settle(f);
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
+
+            // the time tab, with the warning: the clock, the question, the yes button and the way down to the steps
+            common::CivilDateTime build;
+            build.date = common::CivilDate{2025, 1, 1};
+            common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+            QVERIFY(zone.ok());
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
+            f.rt->host().setTimeSource(&ts);
+            store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+            s->setTab(Tab::Time);
+            s->refreshClock();
+            settle(f);
+            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-warning-") + tag);
+            QVERIFY2(why.isEmpty(), qPrintable(why));
         }
     }
 
