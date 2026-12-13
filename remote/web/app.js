@@ -786,6 +786,25 @@
     if (!/^-?[0-9]+(\.[0-9]+)?$/.test(t)) return NaN;
     return Number(t);
   }
+  // "paste anything" (ruling 192): a pin copied from the phone's map app. The numbers land in the two fields below for the person to check,
+  // and the wall asks before it keeps them (a name near the point). Parsed offline by core.js, the same rules as the wall's parser.
+  var GEO_MESSAGES = {
+    'geo.empty': 'الصق الموقع أولاً',
+    'geo.too_long': 'النص طويل جدًا. انسخ الموقع فقط',
+    'geo.short_link': 'هذا رابط مختصر يحتاج إلى الإنترنت. افتحه في الخرائط وانسخ الإحداثيات أو الرابط الكامل',
+    'geo.short_plus_code': 'هذا رمز قصير غير كامل. انسخ الرمز الكامل أو الإحداثيات',
+    'geo.no_coordinates': 'لم أجد إحداثيات في هذا النص',
+    'geo.out_of_range': 'الأرقام خارج حدود خط العرض أو الطول'
+  };
+  onTap('coord-read', function () {
+    var r = C.parseCoordinateText($('coord-paste').value);
+    if (r.error) { toast(GEO_MESSAGES[r.error] || GEO_MESSAGES['geo.no_coordinates'], true); return; }
+    $('coord-lat').value = String(Math.round(r.lat * 1e6) / 1e6);
+    $('coord-lng').value = String(Math.round(r.lng * 1e6) / 1e6);
+    toast('قرأت الموقع. راجع الرقمين ثم اضغط «تعيين الموقع»', false);
+  });
+  $('coord-paste').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('coord-read').click(); } });
+
   onTap('coord-save', function () {
     var lat = parseCoord($('coord-lat').value);
     var lng = parseCoord($('coord-lng').value);

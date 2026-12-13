@@ -168,6 +168,11 @@
         <div id="city-empty" class="muted center" hidden>لا توجد نتائج</div>
         <details id="coords-box" class="details">
           <summary>إدخال الإحداثيات يدويًا</summary>
+          <label for="coord-paste" class="label">الصق موقعًا نسخته من خرائط الجوال</label>
+          <div class="row">
+            <input id="coord-paste" class="input" type="text" dir="ltr" autocomplete="off" maxlength="512" placeholder="25.36، 49.58">
+            <button id="coord-read" class="btn" type="button">قراءة</button>
+          </div>
           <label for="coord-lat" class="label">خط العرض (من -٩٠ إلى ٩٠)</label>
           <input id="coord-lat" class="input" type="text" inputmode="decimal" dir="ltr" autocomplete="off">
           <label for="coord-lng" class="label">خط الطول (من -١٨٠ إلى ١٨٠)</label>

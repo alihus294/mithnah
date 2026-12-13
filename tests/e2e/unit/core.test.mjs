@@ -112,3 +112,27 @@ test('backoff grows and is capped', () => {
 test('ids fit the envelope rule', () => {
   for (let i = 0; i < 200; i++) assert.match(C.newId('c'), /^[A-Za-z0-9_-]{1,36}$/);
 });
+
+// Ruling 192: the phone page and the wall read pasted coordinates with the same rules; both are held to one set of vectors.
+test('parseCoordinateText answers the shared vectors (tests/data/coordinate_text_vectors.json)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const doc = JSON.parse(readFileSync(join(here, '..', '..', 'data', 'coordinate_text_vectors.json'), 'utf8'));
+  assert.ok(doc.vectors.length > 30);
+  for (const v of doc.vectors) {
+    const r = C.parseCoordinateText(v.input);
+    if (v.error) {
+      assert.equal(r.error, v.error, JSON.stringify(v.input));
+    } else {
+      assert.equal(r.error, undefined, JSON.stringify(v.input) + ' -> ' + r.error);
+      assert.ok(Math.abs(r.lat - v.lat) <= doc.tolerance, JSON.stringify(v.input) + ' lat ' + r.lat);
+      assert.ok(Math.abs(r.lng - v.lng) <= doc.tolerance, JSON.stringify(v.input) + ' lng ' + r.lng);
+    }
+  }
+});
+
+test('parseCoordinateText is total: odd input gives an answer, never an exception', () => {
+  for (const s of ['', '   ', '%', '%E0%A4%A', 'geo:', 'http://', '????', '\u0000', 'x'.repeat(600), '+', '8FVC0000+', null, undefined, 42]) {
+    const r = C.parseCoordinateText(s);
+    assert.ok(r && (r.error || (typeof r.lat === 'number' && typeof r.lng === 'number')), JSON.stringify(s));
+  }
+});

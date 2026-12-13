@@ -286,6 +286,244 @@
     return (prefix || 'm') + idCounter.toString(36) + Math.floor(Math.random() * 1679616).toString(36);
   }
 
+  // ---- coordinates from whatever a map app copies (ruling 192) ------------------------------------------------------------------
+  // The same rules, step by step, as core/geo/coordinate_text.cpp (the wall's parser); tests/data/coordinate_text_vectors.json holds both to
+  // the same answers. Offline: nothing is looked up. Result: { lat, lng } or { error: 'geo.<code>' }.
+
+  var GEO_MAX_CHARS = 512;
+  var OLC = '23456789CFGHJMPQRVWX';
+  var NUM = '[-+]?\\d{1,3}(?:\\.\\d+)?';
+
+  function geoFail(code) { return { error: 'geo.' + code }; }
+
+  function geoNormalised(s) {
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var u = s.charCodeAt(i);
+      if (u >= 0x0660 && u <= 0x0669) out += String.fromCharCode(48 + u - 0x0660);
+      else if (u >= 0x06F0 && u <= 0x06F9) out += String.fromCharCode(48 + u - 0x06F0);
+      else if (u === 0x066B) out += '.';
+      else if (u === 0x060C || u === 0x066C) out += ',';
+      else if (u === 0x2212) out += '-';
+      else if (u === 0x061C || u === 0x200E || u === 0x200F || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u === 0xFEFF) continue;
+      else if (u === 0x00A0) out += ' ';
+      else out += s.charAt(i);
+    }
+    return out.replace(/^\s+|\s+$/g, '');
+  }
+
+  /** Percent-decoding that never throws: a sequence that is not valid UTF-8 stays as typed (what Qt's fromPercentEncoding does). */
+  function geoDecode(s) {
+    return s.replace(/(?:%[0-9A-Fa-f]{2})+/g, function (run) {
+      try { return decodeURIComponent(run); } catch (e) { return run; }
+    });
+  }
+
+  function geoChecked(lat, lng) {
+    if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return geoFail('out_of_range');
+    return { lat: lat, lng: lng };
+  }
+
+  var PAIR_RE = new RegExp('^\\s*(?:loc:)?\\s*(' + NUM + ')\\s*[,+ ]\\s*\\+?(' + NUM + ')(?![\\d.])', 'i');
+  function geoPairIn(value) {
+    var m = PAIR_RE.exec(value);
+    return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
+  }
+
+  var SHORT_HOSTS = ['.goo.gl', '.maps.app.goo.gl', '.g.co', '.bit.ly', '.tinyurl.com', '.t.co', '.maps.apple', '.apple.co', '.share.google', '.ow.ly', '.is.gd'];
+  function geoIsShortLink(host, path) {
+    var h = host.toLowerCase();
+    if (h.indexOf('www.') === 0) h = h.substring(4);
+    h = '.' + h;
+    if (SHORT_HOSTS.indexOf(h) >= 0) return true;
+    if ((h === '.osm.org' || h === '.openstreetmap.org') && path.indexOf('/go/') === 0) return true;
+    if (h === '.waze.com' && path.indexOf('/ul/h') === 0) return true;
+    return false;
+  }
+
+  function geoFromGeoUri(t) {
+    var body = t.substring(4);
+    var q = body.indexOf('?');
+    var path = (q < 0 ? body : body.substring(0, q)).split(';')[0];
+    var query = q < 0 ? '' : geoDecode(body.substring(q + 1));
+    var fromQuery = null;
+    var kvs = query.split('&');
+    for (var i = 0; i < kvs.length; i++) {
+      if (kvs[i].substring(0, 2).toLowerCase() === 'q=') fromQuery = geoPairIn(kvs[i].substring(2));
+    }
+    var fromPath = geoPairIn(path);
+    if (fromQuery && (!fromPath || (fromPath.lat === 0 && fromPath.lng === 0))) return geoChecked(fromQuery.lat, fromQuery.lng);
+    if (fromPath) return geoChecked(fromPath.lat, fromPath.lng);
+    return geoFail('no_coordinates');
+  }
+
+  var PAIR_KEYS = ['q', 'query', 'll', 'sll', 'coordinate', 'daddr', 'destination', 'center', 'saddr'];
+  var PIN_RE = new RegExp('!3d(' + NUM + ')!4d(' + NUM + ')');
+  var NUM_ONLY_RE = new RegExp('^' + NUM + '$');
+  var AT_RE = new RegExp('@(' + NUM + '),(' + NUM + ')');
+  var SEG_RE = /\/(?:search|place)\/([^/]+)/;
+  var OSM_RE = new RegExp('#map=\\d+(?:\\.\\d+)?/(' + NUM + ')/(' + NUM + ')');
+
+  function geoFromLink(raw) {
+    var t = raw;
+    if (t.indexOf('://') < 0) t = 'link://' + t;   // only the position of the host matters
+    var hostStart = t.indexOf('://') + 3;
+    var hostEnd = t.length;
+    var stops = ['/', '?', '#'];
+    for (var s = 0; s < stops.length; s++) {
+      var i0 = t.indexOf(stops[s], hostStart);
+      if (i0 >= 0 && i0 < hostEnd) hostEnd = i0;
+    }
+    var host = t.substring(hostStart, hostEnd);
+    var restDecoded = geoDecode(t.substring(hostEnd));
+    var qi = restDecoded.indexOf('?');
+    var hi = restDecoded.indexOf('#');
+    var path = restDecoded.substring(0, qi >= 0 ? qi : (hi >= 0 ? hi : restDecoded.length));
+    if (geoIsShortLink(host, path)) return geoFail('short_link');
+
+    var m = PIN_RE.exec(restDecoded);
+    if (m) return geoChecked(Number(m[1]), Number(m[2]));
+
+    var query = qi >= 0 ? restDecoded.substring(qi + 1, hi > qi ? hi : restDecoded.length) : '';
+    var mlat = '';
+    var mlon = '';
+    var best = null;
+    var bestRank = PAIR_KEYS.length;
+    var kvs = query.split('&');
+    for (var i = 0; i < kvs.length; i++) {
+      var eq = kvs[i].indexOf('=');
+      if (eq <= 0) continue;
+      var k = kvs[i].substring(0, eq).toLowerCase();
+      var v = kvs[i].substring(eq + 1);
+      if (k === 'mlat') mlat = v;
+      if (k === 'mlon' || k === 'mlng') mlon = v;
+      var rank = PAIR_KEYS.indexOf(k);
+      if (rank >= 0 && rank < bestRank) {
+        var p = geoPairIn(v);
+        if (p) { best = p; bestRank = rank; }
+      }
+    }
+    if (best) return geoChecked(best.lat, best.lng);
+    if (NUM_ONLY_RE.test(mlat) && NUM_ONLY_RE.test(mlon)) return geoChecked(Number(mlat), Number(mlon));
+
+    m = AT_RE.exec(path);
+    if (m) return geoChecked(Number(m[1]), Number(m[2]));
+    m = SEG_RE.exec(path);
+    if (m) {
+      var sp = geoPairIn(m[1].replace(/\+/g, ' '));
+      if (sp) return geoChecked(sp.lat, sp.lng);
+    }
+    m = OSM_RE.exec(restDecoded);
+    if (m) return geoChecked(Number(m[1]), Number(m[2]));
+    return geoFail('no_coordinates');
+  }
+
+  var DMS_SRC = '(\\d{1,3})\\s*°\\s*(\\d{1,2})\\s*[\'′’]\\s*(?:(\\d{1,2}(?:\\.\\d+)?)\\s*(?:"|″|\'\'|”)?)?\\s*([NSEW])';
+  function geoFromDms(t) {
+    var re = new RegExp(DMS_SRC, 'ig');
+    var lat = null;
+    var lng = null;
+    var count = 0;
+    var m;
+    while ((m = re.exec(t)) !== null) {
+      count++;
+      var minutes = Number(m[2]);
+      var seconds = m[3] ? Number(m[3]) : 0;
+      if (minutes >= 60 || seconds >= 60) return geoFail('out_of_range');
+      var v = Number(m[1]) + minutes / 60 + seconds / 3600;
+      var h = m[4].toUpperCase();
+      if (h === 'S' || h === 'W') v = -v;
+      if (h === 'N' || h === 'S') lat = v; else lng = v;
+    }
+    if (count === 0) return null;
+    if (count !== 2 || lat === null || lng === null) return geoFail('no_coordinates');
+    return geoChecked(lat, lng);
+  }
+
+  var NUMS_RE_SRC = '([-+]?\\d+(?:\\.\\d+)?)\\s*°?\\s*([NSEW](?![A-Z]))?';
+  var SHAPE_RE = /^\s*[-+]?\d+(?:\.\d+)?\s*°?\s*[NSEW]?\s*[,; ]\s*[-+]?\d+(?:\.\d+)?\s*°?\s*[NSEW]?\s*$/i;
+  function geoFromNumbers(t) {
+    var re = new RegExp(NUMS_RE_SRC, 'ig');
+    var nums = [];
+    var m;
+    while ((m = re.exec(t)) !== null) nums.push({ v: Number(m[1]), h: m[2] ? m[2].toUpperCase() : '' });
+    if (nums.length !== 2 || !SHAPE_RE.test(t)) return geoFail('no_coordinates');
+    var a = nums[0];
+    var b = nums[1];
+    function isLng(h) { return h === 'E' || h === 'W'; }
+    function isLat(h) { return h === 'N' || h === 'S'; }
+    if (isLng(a.h) || isLat(b.h)) { var tmp = a; a = b; b = tmp; }
+    if ((a.h && !isLat(a.h)) || (b.h && !isLng(b.h))) return geoFail('no_coordinates');
+    if ((a.h && a.v < 0) || (b.h && b.v < 0)) return geoFail('no_coordinates');
+    var lat = a.v;
+    var lng = b.v;
+    if (a.h === 'S') lat = -Math.abs(lat);
+    if (b.h === 'W') lng = -Math.abs(lng);
+    return geoChecked(lat, lng);
+  }
+
+  function geoDecodePlusCode(input) {
+    var code = input.replace(/^\s+|\s+$/g, '').toUpperCase();
+    var plus = code.indexOf('+');
+    if (plus !== 8 || code.split('+').length - 1 !== 1) return geoFail('short_plus_code');
+    var digits = code.substring(0, 8);
+    var after = code.substring(9);
+    var pad = digits.indexOf('0');
+    if (pad >= 0) {
+      var zeros = '';
+      for (var z = 0; z < 8 - pad; z++) zeros += '0';
+      if (pad < 2 || pad % 2 || after.length > 0 || digits.substring(pad) !== zeros) return geoFail('no_coordinates');
+      digits = digits.substring(0, pad);
+    } else if (after.length === 1) {
+      return geoFail('no_coordinates');
+    }
+    digits += after;
+    for (var i = 0; i < digits.length; i++) if (OLC.indexOf(digits.charAt(i)) < 0) return geoFail('no_coordinates');
+    if (OLC.indexOf(digits.charAt(0)) > 8 || OLC.indexOf(digits.charAt(1)) > 17) return geoFail('out_of_range');
+    var lat = -90;
+    var lng = -180;
+    var latRes = 400;
+    var lngRes = 400;
+    var pairDigits = Math.min(digits.length, 10);
+    for (var p = 0; p < pairDigits; p += 2) {
+      latRes /= 20;
+      lngRes /= 20;
+      lat += OLC.indexOf(digits.charAt(p)) * latRes;
+      if (p + 1 < pairDigits) lng += OLC.indexOf(digits.charAt(p + 1)) * lngRes;
+    }
+    for (var g = 10; g < digits.length && g < 15; g++) {
+      latRes /= 5;
+      lngRes /= 4;
+      var idx = OLC.indexOf(digits.charAt(g));
+      lat += Math.floor(idx / 4) * latRes;
+      lng += (idx % 4) * lngRes;
+    }
+    return geoChecked(Math.min(90, lat + latRes / 2), lng + lngRes / 2);
+  }
+
+  var LINK_LIKE_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/|$))/i;
+  var FULL_CODE_RE = /^([23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]*|[23456789CFGHJMPQRVWX0]{8}\+)(?:\s|,|$)/i;
+  var SHORT_CODE_RE = /^[23456789CFGHJMPQRVWX]{2,7}\+[23456789CFGHJMPQRVWX]*(?:\s|,|$)/i;
+
+  /**
+   * The coordinates in whatever a map app copies for a pin: two numbers (Latin or Arabic digits, hemisphere letters, degrees-minutes-seconds),
+   * a geo: link, a map link that holds them, or a full plus code. { lat, lng } or { error: 'geo.empty' | 'geo.too_long' | 'geo.short_link' |
+   * 'geo.short_plus_code' | 'geo.no_coordinates' | 'geo.out_of_range' }. Short links need the internet and are refused.
+   */
+  function parseCoordinateText(text) {
+    var t = geoNormalised(String(text));
+    if (t.length === 0) return geoFail('empty');
+    if (t.length > GEO_MAX_CHARS) return geoFail('too_long');
+    if (t.toLowerCase().indexOf('geo:') === 0) return geoFromGeoUri(t);
+    if (LINK_LIKE_RE.test(t)) return geoFromLink(t);
+    var m = FULL_CODE_RE.exec(t);
+    if (m) return geoDecodePlusCode(m[1]);
+    if (SHORT_CODE_RE.test(t)) return geoFail('short_plus_code');
+    var dms = geoFromDms(t);
+    if (dms) return dms;
+    return geoFromNumbers(t);
+  }
+
   var api = {
     toArabicDigits: toArabicDigits,
     toAsciiDigits: toAsciiDigits,
@@ -303,7 +541,8 @@
     formatRetry: formatRetry,
     closeAction: closeAction,
     backoffDelay: backoffDelay,
-    newId: newId
+    newId: newId,
+    parseCoordinateText: parseCoordinateText
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MithnahCore = api;
