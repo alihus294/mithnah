@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Soak A (PHASE7-ORDERS.md "Done"): the real app, offscreen, through 2 simulated years on an accelerated clock; memory flat.
+"""Soak A (PHASE7-ORDERS.md "Done"): the real app, on a virtual X display, through 2 simulated years on an accelerated clock; memory flat.
 
-    xvfb-run -a python3 tests/soak/soak_a.py --app build/app/mithnah --out out-soak [--years 2] [--speed 50000]
+    xvfb-run python3 tests/soak/soak_a.py --app build/app/mithnah --out out-soak [--years 2] [--speed 50000]
 
 Runs on the ACCEPTANCE build of the SAME SHA (ruling 135: --test-clock-speed exists only there). The app's test switches (tests/acceptance/contract.json:
 --test-hooks and --test-clock-speed) make its ONE time source run `speed` simulated seconds per real second. Without them this script says WAITS FOR COMMIT 3 and exits 3 (never 0): nothing was proven.
+The app runs under Xvfb (not offscreen): the pairing screen is opened with xdotool, because the app writes its pairing file only while that screen is open.
 Judged: the process is still alive after the simulated span; the phone dashboard's own clock (serverTimeUtcMs) moved by the simulated span (+-1 day);
 resident memory grew by at most --rss-growth-mb (default 10) between the median of the first 10% of samples after a 5% warm-up and the median of the last
-10%; no crash line in the data folder's logs; the day rollover and the weekly restart exit codes (75/76) are NOT followed here (the app runs without a launcher:
-`--test-hooks` must then keep it running, which is part of what this proves).
+10%; the paired phone's connection was re-opened at most 3 times over the span (the script answers the wall's pings, so a drop is a finding); the day rollover
+and the weekly restart exit codes (75/76) are NOT followed here (the app runs without a launcher: `--test-hooks` must then keep it running, which is part of
+what this proves). The app's own logs are not read for crash lines.
 """
 import argparse
 import json
@@ -34,16 +36,20 @@ def rss_mb(pid):
     return None
 
 
-def keep_phone(ph, speed, problems):
+MAX_RECONNECTS = 3
+
+
+def keep_phone(ph, state, problems):
     """A phone page answers the wall's pings by itself; this script only reads its socket when it asks, so over a long span the wall would close the
-    idle connection (local run: 'Broken pipe' after about 4 minutes). Reading here answers the pings and drops the pushes; a connection the wall closed
-    anyway is re-opened with the device token the pairing gave. Returns the (possibly new) phone, or False when it cannot be kept."""
+    idle connection (local run: 'Broken pipe' after about 4 minutes). Reading here answers the pings and drops the pushes. A connection the wall closed
+    anyway, or a stream that a frame cut short by the 0.5 s read left out of step (ValueError), is re-opened with the device token the pairing gave and
+    counted in state["reconnects"]. Returns the (possibly new) phone, or False when it cannot be kept (a verdict line is added to `problems`)."""
     try:
         ph.drain(0.5)
         ph.pushes.clear()
         if ph.closed is None:
             return ph
-    except (OSError, phone.PhoneError):
+    except (OSError, phone.PhoneError, ValueError):
         pass
     try:
         host, port, token = ph.host, ph.port, ph.device_token
@@ -53,7 +59,8 @@ def keep_phone(ph, speed, problems):
             pass
         new = phone.Phone(host, port)
         new.resume(token)
-        print("the wall had closed the idle phone connection: re-opened with the device token", flush=True)
+        state["reconnects"] += 1
+        print("the phone connection was lost or out of step: re-opened with the device token (re-open %d)" % state["reconnects"], flush=True)
         return new
     except Exception as e:  # noqa: BLE001
         problems.append("the paired phone could not be kept connected: %s" % e)
@@ -95,6 +102,7 @@ def main():
                             stdout=open(os.path.join(a.out, "app.log"), "w"), stderr=subprocess.STDOUT)
     t0 = time.monotonic()
     samples, problems, ph, first_utc = [], [], None, None
+    phone_state = {"reconnects": 0}
     pf = caps.pairing_file(data)
     opened = pairing_ui.open_pairing_x11(proc.pid, pf)
     if not opened:
@@ -116,7 +124,7 @@ def main():
                     problems.append("phone pairing failed: %s" % e)
                     ph = False
             if ph:
-                ph = keep_phone(ph, a.speed, problems)
+                ph = keep_phone(ph, phone_state, problems)
             m = rss_mb(proc.pid)
             if m is not None:
                 samples.append(m)
@@ -126,7 +134,7 @@ def main():
     clock_moved = None
     if ph:
         try:
-            ph = keep_phone(ph, a.speed, problems) or ph      # the last stretch since the loop's last read may have dropped it too
+            ph = keep_phone(ph, phone_state, problems) or ph      # the last stretch since the loop's last read may have dropped it too
             snap = ph.refresh()
             clock_moved = (snap["dashboard"]["serverTimeUtcMs"] - first_utc) / 1000.0
         except Exception as e:
@@ -135,6 +143,8 @@ def main():
             ph.close()
         except OSError:
             pass
+    if phone_state["reconnects"] > MAX_RECONNECTS:
+        problems.append("the paired phone's connection was re-opened %d times (limit %d)" % (phone_state["reconnects"], MAX_RECONNECTS))
     alive = proc.poll() is None
     if alive:
         proc.terminate()
@@ -143,7 +153,7 @@ def main():
         except subprocess.TimeoutExpired:
             proc.kill()
     out = {"years": a.years, "speed": a.speed, "real_seconds": round(time.monotonic() - t0), "alive_at_end": alive, "problems": problems, "samples": len(samples),
-           "clock_moved_s": clock_moved}
+           "clock_moved_s": clock_moved, "phone_reconnects": phone_state["reconnects"]}
     verdict = []
 
     def check(ok, text):
@@ -155,6 +165,8 @@ def main():
         check(abs(clock_moved - span) < 86400, "the app's own clock moved by %.1f simulated days (wanted %.1f)" % (clock_moved / 86400, span / 86400))
     else:
         check(False, "the app's clock could be read through a paired phone")
+    if ph or phone_state["reconnects"]:
+        check(phone_state["reconnects"] <= MAX_RECONNECTS, "the paired phone's connection was re-opened %d time(s) over the span (limit %d)" % (phone_state["reconnects"], MAX_RECONNECTS))
     n = len(samples)
     if n >= 20:
         warm = int(n * 0.05)

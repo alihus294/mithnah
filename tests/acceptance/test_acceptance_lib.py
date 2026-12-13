@@ -478,5 +478,55 @@ class WaitForDisplay(unittest.TestCase):
             self.assertFalse(osx.wait_for_display(timeout=5, runner=boom))
 
 
+class KeepPhone(unittest.TestCase):
+    """tests/soak/soak_a.py keep_phone: pings answered by reading, a lost or out-of-step connection re-opened and counted."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("soak_a_under_test", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "soak", "soak_a.py"))
+        cls.soak = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.soak)
+
+    class FakePhone:
+        def __init__(self, drain_error=None, closed=None):
+            self.drain_error, self.closed, self.pushes = drain_error, closed, [1, 2]
+            self.host, self.port, self.device_token = "127.0.0.1", 1, "tok"
+
+        def drain(self, seconds):
+            if self.drain_error:
+                raise self.drain_error
+
+        def close(self):
+            pass
+
+    def run_keep(self, ph, resume_ok=True):
+        state, problems = {"reconnects": 0}, []
+        new = self.FakePhone()
+        new.resume = (lambda t: None) if resume_ok else (lambda t: (_ for _ in ()).throw(RuntimeError("refused")))
+        with mock.patch.object(self.soak.phone, "Phone", lambda host, port: new), contextlib.redirect_stdout(io.StringIO()):
+            got = self.soak.keep_phone(ph, state, problems)
+        return got, new, state, problems
+
+    def test_a_healthy_connection_is_kept_and_its_pushes_dropped(self):
+        ph = self.FakePhone()
+        got, _, state, problems = self.run_keep(ph)
+        self.assertIs(got, ph)
+        self.assertEqual((state["reconnects"], problems, ph.pushes), (0, [], []))
+
+    def test_a_closed_connection_a_broken_pipe_and_a_cut_frame_are_each_re_opened_and_counted(self):
+        for ph in (self.FakePhone(closed=1006), self.FakePhone(drain_error=BrokenPipeError()), self.FakePhone(drain_error=ValueError("cut frame")),
+                   self.FakePhone(drain_error=self.soak.phone.PhoneError("closed"))):
+            got, new, state, problems = self.run_keep(ph)
+            self.assertIs(got, new)
+            self.assertEqual((state["reconnects"], problems), (1, []))
+
+    def test_a_connection_that_cannot_be_re_opened_is_a_verdict_line_not_a_traceback(self):
+        got, _, state, problems = self.run_keep(self.FakePhone(drain_error=ValueError("x")), resume_ok=False)
+        self.assertIs(got, False)
+        self.assertEqual(state["reconnects"], 0)
+        self.assertTrue(problems and "could not be kept connected" in problems[0])
+
+
 if __name__ == "__main__":
     unittest.main()
