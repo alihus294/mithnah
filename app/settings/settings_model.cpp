@@ -1,5 +1,6 @@
 #include "settings/settings_model.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -22,6 +23,7 @@
 #include "library/content_paths.h"
 #include "library/library_service.h"
 #include "settings/restore_marker.h"
+#include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::settings {
@@ -306,6 +308,11 @@ Row SettingsModel::rowFromDef(const SettingDef& d, const Config& c) const {
     return r;
 }
 
+common::UtcMs SettingsModel::nowUtc() const {
+    if (time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr) return source->read().utc;
+    return common::UtcMs{QDateTime::currentMSecsSinceEpoch()};
+}
+
 void SettingsModel::refreshClock() {
     time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
     if (!source) {
@@ -415,9 +422,11 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
         case Tab::Location: {
             if (isDefaultLocation(c)) info(QStringLiteral("loc.warning"), QString(), QString(), str(Str::LocDefaultWarning));
             D("location.name");
-            info(QStringLiteral("loc.coords"), str(Str::LocCoords),
-                 text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1, %2").arg(c.location.lat, 0, 'f', 4).arg(c.location.lng, 0, 'f', 4))));
-            info(QStringLiteral("loc.zone"), str(Str::LocZone), c.zone);
+            // ruling 152: Arabic-Indic digits and «،» in the coordinates; the zone as its offset from Greenwich, never the id (and the row is left
+            // out when the rules cannot be read). The settings hold no country: nothing to name, nothing to hide.
+            info(QStringLiteral("loc.coords"), str(Str::LocCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
+            if (const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), nowUtc()); !zone.isEmpty())
+                info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
             action(QStringLiteral("loc.pick"), str(Str::LocPick), true);
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
             break;

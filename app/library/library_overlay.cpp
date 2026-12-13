@@ -372,7 +372,8 @@ const shell::KeyMap& LibraryOverlay::helpKeys() {
         k.add({Qt::Key_Right}, QStringLiteral("tab-prev"), strings::keyTabPrev());
         k.add({Qt::Key_D}, QStringLiteral("favourite"), strings::keyFavourite(), Qt::ControlModifier);
         k.add({Qt::Key_N}, QStringLiteral("new"), strings::keyNew(), Qt::ControlModifier);
-        k.add({Qt::Key_F2}, QStringLiteral("edit"), strings::keyEdit());
+        // Ctrl+E, not F2: F2 is the shell's global key for the floating menu (ruling 168) and a global key never reaches an overlay
+        k.add({Qt::Key_E}, QStringLiteral("edit"), strings::keyEdit(), Qt::ControlModifier);
         k.add({Qt::Key_Delete}, QStringLiteral("delete"), strings::keyDelete());
         k.add({Qt::Key_Slash}, QStringLiteral("search"), strings::keySearch());
         k.add({Qt::Key_F}, QStringLiteral("search"), strings::keySearch(), Qt::ControlModifier);

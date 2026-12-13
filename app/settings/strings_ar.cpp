@@ -99,7 +99,7 @@ const Entry kTable[] = {
 
     {Str::LocName, "اسم الموقع"},
     {Str::LocCoords, "الإحداثيات"},
-    {Str::LocZone, "المنطقة الزمنية"},
+    {Str::LocZone, "التوقيت"},
     {Str::LocPick, "اختيار مدينة أو إدخال إحداثيات"},
     {Str::LocDefaultWarning, "الموقع الحالي افتراضي — اختر موقع مسجدك"},
     {Str::LocHint, "تحدد المدينة أوقات الصلاة والمنطقة الزمنية"},

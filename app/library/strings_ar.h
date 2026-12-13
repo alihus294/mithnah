@@ -27,7 +27,7 @@ QString todayTitle();                  // دعاء اليوم
 QString openLabel();                   // فتح
 QString noResults();                   // لا توجد نتائج
 QString noFavourites();
-QString libraryUnavailable();          // تعذّر فتح مكتبة الأدعية
+QString libraryUnavailable();          // تعذّر فتح مكتبة الأدعية. أعيدوا تشغيل التطبيق ثم افتحوها
 QString deleteConfirmTitle();          // حذف نهائي
 QString deleteConfirmText(const QString& title);
 QString deleteConfirmYes();            // نعم، احذف

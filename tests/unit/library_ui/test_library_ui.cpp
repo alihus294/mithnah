@@ -132,6 +132,12 @@ private slots:
     }
 
     // --- prefs file -----------------------------------------------------------------------------------------------------------------
+    void theUnavailableScreenSaysWhatToDoNext() {   // ruling 155
+        const QString t = library::strings::libraryUnavailable();
+        QVERIFY2(t.contains(QStringLiteral("أعيدوا تشغيل التطبيق")), qPrintable(t));
+        QVERIFY(t.size() < 70);   // one centred line at 1280x720
+    }
+
     void prefsParseIsTotalAndCapped() {
         using library::UiPrefs;
         QCOMPARE(library::parsePrefs(QByteArray("garbage")), UiPrefs());
@@ -455,7 +461,7 @@ private slots:
         startWall();
         QVERIFY(svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("نص")).ok());
         openLib();
-        f.key(Qt::Key_F2);
+        f.key(Qt::Key_E, Qt::ControlModifier);
         auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
         QVERIFY(ed);
         QVERIFY2(!ed->hasUnsavedText(), "the pre-filled fields are not typed text");
@@ -499,9 +505,9 @@ private slots:
         QCOMPARE(lib()->shownTitles().first(), QStringLiteral("دعائي الخاص"));
         QVERIFY(readFile(dataPath(QStringLiteral("custom-content.json"))).contains("custom:"));
 
-        // edit with F2: the fields come pre-filled
+        // edit with Ctrl+E (F2 belongs to the shell's menu): the fields come pre-filled
         QCOMPARE(lib()->selectedRow(), 0);
-        f.key(Qt::Key_F2);
+        f.key(Qt::Key_E, Qt::ControlModifier);
         ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
         QVERIFY(ed);
         QCOMPARE(ed->titleEdit()->text(), QStringLiteral("دعائي الخاص"));

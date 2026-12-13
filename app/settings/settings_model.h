@@ -212,6 +212,7 @@ public:
 
 private:
     const SettingDef* findDef(const QString& id) const;
+    common::UtcMs nowUtc() const;   ///< the app's clock (the time source) or, with none, the machine's
     common::Status locked() const;
     common::Status finishImport(config::Config next, std::optional<library::LibraryService::BackupData> libraryData);
     common::Status apply(const std::function<void(config::Config&)>& edit);

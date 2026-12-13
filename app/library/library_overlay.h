@@ -5,7 +5,7 @@
 //
 // Keys (offered by the router only when the search box does NOT have focus; typing a letter moves it into the box):
 //   Up/Down/PgUp/PgDn/Home/End  move the selection     Enter  open      Left/Right  next/previous tab (right-to-left: Left is "next")
-//   Ctrl+D  favourite on/off    Ctrl+N  new item   F2  edit own item   Delete  delete own item (asks first)   / or Ctrl+F  search   Esc  close
+//   Ctrl+D  favourite on/off    Ctrl+N  new item   Ctrl+E  edit own item   Delete  delete own item (asks first)   / or Ctrl+F  search   Esc  close
 // In the search box: Down moves to the list, Enter opens the first result, Esc clears the text first, then closes.
 // The list is painted (visible rows only); page counts are computed lazily, one row per event-loop turn, never in paint.
 #pragma once

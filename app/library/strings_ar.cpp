@@ -38,7 +38,7 @@ QString todayTitle() { return QStringLiteral("دعاء اليوم"); }
 QString openLabel() { return QStringLiteral("فتح"); }
 QString noResults() { return QStringLiteral("لا توجد نتائج"); }
 QString noFavourites() { return QStringLiteral("لم تُضف شيئاً إلى المفضّلة بعد"); }
-QString libraryUnavailable() { return QStringLiteral("تعذّر فتح مكتبة الأدعية"); }
+QString libraryUnavailable() { return QStringLiteral("تعذّر فتح مكتبة الأدعية. أعيدوا تشغيل التطبيق ثم افتحوها"); }
 QString deleteConfirmTitle() { return QStringLiteral("حذف نهائي"); }
 QString deleteConfirmText(const QString& t) { return QStringLiteral("حذف «") + t + QStringLiteral("» نهائياً من هذا الجهاز؟"); }
 QString deleteConfirmYes() { return QStringLiteral("نعم، احذف"); }

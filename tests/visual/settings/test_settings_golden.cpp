@@ -24,6 +24,7 @@ class TestSettingsGolden : public QObject {
 private slots:
     void initTestCase() {
         MITHNAH_SKIP_GOLDEN_ON_WINDOWS();
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));   // the zone rules the location tab reads (shell::place::defaultTzDir)
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
     }

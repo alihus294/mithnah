@@ -27,6 +27,7 @@
 #include "fonts/font_set.h"
 #include "settings/dialogs.h"
 #include "settings/file_chooser.h"
+#include "shell/place_text.h"
 #include "settings/pin_flow.h"
 #include "settings/pin_gate.h"
 #include "settings/restore_marker.h"
@@ -416,6 +417,42 @@ private slots:
         const config::HijriCorrection now = *f.cfg().config().hijriCorrection;
         QVERIFY(f.cfg().update([&](config::Config& c) { c.hijriCorrection = config::HijriCorrection{now.year, now.month % 12 + 1, 1}; }).ok());
         QCOMPARE(m.currentChoice(QStringLiteral("hijriCorrection")), QStringLiteral("none"));
+    }
+
+    // ---- ruling 152: a place is written for the operator, never as an id, a code or Latin digits --------------------------------------------
+
+    void theLocationTabShowsArabicCoordinatesAndTheZoneAsAnOffsetFromGreenwich() {
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.location.lat = 32.0256;
+                    c.location.lng = 44.3269;
+                    c.zone = QStringLiteral("Asia/Baghdad");
+                    c.locationSource = QStringLiteral("city");
+                }).ok());
+        SettingsModel m(f.env());
+        m.unlock();
+        const Row* coords = nullptr;
+        const Row* zone = nullptr;
+        const auto rows = m.rows(Tab::Location);
+        for (const Row& r : rows) {
+            if (r.id == QLatin1String("loc.coords")) coords = &r;
+            if (r.id == QLatin1String("loc.zone")) zone = &r;
+        }
+        QVERIFY(coords && zone);
+        QCOMPARE(coords->value, shell::place::coordinatesText(32.0256, 44.3269));   // the one shared writer
+        QVERIFY2(coords->value.contains(QChar(0x060C)) && coords->value.contains(QStringLiteral("٣٢")) && coords->value.contains(QStringLiteral("٤٤")), qPrintable(coords->value));
+        QCOMPARE(zone->label, QStringLiteral("التوقيت"));
+        QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
+        for (const Row& r : rows) {
+            QVERIFY2(!r.value.contains(QLatin1String("Asia/")) && !r.value.contains(QLatin1String("Baghdad")), qPrintable(r.id));
+            if (r.id == QLatin1String("loc.coords") || r.id == QLatin1String("loc.zone"))
+                for (QChar ch : r.value) QVERIFY2(!(ch.unicode() >= '0' && ch.unicode() <= '9') && !(ch.unicode() >= 'A' && ch.unicode() <= 'z'), qPrintable(r.value));
+        }
+        // a zone the rules do not know leaves the row out: the id is never the fallback
+        QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Nowhere/Atlantis"); }).ok());
+        for (const Row& r : m.rows(Tab::Location)) QVERIFY2(r.id != QLatin1String("loc.zone"), "no zone row without readable rules");
     }
 
     void locationWarningIsTruthNotANameComparison() {

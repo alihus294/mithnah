@@ -108,11 +108,12 @@ bool isNetworkFileSystem(const QString& fsType) {
 QStringList defaultFileRoots(const QStringList& extra) {
     QStringList roots;
 #ifdef Q_OS_WIN
-    // QDir::drives() is GetLogicalDrives (no disk access); GetDriveTypeW does not touch the medium or the network. QStorageInfo::isReady() would
-    // (it asks the volume for its free space), and on a dead share that call is the stall this avoids.
+    // QDir::drives() is GetLogicalDrives (no disk access); GetDriveTypeW does not touch the medium or the network. The type is checked FIRST, and
+    // only a local drive is then asked whether it is ready (an empty card-reader slot): asking a network drive is the stall this avoids.
     for (const QFileInfo& d : QDir::drives()) {
         const QString p = d.absoluteFilePath();
         if (!isLocalDriveType(GetDriveTypeW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(p).utf16())))) continue;
+        if (!QStorageInfo(p).isReady()) continue;   // only a LOCAL drive is asked: an empty card-reader slot is not listed as a root that opens to nothing
         if (!roots.contains(p)) roots << p;
     }
 #else

@@ -23,7 +23,7 @@ struct FileRequest {
 };
 
 /// Ruling 171: only removable and fixed LOCAL drives are listed; a network drive (a dead share can stall a call for half a minute) and a
-/// disc drive are skipped, and no call that touches the drive's medium is made on the way. `win32DriveType` is GetDriveTypeW's result
+/// disc drive are skipped, and a drive is asked whether it has a medium only after its type says it is local (never a network drive). `win32DriveType` is GetDriveTypeW's result
 /// (DRIVE_REMOVABLE 2 and DRIVE_FIXED 3 are local; 0 unknown, 1 no root, 4 remote, 5 cd-rom, 6 ram disk are not).
 bool isLocalDriveType(unsigned win32DriveType);
 /// The same for a file system type name where the volume list has one (Linux, for the development builds): nfs, cifs, smb, sshfs ... are network.
