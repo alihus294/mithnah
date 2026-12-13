@@ -109,3 +109,44 @@ Two leaks were fixed:
 **Tests run:** 20 related tests pass with goldens enabled. `test_wall_prayer_order`, `test_wall_layout` and `test_app_pin_check` also pass under `-DMITHNAH_SANITIZE=ON`. I did not re-run the full suite or Playwright for this change.
 
 **4.** Waiting for F7-A's `beginPinCheck`/`finishPinCheck`.
+
+# U1: PIN worker, restore warning, flake
+
+All four items are committed on `rebuild`, none pushed. Tests pass normally. Under ASan only the two PIN test binaries were run, and both passed.
+
+**1. PIN worker (rulings 67/68), commit a2862ae, app/shell only**
+- New `app/shell/pin_check.{h,cpp}`, class `shell::PinCheck(SecretsStore*)`:
+  - `void start(const QString& pin, Done done)` and `void cancel()`. `Done` is `std::function<void(const security::PinResult&)>`, always called on the main thread.
+  - Order inside `start()`: `store->beginPinCheck()`, then a worker runs `pinMatches(pinCopy, hashCopy)`, the result is queued back, `finishPinCheck(job, ok)` runs on the main thread, then `done(r)`. The worker holds only the copies, never the store.
+  - A refusal (Busy, locked, no PIN set) calls `done` before `start()` returns. `done` is never called after `cancel()`, after a new `start()` (which cancels the old one), or after the object is deleted.
+  - Cancel or delete drops the job at once, so the store is not left Busy. If the store is deleted mid-check, `done` gets Unavailable.
+  - The worker wipes its private PIN copy and nothing is logged. The running worker cannot be interrupted; the thread pool waits for it only at process exit.
+- `QuitDialog`'s default checker uses `PinCheck`, and it cancels on close and on every reset. Two new plain messages: `strings::pinCheckAgain()` for TryAgain and `pinCheckBusy()` for Busy. The "newer version" reason now comes from `unavailableCode()`. `secretsUnavailableCode()` now returns `std::string`.
+- **Tests:**
+  - New `test_app_pin_worker`, 9 cases: another thread, a ticking timer, cancel, deleted checker, deleted store, stale, busy, restart, `done` starting the next check.
+  - `test_app_pin_check` gained 7 dialog cases.
+  - Run against the old synchronous default, 6 of the 7 new dialog cases and the updated default-check test fail.
+  - Normal run: all pass. ASan: `test_app_pin_check` and `test_app_pin_worker` pass; `test_app_overlays`, `test_app_runtime` and `test_app_theme` passed ASan earlier, before I lowered the slow-store PBKDF2 rounds from 1,000,000 to 400,000. I did not re-run those three under ASan.
+  - `test_app_pin_check` takes about 95 s under ASan (timeout raised to 300).
+
+**U2 notes**
+- Create `new shell::PinCheck(secrets, this)` per gate.
+- Call `pad->setChecking(true)` and paint it, then `check->start(pin, [self](r){ if (self) … })`.
+- Call `cancel()` when the gate closes.
+- Replace `authorize(QString())` at `pin_gate.cpp:43` and `pin_flow.cpp:27` with `shell::secretsUnavailableMessage(secrets)`.
+
+**2. Ruling 84, commit 4c3aa40**
+- `WallController::setRestoreWarning(bool)` and `restoreWarning()`; `WallWidget::setRestoreWarning(bool)` and `controller()` forward to it. A change repaints only the masthead group.
+- The row sits above the default-location and clock rows, drawn by the same painter. The text is taken unchanged from WallHost.
+- Tests: controller, layout (36 combinations), readable 20 px floor with all three rows, strings.
+- New golden `restored-1280x720.png`; I opened it, all three rows fit and no other golden changed.
+
+**3. Ruling 85, same commit**
+- The clock warning now reads "...راجعه من F3 ثم «الوقت»".
+- **Unresolved:** `app/settings` has no time tab yet (tabs are الأساسية، الصلاة، الموقع، متقدّم), so «الوقت» is my placeholder via `strings::timeTabName()`. U2 must match it.
+
+**4. Flake, commit e02fa91**
+- The app is fine; the test was racing.
+- Hiding the banner posts one legitimate repaint (the rows move back up) from inside the timer. `QTRY_VERIFY` could return before it was delivered, so it landed in the 150 ms quiet window.
+- Fix: `settle()` before `rec.clear()`.
+- I did not reproduce the flake locally, so this rests on code reading.
