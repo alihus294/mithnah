@@ -31,7 +31,7 @@ HelpOverlay::HelpOverlay(shell::FeatureHost& host, HelpHub* hub, QWidget* parent
 }
 
 void HelpOverlay::refresh() {
-    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config(), host_.helpSources());
+    content_ = buildHelp(host_.keys(), host_.overlays(), *hub_, host_.config.config(), host_.helpSources(), host_.clock.read().utc);
     update();
 }
 
@@ -58,6 +58,13 @@ void HelpOverlay::wheelEvent(QWheelEvent* e) {
 
 void HelpOverlay::mousePressEvent(QMouseEvent*) { emit closeRequested(); }
 
+namespace {
+/// The key cap holds Arabic names (a key may have several: «زر الإدخال (Enter) / زر المسافة (Space)»): its text wraps in the cap, which grows.
+int capHeight(const QString& keys, int keyW, const kit::Look& look) {
+    return std::max(kit::linePitch(look, 32) + look.px(12), kit::blockHeight(keys, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter), keyW - look.px(16)) + look.px(12));
+}
+}  // namespace
+
 QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) const {
     QVector<Line> out;
     const int keyW = width * 28 / 100;
@@ -83,7 +90,7 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
         add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, 34) + look.px(20));
         for (const KeyRow& r : s.rows) {
             const int dh = kit::blockHeight(r.description, kit::style(look, 34, look.pal.textPrimary), width - keyW - gap);
-            add(Line::Kind::Key, r.keys, r.description, std::max(dh, kit::linePitch(look, 32) + look.px(12)) + look.px(10));
+            add(Line::Kind::Key, r.keys, r.description, std::max(dh, capHeight(r.keys, keyW, look)) + look.px(10));
         }
     }
     add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, 34) + look.px(20));
@@ -125,11 +132,12 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                 p.drawLine(r.left(), r.bottom() - 2, r.right(), r.bottom() - 2);
                 break;
             case Line::Kind::Key: {
-                const QRect cap(r.right() - keyW, r.top(), keyW, std::min(r.height() - look.px(10), kit::linePitch(look, 32) + look.px(12)));
+                const QRect cap(r.right() - keyW, r.top(), keyW, std::min(r.height() - look.px(10), capHeight(l.a, keyW, look)));
                 p.setPen(QPen(look.pal.hairlineBright, 2));
                 p.setBrush(look.pal.bgSurface);
                 p.drawRoundedRect(cap, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
-                kit::drawLine(&p, cap.adjusted(look.px(8), 0, -look.px(8), 0), text::ltrIsolate(l.a), kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+                // right-to-left like the rest of the page: the key names are Arabic words with a Latin cap in brackets inside (isolated), not a Latin cell
+                kit::drawBlock(&p, cap.adjusted(look.px(8), look.px(6), -look.px(8), 0), l.a, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
                 kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
                 break;
             }

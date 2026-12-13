@@ -22,6 +22,7 @@ private slots:
         MITHNAH_SKIP_GOLDEN_ON_WINDOWS();
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
+        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);   // the zone rules the "التوقيت" row reads
     }
 
     void screens() {

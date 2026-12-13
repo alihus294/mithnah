@@ -3,6 +3,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 
+#include <algorithm>
+
 #include "shell/paint_util.h"
 #include "shell/strings_ar.h"
 
@@ -25,6 +27,23 @@ QVector<MenuEntry> defaultMenuEntries() {
 MenuPanel::MenuPanel(OverlayManager* overlays, theme::ThemeController* theme, QVector<MenuEntry> entries, QWidget* parent)
     : Overlay(QString::fromLatin1(ids::kMenu), level::kMenu, parent), overlays_(overlays), theme_(theme), entries_(std::move(entries)) {
     setFocusPolicy(Qt::NoFocus);
+    keys_.add({Qt::Key_Up}, QStringLiteral("prev"), strings::menuKeyPrev());
+    keys_.add({Qt::Key_Down}, QStringLiteral("next"), strings::menuKeyNext());
+    keys_.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("choose"), strings::menuKeyChoose());
+}
+
+void MenuPanel::select(int index) {
+    if (entries_.isEmpty()) return;
+    selected_ = std::clamp(index, 0, static_cast<int>(entries_.size()) - 1);
+    update();
+}
+
+bool MenuPanel::onAction(const QString& action) {
+    if (action == QLatin1String("prev")) select(selected_ - 1);
+    else if (action == QLatin1String("next")) select(selected_ + 1);
+    else if (action == QLatin1String("choose")) activate(selected_);
+    else return false;
+    return true;
 }
 
 QRect MenuPanel::panelRect() const {
@@ -55,6 +74,11 @@ void MenuPanel::paintEvent(QPaintEvent*) {
     for (int i = 0; i < entries_.size(); ++i) {
         const QRect r = rowRect(i).adjusted(static_cast<int>(m.px(24)), 0, -static_cast<int>(m.px(24)), 0);
         const MenuEntry& e = entries_[i];
+        if (i == selected_) {   // where Enter goes
+            p.setBrush(pal.bgSurface);
+            p.setPen(QPen(pal.accentBright, 3));
+            p.drawRoundedRect(rowRect(i).adjusted(static_cast<int>(m.px(8)), static_cast<int>(m.px(6)), -static_cast<int>(m.px(8)), -static_cast<int>(m.px(6))), m.px(theme::radius::kSm), m.px(theme::radius::kSm));
+        }
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), e.danger ? pal.dangerText : pal.textPrimary);
         st.align = Qt::AlignRight;
         const text::LaidText t = text::layoutText(e.label, st, r.width(), 1);
@@ -117,6 +141,18 @@ void FloatingMenu::attach() {
     connect(overlays_, &OverlayManager::opened, this, [this](const QString& id) {
         if (id != QLatin1String(ids::kMenu)) overlays_->forceClose(QString::fromLatin1(ids::kMenu));
     });
+}
+
+void FloatingMenu::toggleFromKeyboard() {
+    const QString menu = QString::fromLatin1(ids::kMenu);
+    if (overlays_->isOpen(menu)) {
+        overlays_->close(menu);
+        return;
+    }
+    if (overlays_->count() == 0) {
+        watch_->touch();
+        overlays_->open(menu);
+    }
 }
 
 void FloatingMenu::relayout() {

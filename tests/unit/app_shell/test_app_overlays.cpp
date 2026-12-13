@@ -4,6 +4,7 @@
 #include <QPushButton>
 
 #include "errors/catalogue.h"
+#include "shell/floating_menu.h"
 #include "shell/idle_monitor.h"
 #include "shell/quit_dialog.h"
 #include "shell/strings_ar.h"
@@ -480,6 +481,72 @@ private slots:
         w->setHeld(true);
         QTest::qWait(200);
         QVERIFY2(!w->idle(), "a held watch (a focused field) never idles");
+    }
+
+    // ---- ruling 168: the floating menu from the keyboard --------------------------------------------------------------------------------
+
+    void theMenuOpensWithF2AndTheArrowsAndEnterReachPairingAndQuit() {
+        ShellFixture f;
+        f.start();
+        for (const char* id : {ids::kSettings, ids::kPairing})
+            f.ov().registerFactory(QString::fromLatin1(id), [id](QWidget* parent) -> Overlay* { return new Panel(QString::fromLatin1(id), level::kSettings, parent); });
+        f.key(Qt::Key_F2);
+        auto* menu = qobject_cast<MenuPanel*>(f.ov().top());
+        QVERIFY2(menu, "F2 opens the menu with nothing else open");
+        QCOMPARE(menu->entries().size(), 3);   // settings, pairing, quit (the others have no factory here)
+        QCOMPARE(menu->selected(), 0);
+        f.key(Qt::Key_Up);
+        QCOMPARE(menu->selected(), 0);   // stops at the first row
+        f.key(Qt::Key_Down);
+        QCOMPARE(menu->selected(), 1);
+        f.key(Qt::Key_Return);
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(ids::kPairing)), "Enter opens the selected entry");
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(ids::kMenu)));
+        f.key(Qt::Key_Escape);
+        QCOMPARE(f.ov().count(), 0);
+        // quit: the last row, danger-coloured, reached with the arrows only
+        f.key(Qt::Key_F2);
+        menu = qobject_cast<MenuPanel*>(f.ov().top());
+        QVERIFY(menu);
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Down);   // past the end stays on the last row
+        QCOMPARE(menu->selected(), 2);
+        f.key(Qt::Key_Enter);   // the keypad Enter too
+        QVERIFY(qobject_cast<QuitDialog*>(f.ov().top()));
+        QVERIFY(f.exits.empty());   // a confirmation, never a quit
+    }
+
+    void f2IsIgnoredBehindAScreenAndClosesTheMenuItself() {
+        ShellFixture f;
+        f.start();
+        f.ov().registerFactory(QString::fromLatin1(ids::kSettings), [](QWidget* parent) -> Overlay* { return new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, parent); });
+        f.ov().open(QString::fromLatin1(ids::kSettings));
+        f.key(Qt::Key_F2);
+        QVERIFY2(!f.ov().isOpen(QString::fromLatin1(ids::kMenu)), "the menu would open behind the settings");
+        f.ov().closeTop();
+        f.key(Qt::Key_F2);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(ids::kMenu)));
+        f.key(Qt::Key_F2);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(ids::kMenu)));
+    }
+
+    void theMenuKeysAreInTheKeyTablesSoHelpListsThem() {
+        ShellFixture f;
+        f.start();
+        bool f2 = false;
+        for (const KeyBinding& b : f.win().keys()->globalBindings())
+            if (b.key == Qt::Key_F2 && !b.descriptionAr.isEmpty()) f2 = true;
+        QVERIFY(f2);
+        f.key(Qt::Key_F2);
+        auto* menu = qobject_cast<MenuPanel*>(f.ov().top());
+        QVERIFY(menu && menu->keyMap());
+        QStringList actions;
+        for (const KeyBinding& b : menu->keyMap()->bindings()) {
+            actions << b.action;
+            QVERIFY2(!b.descriptionAr.isEmpty(), qPrintable(b.action));
+        }
+        QVERIFY(actions.contains(QStringLiteral("prev")) && actions.contains(QStringLiteral("next")) && actions.contains(QStringLiteral("choose")));
     }
 
     // ---- idle close (ruling 146): the overlay manager closes what nobody touches, with a fake clock so the tests take no time ----------------

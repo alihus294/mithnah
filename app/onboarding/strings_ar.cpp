@@ -33,7 +33,7 @@ const Entry kTable[] = {
     {Str::SkipNo, "لا، متابعة الاختيار"},
     {Str::ConfirmTitle, "هل هذا موقع المسجد؟"},
     {Str::ConfirmCoords, "الإحداثيات"},
-    {Str::ConfirmZone, "المنطقة الزمنية"},
+    {Str::ConfirmZone, "التوقيت"},
     {Str::ConfirmCountry, "الدولة"},
     {Str::ConfirmYes, "نعم، احفظ"},
     {Str::ConfirmNo, "لا، رجوع"},

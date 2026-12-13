@@ -31,6 +31,14 @@ public:
     const QVector<MenuEntry>& entries() const { return entries_; }
     /// What a click on row `index` does (tests call it): closes the panel, then toggles the entry's overlay.
     void activate(int index);
+    /// The row the keyboard stands on (Up/Down move it, Enter opens it); 0 at first. Painted as a frame, so the choice is visible.
+    int selected() const { return selected_; }
+    void select(int index);
+
+    /// Ruling 168: the menu works from the keyboard (F2 opens it, the arrows move, Enter opens the entry), so pairing, the firewall button and quit
+    /// never need a mouse. One key map: the handlers and the help screen read the same table.
+    const KeyMap* keyMap() const override { return &keys_; }
+    bool onAction(const QString& action) override;
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -43,6 +51,8 @@ private:
     OverlayManager* overlays_;
     theme::ThemeController* theme_;
     QVector<MenuEntry> entries_;
+    int selected_ = 0;
+    KeyMap keys_;
 };
 
 class FloatingMenu : public QWidget {
@@ -53,6 +63,8 @@ public:
     void attach();
     void relayout();
     bool faded() const { return faded_; }
+    /// F2: opens the menu when nothing else is open, closes it when it is the open one (a panel in front keeps the key to itself).
+    void toggleFromKeyboard();
 
 protected:
     void paintEvent(QPaintEvent*) override;

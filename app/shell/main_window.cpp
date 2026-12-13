@@ -63,6 +63,9 @@ void MainWindow::registerDefaultBindings() {
     router_->bindToggle(Qt::Key_F1, QString::fromLatin1(ids::kHelp), QStringLiteral("المساعدة"));
     router_->bindToggle(Qt::Key_F3, QString::fromLatin1(ids::kSettings), strings::menuSettings());
     router_->bindToggle(Qt::Key_F4, QString::fromLatin1(ids::kLibrary), strings::menuLibrary());
+    // F2 (ruling 168): the floating menu from the keyboard, so pairing, the firewall button and quit never need a mouse. Ignored while another
+    // screen is open (the menu would open behind it); the menu's own arrows and Enter are its key map.
+    router_->bindGlobal({Qt::Key_F2, Qt::NoModifier, QStringLiteral("toggle:") + QString::fromLatin1(ids::kMenu), strings::menuKeyOpen()}, [this] { menu_->toggleFromKeyboard(); });
     // F5 is ignored while one of the four big screens is open: the tracker would open behind it (or replace the screen the person is working in).
     router_->bindGlobal({Qt::Key_F5, Qt::NoModifier, QStringLiteral("toggle:") + QString::fromLatin1(ids::kTracker), strings::menuTracker()}, [this] {
         for (const char* id : {ids::kSettings, ids::kLibrary, ids::kPairing, ids::kHelp})

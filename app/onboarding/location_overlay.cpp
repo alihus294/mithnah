@@ -9,6 +9,7 @@
 
 #include "onboarding/strings_ar.h"
 #include "settings/kit.h"
+#include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::onboarding {
@@ -98,7 +99,7 @@ void LocationOverlay::rebuildItems() {
                 if (!city) continue;
                 Item it;
                 it.label = s.labelAr;
-                it.detail = city->country;
+                it.detail = shell::place::countryNameAr(city->country);
                 it.cityId = city->id;
                 items_.push_back(it);
             }
@@ -106,7 +107,7 @@ void LocationOverlay::rebuildItems() {
             for (const City& c : cities_->search(q, kMaxResults)) {
                 Item it;
                 it.label = c.displayName();
-                it.detail = c.nameAr.isEmpty() ? c.country : c.name + QStringLiteral("  ") + c.country;
+                it.detail = shell::place::countryNameAr(c.country);   // the Latin spelling is the label only when there is no Arabic name
                 it.cityId = c.id;
                 items_.push_back(it);
             }
@@ -505,9 +506,12 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             kit::drawLine(&p, QRect(inner.left(), y, inner.width(), kit::linePitch(look, theme::type::kHeading)), pending_->displayName(),
                           kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignHCenter));
             y += kit::linePitch(look, theme::type::kHeading) + look.px(12);
-            line(str(Str::ConfirmCountry), pending_->country, theme::type::kBody);
-            line(str(Str::ConfirmCoords), coordText(pending_->lat) + QStringLiteral("  ") + coordText(pending_->lng), theme::type::kBody);
-            line(str(Str::ConfirmZone), text::ltrIsolate(pending_->zone), theme::type::kBody);
+            // ruling 152: no code, no zone id, no Latin comma; a country the table does not know has no line
+            const QString country = shell::place::countryNameAr(pending_->country);
+            if (!country.isEmpty()) line(str(Str::ConfirmCountry), country, theme::type::kBody);
+            line(str(Str::ConfirmCoords), shell::place::coordinatesText(pending_->lat, pending_->lng), theme::type::kBody);
+            const QString zone = shell::place::zoneValue(pending_->zone, shell::place::defaultTzDir(), host_.clock.read().utc);
+            if (!zone.isEmpty()) line(str(Str::ConfirmZone), zone, theme::type::kBody);
             break;
         }
         case Stage::SkipConfirm:

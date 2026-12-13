@@ -8,6 +8,7 @@ target_compile_definitions(test_app_text PRIVATE "MITHNAH_LINE_BOX_POLICY=\"${PR
 mithnah_add_unit_test(test_app_overlays TIMEOUT 120 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_runtime TIMEOUT 150 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_platform LIBRARIES mithnah_app_shell)
+mithnah_add_unit_test(test_app_place_text LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_check TIMEOUT 300 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_pin_worker TIMEOUT 120 LIBRARIES mithnah_app_shell)
 

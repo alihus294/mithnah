@@ -16,6 +16,10 @@ QString menuFavourites();
 QString menuTracker();
 QString menuPairing();
 QString menuHelp();
+QString menuKeyOpen();               // F2: the menu
+QString menuKeyPrev();
+QString menuKeyNext();
+QString menuKeyChoose();
 QString menuQuit();
 
 QString quitConfirmTitle();          // إغلاق التطبيق

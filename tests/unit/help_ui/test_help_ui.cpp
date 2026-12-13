@@ -274,6 +274,23 @@ private slots:
         QVERIFY(rows > 20);
     }
 
+    /// Ruling 152: the settings rows never show the zone id or Latin coordinates: «غرينتش +٣», Arabic-Indic digits, the Arabic comma.
+    void theValueRowsNeverShowTheZoneIdOrALatinComma() {
+        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
+        HelpFixture f;
+        f.startHelp();
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        QString zone, coords;
+        for (const InfoRow& r : h->content().config) {
+            if (r.label == str(Str::CfgZone)) zone = r.value;
+            if (r.label == str(Str::CfgCoords)) coords = r.value;
+        }
+        QVERIFY2(zone.startsWith(QStringLiteral("غرينتش")), qPrintable(zone));
+        QVERIFY2(!zone.contains(QLatin1Char('/')) && !QRegularExpression(QStringLiteral("[A-Za-z0-9]")).match(zone).hasMatch(), qPrintable(zone));
+        QVERIFY2(coords.contains(QStringLiteral("،")) && !coords.contains(QLatin1Char(',')) && !QRegularExpression(QStringLiteral("[A-Za-z0-9]")).match(coords).hasMatch(), qPrintable(coords));
+    }
+
     void everyRowHasItsGlyphsInTheBundledFont() {
         HelpFixture f;
         f.startHelp();

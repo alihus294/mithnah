@@ -22,7 +22,7 @@ const Entry kTable[] = {
     {Str::CfgMosque, "اسم المسجد"},
     {Str::CfgImam, "اسم الإمام"},
     {Str::CfgMethod, "طريقة الحساب"},
-    {Str::CfgZone, "المنطقة الزمنية"},
+    {Str::CfgZone, "التوقيت"},
     {Str::CfgCoords, "الإحداثيات"},
     {Str::CfgSource, "مصدر الموقع"},
     {Str::CfgAccuracy, "دقة تحديد الموقع"},

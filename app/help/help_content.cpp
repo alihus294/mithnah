@@ -6,6 +6,7 @@
 #include "help/strings_ar.h"
 #include "settings/settings_model.h"
 #include "shell/overlay.h"
+#include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::help {
@@ -81,7 +82,7 @@ QString calendarLabel(const QString& id) {
 }  // namespace
 
 HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c,
-                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources) {
+                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources, common::UtcMs now) {
     HelpContent out;
     // 1. the F-keys: the most used keys come first, whatever else is registered (ruling 107)
     out.sections.push_back({str(Str::SectionGlobal), QString(), rowsOf(router.globalBindings()), false});
@@ -135,8 +136,8 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
     add(Str::CfgMosque, c.mosqueName);
     add(Str::CfgImam, c.imamName);
     add(Str::CfgMethod, settings::methodNameAr(c.method));
-    add(Str::CfgZone, text::ltrIsolate(c.zone));
-    add(Str::CfgCoords, text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1, %2").arg(c.location.lat, 0, 'f', 4).arg(c.location.lng, 0, 'f', 4))));
+    add(Str::CfgZone, shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), now));   // never the zone id (ruling 152)
+    add(Str::CfgCoords, shell::place::coordinatesText(c.location.lat, c.location.lng));
     add(Str::CfgSource, sourceLabel(c));
     if (c.locationAccuracyMeters) add(Str::CfgAccuracy, accuracyLabel(*c.locationAccuracyMeters));
     add(Str::CfgCalendar, calendarLabel(c.calendar));
