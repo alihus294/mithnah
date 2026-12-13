@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The REAL launcher.exe supervising the REAL mithnah.exe from a staged app folder (7-INT): P0-1, "an installed copy does not work".
-Runs on Windows (after tools/ci/stage.ps1), or under Wine with a cross-built pair. Reuses the helpers of the launcher's own scenarios.
+Runs natively on Windows (after tools/ci/stage.ps1: ci.yml, on a copy of the stage), or under Wine with a cross-built pair. Reuses the helpers of the launcher's own scenarios.
 
     python3 run_installed.py --app-dir stage/app --launcher launcher.exe --fake-app fake_app.exe --stopper stop_launcher.exe
                              [--wine] [--work DIR]
@@ -12,7 +12,8 @@ Runs on Windows (after tools/ci/stage.ps1), or under Wine with a cross-built pai
  i5  the same update without content\\data is rolled back: it never reported healthy
  i6  the wall also runs from app.old\\ (same files, other folder) and finds its content there
  i7  a wall started by hand is replaced by the launcher's: the first one ends with 0, the launcher's goes on
- i8  (Wine only: it needs a way to freeze a process) a frozen wall is killed as hung and started again; a start by hand meanwhile ends with 0
+ i9  past the DEFAULT limits (heartbeat gap 60 s, first heartbeat 120 s): 150 s with launcher.exe's own defaults, one start, no kill, no restart
+ i8  a frozen wall (Wine: SIGSTOP, Windows: NtSuspendProcess) is killed as hung and started again; a start by hand meanwhile ends with 0
 """
 import argparse
 import os
@@ -55,6 +56,29 @@ def stop(proc):
     except subprocess.TimeoutExpired:
         proc.kill()
         return None
+
+
+def wall_pids(root):
+    """Process ids of the mithnah.exe that runs from <root>\\app (Wine: pgrep on the command line; Windows: the CIM process table)."""
+    if s.ARGS.wine:
+        return [int(x) for x in subprocess.run(["pgrep", "-f", os.path.basename(root) + ".*mithnah.exe"], capture_output=True, text=True).stdout.split()]
+    exe = os.path.join(root, "app", "mithnah.exe").replace("'", "''")
+    ps = "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'mithnah.exe' -and $_.ExecutablePath -eq '%s' } | ForEach-Object { $_.ProcessId }" % exe
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, timeout=60).stdout
+    return [int(x) for x in out.split()]
+
+
+def freeze(pids):
+    """Suspend every thread of each process: it stops answering and stops beating, but stays alive (what a hung wall looks like)."""
+    for pid in pids:
+        if s.ARGS.wine:
+            os.kill(pid, signal.SIGSTOP)
+        else:
+            import ctypes
+            h = ctypes.windll.kernel32.OpenProcess(0x0800, False, pid)  # PROCESS_SUSPEND_RESUME
+            if not h or ctypes.windll.ntdll.NtSuspendProcess(h) != 0:
+                raise RuntimeError("cannot suspend process %d" % pid)
+            ctypes.windll.kernel32.CloseHandle(h)
 
 
 def wait_for(cond, seconds):
@@ -142,26 +166,38 @@ def main():
     if by_hand.poll() is None:
         by_hand.kill()
 
-    if s.ARGS.wine:
-        root = install("i8-hung", real, "1.0.0")
-        wall = s.run_launcher(root, ["--launcher-hang-ms=15000", "--launcher-grace-ms=20000"] + size, background=True)
-        time.sleep(10)
-        pids = subprocess.run(["pgrep", "-f", "i8-hung.*mithnah.exe"], capture_output=True, text=True).stdout.split()
-        for pid in pids:
-            os.kill(int(pid), signal.SIGSTOP)
-        app_cmd[1] = os.path.join(root, "app", "mithnah.exe")
-        app_cmd[3] = s.winpath(os.path.join(root, "data"))
-        try:
-            rc = subprocess.run(app_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12).returncode
-        except subprocess.TimeoutExpired:
-            rc = None
-        s.check(len(pids) == 1 and rc == 0, "i8 a start by hand beside a frozen wall ends with 0 (rc=%s, frozen %s)" % (rc, pids))
-        wait_for(lambda: log_of(root).count("event=app.started") == 2, 40)
-        time.sleep(5)
-        log = log_of(root)
-        s.check("event=app.failed reason=hang" in log and log.count("event=app.started") == 2 and wall.poll() is None,
-                "i8 the launcher kills the frozen wall and starts it again")
-        stop(wall)
+    # i9 (director, ruling 86): the limits above are shortened on purpose; this one runs with launcher.exe's DEFAULTS (hang 60 s after the first
+    # heartbeat, 120 s for the first one) for 150 s, longer than both, and the launcher.log must show no kill and no restart
+    root = install("i9-default", real, "1.0.0")
+    wall = s.run_launcher(root, size, background=True)
+    time.sleep(150)
+    log = log_of(root)
+    alive = wall.poll() is None
+    bad = [l for l in log.splitlines() if "event=app.failed" in l or "event=backoff" in l or "event=app.start_failed" in l or "event=app.quit" in l]
+    s.check(alive and log.count("event=app.started") == 1 and not bad,
+            "i9 150 s with the default limits: launcher alive=%s, starts=%d, kills/restarts=%s" % (alive, log.count("event=app.started"), bad))
+    rc = stop(wall)
+    s.check(rc == 0, "i9 the stop request ends the launcher with 0 (rc=%s)" % rc)
+
+    # i8: a frozen wall is killed as hung and started again. Wine freezes the process with SIGSTOP; native Windows with NtSuspendProcess (ruling 86)
+    root = install("i8-hung", real, "1.0.0")
+    wall = s.run_launcher(root, ["--launcher-hang-ms=15000", "--launcher-grace-ms=20000"] + size, background=True)
+    time.sleep(10)
+    pids = wall_pids(root)
+    freeze(pids)
+    app_cmd = ([s.ARGS.wine_bin] if s.ARGS.wine else []) + [os.path.join(root, "app", "mithnah.exe"), "--data-dir",
+                                                            s.winpath(os.path.join(root, "data"))] + size
+    try:
+        rc = subprocess.run(app_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12).returncode
+    except subprocess.TimeoutExpired:
+        rc = None
+    s.check(len(pids) == 1 and rc == 0, "i8 a start by hand beside a frozen wall ends with 0 (rc=%s, frozen %s)" % (rc, pids))
+    wait_for(lambda: log_of(root).count("event=app.started") == 2, 40)
+    time.sleep(5)
+    log = log_of(root)
+    s.check("event=app.failed reason=hang" in log and log.count("event=app.started") == 2 and wall.poll() is None,
+            "i8 the launcher kills the frozen wall and starts it again")
+    stop(wall)
 
     print("%d failure(s)" % len(s.FAILS))
     return 1 if s.FAILS else 0
