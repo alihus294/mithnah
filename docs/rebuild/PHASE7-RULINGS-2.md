@@ -577,3 +577,38 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - Owner: F7-A, with one test per case (valid coordinates in another region, broken coordinates).
 
 189. Your first proposal: list length is free, the gate checks only that every id exists and that the list is ordered with the region's own cities first (the profile marks how many leading entries are "own", and that count must fit in the visible rows at 1280×720); `najaf.json` keeps its 16 exactly and scrolls as today, with no exemption needed.
+
+# Rulings 190–196 (getting the mosque's position onto the wall)
+
+**Recommendation: the operator picks his village by name from the region's own list; exact GPS is offered as a second route, not the foundation.**
+
+190. **Why not GPS first: it buys nothing here.** Prayer times move by one minute for roughly 25 km east–west at Al-Ahsa's latitude (4 minutes per degree of longitude, about 100 km per degree there). North–south the effect is of the same order or smaller. These are my own approximations, not measured in the app. A village centre is within a few kilometres of its mosque, which is seconds, below the app's one-minute display. So "which village" is all the precision the wall needs, and it is the one thing an elderly operator knows without a device.
+
+191. **Primary route, offline, under a minute: a village list in the profile.**
+     - The profile gets a `places` list: Arabic name, coordinates, optional alternative spellings. Data only; a new region or a missing village is a line in a file.
+     - Onboarding's first screen after «لا» (and the settings location row) shows these names as large tiles, the region's own first, with the existing search below for everything else.
+     - One key press picks a village; the wall shows its name and the resulting prayer times for today for confirmation.
+     - Profile gate: every place has an Arabic name, lies within the profile's stated radius, and no two entries are closer than 500 m.
+     - **Source of the list:** the GeoNames country file for Saudi Arabia if the owner allows the download; otherwise a list the owner supplies. Either way the owner confirms the Al-Ahsa names before release. This joins the owner items list.
+
+192. **Second route, for a helper with a phone: "paste anything".**
+     - The phone page and the wall's manual field accept whatever a map app gives when the user copies a dropped pin: "25.36, 49.58" in Latin or Arabic digits, a `geo:` link, a map link containing coordinates, or a full plus code.
+     - Short links that need the internet to resolve are refused with a plain message.
+     - One set of test vectors shared by the page's parser and the wall's parser.
+     - This works offline and without a secure context, because the phone's own map app reads the GPS, not our page.
+
+193. **Nearest-place check on every coordinate, whatever its source.** The wall says «قرب: {الاسم}، {المسافة} كم» from the bundled data and asks for confirmation on the wall before saving. A typo or a wrong paste that lands in another country is caught by a name the operator can read.
+
+194. **Not now:**
+     - **A one-tap "use my location" through a small HTTPS helper page** that hands the position back to the wall's page in the link fragment. It would work, but it needs the phone to have internet and the owner to host a page. It stays an owner decision after the first release.
+     - **Windows location on the PC:** rejected; mosque PCs have no sensor and it does not exist on Windows 7.
+     - **A self-signed HTTPS page on the wall:** rejected; the browser warning would frighten exactly these users.
+
+195. **Owners and order:**
+     1. F7-A: `places` field, the gate, the nearest-place function in core, the coordinate-text parser with the shared vectors.
+     2. U1: village tiles in onboarding, the confirmation line, the phone page's paste field and its parser; goldens.
+     3. U2: the same tiles and confirmation in the settings location row.
+     4. DOC: one page, "choose your village; if it is missing, paste the pin from your phone's map".
+     - CR-2 continued re-reads the core part; R-3 and VIS continued take the screens.
+
+196. **Release scope:** 191 and 193 are in the first release, because Al-Ahsa is mostly villages. 192 is in if it lands before FINAL without holding it; otherwise it is the first update.
