@@ -67,5 +67,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestPlaceText)
+QTEST_APPLESS_MAIN(TestPlaceText)   // no GUI needed: a QApplication here leaks the offscreen screen at exit, which LeakSanitizer reports
 #include "test_app_place_text.moc"
