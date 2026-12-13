@@ -91,4 +91,17 @@ common::Status skipOnboarding(config::ConfigStore& store) {
     return common::Status();
 }
 
+common::Status confirmDefaultLocation(config::ConfigStore& store, const common::Clock& clock) {
+    const QString fixedAt = isoUtc(clock);
+    const auto r = store.update(
+        [&](config::Config& c) {
+            c.locationSource = QStringLiteral("city");
+            c.locationFixedAt = fixedAt;
+            c.onboardingCompleted = true;
+        },
+        config::Origin::Wall);
+    if (!r.ok()) return common::Status::failure(r.error().code, r.error().message);
+    return common::Status();
+}
+
 }  // namespace mithnah::onboarding

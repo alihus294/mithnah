@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QTest>
 
+#include "config/region_profile.h"
 #include "fonts/font_set.h"
 #include "onboarding/city_search.h"
 #include "onboarding/feature.h"
@@ -24,11 +25,29 @@ using Stage = LocationOverlay::Stage;
 namespace {
 
 struct OnboardingFixture : SettingsFixture {
+    /// The first run opens on the region question (ruling 174). Most tests are about the city search and come after it, so they answer
+    /// "no" first unless they say `keepRegionQuestion` (the tests of the question itself).
+    bool keepRegionQuestion = false;
     void startAll(const std::function<void(const QString&)>& before = nullptr) {
         start({{"onboarding", &mithnah::app::registerFeature_onboarding}, {"settings", &mithnah::app::registerFeature_settings}}, before);
         hub = win().findChild<settings::SettingsHub*>();
         // the fixture hands the keyboard to the window after the screen opened; production shows the window first, the screen opens after
-        if (LocationOverlay* o = firstRun()) o->setFocus(Qt::OtherFocusReason);
+        if (LocationOverlay* o = firstRun()) {
+            o->setFocus(Qt::OtherFocusReason);
+            if (!keepRegionQuestion) answerNo(o);
+        }
+    }
+    static void answerNo(LocationOverlay* o) {
+        if (o && o->stage() == Stage::Region) o->regionNo();
+    }
+    /// A city whose point is not the build's default place (so choosing it is a visible change whatever profile the build has).
+    int cityOtherThanTheRegion(LocationOverlay* o) {
+        const config::RegionProfile& r = config::buildRegion();
+        for (int i = 0; i < o->items().size(); ++i) {
+            const auto c = oh()->cities()->byId(o->items()[i].cityId);
+            if (c && (qAbs(c->lat - r.lat) > 0.1 || qAbs(c->lng - r.lng) > 0.1)) return i;
+        }
+        return -1;
     }
     LocationOverlay* firstRun() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(shell::ids::kOnboarding))); }
     LocationOverlay* picker() { return qobject_cast<LocationOverlay*>(ov().find(QString::fromLatin1(ids::kLocationPicker))); }
@@ -164,7 +183,7 @@ private slots:
         OnboardingFixture f;
         f.startAll();
         QVERIFY(f.firstRun());
-        QCOMPARE(f.firstRun()->stage(), Stage::Search);
+        QCOMPARE(f.firstRun()->stage(), Stage::Search);   // after the region question (answered "no" by the fixture)
         QVERIFY(f.firstRun()->citiesAvailable());
         QCOMPARE(f.firstRun()->items().size(), 16);  // the 16 shortcuts, offline
         OnboardingFixture g;
@@ -179,14 +198,107 @@ private slots:
         QVERIFY(!g.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
     }
 
+    // ---- the region question (rulings 174, 184) -----------------------------------------------------------------------------------
+
+    void firstRunAsksOneQuestionAboutTheBuildsRegionWithFocusOnYes() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QVERIFY(o);
+        QCOMPARE(o->stage(), Stage::Region);
+        QCOMPARE(o->button(), 0);   // «نعم»
+        const QString name = config::buildRegion().placeNameAr;
+        QVERIFY(!name.isEmpty());
+        QCOMPARE(str(Str::RegionTitle).arg(name), QStringLiteral("هل المسجد في %1؟").arg(name));
+        QVERIFY(str(Str::Skip).arg(name).contains(name));       // the skip label and its question name the same place
+        QVERIFY(str(Str::SkipText).arg(name).contains(name));
+        // the question is first only on a first run; the picker of the settings goes straight to the search
+        auto* p = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(ids::kLocationPicker)));
+        QVERIFY(p);
+        QCOMPARE(p->stage(), Stage::Search);
+    }
+
+    void yesConfirmsTheDefaultPlaceInOneWriteAndTheWarningGoes() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        const config::RegionProfile& r = config::buildRegion();
+        QVERIFY(!f.cfg().config().locationSource.has_value());
+        f.key(Qt::Key_Return);   // one key: the focus is on «نعم»
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(log.lastKeys().size(), 3);
+        for (const QString& k : {QStringLiteral("locationSource"), QStringLiteral("locationFixedAt"), QStringLiteral("onboardingCompleted")})
+            QVERIFY2(log.changes.last().touches(k), qPrintable(k));
+        const config::Config& c = f.cfg().config();
+        QVERIFY(c.onboardingCompleted);
+        QCOMPARE(*c.locationSource, QStringLiteral("city"));
+        QCOMPARE(c.location.lat, r.lat);      // the place, its time and its method are the profile's, untouched
+        QCOMPARE(c.location.lng, r.lng);
+        QCOMPARE(c.zone, r.zone);
+        QCOMPARE(c.method, r.method);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        Q_UNUSED(o);
+        settings::SettingsModel m(f.env());
+        m.unlock();
+        for (const settings::Row& row : m.rows(settings::Tab::Location)) QVERIFY2(row.id != QLatin1String("loc.warning"), "the default-location warning is gone");
+    }
+
+    void spaceAlsoAnswersYesAndNoGoesToTheSearchWritingNothing() {
+        {
+            OnboardingFixture f;
+            f.keepRegionQuestion = true;
+            f.startAll();
+            f.key(Qt::Key_Space);
+            QVERIFY(f.cfg().config().onboardingCompleted);
+        }
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        f.key(Qt::Key_Left);    // onto «لا»
+        QCOMPARE(o->button(), 1);
+        f.key(Qt::Key_Return);
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(log.changes.isEmpty());
+        QVERIFY(!f.cfg().config().onboardingCompleted);
+    }
+
+    void skippingFromTheQuestionKeepsThePlaceAndTheWarning() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        f.key(Qt::Key_Escape);   // Esc at the first stage asks to skip
+        QCOMPARE(o->stage(), Stage::SkipConfirm);
+        f.key(Qt::Key_Return);   // «لا» is the focused answer: back to the question
+        QCOMPARE(o->stage(), Stage::Region);
+        QCOMPARE(o->button(), 0);
+        f.key(Qt::Key_Escape);
+        f.key(Qt::Key_Left);     // «نعم، تخطّي»
+        f.key(Qt::Key_Return);
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(log.lastKeys(), QStringList{QStringLiteral("onboardingCompleted")});
+        QVERIFY(!f.cfg().config().locationSource.has_value());
+        settings::SettingsModel m(f.env());
+        m.unlock();
+        bool warns = false;
+        for (const settings::Row& row : m.rows(settings::Tab::Location)) warns = warns || row.id == QLatin1String("loc.warning");
+        QVERIFY2(warns, "skipping keeps the default-location warning");
+    }
+
     void finishIsOneWriteWithTheRegionalMethodAndTheFlag() {
         OnboardingFixture f;
         f.startAll();
         ChangeLog log(f.cfg());
         LocationOverlay* o = f.firstRun();
-        o->setQuery(QStringLiteral("الهفوف"));
-        QVERIFY(!o->items().isEmpty());
-        o->choose(0);
+        const int pick = f.cityOtherThanTheRegion(o);
+        QVERIFY(pick >= 0);
+        o->choose(pick);
         QCOMPARE(o->stage(), Stage::Confirm);
         QVERIFY(o->pending().has_value());
         QCOMPARE(f.cfg().config().onboardingCompleted, false);  // nothing is written before the confirmation
@@ -198,7 +310,7 @@ private slots:
         QCOMPARE(*c.locationSource, QStringLiteral("city"));
         QVERIFY(c.locationFixedAt.has_value());
         QVERIFY(!c.locationFixedAt->isEmpty());
-        QVERIFY(qAbs(c.location.lat - 25.36) < 0.1);  // Al Hufuf per cities.json
+        QVERIFY(qAbs(c.location.lat - o->pending()->lat) < 1e-9);   // the city that was chosen, not the default place
         QVERIFY(c.method != QStringLiteral("Auto"));
         for (const QString& k : {QStringLiteral("location.lat"), QStringLiteral("location.lng"), QStringLiteral("location.name"), QStringLiteral("locationSource"),
                                  QStringLiteral("locationFixedAt"), QStringLiteral("onboardingCompleted")})
@@ -325,6 +437,7 @@ private slots:
         QVERIFY2(!f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)), "a store that cannot save does not start the first-run screen");
         auto* o = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kOnboarding)));
         QVERIFY(o);
+        f.answerNo(o);
         o->choose(0);
         o->confirmYes();
         QCOMPARE(o->stage(), Stage::Confirm);
@@ -386,6 +499,7 @@ private slots:
         f.ov().forceClose(QString::fromLatin1(shell::ids::kOnboarding));
         auto* o = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kOnboarding)));
         QVERIFY(o);
+        f.answerNo(o);
         QVERIFY(!o->citiesAvailable());
         QVERIFY(o->items().isEmpty());
         o->showCoords();

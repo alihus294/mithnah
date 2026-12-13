@@ -44,4 +44,9 @@ common::Status applyLocation(config::ConfigStore& store, const common::Clock& cl
 /// onboardingCompleted = true and nothing else.
 common::Status skipOnboarding(config::ConfigStore& store);
 
+/// "Yes, the mosque is in the region the build was made for" (ruling 174): the default place stays as it is (its coordinates, zone and the
+/// explicit method of the profile are not touched) and becomes a CHOSEN place: locationSource "city", locationFixedAt now,
+/// onboardingCompleted true, in ONE update. The default-location warning is gone because the place now has a source.
+common::Status confirmDefaultLocation(config::ConfigStore& store, const common::Clock& clock);
+
 }  // namespace mithnah::onboarding

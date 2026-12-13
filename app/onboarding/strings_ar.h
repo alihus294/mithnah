@@ -11,7 +11,7 @@ enum class Str {
     Title, Subtitle, SettingsTitle, SettingsSubtitle, SearchLabel, SearchHint, PresetsTitle, ResultsTitle, NoResults, Loading, LoadFailed,
     OfflineNote, CoordsButton, Skip, SkipTitle, SkipText, SkipYes, SkipNo, ConfirmTitle, ConfirmCoords, ConfirmZone, ConfirmCountry, ConfirmYes, ConfirmNo,
     CoordsTitle, CoordsHint, Lat, Lng, Name, DefaultName, ErrLat, ErrLng, ErrName, Save, Back, Close, SaveFailed, ChooseHint, KeyUp, KeyDown, KeyChoose,
-    KeySwitch, kCount
+    KeySwitch, RegionTitle, RegionText, RegionYes, RegionNo, kCount
 };
 
 QString str(Str id);

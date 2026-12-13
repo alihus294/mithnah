@@ -31,6 +31,10 @@ private slots:
         QVERIFY(o);
         o->setFocus(Qt::OtherFocusReason);
         QCoreApplication::processEvents();
+        QCOMPARE(o->stage(), Stage::Region);   // the first thing a new mosque is asked (ruling 174)
+        SHOT(o, "onboarding-region");
+        o->regionNo();
+        QCoreApplication::processEvents();
         SHOT(o, "onboarding-search-empty");
         o->setQuery(QStringLiteral("najaf"));
         QCoreApplication::processEvents();

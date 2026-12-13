@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include "config/region_profile.h"
 #include "onboarding/strings_ar.h"
 #include "settings/kit.h"
 #include "shell/place_text.h"
@@ -82,6 +83,10 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
 
     cities_ = hub_ ? hub_->cities() : nullptr;
     button_ = -1;
+    if (mode_ == Mode::Onboarding && !config::buildRegion().placeNameAr.isEmpty()) {   // the first thing a new mosque is asked (ruling 174)
+        stage_ = Stage::Region;
+        button_ = 0;   // «نعم»
+    }
     rebuildItems();
     rebuildKeys();
 }
@@ -147,6 +152,7 @@ void LocationOverlay::rebuildKeys() {
         case Stage::Search:
             keys_ = searchKeys();
             break;
+        case Stage::Region:
         case Stage::Confirm:
         case Stage::SkipConfirm:
             keys_.add({Qt::Key_Left, Qt::Key_Right}, QStringLiteral("switch"), str(Str::KeySwitch));
@@ -158,7 +164,9 @@ void LocationOverlay::rebuildKeys() {
 
 QString LocationOverlay::buttonLabel(int i) const {
     switch (stage_) {
-        case Stage::Search: return i == 0 ? str(Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip) : str(Str::Close));
+        case Stage::Search:
+            return i == 0 ? str(Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(config::buildRegion().placeNameAr) : str(Str::Close));
+        case Stage::Region: return i == 0 ? str(Str::RegionYes) : str(Str::RegionNo);
         case Stage::Confirm: return i == 0 ? str(Str::ConfirmYes) : str(Str::ConfirmNo);
         case Stage::Coords: return i == 0 ? str(Str::Save) : str(Str::Back);
         case Stage::SkipConfirm: return i == 0 ? str(Str::SkipNo) : str(Str::SkipYes);
@@ -219,6 +227,7 @@ void LocationOverlay::activate() {
             else if (button_ == 1) { if (mode_ == Mode::Onboarding) askSkip(); else emit closeRequested(); }
             else if (!items_.isEmpty()) choose(selected_);
             break;
+        case Stage::Region: button_ == 1 ? regionNo() : regionYes(); break;
         case Stage::Confirm: button_ == 1 ? confirmNo() : confirmYes(); break;
         case Stage::Coords: button_ == 1 ? back() : submitCoords(); break;
         case Stage::SkipConfirm: button_ == 1 ? skipYes() : skipNo(); break;
@@ -241,6 +250,23 @@ bool LocationOverlay::onAction(const QString& a) {
 }
 
 // ---- stage actions ---------------------------------------------------------------------------------------------------------------
+
+void LocationOverlay::regionYes() {
+    if (stage_ != Stage::Region) return;
+    const common::Status s = confirmDefaultLocation(host_.config, host_.clock);
+    if (!s.ok()) {
+        error_ = str(Str::SaveFailed);
+        host_.errors().show(s.error());
+        update();
+        return;
+    }
+    finish();
+}
+
+void LocationOverlay::regionNo() {
+    if (stage_ != Stage::Region) return;
+    setStage(Stage::Search);
+}
 
 void LocationOverlay::confirmYes() {
     if (stage_ != Stage::Confirm || !pending_) return;
@@ -290,12 +316,13 @@ void LocationOverlay::submitCoords() {
 
 void LocationOverlay::askSkip() {
     if (mode_ != Mode::Onboarding || stage_ == Stage::SkipConfirm) return;
+    skipFrom_ = stage_ == Stage::Region ? Stage::Region : Stage::Search;
     setStage(Stage::SkipConfirm);
 }
 
 void LocationOverlay::skipNo() {
     if (stage_ != Stage::SkipConfirm) return;
-    setStage(Stage::Search);
+    setStage(skipFrom_);
 }
 
 void LocationOverlay::skipYes() {
@@ -313,6 +340,7 @@ void LocationOverlay::skipYes() {
 void LocationOverlay::back() {
     switch (stage_) {
         case Stage::Search:
+        case Stage::Region:
             if (mode_ == Mode::Onboarding) askSkip();
             else emit closeRequested();
             break;
@@ -360,6 +388,7 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
     const int x0 = (width() - W) / 2;
     int y = margin;
     const QString title = stage_ == Stage::Confirm ? str(Str::ConfirmTitle)
+                          : stage_ == Stage::Region ? str(Str::RegionTitle).arg(config::buildRegion().placeNameAr)
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
                           : (mode_ == Mode::Onboarding ? str(Str::Title) : str(Str::SettingsTitle));
@@ -404,6 +433,7 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
             l.coordField[2] = QRect(x0, y + labelH, W, fieldH);
             break;
         }
+        case Stage::Region:
         case Stage::Confirm:
         case Stage::SkipConfirm: l.card = QRect(x0, y, W, std::max(0, contentBottom - y)); break;
     }
@@ -449,6 +479,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
 
     const QString title = stage_ == Stage::Confirm ? str(Str::ConfirmTitle)
+                          : stage_ == Stage::Region ? str(Str::RegionTitle).arg(config::buildRegion().placeNameAr)
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
                           : (mode_ == Mode::Onboarding ? str(Str::Title) : str(Str::SettingsTitle));
@@ -514,9 +545,33 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             if (!zone.isEmpty()) line(str(Str::ConfirmZone), zone, theme::type::kBody);
             break;
         }
+        case Stage::Region: {
+            // what "yes" confirms, from the config the screen will keep: the place, its point and its time
+            kit::drawCard(&p, look, l.card);
+            const QRect inner = l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2);
+            const config::Config& c = host_.config.config();
+            int y = inner.top();
+            const int hh = kit::linePitch(look, theme::type::kHeading);
+            kit::drawLine(&p, QRect(inner.left(), y, inner.width(), hh), config::buildRegion().placeNameAr,
+                          kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignHCenter));
+            y += hh + look.px(12);
+            auto line = [&](const QString& label, const QString& value) {
+                const int h = kit::linePitch(look, theme::type::kBody) + look.px(8);
+                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), label, kit::style(look, theme::type::kBody, look.pal.textMuted, Qt::AlignRight));
+                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), value, kit::style(look, theme::type::kBody, look.pal.textPrimary, Qt::AlignLeft));
+                y += h;
+            };
+            line(str(Str::ConfirmCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
+            const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), host_.clock.read().utc);
+            if (!zone.isEmpty()) line(str(Str::ConfirmZone), zone);
+            y += look.px(12);
+            kit::drawBlock(&p, QRect(inner.left(), y, inner.width(), std::max(0, inner.bottom() - y)), str(Str::RegionText),
+                           kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
+            break;
+        }
         case Stage::SkipConfirm:
             kit::drawCard(&p, look, l.card);
-            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(config::buildRegion().placeNameAr), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;
         case Stage::Coords: {
             kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));

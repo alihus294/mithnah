@@ -1,7 +1,9 @@
 // The location screen, used twice:
 //   Mode::Onboarding  the first-run screen (overlay id "onboarding", shown while config.onboardingCompleted is false);
 //   Mode::Settings    the picker opened from the settings Location tab (overlay id "location-picker").
-// Stages: Search (shortcut cities, or the results of the typed name, offline) -> Confirm -> save; or Coords (typed latitude / longitude / name)
+// Stages: Region (first run only, ruling 174: one question «هل المسجد في {الاسم}؟» about the place the build was made for; focus on «نعم», which
+// confirms the default and finishes; «لا» goes to Search; Esc asks to skip), Search (shortcut cities, or the results of the typed name,
+// offline) -> Confirm -> save; or Coords (typed latitude / longitude / name)
 // -> save; and, only in Onboarding, SkipConfirm ("تخطّي" asks once). Esc goes back one stage; at the first stage it asks to skip (first run) or
 // closes (settings): old defect 12 (no way out except Skip) and the double-Esc defect 10 are fixed by the overlay manager plus this.
 // The name search is a real text field (typing needs an editor); Up/Down still move the selection while it has focus.
@@ -41,7 +43,7 @@ public:
     /// The keys of the first screen (the city list), for the help screen while no location screen is open.
     static const shell::KeyMap& searchKeys();
     enum class Mode { Onboarding, Settings };
-    enum class Stage { Search, Confirm, Coords, SkipConfirm };
+    enum class Stage { Search, Confirm, Coords, SkipConfirm, Region };
 
     struct Item {
         QString label;
@@ -71,6 +73,8 @@ public:
     void choose(int index);
     /// Enter / click on the highlighted thing of the current stage.
     void activate();
+    void regionYes();  ///< the mosque is in the build's region: keeps the default place as a chosen one and finishes
+    void regionNo();   ///< goes to the city search
     void confirmYes();
     void confirmNo();
     void showCoords();
@@ -116,6 +120,7 @@ private:
     CitySearch* cities_ = nullptr;
     Mode mode_;
     Stage stage_ = Stage::Search;
+    Stage skipFrom_ = Stage::Search;   // where "no, keep choosing" of the skip question returns to
     QVector<Item> items_;
     int selected_ = 0, first_ = 0;
     int button_ = 0;
