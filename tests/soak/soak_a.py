@@ -34,6 +34,32 @@ def rss_mb(pid):
     return None
 
 
+def keep_phone(ph, speed, problems):
+    """A phone page answers the wall's pings by itself; this script only reads its socket when it asks, so over a long span the wall would close the
+    idle connection (local run: 'Broken pipe' after about 4 minutes). Reading here answers the pings and drops the pushes; a connection the wall closed
+    anyway is re-opened with the device token the pairing gave. Returns the (possibly new) phone, or False when it cannot be kept."""
+    try:
+        ph.drain(0.5)
+        ph.pushes.clear()
+        if ph.closed is None:
+            return ph
+    except (OSError, phone.PhoneError):
+        pass
+    try:
+        host, port, token = ph.host, ph.port, ph.device_token
+        try:
+            ph.close()
+        except OSError:
+            pass
+        new = phone.Phone(host, port)
+        new.resume(token)
+        print("the wall had closed the idle phone connection: re-opened with the device token", flush=True)
+        return new
+    except Exception as e:  # noqa: BLE001
+        problems.append("the paired phone could not be kept connected: %s" % e)
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--app", required=True)
@@ -54,6 +80,10 @@ def main():
     seed.write(data)
     # a real (virtual) display, not offscreen: 7-INT writes the pairing file only while the pairing screen is open, and that is opened by a click
     env = dict(os.environ)
+    # A build tree has no <folder of the exe>/content (only the staged tree does): without zone rules the app shows "time data could not be loaded" and has no
+    # time source, so the phone server (which needs one) never starts and no pairing file is ever written, whatever is clicked (soak run 49168510973;
+    # the same cause as e2e-app). The source tree's content/ holds the same data/ and tz/ the stage copies.
+    env.setdefault("MITHNAH_CONTENT_DIR", os.path.abspath(os.path.join(HERE, "..", "..", "content")))
     if not os.environ.get("DISPLAY"):
         print("no DISPLAY: run this under xvfb-run (the pairing screen is opened with xdotool)")
         return 1
@@ -85,6 +115,8 @@ def main():
                 except Exception as e:
                     problems.append("phone pairing failed: %s" % e)
                     ph = False
+            if ph:
+                ph = keep_phone(ph, a.speed, problems)
             m = rss_mb(proc.pid)
             if m is not None:
                 samples.append(m)
@@ -94,11 +126,15 @@ def main():
     clock_moved = None
     if ph:
         try:
+            ph = keep_phone(ph, a.speed, problems) or ph      # the last stretch since the loop's last read may have dropped it too
             snap = ph.refresh()
             clock_moved = (snap["dashboard"]["serverTimeUtcMs"] - first_utc) / 1000.0
         except Exception as e:
             problems.append("could not read the app's clock at the end: %s" % e)
-        ph.close()
+        try:
+            ph.close()
+        except OSError:
+            pass
     alive = proc.poll() is None
     if alive:
         proc.terminate()
