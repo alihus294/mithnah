@@ -1,0 +1,782 @@
+#!/usr/bin/env python3
+"""Acceptance run of the real product (PHASE7-ORDERS.md "Done" table, rulings 23, 115, 116, 120, 124-126): the real installer, the real launcher.exe and
+the real mithnah.exe, on the Windows CI runner. Every step ends as pass, fail or WAITS FOR COMMIT 3 (it needs a switch the app does not have yet);
+a waiting step never passes and never hides: it is listed in acceptance.md / acceptance.json and annotated, and `--require-all` turns it into a failure
+(the final SHA's run).
+
+    python tests/acceptance/acceptance.py --installer Mithnah-setup.exe --fake-app launcher_fake_app.exe --stopper launcher_stop_helper.exe \\
+        --out out-acc --only install,ten-minutes   [--minutes 10] [--require-all]
+
+Steps (--only takes a comma list; the CI job runs each as its own workflow step so one failure hides nothing):
+  install        silent install WITHOUT /FIREWALL into the default folder (the product's own path); the install record says no rule
+  mup-check      ruling 23: a full package of the INSTALLED tree is checked against it by tools/ci/mup_tool.py (and a one-byte change is refused)
+  ten-minutes    installer + launcher + real app for --minutes: 0 kills, 0 restarts, splash hidden, healthy; and, while it runs:
+  phone          pairing by CODE (ruling 116: read from the file the app writes under the test switch), method Auto shows five prayer cells and
+                 events, city search answers, one command changes the wall
+  city-weak      ruling 126: the first city search under the weak-PC cap; how long the UI thread was blocked
+  kill-hang      the app killed, then hung (all threads suspended): the launcher restarts it both times
+  mid-apply      the launcher killed at three points of an apply (build, swap, trial): the next start completes or rolls back, app\\ is complete
+  unarmed        a staged update that was never armed is not applied by a launcher restart
+  bad-version    a version that never reports healthy rolls back by itself, is marked bad and is not applied again
+  usb-full       a full package from a USB-style folder, applied with the real app, config intact          (waits for commit 3)
+  feed-delta     a delta package from a local feed, applied with the real app, config intact               (waits for commit 3)
+  no-firewall    ruling 120: a run without the firewall rule shows no dialog (screenshot), nothing listens beyond 127.0.0.1
+  screens        Windows screenshots of the wall and its screens for the VIS review
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
+sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
+import run_scenarios as s  # noqa: E402
+import run_installed as ri  # noqa: E402
+from lib import hooks, osx, phone, report, seed  # noqa: E402
+
+SIZE = ["--size", "1920x1080"]
+ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta", "no-firewall", "screens"]
+
+
+# ---- helpers ---------------------------------------------------------------------------------------------------------------------------
+class Ctx:
+    pass
+
+
+def poll(cond, seconds, step=0.01):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            if cond():
+                return True
+        except OSError:
+            pass
+        time.sleep(step)
+    try:
+        return bool(cond())
+    except OSError:
+        return False
+
+
+def launcher_cmd(ctx, inst, data, extra, fast=False):
+    cmd = ([ctx.wine_bin] if ctx.wine else []) + [os.path.join(inst, "launcher.exe"), "--launcher-data-dir=" + s.winpath(data)]
+    if fast:
+        cmd.append("--launcher-backoff-scale=10")
+    return cmd + list(extra)
+
+
+def start_launcher(ctx, inst, data, extra, fast=False):
+    return subprocess.Popen(launcher_cmd(ctx, inst, data, extra, fast), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def stop_launcher(ctx, proc):
+    """The installer's own stop request (the launcher ends the app and returns 0). Returns the launcher's exit code, None when it had to be killed."""
+    if ctx.stopper:
+        return ri.stop(proc)
+    if osx.IS_WINDOWS:
+        import ctypes
+        h = ctypes.windll.kernel32.OpenEventW(0x2, False, "Local\\MithnahLauncher.Stop")
+        if h:
+            ctypes.windll.kernel32.SetEvent(h)
+            ctypes.windll.kernel32.CloseHandle(h)
+    try:
+        return proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        return None
+
+
+def log_of(inst):
+    return s.read(os.path.join(inst, "update", "launcher.log"))
+
+
+def read_kv(path):
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f.read().splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return out
+
+
+def journal_phase(root):
+    m = re.search(r"^phase (\w+)", s.read(os.path.join(root, "update", "journal.txt")), re.M)
+    return m.group(1) if m else None
+
+
+def real_tree(ctx):
+    """The real app's files (name -> bytes): the installed app\\ (or --app-dir). Under --wine without one: a synthetic tree of fake-app files and filler."""
+    if ctx.app_dir:
+        return ri.load_tree(ctx.app_dir)
+    files = s.version_files("2.0.0", run_ms="3000", arm="0")
+    for i in range(24):
+        files["res/filler%02d.bin" % i] = os.urandom(1 << 20)
+    return files
+
+
+def refresh(ctx, app_dir=""):
+    """What the app on disk can do and which version it is, looked at again before every step."""
+    exe = os.path.join(ctx.inst, "app", "mithnah.exe")
+    if not os.path.exists(exe) and app_dir:
+        exe = os.path.join(app_dir, "mithnah.exe")
+    ctx.caps = hooks.Capabilities(exe if os.path.exists(exe) else "")
+    parts = (osx.installed_version(ctx.inst) or "1.0.0").split(".")
+    ctx.version_new = ".".join(parts[:2] + [str(int(parts[2]) + 1)]) if len(parts) == 3 and parts[2].isdigit() else "9.9.9"
+
+
+def installed_ok(ctx, st):
+    if not os.path.exists(os.path.join(ctx.inst, "launcher.exe")):
+        st.check(False, "the installed product is there (%s): run the install step first" % ctx.inst)
+        return False
+    return True
+
+
+# ---- steps -----------------------------------------------------------------------------------------------------------------------------
+def step_install(ctx, st):
+    if not osx.IS_WINDOWS or ctx.wine:
+        return st.skip("needs the real Windows installer run; use --install-dir to point the other steps at an existing tree")
+    st.check(os.path.exists(ctx.installer), "the installer exists (%s)" % ctx.installer)
+    rc = subprocess.run([ctx.installer, "/S"], timeout=300).returncode
+    st.check(rc == 0, "silent install without /FIREWALL: exit code 0 (rc=%s)" % rc)
+    for rel in ("launcher.exe", "app\\mithnah.exe", "uninstall.exe", "install-info.ini"):
+        st.check(os.path.exists(os.path.join(ctx.inst, rel)), "installed: " + rel)
+    info = read_kv(os.path.join(ctx.inst, "install-info.ini"))
+    st.check(info.get("firewall") == "skipped", "install-info.ini firewall=skipped: this install has no firewall rule (got %r)" % info.get("firewall"))
+    st.data["version"] = osx.installed_version(ctx.inst)
+
+
+def step_mup_check(ctx, st):
+    if ctx.wine:
+        return st.skip("the stand-in tree under Wine is not a real staged tree (the windows job runs this on the real one)")
+    if not installed_ok(ctx, st):
+        return
+    app = os.path.join(ctx.inst, "app")
+    key_dir = tempfile.mkdtemp(prefix="acc-key-")
+    try:
+        kg = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "update", "keygen.py"), "--out-dir", key_dir, "--name", "acc-throwaway"],
+                            capture_output=True, text=True)
+        st.check(kg.returncode == 0, "throwaway signing key made (outside the work tree)")
+        pkg = os.path.join(ctx.out, "installed-full.mup")
+        ver = ctx.version_new
+        r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "update", "mkupdate.py"), "full", "--app-dir", app, "--version", ver, "--out", pkg,
+                            "--key", os.path.join(key_dir, "acc-throwaway.key")], capture_output=True, text=True)
+        st.check(r.returncode == 0, "mkupdate full of the installed tree (version %s) %s" % (ver, (r.stderr or r.stdout)[-300:] if r.returncode else ""))
+        r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "ci", "mup_tool.py"), "check", pkg, app], capture_output=True, text=True)
+        st.check(r.returncode == 0, "mup_tool check: the package rebuilds exactly the installed tree (rc=%s) %s" % (r.returncode, r.stdout[-200:]))
+        copy = os.path.join(ctx.work, "mup-tamper")
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(app, copy)
+        with open(os.path.join(copy, "mithnah.exe"), "ab") as f:
+            f.write(b"x")
+        r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "ci", "mup_tool.py"), "check", pkg, copy], capture_output=True, text=True)
+        st.check(r.returncode == 1, "a one-byte change is refused (rc=%s)" % r.returncode)
+        shutil.rmtree(copy, ignore_errors=True)
+    finally:
+        shutil.rmtree(key_dir, ignore_errors=True)
+
+
+def pair_phone(ctx, st, data, timeout=60):
+    """Learns the code from the pairing file (ruling 116) and pairs. Returns a Phone, or None after calling st.waits()."""
+    if not ctx.caps.has("test_hooks"):
+        st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks"), "pairing by code needs the test switch (ruling 116)")))
+        return None
+    pf = ctx.caps.pairing_file(data)
+    if not poll(lambda: os.path.exists(pf), timeout, 0.25):
+        st.check(False, "the pairing file %s appeared within %d s (the app was started with the test switch)" % (pf, timeout))
+        return None
+    info = {}
+    for _ in range(20):
+        try:
+            with open(pf, encoding="utf-8") as f:
+                info = json.load(f)
+            break
+        except (OSError, ValueError):
+            time.sleep(0.2)
+    ph = phone.Phone(info.get("host", "127.0.0.1"), info["port"])
+    ph.pair_by_code(info["code"])
+    st.check(ph.device_token is not None, "paired by the code read from the pairing file")
+    return ph
+
+
+def phone_checks(ctx, st, data):
+    ph = pair_phone(ctx, st, data)
+    if ph is None:
+        return
+    try:
+        snap = ph.snapshot or {}
+        d = snap.get("dashboard", {})
+        cells = phone.five_prayer_cells(snap)
+        st.check(d.get("method", {}).get("id") == "Auto", "method Auto (got %r)" % d.get("method"))
+        st.check(len(cells) == 5, "five prayer cells with a time each (%s)" % ", ".join(cells))
+        st.check(isinstance(d.get("eventsToday"), list) and isinstance(d.get("upcoming"), list), "events are listed (today %d, upcoming %d)" %
+                 (len(d.get("eventsToday") or []), len(d.get("upcoming") or [])))
+        t0 = time.monotonic()
+        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10})
+        items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
+        st.check(len(items) > 0, "city search answers (%d result(s), %.0f ms)" % (len(items), (time.monotonic() - t0) * 1000))
+        # one command that changes the wall: the announcement, then the wall's own dashboard says so
+        text = "اختبار القبول %d" % int(time.time())
+        r = ph.request("announcement.set", {"text": text, "enabled": True})
+        st.check(r.get("type") == "ack", "announcement.set answered with ack (%s)" % r.get("type"))
+        ph.drain(0.5)
+        snap2 = ph.refresh() or {}
+        got = snap2.get("dashboard", {}).get("announcement", {})
+        st.check(got.get("text") == text and got.get("enabled") is True, "the wall's dashboard shows the new announcement")
+        ph.request("announcement.set", {"text": "", "enabled": False})
+    finally:
+        ph.close()
+
+
+def step_ten_minutes(ctx, st):
+    if not installed_ok(ctx, st):
+        return
+    minutes = ctx.minutes
+    data = os.path.join(ctx.work, "ten-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    tick = os.path.join(data, "tick.csv")
+    extra = SIZE + ["--tick-log", s.winpath(tick)] + ctx.caps.test_args()
+    base_len = len(log_of(ctx.inst))          # launcher.log keeps the history of earlier steps: only what this run adds counts
+    base_started = 0
+    t0 = time.monotonic()
+    proc = start_launcher(ctx, ctx.inst, data, extra)
+    splash_seen = splash_gone = None
+    phone_done = False
+    phone_step = ctx.report.begin("phone", "Phone: pairing by code, method Auto, five cells, events, city search, one command")
+    app_started_at = None
+    sample_end = t0 + minutes * 60
+    next_sample = t0
+    try:
+        while time.monotonic() < sample_end:
+            now = time.monotonic()
+            if proc.poll() is not None:
+                st.check(False, "the launcher is still running after %.0f s (it ended with %s)" % (now - t0, proc.returncode))
+                break
+            if app_started_at is None and log_of(ctx.inst)[base_len:].count("event=app.started") > base_started:
+                app_started_at = now
+            if osx.IS_WINDOWS and not ctx.wine and splash_gone is None:
+                mine = [w for w in osx.visible_windows() if w[0] == proc.pid]
+                if mine and splash_seen is None:
+                    splash_seen = now
+                if splash_seen is not None and not mine:
+                    splash_gone = now
+            if not phone_done and now - t0 >= min(60, minutes * 18):
+                phone_done = True
+                try:
+                    phone_checks(ctx, phone_step, data)
+                except Exception as e:   # a protocol or socket error is a failed check, not a crash of the run
+                    phone_step.check(False, "phone steps ran without an error (%s: %s)" % (type(e).__name__, e))
+            if now >= next_sample:
+                next_sample = now + 30
+                log = log_of(ctx.inst)[base_len:]
+                if "event=app.failed" in log or "event=backoff" in log:
+                    st.note("launcher.log shows a failure at %.0f s" % (now - t0))
+                    break
+            time.sleep(0.25)
+    finally:
+        rc = stop_launcher(ctx, proc)
+    if not phone_done:
+        phone_step.check(False, "the phone steps ran (the run ended before the 60 s mark)")
+    ctx.report.end(phone_step)
+    log = log_of(ctx.inst)[base_len:]
+    st.check(rc == 0, "the stop request ended the launcher with 0 (rc=%s)" % rc)
+    st.check(log.count("event=app.started") - base_started == 1, "the app was started once (starts: %d)" % (log.count("event=app.started") - base_started))
+    st.check("event=app.failed" not in log and "event=backoff" not in log and "event=app.start_failed" not in log,
+             "0 kills and 0 restarts in launcher.log over %.0f minutes" % minutes)
+    if osx.IS_WINDOWS and not ctx.wine:
+        st.check(splash_seen is not None, "the splash was seen")
+        gone_after = (splash_gone - app_started_at) if (splash_gone and app_started_at) else None
+        st.check(gone_after is not None and gone_after <= 14, "the splash was hidden by the healthy signal: gone %s s after the app started (the 15 s fallback comes later)" %
+                 ("%.1f" % gone_after if gone_after is not None else "never"))
+        st.data["splash_hidden_s_after_start"] = gone_after
+    else:
+        st.note("splash and healthy are only observable on real Windows")
+    ex = read_kv(tick + ".exit")
+    st.data["tick_exit"] = ex
+    st.note("tick log: %s" % ex)
+    if ctx.wine:
+        st.note("stand-in tree under Wine: the fake app writes no tick log, so its .startup/.exit files are not checked")
+    else:
+        st.check(bool(ex), "the app wrote its .exit file (a clean quit)")
+        st.check(os.path.exists(tick + ".startup"), "the app wrote its .startup file (first paint reached)")
+
+
+def step_city_weak(ctx, st):
+    if not (osx.IS_WINDOWS and not ctx.wine):
+        return st.skip("needs the Windows Job Object cap of tools/ci/capped-run.ps1 (real Windows only)")
+    if not installed_ok(ctx, st):
+        return
+    if not ctx.caps.has("test_hooks"):
+        return st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks"), "the city search is sent by a paired phone (ruling 116)")))
+    data = os.path.join(ctx.work, "weak-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    stop_file, pid_file = os.path.join(ctx.work, "weak.stop"), os.path.join(ctx.work, "weak.pid")
+    for p in (stop_file, pid_file):
+        if os.path.exists(p):
+            os.remove(p)
+    tick = os.path.join(data, "tick.csv")
+    argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + SIZE + ["--tick-log", tick] + ctx.caps.test_args())
+    ps = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
+                           "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
+    try:
+        st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs inside the cap (one core, 10% of it, 512 MB)")
+        if not os.path.exists(pid_file):
+            return
+        st.check(poll(lambda: os.path.exists(tick + ".startup"), 120, 0.5), "the app reached its first paint under the cap")
+        time.sleep(5)
+        ph = pair_phone(ctx, st, data, timeout=120)
+        if ph is None:
+            return
+        probe = phone.Phone(ph.host, ph.port)           # a second connection of the same device: it measures how long the wall's thread is busy
+        probe.resume(ph.device_token)
+        gaps, stamps, stop = [], [], [False]
+        import threading
+
+        def pinger():
+            probe.sock.settimeout(5)
+            while not stop[0]:
+                t = time.monotonic()
+                try:
+                    probe.request("state.get", {}, timeout=5)
+                except Exception:
+                    stamps.append((t, None))
+                    time.sleep(0.05)
+                    continue
+                stamps.append((t, time.monotonic()))
+                time.sleep(0.02)
+
+        th = threading.Thread(target=pinger, daemon=True)
+        th.start()
+        time.sleep(1.0)
+        t0 = time.monotonic()
+        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10}, timeout=60)
+        t1 = time.monotonic()
+        time.sleep(1.0)
+        stop[0] = True
+        th.join(timeout=10)
+        done = [(a, b) for a, b in stamps if b is not None]
+        # the longest stretch inside [t0-0.2, t1+0.2] in which the probe got no answer: how long the wall's thread could not serve it
+        win = [(a, b) for a, b in done if b >= t0 - 0.2 and a <= t1 + 0.5]
+        blocked = 0.0
+        prev = None
+        for a, b in win:
+            if prev is not None:
+                blocked = max(blocked, (b - prev) - 0.02)
+            prev = b
+        blocked_ms = round(max(blocked, 0) * 1000)
+        items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
+        st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %.0f ms" % (len(items), (t1 - t0) * 1000))
+        st.data.update({"city_search_ms": round((t1 - t0) * 1000), "ui_thread_blocked_ms": blocked_ms, "probe_replies": len(done)})
+        st.note("RULING 126: first city search under the weak-PC cap: answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t1 - t0) * 1000, blocked_ms))
+        if blocked_ms > 250:
+            st.note("OVER 250 ms: ruling 126 says 7-INT then loads the city list off the UI thread")
+            print("::warning title=ruling 126::the UI thread was blocked about %d ms by the first city search under the weak-PC cap (limit 250 ms)" % blocked_ms)
+        probe.close()
+        ph.close()
+    finally:
+        open(stop_file, "w").close()
+        try:
+            ps.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            ps.kill()
+        subprocess.run(["taskkill", "/F", "/IM", "mithnah.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/IM", "launcher.exe"], capture_output=True)
+
+
+def step_kill_hang(ctx, st):
+    if not installed_ok(ctx, st):
+        return
+    data = os.path.join(ctx.work, "kh-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    base = log_of(ctx.inst).count("event=app.started")
+    proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=True)
+
+    def started():
+        return log_of(ctx.inst).count("event=app.started") - base
+
+    try:
+        st.check(poll(lambda: started() >= 1 and ri.wall_pids(ctx.inst), 60, 0.25), "the app runs under the launcher")
+        time.sleep(8)
+        pids = ri.wall_pids(ctx.inst)
+        st.check(len(pids) == 1, "one app process to kill (%s)" % pids)
+        want = 1
+        if ctx.wine:
+            # Wine reports a killed process as exit code 0, which the launcher rightly reads as a clean quit; real Windows' taskkill /F gives 1
+            st.note("the kill leg needs real Windows (Wine reports a killed process as exit code 0); the hang leg runs here")
+        else:
+            for pid in pids:
+                osx.kill_pid(pid, ctx.wine)
+            want = 2
+            st.check(poll(lambda: started() >= 2, 90, 0.25) and "event=app.failed reason=crash" in log_of(ctx.inst),
+                     "killed: restarted (starts %d, reason=crash logged)" % started())
+            time.sleep(10)
+            pids = ri.wall_pids(ctx.inst)
+            st.check(len(pids) == 1, "the restarted app runs (%s)" % pids)
+        ri.freeze(pids)
+        want += 1
+        st.check(poll(lambda: started() >= want, 120, 0.5) and "event=app.failed reason=hang" in log_of(ctx.inst),
+                 "hung (every thread suspended): killed as hung and started again (starts %d)" % started())
+        time.sleep(5)
+        st.check(proc.poll() is None, "the launcher kept running throughout")
+    finally:
+        st.note("launcher.log tail: " + " | ".join(log_of(ctx.inst).splitlines()[-8:]))
+        stop_launcher(ctx, proc)
+
+
+def _v1(ctx, **kw):
+    return s.version_files("1.0.0", run_ms=kw.pop("run_ms", "800"), **kw)
+
+
+def _terminal(root):
+    return os.path.exists(os.path.join(root, "update", "last-result.txt")) and not os.path.exists(os.path.join(root, "update", "journal.txt"))
+
+
+def step_mid_apply(ctx, st):
+    real = real_tree(ctx)
+    v1 = _v1(ctx)
+    points = (("build", lambda root: journal_phase(root) == "build" and os.path.isdir(os.path.join(root, "app.new")) and
+                                     any(fs for _, _, fs in os.walk(os.path.join(root, "app.new")))),
+              ("swap", lambda root: journal_phase(root) == "swap"),
+              ("trial", lambda root: journal_phase(root) == "trial" and "event=app.started trial=1" in log_of(root)))
+    for name, cond in points:
+        hit_root = None
+        for attempt in range(1, 4):
+            root = ri.install("k-%s-%d" % (name, attempt), v1, "1.0.0")
+            if name == "swap":
+                # a big old copy: deleting it is most of the swap, so the phase lasts long enough to be hit
+                s.write_tree(os.path.join(root, "app.old"), real, "0.9.0")
+            s.stage(root, real, "2.0.0")
+            proc = s.run_launcher(root, SIZE, background=True)
+            if poll(lambda: cond(root), 150, 0.003):
+                osx.kill_tree(proc.pid, ctx.wine, pattern=os.path.basename(root))
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                hit_root = root
+                break
+            ri.stop(proc) if proc.poll() is None else None
+            osx.kill_tree(proc.pid, ctx.wine, pattern=os.path.basename(root))
+            st.note("kill point %s not hit in attempt %d (journal phase %s)" % (name, attempt, journal_phase(root)))
+        if not st.check(hit_root is not None, "the launcher was killed at the %s point" % name):
+            continue
+        phase_at_kill = journal_phase(hit_root)
+        proc2 = s.run_launcher(hit_root, SIZE, background=True)
+        poll(lambda: _terminal(hit_root), 240, 0.5)
+        time.sleep(4)
+        ri.stop(proc2) if proc2.poll() is None else None
+        app = os.path.join(hit_root, "app")
+        done = s.tree_ok(app, real) and s.tree_version(app) == "2.0.0"
+        back = s.tree_ok(app, v1)
+        st.check(done or back, "%s: next start %s; app\\ is a complete tree (journal said %r at the kill)" %
+                 (name, "completed the update" if done else "rolled back to 1.0.0" if back else "LEFT AN INCOMPLETE app\\", phase_at_kill))
+        st.check(not os.path.exists(os.path.join(hit_root, "update", "journal.txt")), "%s: the journal is finished" % name)
+        st.data[name] = "completed" if done else "rolled-back" if back else "broken"
+
+
+def step_unarmed(ctx, st):
+    real = real_tree(ctx)
+    root = ri.install("unarmed", _v1(ctx, run_ms="60000", arm="0"), "1.0.0")
+    s.stage(root, real, "2.0.0")
+    for n in (1, 2):
+        proc = s.run_launcher(root, SIZE, background=True)
+        poll(lambda: len(s.runs(root)) >= n, 60, 0.25)
+        time.sleep(3)
+        ri.stop(proc)
+        app = os.path.join(root, "app")
+        st.check(s.tree_version(app) == "1.0.0" and not os.path.exists(os.path.join(root, "update", "armed")),
+                 "restart %d: still 1.0.0, no arming marker (a launcher restart does not apply an update nobody armed)" % n)
+        st.check(os.path.isdir(os.path.join(root, "update", "staging")), "restart %d: the update is still staged" % n)
+    st.check(all("version=1.0.0" in r for r in s.runs(root)), "only 1.0.0 ever ran (%d start(s))" % len(s.runs(root)))
+
+
+def step_bad_version(ctx, st):
+    real = real_tree(ctx)
+    never = {k: v for k, v in real.items() if not k.startswith("content/data/")}     # the real app starts, but never gets healthy (missing pack)
+    if not ctx.app_dir:                                                                # synthetic tree: a fake app that never reports healthy
+        never = s.version_files("2.0.0", mode="nohealthy", run_ms="60000")
+    root = ri.install("bad", _v1(ctx), "1.0.0")
+    s.stage(root, never, "2.0.0")
+    proc = s.run_launcher(root, ["--launcher-trial-ms=30000"] + SIZE, background=True)
+    result = os.path.join(root, "update", "last-result.txt")
+    poll(lambda: "rolled-back" in s.read(result), 180, 0.5)
+    text = s.read(result)
+    st.check("result rolled-back" in text and "version 2.0.0" in text, "the version that never reported healthy rolled back by itself: %r" % text)
+    time.sleep(3)
+    ri.stop(proc) if proc.poll() is None else None
+    app = os.path.join(root, "app")
+    st.check(s.tree_version(app) == "1.0.0" and s.tree_ok(app, _v1(ctx)), "app\\ is the old version again, complete")
+    bad = s.read(os.path.join(root, "update", "bad-versions.txt"))
+    st.check("2.0.0" in bad, "2.0.0 is marked bad (%r)" % bad.strip())
+    # staged again: the launcher must not apply it
+    s.stage(root, never, "2.0.0")
+    starts = len(s.runs(root))
+    proc = s.run_launcher(root, ["--launcher-trial-ms=30000"] + SIZE, background=True)
+    poll(lambda: len(s.runs(root)) > starts, 60, 0.25)
+    time.sleep(6)
+    ri.stop(proc) if proc.poll() is None else None
+    log = log_of(root)
+    st.check(s.tree_version(app) == "1.0.0" and "event=update.rejected" in log, "staged again: rejected by the launcher, never applied (update.rejected logged)")
+    # the app side (it must not stage a version marked bad) is the update controller of commit 3
+    if not ctx.caps.has("test_hooks", "update_feed", "update_pub"):
+        st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks", "update_feed", "update_pub"),
+                                 "the app's update controller not staging a version marked bad again is 7-INT commit 3")))
+    else:
+        st.note("the app's controller not staging a version marked bad again: covered by feed-delta once the feed offers the bad version (see README)")
+
+
+def _new_tree_copy(ctx, name, version):
+    dst = os.path.join(ctx.work, name)
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(os.path.join(ctx.inst, "app"), dst)
+    with open(os.path.join(dst, "acceptance-marker.txt"), "w") as f:
+        f.write("acceptance %s\n" % version)
+    return dst
+
+
+def _update_run(ctx, st, label, extra_args, expect_version, data):
+    """Runs the installed launcher with the test switches; waits for the update to be confirmed; checks version and settings."""
+    inst = ctx.inst
+    cfg_before = open(os.path.join(data, "config.json"), "rb").read()
+    proc = start_launcher(ctx, inst, data, SIZE + extra_args)
+    result = os.path.join(inst, "update", "last-result.txt")
+    try:
+        ok = poll(lambda: "result confirmed" in s.read(result), 900, 1.0)
+        st.check(ok, "%s: the update was applied and confirmed by the real app (last-result: %r)" % (label, s.read(result)[:120]))
+        st.check(osx.installed_version(inst) == expect_version, "%s: the installed tree says %s (got %s)" % (label, expect_version, osx.installed_version(inst)))
+        st.check(os.path.exists(os.path.join(inst, "app", "acceptance-marker.txt")), "%s: the new file is in app\\" % label)
+    finally:
+        stop_launcher(ctx, proc)
+    cfg_after = open(os.path.join(data, "config.json"), "rb").read()
+    st.check(json.loads(cfg_after).get("mosqueName") == json.loads(cfg_before).get("mosqueName") and json.loads(cfg_after).get("method") == "Auto",
+             "%s: the settings are intact (mosque name and method unchanged)" % label)
+
+
+def _update_prereq(ctx, st, *keys):
+    need = ("test_hooks", "update_pub") + keys
+    if not ctx.caps.has(*need):
+        st.waits(str(hooks.Waits(ctx.caps.missing(*need), "the update controller and its test switches are 7-INT commit 3")))
+        return False
+    return installed_ok(ctx, st)
+
+
+def _throwaway_key(ctx):
+    d = tempfile.mkdtemp(prefix="acc-key-")
+    subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "update", "keygen.py"), "--out-dir", d, "--name", "acc"], check=True, capture_output=True)
+    return d
+
+
+def step_usb_full(ctx, st):
+    if not _update_prereq(ctx, st, "usb_dir"):
+        return
+    key = _throwaway_key(ctx)
+    try:
+        tree = _new_tree_copy(ctx, "usb-new", ctx.version_new)
+        usb = os.path.join(ctx.work, "usb-stick")
+        shutil.rmtree(usb, ignore_errors=True)
+        os.makedirs(usb)
+        subprocess.run([sys.executable, os.path.join(REPO, "tools", "update", "mkupdate.py"), "full", "--app-dir", tree, "--version", ctx.version_new,
+                        "--out", os.path.join(usb, "mithnah-%s-full.mup" % ctx.version_new), "--key", os.path.join(key, "acc.key")], check=True)
+        data = os.path.join(ctx.work, "usb-data")
+        shutil.rmtree(data, ignore_errors=True)
+        seed.write(data)
+        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("usb_dir", usb))
+        _update_run(ctx, st, "USB full package", extra, ctx.version_new, data)
+    finally:
+        shutil.rmtree(key, ignore_errors=True)
+
+
+def step_feed_delta(ctx, st):
+    if not _update_prereq(ctx, st, "update_feed"):
+        return
+    key = _throwaway_key(ctx)
+    try:
+        tree = _new_tree_copy(ctx, "feed-new", ctx.version_new)
+        feed = os.path.join(ctx.work, "feed")
+        shutil.rmtree(feed, ignore_errors=True)
+        os.makedirs(feed)
+        cur = osx.installed_version(ctx.inst)
+        k = os.path.join(key, "acc.key")
+        full = os.path.join(feed, "full.mup")
+        delta = os.path.join(feed, "delta.mup")
+        mk = os.path.join(REPO, "tools", "update", "mkupdate.py")
+        subprocess.run([sys.executable, mk, "full", "--app-dir", tree, "--version", ctx.version_new, "--out", full, "--key", k], check=True)
+        subprocess.run([sys.executable, mk, "delta", "--app-dir", tree, "--base-dir", os.path.join(ctx.inst, "app"), "--base-version", cur, "--version", ctx.version_new,
+                        "--out", delta, "--key", k], check=True)
+        url = lambda p: "file:///" + p.replace("\\", "/").lstrip("/")
+        subprocess.run([sys.executable, mk, "latest", "--full", full, "--full-url", url(full), "--delta", delta, "--delta-url", url(delta),
+                        "--out", os.path.join(feed, "latest.json"), "--key", k], check=True)
+        st.check(os.path.getsize(delta) < os.path.getsize(full), "the delta is smaller than the full package (%d < %d bytes)" % (os.path.getsize(delta), os.path.getsize(full)))
+        data = os.path.join(ctx.work, "feed-data")
+        shutil.rmtree(data, ignore_errors=True)
+        seed.write(data)
+        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("update_feed", feed))
+        _update_run(ctx, st, "delta package from a local feed", extra, ctx.version_new, data)
+    finally:
+        shutil.rmtree(key, ignore_errors=True)
+
+
+def step_no_firewall(ctx, st):
+    if not (osx.IS_WINDOWS and not ctx.wine):
+        return st.skip("needs the real Windows desktop (screenshot, firewall prompt)")
+    if not installed_ok(ctx, st):
+        return
+    info = read_kv(os.path.join(ctx.inst, "install-info.ini"))
+    st.check(info.get("firewall") in ("skipped", "declined", "unconfirmed"), "this run has no firewall rule recorded (install-info.ini firewall=%s)" % info.get("firewall"))
+    rules = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=Mithnah remote (local network)"], capture_output=True, text=True).stdout
+    st.check("Mithnah remote" not in rules, "no Mithnah firewall rule exists on this machine")
+    data = os.path.join(ctx.work, "nofw-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    proc = start_launcher(ctx, ctx.inst, data, SIZE)       # NO test switch: without it a missing rule means the phone server is not started
+    try:
+        time.sleep(30)
+        shot = os.path.join(ctx.shots, "no-firewall-run.png")
+        st.check(osx.desktop_screenshot(shot), "screenshot of the desktop taken (%s)" % os.path.basename(shot))
+        titles = [t for _, t, _ in osx.visible_windows()]
+        st.data["visible_windows"] = titles
+        st.check(not any(re.search(r"Security Alert|Windows Defender Firewall|Firewall", t, re.I) for t in titles), "no firewall dialog is on the desktop (windows: %s)" % titles)
+        lis = [l for l in osx.listeners() if l[2] in set(ri.wall_pids(ctx.inst)) | {proc.pid}]
+        st.check(all(a in ("127.0.0.1", "::1") for a, _, _ in lis), "nothing listens beyond the loopback (listeners of the app: %s)" % lis)
+        st.data["listeners"] = lis
+        # the dialog could not be seen on a runner whose firewall service never prompts: say so
+        st.note("a GitHub runner may never show the prompt; this check can fail, it cannot prove the prompt absent on a real PC")
+    finally:
+        stop_launcher(ctx, proc)
+
+
+def step_screens(ctx, st):
+    if not (osx.IS_WINDOWS and not ctx.wine):
+        return st.skip("needs the real Windows desktop")
+    if not installed_ok(ctx, st):
+        return
+    VK = {"help": 0x70, "settings": 0x72, "library": 0x73, "tracker": 0x74}
+    # 1. the wall itself, from the app's own screenshot switch, at two sizes
+    for size in ("1920x1080", "1280x720"):
+        out = os.path.join(ctx.shots, "wall-%s.png" % size)
+        data = os.path.join(ctx.work, "shot-data-" + size)
+        shutil.rmtree(data, ignore_errors=True)
+        seed.write(data)
+        exe = os.path.join(ctx.inst, "app", "mithnah.exe")
+        subprocess.run([exe, "--data-dir", data, "--size", size, "--screenshot", out, "--exit-after", "6"], timeout=90, capture_output=True)
+        st.check(os.path.exists(out) and os.path.getsize(out) > 10000, "wall %s screenshot written by the app" % size)
+    # 2. first run (onboarding): an empty data folder
+    data = os.path.join(ctx.work, "shot-first-run")
+    shutil.rmtree(data, ignore_errors=True)
+    os.makedirs(data)
+    out = os.path.join(ctx.shots, "first-run-1920x1080.png")
+    subprocess.run([os.path.join(ctx.inst, "app", "mithnah.exe"), "--data-dir", data, "--size", "1920x1080", "--screenshot", out, "--exit-after", "6"], timeout=90, capture_output=True)
+    st.check(os.path.exists(out) and os.path.getsize(out) > 10000, "first-run screen screenshot written by the app")
+    # 3. the overlays, by their keys, captured from the desktop
+    data = os.path.join(ctx.work, "shot-keys")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    proc = start_launcher(ctx, ctx.inst, data, SIZE)
+    try:
+        time.sleep(15)
+        wins = [w for w in osx.visible_windows() if w[0] in set(ri.wall_pids(ctx.inst))]
+        if not wins:
+            st.check(False, "the app's window was found for the key presses")
+            return
+        hwnd = wins[0][2]
+        for name, vk in VK.items():
+            osx.press_key(hwnd, vk)
+            time.sleep(2.5)
+            p = os.path.join(ctx.shots, "overlay-%s.png" % name)
+            st.check(osx.desktop_screenshot(p), "screenshot of the %s screen (F-key %#x), desktop capture" % (name, vk))
+            osx.press_key(hwnd, vk)       # the same key closes it again
+            time.sleep(1.0)
+    finally:
+        stop_launcher(ctx, proc)
+
+
+STEPS = {"install": step_install, "mup-check": step_mup_check, "ten-minutes": step_ten_minutes, "city-weak": step_city_weak, "kill-hang": step_kill_hang,
+         "mid-apply": step_mid_apply, "unarmed": step_unarmed, "bad-version": step_bad_version, "usb-full": step_usb_full, "feed-delta": step_feed_delta,
+         "no-firewall": step_no_firewall, "screens": step_screens}
+TITLES = {"install": "Real installer, silent, no firewall switch", "mup-check": "mup_tool check on the installed tree (ruling 23)",
+          "ten-minutes": "Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy",
+          "city-weak": "First city search under the weak-PC cap (ruling 126)", "kill-hang": "Kill and hang the app: restarted both times",
+          "mid-apply": "Launcher killed at three points mid-apply", "unarmed": "Staged but unarmed update is not applied by a launcher restart",
+          "bad-version": "A version that never reports healthy rolls back, is marked bad, is not applied again",
+          "usb-full": "Full package from a USB-style folder, applied with the real app", "feed-delta": "Delta package from a local feed, applied with the real app",
+          "no-firewall": "No firewall rule: no dialog (ruling 120)", "screens": "Windows screenshots for VIS"}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--installer", default="")
+    ap.add_argument("--install-dir", default="", help="an existing install (default: %%LOCALAPPDATA%%\\Programs\\Mithnah, made by the install step)")
+    ap.add_argument("--app-dir", default="", help="the real app tree for the apply steps (default: <install>\\app)")
+    ap.add_argument("--fake-app", required=True)
+    ap.add_argument("--stopper", default="")
+    ap.add_argument("--work", default="")
+    ap.add_argument("--out", default="out-acc")
+    ap.add_argument("--only", default=",".join(ALL_STEPS))
+    ap.add_argument("--minutes", type=float, default=10)
+    ap.add_argument("--require-all", action="store_true", default=os.environ.get("ACCEPTANCE_REQUIRE_ALL") == "1", help="a step that WAITS FOR COMMIT 3 fails the run (the final SHA)")
+    ap.add_argument("--wine", action="store_true", help="logic test of the scripts under Wine on Linux (stand-in trees); Windows-only steps wait")
+    ap.add_argument("--wine-bin", default="wine")
+    a = ap.parse_args()
+
+    ctx = Ctx()
+    ctx.wine, ctx.wine_bin, ctx.stopper, ctx.minutes = a.wine, a.wine_bin, a.stopper, a.minutes
+    ctx.installer = os.path.abspath(a.installer) if a.installer else ""
+    ctx.inst = os.path.abspath(a.install_dir) if a.install_dir else os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Mithnah")
+    ctx.app_dir = os.path.abspath(a.app_dir) if a.app_dir else (os.path.join(ctx.inst, "app") if not a.wine else "")
+    ctx.out = os.path.abspath(a.out)
+    ctx.shots = os.path.join(ctx.out, "screenshots")
+    os.makedirs(ctx.shots, exist_ok=True)
+    ctx.work = os.path.abspath(a.work) if a.work else tempfile.mkdtemp(prefix="acceptance-")
+    os.makedirs(ctx.work, exist_ok=True)
+    ctx.report = report.Report(ctx.out)
+    refresh(ctx, a.app_dir)
+    # run_installed / run_scenarios read their settings from one namespace
+    s.ARGS = argparse.Namespace(launcher=os.path.join(ctx.inst, "launcher.exe"), fake_app=os.path.abspath(a.fake_app), stopper=os.path.abspath(a.stopper) if a.stopper else "",
+                                wine=a.wine, wine_bin=a.wine_bin, work=ctx.work, app_dir=ctx.app_dir)
+
+    wanted = [x for x in a.only.split(",") if x]
+    for x in wanted:
+        if x not in STEPS:
+            sys.exit("unknown step %s (known: %s)" % (x, ", ".join(ALL_STEPS)))
+    for name in wanted:
+        refresh(ctx, a.app_dir)     # the install step may just have made the app this run talks to
+        print("test switches in the app: %s" % json.dumps(ctx.caps.summary()))
+        st = ctx.report.begin(name, TITLES[name])
+        try:
+            STEPS[name](ctx, st)
+        except hooks.Waits as w:
+            st.waits(str(w))
+        except Exception as e:     # never silent: a crashing step is a failed step
+            import traceback
+            traceback.print_exc()
+            st.check(False, "the step ran to its end (%s: %s)" % (type(e).__name__, e))
+        ctx.report.end(st)
+        if st.status in ("waits", "skip") and os.environ.get("GITHUB_ACTIONS"):
+            print("::warning title=%s::%s - %s" % (name, "WAITS FOR COMMIT 3" if st.status == "waits" else "NOT RUN HERE", "; ".join(st.notes)[:300]))
+    table = ctx.report.write()
+    c = ctx.report.counts()
+    print("\n" + table + "\n\n%d passed, %d failed, %d waiting for commit 3, %d not run here" % (c["pass"], c["fail"], c["waits"], c["skip"]))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write("### Acceptance (%s)\n\n%s\n\n" % (",".join(wanted), table))
+    fail = c["fail"] > 0 or (a.require_all and (c["waits"] > 0 or c["skip"] > 0))
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Playwright (the real phone page) against the REAL app binary on Linux (wave 4, ruling 115).
+
+    QT_QPA_PLATFORM=offscreen python3 tests/acceptance/e2e-app/run_e2e_app.py --app build/app/mithnah [--e2e-node-modules tests/e2e/node_modules]
+
+The app is started offscreen with the test switch of 7-INT commit 3 (tests/acceptance/contract.json), which makes it write its pairing code and port to
+a file in its data folder (ruling 116). The script reads that file and runs specs/real-app.spec.mjs with E2E_APP_URL / E2E_APP_CODE set.
+Exit codes: 0 passed, 1 failed, 3 WAITS FOR COMMIT 3 (the app has no such switch yet: never reported as a pass; the CI step shows it as a warning).
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+from lib import hooks, seed  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--app", required=True)
+    ap.add_argument("--e2e-node-modules", default=os.path.join(HERE, "..", "..", "e2e", "node_modules"))
+    ap.add_argument("--out", default="out-e2e-app")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    caps = hooks.Capabilities(a.app)
+    if not caps.has("test_hooks"):
+        msg = "WAITS FOR COMMIT 3: the app has no switch %s" % ", ".join("--" + n for n in caps.missing("test_hooks"))
+        print(msg)
+        if os.environ.get("GITHUB_ACTIONS"):
+            print("::warning title=e2e-app::" + msg)
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as f:
+                f.write("### e2e-app (Playwright against the real app)\n\n**%s**\n" % msg)
+        return 3
+    link = os.path.join(HERE, "node_modules")
+    if not os.path.exists(link):
+        if not os.path.isdir(a.e2e_node_modules):
+            print("no node_modules for Playwright at %s (run `npm ci` in tests/e2e)" % a.e2e_node_modules)
+            return 1
+        os.symlink(os.path.abspath(a.e2e_node_modules), link)
+    data = tempfile.mkdtemp(prefix="e2e-app-")
+    seed.write(data)
+    env = dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+    proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1280x720"] + caps.test_args(), env=env, stdout=open(os.path.join(a.out, "app.log"), "w"),
+                            stderr=subprocess.STDOUT)
+    try:
+        pf = caps.pairing_file(data)
+        end = time.monotonic() + 60
+        info = None
+        while time.monotonic() < end and info is None:
+            if proc.poll() is not None:
+                print("the app ended before it wrote its pairing file (rc=%s)" % proc.returncode)
+                return 1
+            try:
+                with open(pf, encoding="utf-8") as f:
+                    info = json.load(f)
+            except (OSError, ValueError):
+                time.sleep(0.25)
+        if info is None:
+            print("no pairing file %s within 60 s" % pf)
+            return 1
+        env.update(E2E_APP_URL="http://%s:%d/" % (info.get("host", "127.0.0.1"), info["port"]), E2E_APP_CODE=str(info["code"]))
+        npx = shutil.which("npx") or "npx"
+        rc = subprocess.run([npx, "playwright", "test", "-c", os.path.join(HERE, "playwright.config.mjs")], cwd=HERE, env=env).returncode
+        return 0 if rc == 0 else 1
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(data, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

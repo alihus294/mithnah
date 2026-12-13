@@ -1,0 +1,150 @@
+"""The few operating-system things the acceptance and soak scripts need, for native Windows (CI) and, for the logic tests of the scripts only, Wine on Linux
+(`wine=True`: the same questions answered with signals and pgrep, as tests/integration/app/run_installed.py does). Windows-only parts use ctypes and
+PowerShell; they run for the first time on the Windows runner."""
+import os
+import subprocess
+import sys
+import time
+
+IS_WINDOWS = os.name == "nt"
+
+
+def run(cmd, timeout=120):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def kill_tree(pid, wine=False, pattern=None):
+    """End a process and everything it started, at once (a power cut as far as the launcher can tell)."""
+    if wine:
+        if pattern:
+            subprocess.run(["pkill", "-9", "-f", pattern])
+        return
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+
+
+def kill_pid(pid, wine=False):
+    if wine:
+        import signal
+        os.kill(pid, signal.SIGKILL)
+    else:
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+
+
+def powershell(script, timeout=120):
+    exe = "powershell" if IS_WINDOWS else "pwsh"
+    return run([exe, "-NoProfile", "-NonInteractive", "-Command", script], timeout)
+
+
+def desktop_screenshot(path):
+    """The whole virtual desktop as a PNG (the same capture as tools/ci/footprint.ps1). Returns True when a file was written."""
+    if not IS_WINDOWS:
+        return False
+    ps = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
+          "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
+          "$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size); "
+          "$bmp.Save('%s', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()" % path.replace("'", "''"))
+    try:
+        powershell(ps)
+    except Exception:
+        return False
+    return os.path.exists(path) and os.path.getsize(path) > 2000
+
+
+def visible_windows():
+    """[(pid, title, hwnd)] of every visible top-level window on this desktop (Windows only)."""
+    if not IS_WINDOWS:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    out = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            out.append((pid.value, buf.value, hwnd))
+        return True
+
+    user32.EnumWindows(proto(cb), 0)
+    return out
+
+
+def listeners(pid=None):
+    """[(address, port, pid)] of TCP sockets in LISTENING state (netstat -ano; Windows only)."""
+    if not IS_WINDOWS:
+        return []
+    res = []
+    for line in run(["netstat", "-ano", "-p", "tcp"]).stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0] == "TCP" and parts[3] == "LISTENING":
+            addr, _, port = parts[1].rpartition(":")
+            if pid is None or int(parts[4]) == pid:
+                res.append((addr.strip("[]"), int(port), int(parts[4])))
+    return res
+
+
+def process_counters(pid):
+    """{'ws_mb', 'private_mb', 'gdi', 'user'} of a process (Windows only; None when it cannot be opened)."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t), ("PrivateUsage", ctypes.c_size_t)]
+
+    k32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000 | 0x0400, False, pid)   # QUERY_LIMITED_INFORMATION | QUERY_INFORMATION
+    if not h:
+        return None
+    try:
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+            return None
+        return {"ws_mb": round(pmc.WorkingSetSize / 1048576, 2), "private_mb": round(pmc.PrivateUsage / 1048576, 2),
+                "gdi": user32.GetGuiResources(h, 0), "user": user32.GetGuiResources(h, 1)}
+    finally:
+        k32.CloseHandle(h)
+
+
+def press_key(hwnd, vk):
+    """Bring a window to the front and press one virtual key (keybd_event). Best effort: a CI desktop may refuse the focus change."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.ShowWindow(hwnd, 5)
+    user32.keybd_event(0x12, 0, 0, 0)          # a tap of ALT lets SetForegroundWindow through
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.3)
+    user32.keybd_event(vk, 0, 0, 0)
+    time.sleep(0.05)
+    user32.keybd_event(vk, 0, 2, 0)
+    return True
+
+
+def children_of(pid):
+    """Process ids whose parent is `pid` (Windows: CIM)."""
+    if not IS_WINDOWS:
+        return []
+    r = powershell("Get-CimInstance Win32_Process -Filter 'ParentProcessId=%d' | ForEach-Object { $_.ProcessId }" % pid)
+    return [int(x) for x in r.stdout.split()]
+
+
+def installed_version(install_dir):
+    try:
+        with open(os.path.join(install_dir, "app", ".mithnah-tree"), encoding="utf-8") as f:
+            return f.read().splitlines()[1].split(" ", 1)[1]
+    except (OSError, IndexError):
+        return None
