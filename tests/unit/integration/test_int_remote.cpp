@@ -893,11 +893,20 @@ private slots:
             ov.idleCheck();
             QVERIFY2(ov.isOpen(slideshow), qPrintable(QString::number(i)));
         }
+        // a settings panel opened over the slideshow is not kept by the phone's page turns: it closes at 10 minutes
+        const QString settingsId = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(ov.open(settingsId));
+        for (int i = 0; i < 4; ++i) {
+            *clock += 3 * 60000;
+            QCOMPARE(phone.ask(QStringLiteral("slideshow.next")), QStringLiteral("ack"));
+            ov.idleCheck();
+        }
+        QTRY_VERIFY(!ov.isOpen(settingsId));
+        QVERIFY(ov.isOpen(slideshow));
         *clock += wallContent;   // the phone stopped: 3 h later it closes
         ov.idleCheck();
         QTRY_VERIFY(!ov.isOpen(slideshow));
         // a settings panel left open is not kept by a phone's announcement edit
-        const QString settingsId = QString::fromLatin1(shell::ids::kSettings);
         QVERIFY(ov.open(settingsId));
         *clock += ov.idlePolicy().panelMs - 60000;
         QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "x"}}), QStringLiteral("ack"));

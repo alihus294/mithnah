@@ -1,5 +1,7 @@
 #include "integration/phone_remote.h"
 
+#include <QSet>
+
 #include "integration/strings_ar.h"
 #include "settings/hub.h"
 #include "shell/toast_host.h"
@@ -110,9 +112,19 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
     time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);
     connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
     // Ruling 146: a phone driving the open slideshow or tracker (a lecture from the phone) is input for the idle close; no other phone
-    // command is, so a phone never keeps a forgotten panel open on the wall.
+    // command is, so a phone never keeps a forgotten panel open on the wall. Only while that screen is the top one: noteActivity() counts
+    // for every overlay, and a settings panel or PIN pad left open over the slideshow must still close.
     connect(server_.get(), &remote::RemoteServer::commandApplied, this, [this](const QString& type) {
-        if (type.startsWith(QLatin1String("slideshow.")) || type.startsWith(QLatin1String("tracker."))) d_.host->overlays().noteActivity();
+        static const QSet<QString> kSlideshow = {QStringLiteral("slideshow.next"), QStringLiteral("slideshow.prev"), QStringLiteral("slideshow.first"),
+                                                 QStringLiteral("slideshow.last"), QStringLiteral("slideshow.goto"), QStringLiteral("slideshow.blank")};
+        static const QSet<QString> kTracker = {QStringLiteral("tracker.next"), QStringLiteral("tracker.prev"), QStringLiteral("tracker.reset"),
+                                               QStringLiteral("tracker.setRakahs")};
+        shell::OverlayManager& ov = d_.host->overlays();
+        const shell::Overlay* top = ov.top();
+        if (!top) return;
+        const QString id = top->overlayId();
+        if ((id == QLatin1String(shell::ids::kSlideshow) && kSlideshow.contains(type)) || (id == QLatin1String(shell::ids::kTracker) && kTracker.contains(type)))
+            ov.noteActivity();
     });
     if (controller_) {
         // What the phone shows of the wall. Not the clock and the countdown: the phone runs its own from serverTimeUtcMs.

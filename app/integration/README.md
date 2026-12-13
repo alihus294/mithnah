@@ -92,8 +92,8 @@ logo copy and the exports of the settings screen (all need the operator).
   prompt (ruling 141). The arming waits for the next quiet moment of the same window.
 - Panels close after 10 minutes without input, the slideshow and the tracker after 3 hours (ruling 146, `shell::OverlayManager`), so a
   panel left open does not hold off the night's restart for good. The integration's idle blocker stops every idle close while a USB
-  question or the consent prompt is open. A phone command that acts on the open slideshow or tracker (`slideshow.*`, `tracker.*`, carried
-  out) calls `noteActivity()`, so a lecture driven from the phone is not cut; no other phone command does, so a phone never keeps a
+  question or the consent prompt is open. A phone command that moves the open slideshow or marks the tracker (next, prev, first, last, goto,
+  blank; tracker next, prev, reset, setRakahs; carried out, and only while that screen is the top overlay) calls `noteActivity()`, so a lecture driven from the phone is not cut; no other phone command does, so a phone never keeps a
   forgotten panel open (the custom-content editor with unsaved text blocks its own close).
 
 ## Test hooks (ruling 128)
