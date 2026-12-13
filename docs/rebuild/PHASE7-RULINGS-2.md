@@ -686,3 +686,17 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - The runner records in the table that X differs from f04963a only by `docs/` and `tests/soak/request-*.txt`, with the `git diff --stat` output as proof.
 
 218. **Ruling 212 amended:** commits that touch only `tests/soak/request-*.txt` (adding or deleting a request) are allowed after the evidence SHA like `docs/` commits, with no redo. Deleting the request file afterwards is one of these. Anything else under `tests/` still needs a new evidence SHA.
+
+219. **Move the evidence SHA; do not split it.** Soak B has not run yet, so moving costs only machine time. Soak B is not rerun on X (d26c7a4). After the soak A fix, the new SHA Y carries every row of ruling 213, both soaks included.
+
+220. **Soak A (pairing screen never opened at soak speed, run 49168510973): diagnose before fixing, owner P (builder, sonnet/high).** P owns `tests/soak` and `lib.pairing_ui`.
+     - First question, answered with evidence: is this the script, or the app under an accelerated clock? First suspect (a guess, not a finding): the idle close of ruling 146 firing at once under soak speed.
+     - **Script or test-clock effect on idle timers:** P fixes it under `tests/soak` (or makes input-idle timers follow real time under `--test-clock-speed`, acceptance-build-only code). R-3 continued reads the diff.
+     - **The app misbehaves in a way a real wall could hit** (for example a real clock jump closing or blocking a screen): back to the director before any fix; owner U1 or 7-INT by file, with CR-2 continued.
+     - Memory flat at 89.4 MB over the span is noted; the row is not green until the pairing and phone-clock steps pass.
+
+221. **Flakes: one rerun of a failed job on the same SHA is allowed as evidence,** listed in the table with its cause. A second failure of the same job is real.
+     - **Xvfb race in e2e-app** («could not connect to display :99»): P adds a wait for the display before the app starts, in the same commit as the soak fix.
+     - **`test_remote_flood` on linux-najaf:** rerun accepted for now. If it fails again on Y, CR-1's reviewer is continued on it.
+
+222. **Then:** the fix plus a fresh soak request is pushed as Y; `ci` and soak A run on Y; soak B is rerun once Y's `ci` is green; the runner fills the table from Y only; FINAL follows as in ruling 215.
