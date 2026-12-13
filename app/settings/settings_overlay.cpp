@@ -248,7 +248,7 @@ void SettingsOverlay::present(const common::Error& e) {
         {codes::kLocked, Str::ErrLocked},        {codes::kFile, Str::ErrFile},           {codes::kImportInvalid, Str::ImportInvalid},
         {codes::kImportNewer, Str::ImportNewer}, {codes::kImportOld, Str::ImportOld},   {codes::kImportTooBig, Str::ImportTooBig},
         {codes::kLogoNotPng, Str::LogoNotPng},   {codes::kLogoTooBig, Str::LogoTooBig}, {codes::kUnknownRow, Str::ErrSave},
-        {codes::kClockUnavailable, Str::ErrClock}, {codes::kImportNoTables, Str::ImportNoTables},
+        {codes::kClockUnavailable, Str::ErrClock}, {codes::kImportNoTables, Str::ImportNoTables}, {codes::kImportMarker, Str::ImportWriteFirst},
     };
     for (const Local& l : local) {
         if (e.code == l.code) {

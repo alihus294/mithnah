@@ -384,13 +384,15 @@ common::Status LibraryService::writeBackupFiles(const BackupData& data) {
     return s;
 }
 
-common::Result<LibraryService::BackupData> LibraryService::restoreBackup(const BackupData& next) {
+common::Result<LibraryService::BackupData> LibraryService::restoreBackup(const BackupData& next, bool* rolledBack) {
+    if (rolledBack) *rolledBack = true;   // refused before any write: nothing to put back
     if (const common::Status s = canRestoreBackup(); !s.ok()) return s.error();
     BackupData before;
     for (int t = 0; t < kTabCount; ++t) before.tabs[static_cast<size_t>(t)] = custom_.items(tabOf(t));
     before.favourites = prefs_.prefs().favourites;
     if (const common::Status s = writeBackupFiles(next); !s.ok()) {
-        putBackBackup(before);   // the first write may have gone through: the old items back (best effort; the error shown is the first one)
+        const common::Status back = putBackBackup(before);   // the first write may have gone through: the old items back (the error shown is the first one)
+        if (rolledBack) *rolledBack = back.ok();
         return s.error();
     }
     return before;

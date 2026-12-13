@@ -8,7 +8,7 @@
 
 namespace mithnah::settings {
 
-PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets), kind_(kind), check_(new shell::PinCheck(secrets)) {
+PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets), kind_(kind), worker_(new security::PinWorker(secrets)) {
     switch (secrets_->pinState()) {
         case security::PinState::NotSet:
             if (kind_ == Kind::Clear) {
@@ -42,7 +42,11 @@ QString PinFlow::doneText() const {
 
 PinFlow::~PinFlow() = default;
 
-void PinFlow::cancel() { check_->cancel(); }
+void PinFlow::cancel() {
+    worker_->cancel();
+    current_.clear();
+    new_.clear();
+}
 
 void PinFlow::fail(const security::PinResult& r) {
     message_ = r.outcome == security::PinOutcome::Unavailable ? shell::secretsUnavailableMessage(secrets_) : messageForPinResult(r);
@@ -55,22 +59,7 @@ void PinFlow::fail(const security::PinResult& r) {
     stage_ = retryable ? (stage_ == Stage::Current ? Stage::Current : Stage::New) : Stage::Failed;
 }
 
-void PinFlow::currentGranted(const QString& pin) {
-    current_ = pin;
-    if (kind_ == Kind::Clear) {
-        const security::PinResult c = secrets_->clearPin(current_);
-        if (c.granted()) {
-            stage_ = Stage::Done;
-            current_.clear();
-        } else {
-            fail(c);
-        }
-    } else {
-        stage_ = Stage::New;
-    }
-}
-
-void PinFlow::advance(const QString& pin) {
+bool PinFlow::advance(const QString& pin) {
     switch (stage_) {
         case Stage::New:
             if (!security::isValidPinFormat(pin)) {
@@ -80,47 +69,23 @@ void PinFlow::advance(const QString& pin) {
             new_ = pin;
             stage_ = Stage::Confirm;
             break;
-        case Stage::Confirm: {
+        case Stage::Confirm:
             if (pin != new_) {
                 message_ = str(Str::FlowMismatch);
                 new_.clear();
                 stage_ = Stage::New;
                 break;
             }
-            const security::PinResult r = secrets_->setPin(new_, current_);
-            current_.clear();
-            new_.clear();
-            if (r.granted()) {
-                stage_ = Stage::Done;
-            } else {
-                fail(r);
-                if (stage_ == Stage::Current) stage_ = Stage::New;
-            }
-            break;
-        }
+            return false;
         case Stage::Current:
         case Stage::Done:
         case Stage::Failed: break;
     }
-}
-
-PinFlow::Stage PinFlow::submit(const QString& rawPin) {
-    if (finished()) return stage_;
-    const QString pin = shell::PinPad::normalizeDigits(rawPin);
-    if (pin.size() < security::kPinMinDigits) return stage_;
-    message_.clear();
-    if (stage_ == Stage::Current) {
-        const security::PinResult r = secrets_->authorize(pin);
-        if (!r.granted()) fail(r);
-        else currentGranted(pin);
-    } else {
-        advance(pin);
-    }
-    return stage_;
+    return true;
 }
 
 void PinFlow::submitAsync(const QString& rawPin, std::function<void(Stage)> done) {
-    check_->cancel();
+    worker_->cancel();
     if (finished()) {
         if (done) done(stage_);
         return;
@@ -131,14 +96,42 @@ void PinFlow::submitAsync(const QString& rawPin, std::function<void(Stage)> done
         return;
     }
     message_.clear();
-    if (stage_ != Stage::Current) {
-        advance(pin);
+    if (stage_ == Stage::Current) {
+        if (kind_ == Kind::Clear) {
+            // one job: the store checks the current PIN again inside the clear (core's own rule), counted once
+            worker_->removePin(pin, [this, done = std::move(done)](const security::PinResult& r) {
+                if (r.granted()) stage_ = Stage::Done;
+                else fail(r);
+                current_.clear();
+                if (done) done(stage_);
+            });
+        } else {
+            worker_->checkPin(pin, [this, pin, done = std::move(done)](const security::PinResult& r) {
+                if (!r.granted()) {
+                    fail(r);
+                } else {
+                    current_ = pin;
+                    stage_ = Stage::New;
+                }
+                if (done) done(stage_);
+            });
+        }
+        return;
+    }
+    if (advance(pin)) {
         if (done) done(stage_);
         return;
     }
-    check_->start(pin, [this, pin, done = std::move(done)](const security::PinResult& r) {
-        if (!r.granted()) fail(r);
-        else currentGranted(pin);
+    // Confirm matched: the store writes it (it checks the current PIN once more and hashes the new one), off the UI thread
+    worker_->changePin(new_, current_, [this, done = std::move(done)](const security::PinResult& r) {
+        current_.clear();
+        new_.clear();
+        if (r.granted()) {
+            stage_ = Stage::Done;
+        } else {
+            fail(r);
+            if (stage_ == Stage::Current) stage_ = Stage::New;
+        }
         if (done) done(stage_);
     });
 }

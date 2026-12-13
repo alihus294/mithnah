@@ -50,7 +50,7 @@ GateStatus PinGate::probe() {
     return s;
 }
 
-PinGate::PinGate(security::SecretsStore* secrets) : secrets_(secrets), check_(new shell::PinCheck(secrets)) {}
+PinGate::PinGate(security::SecretsStore* secrets) : secrets_(secrets), worker_(new security::PinWorker(secrets)) {}
 
 PinGate::~PinGate() = default;
 
@@ -70,27 +70,19 @@ GateStatus PinGate::statusOf(const security::PinResult& r) const {
     return s;
 }
 
-void PinGate::cancel() { check_->cancel(); }
+void PinGate::cancel() { worker_->cancel(); }
 
 void PinGate::attemptAsync(const QString& rawPin, Done done) {
-    check_->cancel();
+    worker_->cancel();
     const GateStatus now = probe();
     const QString pin = shell::PinPad::normalizeDigits(rawPin);
     if (now.kind != GateStatus::Kind::NeedPin || pin.size() < security::kPinMinDigits) {   // Open meanwhile, Unavailable, or still being typed
         if (done) done(now);
         return;
     }
-    check_->start(pin, [this, done = std::move(done)](const security::PinResult& r) {
+    worker_->checkPin(pin, [this, done = std::move(done)](const security::PinResult& r) {
         if (done) done(statusOf(r));
     });
-}
-
-GateStatus PinGate::attempt(const QString& rawPin) {
-    GateStatus now = probe();
-    if (now.kind != GateStatus::Kind::NeedPin) return now;  // Open (the PIN was removed meanwhile) or Unavailable
-    const QString pin = shell::PinPad::normalizeDigits(rawPin);
-    if (pin.size() < security::kPinMinDigits) return now;
-    return statusOf(secrets_->authorize(pin));
 }
 
 GateStatus PinGate::retry() {

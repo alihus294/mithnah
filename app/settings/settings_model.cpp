@@ -6,7 +6,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <algorithm>
 
@@ -21,6 +20,7 @@
 #include "legacy_import/errors.h"
 #include "library/content_paths.h"
 #include "library/library_service.h"
+#include "settings/restore_marker.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::settings {
@@ -685,7 +685,7 @@ common::Status SettingsModel::undo() {
 // ---- logo ------------------------------------------------------------------------------------------------------------------------
 
 QString SettingsModel::logoPath() const { return env_.dataDir + QStringLiteral("/logo.png"); }
-bool SettingsModel::hasLogo() const { return QFileInfo::exists(logoPath()); }
+bool SettingsModel::hasLogo() const { return ops().exists(logoPath()); }
 
 common::Status SettingsModel::setLogo(const QString& pngFile) {
     if (const common::Status l = locked(); !l.ok()) return l;
@@ -696,14 +696,14 @@ common::Status SettingsModel::setLogo(const QString& pngFile) {
     static const char magic[8] = {char(0x89), 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     if (bytes.size() < 8 || bytes.left(8) != QByteArray(magic, 8)) return fail(codes::kLogoNotPng, "not a PNG");
     QDir().mkpath(env_.dataDir);
-    QSaveFile out(logoPath());
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return fail(codes::kFile, "cannot write the logo");
+    // the atomic, synced write (ruling 119): a failure leaves the old logo whole
+    if (!writeFileAtomically(ops(), logoPath(), bytes).ok()) return fail(codes::kFile, "cannot write the logo");
     return common::Status();
 }
 
 common::Status SettingsModel::removeLogo() {
     if (const common::Status l = locked(); !l.ok()) return l;
-    if (hasLogo() && !QFile::remove(logoPath())) return fail(codes::kFile, "cannot remove the logo");
+    if (hasLogo() && !ops().remove(logoPath()).ok()) return fail(codes::kFile, "cannot remove the logo");
     return common::Status();
 }
 
@@ -727,21 +727,12 @@ common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (!QFileInfo(dir).isDir()) return common::Result<QString>::failure(codes::kFile, "destination folder missing");
     QString path = dir + QStringLiteral("/mithnah-settings-") + stamp + QStringLiteral(".json");
-    QSaveFile out(path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) return common::Result<QString>::failure(codes::kFile, "cannot write the export");
+    // the atomic, synced write (ruling 119): a failed export never leaves a half file, and an earlier file of the same name stays whole
+    if (!writeFileAtomically(ops(), path, bytes).ok()) return common::Result<QString>::failure(codes::kFile, "cannot write the export");
     return path;
 }
 
 namespace {
-
-/// How the old app read a schemaVersion: JavaScript's Number(x) || 0. A string such as "2" is a version, as in the first-run import.
-double legacyVersion(const QJsonValue& v) {
-    if (v.isDouble()) return v.toDouble();
-    if (!v.isString()) return 0;
-    bool ok = false;
-    const double d = v.toString().trimmed().toDouble(&ok);
-    return ok ? d : 0;
-}
 
 QByteArray readContentFile(const QString& path) {
     QFile f(path);
@@ -763,12 +754,12 @@ QStringList marjaIdsOf(const QByteArray& json) {
 common::Status SettingsModel::importConfig(const QString& file) {
     lastNotices_.clear();
     if (const common::Status l = locked(); !l.ok()) return l;
-    QFile in(file);
-    if (!in.open(QIODevice::ReadOnly)) return fail(codes::kFile, "cannot open the import file");
-    const qint64 fileSize = in.size();
+    if (const QFileInfo info(file); info.exists() && info.size() > kMaxBackupBytes) return fail(codes::kImportTooBig, "import file too large");   // before it is read
+    auto read = ops().readAll(file);   // the file is only ever read
+    if (!read.ok()) return fail(codes::kFile, "cannot open the import file");
+    const QByteArray bytes = read.value();
+    const qint64 fileSize = bytes.size();
     if (fileSize > kMaxBackupBytes) return fail(codes::kImportTooBig, "import file too large");
-    const QByteArray bytes = in.readAll();   // the file is only ever read
-    in.close();
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isObject())
@@ -781,17 +772,12 @@ common::Status SettingsModel::importConfig(const QString& file) {
     Config next;
     if (format.isEmpty() && !cfg.contains(QStringLiteral("format"))) {
         // A settings file of the old app has no marker of its own; a bare config of this app has schema 3 and no location/method pair.
-        QJsonObject shaped = cfg;
-        const QJsonValue version = cfg.value(QStringLiteral("schemaVersion"));
-        if (version.isString()) shaped.insert(QStringLiteral("schemaVersion"), legacyVersion(version));
-        if (legacy_import::isLegacyExport(shaped)) {
+        if (legacy_import::isLegacyExport(cfg)) {   // a string schemaVersion included (core, ruling 109)
             const library::ContentPaths paths = env_.library ? env_.library->paths() : library::defaultContentPaths();
             const auto cities = legacy_import::CityIndex::fromJson(readContentFile(paths.data(QStringLiteral("cities.json"))));
             const QStringList marjas = marjaIdsOf(readContentFile(paths.data(QStringLiteral("marjas.json"))));
             if (!cities.ok() || marjas.isEmpty()) return fail(codes::kImportNoTables, "the city or marja table is missing");
-            // a string version goes in as the number the old app made of it (this copy only: the file itself is never written)
-            const QByteArray forParser = version.isString() ? QJsonDocument(shaped).toJson(QJsonDocument::Compact) : bytes;
-            const auto mapped = legacy_import::importLegacyExport(forParser, {cities.value(), marjas}, env_.config->config());
+            const auto mapped = legacy_import::importLegacyExport(bytes, {cities.value(), marjas}, env_.config->config());
             if (!mapped.ok()) {
                 const std::string& code = mapped.error().code;
                 if (code == legacy_import::kErrTooLarge) return fail(codes::kImportTooBig, "import file too large");
@@ -842,17 +828,27 @@ common::Status SettingsModel::finishImport(Config next, std::optional<library::L
     }
     // The writes: the own items and favourites first (undone if the next one fails), the config last (it clears the undo list and it is
     // what the screen shows). A power cut between them leaves the new items beside the old settings; running the import again completes it.
+    // Three files are written one after the other, and no journal covers them together: a marker file is written before the first write and
+    // removed after the last (ruling 110). It stays when the state is not known to be whole (a cut, or a put-back that failed too): the wall
+    // then says the restore did not finish and the operator runs it again. Only a restore of the own items needs it: the config alone is one
+    // atomic write.
     std::optional<library::LibraryService::BackupData> before;
     if (libraryData) {
-        auto done = env_.library->restoreBackup(*libraryData);
-        if (!done.ok()) return done.error();
+        if (!writeRestoreMarker(ops(), env_.dataDir).ok()) return fail(codes::kImportMarker, "cannot write the restore marker");
+        bool rolledBack = false;
+        auto done = env_.library->restoreBackup(*libraryData, &rolledBack);
+        if (!done.ok()) {
+            if (rolledBack) removeRestoreMarker(ops(), env_.dataDir);
+            return done.error();
+        }
         before = std::move(done).value();
     }
     const auto r = env_.config->replaceAll(next, config::Origin::Import);
     if (!r.ok()) {
-        if (before) env_.library->putBackBackup(*before);
+        if (before && env_.library->putBackBackup(*before).ok()) removeRestoreMarker(ops(), env_.dataDir);
         return common::Status::failure(r.error().code, r.error().message);
     }
+    if (libraryData) removeRestoreMarker(ops(), env_.dataDir);
     return common::Status();
 }
 

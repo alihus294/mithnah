@@ -317,6 +317,15 @@ private slots:
         f.key(Qt::Key_Left);
         QCOMPARE(snap().rakah, 2);
     }
+    void theCloseControlIsTheWordNotACross() {   // ruling 111: one style on every screen
+        startWall();
+        openTracker();
+        const QRect r = ov()->closeRect();
+        QVERIFY2(r.width() > r.height(), "a button wide enough for the word, not a square for a cross");
+        QCOMPARE(tracker::strings::close(), QStringLiteral("إغلاق"));
+        QVERIFY2(!r.intersects(ov()->modeRect()), "the mode button and the close button do not overlap");
+    }
+
     void buttonsAreCommands() {
         startWall();
         st().trackerSetRakahs(4);

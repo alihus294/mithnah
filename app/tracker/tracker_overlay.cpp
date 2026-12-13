@@ -32,12 +32,6 @@ void chevron(QPainter* p, const QRectF& box, bool pointsLeft, const QColor& c) {
     path.lineTo(cx - s * w / 2, cy + h / 2);
     p->drawPath(path);
 }
-void cross(QPainter* p, const QRectF& r, const QColor& c) {
-    p->setPen(QPen(c, std::max(3.0, r.width() / 10), Qt::SolidLine, Qt::RoundCap));
-    const QRectF q = r.adjusted(r.width() * 0.3, r.height() * 0.3, -r.width() * 0.3, -r.height() * 0.3);
-    p->drawLine(q.topLeft(), q.bottomRight());
-    p->drawLine(q.topRight(), q.bottomLeft());
-}
 }  // namespace
 
 const shell::KeyMap& TrackerOverlay::helpKeys() {
@@ -331,7 +325,7 @@ TrackerOverlay::Layout TrackerOverlay::layout() const {
     const int pw = n > 0 ? (inner - (n - 1) * gap) / n : inner;
     for (int i = 0; i < n; ++i) l.presets[i] = QRect(width() - margin - (i + 1) * pw - i * gap, barTop, pw, ctlS);   // first preset at the right
     const int rowY = barTop + ctlS + gap;
-    l.close = QRect(width() - margin - ctl, rowY, ctl, ctl);
+    l.close = QRect(width() - margin - static_cast<int>(m.px(150)), rowY, static_cast<int>(m.px(150)), ctl);   // the word «إغلاق» (ruling 111)
     const int modeW = static_cast<int>(m.px(330));
     l.mode = QRect(l.close.left() - gap - modeW, rowY, modeW, ctl);
     const int btnW = static_cast<int>(m.px(200));
@@ -451,10 +445,7 @@ void TrackerOverlay::paintEvent(QPaintEvent*) {
     button(l.reset, strings::reset(), false, tracking, smallPx);
     chevron(&p, QRectF(l.next.left() + 8, l.next.top(), l.next.height() * 0.7, l.next.height()), true, tracking ? pal.textPrimary : pal.textFaint);
     chevron(&p, QRectF(l.prev.right() - 8 - l.prev.height() * 0.7, l.prev.top(), l.prev.height() * 0.7, l.prev.height()), false, tracking ? pal.textPrimary : pal.textFaint);
-    p.setPen(QPen(pal.hairlineBright, 2));
-    p.setBrush(pal.bgSurface);
-    p.drawRoundedRect(l.close, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-    cross(&p, QRectF(l.close), pal.textPrimary);
+    button(l.close, strings::close(), false, true, smallPx);
     if (imamEmpty_) {
         text::TextStyle hs = text::uiStyle(smallPx, pal.textMuted);
         hs.align = Qt::AlignRight;

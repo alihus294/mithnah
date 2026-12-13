@@ -1,7 +1,9 @@
 // Setting, changing and removing the settings PIN (old defect 3 of spec-renderer-2.md: the UI sent only {pin}, the main process wanted
 // the current PIN, the error was swallowed and the toggle lied). The rules here:
-//  - changing or removing needs the CURRENT PIN, checked first (counted attempt, SecretsStore::authorize) and again by setPin/clearPin
+//  - changing or removing needs the CURRENT PIN, checked first (counted attempt, PinWorker::checkPin) and again by the store's own commit
 //    (core's own rule), so even a UI bug cannot change a PIN without it;
+//  - nothing here hashes on the UI thread (phase 7 ruling 108): the check of the current PIN, the set/change and the clear all run through
+//    security::PinWorker, the one place where app/ touches a PIN hash;
 //  - the new PIN is typed twice; a mismatch starts the new-PIN step again, nothing is written;
 //  - the outcome is the store's: on any failure the stage shows the catalogue message and the caller re-reads pinState() for what to show.
 // No widgets here (the dialog in dialogs.h paints it); the PIN strings live only in this object for the length of the flow.
@@ -13,7 +15,7 @@
 #include <memory>
 
 #include "security/secrets_store.h"
-#include "shell/pin_check.h"
+#include "security/pin_worker.h"
 
 namespace mithnah::settings {
 
@@ -36,32 +38,29 @@ public:
     QString doneText() const;
     bool finished() const { return stage_ == Stage::Done || stage_ == Stage::Failed; }
 
-    /// The PIN typed at the current stage (digits of any script). Returns the stage afterwards. A PIN shorter than 4 digits is ignored.
-    /// Everything on the calling thread (tests, tools); the screen uses submitAsync.
-    Stage submit(const QString& pin);
-    /// As submit(), but the check of the CURRENT PIN runs off the UI thread through shell::PinCheck (phase 7 rulings 4, 67, 68): `done(stage)` is
-    /// called once, on the UI thread, before this returns for the stages that need no check, later for the current-PIN step, and never after
-    /// cancel() or after the flow is gone. The one thing that stays on the calling thread is the store's own final write (setPin, clearPin:
-    /// each checks the current PIN again and hashes the new one, about one to two seconds on a weak PC). Core offers no split for them, so
-    /// the screen paints its "checking" state first and keeps it up; see the report for what core would have to offer.
+    /// The PIN typed at the current stage (digits of any script); a PIN shorter than 4 digits is ignored. `done(stage)` is called once, on the UI
+    /// thread: before this returns for the steps that need no worker (typing the new PIN, a mismatch), later for the current-PIN check, the
+    /// set/change and the clear (PinWorker: PBKDF2 off the UI thread, the store's commit back on it), and never after cancel() or after the flow
+    /// is gone. The screen paints "checking" before it calls this. A late result is dropped: nothing is counted or changed for it.
     void submitAsync(const QString& pin, std::function<void(Stage)> done);
-    /// Drops a check that is still out (the screen closed): nothing is counted for it and `done` is never called.
+    /// Drops the job that is still out (the screen closed): nothing is counted or changed for it and `done` is never called.
     void cancel();
-    /// A current-PIN check is waiting for its worker.
-    bool checking() const { return check_ && check_->running(); }
+    /// A worker result is awaited (a check, a set/change or a clear).
+    bool checking() const { return worker_ && worker_->running(); }
+    /// Tests only: runs on the worker thread before its work (to hold it). Set while idle.
+    void setWorkerHook(std::function<void()> hook) { worker_->setWorkerHook(std::move(hook)); }
 
 private:
     void fail(const security::PinResult& r);
-    /// What follows a current PIN that the store has just granted (the clear, or the move to the new-PIN step).
-    void currentGranted(const QString& pin);
-    /// The New and Confirm steps (no check involved); `pin` is normalised and long enough.
-    void advance(const QString& pin);
+    /// The New step and a Confirm that does not match (no worker involved); `pin` is normalised and long enough. False: Confirm matches and
+    /// the store must write it (changePin).
+    bool advance(const QString& pin);
 
     security::SecretsStore* secrets_;
     Kind kind_;
     Stage stage_ = Stage::Current;
     QString message_;
-    std::unique_ptr<shell::PinCheck> check_;
+    std::unique_ptr<security::PinWorker> worker_;
     QString current_;
     QString new_;
 };

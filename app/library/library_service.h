@@ -148,7 +148,8 @@ public:
     /// Replaces the own items and the favourites by `next`, or changes nothing: the items file first (one durable write, replaced whole,
     /// not merged), then the favourites; when the second write fails the first is put back. Returns what was there before, for the caller
     /// that goes on to a third write (the config) and must undo these two if that one fails.
-    common::Result<BackupData> restoreBackup(const BackupData& next);
+    /// `rolledBack` (optional) is set on failure: true when the earlier state is known to be whole again (the put-back succeeded).
+    common::Result<BackupData> restoreBackup(const BackupData& next, bool* rolledBack = nullptr);
     /// Puts `previous` back (the undo of restoreBackup); the same two writes.
     common::Status putBackBackup(const BackupData& previous);
 

@@ -71,7 +71,7 @@ struct SettingsFixture : ShellFixture {
     /// A model on the live services, as the screen builds it (not unlocked).
     settings::ModelEnv env() {
         return settings::ModelEnv{&rt->config(), &rt->secrets(), &clock, hub, dir.path(), [this] { return rt->host().timeSource(); },
-                                  mithnah::library::LibraryService::find(&win())};
+                                  mithnah::library::LibraryService::find(&win()), &rt->fileOps()};
     }
 };
 

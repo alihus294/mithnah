@@ -659,6 +659,13 @@ private slots:
         QVERIFY(st().slideshow().active());
         QVERIFY(!lib());
     }
+    void theCloseControlIsTheWordNotACross() {   // ruling 111: one style on every screen
+        startWall();
+        openLib();
+        const QRect r = lib()->closeRect();
+        QVERIFY2(r.width() > r.height(), "a button wide enough for the word, not a square for a cross");
+        QCOMPARE(library::strings::close(), QStringLiteral("إغلاق"));
+    }
     void closeButtonAndToggleKeyCloseEvenWithTextInTheSearch() {
         startWall();
         openLib();

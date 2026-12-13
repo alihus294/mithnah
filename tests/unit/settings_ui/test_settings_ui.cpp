@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QSignalSpy>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -27,6 +28,7 @@
 #include "settings/file_chooser.h"
 #include "settings/pin_flow.h"
 #include "settings/pin_gate.h"
+#include "settings/restore_marker.h"
 #include "settings/time_confirm.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
@@ -72,6 +74,12 @@ public:
 void submitGate(SettingsOverlay* s, const QString& pin) {
     s->submitGatePin(pin);
     QTRY_VERIFY_WITH_TIMEOUT(!s->gatePanel()->checking(), 20000);
+}
+/// One step of a PinFlow, through the worker like the screen does it: returns when `done` has come back on this thread.
+void submitFlow(PinFlow& flow, const QString& pin) {
+    bool answered = false;
+    flow.submitAsync(pin, [&answered](PinFlow::Stage) { answered = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(answered, 20000);
 }
 void submitDialog(PinFlowDialog* d, const QString& pin) {
     d->submit(pin);
@@ -119,6 +127,13 @@ QByteArray everythingUnder(const QString& dir) {
 QByteArray readAll(const QString& path) {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+static QString pngFile(const QTemporaryDir& d, const char* name, char fill) {
+    QFile file(d.path() + QLatin1Char('/') + QLatin1String(name));
+    if (!file.open(QIODevice::WriteOnly)) qFatal("png");
+    file.write(QByteArray::fromHex("89504e470d0a1a0a") + QByteArray(64, fill));
+    return file.fileName();
 }
 
 struct BackupRig {
@@ -543,13 +558,13 @@ private slots:
 
         PinFlow set(&f.secrets(), PinFlow::Kind::Set);
         QCOMPARE(set.stage(), PinFlow::Stage::New);
-        set.submit(QStringLiteral("2468"));
+        submitFlow(set, QStringLiteral("2468"));
         QCOMPARE(set.stage(), PinFlow::Stage::Confirm);
-        set.submit(QStringLiteral("2469"));  // mismatch: back to the first entry, nothing set
+        submitFlow(set, QStringLiteral("2469"));  // mismatch: back to the first entry, nothing set
         QCOMPARE(set.stage(), PinFlow::Stage::New);
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
-        set.submit(QStringLiteral("2468"));
-        set.submit(QStringLiteral("2468"));
+        submitFlow(set, QStringLiteral("2468"));
+        submitFlow(set, QStringLiteral("2468"));
         QCOMPARE(set.stage(), PinFlow::Stage::Done);
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
         QVERIFY(ids().contains(QStringLiteral("pin.change")));
@@ -558,22 +573,22 @@ private slots:
         // change: the CURRENT pin first; a wrong one changes nothing and costs an attempt
         PinFlow change(&f.secrets(), PinFlow::Kind::Change);
         QCOMPARE(change.stage(), PinFlow::Stage::Current);
-        change.submit(QStringLiteral("0000"));
+        submitFlow(change, QStringLiteral("0000"));
         QVERIFY(change.stage() != PinFlow::Stage::Done);
         QVERIFY(f.secrets().authorize(QStringLiteral("2468")).granted());
-        change.submit(QStringLiteral("2468"));
+        submitFlow(change, QStringLiteral("2468"));
         QCOMPARE(change.stage(), PinFlow::Stage::New);
-        change.submit(QStringLiteral("1357"));
-        change.submit(QStringLiteral("1357"));
+        submitFlow(change, QStringLiteral("1357"));
+        submitFlow(change, QStringLiteral("1357"));
         QCOMPARE(change.stage(), PinFlow::Stage::Done);
         QVERIFY(!f.secrets().authorize(QStringLiteral("2468")).granted());
         QVERIFY(f.secrets().authorize(QStringLiteral("1357")).granted());
 
         // clear needs the current pin too
         PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
-        clear.submit(QStringLiteral("9999"));
+        submitFlow(clear, QStringLiteral("9999"));
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
-        clear.submit(QStringLiteral("1357"));
+        submitFlow(clear, QStringLiteral("1357"));
         QCOMPARE(clear.stage(), PinFlow::Stage::Done);
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
     }
@@ -611,8 +626,8 @@ private slots:
         m.unlock();
         QVERIFY(m.toggle(QStringLiteral("feature.maghribPivot")).ok());  // an undoable change exists
         PinFlow set(&f.secrets(), PinFlow::Kind::Set);
-        set.submit(QStringLiteral("2468"));
-        set.submit(QStringLiteral("2468"));
+        submitFlow(set, QStringLiteral("2468"));
+        submitFlow(set, QStringLiteral("2468"));
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
         QVERIFY(m.undo().ok());
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
@@ -1153,6 +1168,83 @@ private slots:
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
     }
 
+    // ---- ruling 108: set, change and clear run on the PinWorker, never on the UI thread -----------------------------------------------
+
+    void settingAPinShowsCheckingAtTheLastStepAndAClosedDialogDropsTheLateResult() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("pin.set"));
+        auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+        QVERIFY(d);
+        submitDialog(d, QStringLiteral("2468"));   // the first entry takes no time
+        d->submit(QStringLiteral("2468"));         // the second one is written by the worker
+        QVERIFY2(d->panel()->checking(), "checking is up while the PIN is hashed");
+        QVERIFY(d->flow().checking());
+        f.ov().closeTop();                         // the screen closes before the answer: nothing is written for it
+        QTest::qWait(2500);
+        QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
+    }
+
+    void aSetPinThatIsAnsweredShowsTheResultAfterChecking() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("pin.set"));
+        auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+        QVERIFY(d);
+        submitDialog(d, QStringLiteral("2468"));
+        d->submit(QStringLiteral("2468"));
+        QVERIFY(d->panel()->checking());
+        QTRY_COMPARE_WITH_TIMEOUT(f.secrets().pinState(), security::PinState::Set, 20000);
+        QVERIFY(f.secrets().authorize(QStringLiteral("2468")).granted());
+    }
+
+    void cancelledChangeAndClearLeaveTheOldPinAndNeverAnswer() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        {   // change, cut at the write
+            PinFlow change(&f.secrets(), PinFlow::Kind::Change);
+            submitFlow(change, QStringLiteral("2468"));
+            submitFlow(change, QStringLiteral("1357"));
+            bool answered = false;
+            change.submitAsync(QStringLiteral("1357"), [&answered](PinFlow::Stage) { answered = true; });
+            QVERIFY(change.checking());
+            change.cancel();
+            QVERIFY(!change.checking());
+            QTest::qWait(2500);
+            QVERIFY(!answered);
+            QVERIFY(f.secrets().authorize(QStringLiteral("2468")).granted());   // still the old PIN
+        }
+        {   // clear, cut at the write
+            PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
+            bool answered = false;
+            clear.submitAsync(QStringLiteral("2468"), [&answered](PinFlow::Stage) { answered = true; });
+            QVERIFY(clear.checking());
+            clear.cancel();
+            QTest::qWait(2500);
+            QVERIFY(!answered);
+            QCOMPARE(f.secrets().pinState(), security::PinState::Set);
+        }
+    }
+
+    void clearAndChangeCountAWrongCurrentPinOnceAndKeepThePin() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
+        submitFlow(clear, QStringLiteral("0000"));
+        QVERIFY(clear.stage() != PinFlow::Stage::Done);
+        QVERIFY(!clear.message().isEmpty());
+        QCOMPARE(f.secrets().pinState(), security::PinState::Set);
+        submitFlow(clear, QStringLiteral("2468"));
+        QCOMPARE(clear.stage(), PinFlow::Stage::Done);
+        QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
+    }
+
     // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
 
     void timeTabHasTheNameTheWallWarningGives() {
@@ -1381,9 +1473,8 @@ private slots:
         QTemporaryDir d;
         const QByteArray src = readAll(legacyFixture("schema-string.input.json"));
         QVERIFY(QJsonDocument::fromJson(src).object().value(QStringLiteral("schemaVersion")).isString());
-        // the gap in core, kept visible: isLegacyExport() wants a JSON number, the first-run import (JS Number()) accepts the string
-        if (legacy_import::isLegacyExport(QJsonDocument::fromJson(src).object()))
-            qInfo("core now accepts a string schemaVersion: the copy made in SettingsModel::importConfig can go");
+        // core reads the string as the old app did (ruling 109): the screen passes the file as it is, with no copy of its own
+        QVERIFY(legacy_import::isLegacyExport(QJsonDocument::fromJson(src).object()));
         const QString file = writeFileAt(d.path() + QStringLiteral("/s.json"), src);
         const common::Status st = m.importConfig(file);
         QVERIFY2(st.ok(), st.ok() ? "" : st.error().code.c_str());
@@ -1589,10 +1680,219 @@ private slots:
             QVERIFY2(r.titles(0) == titlesBefore, c.name);
             QVERIFY2(r.lib->prefs().favourites == favsBefore, c.name);
             QVERIFY2(mem.readAll(r.f.dir.path() + QLatin1String("/custom-content.json")).value() == customDisk, c.name);   // the disk too
+            // the earlier writes were put back and the old state is whole again: no marker (a cut is the other case, tested below)
+            QVERIFY2(!restoreMarkerPresent(mem, r.f.dir.path()), c.name);
             // and the same file restores fine once the disk works again
             QVERIFY2(m.importConfig(path.value()).ok(), c.name);
             QCOMPARE(r.f.cfg().config().mosqueName, QStringLiteral("قبل"));
+            QVERIFY2(!restoreMarkerPresent(mem, r.f.dir.path()), c.name);
         }
+    }
+
+    // ---- ruling 110: the restore marker -------------------------------------------------------------------------------------------------
+
+    void aFullRestoreWritesTheMarkerFirstAndRemovesItAfterTheLastWrite() {
+        storage::MemoryFileOps mem;
+        BackupRig r;
+        r.f.startSettingsWithLibrary(repoContent(), &mem);
+        r.lib = library::LibraryService::find(&r.f.win());
+        r.addItem(0, "قبل");
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        QVERIFY(!restoreMarkerPresent(mem, r.f.dir.path()));
+        QVERIFY(m.importConfig(path.value()).ok());
+        QVERIFY2(!restoreMarkerPresent(mem, r.f.dir.path()), "a restore that went through leaves no marker");
+    }
+
+    void theMarkerIsOnTheDiskBeforeTheFirstWriteAndNothingIsWrittenWithoutIt() {
+        storage::MemoryFileOps mem;
+        BackupRig r;
+        r.f.startSettingsWithLibrary(repoContent(), &mem);
+        r.lib = library::LibraryService::find(&r.f.win());
+        r.addItem(0, "قبل");
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("الآن")).ok());
+        const config::Config before = r.f.cfg().config();
+        const QStringList titles = r.titles(0);
+        // the marker cannot be written: the restore does not start, and nothing was changed
+        mem.injectFailure(storage::MemoryFileOps::Op::Create, restoreMarkerPath(r.f.dir.path()) + QLatin1String(".tmp"), storage::kErrIo, 1000);
+        const common::Status st = m.importConfig(path.value());
+        mem.clearFailures();
+        QVERIFY(!st.ok());
+        QCOMPARE(st.error().code, std::string(codes::kImportMarker));
+        QVERIFY(r.f.cfg().config() == before);
+        QCOMPARE(r.titles(0), titles);
+        QVERIFY(!restoreMarkerPresent(mem, r.f.dir.path()));
+    }
+
+    // A power cut after every step of the restore (the marker, the three writes and what lies between them). Whatever disk state the cut leaves,
+    // when ANY of the three files has changed the marker is there too; the backup file itself is never touched; and the restore run again
+    // completes and takes the marker away.
+    void aCutAfterAnyStepOfTheRestoreLeavesTheMarkerAndAFullRestoreRemovesIt() {
+        const QStringList files = {QStringLiteral("/custom-content.json"), QStringLiteral("/ui-prefs.json"), QStringLiteral("/config.json")};
+        QByteArray afterBytes[3];   // what the three files hold when the restore has gone through (the first, uncut round)
+        int cutsWithMarker = 0;
+        bool finished = false;
+        for (int k = -1; k < 400 && !finished; k += (k < 0 ? 1 : 3)) {   // k = -1: no cut; then a cut every third step (a restore is about sixty steps, a write a dozen)
+            storage::MemoryFileOps mem;
+            BackupRig r;
+            r.f.startSettingsWithLibrary(repoContent(), &mem);
+            r.lib = library::LibraryService::find(&r.f.win());
+            r.addItem(0, "قبل");
+            r.favouriteFirstOwn(0);
+            SettingsModel m(r.f.env());
+            m.unlock();
+            QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("قبل")).ok());
+            const auto path = m.exportConfig(r.out.path());
+            QVERIFY(path.ok());
+            QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("الآن")).ok());
+            for (const library::Row& row : r.lib->rows(0, QString()))
+                if (row.customTab >= 0) {
+                    QVERIFY(r.lib->toggleFavourite(row).ok());
+                    QVERIFY(r.lib->removeCustom(0, row.storeId).ok());
+                }
+            r.addItem(0, "الآن");
+            auto bytesOf = [&](storage::MemoryFileOps& disk, const QString& f) {
+                const auto b = disk.readAll(r.f.dir.path() + f);
+                return b.ok() ? b.value() : QByteArray();
+            };
+            QByteArray beforeBytes[3];
+            for (int i = 0; i < 3; ++i) beforeBytes[i] = bytesOf(mem, files[i]);
+            const QByteArray exported = mem.readAll(path.value()).value();
+            mem.resetCounters();
+            if (k >= 0) mem.failAfterSteps(k);
+            const common::Status st = m.importConfig(path.value());
+            // (a cut at the very last step, the marker's removal, still reports success)
+            if (!mem.powerCut()) {
+                mem.failAfterSteps(-1);   // the checks below read the files: they are steps too
+                QCOMPARE(mem.readAll(path.value()).value(), exported);   // the backup file is never touched (the cut rounds check it below)
+                QVERIFY2(st.ok(), qPrintable(QString::number(k)));
+                QVERIFY2(!restoreMarkerPresent(mem, r.f.dir.path()), "a restore that went through leaves no marker");
+                if (k < 0) {
+                    for (int i = 0; i < 3; ++i) afterBytes[i] = bytesOf(mem, files[i]);
+                    QVERIFY(afterBytes[0] != beforeBytes[0] && afterBytes[2] != beforeBytes[2]);
+                    continue;
+                }
+                finished = true;
+                break;
+            }
+            bool markerSeen = false;
+            for (const auto& disk : mem.powerCutStates(64)) {
+                bool changed = false;
+                for (int i = 0; i < 3; ++i) changed = changed || bytesOf(*disk, files[i]) != beforeBytes[i];
+                // the settings are the LAST write: when they are the new ones, the restore is complete (the other two carry ids that differ per run)
+                const bool whole = bytesOf(*disk, files[2]) == afterBytes[2];
+                const bool marker = restoreMarkerPresent(*disk, r.f.dir.path());
+                markerSeen = markerSeen || marker;
+                // changed files and no marker is only right when the restore is complete (all three new): the marker's removal had reached the disk
+                QVERIFY2(!changed || marker || whole, qPrintable(QStringLiteral("cut after step %1: a half restore without a marker").arg(k)));
+                const auto b = disk->readAll(path.value());
+                QVERIFY2(b.ok() && b.value() == exported, qPrintable(QStringLiteral("cut after step %1: the backup file changed").arg(k)));
+            }
+            cutsWithMarker += markerSeen ? 1 : 0;
+        }
+        QVERIFY2(finished, "the restore was never completed within the steps tried");
+        QVERIFY2(cutsWithMarker >= 3, "the marker survived cuts after each of the three writes");
+    }
+
+    // ---- ruling 119: the logo and the exports go through FileOps (atomic, synced) -------------------------------------------------------
+
+    void aFailedLogoWriteLeavesTheOldLogoWholeAndNoTempFile() {
+        storage::MemoryFileOps mem;
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent(), &mem);
+        SettingsModel m(f.env());
+        m.unlock();
+        QTemporaryDir src;
+        QVERIFY(m.setLogo(pngFile(src, "old.png", 'a')).ok());
+        const QByteArray oldBytes = mem.readAll(m.logoPath()).value();
+        QVERIFY(m.hasLogo());
+        const char* steps[] = {"create", "write", "flush", "close", "replace"};
+        const storage::MemoryFileOps::Op ops[] = {storage::MemoryFileOps::Op::Create, storage::MemoryFileOps::Op::Write, storage::MemoryFileOps::Op::Flush,
+                                                   storage::MemoryFileOps::Op::Close, storage::MemoryFileOps::Op::Replace};
+        for (int i = 0; i < 5; ++i) {
+            mem.injectFailure(ops[i], QString(), storage::kErrIo, 1000);
+            const common::Status st = m.setLogo(pngFile(src, "new.png", 'b'));
+            mem.clearFailures();
+            QVERIFY2(!st.ok(), steps[i]);
+            QCOMPARE(st.error().code, std::string(codes::kFile));
+            QVERIFY2(mem.readAll(m.logoPath()).value() == oldBytes, steps[i]);   // the old logo, whole
+            for (const QString& p : mem.paths()) QVERIFY2(!p.endsWith(QLatin1String(".tmp")), qPrintable(QString::fromLatin1(steps[i]) + p));
+        }
+        QVERIFY(m.setLogo(pngFile(src, "new.png", 'b')).ok());   // and it works again
+        QVERIFY(mem.readAll(m.logoPath()).value() != oldBytes);
+    }
+
+    void aPowerCutDuringTheLogoSaveLeavesTheOldOrTheNewLogoNeverAMix() {
+        const QByteArray oldPng = QByteArray::fromHex("89504e470d0a1a0a") + QByteArray(64, 'a');
+        const QByteArray newPng = QByteArray::fromHex("89504e470d0a1a0a") + QByteArray(64, 'b');
+        bool finished = false;
+        for (int k = 0; k < 60 && !finished; ++k) {
+            storage::MemoryFileOps mem;
+            SettingsFixture f;
+            f.startSettingsWithLibrary(repoContent(), &mem);
+            SettingsModel m(f.env());
+            m.unlock();
+            QTemporaryDir src;
+            QVERIFY(m.setLogo(pngFile(src, "old.png", 'a')).ok());
+            const QString fresh = pngFile(src, "new.png", 'b');
+            mem.resetCounters();
+            mem.failAfterSteps(k);
+            const common::Status st = m.setLogo(fresh);
+            if (!mem.powerCut()) {
+                QVERIFY(st.ok());
+                finished = true;
+                break;
+            }
+            for (const auto& disk : mem.powerCutStates(64)) {
+                const auto b = disk->readAll(m.logoPath());
+                QVERIFY2(b.ok(), qPrintable(QString::number(k)));
+                QVERIFY2(b.value() == oldPng || b.value() == newPng, qPrintable(QStringLiteral("cut after step %1: a mixed logo").arg(k)));
+            }
+        }
+        QVERIFY(finished);
+    }
+
+    void aFailedExportLeavesAnEarlierFileOfTheSameNameWholeAndNoHalfFile() {
+        storage::MemoryFileOps mem;
+        BackupRig r;
+        r.f.startSettingsWithLibrary(repoContent(), &mem);
+        r.lib = library::LibraryService::find(&r.f.win());
+        r.addItem(0, "قبل");
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto first = m.exportConfig(r.out.path());
+        QVERIFY(first.ok());
+        QVERIFY(mem.exists(first.value()));   // written through the seam, not beside it
+        QVERIFY(!QFileInfo::exists(first.value()));
+        const QByteArray firstBytes = mem.readAll(first.value()).value();
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("اسم آخر")).ok());   // the same second: the same file name, other contents
+        const storage::MemoryFileOps::Op ops[] = {storage::MemoryFileOps::Op::Create, storage::MemoryFileOps::Op::Write, storage::MemoryFileOps::Op::Flush,
+                                                   storage::MemoryFileOps::Op::Close, storage::MemoryFileOps::Op::Replace};
+        for (int i = 0; i < 5; ++i) {
+            mem.injectFailure(ops[i], QString(), storage::kErrIo, 1000);
+            const auto again = m.exportConfig(r.out.path());
+            mem.clearFailures();
+            QVERIFY2(!again.ok(), qPrintable(QString::number(i)));
+            QCOMPARE(again.error().code, std::string(codes::kFile));
+            QVERIFY2(mem.readAll(first.value()).value() == firstBytes, qPrintable(QString::number(i)));
+            for (const QString& p : mem.paths()) QVERIFY2(!p.endsWith(QLatin1String(".tmp")), qPrintable(p));
+        }
+        const auto good = m.exportConfig(r.out.path());
+        QVERIFY(good.ok());
+        QVERIFY(mem.readAll(good.value()).value() != firstBytes);
+    }
+
+    void theMarkerTextIsShortArabicTheWallCanShow() {
+        QVERIFY(!restoreIncompleteNotice().isEmpty());
+        QVERIFY(restoreIncompleteNotice().size() < 70);
+        QVERIFY(restoreIncompleteNotice().contains(QStringLiteral("الإعدادات")));
+        QCOMPARE(restoreMarkerPath(QStringLiteral("/d")), QStringLiteral("/d/restore-incomplete.marker"));
     }
 };
 

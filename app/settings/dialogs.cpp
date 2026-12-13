@@ -340,8 +340,8 @@ void PinFlowDialog::refresh() {
 
 void PinFlowDialog::submit(const QString& pin) {
     if (panel_->checking() || flow_.checking()) return;   // one check at a time
-    // Whatever takes long (the check of the current PIN on a worker; at the last step the store's own setPin or clearPin, which hash on this
-    // thread) starts only after "checking" has been painted. Typing the first digits of a step takes no time and shows nothing.
+    // Whatever takes long (the check of the current PIN, the set/change and the clear: all on a PinWorker, PBKDF2 off this thread) starts
+    // only after "checking" has been painted and stays up until the answer. Typing the first digits of a step takes no time and shows nothing.
     const PinFlow::Stage before = flow_.stage();
     const bool slow = before == PinFlow::Stage::Current || before == PinFlow::Stage::Confirm;
     if (slow && shell::PinPad::normalizeDigits(pin).size() >= security::kPinMinDigits) panel_->setChecking(true);

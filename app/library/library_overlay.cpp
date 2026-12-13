@@ -45,12 +45,6 @@ void drawStar(QPainter* p, const QRectF& r, bool filled, const QColor& c) {
     p->setBrush(filled ? QBrush(c) : QBrush(Qt::NoBrush));
     p->drawPath(path);
 }
-void drawCross(QPainter* p, const QRectF& r, const QColor& c) {
-    p->setPen(QPen(c, std::max(3.0, r.width() / 10), Qt::SolidLine, Qt::RoundCap));
-    const QRectF q = r.adjusted(r.width() * 0.3, r.height() * 0.3, -r.width() * 0.3, -r.height() * 0.3);
-    p->drawLine(q.topLeft(), q.bottomRight());
-    p->drawLine(q.topRight(), q.bottomLeft());
-}
 }  // namespace
 
 // Application-wide hook that remembers whether the last input was an Esc key press (see LibraryOverlay::requestClose).
@@ -145,10 +139,11 @@ LibraryOverlay::Layout LibraryOverlay::layout() const {
     int y = static_cast<int>(m.px(24));
     const int right = width() - margin, left = margin;
     const int titleH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle * 0.8) * 1.9));
-    const int closeSz = std::max(titleH, ctl);
-    l.title = QRect(left + closeSz + gap, y, right - left - closeSz - gap, closeSz);
-    l.close = QRect(left, y, closeSz, closeSz);
-    y += closeSz + gap;
+    const int closeH = std::max(titleH, ctl);
+    const int closeW = static_cast<int>(m.px(150));   // the word «إغلاق», as on the settings and slideshow screens (ruling 111)
+    l.title = QRect(left + closeW + gap, y, right - left - closeW - gap, closeH);
+    l.close = QRect(left, y, closeW, closeH);
+    y += closeH + gap;
     if (!favouritesOnly_) {
         const int tabW = static_cast<int>(m.px(250));
         for (int i = 0; i < kTabCount; ++i) l.tabs[i] = QRect(right - (i + 1) * tabW - i * gap, y, tabW, ctl);
@@ -767,10 +762,7 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
     const QString title = favouritesOnly_ ? strings::favouritesTitle() : strings::title();
     const text::LaidText tl = text::layoutText(title, ts, l.title.width(), 1);
     tl.paint(&p, QPointF(l.title.left(), l.title.top() + (l.title.height() - tl.height()) / 2));
-    p.setPen(QPen(pal.hairlineBright, 2));
-    p.setBrush(pal.bgSurface);
-    p.drawRoundedRect(l.close, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-    drawCross(&p, QRectF(l.close), pal.textPrimary);
+    button(l.close, strings::close(), false);
     ts.pixelSize = static_cast<int>(m.textPx(theme::type::kTitle * 0.8));
 
     if (!favouritesOnly_) {

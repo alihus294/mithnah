@@ -25,6 +25,7 @@
 #include "library/library_service.h"
 #include "settings/hub.h"
 #include "settings/strings_ar.h"
+#include "storage/file_ops.h"
 #include "time/time_source.h"
 
 namespace mithnah::settings {
@@ -72,6 +73,9 @@ struct ModelEnv {
     /// The library service of this window: the own items and favourites that travel in the backup, and the content folder (cities, marjas) the
     /// import of an old settings file needs. Null where the library is not built in (the backup is then the config alone).
     library::LibraryService* library = nullptr;
+    /// Every file the model writes (the logo, the exports, the restore marker) and reads back (an import) goes through this seam (ruling 119). Null: the
+    /// real file system, which is what the app uses; tests put an in-memory one here to cut the power after any step.
+    storage::FileOps* fileOps = nullptr;
 };
 
 /// One data-driven setting (a toggle, a choice, a stepper or a text). Special screens (PIN, devices, files) are model methods below.
@@ -113,6 +117,7 @@ inline constexpr char kLogoNotPng[] = "settings.logo_not_png";
 inline constexpr char kLogoTooBig[] = "settings.logo_too_big";
 inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
 inline constexpr char kImportNoTables[] = "settings.import_no_tables";
+inline constexpr char kImportMarker[] = "settings.import_marker";   ///< the restore marker could not be written: nothing was changed (ruling 110)
 }  // namespace codes
 
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.
@@ -154,6 +159,7 @@ public:
 
     // logo
     QString logoPath() const;
+    storage::FileOps& ops() const { return env_.fileOps ? *env_.fileOps : storage::platformFileOps(); }
     bool hasLogo() const;
     common::Status setLogo(const QString& pngFile);
     common::Status removeLogo();
