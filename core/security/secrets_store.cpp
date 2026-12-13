@@ -561,6 +561,48 @@ PinResult SecretsStore::completeChange(const PinChangeJob& job, bool currentMatc
     return granted();
 }
 
+// --- forgotten-PIN reset (rulings 76 and 132) -----------------------------------------------------------------------------------
+
+common::Status SecretsStore::resetPinFromUsb() {
+    const bool usable = ensureLoaded();
+    const bool hadDevices = !model_.devices.isEmpty();
+    if (usable) {
+        Model next = model_;
+        next.pin.reset();
+        next.attempts.failuresUtcMs.clear();
+        next.seq = model_.seq + 1;
+        QString issue;
+        // Skip: a stuck last-good must not stop the reset (it is the way out of a lockout). Main is replaced atomically.
+        common::Status s = files_.writeDurable(path_, serialize(next), &SecretsStore::judge, noWait(), storage::StuckLastGood::Skip, &issue);
+        if (!s) {
+            qCWarning(lcSecurity).noquote().nospace() << "event=pin.usb_reset result=failed step=save reason=" << s.error().code.c_str();
+            return common::Error{writeFailureCode(s.error().code), "secrets.json reset could not be saved: " + s.error().code};
+        }
+        // Once more, so last-good holds the reset state too; one that still cannot be replaced is removed, never left with the old PIN.
+        Model again = next;
+        again.seq = next.seq + 1;
+        issue.clear();
+        s = files_.writeDurable(path_, serialize(again), &SecretsStore::judge, noWait(), storage::StuckLastGood::Skip, &issue);
+        if (!s || !issue.isEmpty()) {
+            const common::Status removed = files_.removeCopies(path_, false);
+            qCWarning(lcSecurity).noquote().nospace() << "event=pin.usb_reset step=last_good result=" << (removed ? "removed" : "stuck")
+                                                      << " reason=" << (s ? issue : QString::fromStdString(s.error().code));
+        }
+    } else {
+        const common::Status s = files_.removeCopies(path_, true);
+        if (!s) {
+            qCWarning(lcSecurity).noquote().nospace() << "event=pin.usb_reset result=failed step=remove reason=" << s.error().code.c_str();
+            return common::Error{writeFailureCode(s.error().code), "secrets.json could not be removed: " + s.error().code};
+        }
+    }
+    const common::Status loaded = load();
+    qCInfo(lcSecurity).noquote().nospace() << "event=pin.usb_reset result=" << (loaded ? "ok" : "load_failed") << " kept_devices=" << usable;
+    if (!loaded) return loaded;
+    emit pinStateChanged(false);
+    if (!usable && hadDevices) emit devicesChanged();
+    return common::Status();
+}
+
 // --- devices --------------------------------------------------------------------------------------------------------------------
 
 common::Result<std::optional<DeviceInfo>> SecretsStore::evictionCandidate(const QSet<QString>& inUse) {

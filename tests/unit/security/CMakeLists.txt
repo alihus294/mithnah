@@ -10,3 +10,4 @@ target_compile_definitions(test_security_secrets_store_two_step PRIVATE MITHNAH_
 mithnah_add_unit_test(test_security_pin_check)
 mithnah_add_unit_test(test_security_no_leak TIMEOUT 120)
 mithnah_add_unit_test(test_security_pin_worker TIMEOUT 120)   # ruling 108: the app's PIN work on a worker thread
+mithnah_add_unit_test(test_security_usb_reset TIMEOUT 300)   # rulings 76 and 132: the forgotten-PIN reset, with power cuts

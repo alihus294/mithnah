@@ -57,6 +57,15 @@
 // beginPinCheck (Busy). setPin() and clearPin() are these halves in one call, without taking the place. PinWorker (pin_worker.h) runs
 // the middle step for the app.
 //
+// The forgotten-PIN reset from a USB stick (phase 7 rulings 76 and 132), resetPinFromUsb(): a usable store saves its state without the PIN
+// and without the attempt log (so without a lockout) and keeps the paired phones; last-good is made to hold that state too, and one that
+// cannot be replaced is removed. An unusable store (no intact copy, unreadable, a newer version's file) has both files removed. Either way
+// it ends in load(). After a power cut at any step the file reads as the old state or the reset state: PIN and attempt log are in one
+// file, written atomically, so there is no PIN-less state with an old lockout, and nothing is left unreadable that was readable.
+// It is private on purpose: the only way to it is security::UsbPinReset (usb_pin_reset.h), which app/integration's USB flow includes and
+// remote/ never does (test_security_usb_reset fails if any file under remote/ names it). The phone server holds a SecretsStore& and so
+// sees only the public API above, which has no way to remove a PIN without the current one.
+//
 // Main thread only (CONVENTIONS section 6). Signals carry no secret.
 #pragma once
 
@@ -216,6 +225,11 @@ signals:
     void deviceRemoved(const QString& deviceId);
 
 private:
+    friend class UsbPinReset;
+    /// See the file comment ("forgotten-PIN reset"). Errors: the save or the removal failed (nothing of the reset state may be on the disk
+    /// then; try again), or load() afterwards failed.
+    common::Status resetPinFromUsb();
+
     struct Model {
         std::optional<PinHash> pin;
         AttemptLog attempts;

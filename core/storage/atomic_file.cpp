@@ -136,6 +136,23 @@ common::Status DurableFiles::removeMark(const QString& path) {
     return ops_.syncDir(dirOf(path));
 }
 
+common::Status DurableFiles::removeCopies(const QString& path, bool withMain) {
+    QMutexLocker guard(lockFor(path));
+    const auto removeAll = [this](const QStringList& paths) -> common::Status {
+        for (const QString& p : paths) {
+            const common::Status s = ops_.remove(p);
+            if (!s && s.error().code != kErrNotFound) return s;
+        }
+        return common::Status();
+    };
+    common::Status s = removeAll({tempPath(lastGoodPath(path)), lastGoodPath(path), tempPath(staleMarkPath(path)), staleMarkPath(path)});
+    if (s) s = ops_.syncDir(dirOf(path));
+    if (!s || !withMain) return s;
+    s = removeAll({tempPath(path), path});
+    if (s) s = ops_.syncDir(dirOf(path));
+    return s;
+}
+
 void DurableFiles::settleMark(const QString& path, const QByteArray& mainBytes) {
     const Mark mark = readMark(path);
     if (mark == Mark::None) return;

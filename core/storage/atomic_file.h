@@ -175,6 +175,11 @@ public:
     /// files were lost. False: most likely a first run.
     bool leftTraces(const QString& path);
 
+    /// Removes <p>.last-good with its temp file and stale mark, then, with `withMain`, <p> and its temp file: each group durable
+    /// (syncDir) before the next, so a power cut leaves either both copies, main alone, or neither. Missing files are fine; corrupt
+    /// copies kept aside stay. One try per file (no retry pause). For the forgotten-PIN reset of secrets.json (phase 7 ruling 132).
+    common::Status removeCopies(const QString& path, bool withMain);
+
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }
     static QString staleMarkPath(const QString& path) { return lastGoodPath(path) + QStringLiteral(".stale"); }
