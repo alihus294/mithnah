@@ -32,6 +32,9 @@ QString systemDir();
 /// when both said yes. False when the prompt was declined, on any error, and on every platform but Windows.
 bool addFirewallRuleNow(const FirewallCommands& commands);
 
+/// Unelevated: both rules exist now (the confirmation command alone). False on any error and on every platform but Windows. Blocking.
+bool firewallRulePresentNow(const FirewallCommands& commands);
+
 /// Sets [install] firewall=ok in install-info.ini, keeping every other line (the installer's diagnostics). False when it cannot be written.
 bool recordFirewallOk(const QString& installInfoFile);
 

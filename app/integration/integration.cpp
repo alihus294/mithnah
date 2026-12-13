@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QMetaObject>
 #include <QSaveFile>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -42,7 +43,10 @@ Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(
     launcher_ = std::make_unique<LauncherLink>(std::move(options_.launcher));
 }
 
-Integration::~Integration() = default;
+Integration::~Integration() {
+    std::lock_guard<std::mutex> lock(detached_->m);
+    detached_->owner = nullptr;   // a detached job still running answers into nothing (ruling 144)
+}
 
 void Integration::install(shell::RuntimeOptions& options) {
     // during ConfigStore::load(), too: the guard is made by whichever comes first
@@ -186,6 +190,19 @@ void Integration::writePairingCode() {
     }
 }
 
+// Ruling 144: work that may block for minutes (the consent prompt, netsh) runs on a thread nobody joins. Its answer is posted to this object
+// only while it exists: the destructor clears the owner under the same lock, and Qt drops what was already posted with the object.
+void Integration::runDetached(std::function<bool()> work, std::function<void(bool)> done) {
+    std::shared_ptr<Detached> d = detached_;
+    QThread* t = QThread::create([d, work = std::move(work), done = std::move(done)] {
+        const bool r = work();
+        std::lock_guard<std::mutex> lock(d->m);
+        if (d->owner) QMetaObject::invokeMethod(d->owner, [done, r] { done(r); }, Qt::QueuedConnection);
+    });
+    QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
+    t->start();
+}
+
 void Integration::watchFirewall(shell::FeatureHost& host) {
     auto* hub = host.window.findChild<pairing::PairingHub*>();
     using S = pairing::FirewallStatus;
@@ -196,32 +213,40 @@ void Integration::watchFirewall(shell::FeatureHost& host) {
     if (!hub) return;
     hub->setFirewallStatus(firewallOk_ ? S::Allowed : S::Missing);
     if (firewallOk_) return;
-    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, hub] {
+    QPointer<pairing::PairingHub> guard(hub);
+    // a rule made in an earlier run whose answer never came back (the app quit during the prompt, ruling 144): the real state first
+    std::function<bool()> present = options_.firewallRulePresent;
+    if (!present) present = [] { return firewallRulePresentNow(firewallCommands(systemDir(), installDirOfThisApp())); };
+    runDetached(present, [this, guard](bool yes) {
+        if (yes && !firewallOk_) firewallRuleMade(guard);
+    });
+    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, guard] {
         if (askingFirewall_ || firewallOk_) return;
         askingFirewall_ = true;
         std::function<bool()> step = options_.addFirewallRule;
         if (!step) step = [] { return addFirewallRuleNow(firewallCommands(systemDir(), installDirOfThisApp())); };
-        QPointer<pairing::PairingHub> guard(hub);
-        // the prompt waits for the operator: never on the UI thread. The answer is posted to this object (it outlives the window; workers_
-        // is waited for in its destructor) and finds host_ cleared after shutdown.
-        workers_.start([this, guard, step] {
-            const bool ok = step();
-            QMetaObject::invokeMethod(this, [this, guard, ok] {
-                askingFirewall_ = false;
-                shell::FeatureHost* h = host_;
-                if (!guard || !h) return;
-                if (!ok) {
-                    h->logger.warning(QStringLiteral("app"), QStringLiteral("firewall rule not made"));
-                    guard->setFirewallStatus(pairing::FirewallStatus::Missing);
-                    return;
-                }
-                if (!recordFirewallOk(options_.installInfo)) h->logger.warning(QStringLiteral("app"), QStringLiteral("install-info.ini not written"));
-                firewallOk_ = true;
-                startPhone(*h);   // the server first, then the screen opens pairing by itself
-                guard->setFirewallStatus(pairing::FirewallStatus::Ok);
-            }, Qt::QueuedConnection);
+        // the prompt waits for the operator: never on the UI thread, and never joined (ruling 144)
+        runDetached(step, [this, guard](bool ok) {
+            askingFirewall_ = false;
+            shell::FeatureHost* h = host_;
+            if (!guard || !h) return;
+            if (!ok) {
+                h->logger.warning(QStringLiteral("app"), QStringLiteral("firewall rule not made"));
+                guard->setFirewallStatus(pairing::FirewallStatus::Missing);
+                return;
+            }
+            firewallRuleMade(guard);
         });
     });
+}
+
+void Integration::firewallRuleMade(QPointer<pairing::PairingHub> hub) {
+    shell::FeatureHost* h = host_;
+    if (!hub || !h) return;
+    if (!recordFirewallOk(options_.installInfo)) h->logger.warning(QStringLiteral("app"), QStringLiteral("install-info.ini not written"));
+    firewallOk_ = true;
+    startPhone(*h);   // the server first, then the screen opens pairing by itself
+    hub->setFirewallStatus(pairing::FirewallStatus::Ok);
 }
 
 namespace {

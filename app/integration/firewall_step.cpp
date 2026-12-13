@@ -84,6 +84,16 @@ bool addFirewallRuleNow(const FirewallCommands& c) {
     CloseHandle(info.hProcess);
     if (!got || code != 0) return false;
     // confirmed by looking at the rules, unelevated, as the installer does
+    return firewallRulePresentNow(c);
+#else
+    Q_UNUSED(c)
+    return false;
+#endif
+}
+
+bool firewallRulePresentNow(const FirewallCommands& c) {
+#ifdef Q_OS_WIN
+    if (c.program.isEmpty()) return false;
     QProcess p;
     p.setProgram(c.program);
     p.setNativeArguments(c.confirmArgs);

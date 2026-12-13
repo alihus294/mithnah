@@ -4,6 +4,8 @@
 #include <QtTest>
 
 #include <QDirIterator>
+#include <QElapsedTimer>
+#include <QSemaphore>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTemporaryDir>
@@ -580,6 +582,52 @@ private slots:
             QVERIFY(!a.integration->phone());
             QVERIFY(readAll(file).contains("firewall=declined"));
         }
+    }
+
+    /// Ruling 144: quitting while the consent prompt waits does not wait for it (the worker is not joined) and nothing crashes when it
+    /// answers after the app is gone.
+    void quittingDuringThePromptDoesNotWait() {
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString file = install.filePath(QStringLiteral("install-info.ini"));
+        writeAll(file, "[install]\r\nfirewall=declined\r\n");
+        auto release = std::make_shared<QSemaphore>(0);
+        auto started = std::make_shared<QSemaphore>(0);
+        App::Options o = App::defaults();
+        o.integration.installInfo = file;
+        o.integration.addFirewallRule = [release, started] {
+            started->release();
+            release->tryAcquire(1, 60000);   // the operator has not answered yet
+            return true;
+        };
+        auto a = std::make_unique<App>(full_.path(), data.path(), std::move(o));
+        QVERIFY(a->settled());
+        QTRY_COMPARE(pairingHub(*a)->firewallStatus(), pairing::FirewallStatus::Missing);
+        pairingHub(*a)->requestFirewallRule();
+        QTRY_VERIFY(pairingHub(*a)->firewallStatus() == pairing::FirewallStatus::Asking);
+        QVERIFY(started->tryAcquire(1, 5000));
+        QElapsedTimer t;
+        t.start();
+        a.reset();   // the runtime and the integration go, as at the end of main()
+        QVERIFY2(t.elapsed() < 2000, qPrintable(QString::number(t.elapsed())));
+        release->release();   // the prompt is answered after the app is gone
+        QTest::qWait(300);    // its answer has nobody to go to
+        QVERIFY(readAll(file).contains("firewall=declined"));
+    }
+    /// Ruling 144: the next start asks the real rule state before trusting a record that does not say ok.
+    void aRuleMadeInAnEarlierRunIsFoundAtTheStart() {
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString file = install.filePath(QStringLiteral("install-info.ini"));
+        writeAll(file, "[install]\r\nversion=1.0.0\r\nfirewall=declined\r\n");
+        App::Options o = App::defaults();
+        o.integration.installInfo = file;
+        o.integration.firewallRulePresent = [] { return true; };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_COMPARE(pairingHub(a)->firewallStatus(), pairing::FirewallStatus::Ok);
+        QVERIFY(a.integration->phone());
+        QVERIFY(readAll(file).contains("firewall=ok") && readAll(file).contains("version=1.0.0"));
     }
 
     /// Ruling 116: the pairing code goes to a file only under --test-hooks, and nowhere at all without it.

@@ -73,6 +73,19 @@ logo copy and the exports of the settings screen (all need the operator).
   unelevated confirmation. On success the app writes `firewall=ok` (keeping the installer's other lines), starts the server, and only then
   sets `Ok`. A declined prompt gives `Missing` again.
 
+- Ruling 144: the consent prompt and the start-up rule check run on a thread nobody joins; quitting during the prompt does not wait for it,
+  and its late answer goes nowhere. When the record does not say `ok`, the start asks the real rule state (the unelevated confirmation)
+  before trusting the record, so a rule made in a run that quit during the prompt is found.
+
+## The phone and the PIN (rulings 142, 143)
+
+- The server sees the paired devices only, through `remote::DeviceStore` (`remote/server/device_store.h`); `device_store_adapter.h`
+  adapts the secrets store to it. Nothing under `remote/` includes `secrets_store.h` or names a PIN operation (`tools/ci/hygiene.sh`).
+- While an update is armed or the app is exiting, every change from a phone gets `busy` with reason `restarting` and the catalogue's
+  sentence (`update.restarting`, 9128).
+- No exit 75 or 76 while anything is open at the wall: an overlay or dialog of any kind, the slideshow, a USB question, the consent
+  prompt (ruling 141). The arming waits for the next quiet moment of the same window.
+
 ## Test hooks (ruling 128)
 
 `--test-hooks` on the command line only (main.cpp takes it out before the parser), logged at start; the launcher never passes it. It does

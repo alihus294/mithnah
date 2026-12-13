@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 #include "integration/config_guard.h"
@@ -46,6 +47,8 @@ struct IntegrationOptions {
     bool testHooks = false;
     /// The elevated firewall step of ruling 130 (blocking; run off the UI thread). Empty: firewall_step.h addFirewallRuleNow.
     std::function<bool()> addFirewallRule;
+    /// Whether the rule exists now, asked at the start when the record does not say ok (ruling 144). Empty: firewallRulePresentNow.
+    std::function<bool()> firewallRulePresent;
     /// The removable drives now (usb_watch.h); empty: update::removableDriveRoots. `usbPollMs`: how often they are looked at.
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
@@ -95,6 +98,8 @@ private:
     void startPhone(shell::FeatureHost& host);
     void startUpdates(shell::FeatureHost& host);
     void watchFirewall(shell::FeatureHost& host);
+    void firewallRuleMade(QPointer<pairing::PairingHub> hub);
+    void runDetached(std::function<bool()> work, std::function<void(bool)> done);
     void watchUsb();
     void onUsb(const QStringList& roots, bool marker);
     void askAboutUsb(bool marker, const QString& package, const QString& version);
@@ -134,7 +139,13 @@ private:
     bool contentChecked_ = false;
     QStringList wallProblems_;
     QStringList contentProblems_;
-    /// The firewall step and the USB scan. Last member: destroyed first, it waits for them while every other member still exists, and what
+    struct Detached {
+        explicit Detached(Integration* o) : owner(o) {}
+        std::mutex m;
+        Integration* owner;
+    };
+    std::shared_ptr<Detached> detached_ = std::make_shared<Detached>(this);
+    /// The USB scan. Last member: destroyed first, it waits for them while every other member still exists, and what
     /// they post to this object is dropped with it.
     QThreadPool workers_;
 };
