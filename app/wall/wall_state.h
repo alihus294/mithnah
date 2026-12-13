@@ -60,6 +60,7 @@ struct WallState {
     bool defaultLocation = false;
     TimeWarning timeWarning = TimeWarning::None;
     bool restoreWarning = false;   ///< the settings on the wall are an older backup or the defaults (WallController::setRestoreWarning)
+    bool restoreIncomplete = false;   ///< a backup restore was cut off (ruling 110, WallController::setRestoreIncomplete); wins the shared notice row
     QString hijri;
     QString gregorian;
 

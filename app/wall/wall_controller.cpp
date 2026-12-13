@@ -82,6 +82,12 @@ void WallController::setRestoreWarning(bool on) {
     if (started_) tick();
 }
 
+void WallController::setRestoreIncomplete(bool on) {
+    if (ctx_.restoreIncomplete == on) return;
+    ctx_.restoreIncomplete = on;
+    if (started_) tick();
+}
+
 void WallController::start() {
     started_ = true;
     tick();

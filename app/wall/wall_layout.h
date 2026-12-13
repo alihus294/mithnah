@@ -37,7 +37,8 @@ struct LayoutInput {
     bool bannerVisible = false;      ///< the announcement banner is on screen (one predicate for layout and paint)
     bool hasLogo = false;
     bool hasLocation = true;
-    bool restoreWarning = false;     ///< the settings were restored: the topmost warning row
+    bool restoreWarning = false;     ///< the settings were restored, or the restore is incomplete: the topmost warning row
+    bool restoreIncomplete = false;  ///< the row's text is the "run it again" one (no change of geometry)
     bool defaultLocationWarning = false;
     bool timeWarning = false;
     bool hasEvent = true;

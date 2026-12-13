@@ -32,6 +32,7 @@ QString afterDays(int days);              // بعد N يوم
 
 QString defaultLocationWarning();         // موقع افتراضي — اضغط F3 لضبط موقع مسجدك
 QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)
+QString restoreIncomplete();             // a backup restore was cut off: open the settings and run it again (same wording as settings::restoreIncompleteNotice())
 QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
 QString timeZoneWarning();                // the Windows offset disagrees with the mosque's zone
 QString noTimeSourceWarning();            // the zone data did not load: reinstall or call support (nothing in the settings can fix it; ruling 105)

@@ -66,6 +66,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.locationName = cfg.location.name;
     s.defaultLocation = isDefaultLocation(cfg);
     s.restoreWarning = ctx.restoreWarning;
+    s.restoreIncomplete = ctx.restoreIncomplete;
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
     s.gregorian = gregorianText(now.wall.date);
     s.bannerEnabled = cfg.features.announcementBanner;

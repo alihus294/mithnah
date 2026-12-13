@@ -59,6 +59,10 @@ public:
     /// whoever knows about the restore (the integration) calls this, the wall only paints it.
     void setRestoreWarning(bool on);
     bool restoreWarning() const { return ctx_.restoreWarning; }
+    /// Ruling 110: the last backup restore did not finish. Shown in the same row as the restore warning, with its own text (strings::restoreIncomplete());
+    /// when both are on only this one shows: it is the one with something to do, and until the restore is run again "older backup" means nothing.
+    void setRestoreIncomplete(bool on);
+    bool restoreIncomplete() const { return ctx_.restoreIncomplete; }
 
 signals:
     /// Something shown changed: the field groups (wall_state.h). The first tick reports every group.

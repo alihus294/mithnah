@@ -57,6 +57,12 @@ private slots:
         QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
         QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));
         QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));
+        // ruling 110: "run it again" says where (the settings) and is not the older-backup text
+        const QString incomplete = wall::strings::restoreIncomplete();
+        QVERIFY(wall::strings::all().contains(incomplete));
+        QVERIFY(incomplete != wall::strings::restoreWarning());
+        QVERIFY(incomplete.contains(QStringLiteral("الإعدادات")) && incomplete.contains(QStringLiteral("استعادة")));
+        QVERIFY2(incomplete.size() <= wall::strings::restoreWarning().size() + 10, "one row, as long as its neighbour at most");
     }
 
     void noStringCarriesAnEmojiOrALatinDigit() {

@@ -13,6 +13,7 @@
 #include "theme/theme_controller.h"
 #include "time/time_source.h"
 #include "wall/wall_controller.h"
+#include "wall/wall_layout.h"
 #include "wall/wall_format.h"
 #include "wall_rig.h"
 
@@ -250,6 +251,45 @@ private slots:
         QVERIFY(!c->state().restoreWarning);
         QCOMPARE(int(groups.size()), 1);
         QCOMPARE(groups[0], kGroupMasthead);
+    }
+
+    /// Ruling 110: "restore incomplete" is its own input, in the same row as the restore warning. Off at first; on/off repaints only the masthead
+    /// rows; the same value does nothing; both on is one row (the layout input is the same) whose text is the incomplete one.
+    void theRestoreIncompleteNoticeIsAnInputOfTheWall() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
+        auto c = rig.make();
+        std::vector<unsigned> groups;
+        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
+        c->start();
+        QVERIFY(!c->state().restoreIncomplete);
+        QVERIFY(!c->restoreIncomplete());
+        groups.clear();
+        const int ticks = c->tickCount();
+        c->setRestoreIncomplete(false);   // no change: no work
+        QCOMPARE(c->tickCount(), ticks);
+        QVERIFY(groups.empty());
+        const LayoutInput none = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY(!none.restoreWarning);
+        c->setRestoreIncomplete(true);
+        QVERIFY(c->state().restoreIncomplete);
+        QVERIFY(!c->state().restoreWarning);   // independent of the other flag
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+        const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY2(one.restoreWarning && one.restoreIncomplete, "it takes the shared notice row");
+        // the older-backup warning joins: still one row, and only the text decides (the incomplete one wins)
+        groups.clear();
+        c->setRestoreWarning(true);
+        const LayoutInput both = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY(both.restoreWarning && both.restoreIncomplete);
+        QVERIFY(computeLayout(both).restoreWarning == computeLayout(one).restoreWarning);
+        // the restore is run again: the marker is gone, the older-backup warning is shown as before
+        groups.clear();
+        c->setRestoreIncomplete(false);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+        QVERIFY(c->state().restoreWarning && !c->state().restoreIncomplete);
+        QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).restoreIncomplete);
     }
 
     void aClockBeforeTheBuildIsAWarning() {

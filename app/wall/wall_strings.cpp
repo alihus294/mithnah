@@ -38,6 +38,7 @@ QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicInd
 
 QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — اضغط F3 لضبط موقع مسجدك"); }
 QString timeTabName() { return QStringLiteral("الوقت"); }
+QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. افتح الإعدادات وكرّر استعادة النسخة"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 QString timeZoneWarning() {
     return QStringLiteral("فرق التوقيت في ويندوز لا يطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز");
@@ -69,7 +70,7 @@ QStringList all() {
     for (const char* k : {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha", "midnight"}) out << prayerName(QLatin1String(k));
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
-        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning()
+        << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete()
         << timeZoneWarning() << clockDateWarning() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);

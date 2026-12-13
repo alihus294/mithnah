@@ -76,7 +76,7 @@ private slots:
         const QVector<Scene> extra = extraScenes();
         const QSize sizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)};
         for (int i = 0; i < extra.size(); ++i) {
-            const QSize sz = sizes[i % 3];
+            const QSize sz = extra[i].goldenSize.isValid() ? extra[i].goldenSize : sizes[i % 3];
             QTest::newRow(qPrintable(QStringLiteral("%1-%2x%3").arg(extra[i].name).arg(sz.width()).arg(sz.height())))
                 << QStringLiteral("%1-%2x%3").arg(extra[i].name).arg(sz.width()).arg(sz.height()) << 100 + i << sz.width() << sz.height();
         }

@@ -21,6 +21,7 @@ struct Scene {
     bool banner = false;
     bool logo = false;
     double bannerPhase = 0.3;
+    QSize goldenSize;   ///< extra scenes only: the size of its golden (default: by position, 1280x720, 1366x768, 1920x1080 in turn)
 };
 
 /// The four occasion scenes of the order (normal, shahadah, wiladah, eid): same mosque, same 10:00 local time, different day.

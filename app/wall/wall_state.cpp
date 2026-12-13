@@ -14,7 +14,7 @@ TimeWarning timeWarningFor(unsigned bits) {
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;
     if (a.mosqueName != b.mosqueName || a.locationName != b.locationName || a.defaultLocation != b.defaultLocation || a.timeWarning != b.timeWarning ||
-        a.restoreWarning != b.restoreWarning)
+        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete)
         g |= kGroupMasthead;
     if (a.hijri != b.hijri || a.gregorian != b.gregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix) g |= kGroupClock;
@@ -39,7 +39,8 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.hasLocation = !s.locationName.isEmpty();
     in.defaultLocationWarning = s.defaultLocation;
     in.timeWarning = s.timeWarning != TimeWarning::None;
-    in.restoreWarning = s.restoreWarning;
+    in.restoreWarning = s.restoreWarning || s.restoreIncomplete;   // one notice row for both
+    in.restoreIncomplete = s.restoreIncomplete;   // which text it carries
     in.hasEvent = s.hasEvent;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.hasNext = s.hasNext;

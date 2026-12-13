@@ -73,6 +73,15 @@ QVector<Scene> extraScenes() {
         s.logo = true;
         out.push_back(s);
     }
+    {   // ruling 110: a restore was cut off. One row, "run it again"; the older-backup warning is on too and must give way to it
+        config::Config cfg = config::defaultConfig();
+        Scene s = scene(QStringLiteral("restore-incomplete"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeBuild);
+        s.state.restoreWarning = true;
+        s.state.restoreIncomplete = true;
+        s.logo = true;
+        s.goldenSize = QSize(1280, 720);
+        out.push_back(s);
+    }
     return out;
 }
 
