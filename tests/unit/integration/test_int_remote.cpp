@@ -19,6 +19,7 @@
 #include "integration/strings_ar.h"
 #include "pairing/pairing_overlay.h"
 #include "config/region_profile.h"
+#include "geo/nearest_place.h"
 #include "place_confirm/confirm_overlay.h"
 #include "phone_client.h"
 #include "prayer/prayer_service.h"
@@ -810,26 +811,38 @@ private slots:
             QVERIFY(!placeConfirm(a));
         }
 
-        // A point far from the profile (Tehran): the name near it comes from the city table. A deliberate move onto «نعم», then Enter, keeps it.
+        // A big city far from every place of this build's profile (the first of a few that is): the name near it comes from the city table.
+        // A deliberate move onto «نعم», then Enter, keeps it.
+        struct Far { double lat, lng; };
+        const Far candidates[] = {{35.70, 51.40}, {30.05, 31.24}, {41.01, 28.97}, {3.14, 101.69}};   // Tehran, Cairo, Istanbul, Kuala Lumpur
+        std::optional<Far> far;
+        for (const Far& c : candidates) {
+            bool clear = true;
+            for (const auto& pl : config::buildRegion().places) clear = clear && geo::distanceKm(c.lat, c.lng, pl.lat, pl.lng) > 100;
+            if (clear) { far = c; break; }
+        }
+        QVERIFY2(far, "every candidate is near a profile place: add one");
         Phone second(localUrl(a));
         QCOMPARE(pair(a, second, QStringLiteral("جوال الخادم")), QStringLiteral("auth.paired"));
         QJsonObject reply;
-        QCOMPARE(second.ask(QStringLiteral("location.setCoords"), {{"lat", 35.70}, {"lng", 51.40}, {"source", "manual"}, {"confirmFar", true}}, &reply), QStringLiteral("ack"));
+        QCOMPARE(second.ask(QStringLiteral("location.setCoords"), {{"lat", far->lat}, {"lng", far->lng}, {"source", "manual"}, {"confirmFar", true}}, &reply), QStringLiteral("ack"));
         QCOMPARE(reply.value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
         QTRY_VERIFY(placeConfirm(a));
         QVERIFY(placeConfirm(a)->card().near);
         QVERIFY(!placeConfirm(a)->card().near->fromProfile);
         QVERIFY(placeConfirm(a)->card().near->distanceKm < 20);
         QCOMPARE(placeConfirm(a)->card().times.size(), 5);
+        const QString zoneShown = a.integration->phone()->server().locationProposal()->zone;   // the nearest bundled city's
+        QVERIFY(!zoneShown.isEmpty());
         press(a, Qt::Key_Left);
         QCOMPARE(placeConfirm(a)->button(), 0);
         press(a, Qt::Key_Return);
         QTRY_VERIFY(!placeConfirm(a));
-        QCOMPARE(a.rt->config().config().location.lat, 35.70);
-        QCOMPARE(a.rt->config().config().zone, QStringLiteral("Asia/Tehran"));
+        QCOMPARE(a.rt->config().config().location.lat, far->lat);
+        QCOMPARE(a.rt->config().config().zone, zoneShown);
         QCOMPARE(a.rt->config().config().locationSource, QStringLiteral("phone"));
         QTRY_COMPARE(second.last(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("confirmed"));
-        QTRY_COMPARE(second.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), 35.70);
+        QTRY_COMPARE(second.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), far->lat);
         QTRY_VERIFY(a.win().toasts()->isShowing());
         QCOMPARE(a.win().toasts()->current()->title, strings::phoneLocationSaved());
         QVERIFY(phone.schemaErrors.isEmpty());
