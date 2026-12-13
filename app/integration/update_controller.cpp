@@ -106,7 +106,8 @@ void UpdateController::start() {
     if (const auto result = update::readApplyResult(d_.updateDir)) {
         action = applyResult(ledger_, *result);
         if (d_.logger)
-            d_.logger->info(QStringLiteral("update"), QStringLiteral("last result %1 %2 count=%3 -> %4")
+            // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only
+            d_.logger->warning(QStringLiteral("update"), QStringLiteral("last result %1 %2 count=%3 -> %4")
                                                           .arg(result->version, result->reason)
                                                           .arg(result->count)
                                                           .arg(static_cast<int>(action)));

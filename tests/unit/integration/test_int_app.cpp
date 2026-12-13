@@ -295,6 +295,22 @@ private slots:
         QVERIFY(QString::fromUtf8(readAll(log)).contains(QLatin1String("event=update.check by=operator")));
     }
 
+    /// The launcher's verdict on the last update (update\last-result.txt, read once at the start) is in the app log for support.
+    void theLaunchersVerdictIsLogged() {
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        QVERIFY(QDir().mkpath(install.filePath(QStringLiteral("update"))));
+        writeAll(install.filePath(QStringLiteral("update/last-result.txt")), "mithnah-update-result 1\nresult rolled-back\nversion 99.0.0\nreason trial.no_healthy\n");
+        App::Options o = App::defaults();
+        o.integration.update.installRoot = install.path();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_VERIFY(!QFile::exists(install.filePath(QStringLiteral("update/last-result.txt"))));   // read once
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QVERIFY2(log.contains("last result 99.0.0 trial.no_healthy"), log.right(400).constData());
+    }
+
     /// Ruling 110: the restore marker shows on the wall at the start and is looked at again whenever the settings close.
     void anUnfinishedRestoreIsOnTheWall() {
         QTemporaryDir data;
