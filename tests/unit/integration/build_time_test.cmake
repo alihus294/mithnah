@@ -29,7 +29,7 @@ file(WRITE "${WORK}/archive/commit-time.txt" "1780000000\n")
 mithnah_build_time("${WORK}/archive" "${WORK}/archive" s source)
 expect("git archive" "${s}" "${source}" 1780000000 archive)
 
-# a .git that git refuses (a docker mount owned by another user, a damaged clone) is not an error
+# a .git that git refuses (a damaged clone) is not an error
 file(WRITE "${WORK}/broken/commit-time.txt" "1780000000\n")
 mithnah_build_time("${WORK}/broken" "${WORK}/broken" s source)
 expect("unusable .git" "${s}" "${source}" 1780000000 archive)
@@ -63,6 +63,19 @@ if(GIT_FOUND)
   endforeach()
   mithnah_build_time("${WORK}/plain" "${WORK}/repo" s source)
   expect("git checkout" "${s}" "${source}" 1779999999 git)
+
+  # a source tree inside somebody else's checkout (this work folder in CI): that repository's time is not ours
+  file(MAKE_DIRECTORY "${WORK}/repo/inner/.git")
+  mithnah_build_time("${WORK}/archive" "${WORK}/repo/inner" s source)
+  expect("unusable .git inside another checkout" "${s}" "${source}" 1780000000 archive)
+
+  # a linked worktree has a .git file instead of a folder
+  execute_process(COMMAND "${GIT_EXECUTABLE}" worktree add -q --detach "${WORK}/linked" WORKING_DIRECTORY "${WORK}/repo" RESULT_VARIABLE rc ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "git worktree add: ${err}")
+  endif()
+  mithnah_build_time("${WORK}/plain" "${WORK}/linked" s source)
+  expect("linked worktree" "${s}" "${source}" 1779999999 git)
 else()
   message("git not found here: the checkout case did not run")
 endif()

@@ -17,7 +17,8 @@ function(mithnah_build_time dir repo out_s out_source)
   set(git_time "")
   find_package(Git QUIET)
   if(GIT_FOUND AND EXISTS "${repo}/.git")
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" log -1 --format=%ct
+    # --git-dir: exactly this one. Told only the folder, git walks up from a .git it cannot use to whatever repository lies around it.
+    execute_process(COMMAND "${GIT_EXECUTABLE}" "--git-dir=${repo}/.git" log -1 --format=%ct
                     OUTPUT_VARIABLE git_time RESULT_VARIABLE rc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(NOT rc EQUAL 0)
       set(git_time "")
