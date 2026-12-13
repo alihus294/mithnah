@@ -1,0 +1,10 @@
+{
+  "_what": "The NSIS that builds the installer (ruling 164): one version, fetched from the project's official download and checked against this SHA-256 before it is used. Change it only by downloading the new version yourself, checking the hash against the project's own file listing, and recording both here.",
+  "version": "3.11",
+  "url": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip",
+  "project_page": "https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/",
+  "sha256": "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1",
+  "sha1": "ef7ff767e5cbd9edd22add3a32c9b8f4500bb10d",
+  "md5": "b7c063bee3afc8127dca0fd64c4e22ce",
+  "recorded": "2026-12-13: downloaded from the url above (sourceforge redirects to a mirror); sha256 computed locally and equal to the sha256 sourceforge's file listing gives for nsis-3.11.zip; sha1 and md5 as listed there"
+}

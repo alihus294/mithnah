@@ -8,6 +8,8 @@
 # the assets (the release notes say how). The production key never enters this repository or CI; the public key given to the build is refused when it is
 # one of the committed test keys (tools/ci/check_release_keys.py). Ruling 135: an acceptance build (MITHNAH_ACCEPTANCE_BUILD=ON) is never a release: the
 # build cache is checked, and the staged exe is scanned for the four acceptance-only switches and every test public key. Nothing here pushes, tags or publishes.
+# Ruling 164: no release without a green ci.yml run on exactly this SHA; the Qt provenance (W1) and the PE audit (W3) run here too; NSIS is the pinned
+# version of tools/ci/nsis-pin.json, checked by SHA-256 before use.
 # The old Electron release workflow (electron-builder, latest.yml) is obsolete and was replaced by this file.
 # Every third-party action is pinned by commit SHA (same pins as ci.yml).
 name: release
@@ -50,13 +52,14 @@ jobs:
           echo "VERSION=$ver" >> "$GITHUB_ENV"
           echo "releasing $ver from $GITHUB_SHA"
 
-      - name: Is this commit green in ci.yml? (information for the owner; the checks below run again regardless)
+      - name: 'This commit must be green in ci.yml (ruling 164) - no successful ci.yml run for exactly this SHA, no release'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId -q 'length' 2>/dev/null || echo 0)"
-          if [ "$n" = 0 ]; then echo "::warning title=release::no successful ci.yml run for $GITHUB_SHA: this release was not CI-verified on the Windows runner before the tag"; else echo "ci.yml was green for $GITHUB_SHA"; fi
+          n="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId -q 'length')" || { echo "::error::could not ask GitHub for the ci.yml runs of $GITHUB_SHA"; exit 1; }
+          if [ "$n" = 0 ]; then echo "::error title=release::no successful ci.yml run for $GITHUB_SHA: this commit was not verified on the Windows runner, so it is not released. Let ci.yml go green on it (push it to a branch, or re-run) and push the tag again."; exit 1; fi
+          echo "ci.yml was green for $GITHUB_SHA"
 
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
@@ -165,17 +168,42 @@ jobs:
           python tools/ci/check_acceptance_build.py scan --absent stage/app/mithnah.exe
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes (ruling 164: run here, not only in ci.yml)'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out-release | Out-Null
+          python -I tools/pe-audit/qt_provenance.py stage --own launcher.exe --own app/mithnah.exe --own 'app/content/*' --own 'app/licenses/*' --work qt-archives --report out-release/qt-provenance.json
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'W3 - PE audit of the staged tree: Windows 7 SP1 x86 floor (ruling 164: run here too)'
+        shell: pwsh
+        run: |
+          python tools/pe-audit/audit.py stage --report out-release/pe-audit-stage.json
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Staged tree check - every file the app needs is there (content, data, time zones, licence notices), identical to the source
         shell: pwsh
         run: |
           python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: Installer (NSIS) - tools/ci/build_installer.ps1
+      - name: 'NSIS, pinned (ruling 164) - tools/ci/nsis-pin.json: version, official download, SHA-256 checked before use'
+        shell: pwsh
+        run: |
+          .\tools\ci\install_nsis.ps1
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Installer (NSIS) - tools/ci/build_installer.ps1, with the pinned makensis
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          .\tools\ci\build_installer.ps1 -StageDir stage -OutFile "release\Mithnah-$env:VERSION-setup.exe" -Version $env:VERSION
+          .\tools\ci\build_installer.ps1 -StageDir stage -OutFile "release\Mithnah-$env:VERSION-setup.exe" -Version $env:VERSION -Makensis "$env:NSIS_DIR\makensis.exe"
+
+      - name: 'W3 - PE audit of the installer itself (ruling 164)'
+        shell: pwsh
+        run: |
+          python tools/pe-audit/audit.py "release\Mithnah-$env:VERSION-setup.exe" --report out-release/pe-audit-installer.json
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Full update package (unsigned) + check that it rebuilds exactly the staged tree
         shell: bash
@@ -278,5 +306,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: release-${{ github.ref_name }}
-          path: release/
+          path: |
+            release/
+            out-release/
           if-no-files-found: warn

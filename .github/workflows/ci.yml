@@ -129,6 +129,7 @@ jobs:
           # the load trace comparison, the PBKDF2 timing parser, the launcher tree manifest writer, the .mup release helper
           pwsh -NoProfile -File tools/ci/test/loadtrace.tests.ps1
           pwsh -NoProfile -File tools/ci/test/pbkdf2_timing.tests.ps1
+          pwsh -NoProfile -File tools/ci/test/install_nsis.tests.ps1
           pwsh -NoProfile -File tools/ci/test/tree_manifest.tests.ps1
           python3 -m unittest discover -s tools/ci/test -p 'test_*.py'
           sh tools/ci/test/goldens_check_logs.tests.sh
@@ -548,12 +549,20 @@ jobs:
         shell: pwsh
         run: python tools/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
 
-      - name: Build installer (NSIS, per-user, lzma solid) - tools/ci/build_installer.ps1
-        id: installer
+      - name: 'NSIS, pinned (ruling 164) - the same version and SHA-256 release.yml uses (tools/ci/nsis-pin.json)'
+        id: nsis
         if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: |
-          .\tools\ci\build_installer.ps1 -StageDir stage -OutFile Mithnah-setup.exe
+          .\tools\ci\install_nsis.ps1
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Build installer (NSIS, per-user, lzma solid) - tools/ci/build_installer.ps1
+        id: installer
+        if: ${{ !cancelled() && steps.nsis.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          .\tools\ci\build_installer.ps1 -StageDir stage -OutFile Mithnah-setup.exe -Makensis "$env:NSIS_DIR\makensis.exe"
           (Get-FileHash Mithnah-setup.exe -Algorithm SHA256).Hash
 
       - name: Footprint regression - install, run, measure, throttle, contention (tools/ci/footprint.ps1)
