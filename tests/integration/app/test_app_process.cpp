@@ -35,6 +35,7 @@ class TestAppProcess : public QObject {
     Q_OBJECT
     QTemporaryDir installed_;   // app\ with the exe, platforms\ and content-less
     QString exe_;
+    QString marker_;   // an empty file next to it
 
     QStringList args(const QTemporaryDir& data, const QStringList& more) {
         return QStringList{QStringLiteral("-platform"), QStringLiteral("offscreen"), QStringLiteral("--data-dir"), data.path(), QStringLiteral("--size"),
@@ -62,6 +63,9 @@ private slots:
         exe_ = installed_.filePath(QFileInfo(QStringLiteral(MITHNAH_EXE)).fileName());
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_EXE), exe_));
         QVERIFY(QDir(installed_.path()).mkpath(QStringLiteral("platforms")));
+        marker_ = QStringLiteral("marker-") + QFileInfo(installed_.path()).fileName();
+        QFile marker(installed_.filePath(marker_));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_OFFSCREEN_PLUGIN),
                             installed_.filePath(QStringLiteral("platforms/") + QFileInfo(QStringLiteral(MITHNAH_OFFSCREEN_PLUGIN)).fileName())));
     }
@@ -90,21 +94,27 @@ private slots:
         env.insert(QStringLiteral("QT_SCALE_FACTOR"), QStringLiteral("2"));
         env.insert(QStringLiteral("QT_FONT_DPI"), QStringLiteral("300"));
         env.insert(QStringLiteral("QT_DEBUG_PLUGINS"), QStringLiteral("1"));   // not on the list: tells where plugins come from
+        // Windows: a GUI program without a console sends Qt's messages to the debugger, and every check of r.err would pass unseen
+        env.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
         QTemporaryDir data, out;
         const QString shot = out.filePath(QStringLiteral("shot.png"));
         const Run r = run(installed ? exe_ : QStringLiteral(MITHNAH_EXE),
                           args(data, {QStringLiteral("--exit-after-first-paint"), QStringLiteral("2"), QStringLiteral("--screenshot"), shot}), env);
         QVERIFY2(r.code == 0, (QByteArray::number(r.code) + r.err.right(1500)).constData());
         QCOMPARE(QImage(shot).size(), QSize(800, 600));   // 1600x1200 with the foreign scale factor
-        QVERIFY2(!r.err.contains(evil.path().toLocal8Bit()), r.err.constData());
+        // The folder's own name only: Windows may write the way to it in another form (RUNNER~1, \\ or /).
+        QVERIFY2(!r.err.contains(QFileInfo(evil.path()).fileName().toLocal8Bit()), r.err.constData());
         if (installed) {
             int loaded = 0;
             for (const QByteArray& line : r.err.split('\n')) {
                 if (!line.contains("loaded library")) continue;
                 ++loaded;
-                QVERIFY2(line.contains(QDir(installed_.path()).canonicalPath().toLocal8Bit()), line.constData());
+                // from <installed>/platforms, whichever way the path is written: the marker lies in <installed>
+                const QString file = QString::fromLocal8Bit(line.mid(line.indexOf('"') + 1)).section(QLatin1Char('"'), 0, 0)
+                                         .replace(QLatin1String("\\\\"), QLatin1String("/")).replace(QLatin1Char('\\'), QLatin1Char('/'));
+                QVERIFY2(QFile::exists(QFileInfo(file).path() + QStringLiteral("/../") + marker_), line.constData());
             }
-            QVERIFY2(loaded > 0, r.err.constData());
+            QVERIFY2(loaded > 0, ("no plugin line in: " + r.err).constData());
         }
     }
 
