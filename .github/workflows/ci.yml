@@ -109,7 +109,7 @@ jobs:
       - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
-            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py
+            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
@@ -152,6 +152,8 @@ jobs:
 
       - name: 'The phone server library does not depend on the secrets or the PIN (ruling 150) - ninja -t deps over every object of mithnah_remote_server'
         run: python3 tools/ci/check_remote_deps.py build --target mithnah_remote_server
+      - name: The profile gate is in the test list (ruling 186) - a ctest that silently dropped out would otherwise never fail
+        run: ctest --test-dir build -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not registered"; exit 1; }
       - name: ctest (Release) under TZ=UTC, Asia/Baghdad, America/New_York
         run: tools/ci/ctest-tz.sh build
 
@@ -202,6 +204,59 @@ jobs:
           # ruling 124: the two heavy 7-INT tests run under ASan in the UTC leg only; the Release job (linux) runs them without ASan in all three zones
           CTEST_UTC_ONLY: 'test_int_config_guard|test_int_remote'
         run: tools/ci/ctest-tz.sh build-asan
+
+  # Ruling 186: the region profile is a build option. This job builds the najaf profile (compile and unit tests only: no installer, no stage, no acceptance)
+  # to prove the switch works: the generated defaults are Najaf's, the profile gate (test_config_profiles) passes for the option it was built with, and every
+  # unit test passes. Release configuration, UTC only (the time-zone matrix and the sanitizers run on the default profile in the jobs above).
+  linux-najaf:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+
+      - name: Install Qt 5.15.2 gcc_64
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: true
+          setup-python: false
+
+      - name: Configure + build (Release, MITHNAH_REGION_PROFILE=najaf)
+        run: |
+          cmake -S . -B build-najaf -G Ninja -DCMAKE_BUILD_TYPE=Release -DMITHNAH_REGION_PROFILE=najaf -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build-najaf -j 4
+
+      - name: The switch took effect (cache, generated defaults) and the profile gate is in the test list
+        run: |
+          python3 tools/ci/check_region_profile.py cache build-najaf/CMakeCache.txt najaf
+          h=build-najaf/core/config/generated/region_profile_data.h
+          python3 - "$h" <<'PY'
+          import json, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          najaf = json.load(open("content/profiles/najaf.json", encoding="utf-8"))["place"]
+          ahsa = json.load(open("content/profiles/ahsa.json", encoding="utf-8"))["place"]
+          assert str(najaf["cityId"]) in text, "the generated header does not carry the najaf city id"
+          assert str(ahsa["cityId"]) not in text, "the generated header still carries the ahsa city id"
+          print("generated defaults are najaf's (city %s)" % najaf["cityId"])
+          PY
+          ctest --test-dir build-najaf -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not in the najaf build's test list"; exit 1; }
+
+      - name: ctest (Release, najaf profile) under TZ=UTC
+        env:
+          CTEST_TZ_ZONES: UTC
+        run: tools/ci/ctest-tz.sh build-najaf
 
   goldens:
     # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help) are compared byte for byte, which only means
@@ -419,6 +474,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          if (-not (ctest --test-dir build -N | Select-String 'test_config_profiles')) { Write-Host 'test_config_profiles is not registered (ruling 186)'; exit 1 }
           ctest --test-dir build --output-on-failure -V
           if ($LASTEXITCODE) { exit 1 }
 

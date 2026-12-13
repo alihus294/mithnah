@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 90
     env:
       PYTHONUTF8: '1'
+      # Ruling 186: the region profile of this release (content/profiles/<id>.json); the repository variable MITHNAH_REGION_PROFILE overrides the default.
+      REGION_PROFILE: ${{ vars.MITHNAH_REGION_PROFILE || 'ahsa' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -51,6 +53,12 @@ jobs:
           [ "$cmake_ver" = "$ver" ] || { echo "::error::tag $tag but CMakeLists.txt says VERSION $cmake_ver: bump it first"; exit 1; }
           echo "VERSION=$ver" >> "$GITHUB_ENV"
           echo "releasing $ver from $GITHUB_SHA"
+
+      - name: 'The region profile must be a file in content/profiles (ruling 186) - an unknown id stops the release before anything is built'
+        shell: bash
+        run: |
+          python tools/ci/check_region_profile.py id "$REGION_PROFILE" || exit 1
+          echo "building the region profile: $REGION_PROFILE"
 
       - name: 'This commit must be green in ci.yml (ruling 164) - no successful ci.yml run for exactly this SHA, no release'
         shell: bash
@@ -137,12 +145,16 @@ jobs:
           $keys = @(); if ($env:KEY_FLAGS) { $keys = $env:KEY_FLAGS -split ' ' }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" @keys
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" -DMITHNAH_REGION_PROFILE="$env:REGION_PROFILE" @keys
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4
           if ($LASTEXITCODE) { exit 1 }
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'The profile of the notes is the profile that was built (ruling 186) - the build cache must say it'
+        shell: bash
+        run: python tools/ci/check_region_profile.py cache build/CMakeCache.txt "$REGION_PROFILE"
 
       - name: 'Never an acceptance build (ruling 135) - MITHNAH_ACCEPTANCE_BUILD must not be ON in this build (the cache is checked, however it got there)'
         shell: pwsh
@@ -265,6 +277,8 @@ jobs:
             echo "Mithnah $VERSION (commit $GITHUB_SHA)"
             echo
             echo "DRAFT: built by CI, not yet signed. Do not publish before the packages are signed."
+            echo
+            echo "Region profile: \`$REGION_PROFILE\` (content/profiles/$REGION_PROFILE.json, ruling 186): the place, zone, method and calendar a first run starts with."
             echo
             echo "- \`Mithnah-$VERSION-setup.exe\`: installer (per-user; the launcher and app are not signed with a code-signing certificate)"
             echo "- \`Mithnah-$VERSION-full.mup\`: full update package"
