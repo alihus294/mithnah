@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Soak A (PHASE7-ORDERS.md "Done"): the real app, offscreen, through 2 simulated years on an accelerated clock; memory flat.
 
-    QT_QPA_PLATFORM=offscreen python3 tests/soak/soak_a.py --app build/app/mithnah --out out-soak [--years 2] [--speed 50000]
+    xvfb-run -a python3 tests/soak/soak_a.py --app build/app/mithnah --out out-soak [--years 2] [--speed 50000]
 
-The app's test switches (tests/acceptance/contract.json: --test-hooks and --test-clock-speed) make its ONE time source run `speed` simulated seconds per
-real second. Without them this script says WAITS FOR COMMIT 3 and exits 3 (never 0): nothing was proven.
+Runs on the ACCEPTANCE build of the SAME SHA (ruling 135: --test-clock-speed exists only there). The app's test switches (tests/acceptance/contract.json:
+--test-hooks and --test-clock-speed) make its ONE time source run `speed` simulated seconds per real second. Without them this script says WAITS FOR COMMIT 3 and exits 3 (never 0): nothing was proven.
 Judged: the process is still alive after the simulated span; the phone dashboard's own clock (serverTimeUtcMs) moved by the simulated span (+-1 day);
 resident memory grew by at most --rss-growth-mb (default 10) between the median of the first 10% of samples after a 5% warm-up and the median of the last
 10%; no crash line in the data folder's logs; the day rollover and the weekly restart exit codes (75/76) are NOT followed here (the app runs without a launcher:
@@ -20,7 +20,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "acceptance"))
-from lib import hooks, phone, seed  # noqa: E402
+from lib import hooks, pairing_ui, phone, seed  # noqa: E402
 
 
 def rss_mb(pid):
@@ -52,12 +52,19 @@ def main():
     real = span / a.speed
     data = os.path.join(a.out, "data")
     seed.write(data)
-    env = dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
-    proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1280x720"] + caps.test_args(("clock_speed", a.speed)), env=env,
+    # a real (virtual) display, not offscreen: 7-INT writes the pairing file only while the pairing screen is open, and that is opened by a click
+    env = dict(os.environ)
+    if not os.environ.get("DISPLAY"):
+        print("no DISPLAY: run this under xvfb-run (the pairing screen is opened with xdotool)")
+        return 1
+    proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1024x576"] + caps.test_args(("clock_speed", a.speed)), env=env,
                             stdout=open(os.path.join(a.out, "app.log"), "w"), stderr=subprocess.STDOUT)
     t0 = time.monotonic()
     samples, problems, ph, first_utc = [], [], None, None
     pf = caps.pairing_file(data)
+    opened = pairing_ui.open_pairing_x11(proc.pid, pf)
+    if not opened:
+        problems.append("the pairing screen could not be opened with xdotool (menu clicks)")
     csv_path = os.path.join(a.out, "soak-a.csv")
     with open(csv_path, "w") as fh:
         fh.write("real_s,rss_mb,simulated_days\n")

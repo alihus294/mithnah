@@ -40,9 +40,10 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
-from lib import hooks, osx, phone, report, seed  # noqa: E402
+from lib import hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
 
 SIZE = ["--size", "1920x1080"]
+CLICK_SIZE = ["--size", "1024x576"]       # the stages that click (opening the pairing screen) need the whole window on a 1024x768 runner desktop
 ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta", "no-firewall", "screens"]
 
 
@@ -126,8 +127,37 @@ def real_tree(ctx):
     return files
 
 
+def build_of(stage):
+    """'shipped' or 'acceptance': which build of the same SHA runs the stage (contract.json `builds`, ruling 135)."""
+    return "acceptance" if stage in hooks.load_contract()["builds"]["acceptance"] else "shipped"
+
+
+def prepare_build(ctx, stage):
+    """Points ctx.inst at the tree the stage runs on. Shipped stages: the installed product. Acceptance stages: a COPY of that tree whose app\\mithnah.exe is
+    the acceptance build's (everything else is byte-identical, which the windows job proves). Returns None, or the reason the stage cannot run."""
+    ctx.inst = ctx.inst_shipped
+    ctx.tree = "shipped"
+    if build_of(stage) == "shipped":
+        return None
+    if not ctx.acc_exe:
+        if ctx.wine:
+            ctx.tree = "stand-in (Wine logic run)"
+            return None
+        return "this stage runs on the ACCEPTANCE build of the same SHA (ruling 135): pass --acceptance-exe"
+    if not os.path.exists(os.path.join(ctx.inst_shipped, "launcher.exe")):
+        return None            # nothing installed: the stage's own installed_ok() says so
+    dst = os.path.join(ctx.work, "inst-acceptance")
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(ctx.inst_shipped, dst)
+    shutil.copyfile(ctx.acc_exe, os.path.join(dst, "app", "mithnah.exe"))
+    ctx.inst = dst
+    ctx.tree = "acceptance build (a copy of the installed tree, only app\\mithnah.exe replaced)"
+    return None
+
+
 def refresh(ctx, app_dir=""):
     """What the app on disk can do and which version it is, looked at again before every step."""
+    ctx.app_dir = app_dir or (os.path.join(ctx.inst, "app") if not ctx.wine else "")
     exe = os.path.join(ctx.inst, "app", "mithnah.exe")
     if not os.path.exists(exe) and app_dir:
         exe = os.path.join(app_dir, "mithnah.exe")
@@ -187,14 +217,43 @@ def step_mup_check(ctx, st):
         shutil.rmtree(key_dir, ignore_errors=True)
 
 
+def wall_window(ctx, extra_pid=None):
+    """(hwnd, client rect) of the wall's window (Windows)."""
+    pids = set(ri.wall_pids(ctx.inst)) | ({extra_pid} if extra_pid else set())
+    for pid, _title, hwnd in osx.visible_windows():
+        if pid in pids:
+            r = osx.client_rect(hwnd)
+            if r and r[2] > 300:
+                return hwnd, r
+    return None, None
+
+
+def open_pairing_screen(ctx, st, pf, timeout=60):
+    """The pairing file exists only while the pairing screen is open (7-INT): open it through the floating menu, as an operator would."""
+    if not (osx.IS_WINDOWS and not ctx.wine):
+        return os.path.exists(pf)
+    end = time.monotonic() + timeout
+    hwnd = rect = None
+    while time.monotonic() < end and not rect:
+        hwnd, rect = wall_window(ctx)
+        time.sleep(0.5)
+    if not rect:
+        st.check(False, "the wall's window was found to open the pairing screen")
+        return False
+    osx.bring_to_front(hwnd)
+    layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B))
+    st.check(layout is not None, "the pairing screen was opened through the floating menu (window %dx%d, menu layout %s)" % (rect[2], rect[3], layout))
+    return layout is not None
+
+
 def pair_phone(ctx, st, data, timeout=60):
-    """Learns the code from the pairing file (ruling 116) and pairs. Returns a Phone, or None after calling st.waits()."""
+    """Opens the pairing screen, learns the code from the pairing file (ruling 116; 7-INT writes it only while that screen is open) and pairs.
+    Returns a Phone, or None after st.waits() / a failed check."""
     if not ctx.caps.has("test_hooks"):
         st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks"), "pairing by code needs the test switch (ruling 116)")))
         return None
     pf = ctx.caps.pairing_file(data)
-    if not poll(lambda: os.path.exists(pf), timeout, 0.25):
-        st.check(False, "the pairing file %s appeared within %d s (the app was started with the test switch)" % (pf, timeout))
+    if not open_pairing_screen(ctx, st, pf, timeout) and not os.path.exists(pf):
         return None
     info = {}
     for _ in range(20):
@@ -204,6 +263,9 @@ def pair_phone(ctx, st, data, timeout=60):
             break
         except (OSError, ValueError):
             time.sleep(0.2)
+    if "code" not in info:
+        st.check(False, "the pairing file %s holds a code (got %s)" % (pf, info))
+        return None
     ph = phone.Phone(info.get("host", "127.0.0.1"), info["port"])
     ph.pair_by_code(info["code"])
     st.check(ph.device_token is not None, "paired by the code read from the pairing file")
@@ -247,7 +309,9 @@ def step_ten_minutes(ctx, st):
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
     tick = os.path.join(data, "tick.csv")
-    extra = SIZE + ["--tick-log", s.winpath(tick)] + ctx.caps.test_args()
+    extra = CLICK_SIZE + ["--tick-log", s.winpath(tick)] + ctx.caps.test_args()
+    install_info.set_firewall(ctx.inst, "ok")   # ruling 136: what the installer writes when its firewall step succeeded (run_installed.py does the same)
+    st.note("install-info.ini firewall=ok written for this run (ruling 136); the no-firewall stage runs without it")
     base_len = len(log_of(ctx.inst))          # launcher.log keeps the history of earlier steps: only what this run adds counts
     base_started = 0
     t0 = time.monotonic()
@@ -320,6 +384,7 @@ def step_city_weak(ctx, st):
         return
     if not ctx.caps.has("test_hooks"):
         return st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks"), "the city search is sent by a paired phone (ruling 116)")))
+    install_info.set_firewall(ctx.inst, "ok")   # ruling 136
     data = os.path.join(ctx.work, "weak-data")
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
@@ -328,7 +393,7 @@ def step_city_weak(ctx, st):
         if os.path.exists(p):
             os.remove(p)
     tick = os.path.join(data, "tick.csv")
-    argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + SIZE + ["--tick-log", tick] + ctx.caps.test_args())
+    argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + CLICK_SIZE + ["--tick-log", tick] + ctx.caps.test_args())
     ps = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
                            "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
     try:
@@ -631,18 +696,20 @@ def step_feed_delta(ctx, st):
 
 
 def step_no_firewall(ctx, st):
+    """Ruling 120 / 136: the ONE run without the firewall record. The installer's own value (skipped) is written back, the shipped exe is started WITHOUT the test
+    switch, and there must be no phone server (no listening socket of the app) and no firewall prompt on the desktop."""
     if not (osx.IS_WINDOWS and not ctx.wine):
         return st.skip("needs the real Windows desktop (screenshot, firewall prompt)")
     if not installed_ok(ctx, st):
         return
-    info = read_kv(os.path.join(ctx.inst, "install-info.ini"))
-    st.check(info.get("firewall") in ("skipped", "declined", "unconfirmed"), "this run has no firewall rule recorded (install-info.ini firewall=%s)" % info.get("firewall"))
+    install_info.set_firewall(ctx.inst, "skipped")
+    st.check(install_info.read_firewall(ctx.inst) == "skipped", "this run has the installer's own record: firewall=skipped (not ok)")
     rules = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=Mithnah remote (local network)"], capture_output=True, text=True).stdout
     st.check("Mithnah remote" not in rules, "no Mithnah firewall rule exists on this machine")
     data = os.path.join(ctx.work, "nofw-data")
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
-    proc = start_launcher(ctx, ctx.inst, data, SIZE)       # NO test switch: without it a missing rule means the phone server is not started
+    proc = start_launcher(ctx, ctx.inst, data, CLICK_SIZE)       # NO test switch: a missing or non-ok record means no phone server
     try:
         time.sleep(30)
         shot = os.path.join(ctx.shots, "no-firewall-run.png")
@@ -650,11 +717,12 @@ def step_no_firewall(ctx, st):
         titles = [t for _, t, _ in osx.visible_windows()]
         st.data["visible_windows"] = titles
         st.check(not any(re.search(r"Security Alert|Windows Defender Firewall|Firewall", t, re.I) for t in titles), "no firewall dialog is on the desktop (windows: %s)" % titles)
-        lis = [l for l in osx.listeners() if l[2] in set(ri.wall_pids(ctx.inst)) | {proc.pid}]
-        st.check(all(a in ("127.0.0.1", "::1") for a, _, _ in lis), "nothing listens beyond the loopback (listeners of the app: %s)" % lis)
+        pids = set(ri.wall_pids(ctx.inst)) | {proc.pid}
+        lis = [l for l in osx.listeners() if l[2] in pids]
+        st.check(not lis, "no phone server: the app has no listening socket (listeners of the app: %s)" % lis)
         st.data["listeners"] = lis
         # the dialog could not be seen on a runner whose firewall service never prompts: say so
-        st.note("a GitHub runner may never show the prompt; this check can fail, it cannot prove the prompt absent on a real PC")
+        st.note("a GitHub runner may never show the prompt; the missing socket is the proof that nothing could trigger it")
     finally:
         stop_launcher(ctx, proc)
 
@@ -720,6 +788,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--installer", default="")
     ap.add_argument("--install-dir", default="", help="an existing install (default: %%LOCALAPPDATA%%\\Programs\\Mithnah, made by the install step)")
+    ap.add_argument("--acceptance-exe", default="", help="app\\mithnah.exe of the ACCEPTANCE build of the same SHA (ruling 135): the stages marked acceptance in contract.json run on a copy of the installed tree with this exe")
     ap.add_argument("--app-dir", default="", help="the real app tree for the apply steps (default: <install>\\app)")
     ap.add_argument("--fake-app", required=True)
     ap.add_argument("--stopper", default="")
@@ -735,15 +804,19 @@ def main():
     ctx = Ctx()
     ctx.wine, ctx.wine_bin, ctx.stopper, ctx.minutes = a.wine, a.wine_bin, a.stopper, a.minutes
     ctx.installer = os.path.abspath(a.installer) if a.installer else ""
+    ctx.acc_exe = os.path.abspath(a.acceptance_exe) if a.acceptance_exe else ""
     ctx.inst = os.path.abspath(a.install_dir) if a.install_dir else os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Mithnah")
-    ctx.app_dir = os.path.abspath(a.app_dir) if a.app_dir else (os.path.join(ctx.inst, "app") if not a.wine else "")
+    ctx.inst_shipped = ctx.inst
+    ctx.app_dir_arg = os.path.abspath(a.app_dir) if a.app_dir else ""
+    ctx.app_dir = ctx.app_dir_arg or (os.path.join(ctx.inst, "app") if not a.wine else "")
+    ctx.tree = "shipped"
     ctx.out = os.path.abspath(a.out)
     ctx.shots = os.path.join(ctx.out, "screenshots")
     os.makedirs(ctx.shots, exist_ok=True)
     ctx.work = os.path.abspath(a.work) if a.work else tempfile.mkdtemp(prefix="acceptance-")
     os.makedirs(ctx.work, exist_ok=True)
     ctx.report = report.Report(ctx.out)
-    refresh(ctx, a.app_dir)
+    refresh(ctx, ctx.app_dir_arg)
     # run_installed / run_scenarios read their settings from one namespace
     s.ARGS = argparse.Namespace(launcher=os.path.join(ctx.inst, "launcher.exe"), fake_app=os.path.abspath(a.fake_app), stopper=os.path.abspath(a.stopper) if a.stopper else "",
                                 wine=a.wine, wine_bin=a.wine_bin, work=ctx.work, app_dir=ctx.app_dir)
@@ -753,11 +826,17 @@ def main():
         if x not in STEPS:
             sys.exit("unknown step %s (known: %s)" % (x, ", ".join(ALL_STEPS)))
     for name in wanted:
-        refresh(ctx, a.app_dir)     # the install step may just have made the app this run talks to
-        print("test switches in the app: %s" % json.dumps(ctx.caps.summary()))
+        why_not = prepare_build(ctx, name)
+        refresh(ctx, ctx.app_dir_arg)     # the install step may just have made the app this run talks to
+        s.ARGS.app_dir = ctx.app_dir
+        print("build for %s: %s; test switches in its exe: %s" % (name, ctx.tree, json.dumps(ctx.caps.summary())))
         st = ctx.report.begin(name, TITLES[name])
+        st.data["build"] = build_of(name)
         try:
-            STEPS[name](ctx, st)
+            if why_not:
+                st.skip(why_not)
+            else:
+                STEPS[name](ctx, st)
         except hooks.Waits as w:
             st.waits(str(w))
         except Exception as e:     # never silent: a crashing step is a failed step

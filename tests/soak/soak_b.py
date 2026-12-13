@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Soak B (PHASE7-ORDERS.md "Done"): the INSTALLED product on Windows for 5 real hours with scripted phone commands and a slideshow.
+"""Soak B (PHASE7-ORDERS.md "Done"): the INSTALLED product (the SHIPPED build: ruling 135) on Windows for 5 real hours with scripted phone commands and a slideshow.
 
     python tests/soak/soak_b.py --installer Mithnah-setup.exe --out out-soak [--hours 5] [--baseline-minutes 30]
 
@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "integration", "launcher"))
 sys.path.insert(0, os.path.join(HERE, "..", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
-from lib import hooks, osx, phone, seed  # noqa: E402
+from lib import hooks, install_info, osx, pairing_ui, phone, seed  # noqa: E402
 
 
 def read(p):
@@ -103,9 +103,10 @@ def main():
         sys.exit("silent install failed (rc=%s)" % rc)
     s.ARGS = argparse.Namespace(wine=False, wine_bin="wine", stopper=a.stopper, fake_app=a.fake_app, launcher=os.path.join(inst, "launcher.exe"), work=a.out, app_dir="")
     caps = hooks.Capabilities(os.path.join(inst, "app", "mithnah.exe"))
+    install_info.set_firewall(inst, "ok")      # ruling 136: what the installer writes when its firewall step succeeded; the acceptance job's no-firewall run covers the other case
     data = os.path.join(a.out, "data")
     seed.write(data)
-    proc = subprocess.Popen([os.path.join(inst, "launcher.exe"), "--launcher-data-dir=" + data, "--size", "1920x1080"] + caps.test_args(),
+    proc = subprocess.Popen([os.path.join(inst, "launcher.exe"), "--launcher-data-dir=" + data, "--size", "1024x576"] + caps.test_args(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.monotonic()
     end = t0 + a.hours * 3600
@@ -133,10 +134,19 @@ def main():
             w.writerow([minute, pids[0] if pids else "", c and c["ws_mb"], c and c["private_mb"], c and c["gdi"], c and c["user"],
                         cmdr.sent if cmdr else 0, len(cmdr.errors) if cmdr else 0])
             fh.flush()
-            if phone_state == "pending" and os.path.exists(caps.pairing_file(data)):
+            if phone_state == "pending" and minute >= 1:
                 try:
-                    info = json.load(open(caps.pairing_file(data), encoding="utf-8"))
+                    pf = caps.pairing_file(data)
+                    # 7-INT writes the pairing file only while the pairing screen is open: open it first (floating menu), then close it again
+                    hwnd = rect = None
+                    for pid, _t, h in osx.visible_windows():
+                        if pid in set(ri.wall_pids(inst)):
+                            hwnd, rect = h, osx.client_rect(h)
+                    if not rect or not pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B)):
+                        raise RuntimeError("the pairing screen could not be opened")
+                    info = json.load(open(pf, encoding="utf-8"))
                     cmdr = Commander(info.get("host", "127.0.0.1"), info["port"], info["code"])
+                    osx.press_key(hwnd, 0x1B)       # the pairing screen is closed again: the wall shows its slideshow for the rest of the run
                     phone_state = "running"
                 except Exception as e:
                     problems.append("pairing the scripted phone failed: %s" % e)

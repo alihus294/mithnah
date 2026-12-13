@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
-from lib import hooks, phone, report, seed  # noqa: E402
+from lib import hooks, install_info, pairing_ui, phone, report, seed  # noqa: E402
 
 
 class FakeWall(threading.Thread):
@@ -199,6 +199,84 @@ class Steps(unittest.TestCase):
         self.assertEqual(set(acceptance.TITLES), set(acceptance.ALL_STEPS))
         for name in ("usb-full", "feed-delta", "ten-minutes", "mid-apply", "unarmed", "bad-version", "kill-hang", "no-firewall", "screens", "city-weak", "mup-check"):
             self.assertIn(name, acceptance.ALL_STEPS)
+
+
+class Builds(unittest.TestCase):
+    """Ruling 135: every stage runs on exactly one build; the four acceptance switches are the acceptance build's."""
+
+    def test_every_stage_has_one_build(self):
+        import acceptance
+        b = hooks.load_contract()["builds"]
+        stages = set(acceptance.ALL_STEPS) | {"soak-a", "soak-b"}
+        self.assertEqual(set(b["shipped"]) | set(b["acceptance"]), stages)
+        self.assertEqual(set(b["shipped"]) & set(b["acceptance"]), set())
+        for st in acceptance.ALL_STEPS:
+            self.assertEqual(acceptance.build_of(st), "acceptance" if st in b["acceptance"] else "shipped")
+
+    def test_the_ruling_135_split(self):
+        b = hooks.load_contract()["builds"]
+        self.assertEqual(set(b["acceptance"]), {"usb-full", "feed-delta", "bad-version", "mid-apply", "unarmed", "soak-a"})
+        for st in ("install", "ten-minutes", "kill-hang", "no-firewall", "soak-b"):
+            self.assertIn(st, b["shipped"])
+
+    def test_only_test_hooks_is_in_the_shipped_exe(self):
+        sw = hooks.load_contract()["switches"]
+        self.assertEqual([k for k, v in sw.items() if v["build"] == "shipped"], ["test_hooks"])
+        self.assertEqual(sorted(k for k, v in sw.items() if v["build"] == "acceptance"), ["clock_speed", "update_feed", "update_pub", "usb_dir"])
+
+
+class InstallRecord(unittest.TestCase):
+    def test_firewall_value_is_replaced_added_and_the_other_lines_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "install-info.ini"), "wb") as f:
+                f.write(b"[install]\r\nversion=1.2.3\r\nfirewall=skipped\r\n[other]\r\nfirewall=nope\r\n")
+            self.assertEqual(install_info.read_firewall(d), "skipped")
+            install_info.set_firewall(d, "ok")
+            self.assertEqual(install_info.read_firewall(d), "ok")
+            text = open(os.path.join(d, "install-info.ini"), "rb").read().decode("utf-8")
+            self.assertIn("version=1.2.3", text)
+            self.assertIn("[other]\r\nfirewall=nope", text)       # another section is not touched
+            self.assertEqual(text.count("firewall=ok"), 1)
+            install_info.set_firewall(d, "skipped")
+            self.assertEqual(install_info.read_firewall(d), "skipped")
+
+    def test_a_missing_file_or_section_is_created(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(install_info.read_firewall(d))
+            install_info.set_firewall(d, "ok")
+            self.assertEqual(install_info.read_firewall(d), "ok")
+            with open(os.path.join(d, "install-info.ini"), "wb") as f:
+                f.write(b"[install]\r\nversion=1\r\n")
+            install_info.set_firewall(d, "ok")
+            self.assertEqual(install_info.read_firewall(d), "ok")
+
+
+class PairingUi(unittest.TestCase):
+    def test_the_click_points_follow_the_layout_code(self):
+        (bx, by), (rx, ry) = pairing_ui.menu_click_points(1920, 1080, 7, 4)
+        self.assertEqual((bx, by), (24 + 140, 1080 - 96 - 24 + 48))             # unit 1
+        row_h, panel_h = 110, 7 * 110 + 24
+        top = 1080 - panel_h - 24 - 110
+        self.assertEqual((rx, ry), (24 + 340, top + 12 + 4 * 110 + 55))
+        for w, h in ((1024, 576), (1280, 720)):
+            (bx, by), (rx, ry) = pairing_ui.menu_click_points(w, h)
+            self.assertTrue(0 < bx < w and 0 < by < h and 0 < rx < w and 0 < ry < h, (w, h))
+
+    def test_the_menu_is_clicked_then_the_row_and_the_next_layout_is_tried(self):
+        with tempfile.TemporaryDirectory() as d:
+            pf = os.path.join(d, "test-pairing.json")
+            clicks = []
+
+            def click(x, y):
+                clicks.append((round(x), round(y)))
+                if len(clicks) == 4:               # the second layout's row click opens the screen
+                    open(pf, "w").write("{}")
+            esc = []
+            got = pairing_ui.open_pairing((100, 50, 1024, 576), click, pf, lambda: esc.append(1), wait_s=0.3)
+            self.assertEqual(got, (6, 3))
+            self.assertEqual(len(clicks), 4)
+            self.assertEqual(len(esc), 2)           # the first layout failed: the menu was closed again
+            self.assertTrue(all(c[0] >= 100 and c[1] >= 50 for c in clicks))
 
 
 if __name__ == "__main__":

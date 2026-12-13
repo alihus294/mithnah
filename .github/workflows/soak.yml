@@ -1,6 +1,7 @@
 # Mithnah soak runs (wave 4, ruling 115; PHASE7-ORDERS.md "Done" table). MANUAL: nothing here runs on an ordinary push.
-#   soak A: the real app on Linux, offscreen, 2 simulated years on an accelerated clock (tests/soak/soak_a.py): memory flat
-#   soak B: the INSTALLED product on Windows for 5 real hours with scripted phone commands and a slideshow (tests/soak/soak_b.py):
+#   soak A: the real app on Linux (Xvfb), 2 simulated years on an accelerated clock (tests/soak/soak_a.py): memory flat. Runs on the ACCEPTANCE build of this SHA
+#           (ruling 135: --test-clock-speed exists only there)
+#   soak B: the INSTALLED product (the SHIPPED build, ruling 135) on Windows for 5 real hours with scripted phone commands and a slideshow (tests/soak/soak_b.py):
 #           working set +5 MB at most after the first 30 minutes, GDI/USER handles flat, 0 restarts
 # Both need the test switches of 7-INT commit 3 for their phone part / clock; without them the step prints WAITS FOR COMMIT 3 and the job FAILS
 # (soak A) or reports the measured part and the missing part (soak B). Neither pretends to pass.
@@ -75,8 +76,6 @@ jobs:
     if: ${{ needs.request.outputs.which != 'b' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 90
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: System packages
@@ -84,7 +83,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
             libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core xvfb xdotool
       - name: Install Qt 5.15.2 gcc_64
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
@@ -95,14 +94,15 @@ jobs:
           aqtversion: ${{ env.AQT_VERSION }}
           cache: true
           setup-python: false
-      - name: Build the app (Release)
+      - name: 'Build the ACCEPTANCE build of this SHA (ruling 135: -DMITHNAH_ACCEPTANCE_BUILD=ON compiles in --test-clock-speed and the other three switches)'
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DMITHNAH_ACCEPTANCE_BUILD=ON
           cmake --build build --target mithnah -j 4
+          python3 tools/ci/check_acceptance_build.py scan --present "$(find build -name mithnah -type f -perm -u+x | head -1)"
       - name: 'Soak A - 2 simulated years offscreen, memory flat (tests/soak/soak_a.py; WAITS FOR COMMIT 3 = exit 3 = this step fails, nothing was proven)'
         run: |
           app="$(find build -name mithnah -type f -perm -u+x | head -1)"
-          python3 tests/soak/soak_a.py --app "$app" --out out-soak/a --years 2
+          xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/soak/soak_a.py --app "$app" --out out-soak/a --years 2
       - name: Upload soak A evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

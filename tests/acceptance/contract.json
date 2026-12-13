@@ -1,44 +1,73 @@
 {
-  "_what": "The command-line switches that 7-INT commit 3 must give the real mithnah.exe for the acceptance and soak scripts (rulings 116, 120, 126 and the Done table in PHASE7-ORDERS.md). The scripts never assume a switch exists: lib/hooks.py looks for the switch name inside the exe (ASCII or UTF-16) and, when it is not there, the step says WAITS FOR COMMIT 3 and does not pass. If 7-INT names a switch differently, change the name HERE, nowhere else.",
+  "_what": "The command-line switches that 7-INT commit 3 must give the real mithnah.exe for the acceptance and soak scripts (rulings 116, 120, 126 and the Done table in PHASE7-ORDERS.md). The scripts never assume a switch exists: lib/hooks.py looks for the switch name inside the exe (ASCII or UTF-16) and, when it is not there, the step says WAITS FOR COMMIT 3 and does not pass. If 7-INT names a switch differently, change the name HERE, nowhere else. Ruling 135: two builds of the SAME SHA. The SHIPPED exe has --test-hooks only; the ACCEPTANCE build (CMake option MITHNAH_ACCEPTANCE_BUILD=ON) also has the four switches marked build=acceptance below, the test public key and the loopback feed. `builds` says which build each stage runs on.",
   "switches": {
     "test_hooks": {
       "name": "test-hooks",
       "takes_value": false,
       "needed_for": "pairing by code, firewall rule treated as present when the install record is missing (ruling 120), city-search timing",
-      "meaning": "The test switch of ruling 116. With it, and only with it, the app writes the current pairing code and the phone server's address into the pairing file inside the data folder, on every change of the code, and a missing install record counts as 'the firewall rule exists' so the phone server starts. Without it nothing is written and, without the rule, the server is not started."
+      "meaning": "The test switch of ruling 116. With it, and only with it, the app writes the current pairing code and the phone server's address into the pairing file inside the data folder, on every change of the code, and a missing install record counts as 'the firewall rule exists' so the phone server starts. Without it nothing is written and, without the rule, the server is not started.",
+      "build": "shipped"
     },
     "clock_speed": {
       "name": "test-clock-speed",
       "takes_value": true,
       "needed_for": "soak A (two simulated years offscreen)",
-      "meaning": "The app's one time source runs N times faster than real time (value = simulated seconds per real second; the wall, the tick timers that decide the next prayer, midnight and the hourly last-seen write all follow it). Only valid together with test-hooks."
+      "meaning": "The app's one time source runs N times faster than real time (value = simulated seconds per real second; the wall, the tick timers that decide the next prayer, midnight and the hourly last-seen write all follow it). Only valid together with test-hooks.",
+      "build": "acceptance"
     },
     "usb_dir": {
       "name": "test-usb-dir",
       "takes_value": true,
       "needed_for": "full package from a USB-style folder",
-      "meaning": "The app treats the given folder as a freshly inserted USB drive: scans it once after the first paint exactly as it would a real drive (same prompt, same checks) and, in test mode, accepts the prompt without a person. Only valid together with test-hooks."
+      "meaning": "The app treats the given folder as a freshly inserted USB drive: scans it once after the first paint exactly as it would a real drive (same prompt, same checks) and, in test mode, accepts the prompt without a person. Only valid together with test-hooks.",
+      "build": "acceptance"
     },
     "update_feed": {
       "name": "test-update-feed",
       "takes_value": true,
       "needed_for": "delta package from a local feed",
-      "meaning": "Folder (or file:// URL) of a local update feed used instead of the online one: the feed document and the packages it names. Only valid together with test-hooks."
+      "meaning": "Folder (or file:// URL) of a local update feed used instead of the online one: the feed document and the packages it names. Only valid together with test-hooks.",
+      "build": "acceptance"
     },
     "update_pub": {
       "name": "test-update-pub",
       "takes_value": true,
       "needed_for": "both package routes (the packages are signed with a throwaway key)",
-      "meaning": "Public key file (as written by tools/update/keygen.py) that the update check uses INSTEAD of the embedded production key. Only valid together with test-hooks."
+      "meaning": "Public key file (as written by tools/update/keygen.py) that the update check uses INSTEAD of the embedded production key. Only valid together with test-hooks.",
+      "build": "acceptance"
     }
   },
   "pairing_file": {
     "name": "test-pairing.json",
     "where": "inside the data folder (the launcher's --launcher-data-dir)",
     "format": "{\"code\": \"123456\", \"host\": \"127.0.0.1\", \"port\": 47100}  written atomically (write + rename) whenever the code or the address changes",
-    "why": "ruling 116: the script learns the pairing code from this file"
+    "why": "ruling 116: the script learns the pairing code from this file",
+    "written": "only while the pairing screen is open (7-INT): the scripts open it first (tests/acceptance/lib/pairing_ui.py), by the floating menu"
   },
   "files": {
     "update_feed_document": "The name of the feed document inside the feed folder is whatever commit 3 defines; the script only passes the folder and asks mkfeed (tests/acceptance/lib/feed.py) for it. Change feed.py when commit 3 lands."
-  }
+  },
+  "cmake_option": "MITHNAH_ACCEPTANCE_BUILD",
+  "builds": {
+    "_what": "ruling 135: which build runs which stage. Stage names are those of tests/acceptance/acceptance.py; soak-a / soak-b are tests/soak.",
+    "shipped": [
+      "install",
+      "mup-check",
+      "ten-minutes",
+      "city-weak",
+      "kill-hang",
+      "no-firewall",
+      "screens",
+      "soak-b"
+    ],
+    "acceptance": [
+      "usb-full",
+      "feed-delta",
+      "bad-version",
+      "mid-apply",
+      "unarmed",
+      "soak-a"
+    ]
+  },
+  "firewall_record": "ruling 136: the runners write firewall=ok into install-info.ini (tests/acceptance/lib/install_info.py) like tests/integration/app/run_installed.py; the no-firewall stage writes the installer's own 'skipped' and proves no server and no prompt"
 }

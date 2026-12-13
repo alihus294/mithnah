@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Playwright (the real phone page) against the REAL app binary on Linux (wave 4, ruling 115).
 
-    QT_QPA_PLATFORM=offscreen python3 tests/acceptance/e2e-app/run_e2e_app.py --app build/app/mithnah [--e2e-node-modules tests/e2e/node_modules]
+    xvfb-run -a python3 tests/acceptance/e2e-app/run_e2e_app.py --app build/app/mithnah [--e2e-node-modules tests/e2e/node_modules]
 
-The app is started offscreen with the test switch of 7-INT commit 3 (tests/acceptance/contract.json), which makes it write its pairing code and port to
-a file in its data folder (ruling 116). The script reads that file and runs specs/real-app.spec.mjs with E2E_APP_URL / E2E_APP_CODE set.
+The SHIPPED build (ruling 135) is started on a virtual display with --test-hooks (tests/acceptance/contract.json), which makes it write its pairing code and
+port to a file in its data folder (ruling 116) while the pairing screen is open: the script opens that screen with xdotool first (7-INT), then reads the
+file and runs specs/real-app.spec.mjs with E2E_APP_URL / E2E_APP_CODE set.
 Exit codes: 0 passed, 1 failed, 3 WAITS FOR COMMIT 3 (the app has no such switch yet: never reported as a pass; the CI step shows it as a warning).
 """
 import argparse
@@ -18,7 +19,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from lib import hooks, seed  # noqa: E402
+from lib import hooks, pairing_ui, seed  # noqa: E402
 
 
 def main():
@@ -47,11 +48,17 @@ def main():
         os.symlink(os.path.abspath(a.e2e_node_modules), link)
     data = tempfile.mkdtemp(prefix="e2e-app-")
     seed.write(data)
-    env = dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
-    proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1280x720"] + caps.test_args(), env=env, stdout=open(os.path.join(a.out, "app.log"), "w"),
+    env = dict(os.environ)
+    if not env.get("DISPLAY"):
+        print("no DISPLAY: run this under xvfb-run (the pairing screen is opened with xdotool)")
+        return 1
+    proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1024x576"] + caps.test_args(), env=env, stdout=open(os.path.join(a.out, "app.log"), "w"),
                             stderr=subprocess.STDOUT)
     try:
         pf = caps.pairing_file(data)
+        if not pairing_ui.open_pairing_x11(proc.pid, pf):
+            print("the pairing screen could not be opened with xdotool")
+            return 1
         end = time.monotonic() + 60
         info = None
         while time.monotonic() < end and info is None:

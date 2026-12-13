@@ -148,3 +148,65 @@ def installed_version(install_dir):
             return f.read().splitlines()[1].split(" ", 1)[1]
     except (OSError, IndexError):
         return None
+
+
+def client_rect(hwnd):
+    """(x, y, w, h) of a window's client area on the screen (Windows only; None elsewhere)."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    r = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(r)):
+        return None
+    p = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(p))
+    return (p.x, p.y, r.right - r.left, r.bottom - r.top)
+
+
+def click(x, y):
+    """A left click at screen coordinates (Windows only)."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.15)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)    # left down
+    time.sleep(0.05)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)    # left up
+    return True
+
+
+def bring_to_front(hwnd):
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.ShowWindow(hwnd, 5)
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.3)
+    return True
+
+
+def x11_window_rect(pid):
+    """(x, y, w, h) of the first visible window of `pid` on the X display (xdotool); None when there is none."""
+    r = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], capture_output=True, text=True)
+    ids = r.stdout.split()
+    if not ids:
+        return None
+    g = subprocess.run(["xdotool", "getwindowgeometry", "--shell", ids[-1]], capture_output=True, text=True).stdout
+    kv = dict(line.split("=", 1) for line in g.splitlines() if "=" in line)
+    return (int(kv["X"]), int(kv["Y"]), int(kv["WIDTH"]), int(kv["HEIGHT"]))
+
+
+def x11_click(x, y):
+    subprocess.run(["xdotool", "mousemove", str(int(x)), str(int(y)), "click", "1"])
+    return True
+
+
+def x11_escape():
+    subprocess.run(["xdotool", "key", "Escape"])
