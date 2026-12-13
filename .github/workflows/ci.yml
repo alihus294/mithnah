@@ -244,13 +244,20 @@ jobs:
           python3 tools/ci/check_region_profile.py cache build-najaf/CMakeCache.txt najaf
           h=build-najaf/core/config/generated/region_profile_data.h
           python3 - "$h" <<'PY'
-          import json, sys
+          import json, re, sys
           text = open(sys.argv[1], encoding="utf-8").read()
           najaf = json.load(open("content/profiles/najaf.json", encoding="utf-8"))["place"]
           ahsa = json.load(open("content/profiles/ahsa.json", encoding="utf-8"))["place"]
-          assert str(najaf["cityId"]) in text, "the generated header does not carry the najaf city id"
-          assert str(ahsa["cityId"]) not in text, "the generated header still carries the ahsa city id"
-          print("generated defaults are najaf's (city %s)" % najaf["cityId"])
+          # only the build region's OWN default counts (kRegionId, kRegionCityId, kRegionLat/Lng): the places list may name other cities, Al-Ahsa among them
+          def const(name):
+              m = re.search(r"\b" + name + r"(?:\[\])?\s*=\s*([^;]+);", text)
+              assert m, "the generated header has no " + name
+              return m.group(1).strip().strip('"')
+          assert const("kRegionId") == "najaf", "kRegionId is %s, not najaf" % const("kRegionId")
+          assert int(const("kRegionCityId")) == najaf["cityId"], "the default city is %s, not najaf's %s" % (const("kRegionCityId"), najaf["cityId"])
+          assert najaf["cityId"] != ahsa["cityId"]
+          assert abs(float(const("kRegionLat")) - najaf["lat"]) < 1e-9 and abs(float(const("kRegionLng")) - najaf["lng"]) < 1e-9, "the default point is not najaf's"
+          print("the build region's default is najaf's (city %s, %s, %s)" % (najaf["cityId"], const("kRegionLat"), const("kRegionLng")))
           PY
           ctest --test-dir build-najaf -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not in the najaf build's test list"; exit 1; }
 
