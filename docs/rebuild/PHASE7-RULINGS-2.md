@@ -345,3 +345,34 @@ I ruled from your summary; the report's open-items list has only the one-line ve
 134. **Noted for CR-2:** the optional message text in `ErrorExtras` in `remote/server` (ruling 117). It must be a fixed catalogue string chosen by code, never free text from the wall's state, and the protocol schema and README are updated in the same commit.
 
 Note (main session, from packaging/nsis/mithnah.nsi:157,225-230): the installer already adds both rules with ONE prompt: ShellExecute "runas" of %SYSDIR%\cmd.exe /c with a `for %p in (app, app.old) do (netsh delete & netsh add)` line. So ruling 130 needs one prompt too.
+
+# Rulings 135–140
+
+I ruled from your summary; I did not open `wave4-7INT-3.md`.
+
+135. **(1) Option (b) for all four switches; ruling 128 is not extended.** The shipped exe keeps `--test-hooks` with its two effects and nothing else.
+     - `--test-update-pub` and `--test-update-feed`: acceptance build only. A test key or a redirectable feed in the shipped exe is unacceptable, as you say.
+     - `--test-usb-dir`: acceptance build only. In the shipped exe it would let a folder stand in for a USB stick, including for the PIN reset file.
+     - `--test-clock-speed`: acceptance build only. One rule for all four is simpler to prove than a mixed one.
+     - **The acceptance build** is the same SHA with one configure option (`MITHNAH_ACCEPTANCE_BUILD=ON`), which compiles in the four switches, the test public key and the loopback feed.
+     - **Proof that the two builds differ only there** (owner P):
+       - the two staged trees have identical file lists, and only `mithnah.exe` differs;
+       - `release.yml` fails if the option is on;
+       - the release exe is scanned for the four switch names and the test public key bytes, and must contain none.
+     - **Which build runs what:**
+       - shipped installer: install, 10 minutes under the launcher, kill and hang, phone pairing and command, firewall-prompt check, Wine win7, soak B;
+       - acceptance build: USB package, feed delta, rollback of an unhealthy version, mid-apply kills, unarmed-update check, soak A.
+     - The "Done" table gets one line saying so, and the residual-risk page says update apply and rollback were proven on the acceptance build of the same code, not on the shipped exe.
+
+136. **(2) OK.** The acceptance and soak runners write `firewall=ok` like `run_installed.py`; one separate run without it proves no server and no prompt (ruling 120). Owner: P.
+
+137. **(3) Accepted as a unit test** if it scans every source file under `app/`, `core/`, `remote/` and `launcher/` for readers of the flag. If it only checks the firewall module, P moves it to `hygiene.sh`.
+
+138. **(4) Remove the unused AtStartup arming trigger,** and correct the two documents that mention it (`quiet_time.h`, `core/update/README.md`). Owner: 7-INT, small.
+
+139. **(5) Yes: CR-2 and DOC start now; R-3 and VIS when CI is green; FINAL last.** Tiers as ordered.
+     - CR-2 states the SHA it reviewed; any fix after that SHA comes back to it as a short continued re-check, not a new agent.
+     - DOC writes from the screens as they are at that SHA and adds the owner items list (production key, feed URL, source offer, signing certificate) to the guide's handover page.
+     - VIS needs the Windows screenshots from the acceptance job, so it waits for that artefact.
+
+140. **Reminder for FINAL:** ruling 72's conclusive cold-gate pass, ruling 87's 120 s proof, and every row of the "Done" table at one SHA. A row that only WAITs is not done.
