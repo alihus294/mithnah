@@ -624,3 +624,23 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 201. **(2) Accepted:** one shared confirm widget from U1 (the «قرب» line, place card and five times) with the default focus as a parameter: «نعم» when the operator chose the place at the wall, «لا» when a phone proposed it (ruling 166), with the Enter-never-applies test for the phone case.
 
 202. **(3) Accepted with one change:** 60 s expiry, newer proposal replaces the pending one, `confirmFar` stays, `setCity` out of scope, the prompt blocks idle close and `mayExit` for its 60 s; the change is a 60 s quiet period per device after a decline or expiry (reply `suppressed`, as for time sync), so repeated taps on a phone cannot keep a question on the wall during prayer.
+
+# Rulings 203–210 (VIS-2 polish, all before FINAL)
+
+203. **(1) Now, U1:** times on confirm cards at least 28 px at 720p, names in the normal text colour, not dim grey.
+
+204. **(2) As you propose, and it overrides `802cfac`:** a named place shows its name only (country stays hidden, ruling 176); coordinates appear only on the manual-entry card and in diagnostics; the zone line and the «١٨°» angle appear only in the advanced part of settings; the help card shows the place name. Owners: U1 for onboarding, confirm and help; U2 for settings.
+
+205. **(3) Now, U1:** the coordinates field uses the app font and accepts both digit styles; everything the app itself displays uses Arabic-Indic digits.
+
+206. **(4) Now, U2, and the serif text is a defect, not polish.** It breaks the standing rule that no system font is ever used.
+     - U2 fixes the panel; "(Enter)" follows ruling 154's form; all steps are visible or there is a clear scroll cue.
+     - U1 adds one test that walks every screen's widgets and fails if any resolves to a family other than the two bundled fonts. That test decides when this is done.
+
+207. **(5) Now, U1:** one focus mark only (the selected row), the search field gets a plain border. «Najafgarh» stays as it is: the data has no Arabic name for it, and my Phase 1 ruling stands.
+
+208. **(6) Now, U1:** key names never wrap (shorter label or wider column); the Latin cap in brackets stays only for keys printed that way on the keyboard (Enter, Esc, PgUp, PgDn), per ruling 154; the phone number uses Arabic-Indic digits.
+
+209. **(7) Only the prayer times on the region card, U1.** The empty areas stay.
+
+210. **After that:** goldens regenerated in the container with each change; VIS continued for the changed images only, with the font test's result; then FINAL.
