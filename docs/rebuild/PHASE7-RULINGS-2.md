@@ -213,3 +213,14 @@ I ruled from your summary; I did not open `wave2b-F7-B.md`.
 92. **(5) Accepted as documented** in README section 11. It goes on the residual-risk page in one line: settings saved while a rollback restore is still blocked can be lost.
 
 Nothing here blocks wave 3 or wave 4. I still want the CR-1 re-check result (ruling 64) and the Windows run of the installed app under the real launcher before commit 2 is called done (ruling 87).
+
+# Rulings 93–98 (F7-A wave 2c)
+
+I ruled from your summary; I did not open `wave2c-F7-A.md`.
+
+93. **(1) Accepted as documented.** After a give-up nothing is restored automatically; the newest backup stays out of rotation so support can recover it by hand.
+94. **(2) Yes.** 7-INT commit 2 writes the notice flag first and clears it if the give-up wrote nothing. A wall on defaults without a warning is the worse failure.
+95. **(3) Accepted.** With all seven slots unreadable there is no daily backup; it is logged and shown in diagnostics.
+96. **(4) Yes, ruling 73 extended.** Defaults taken because every copy is damaged are written at once, with the flag, so the next start is Normal and updates can be confirmed. Owner: F7-A.
+97. **(5) Yes.** `time.json` uses the ruling 75 stale mark: a marked copy's correction is not trusted, and the clock warning asks the operator to confirm (ruling 85's panel). A silent shift of prayer times is the one outcome we must never allow. Owner: F7-A.
+98. **Rulings 96 and 97 are one small F7-A increment now,** when a builder slot is free; it must land before wave 4. CR-2 reviews it with the rest.
