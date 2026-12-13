@@ -125,6 +125,7 @@ private:
     QPointer<ConfigGuard> guard_;
     QPointer<HealthMonitor> health_;
     QPointer<wall::WallController> controller_;
+    QString dataDir_;                      // from onConfigLoaded
     shell::FeatureHost* host_ = nullptr;   // the runtime's; lives as long as the window
     bool painted_ = false;
     bool firewallOk_ = false;      ///< the rule is recorded (or --test-hooks without a record): the phone server may listen

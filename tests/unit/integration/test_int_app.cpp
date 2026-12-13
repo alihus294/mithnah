@@ -7,6 +7,8 @@
 #include "app_fixture.h"
 #include "integration/strings_ar.h"
 #include "settings/settings_overlay.h"
+#include "wall/wall_strings.h"
+#include "settings/restore_marker.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
 #include "wall/wall_widget.h"
@@ -25,6 +27,28 @@ private slots:
         copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), full_.path() + QStringLiteral("/tz"));
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
     }
+
+    /// Ruling 110: the restore marker shows on the wall at the start and is looked at again whenever the settings close.
+    void anUnfinishedRestoreIsOnTheWall() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(settings::restoreMarkerPath(data.path()), "");
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(a.wall().restoreIncomplete());   // at the start
+        auto& overlays = *a.win().overlays();
+        QVERIFY(overlays.open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(QFile::remove(settings::restoreMarkerPath(data.path())));   // the restore ran again and finished
+        QVERIFY(a.wall().restoreIncomplete());                               // nothing looks while the settings are open
+        QVERIFY(overlays.close(QString::fromLatin1(shell::ids::kSettings)));
+        QTRY_VERIFY(!a.wall().restoreIncomplete());
+        QVERIFY(overlays.open(QString::fromLatin1(shell::ids::kSettings)));
+        writeAll(settings::restoreMarkerPath(data.path()), "");               // a restore cut off
+        QVERIFY(overlays.close(QString::fromLatin1(shell::ids::kSettings)));
+        QTRY_VERIFY(a.wall().restoreIncomplete());
+    }
+    /// The wall keeps its own copy of the sentence; the two must not drift.
+    void theWallSaysWhatTheSettingsSayAboutTheRestore() { QCOMPARE(wall::strings::restoreIncomplete(), settings::restoreIncompleteNotice()); }
 
     /// Ruling 105: without zone rules there is no time source; the wall warns and the app never reports healthy.
     void neverHealthyWithoutATimeSource() {

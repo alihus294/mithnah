@@ -13,6 +13,7 @@
 #include "integration/install_info.h"
 #include "integration/strings_ar.h"
 #include "integration/usb_prompt.h"
+#include "settings/restore_marker.h"
 #include "security/usb_pin_reset.h"
 #include "text/arabic_digits.h"
 #include "update/usb_scan.h"
@@ -63,6 +64,7 @@ void Integration::onConfigLoaded(shell::AppRuntime& runtime) {
     d.config = &runtime.config();
     d.logger = &runtime.logger();
     d.dataDir = runtime.dataDir();
+    dataDir_ = runtime.dataDir();
     d.contentDir = options_.contentDir;
     legacy_ = new LegacyMigration(d, &runtime);
     legacy_->importNow();
@@ -131,6 +133,7 @@ QWidget* Integration::buildWall(QWidget* parent) {
         wallProblems_ = controller_->data().problems;
         connect(controller_, &wall::WallController::changed, health_, [this](unsigned) { health_->recheck(); });
         controller_->setRestoreWarning(guard_->noticeVisible());
+        controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
     }
     return wall;
 }
@@ -460,8 +463,11 @@ void Integration::watchSettings(shell::FeatureHost& host) {
         if (passed()) guard_->settingsOpened();
     });
     // A wall with a PIN opens the gate later, without a signal. Whoever closes the screen either got past it or did not.
-    connect(&host.overlays(), &shell::OverlayManager::closed, &host.window, [this, open, passed](const QString& id) {
-        if (id == QLatin1String(shell::ids::kSettings) && passed()) guard_->settingsOpened();
+    connect(&host.overlays(), &shell::OverlayManager::closed, &host.window, [this, h, open, passed](const QString& id) {
+        if (id != QLatin1String(shell::ids::kSettings)) return;
+        if (passed()) guard_->settingsOpened();
+        // ruling 110: a restore run from the settings may have finished (or been cut off) meanwhile
+        if (controller_) controller_->setRestoreIncomplete(settings::restoreMarkerPresent(h->dataDir));
     });
 }
 

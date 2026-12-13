@@ -76,7 +76,7 @@ logo copy and the exports of the settings screen (all need the operator).
 ## Test hooks (ruling 128)
 
 `--test-hooks` on the command line only (main.cpp takes it out before the parser), logged at start; the launcher never passes it. It does
-two things: the current pairing code goes to `<data>/pairing-code.txt` while pairing is open (ruling 116), and a missing install record
+two things: the current pairing code and the server address go to `<data>/test-pairing.json` while pairing is open (ruling 116, the shape of `tests/acceptance/contract.json`), and a missing install record
 counts as a firewall rule. `test_int_firewall` fails when any other source file names it.
 
 ## Updates (rulings 50, 65, 89, 115, 129, 133; CR-1d)
@@ -94,7 +94,7 @@ counts as a firewall rule. `test_int_firewall` fails when any other source file 
 
 ## USB (decision 1; rulings 76, 132)
 
-- `usb_watch.h` looks at the removable drives every 3 s; a new drive is read once. Nothing is ever written to a drive.
+- `usb_watch.h` looks at the removable drives every 3 s from the first features-ready (also on a wall that is not healthy); a new drive is read once, on a worker. Nothing is ever written to a drive.
 - `mithnah-reset-pin.txt` in a drive's root, when a PIN is set or the secrets store cannot be read: the wall asks (`usb_prompt.h`, Enter yes,
   Esc no), then `security::UsbPinReset::run`. That is its only caller; a phone cannot open, see or answer the question.
 - A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other.
