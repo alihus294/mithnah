@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
-from lib import hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
+from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
 
 SIZE = ["--size", "1920x1080"]
 CLICK_SIZE = ["--size", "1024x576"]       # the stages that click (opening the pairing screen) need the whole window on a 1024x768 runner desktop
@@ -716,9 +716,9 @@ def step_feed_delta(ctx, st):
         subprocess.run([sys.executable, mk, "full", "--app-dir", tree, "--version", ctx.version_new, "--out", full, "--key", k], check=True)
         subprocess.run([sys.executable, mk, "delta", "--app-dir", tree, "--base-dir", os.path.join(ctx.inst, "app"), "--base-version", cur, "--version", ctx.version_new,
                         "--out", delta, "--key", k], check=True)
-        url = lambda p: "file:///" + p.replace("\\", "/").lstrip("/")
-        subprocess.run([sys.executable, mk, "latest", "--full", full, "--full-url", url(full), "--delta", delta, "--delta-url", url(delta),
-                        "--out", os.path.join(feed, "latest.json"), "--key", k], check=True)
+        # the acceptance build's loopback feed serves the --test-update-feed folder at http://127.0.0.1/<file> and core/update refuses file:/// package URLs;
+        # mkupdate `latest` only writes https URLs, so lib/feed.py writes the same document with the loopback URLs (equivalence is unit-tested)
+        feedlib.write_latest(os.path.join(feed, "latest.json"), full, delta, k)
         st.check(os.path.getsize(delta) < os.path.getsize(full), "the delta is smaller than the full package (%d < %d bytes)" % (os.path.getsize(delta), os.path.getsize(full)))
         data = os.path.join(ctx.work, "feed-data")
         shutil.rmtree(data, ignore_errors=True)

@@ -26,14 +26,14 @@
       "name": "test-update-feed",
       "takes_value": true,
       "needed_for": "delta package from a local feed",
-      "meaning": "Folder (or file:// URL) of a local update feed used instead of the online one: the feed document and the packages it names. Only valid together with test-hooks.",
+      "meaning": "Folder of a local update feed, served by the acceptance build's loopback feed at http://127.0.0.1/<file> (latest.json and the packages; the package URLs in latest.json must be http://127.0.0.1/<file>, core/update refuses file:/// URLs) instead of the online feed. Only valid together with test-hooks.",
       "build": "acceptance"
     },
     "update_pub": {
       "name": "test-update-pub",
       "takes_value": true,
       "needed_for": "both package routes (the packages are signed with a throwaway key)",
-      "meaning": "Public key file (as written by tools/update/keygen.py) that the update check uses INSTEAD of the embedded production key. Only valid together with test-hooks.",
+      "meaning": "Public key file (as written by tools/update/keygen.py) the update check reads; the acceptance build compiles no key in. Only valid together with test-hooks.",
       "build": "acceptance"
     }
   },

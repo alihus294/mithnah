@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -217,6 +218,35 @@ class MupTree(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "ci", "mup_tool.py"), "check", pkg, copy], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout)
+
+
+class Feed(unittest.TestCase):
+    def test_the_loopback_document_is_what_mkupdate_writes_but_with_http_loopback_urls(self):
+        from lib import feed
+        with tempfile.TemporaryDirectory() as d:
+            app, base = os.path.join(d, "new"), os.path.join(d, "old")
+            for root, data in ((app, b"new exe"), (base, b"old exe")):
+                os.makedirs(root)
+                open(os.path.join(root, "mithnah.exe"), "wb").write(data)
+                open(os.path.join(root, "same.dll"), "wb").write(b"same")
+            key = os.path.join(d, "k")
+            os.makedirs(key)
+            mk = os.path.join(REPO, "tools", "update", "mkupdate.py")
+            run = lambda *a: subprocess.run([sys.executable] + list(a), capture_output=True, text=True)
+            self.assertEqual(run("-I", os.path.join(REPO, "tools", "update", "keygen.py"), "--out-dir", key, "--name", "t").returncode, 0)
+            full, delta = os.path.join(d, "full.mup"), os.path.join(d, "delta.mup")
+            self.assertEqual(run(mk, "full", "--app-dir", app, "--version", "2.0.0", "--out", full, "--key", os.path.join(key, "t.key")).returncode, 0)
+            r = run(mk, "delta", "--app-dir", app, "--base-dir", base, "--base-version", "1.0.0", "--version", "2.0.0", "--out", delta, "--key", os.path.join(key, "t.key"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ours = feed.write_latest(os.path.join(d, "latest.json"), full, delta, os.path.join(key, "t.key"))
+            self.assertIn(b"http://127.0.0.1/full.mup", ours)
+            self.assertIn(b"http://127.0.0.1/delta.mup", ours)
+            self.assertNotIn(b"file:", ours)
+            ref = os.path.join(d, "ref.json")
+            r = run(mk, "latest", "--full", full, "--full-url", "https://127.0.0.1/full.mup", "--delta", delta, "--delta-url", "https://127.0.0.1/delta.mup", "--out", ref, "--key", os.path.join(key, "t.key"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(ours.replace(b"http://127.0.0.1/", b"https://127.0.0.1/"), open(ref, "rb").read())
+            self.assertTrue(os.path.exists(os.path.join(d, "latest.json.sig")))
 
 
 class Seed(unittest.TestCase):
