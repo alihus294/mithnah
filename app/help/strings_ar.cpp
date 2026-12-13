@@ -17,6 +17,8 @@ const Entry kTable[] = {
     {Str::SectionGlobal, "في كل وقت"},
     {Str::SectionConfig, "إعدادات المسجد الحالية"},
     {Str::SectionHelp, "في هذه الشاشة"},
+    {Str::SectionOthers, "شاشات أخرى"},
+    {Str::CollapsedHint, "افتحوها ثم اضغطوا F1"},
     {Str::CfgMosque, "اسم المسجد"},
     {Str::CfgImam, "اسم الإمام"},
     {Str::CfgMethod, "طريقة الحساب"},

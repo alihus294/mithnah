@@ -11,7 +11,9 @@
 #include "onboarding/strings_ar.h"
 #include "pairing/feature.h"
 #include "pairing/pairing_overlay.h"
+#include "library/strings_ar.h"
 #include "pairing/strings_ar.h"
+#include "real_features.h"
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
@@ -193,6 +195,53 @@ private slots:
         h = qobject_cast<HelpOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kHelp)));
         QVERIFY(h);
         QCOMPARE(countRows(h->content(), QStringLiteral("hotspot")), 1);
+    }
+
+    /// Ruling 107: with everything the real app registers, the F-keys come first, then the screen that is open, then the other screens
+    /// as collapsed sections in the order people use them; nothing is listed twice and nothing registered is lost.
+    void theFKeysComeFirstThenTheOpenScreenThenTheOthersCollapsed() {
+        HelpFixture f;
+        f.start(helptest::realFeatures());
+        helptest::finishFirstRun(f);
+        QCOMPARE(int(f.rt->host().helpSources().size()), helptest::kRealHelpSources);
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        {   // nothing else open: F-keys, then all six screens collapsed, then help's own keys
+            const QVector<Section>& s = h->content().sections;
+            QCOMPARE(s[0].title, str(Str::SectionGlobal));
+            QVERIFY(!s[0].collapsed);
+            QStringList keys;
+            for (const KeyRow& r : s[0].rows) keys << r.keys;
+            for (const QString& k : {QStringLiteral("F1"), QStringLiteral("F3"), QStringLiteral("F4"), QStringLiteral("F5")}) QVERIFY2(keys.contains(k), qPrintable(k));
+            QCOMPARE(s.last().overlayId, QString::fromLatin1(shell::ids::kHelp));   // help's own scroll keys close the page
+            QCOMPARE(int(s.size()), 2 + helptest::kRealHelpSources);
+            QStringList titles;
+            for (int i = 1; i + 1 < s.size(); ++i) {
+                QVERIFY2(s[i].collapsed, qPrintable(s[i].title));
+                QVERIFY(!s[i].rows.isEmpty());   // the rows are still in the data
+                titles << s[i].title;
+            }
+            QCOMPARE(titles.first(), str(Str::TitleSettings));   // the screens people use, in that order
+            QCOMPARE(titles.at(1), library::strings::title());
+            QCOMPARE(titles.last(), onboarding::str(onboarding::Str::SettingsTitle));
+            QCOMPARE(titles.size(), int(QSet<QString>(titles.begin(), titles.end()).size()));
+        }
+        // settings open: ITS section follows the F-keys, live and expanded, and is not repeated among the closed ones
+        f.ov().closeTop();
+        QVERIFY(f.openSettings());
+        h = f.openHelp();
+        QVERIFY(h);
+        const QVector<Section>& s = h->content().sections;
+        QCOMPARE(s[0].title, str(Str::SectionGlobal));
+        QCOMPARE(s[1].overlayId, QString::fromLatin1(shell::ids::kSettings));
+        QVERIFY(!s[1].collapsed);
+        int settingsSections = 0, collapsed = 0;
+        for (const Section& x : s) {
+            if (x.title == str(Str::TitleSettings)) ++settingsSections;
+            if (x.collapsed) ++collapsed;
+        }
+        QCOMPARE(settingsSections, 1);
+        QCOMPARE(collapsed, helptest::kRealHelpSources - 1);
     }
 
     void everyRowHasItsGlyphsInTheBundledFont() {

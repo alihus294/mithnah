@@ -1,5 +1,8 @@
 #include "help/help_content.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "help/strings_ar.h"
 #include "settings/settings_model.h"
 #include "shell/overlay.h"
@@ -82,7 +85,9 @@ QString calendarLabel(const QString& id) {
 HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c,
                       const std::vector<shell::FeatureHost::HelpKeySource>& hostSources) {
     HelpContent out;
-    // 1. open overlays, top first; help itself is last (its scroll keys)
+    // 1. the F-keys: the most used keys come first, whatever else is registered (ruling 107)
+    out.sections.push_back({str(Str::SectionGlobal), QString(), rowsOf(router.globalBindings()), false});
+    // 2. open overlays, top first
     QStringList ids = overlays.openIds();
     QStringList order;
     for (int i = ids.size() - 1; i >= 0; --i)
@@ -91,24 +96,40 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
         shell::Overlay* o = overlays.find(id);
         const shell::KeyMap* map = o ? o->keyMap() : nullptr;
         if (!map || map->isEmpty()) continue;
-        out.sections.push_back({overlayTitle(id), id, rowsOf(map->bindings())});
+        out.sections.push_back({overlayTitle(id), id, rowsOf(map->bindings()), false});
     }
-    // 2. closed features that registered a map
+    // 3. the closed screens, collapsed, in the order people use them
+    struct Closed {
+        int rank;
+        Section section;
+    };
+    std::vector<Closed> closed;
+    auto rankOf = [](const QString& overlayId) {
+        namespace ids = shell::ids;
+        const QString order[] = {QString::fromLatin1(ids::kSettings), QString::fromLatin1(ids::kLibrary), QString::fromLatin1(ids::kFavourites),
+                                 QString::fromLatin1(ids::kSlideshow), QString::fromLatin1(ids::kTracker), QString::fromLatin1(ids::kPairing),
+                                 QString::fromLatin1(ids::kOnboarding), QStringLiteral("location-picker")};
+        for (int i = 0; i < 8; ++i)
+            if (overlayId == order[i]) return i;
+        return 100;   // not a known screen (tests register none): after the known ones
+    };
     for (const KeySource& s : hub.sources()) {
         const shell::KeyMap* map = s.map ? s.map() : nullptr;
         if (!map || map->isEmpty()) continue;
-        out.sections.push_back({s.title, QString(), rowsOf(map->bindings())});
+        closed.push_back({101, {s.title, QString(), rowsOf(map->bindings()), true}});
     }
     for (const shell::FeatureHost::HelpKeySource& s : hostSources) {
         if (!s.overlayId.isEmpty() && overlays.isOpen(s.overlayId)) continue;   // the open screen already shows its live table above
         const shell::KeyMap* map = s.map ? s.map() : nullptr;
         if (!map || map->isEmpty()) continue;
-        out.sections.push_back({s.title, QString(), rowsOf(map->bindings())});
+        closed.push_back({rankOf(s.overlayId), {s.title, QString(), rowsOf(map->bindings()), true}});
     }
-    // 3. the F-keys
-    out.sections.push_back({str(Str::SectionGlobal), QString(), rowsOf(router.globalBindings())});
+    std::stable_sort(closed.begin(), closed.end(), [](const Closed& a, const Closed& b) { return a.rank < b.rank; });
+    for (const Closed& c : closed) out.sections.push_back(c.section);
+    // 4. help's own scroll keys last: the page explains itself after what people came for
     if (shell::Overlay* h = overlays.find(QString::fromLatin1(shell::ids::kHelp))) {
-        if (const shell::KeyMap* map = h->keyMap()) out.sections.push_back({str(Str::SectionHelp), QString::fromLatin1(shell::ids::kHelp), rowsOf(map->bindings())});
+        if (const shell::KeyMap* map = h->keyMap())
+            out.sections.push_back({str(Str::SectionHelp), QString::fromLatin1(shell::ids::kHelp), rowsOf(map->bindings()), false});
     }
 
     // the mosque's settings, read now

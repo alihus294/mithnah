@@ -72,7 +72,14 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
     };
     add(Line::Kind::Title, str(Str::Title), str(Str::Subtitle),
         kit::linePitch(look, theme::type::kTitle) + kit::blockHeight(str(Str::Subtitle), kit::style(look, theme::type::kSmall, look.pal.textMuted), width) + look.px(10));
+    bool othersHeader = false;
     for (const Section& s : content_.sections) {
+        if (s.collapsed) {   // closed screens: one line each under one heading (ruling 107); their keys are on their own screen's F1
+            if (!othersHeader) add(Line::Kind::Section, str(Str::SectionOthers), QString(), kit::linePitch(look, 34) + look.px(20));
+            othersHeader = true;
+            add(Line::Kind::Closed, s.title, str(Str::CollapsedHint), kit::linePitch(look, 34) + look.px(10));
+            continue;
+        }
         add(Line::Kind::Section, s.title, QString(), kit::linePitch(look, 34) + look.px(20));
         for (const KeyRow& r : s.rows) {
             const int dh = kit::blockHeight(r.description, kit::style(look, 34, look.pal.textPrimary), width - keyW - gap);
@@ -126,6 +133,10 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                 kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
                 break;
             }
+            case Line::Kind::Closed:
+                kit::drawLine(&p, r, l.a, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
+                kit::drawLine(&p, r, l.b, kit::style(look, 34, look.pal.textMuted, Qt::AlignLeft));
+                break;
             case Line::Kind::Info:
                 kit::drawLine(&p, r, l.a, kit::style(look, 34, look.pal.textMuted, Qt::AlignRight));
                 kit::drawLine(&p, r, l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignLeft));

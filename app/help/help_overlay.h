@@ -30,8 +30,8 @@ protected:
 
 private:
     struct Line {
-        enum class Kind { Title, Section, Key, Info, Callout } kind = Kind::Key;
-        QString a, b;  ///< Key: keys + description; Info: label + value; others: text in a
+        enum class Kind { Title, Section, Key, Info, Callout, Closed } kind = Kind::Key;
+        QString a, b;  ///< Key: keys + description; Info: label + value; Closed: a screen that is closed (title + the one-line hint); others: text in a
         int height = 0;
     };
     QVector<Line> lines(int width, const settings::kit::Look& look) const;

@@ -1,8 +1,12 @@
 // The content of the help screen: ONE function turns the live key tables into rows. There is no hand-written key row anywhere (old defect:
-// the help said the opposite of the slideshow handler). Sources, in order:
-//   1. the open overlays' keyMap(), the top one first (what the person can press NOW);
-//   2. the sources the features registered while their screen is closed (FeatureHost::addHelpSource; HelpHub::addSource is the same for tests);
-//   3. the global bindings of the KeyRouter (the F-keys), plus Esc as the one note that is not a binding;
+// the help said the opposite of the slideshow handler). Sections, in order (ruling 107: the most used keys must be on the first screen, the real
+// app registers ~40 rows of other screens' keys):
+//   1. the global bindings of the KeyRouter (the F-keys);
+//   2. the open overlays' keyMap(), the top one first (what the person can press NOW);
+//   3. the sources the features registered while their screen is closed (FeatureHost::addHelpSource; HelpHub::addSource is the same for tests),
+//      as COLLAPSED sections: the rows are kept in the data but the page draws one line per screen ("open it and press F1"), in the fixed
+//      order of the screens people use (settings, library, slideshow, tracker, pairing, first-run), unknown ones after, in registration order;
+//   4. help's own scroll keys;
 // then the current settings of the mosque (read from the config, never copied) and the support contact.
 #pragma once
 
@@ -30,6 +34,7 @@ struct Section {
     QString title;
     QString overlayId;    ///< empty for the global section
     QVector<KeyRow> rows;
+    bool collapsed = false;   ///< a screen that is closed: the page draws its title only (the rows stay for tests and for the screen's own F1)
 };
 
 struct InfoRow {
