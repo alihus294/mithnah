@@ -374,7 +374,7 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s"
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp"
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4 --verbose
           if ($LASTEXITCODE) { exit 1 }
@@ -483,7 +483,7 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
           cmake -S . -B build-acc -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s" -DMITHNAH_ACCEPTANCE_BUILD=ON
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" -DMITHNAH_ACCEPTANCE_BUILD=ON
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build-acc --target mithnah mithnah-launcher -j 4
           if ($LASTEXITCODE) { exit 1 }

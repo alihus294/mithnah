@@ -137,7 +137,7 @@ jobs:
           $keys = @(); if ($env:KEY_FLAGS) { $keys = $env:KEY_FLAGS -split ' ' }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s" @keys
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" @keys
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4
           if ($LASTEXITCODE) { exit 1 }

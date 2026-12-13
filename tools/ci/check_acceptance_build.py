@@ -70,6 +70,18 @@ def sha(path):
     return h.hexdigest()
 
 
+def diff_summary(pa, pb):
+    """Diagnostic only (never changes the verdict): where do two files differ (byte count, first offsets)."""
+    with open(pa, "rb") as f:
+        x = f.read()
+    with open(pb, "rb") as f:
+        y = f.read()
+    if len(x) != len(y):
+        return "sizes %d vs %d" % (len(x), len(y))
+    offs = [i for i in range(len(x)) if x[i] != y[i]]
+    return "%d bytes differ, first offsets %s" % (len(offs), ", ".join("0x%x" % o for o in offs[:8]))
+
+
 def compare(shipped, acceptance):
     problems = []
     a, b = tree_files(shipped), tree_files(acceptance)
@@ -84,6 +96,8 @@ def compare(shipped, acceptance):
     extra = [f for f in differ if f != MAIN_EXE]
     if extra:
         problems.append("files other than %s differ: %s" % (MAIN_EXE, ", ".join(extra[:10])))
+        for f in extra[:5]:
+            problems.append("  %s: %s" % (f, diff_summary(a[f], b[f])))
     return problems, len(set(a) & set(b)), differ
 
 
