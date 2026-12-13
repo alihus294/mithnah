@@ -77,7 +77,7 @@ public:
     void setIdleClock(std::function<qint64()> nowMs);
     /// A reason not to close anything now (a running Windows consent prompt, a USB question). Called from the idle timer only.
     void setIdleBlocker(std::function<bool()> blocked);
-    /// Counts as input now (key, mouse and touch events are noticed by themselves; a phone command that moves the slideshow calls this).
+    /// Counts as input now (key, mouse and touch events are noticed by themselves; only the phone commands that act on the open slideshow or tracker call this; other phone commands do not).
     void noteActivity();
     /// Closes every overlay whose idle time is up (and not blocked), then sets the timer for the next deadline. The timer calls it.
     void idleCheck();
