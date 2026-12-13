@@ -8,7 +8,6 @@ QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity) {
     for (const common::UtcMs p : in.prayers) {
         if (in.now.ms >= p.ms - kBeforePrayerMs && in.now.ms <= p.ms + kAfterPrayerMs) return {QuietVerdict::Wait, "near_prayer"};
     }
-    if (in.trigger == ApplyTrigger::AtStartup) return {QuietVerdict::ApplyNow, "startup"};
     if (in.trigger == ApplyTrigger::OperatorRequest) return {QuietVerdict::ApplyNow, "operator"};
     const int minute = in.localNow.hour * 60 + in.localNow.minute;
     if (minute >= kWindowStartMinute && minute < kWindowEndMinute) return {QuietVerdict::ApplyNow, "window"};

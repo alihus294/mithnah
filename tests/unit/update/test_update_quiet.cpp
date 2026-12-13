@@ -64,7 +64,7 @@ private slots:
     }
 
     void activityBlocksEveryTrigger() {
-        for (ApplyTrigger t : {ApplyTrigger::Scheduled, ApplyTrigger::AtStartup, ApplyTrigger::OperatorRequest}) {
+        for (ApplyTrigger t : {ApplyTrigger::Scheduled, ApplyTrigger::OperatorRequest}) {
             FakeActivity a;
             a.slideshow = true;
             QuietInputs in = at(2, 30);
@@ -97,18 +97,14 @@ private slots:
         const QuietDecision d = decideQuiet(in, a);
         QCOMPARE(d.reason == "near_prayer", blocked);
         if (!blocked) QCOMPARE(d.verdict, QuietVerdict::ApplyNow);
-        // Startup and operator triggers obey the prayer margins too.
-        in.trigger = ApplyTrigger::AtStartup;
-        QCOMPARE(decideQuiet(in, a).verdict == QuietVerdict::Wait, blocked);
+        // The operator's trigger obeys the prayer margins too.
         in.trigger = ApplyTrigger::OperatorRequest;
         QCOMPARE(decideQuiet(in, a).verdict == QuietVerdict::Wait, blocked);
     }
 
-    void startupAndOperatorIgnoreWindow() {
+    void operatorIgnoresWindow() {
         FakeActivity a;
         QuietInputs in = at(14, 0);
-        in.trigger = ApplyTrigger::AtStartup;
-        QCOMPARE(decideQuiet(in, a).reason, std::string("startup"));
         in.trigger = ApplyTrigger::OperatorRequest;
         QCOMPARE(decideQuiet(in, a).reason, std::string("operator"));
     }

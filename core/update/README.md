@@ -66,9 +66,9 @@ corrected app time: the launcher compares the marker with the PC clock.
 
 ## Quiet-time policy
 See `quiet_time.h`. Assumptions recorded for the director:
-- The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to every trigger, including next start and an
-  operator's "install now": a restart must never blank the wall around an adhan. The armed marker enforces it: the launcher never applies
-  an update by itself, so "next start" means that the app decides after it started (`AtStartup`), arms and exits 75.
+- The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to both triggers, the schedule and an operator's
+  "install now": a restart must never blank the wall around an adhan. The armed marker enforces it: the launcher never applies an update by
+  itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
   inside the window every night).
