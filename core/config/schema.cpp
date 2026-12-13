@@ -7,11 +7,13 @@
 #include <QSet>
 
 #include <cmath>
+#include <optional>
 
 #include "common/wall_text.h"
 #include "hijri/calendar_id.h"
 #include "hijri/hijri_calendar.h"
 #include "prayer/methods.h"
+#include "prayer/regions.h"
 #include "time/zone.h"
 
 namespace mithnah::config {
@@ -21,6 +23,17 @@ namespace {
 const QString kDefaultMosqueName = QStringLiteral("مئذنة");  // old defaults.js
 
 QString key(const char* k) { return QString::fromLatin1(k); }
+
+/// regions.json's method for the point (defaultMethodFor: the region's, else the fallback), from the table built into this build;
+/// `otherwise` only if that table does not parse (the profile gate makes sure it does).
+QString detectedMethod(double lat, double lng, const QString& otherwise) {
+    static const std::optional<prayer::RegionTable> table = []() -> std::optional<prayer::RegionTable> {
+        auto t = prayer::RegionTable::fromJson(builtInRegionsJson());
+        if (!t) return std::nullopt;
+        return t.value();
+    }();
+    return table ? QString::fromStdString(table->defaultMethodFor(lat, lng)) : otherwise;
+}
 
 /// A JSON number that is a whole number inside [lo, hi]; checked BEFORE any cast (a double out of int range is UB to convert).
 std::optional<int> intIn(const QJsonValue& v, int lo, int hi) {
@@ -180,12 +193,14 @@ ParseOutcome parseConfig(const QJsonObject& j) {
     c = defaultConfig();
     auto issue = [&out](const QString& k) { out.issues.append(k); };
 
+    bool pointFromFile = false;
     // location: lat/lng as a pair (one bad coordinate invalidates the point), name separately.
     if (j.contains(key("location"))) {
         const QJsonObject loc = j.value(key("location")).toObject();
         const auto lat = finiteIn(loc.value(key("lat")), -90.0, 90.0);
         const auto lng = finiteIn(loc.value(key("lng")), -180.0, 180.0);
         if (lat && lng && validLatLng(*lat, *lng)) {
+            pointFromFile = true;
             c.location.lat = *lat;
             c.location.lng = *lng;
             const auto name = fileText(loc.value(key("name")), kMaxLocationName, true);
@@ -207,8 +222,14 @@ ParseOutcome parseConfig(const QJsonObject& j) {
     else issue(QStringLiteral("zone"));
 
     const QJsonValue method = j.value(key("method"));
-    if (method.isString() && prayer::isValidMethodId(method.toString().toStdString())) c.method = method.toString();
-    else issue(QStringLiteral("method"));
+    if (method.isString() && prayer::isValidMethodId(method.toString().toStdString())) {
+        c.method = method.toString();
+    } else {
+        // Ruling 188: with the file's own point, the method region detection gives there (a mosque elsewhere must not get the build
+        // region's method); only without a point of its own does it keep the build region's.
+        if (pointFromFile) c.method = detectedMethod(c.location.lat, c.location.lng, c.method);
+        issue(QStringLiteral("method"));
+    }
 
     const QJsonValue madhab = j.value(key("madhab"));
     if (madhab == QJsonValue(QStringLiteral("Hanafi")) || madhab == QJsonValue(QStringLiteral("Shafi"))) c.madhab = madhab.toString();

@@ -147,6 +147,8 @@ struct ParseOutcome {
 };
 
 /// LENIENT: any JSON object -> a valid config (see the file comment). `schemaVersion` is ignored here (the store checks it).
+/// Exception to "gets its default" (ruling 188): a broken `method` beside a valid point of the file's own takes the method region
+/// detection gives for that point (content/data/regions.json, built in); with no valid point it takes the build region's.
 ParseOutcome parseConfig(const QJsonObject& json);
 
 /// Trims strings, drops empty/duplicate imam names (case-insensitive, first kept), maps an empty mosque name to the default and a

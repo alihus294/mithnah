@@ -1,0 +1,37 @@
+{
+  "_note": "Arabic names PROPOSED by F7-A from the GeoNames transliteration, for places GeoNames names in no Arabic (phase 7 ruling 195.1). Each becomes \"proposed\": true in the profile until the owner confirms it. Key: geonameid. \"_alt\": extra spellings by geonameid. \"_distinct\": geonameids GeoNames puts within 500 m of another place that are nevertheless separate villages (ruling 198); each becomes \"distinct\": true.",
+  "101280": "الطويثير",
+  "105252": "الجليجلة",
+  "107629": "بني معن",
+  "107673": "بني عوض",
+  "107925": "الطريبيل",
+  "108156": "السبط",
+  "108197": "الشقيق",
+  "108277": "الشهارين",
+  "108384": "الرقيقة",
+  "108890": "القرين",
+  "108957": "القارة",
+  "109059": "المنيزلة",
+  "109077": "المحترقة",
+  "109085": "المحسن",
+  "109165": "المركز",
+  "109172": "المراح",
+  "109436": "الجبيل",
+  "109568": "الحليلة",
+  "109801": "الفضول",
+  "109915": "البطالية",
+  "_alt": {
+    "109571": [
+      "الأحساء",
+      "الاحساء",
+      "Hofuf",
+      "Al Hufuf"
+    ]
+  },
+  "_distinct": [
+    "108197",
+    "108890",
+    "109292",
+    "109568"
+  ]
+}

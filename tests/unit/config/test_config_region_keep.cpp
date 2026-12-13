@@ -1,4 +1,4 @@
-// Phase 7 ruling 173 (as kept by 185): only a true first run takes the build's region defaults. A config imported from the old app and
+// Phase 7 ruling 173 (as kept by 185; the method repair of 188): only a true first run takes the build's region defaults. A config imported from the old app and
 // a config this app already wrote keep their own place, zone and method, whatever region the build was made for.
 //
 // The values below are the old app's Najaf defaults and a third place; in a build for another region they differ from buildRegion(),
@@ -103,6 +103,38 @@ private slots:
         Rig rig(fs, clk);
         QCOMPARE(rig.store.load().state, LoadState::Loaded);
         QVERIFY(rig.store.config() == own);
+    }
+
+    // Ruling 188: a broken method beside the file's own valid point (Tehran) takes what region detection gives there, not the build
+    // region's method; the repair is still reported (the wall's warning).
+    void aBrokenMethodWithAValidPointFollowsRegionDetection() {
+        QJsonObject j = config::configToJson(config::defaultConfig());
+        j.insert(QStringLiteral("location"), QJsonObject{{QStringLiteral("lat"), 35.6892}, {QStringLiteral("lng"), 51.389},
+                                                          {QStringLiteral("name"), QStringLiteral("طهران")}});
+        j.insert(QStringLiteral("zone"), QStringLiteral("Asia/Tehran"));
+        j.insert(QStringLiteral("method"), QStringLiteral("NoSuchMethod"));
+        MemoryFileOps fs;
+        fs.putDurable(kConfig, QJsonDocument(j).toJson());
+        const auto clk = clockAt();
+        Rig rig(fs, clk);
+        const config::LoadReport report = rig.store.load();
+        QCOMPARE(report.state, LoadState::Loaded);
+        QCOMPARE(rig.store.config().method, QStringLiteral("Tehran"));
+        QVERIFY(rig.store.config().method != config::buildRegion().method);
+        QCOMPARE(rig.store.config().location.lat, 35.6892);
+        QVERIFY2(report.issues.contains(QStringLiteral("method")), qPrintable(report.issues.join(QLatin1Char(','))));
+    }
+
+    // Ruling 188: with the point broken too, the method is the build region's (and both repairs are reported).
+    void aBrokenMethodWithABrokenPointTakesTheRegionsMethod() {
+        QJsonObject j = config::configToJson(config::defaultConfig());
+        j.insert(QStringLiteral("location"), QJsonObject{{QStringLiteral("lat"), 135.0}, {QStringLiteral("lng"), 51.389}});
+        j.insert(QStringLiteral("method"), 7);
+        const config::ParseOutcome p = config::parseConfig(j);
+        QCOMPARE(p.config.method, config::buildRegion().method);
+        QCOMPARE(p.config.location.lat, config::buildRegion().lat);
+        QVERIFY2(p.issues.contains(QStringLiteral("method")) && p.issues.contains(QStringLiteral("location")),
+                 qPrintable(p.issues.join(QLatin1Char(','))));
     }
 
     // Only a true first run (no file at all) takes the build's region.

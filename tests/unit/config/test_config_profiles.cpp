@@ -2,7 +2,8 @@
 // profile compiled into this build is the one MITHNAH_REGION_PROFILE names. Each check also has a broken profile that it must refuse.
 //
 // Checks per profile: the format (content/profiles/README.md); the city id exists and the point matches its row (or a written
-// coordinatesReason); the Arabic name is the city's or a shortcut's that points at it; the zone loads from content/tz; method and
+// coordinatesReason); the Arabic name is the city's or a shortcut's that points at it; the places (Arabic names, own ones within
+// radiusKm, none within 500 m of another, cityId rows matching); the zone loads from content/tz; method and
 // calendar ids are valid; region detection (content/data/regions.json) gives the profile's method for its point, or methodReason says
 // why not; every pinned check computes to its expected minute; a config built from its defaults passes schema validation.
 #include <QDir>
@@ -14,6 +15,7 @@
 #include <QSet>
 #include <QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <optional>
@@ -32,6 +34,29 @@ namespace {
 
 const QString kProfilesDir = QStringLiteral(MITHNAH_CONTENT_DIR "/profiles");
 const QString kTzDir = QStringLiteral(MITHNAH_CONTENT_DIR "/tz");
+
+// Two places closer than this are one place listed twice (rulings 191, 198), unless both carry "distinct": true.
+constexpr double kMinPlaceGapKm = 0.5;
+// Rows the onboarding list shows without scrolling at 1280x720; the other-city shortcuts (the entries after ownCount) must fit in it
+// (rulings 189, 197). PLACEHOLDER: set to the 12 other cities najaf keeps from today's list; U1's onboarding test is to pin the real
+// number (location_overlay.cpp: list height / (linePitch(40) + px(22))), which core cannot compute.
+constexpr int kVisibleShortcutRows = 12;
+
+/// Great-circle distance, the same formula and radius as the bundled-data nearest search (legacy_import/city_index.cpp, geo/).
+double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+    const double rad = 3.14159265358979323846 / 180.0;
+    const double dLat = (lat2 - lat1) * rad;
+    const double dLng = (lng2 - lng1) * rad;
+    const double a = std::sin(dLat / 2) * std::sin(dLat / 2) + std::cos(lat1 * rad) * std::cos(lat2 * rad) * std::sin(dLng / 2) * std::sin(dLng / 2);
+    return 2 * 6371.0 * std::asin(std::sqrt(std::min(1.0, a)));
+}
+
+bool hasArabicLetter(const QString& s) {
+    for (QChar ch : s) {
+        if (ch.unicode() >= 0x0621 && ch.unicode() <= 0x064A) return true;
+    }
+    return false;
+}
 
 QByteArray readFile(const QString& path) {
     QFile f(path);
@@ -96,6 +121,19 @@ config::RegionProfile toProfile(const QJsonObject& j) {
     r.zone = j.value(QStringLiteral("zone")).toString();
     r.method = j.value(QStringLiteral("method")).toString();
     r.calendar = j.value(QStringLiteral("calendar")).toString();
+    const QJsonObject places = j.value(QStringLiteral("places")).toObject();
+    for (const QJsonValue& v : places.value(QStringLiteral("list")).toArray()) {
+        const QJsonObject e = v.toObject();
+        config::RegionProfile::Place p;
+        p.cityId = e.value(QStringLiteral("cityId")).toInt();
+        p.nameAr = e.value(QStringLiteral("ar")).toString();
+        p.lat = e.value(QStringLiteral("at")).toArray().at(0).toDouble();
+        p.lng = e.value(QStringLiteral("at")).toArray().at(1).toDouble();
+        for (const QJsonValue& a : e.value(QStringLiteral("alt")).toArray()) p.altNames << a.toString();
+        r.places.push_back(p);
+    }
+    r.placeOwnCount = places.value(QStringLiteral("ownCount")).toInt();
+    r.radiusKm = j.value(QStringLiteral("radiusKm")).toDouble();
     return r;
 }
 
@@ -140,7 +178,8 @@ QStringList checkProfile(const QByteArray& bytes, const QString& stem) {
     }
     if (!keysWithin(j, {QStringLiteral("schema"), QStringLiteral("id"), QStringLiteral("place"), QStringLiteral("zone"),
                         QStringLiteral("method"), QStringLiteral("methodReason"), QStringLiteral("calendar"),
-                        QStringLiteral("pinnedChecks"), QStringLiteral("events"), QStringLiteral("marjas")}))
+                        QStringLiteral("pinnedChecks"), QStringLiteral("radiusKm"), QStringLiteral("places"), QStringLiteral("placesSource"), QStringLiteral("events"),
+                        QStringLiteral("marjas")}))
         bad << QStringLiteral("format: unknown key");
     if (j.value(QStringLiteral("schema")).toString() != QLatin1String("mithnah-region-profile/1")) bad << QStringLiteral("format: schema");
     const QString id = j.value(QStringLiteral("id")).toString();
@@ -228,6 +267,72 @@ QStringList checkProfile(const QByteArray& bytes, const QString& stem) {
                        .arg(c.value(QStringLiteral("date")).toString(), c.value(QStringLiteral("prayer")).toString(), got, expected);
     }
 
+    // --- places (rulings 187/189/191) ---
+    if (j.contains(QStringLiteral("places"))) {
+        const QJsonObject places = j.value(QStringLiteral("places")).toObject();
+        const QJsonArray list = places.value(QStringLiteral("list")).toArray();
+        const QJsonValue own = places.value(QStringLiteral("ownCount"));
+        const QJsonValue radius = j.value(QStringLiteral("radiusKm"));
+        if (!j.value(QStringLiteral("places")).isObject() || !keysWithin(places, {QStringLiteral("ownCount"), QStringLiteral("list")})
+            || list.isEmpty() || !isNumber(own) || own.toDouble() != std::floor(own.toDouble()) || own.toInt() < 0
+            || own.toInt() > list.size()) {
+            bad << QStringLiteral("places: needs a non-empty list and ownCount 0..its length");
+        } else if (list.size() - own.toInt() > kVisibleShortcutRows) {
+            bad << QStringLiteral("places: %1 other-city shortcuts do not fit the %2 rows shown without scrolling at 1280x720")
+                       .arg(list.size() - own.toInt())
+                       .arg(kVisibleShortcutRows);
+        } else if (!isNumber(radius) || radius.toDouble() <= 0) {
+            bad << QStringLiteral("places: radiusKm (a positive number) is required with places");
+        } else {
+            struct Seen {
+                double lat;
+                double lng;
+                bool distinct;
+            };
+            QVector<Seen> points;
+            for (int i = 0; i < list.size(); ++i) {
+                const QJsonObject e = list.at(i).toObject();
+                const QJsonArray at = e.value(QStringLiteral("at")).toArray();
+                const QString ar = e.value(QStringLiteral("ar")).toString();
+                const QString where = QStringLiteral("places: [%1] %2").arg(i).arg(ar);
+                if (!list.at(i).isObject()
+                    || !keysWithin(e, {QStringLiteral("cityId"), QStringLiteral("ar"), QStringLiteral("at"), QStringLiteral("alt"),
+                                       QStringLiteral("proposed"), QStringLiteral("distinct"), QStringLiteral("geonameId")})
+                    || (e.contains(QStringLiteral("proposed")) && !e.value(QStringLiteral("proposed")).isBool())
+                    || (e.contains(QStringLiteral("distinct")) && !e.value(QStringLiteral("distinct")).isBool())
+                    || at.size() != 2 || !isNumber(at.at(0)) || !isNumber(at.at(1)) || std::fabs(at.at(0).toDouble()) > 90
+                    || std::fabs(at.at(1).toDouble()) > 180) {
+                    bad << where + QStringLiteral(" needs at: [lat, lng] and only cityId, ar, at, alt, proposed, distinct, geonameId");
+                    continue;
+                }
+                const double lat = at.at(0).toDouble();
+                const double lng = at.at(1).toDouble();
+                if (!nonEmptyText(e.value(QStringLiteral("ar"))) || !hasArabicLetter(ar)) bad << where + QStringLiteral(" has no Arabic name");
+                for (const QJsonValue& a : e.value(QStringLiteral("alt")).toArray()) {
+                    if (!nonEmptyText(a)) bad << where + QStringLiteral(" has an empty alternative spelling");
+                }
+                if (e.contains(QStringLiteral("alt")) && !e.value(QStringLiteral("alt")).isArray()) bad << where + QStringLiteral(" alt is not a list");
+                if (e.contains(QStringLiteral("cityId"))) {
+                    const int id = e.value(QStringLiteral("cityId")).toInt();
+                    if (!isNumber(e.value(QStringLiteral("cityId"))) || !d.cities.contains(id))
+                        bad << where + QStringLiteral(" cityId is not in cities.json");
+                    else if (d.cities.value(id).lat != lat || d.cities.value(id).lng != lng)
+                        bad << where + QStringLiteral(" at is not the coordinates of city %1").arg(id);
+                }
+                if (i < own.toInt() && haversineKm(r.lat, r.lng, lat, lng) > radius.toDouble())
+                    bad << where + QStringLiteral(" is one of the region's own but %1 km from its point (radius %2 km)")
+                                       .arg(haversineKm(r.lat, r.lng, lat, lng), 0, 'f', 1)
+                                       .arg(radius.toDouble());
+                const bool distinct = e.value(QStringLiteral("distinct")).toBool();
+                for (int k = 0; k < points.size(); ++k) {
+                    if (haversineKm(points.at(k).lat, points.at(k).lng, lat, lng) < kMinPlaceGapKm && !(distinct && points.at(k).distinct))
+                        bad << where + QStringLiteral(" is closer than 500 m to [%1] and the two are not both marked distinct").arg(k);
+                }
+                points.push_back({lat, lng, distinct});
+            }
+        }
+    }
+
     // --- schema validation of the defaults ---
     const QStringList invalid = config::validateConfig(config::defaultConfigFor(r));
     if (!invalid.isEmpty()) bad << QStringLiteral("schema: defaults break %1").arg(invalid.join(QLatin1Char(',')));
@@ -296,6 +401,18 @@ private slots:
         QCOMPARE(b.zone, f.zone);
         QCOMPARE(b.method, f.method);
         QCOMPARE(b.calendar, f.calendar);
+        QCOMPARE(b.places.size(), f.places.size());
+        for (int i = 0; i < b.places.size(); ++i) {
+            QCOMPARE(b.places.at(i).cityId, f.places.at(i).cityId);
+            QCOMPARE(b.places.at(i).nameAr, f.places.at(i).nameAr);
+            QCOMPARE(b.places.at(i).lat, f.places.at(i).lat);
+            QCOMPARE(b.places.at(i).lng, f.places.at(i).lng);
+            QCOMPARE(b.places.at(i).altNames, f.places.at(i).altNames);
+        }
+        QCOMPARE(b.placeOwnCount, f.placeOwnCount);
+        QCOMPARE(b.radiusKm, f.radiusKm);
+        // Ruling 188's repair uses the regions table built in: the same bytes as the bundled file the gate checks.
+        QCOMPARE(config::builtInRegionsJson(), readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/regions.json")));
         QVERIFY(config::defaultConfig() == config::defaultConfigFor(b));
         QCOMPARE(config::defaultConfig().location.name, b.placeNameAr);
     }
@@ -316,6 +433,19 @@ private slots:
             QJsonDocument(config::configToJson(config::defaultConfigFor(toProfile(profileObject(QStringLiteral("najaf"))))))
                 .toJson(QJsonDocument::Compact);
         QCOMPARE(QString::fromUtf8(now), QString::fromUtf8(before));
+    }
+
+    // Ruling 187: the najaf profile keeps today's onboarding list exactly (the 16 shortcuts of content/data/cities.json: their cities,
+    // in order, under their labels).
+    void najafKeepsTodaysShortcuts() {
+        const QJsonObject root = QJsonDocument::fromJson(readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json"))).object();
+        QStringList today;
+        for (const QJsonValue& v : root.value(QStringLiteral("shortcuts")).toArray())
+            today << QString::number(v.toObject().value(QStringLiteral("city")).toInt()) + QLatin1Char(' ') + v.toObject().value(QStringLiteral("ar")).toString();
+        const config::RegionProfile n = toProfile(profileObject(QStringLiteral("najaf")));
+        QStringList listed;
+        for (const auto& p : n.places) listed << QString::number(p.cityId) + QLatin1Char(' ') + p.nameAr;
+        QCOMPARE(listed, today);
     }
 
     // Each check refuses a profile broken in its own way (so a passing gate means something).
@@ -357,6 +487,39 @@ private slots:
         QTest::newRow("pinned time wrong") << bytesOf(pinned("03:00")) << "ahsa" << "pinned";
         QTest::newRow("pinned time malformed") << bytesOf(pinned("3:54")) << "ahsa" << "pinned";
         QTest::newRow("name with outer space") << bytesOf(withPlace("nameAr", QStringLiteral(" x"))) << "ahsa" << "format";
+        auto entry = [](double lat, double lng, const char* ar, int cityId = 0) {
+            QJsonObject e{{QStringLiteral("ar"), QString::fromUtf8(ar)}, {QStringLiteral("at"), QJsonArray{lat, lng}}};
+            if (cityId) e.insert(QStringLiteral("cityId"), cityId);
+            return e;
+        };
+        auto withPlaces = [&with](int own, const QJsonArray& list) {
+            QJsonObject o = with("places", QJsonObject{{QStringLiteral("ownCount"), own}, {QStringLiteral("list"), list}});
+            o.insert(QStringLiteral("radiusKm"), 35);
+            return o;
+        };
+        const QJsonObject hufuf = entry(25.36467, 49.58764, "الهفوف", 109571);
+        QTest::newRow("place without an Arabic name") << bytesOf(withPlaces(1, {hufuf, entry(25.40768, 49.59028, "Mubarraz")})) << "ahsa" << "places";
+        QTest::newRow("own place outside the radius") << bytesOf(withPlaces(2, {hufuf, entry(26.56542, 50.0089, "القطيف", 108927)}))
+                                                     << "ahsa" << "places";
+        QTest::newRow("two places 300 m apart") << bytesOf(withPlaces(1, {hufuf, entry(25.36737, 49.58764, "قريبة")})) << "ahsa" << "places";
+        {
+            QJsonObject near = entry(25.36737, 49.58764, "قريبة");
+            near.insert(QStringLiteral("distinct"), true);
+            QTest::newRow("only one of a close pair marked distinct") << bytesOf(withPlaces(1, {hufuf, near})) << "ahsa" << "places";
+        }
+        {
+            QJsonArray many{hufuf};
+            for (int i = 0; i <= kVisibleShortcutRows; ++i) many.append(entry(30.0 + i, 40.0, "مدينة"));
+            QTest::newRow("other-city shortcuts past the screen") << bytesOf(withPlaces(1, many)) << "ahsa" << "places";
+        }
+        QTest::newRow("cityId not in the data") << bytesOf(withPlaces(1, {hufuf, entry(25.5, 49.6, "مكان", 1)})) << "ahsa" << "places";
+        QTest::newRow("cityId with other coordinates") << bytesOf(withPlaces(1, {entry(25.37, 49.58764, "الهفوف", 109571)})) << "ahsa" << "places";
+        QTest::newRow("ownCount past the list") << bytesOf(withPlaces(2, {hufuf})) << "ahsa" << "places";
+        {
+            QJsonObject noRadius = withPlaces(1, {hufuf});
+            noRadius.remove(QStringLiteral("radiusKm"));
+            QTest::newRow("places without radiusKm") << bytesOf(noRadius) << "ahsa" << "places";
+        }
         QTest::newRow("defaults fail the schema") << bytesOf(withPlace("nameAr", QStringLiteral("\x01"))) << "ahsa" << "schema";
     }
     void eachCheckRefusesItsBreak() {
@@ -365,6 +528,38 @@ private slots:
         QFETCH(QString, refusedBy);
         const QStringList problems = checkProfile(bytes, stem);
         QVERIFY2(::refusedBy(problems, refusedBy + QLatin1Char(':')), qPrintable(problems.join(QStringLiteral("; "))));
+    }
+
+    // Ruling 198: two places closer than 500 m pass only when both are marked distinct.
+    void aClosePairMarkedDistinctOnBothPasses() {
+        QJsonObject o = profileObject(QStringLiteral("ahsa"));
+        QJsonObject places = o.value(QStringLiteral("places")).toObject();
+        QJsonArray list = places.value(QStringLiteral("list")).toArray();
+        QJsonObject first = list.at(0).toObject();
+        first.insert(QStringLiteral("distinct"), true);
+        list.replace(0, first);
+        list.insert(1, QJsonObject{{QStringLiteral("ar"), QStringLiteral("حي قريب")},
+                                   {QStringLiteral("at"), QJsonArray{25.36737, 49.58764}},
+                                   {QStringLiteral("distinct"), true}});
+        places.insert(QStringLiteral("list"), list);
+        places.insert(QStringLiteral("ownCount"), places.value(QStringLiteral("ownCount")).toInt() + 1);
+        o.insert(QStringLiteral("places"), places);
+        const QStringList problems = checkProfile(bytesOf(o), QStringLiteral("ahsa"));
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
+    }
+
+    // A village the bundled data does not have is a line in the profile (no cityId), with its spellings.
+    void aPlaceOutsideTheDataIsALine() {
+        QJsonObject o = profileObject(QStringLiteral("ahsa"));
+        QJsonObject places = o.value(QStringLiteral("places")).toObject();
+        QJsonArray list = places.value(QStringLiteral("list")).toArray();
+        list.append(QJsonObject{{QStringLiteral("ar"), QStringLiteral("قرية تجريبية")},
+                                {QStringLiteral("at"), QJsonArray{25.30, 49.70}},
+                                {QStringLiteral("alt"), QJsonArray{QStringLiteral("Test village")}}});
+        places.insert(QStringLiteral("list"), list);
+        o.insert(QStringLiteral("places"), places);
+        const QStringList problems = checkProfile(bytesOf(o), QStringLiteral("ahsa"));
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
     }
 
     void aWrittenReasonLetsTheMethodDiffer() {
