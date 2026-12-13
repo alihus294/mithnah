@@ -331,6 +331,12 @@ RemoteServer::Reply RemoteServer::cmdHijriCorrection(const Command& c) {
     if (current->year != year || current->month != number) {
         ErrorExtras x;
         x.currentRev = deps_.state.topicRev(appstate::Topic::Dashboard);
+        // The one day at a month's edge where the active correction shows the neighbouring month: the phone sends what it sees. Say why, and
+        // that the wall's own settings can still change it (ruling 117).
+        const std::optional<config::HijriCorrection>& active = deps_.config.config().hijriCorrection;
+        const int sent = year * 12 + number, base = current->year * 12 + current->month;
+        if (active && active->year == current->year && active->month == current->month && active->deltaDays != 0 && sent - base == (active->deltaDays > 0 ? 1 : -1))
+            x.reason = ErrorReason::HijriMonthEdge;
         return refusal(ErrorCode::Conflict, x);
     }
     const int delta = intOf(c.payload, "delta");

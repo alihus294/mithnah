@@ -24,6 +24,15 @@ inline constexpr int kErrorCodeCount = static_cast<int>(ErrorCode::Internal) + 1
 const char* codeName(ErrorCode code);
 /// The friendly Arabic text of error.messageAr (no digits, no technical words).
 QString messageAr(ErrorCode code);
+/// Why a refusal happened, when the code alone would mislead (error.reason, ruling 134). Each has one fixed catalogue text that replaces the
+/// code's messageAr; nothing of the wall's state goes into it.
+enum class ErrorReason {
+    None,
+    HijriMonthEdge,   ///< hijri.correction.set: the active correction moved the shown day into the neighbouring month (ruling 117)
+};
+/// The wire name of error.reason; null for None.
+const char* reasonName(ErrorReason reason);
+QString messageAr(ErrorReason reason);
 
 /// WebSocket close codes (README 3.3).
 namespace close_code {

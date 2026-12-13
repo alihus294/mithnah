@@ -45,6 +45,23 @@ bool isMessageId(const QJsonValue& v) { return v.isString() && !SchemaValidator:
 
 }  // namespace
 
+const char* reasonName(ErrorReason reason) {
+    switch (reason) {
+        case ErrorReason::None: return nullptr;
+        case ErrorReason::HijriMonthEdge: return "hijri_month_edge";
+    }
+    return nullptr;
+}
+
+QString messageAr(ErrorReason reason) {
+    switch (reason) {
+        case ErrorReason::None: return QString();
+        case ErrorReason::HijriMonthEdge:
+            return QStringLiteral("التصحيح الحالي نقل التاريخ إلى الشهر المجاور، فلا يُغيَّر من الهاتف اليوم. غيّره من إعدادات الشاشة.");
+    }
+    return QString();
+}
+
 const char* codeName(ErrorCode code) { return kCodes[static_cast<int>(code)].name; }
 QString messageAr(ErrorCode code) { return QString::fromUtf8(kCodes[static_cast<int>(code)].ar); }
 

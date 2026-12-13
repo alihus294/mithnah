@@ -168,6 +168,7 @@ private:
         std::optional<double> distanceKm;
         std::optional<qint64> currentRev;
         QString field;
+        std::optional<ErrorReason> reason;   ///< a fixed catalogue text instead of the code's (ruling 134)
     };
     Connection* find(ConnectionId id) const;  ///< nullptr when unknown or closing
     void send(ConnectionId id, const char* type, const QJsonObject& payload, const QString& re = QString());

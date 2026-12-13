@@ -221,7 +221,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `auth.paired` | Reply to a successful `auth.pair` | `deviceId`, `deviceName`, `deviceToken` (the only time it is sent), `epoch` |
 | `auth.ok` | Reply to a successful `auth.resume` | `deviceId`, `deviceName`, `epoch` |
 | `ack` | Command accepted and applied | `rev?`: the revision of the change it caused (section 2) |
-| `error` | Any refusal; `re` when it answers a request | `code` (section 6), `messageAr` (friendly Arabic, shown as-is), optional `retryAfterSec`, `attemptsLeft`, `distanceKm`, `currentRev`, `field` |
+| `error` | Any refusal; `re` when it answers a request | `code` (section 6), `messageAr` (friendly Arabic, shown as-is), optional `retryAfterSec`, `attemptsLeft`, `distanceKm`, `currentRev`, `field`, `reason` |
 | `state.snapshot` | After auth; reply to `state.get` | `epoch`, `rev`, `dashboard`, `slideshow`, `tracker` |
 | `state.dashboard` | Prayer, Hijri, location, announcement, config or clock-warning change; the minute tick when the next prayer changes | `epoch`, `rev`, `dashboard` |
 | `state.slideshow` | Any slideshow change from any source (wall keys, another phone, crash-resume) | `epoch`, `rev`, `slideshow` (pages of the deterministic paginator: `page` of `pageCount`) |
@@ -292,7 +292,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `not_found` | Unknown or hidden deck id, or unknown city id | Stays |
 | `no_deck` | Slideshow command with no open deck | Stays |
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
-| `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set | Stays |
+| `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set. `reason: "hijri_month_edge"` when an active correction moved the shown day into the neighbouring month and the phone sent that month: `messageAr` then says the correction is changed at the wall's own settings that day (ruling 117) | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
 | `busy` | Wall cannot take remote changes now (onboarding, update applying), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |

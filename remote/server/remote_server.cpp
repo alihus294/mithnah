@@ -369,7 +369,8 @@ void RemoteServer::send(ConnectionId id, const char* type, const QJsonObject& pa
 void RemoteServer::sendError(ConnectionId id, ErrorCode code, const QString& re, const ErrorExtras& x) {
     QJsonObject p;
     p.insert(QStringLiteral("code"), QString::fromLatin1(codeName(code)));
-    p.insert(QStringLiteral("messageAr"), messageAr(code));
+    p.insert(QStringLiteral("messageAr"), x.reason ? messageAr(*x.reason) : messageAr(code));
+    if (const char* reason = x.reason ? reasonName(*x.reason) : nullptr) p.insert(QStringLiteral("reason"), QLatin1String(reason));
     if (x.retryAfterSec) p.insert(QStringLiteral("retryAfterSec"), *x.retryAfterSec);
     if (x.attemptsLeft) p.insert(QStringLiteral("attemptsLeft"), *x.attemptsLeft);
     if (x.distanceKm) p.insert(QStringLiteral("distanceKm"), *x.distanceKm);
