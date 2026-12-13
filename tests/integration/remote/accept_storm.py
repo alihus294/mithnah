@@ -18,6 +18,8 @@ PROCESSES, THREADS = 4, 100
 MAX_WAIT_S = 1.0
 MAX_OBJECTS = 300  # 30 pending in Qt, 16 in the server's slice, at most 16 pre-auth connections, and what waits for deleteLater
 MAX_GROWTH_KB = 64 * 1024
+QUIET_S = 2.0         # no connection at all for this long once the storm is over
+LEFT_TIMEOUT_S = 30.0  # SYN-ACK retransmits come 1, 3, 7, 15 s after the dropped ACK
 
 
 def attack(port, number, kind, seconds):
@@ -102,13 +104,27 @@ def storm(h, kind, seconds):
     late, _, _ = h.pair("127.3.0.2", "late")
     late.close()
     h.cmd("device.revokeAll")
-    end = time.time() + 15
-    while h.cmd("status")["connections"] and time.time() < end:
+    # The count is of accepted connections only. A client whose final ACK the kernel dropped while the queue was full (Linux,
+    # tcp_abort_on_overflow=0) is completed by a SYN-ACK retransmit seconds later and only then accepted, after the storm and after the late
+    # phone. So one zero proves nothing: the server must reach zero and stay there for QUIET_S. A stranded connection never lets it.
+    end, quiet_since, left, blips = time.time() + LEFT_TIMEOUT_S, None, None, 0
+    while time.time() < end:
+        left = h.cmd("status")["connections"]
+        now = time.time()
+        if left:
+            if quiet_since is not None:
+                blips += 1
+            quiet_since = None
+        elif quiet_since is None:
+            quiet_since = now
+        elif now - quiet_since >= QUIET_S:
+            break
         time.sleep(0.05)
-    left = h.cmd("status")["connections"]
-    if left:
-        print("%s  FAIL %d connections are left" % (kind, left))
-    return not problems and not left
+    if left or quiet_since is None or time.time() - quiet_since < QUIET_S:
+        print("%s  FAIL %d connections are left (no %.0f s without one within %.0f s)" % (kind, left or 0, QUIET_S, LEFT_TIMEOUT_S))
+        return False
+    print("%s  ok  none left (%d late arrivals closed)" % (kind, blips), flush=True)
+    return not problems
 
 
 def main():
