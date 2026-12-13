@@ -618,3 +618,9 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 198. **(2) Yes: the 500 m rule warns, it never drops.** Two entries closer than 500 m fail the gate unless both carry an explicit "distinct" mark in the profile; الحليلة and الشقيق go back in with that mark, and the owner's confirmation of the 38 names (plus these two) covers whether each is a real separate village.
 
 199. (a): the fit rule is dropped entirely; the gate keeps only the id, name, zone and ordering checks (region's own entries first), everything scrolls and the search filters, and the one thing that must be visible without scrolling at 1280×720 is the first row of village tiles with the profile's default place in it plus the search box, which U1's golden shows.
+
+200. **(1) Accepted:** `ack {outcome:"wall_confirm"}` as an optional schema field, then `location.decided` with the five outcomes to the proposing device only; schema, README, `app.js` and the mock wall change in the same commit, and the phone says "confirm on the screen" instead of «تم تغيير الموقع» until `confirmed` arrives.
+
+201. **(2) Accepted:** one shared confirm widget from U1 (the «قرب» line, place card and five times) with the default focus as a parameter: «نعم» when the operator chose the place at the wall, «لا» when a phone proposed it (ruling 166), with the Enter-never-applies test for the phone case.
+
+202. **(3) Accepted with one change:** 60 s expiry, newer proposal replaces the pending one, `confirmFar` stays, `setCity` out of scope, the prompt blocks idle close and `mayExit` for its 60 s; the change is a 60 s quiet period per device after a decline or expiry (reply `suppressed`, as for time sync), so repeated taps on a phone cannot keep a question on the wall during prayer.
