@@ -1,5 +1,6 @@
 // Work order 4-4, help: every row is generated from the same key tables the handlers use (no hand-written key row), bound keys appear and
 // vanish with the code, and the glyphs of every row exist in the bundled font.
+#include <QRegularExpression>
 #include <QTest>
 
 #include "fonts/font_set.h"
@@ -78,11 +79,12 @@ private slots:
         };
         const QVector<KeyRow> rows = rowsOf(b);
         QCOMPARE(rows.size(), 3);
-        QCOMPARE(rows[0].keys, QStringLiteral("Left"));
+        QCOMPARE(rows[0].keys, QStringLiteral("السهم الأيسر"));   // an arrow carries a symbol, not a Latin word: no brackets
         QCOMPARE(rows[2].action, QStringLiteral("go"));
         QStringList parts = rows[2].keys.split(QStringLiteral(" / "));
-        QVERIFY(parts.contains(QStringLiteral("Enter")));  // Return is shown as Enter
-        QVERIFY(parts.contains(QStringLiteral("Space")));
+        QCOMPARE(parts.size(), 2);   // Return and Enter are one name
+        QVERIFY(parts.contains(shell::KeyMap::keyNameAr(b[2])));
+        QVERIFY(parts.contains(shell::KeyMap::keyNameAr(b[4])));
         QVERIFY(!rows[2].keys.contains(QStringLiteral("Return")));
         QCOMPARE(overlayTitle(QStringLiteral("settings")), str(Str::TitleSettings));
         QCOMPARE(overlayTitle(QStringLiteral("settings.choice")), str(Str::TitleSettings));
@@ -242,6 +244,34 @@ private slots:
         }
         QCOMPARE(settingsSections, 1);
         QCOMPARE(collapsed, helptest::kRealHelpSources - 1);
+    }
+
+    /// Ruling 154: an operator who reads no Latin sees Arabic names; a Latin cap appears only in brackets (the key's own printing), or as an
+    /// F-key or a single letter (the cap is the name). Checked over every key of every screen the real app registers.
+    void keyNamesAreArabicWithTheLatinCapOnlyInBrackets() {
+        HelpFixture f;
+        f.start(helptest::realFeatures());
+        helptest::finishFirstRun(f);
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Return, Qt::NoModifier, QString(), QString()}),
+                 QStringLiteral("زر الإدخال (\u2066Enter\u2069)"));
+        QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Left, Qt::NoModifier, QString(), QString()}), QStringLiteral("السهم الأيسر"));
+        QVERIFY(shell::KeyMap::keyNameAr({Qt::Key_D, Qt::ControlModifier, QString(), QString()}).contains(QStringLiteral("Ctrl")));
+        int rows = 0;
+        const QRegularExpression bracketed(QStringLiteral("\\([^)]*\\)"));
+        for (const Section& sec : h->content().sections)
+            for (const KeyRow& r : sec.rows) {
+                ++rows;
+                QString plain = r.keys;
+                plain.remove(QChar(0x2066)).remove(QChar(0x2069));
+                plain.remove(bracketed);
+                for (QString token : plain.split(QRegularExpression(QStringLiteral("[ /+]+")), Qt::SkipEmptyParts)) {
+                    if (token.size() == 1 || QRegularExpression(QStringLiteral("^F\\d+$")).match(token).hasMatch()) continue;   // a letter or an F-key
+                    QVERIFY2(!QRegularExpression(QStringLiteral("[A-Za-z]")).match(token).hasMatch(), qPrintable(r.keys));
+                }
+            }
+        QVERIFY(rows > 20);
     }
 
     void everyRowHasItsGlyphsInTheBundledFont() {

@@ -51,6 +51,7 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
     }
     name_->setMaxLength(config::kMaxLocationName + 20);  // longer is refused with a message, not silently cut
     query_->setMaxLength(60);
+    query_->setPlaceholderText(str(Str::SearchHint));   // drawn by the edit itself: the card painted behind it is covered by the opaque edit
     lat_->setMaxLength(24);
     lng_->setMaxLength(24);
     connect(query_, &QLineEdit::textChanged, this, [this](const QString& q) {

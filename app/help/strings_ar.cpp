@@ -13,7 +13,7 @@ struct Entry {
 
 const Entry kTable[] = {
     {Str::Title, "المساعدة"},
-    {Str::Subtitle, "هذه الأزرار تعمل الآن. اضغطوا Esc للإغلاق"},
+    {Str::Subtitle, "هذه الأزرار تعمل الآن. اضغطوا زر الخروج (\u2066Esc\u2069) للإغلاق"},
     {Str::SectionGlobal, "في كل وقت"},
     {Str::SectionConfig, "إعدادات المسجد الحالية"},
     {Str::SectionHelp, "في هذه الشاشة"},
@@ -32,8 +32,8 @@ const Entry kTable[] = {
     {Str::CfgNone, "غير محدد"},
     {Str::Clock12, "١٢ ساعة"},
     {Str::Clock24, "٢٤ ساعة"},
-    {Str::SrcGps, "تحديد الموقع (GPS)"},
-    {Str::SrcPhoneGps, "من الجوال (GPS)"},
+    {Str::SrcGps, "تحديد الموقع تلقائياً"},
+    {Str::SrcPhoneGps, "من موقع الجوال"},
     {Str::SrcManual, "إحداثيات مكتوبة"},
     {Str::SrcTimezone, "من المنطقة الزمنية"},
     {Str::SrcCity, "من قائمة المدن"},

@@ -18,7 +18,7 @@ QString quitConfirmTitle() { return QStringLiteral("إغلاق التطبيق");
 QString quitConfirmText() { return QStringLiteral("هل تريد إيقاف التطبيق؟"); }
 QString quitConfirmYes() { return QStringLiteral("نعم، إيقاف"); }
 QString quitPinTitle() { return QStringLiteral("قفل التطبيق"); }
-QString quitPinText() { return QStringLiteral("أدخل رمز PIN لإيقاف التطبيق"); }
+QString quitPinText() { return QStringLiteral("أدخل الرقم السري لإيقاف التطبيق"); }
 QString quitPinHint() { return QStringLiteral("٤ إلى ٨ أرقام"); }
 QString quitPinStop() { return QStringLiteral("إيقاف"); }
 QString cancel() { return QStringLiteral("إلغاء"); }

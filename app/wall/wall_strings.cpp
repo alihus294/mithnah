@@ -47,8 +47,8 @@ QString clockDateWarning() {
     return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة. راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
 QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت البرنامج أو اتصل بالدعم"); }
-QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع"); }
-QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة"); }
+QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّروا الموقع من الإعدادات (F3)"); }
+QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة. اتصلوا بالدعم"); }
 QString salawat() { return QStringLiteral("اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّد"); }
 QString dismissAnnouncement() { return QStringLiteral("إخفاء الإعلان"); }
 

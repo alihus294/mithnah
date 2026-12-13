@@ -13,9 +13,7 @@ namespace mithnah::help {
 HelpHub::HelpHub(QObject* parent) : QObject(parent) { setObjectName(QStringLiteral("helpHub")); }
 
 QString keyLabel(const shell::KeyBinding& b) {
-    QString name = shell::KeyMap::keyName(b);
-    name.replace(QStringLiteral("Return"), QStringLiteral("Enter"));
-    return name;
+    return shell::KeyMap::keyNameAr(b);   // Arabic names, the Latin cap in brackets only where it is printed (ruling 154)
 }
 
 QVector<KeyRow> rowsOf(const QVector<shell::KeyBinding>& bindings) {

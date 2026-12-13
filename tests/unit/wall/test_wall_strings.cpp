@@ -57,6 +57,9 @@ private slots:
         QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
         QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));
         QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));
+        // ruling 155: the "unavailable" screen says what to do next
+        QVERIFY(wall::strings::prayersUnavailable().contains(QLatin1String("F3")));
+        QVERIFY(wall::strings::prayersNoData().contains(QStringLiteral("الدعم")));
         // ruling 110: "run it again" says where (the settings) and is not the older-backup text
         const QString incomplete = wall::strings::restoreIncomplete();
         QVERIFY(wall::strings::all().contains(incomplete));

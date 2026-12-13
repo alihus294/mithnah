@@ -25,7 +25,7 @@
 namespace mithnah::help {
 
 struct KeyRow {
-    QString keys;         ///< "Left / Right" (the names KeyMap::keyName gives, Return shown as Enter)
+    QString keys;         ///< «السهم الأيسر / السهم الأيمن» (the names KeyMap::keyNameAr gives; Return and Enter are one name)
     QString description;  ///< the binding's descriptionAr
     QString action;       ///< the binding's action id (tests and the "single source" check)
 };

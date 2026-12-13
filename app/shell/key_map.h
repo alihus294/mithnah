@@ -33,6 +33,10 @@ public:
     static bool matches(const KeyBinding& binding, const QKeyEvent* event);
     /// Short Latin name for the help table: "F3", "Esc", "Space", "PgDn", "Home" ... (Qt's QKeySequence text, English).
     static QString keyName(const KeyBinding& binding);
+    /// What an operator who reads no Latin letters is shown (ruling 154): the Arabic name of the key, and the Latin cap in brackets only where
+    /// one is printed on the keyboard: «زر الإدخال (Enter)», «السهم الأيسر» (the arrows carry a symbol, not a word), «F3», «زر التحكم (Ctrl) + D».
+    /// One table for every key that has a binding anywhere in the app (key_map.cpp); a key without a row falls back to its Latin cap.
+    static QString keyNameAr(const KeyBinding& binding);
 
 private:
     QVector<KeyBinding> bindings_;
