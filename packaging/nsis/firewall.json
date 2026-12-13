@@ -7,7 +7,7 @@
     "_placeholders": "{SYSDIR} = the Windows system folder (NSIS $SYSDIR; the app: GetSystemDirectoryW), no trailing backslash. {INSTDIR} = the install folder (the one holding launcher.exe and app\\), no trailing backslash. {PROGRAMS}, {RULE}, {DESC}, {COUNTFILE} are filled in by the generator; a header or .nsh never contains them.",
     "add_line": "for %p in ({PROGRAMS}) do (\"{SYSDIR}\\netsh.exe\" advfirewall firewall delete rule name=\"{RULE}\" program=%p >nul 2>&1 & \"{SYSDIR}\\netsh.exe\" advfirewall firewall add rule name=\"{RULE}\" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description=\"{DESC}\")",
     "delete_line": "for %p in ({PROGRAMS}) do \"{SYSDIR}\\netsh.exe\" advfirewall firewall delete rule name=\"{RULE}\" program=%p >nul 2>&1",
-    "confirm_args": "/c \"\"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\find.exe\" /c \"{RULE}\" | \"{SYSDIR}\\findstr.exe\" /r \"^[2-9] ^[1-9][0-9]\"\"",
+    "confirm_args": "/c \"\"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\findstr.exe\" /i /e /l /c:\"{INSTDIR}\\app\\mithnah.exe\" >nul && \"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\findstr.exe\" /i /e /l /c:\"{INSTDIR}\\app.old\\mithnah.exe\" >nul\"",
     "count_args": "/c \"\"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\find.exe\" /c \"{RULE}\" >\"{COUNTFILE}\"\""
   },
   "nsis_countfile": "$TEMP\\mithnah-fw-count.txt",

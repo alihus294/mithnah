@@ -110,8 +110,14 @@ class NsisFirewall(unittest.TestCase):
         # CI run 49031354625: nsExec::ExecToStack lost the very short output "2" + CRLF (IsTextUnicode), the count came back 0. No child output is parsed:
         # find /c | findstr decides with its exit code, and the installer takes only nsExec's return value.
         c = self.t["confirm_args"]
-        self.assertIn("find.exe", c)
-        self.assertIn('/c "%s"' % self.src["rule_name"], c)
+        # ruling 161: a rule counts only when its PROGRAM is this install's app\\mithnah.exe / app.old\\mithnah.exe: one findstr per program, joined by &&,
+        # each a literal, case-insensitive match at the END of the "Program:" line of `netsh ... show rule name=... verbose`
+        for prog in PROGRAMS:
+            self.assertIn('/c:"%s"' % prog, c)
+        self.assertEqual(c.count("findstr.exe\" /i /e /l /c:"), len(PROGRAMS))
+        self.assertEqual(c.count(" && "), len(PROGRAMS) - 1)
+        self.assertEqual(c.count('show rule name="%s" verbose' % self.src["rule_name"]), len(PROGRAMS))
+        self.assertNotIn("find.exe", c, "the old count of rule NAMES (any program) is gone")
         code = self.code_lines(function_body(self.text, "ConfirmFirewallRules"))
         decide = [l for l in code if "${FW_CONFIRM_ARGS}" in l]
         self.assertEqual(len(decide), 1, "exactly one deciding command line")
@@ -122,10 +128,44 @@ class NsisFirewall(unittest.TestCase):
         # AddFirewallRule confirms after adding and decides on that exit code alone
         add = "\n".join(self.code_lines(function_body(self.text, "AddFirewallRule")))
         self.assertRegex(add, r'Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"\s+\$\{Else\}\s+StrCpy \$Tmp "unconfirmed"')
-        # the findstr patterns accept 2 or more rules (2..9, 10 and up) and nothing else
-        pats = re.search(r'findstr\.exe" /r "([^"]+)"', c).group(1).split(" ")
-        for n, want in ((0, False), (1, False), (2, True), (3, True), (9, True), (10, True), (12, True), (100, True)):
-            self.assertEqual(any(re.match(p, str(n)) for p in pats), want, "count %d" % n)
+        # model of the decision on a netsh listing (findstr /i /e /l /c:<path> = the path at the end of a line, any case): which listings confirm
+        def confirms(listing, inst):
+            lines = listing.splitlines()
+            return all(any(l.lower().endswith(prog.replace("{INSTDIR}", inst).lower()) for l in lines) for prog in PROGRAMS)
+        inst = "C:\\Users\\a\\AppData\\Local\\Programs\\Mithnah"
+
+        def rule(prog):
+            return "Rule Name:   Mithnah remote (local network)\r\nEnabled:     Yes\r\nProgram:     %s\r\nAction:      Allow\r\n" % prog
+        ours = rule(inst + "\\app\\mithnah.exe") + rule(inst + "\\app.old\\mithnah.exe")
+        self.assertTrue(confirms(ours, inst))
+        self.assertTrue(confirms(ours.upper(), inst), "case does not matter")
+        # two rules of the same name for ANOTHER program (an old install elsewhere, or an unrelated program) no longer count
+        self.assertFalse(confirms(rule("D:\\Other\\app\\mithnah.exe") + rule("D:\\Other\\app.old\\mithnah.exe"), inst))
+        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe") + rule("D:\\Other\\app.old\\mithnah.exe"), inst))
+        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe"), inst), "only the app\\ rule: app.old\\ is missing")
+        self.assertFalse(confirms(rule(inst + "\\app\\mithnah.exe.bak") + rule(inst + "\\app.old\\mithnah.exe"), inst))
+        self.assertFalse(confirms("", inst))
+
+    def test_declined_text_names_the_button_of_the_pairing_screen(self):
+        # ruling 162: the text says where to go (the menu entry and the button), and the button label is the one the pairing screen really shows
+        strings = open(os.path.join(ROOT, "app", "pairing", "strings_ar.cpp"), encoding="utf-8").read()
+        button = re.search(r'\{Str::FirewallButton, "([^"]+)"\}', strings).group(1)
+        declined = re.search(r'!define TXT_FW_DECLINED "([^"]+)"', self.text).group(1)
+        self.assertIn("\u00ab%s\u00bb" % button, declined)
+        self.assertIn("\u00ab\u0625\u0642\u0631\u0627\u0646 \u0627\u0644\u062c\u0648\u0627\u0644\u00bb", declined)       # the menu entry "إقران الجوال"
+        self.assertNotIn("\u00ab\u0627\u0644\u0633\u0645\u0627\u062d\u00bb", declined, "no longer the old 'choose Allow' wording")
+
+    def test_processes_are_ended_by_path_never_by_image_name_and_percent_folders_are_refused(self):
+        # ruling 163
+        code = "\n".join(self.code_lines(self.text))
+        self.assertNotIn("taskkill", code)
+        self.assertNotIn("/IM", code)
+        for exe in ("$INSTDIR\\launcher.exe", "$INSTDIR\\app\\mithnah.exe", "$INSTDIR\\app.old\\mithnah.exe"):
+            self.assertIn('StrCpy $0 "%s"' % exe, code)
+        self.assertIn("GetModuleFileNameExW", code)
+        self.assertIn("InstdirHasPercent", function_body(self.text, "CheckInstallDir"))
+        self.assertIn("InstdirHasPercent", function_body(self.text, "un.RemoveFirewallRule"))
+        self.assertIn("SetErrorLevel 5", code)
 
     def test_a_run_that_added_nothing_looks_at_the_rules_and_never_copies_the_ini(self):
         # A plain /S (or a declined prompt) over an install must report what is true NOW: the rules are looked at again; the earlier "ok" of install-info.ini

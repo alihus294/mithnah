@@ -24,6 +24,6 @@ inline constexpr char kAddLine[] = R"FW(for %p in ("{INSTDIR}\app\mithnah.exe" "
 inline constexpr char kElevatedArgsPrefix[] = R"FW(/c ")FW";
 inline constexpr char kElevatedArgsSuffix[] = R"FW(")FW";
 /// The parameters of the unelevated confirmation, to be passed unchanged (Windows quoting rules would break them).
-inline constexpr char kConfirmArgs[] = R"FW(/c ""{SYSDIR}\netsh.exe" advfirewall firewall show rule name="Mithnah remote (local network)" verbose | "{SYSDIR}\find.exe" /c "Mithnah remote (local network)" | "{SYSDIR}\findstr.exe" /r "^[2-9] ^[1-9][0-9]"")FW";
+inline constexpr char kConfirmArgs[] = R"FW(/c ""{SYSDIR}\netsh.exe" advfirewall firewall show rule name="Mithnah remote (local network)" verbose | "{SYSDIR}\findstr.exe" /i /e /l /c:"{INSTDIR}\app\mithnah.exe" >nul && "{SYSDIR}\netsh.exe" advfirewall firewall show rule name="Mithnah remote (local network)" verbose | "{SYSDIR}\findstr.exe" /i /e /l /c:"{INSTDIR}\app.old\mithnah.exe" >nul")FW";
 
 }  // namespace mithnah::firewall
