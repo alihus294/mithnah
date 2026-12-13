@@ -3,6 +3,8 @@
 #include <QElapsedTimer>
 #include <QtTest>
 
+#include <cmath>
+
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -42,6 +44,14 @@ int dial(quint16 port) {
     return fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&to), sizeof to) == 0 ? fd : -1;
 }
 #endif
+
+/// Haversine with R = 6371 km, written out here so the test does not check the server's distance with the server's own function.
+double greatCircleKm(double lat1, double lng1, double lat2, double lng2) {
+    const double rad = 3.14159265358979323846 / 180.0;
+    const double dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    const double a = std::sin(dLat / 2) * std::sin(dLat / 2) + std::cos(lat1 * rad) * std::cos(lat2 * rad) * std::sin(dLng / 2) * std::sin(dLng / 2);
+    return 2 * 6371.0 * std::atan2(std::sqrt(a), std::sqrt(1 - a));
+}
 
 /// A phone: one WebSocket to the server, everything it received, and how it was closed.
 class Phone : public QObject {
@@ -514,8 +524,12 @@ private slots:
         const int karbala = cities.first()[QStringLiteral("cityId")].toInt();
         const QJsonObject far = p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", karbala}});
         QCOMPARE(codeOf(far), QStringLiteral("confirm_required"));
+        // from wherever this build's defaults put the mosque (the region profile, rulings 180-186), not a fixed city
+        const config::Location& from = w->config().config().location;
+        const double expected = greatCircleKm(from.lat, from.lng, cities.first()[QStringLiteral("lat")].toDouble(), cities.first()[QStringLiteral("lng")].toDouble());
+        QVERIFY2(expected > 50, qPrintable(QString::number(expected)));   // otherwise no confirmation would be asked: pick another city
         const double km = payloadOf(far).value(QStringLiteral("distanceKm")).toDouble();
-        QVERIFY2(km > 50 && km < 120, qPrintable(QString::number(km)));
+        QVERIFY2(std::abs(km - expected) < 0.2, qPrintable(QStringLiteral("%1 vs %2").arg(km).arg(expected)));
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", karbala}, {"confirmFar", true}})), QStringLiteral("ack"));
         QCOMPARE(w->config().config().locationSource, QStringLiteral("phone"));
         QCOMPARE(payloadOf(p.phone->ask(QStringLiteral("state.get"))).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("cityId")].toInt(), karbala);
