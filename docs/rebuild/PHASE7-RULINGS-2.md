@@ -283,3 +283,41 @@ I ruled from your summary; I did not open `wave2-U2.md` or `CR-1d.md`.
 113. **(7) Accepted.** The trailer names the model that did the work; no history rewrite.
 
 114. **Order:** F7-A's part (108, 109) is one small increment now; U1 and U2 follow it in whichever slots are free. All of it lands before CR-2 and R-3. The back-off at three discards stays a required test of 7-INT commit 3, as CR-1d notes.
+
+# Rulings 115–127
+
+I ruled from your summary; the report's open-items list has only the one-line versions you quoted.
+
+**A. Wave 4**
+
+115. **Start both now, as you propose.** 7-INT works on commit 3 but pushes nothing until CI 49063858234 shows ruling 87 met for commit 2. P writes the acceptance and soak scripts only. If commit 2 fails on Windows, 7-INT fixes that first.
+
+**B. 7-INT's open items**
+
+116. **(1) Pairing code for the script: a test hook.** With the existing test switch, the app writes the current code to a file inside its data folder. Someone who can pass that switch and read that folder can already read the secrets store, so nothing new is exposed. Without the switch the code is never written anywhere; a test proves that.
+
+117. **(2) Month-edge "conflict":** accepted only if the phone shows a specific Arabic reason and the wall's own settings can still change the correction. If the phone shows a generic conflict, 7-INT fixes the message in commit 3.
+
+118. **(3) Accepted.** After ruling 82 this happens only when terminating the other wall failed.
+
+119. **(4) Yes.** Logo save and exports go through `FileOps`. Owner: U2.
+
+120. **(5) The wall never triggers the Windows firewall prompt.**
+     - If the install record does not say the rule exists, the phone server is not started, so nothing listens and no prompt appears.
+     - The pairing screen then explains it and offers one button that runs the installer's elevated rule step, with the operator present; on success the server starts.
+     - A missing install record counts as "no rule", except under the test switch.
+     - Owner: 7-INT commit 3. I have not verified on which listen calls Windows shows the prompt; the acceptance job checks that no dialog appears on a run without the rule.
+
+121. **(6) Accepted.** Phone browsers do not pipeline to this page; a reset there harms nobody.
+
+122. **(7) Accepted,** bounded by the 45 s ping timer; it goes on the residual-risk page as unproven on Windows.
+
+123. **(8) Accepted,** bounded by the connection caps and idle eviction.
+
+124. **(9) Run those two heavy tests under ASan in one zone only (UTC);** the other two zones run them without ASan. Owner: P. No test split.
+
+125. **(10) Yes.** U1 exports the prayer instants (`requestFor`) from `app/wall`; 7-INT uses it in commit 3.
+
+126. **(11) Measure before changing.** P's acceptance job times the first city search under the weak-PC cap. If the UI thread is blocked more than 250 ms, 7-INT loads the list off the UI thread; otherwise it stays.
+
+127. **Reviews after wave 4 are unchanged:** CR-2 on all 7-INT commits plus F7-A's 2b–2d and ruling 108 work, R-3 on U1, U2, P and DOC, then VIS and FINAL.
