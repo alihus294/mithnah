@@ -139,3 +139,14 @@ I ruled from your summary of `wave2-U1.md`; I did not open the report.
 70. **31 design px floor, scale 1.109 → 1.096 at 720p with an event strip: accepted.**
 
 71. **F7-A's wave 2b (45, 60, 61, 62 and ruling 67) may start now** in U1's freed slot. CR-2 reviews ruling 67 with the rest of F7-A's 2b work.
+
+# Ruling 72 (phase gate on noisy runners)
+
+72. **Confirmed, with these exact limits.**
+   - **Quiet runner** (control's cold median of entry-to-painted ≤ 1000 ms): the cold gate fails if the median of (launcher − control) over the 10 pairs is above 100 ms. Unchanged from ruling 55.
+   - **Noisy runner** (control's cold median above 1000 ms): the cold gate fails only if the median difference is above 100 ms **and** the launcher is slower in at least 8 of the 10 pairs. A median above 100 ms with 7 or fewer slower pairs is "inconclusive": printed with a warning and all 10 pairs, not a failure.
+   - **Same treatment for ruling 40's alarm** (process start to painted, 1000 ms median): on a noisy runner it also needs at least 8 of 10 slower pairs to fail.
+   - **Always absolute, on every runner:** warm entry-to-painted ≤ 100 ms slowest run, warm splash ≤ 100 ms, `launcher.exe` ≤ 576,000 bytes, the five-name import allowlist.
+   - **"Done" condition:** the final SHA needs one conclusive pass of the cold gate (quiet-runner branch, or noisy branch with median ≤ 100 ms). A rerun of the job is allowed for that; an "inconclusive" result does not count as the pass.
+
+Reason: the launcher's own cold cost is bounded by the deterministic checks; the differential only has to catch a launcher that is consistently slower than the smallest possible program, and 8 of 10 is the weakest evidence I accept for "consistently" at ±2 s of noise.
