@@ -528,3 +528,36 @@ I ruled from your summary; I did not open `R-3.md`.
 179. **DOC and handover:** the guide, the residual-risk page and the owner handover page say the first release targets Al-Ahsa and that other regions must run onboarding. Acceptance seeds stay on `Asia/Riyadh`; P checks that no seed or golden still shows Najaf as "the default place" (Najaf as a chosen city in a test is fine).
 
 VIS and R-3 continued pick up the regenerated onboarding and wall goldens with the other diffs.
+
+# Rulings 180–186 (region profiles; these amend 172–179)
+
+180. **No place is hard-coded: defaults come from a region profile.**
+     - One JSON file per region under `content/profiles/`, starting with `ahsa.json` and `najaf.json` (today's values, kept).
+     - A profile holds: id, default place (city id from the bundled list, Arabic display name, coordinates), zone, method, calendar, and an optional list of pinned checks (date, prayer, expected time).
+     - The release profile is chosen at build time by one option, `MITHNAH_REGION_PROFILE`, default `ahsa`.
+
+181. **Build time, not install time.** A generator turns the chosen profile into the compiled defaults, so `core/config` stays free of file reads and a first run can never fail on a missing profile. A future region release is a new profile file plus the build option, no code change. One installer offering several regions can come later on the same files without a redesign.
+
+182. **Profile check (a gate, run for every profile in the folder):**
+     - the city id exists in the bundled list and its coordinates match the profile's;
+     - the zone exists in the bundled time-zone data;
+     - method and calendar ids are valid;
+     - the method that region detection gives for those coordinates equals the profile's method, or the profile states a written reason for the difference;
+     - each pinned check is computed and compared.
+     - A config built from each profile's defaults passes schema validation.
+
+183. **Ruling 175 becomes data.** The Al-Ahsa Fajr value for 2026-04-21 is a pinned check inside `ahsa.json`, entered only after the test shows what we compute. If it is not 03:54, bring me the number as before.
+
+184. **Onboarding text comes from the profile:** «هل المسجد في {الاسم}؟» with the profile's Arabic name. No "الأحساء" literal in code or strings; a hygiene check fails the build if `app/` or `core/` contains a profile's place name or coordinates outside generated files and tests.
+
+185. **Unchanged by this:**
+     - Region detection from `regions.json` stays the rule for any place the operator picks.
+     - Legacy import and existing configs keep their own values (ruling 173).
+     - Events and marja sets stay global for now; the profile format reserves an optional field for a per-region set, unused in this release.
+
+186. **Owners and evidence:**
+     - F7-A: profile files, generator, `core/config` defaults from the generated header, the profile check, the Najaf-stays-Najaf test.
+     - U1: onboarding question from the profile, goldens regenerated for the release profile.
+     - P: the profile check and a build of the `najaf` profile in CI (compile and unit tests only, no installer), which proves the switch works; the release workflow records the profile id in the release notes.
+     - DOC: one paragraph in the handover page on how to add a region.
+     - CR-2 continued re-reads the `core/config` change; R-3 continued the rest.
