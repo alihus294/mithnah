@@ -424,6 +424,10 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     locationQuietUntil_.remove(c.deviceId);
     QString name = c.payload.value(QStringLiteral("nameAr")).toString().trimmed();
     if (name.isEmpty() && distanceKm(lat, lng, nearest->lat, nearest->lng) <= kFarKm) name = nearest->displayName();
+    // A device replacing its own proposal keeps the first one's 60 s (security review of ruling 202): re-sending cannot keep a question on
+    // the wall, and when that deadline passes the device is quiet like after a decline. Another device's point starts its own 60 s.
+    std::optional<qint64> keptSince;
+    if (pendingLocation_ && pendingLocation_->deviceId == c.deviceId) keptSince = pendingLocation_->receivedMs;
     if (pendingLocation_) endLocationProposal("replaced");
     PendingLocation p;
     p.id = nextLocationId_++;
@@ -433,9 +437,9 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     p.lng = lng;
     p.name = name;
     p.zone = nearest->zone;
-    p.receivedMs = now();
+    p.receivedMs = keptSince.value_or(now());
     pendingLocation_ = p;
-    locationProposalTimer_.start(options_.limits.locationConfirmMs);
+    locationProposalTimer_.start(static_cast<int>(qMax<qint64>(0, options_.limits.locationConfirmMs - (now() - p.receivedMs))));
     emit locationProposalChanged();
     r.payload.insert(QStringLiteral("outcome"), QStringLiteral("wall_confirm"));
     return r;

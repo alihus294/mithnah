@@ -633,6 +633,45 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Security review of ruling 202: a phone that keeps re-sending its point cannot keep the prompt on the wall. Replacing its own proposal
+    /// keeps the first one's 60 s; at the deadline it expires and that phone is quiet for 60 s. Another phone's point starts its own 60 s.
+    void reSendingNeverKeepsThePromptUp() {
+        Wall w;
+        const Paired p = pair(w);
+        const Paired other = pair(w);
+        const config::Location from = w->config().config().location;
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto point = [&](int i) { return QJsonObject{{"lat", from.lat + 0.001 * i}, {"lng", from.lng}, {"source", "manual"}}; };
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point(1))), QStringLiteral("wall_confirm"));
+        qint64 elapsed = 0;
+        // a storm: a new point every 2 s (within the 1/s rate limit) for 50 s; the margin is for the real time the server's clock also counts
+        for (int i = 2; elapsed + 2000 <= 50000; ++i) {
+            w->advance(2000);
+            elapsed += 2000;
+            QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point(i))), QStringLiteral("wall_confirm"));
+            const auto v = w->server().locationProposal();
+            QVERIFY(v);
+            QCOMPARE(v->lat, from.lat + 0.001 * i);   // the newest point is the one shown
+            QVERIFY2(v->expiresInMs <= 60000 - elapsed, qPrintable(QStringLiteral("%1 left after %2").arg(v->expiresInMs).arg(elapsed)));
+        }
+        p.phone->inbox.clear();
+        w->advance(60000 - elapsed);   // the first point's deadline
+        QVERIFY(!w->server().locationProposal());
+        QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("expired"));
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point(99))), QStringLiteral("suppressed"));
+        QVERIFY(!w->server().locationProposal());
+        QCOMPARE(w->config().config().location.lat, from.lat);
+
+        // another phone replacing a pending point starts its own 60 s
+        w->advance(60000);
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point(1))), QStringLiteral("wall_confirm"));
+        w->advance(50000);
+        QCOMPARE(outcome(other.phone->ask(QStringLiteral("location.setCoords"), point(2))), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().locationProposal()->expiresInMs > 55000);
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
     /// The operator said yes but the settings file is locked: "failed" with busy, nothing saved, the prompt is over.
     void aKeptPointThatCannotBeSaved() {
         GatedFileOps disk;
