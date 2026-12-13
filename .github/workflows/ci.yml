@@ -29,6 +29,7 @@
 #                 updates with the real app, no firewall dialog (ruling 120), Windows screenshots for the VIS review. A step that needs the update
 #                 controller or the test switches of 7-INT commit 3 says "WAITS FOR COMMIT 3" in its summary and as a warning; it never passes. Set
 #                 ACCEPTANCE_REQUIRE_ALL to '1' (job env) when commit 3 has landed and a waiting step must fail.
+#   e2e-mock / e2e-testhost: tests/e2e, the phone page in Chromium and WebKit mobile profiles against the mock wall and against the real remote-testhost
 #   e2e-app:      Playwright against the REAL app binary on Linux (tests/acceptance/e2e-app); waits for commit 3's test switch, never silently
 #   (manual)      soak A and soak B are .github/workflows/soak.yml (hours long; not part of this workflow)
 # Every third-party action is pinned by commit SHA (the comment names the tag the SHA was resolved from on 2026-12-11).
@@ -976,6 +977,106 @@ jobs:
         with:
           name: e2e-app
           path: out-e2e-app/
+          if-no-files-found: ignore
+
+  # The phone page (remote/web) against a wall, Playwright with the two mobile profiles (Chromium Pixel 7, WebKit iPhone 13): tests/e2e, work order 5B.
+  # Two jobs in parallel (the mock needs no Qt, the testhost needs one target of it), no docker: the runner has Python, Node and the zone database that
+  # tests/e2e/run.sh and run-testhost.sh get from images. Browsers are installed for the profiles only; the HTML report and the test results are kept on failure.
+  e2e-mock:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: '20'
+      - name: Playwright, the browsers of the two profiles and the e2e dependencies (tests/e2e/package-lock.json)
+        working-directory: tests/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+      - name: Unit tests of the page logic and the static rules, size report (what run.sh runs first)
+        working-directory: tests/e2e
+        run: |
+          node --test unit/*.test.mjs
+          node size-report.mjs
+      - name: Playwright specs against the mock wall
+        working-directory: tests/e2e
+        env:
+          E2E_WALL: mock
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/playwright-report-mock
+          PLAYWRIGHT_HTML_OPEN: never
+        run: npx playwright test --reporter=list,html
+      - name: Upload the report and results (failure only)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: e2e-mock-report
+          path: |
+            playwright-report-mock/
+            tests/e2e/test-results/
+          if-no-files-found: ignore
+
+  e2e-testhost:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+      - name: Install Qt 5.15.2 gcc_64
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: true
+          setup-python: false
+      - name: Build remote-testhost only (Release)
+        run: |
+          cmake -S . -B build-th -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build-th --target remote-testhost -j 4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: '20'
+      - name: Playwright, the browsers of the two profiles and the e2e dependencies (tests/e2e/package-lock.json)
+        working-directory: tests/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+      - name: Playwright specs against the real remote-testhost (the supervisor restarts it on demand; specs that need the mock's controls skip)
+        env:
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/playwright-report-testhost
+          PLAYWRIGHT_HTML_OPEN: never
+        run: |
+          bin="$(find "$PWD/build-th" -name remote-testhost -type f -perm -u+x | head -1)"
+          [ -n "$bin" ] || { echo "::error::remote-testhost was not built"; exit 1; }
+          state="$(mktemp -d)"
+          python3 tests/e2e/harness/testhost-supervisor.py "$bin" "$state" > testhost-supervisor.log 2>&1 &
+          sup=$!
+          rc=0
+          (cd tests/e2e && E2E_WALL=testhost E2E_TESTHOST_STATE="$state" npx playwright test --reporter=list,html) || rc=$?
+          touch "$state/stop"
+          kill "$sup" 2>/dev/null || true
+          pkill -f remote-testhost || true
+          exit "$rc"
+      - name: Upload the report, results and testhost log (failure only)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: e2e-testhost-report
+          path: |
+            playwright-report-testhost/
+            tests/e2e/test-results/
+            testhost-supervisor.log
           if-no-files-found: ignore
 
   wine-installer:
