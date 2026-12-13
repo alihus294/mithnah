@@ -208,12 +208,18 @@ bool UpdateApplier::failedAlready(const std::string& version) {
 // snapshot taken for the version at app/, which is newer than the one in app.old/, and no app.new/. confirm() leaves none of it.
 bool UpdateApplier::trialMayBeOpen(const Result<std::string>& current) {
     if (!fs_.exists(appOld()) || (current && current.value() == kUnknown)) return false;
-    auto isOf = [&](const std::string& dir) { return current ? snapshotIsOf(dir, current.value()) : fs_.exists(dir); };
+    const Result<std::string> old = treeVersion(appOld());
+    // If app/ cannot say which version it is, a snapshot may be of it unless its version is too old to have replaced app.old/.
+    auto isOf = [&](const std::string& dir) {
+        if (current) return snapshotIsOf(dir, current.value());
+        const std::string path = dir + "/" + kTrialFile;
+        const Result<std::string> trial = fs_.readFile(path);
+        return trial && old && isValidVersion(trial.value()) ? isNewerVersion(trial.value(), old.value()) : fs_.exists(path);
+    };
     if (!confirmedVersion_.empty() || isOf(snapshotConfirmed())) return false;
-    if (current ? failedAlready(current.value()) : fs_.exists(snapshotRestored())) return true;
+    if (current ? failedAlready(current.value()) : isOf(snapshotRestored())) return true;
     if ((!isOf(snapshot()) && !isOf(snapshotReturned())) || fs_.exists(appNew())) return false;
     if (current && alreadyConfirmed(current.value())) return false;  // confirm() could write nothing but the notice
-    const Result<std::string> old = treeVersion(appOld());
     return !current || !old || isNewerVersion(current.value(), old.value());
 }
 
@@ -238,7 +244,7 @@ Journal UpdateApplier::journalFromFolders(const std::string& current) {
     if (failedAlready(current)) {
         j.phase = Phase::Rollback;
         j.reason = failedVersion_ == current ? failedReason_ : kErrTrialUnrecorded;
-        j.restored = !snapshotIsOf(snapshot(), current) || fs_.exists(appNew());
+        j.restored = !snapshotIsOf(snapshot(), current);
     }
     return j;
 }

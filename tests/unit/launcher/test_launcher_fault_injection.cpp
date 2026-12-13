@@ -194,6 +194,7 @@ struct Checker {
             if (bad != std::vector<std::string>{"1.1.0"}) note("bad-versions.txt does not hold exactly 1.1.0");
             if (lastResult.find("result rolled-back\nversion 1.1.0\n") == std::string::npos) note("last-result is not rolled-back");
         }
+        if (fs.exists(kData + "/.mithnah-trial")) note("the launcher's own file was restored into the data folder");
         if (fs.files[kData + "/logs/launcher.log"] != "not snapshotted") note("data subfolder touched");
     }
 };
@@ -1752,6 +1753,13 @@ private slots:
         fs.failOps = {"write " + kRoot + "/update/discards.txt"};
         QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 2));
         fs.failOps.clear();
+        // A descriptor that cannot be parsed names no version: a series of its own.
+        for (int count = 1; count <= 2; ++count) {
+            fs.files[kRoot + "/update/staging/staging.txt"] = std::string(200, '\0');
+            QVERIFY(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+            QVERIFY(said("unknown", "staging.malformed", count));
+        }
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 1));
         // Healthy: nothing is left of it.
         putStaging(fs, kV2, StagingKind::Full);
         arm(fs);
@@ -1822,6 +1830,7 @@ private slots:
         QTest::newRow("journal cannot be deleted, snapshot not renamed") << QStringList{journal, rename};
         QTest::newRow("journal cannot be deleted nor written") << QStringList{journal, write};
         QTest::newRow("snapshot not renamed, journal cannot be written") << QStringList{write, rename};
+        QTest::newRow("snapshot.returned of this very trial cannot be deleted") << QStringList{"rm /inst/update/snapshot.returned"};
     }
     void confirmedVersionIsNeverPutOnTrialAgain() {
         QFETCH(QStringList, blocked);
@@ -1831,6 +1840,7 @@ private slots:
             UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
             QVERIFY(a.prepareLaunch().ok());
             for (const QString& b : blocked) fs.failPrefixes.insert(b.toStdString());
+            if (blocked.contains("rm /inst/update/snapshot.returned")) fs.files[kRoot + "/update/snapshot.returned/.mithnah-trial"] = "1.1.0";
             (void)a.confirm();
         }
         fs.files.erase(kRoot + "/update/last-result.txt");
@@ -1873,7 +1883,9 @@ private slots:
         fs.failPrefixes = {"rm " + stale};
         {
             UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
-            QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+            const Result<LaunchMode> m = a.prepareLaunch();
+            QVERIFY(m.ok());
+            QCOMPARE(int(m.value()), int(LaunchMode::Trial));
             if (!journalLost) {
                 fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
                 QVERIFY(good ? a.confirm().ok() : a.rollback("trial.crash").ok());
@@ -1892,6 +1904,42 @@ private slots:
         const std::vector<std::string> bad = parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]);
         QCOMPARE(std::count(bad.begin(), bad.end(), "1.1.0"), good ? 0 : 1);
         QVERIFY(settled(fs));
+    }
+
+    // A confirmed version, a snapshot name of an older trial that cannot be deleted, and app/.mithnah-tree cannot be read: not an open trial. Right
+    // after a failure whose journal was lost it is one, and the old version runs meanwhile.
+    void staleSnapshotNameAndAnUnreadableTree() {
+        for (const char* name : {"snapshot", "snapshot.restored", "snapshot.returned"}) {
+            for (bool stale : {true, false}) {
+                FakeFileSystem fs;
+                putTree(fs, kRoot + "/app", kV2);
+                putTree(fs, kRoot + "/app.old", kV1);
+                fs.files[kRoot + "/update/" + name + "/.mithnah-trial"] = stale ? "0.9.5" : "1.1.0";
+                fs.failPrefixes = {"rm " + kRoot + "/update/" + name};
+                fs.unreadable.insert(kRoot + "/app/.mithnah-tree");
+                UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+                QCOMPARE(a.prepareLaunch().ok(), stale);
+                QCOMPARE(a.mustStartOldTree(), !stale);
+                QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.1.0"));
+            }
+        }
+    }
+
+    // A rollback that went on after its journal was lost, while app.old/ could not say its version, and whose list could not be written: the next
+    // start takes the journal for another install's, and still lists the version that failed.
+    void failureIsListedAlthoughTheRollbackJournalLooksForeign() {
+        FakeFileSystem fs;
+        putTree(fs, kRoot + "/app", kV1);
+        Journal j;
+        j.phase = Phase::Rollback;
+        j.version = "1.1.0";
+        j.reason = "trial.crash";
+        j.restored = true;  // previous: unknown
+        fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
+        fs.files[kRoot + "/update/snapshot.restored/.mithnah-trial"] = "1.1.0";
+        QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
+        QVERIFY(settled(fs) && !fs.exists(kRoot + "/update/snapshot.restored"));
     }
 
     // The list could not be written in a rollback, so the rollback stayed open; then its journal is lost. snapshot.restored/ still says who failed.

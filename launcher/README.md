@@ -110,7 +110,7 @@ R\update\staging\files\<path>    payload files of the NEW tree, at their manifes
     Attempts belong to one version. A build that a **power cut** ended is not counted (next list));
   - swapping it in fails 8 times, or `app.new\` disappears in the middle of the swap (`build.io`, counted once).
 
-  A `staging.txt` that is malformed is counted as well, under the version `unknown`. The first two, and whether three attempts already failed, are checked at every start, armed or not: they only throw a useless folder away.
+  A `staging.txt` that is malformed is counted as well, under the version `unknown` (so it starts a series of its own). The first two, and whether three attempts already failed, are checked at every start, armed or not: they only throw a useless folder away.
 - The launcher **postpones** an update (deletes the marker, leaves `staging\` as it is, starts the app; nothing is counted towards "bad";
   `event=update.postponed reason=...` in the log; only the first case writes a `last-result.txt`) when:
   - the last build was **cut** by a power failure (`build_interrupted`). The next start builds nothing, so one arming costs at most one dark build, and
