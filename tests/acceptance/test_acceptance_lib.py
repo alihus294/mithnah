@@ -372,8 +372,9 @@ class PairingUi(unittest.TestCase):
             self.assertTrue(all(c[0] >= 100 and c[1] >= 50 for c in clicks))
 
     def test_the_key_sequence_resets_the_selection_then_walks_to_the_row(self):
-        self.assertEqual(pairing_ui.key_sequence(7, 4), ["F2"] + ["Up"] * 7 + ["Down"] * 4 + ["Return"])
+        self.assertEqual(pairing_ui.key_sequence(7, 4), ["Escape"] * 3 + ["F2"] + ["Up"] * 7 + ["Down"] * 4 + ["Return"])
         self.assertEqual(pairing_ui.key_sequence(6, 3)[-4:], ["Down", "Down", "Down", "Return"])
+        self.assertEqual(pairing_ui.key_sequence(7, 4, clear=0)[0], "F2")
 
     def test_keys_are_tried_first_and_no_click_is_made_when_they_work(self):
         with tempfile.TemporaryDirectory() as d:
@@ -383,7 +384,9 @@ class PairingUi(unittest.TestCase):
 
             def press(name):                     # a model of the menu: 6 rows, selection kept between openings
                 keys.append(name)
-                if name == "F2":
+                if name == "Escape":
+                    sel["open"] = False
+                elif name == "F2":
                     sel["open"] = True
                 elif name == "Up":
                     sel["i"] = max(0, sel["i"] - 1)

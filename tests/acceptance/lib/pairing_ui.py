@@ -33,16 +33,18 @@ def menu_click_points(w, h, rows=7, row=4):
 LAYOUTS = ((7, 4), (6, 3))     # (rows shown, index of the pairing row)
 
 
-def key_sequence(rows, row):
-    """The key names that open entry `row` of a menu with `rows` entries: F2, Up x rows (to the first row), Down x row, Enter."""
-    return ["F2"] + ["Up"] * rows + ["Down"] * row + ["Return"]
+def key_sequence(rows, row, clear=3):
+    """The key names that open entry `row` of a menu with `rows` entries: Escape x clear (closes a screen an earlier step left open: F2 is ignored
+    while any other screen is open), F2, Up x rows (to the first row; a menu opens on its first row anyway), Down x row, Enter."""
+    return ["Escape"] * clear + ["F2"] + ["Up"] * rows + ["Down"] * row + ["Return"]
 
 
 def open_row_by_keys(press, rows, row, pause=0.35):
     """press(name) sends one key ("F2", "Up", "Down", "Return") to the wall's window."""
-    for i, name in enumerate(key_sequence(rows, row)):
+    seq = key_sequence(rows, row)
+    for name in seq:
         press(name)
-        time.sleep(1.0 if i == 0 else pause)
+        time.sleep(1.0 if name == "F2" else pause)
 
 
 def open_row_by_clicks(client_rect, click, rows, row):
@@ -88,5 +90,12 @@ def open_pairing_x11(pid, pairing_file, timeout=60.0):
         rect = osx.x11_window_rect(pid)
         time.sleep(0.5)
     if not rect:
+        print("pairing screen: no visible window of pid %s after %.0f s (%s)" % (pid, timeout, osx.x11_diagnostics(pid)))
         return None
-    return open_pairing(rect, osx.x11_click, pairing_file, osx.x11_escape, press=osx.x11_key)
+    ids = osx.x11_window_ids(pid)
+    osx.x11_focus(rect, ids[-1] if ids else None)
+    time.sleep(1.0)
+    got = open_pairing(rect, osx.x11_click, pairing_file, osx.x11_escape, press=osx.x11_key)
+    if got is None:
+        print("pairing screen: keys and clicks opened nothing; window %s; %s" % (rect, osx.x11_diagnostics(pid)))
+    return got

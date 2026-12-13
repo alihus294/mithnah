@@ -57,7 +57,12 @@ def main():
     try:
         pf = caps.pairing_file(data)
         if not pairing_ui.open_pairing_x11(proc.pid, pf):
-            print("the pairing screen could not be opened with xdotool")
+            print("the pairing screen could not be opened with xdotool (app alive: %s)" % (proc.poll() is None))
+            try:
+                with open(os.path.join(a.out, "app.log"), encoding="utf-8", errors="replace") as f:
+                    print("app.log (tail):\n" + "".join(f.readlines()[-30:]))
+            except OSError:
+                pass
             return 1
         end = time.monotonic() + 60
         info = None

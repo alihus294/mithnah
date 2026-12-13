@@ -131,11 +131,12 @@ def press_key(hwnd, vk):
         return False
     import ctypes
     user32 = ctypes.windll.user32
-    user32.ShowWindow(hwnd, 5)
-    user32.keybd_event(0x12, 0, 0, 0)          # a tap of ALT lets SetForegroundWindow through
-    user32.keybd_event(0x12, 0, 2, 0)
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.3)
+    if user32.GetForegroundWindow() != hwnd:   # a lone ALT tap on a window with a caption opens its system menu and swallows the next key: only when needed
+        user32.ShowWindow(hwnd, 5)
+        user32.keybd_event(0x12, 0, 0, 0)          # a tap of ALT lets SetForegroundWindow through
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.3)
     user32.keybd_event(vk, 0, 0, 0)
     time.sleep(0.05)
     user32.keybd_event(vk, 0, 2, 0)
@@ -214,6 +215,29 @@ def x11_window_rect(pid):
 def x11_click(x, y):
     subprocess.run(["xdotool", "mousemove", str(int(x)), str(int(y)), "click", "1"])
     return True
+
+
+def x11_window_ids(pid):
+    r = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], capture_output=True, text=True)
+    return r.stdout.split()
+
+
+def x11_focus(rect, wid=None):
+    """No window manager runs under Xvfb: the keyboard goes to the window under the pointer (focus PointerRoot) unless a window is focused by hand.
+    So the pointer is put in the middle of the window and the window gets the input focus."""
+    x, y, w, h = rect
+    subprocess.run(["xdotool", "mousemove", str(int(x + w / 2)), str(int(y + h / 2))])
+    if wid:
+        subprocess.run(["xdotool", "windowfocus", str(wid)])
+    time.sleep(0.3)
+
+
+def x11_diagnostics(pid):
+    """One line of what the X display says, for a failure message."""
+    def run(*a):
+        r = subprocess.run(["xdotool"] + list(a), capture_output=True, text=True)
+        return (r.stdout + r.stderr).strip().replace("\n", " | ")
+    return "windows of pid %s: [%s]; focus: %s; pointer: %s" % (pid, run("search", "--pid", str(pid)), run("getwindowfocus"), run("getmouselocation"))
 
 
 def x11_key(name):

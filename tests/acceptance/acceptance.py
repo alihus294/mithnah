@@ -904,6 +904,8 @@ def step_screens(ctx, st):
             pf = ctx.caps.pairing_file(data)
             layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=15.0, press=lambda k: osx.press_named_key(hwnd, k)) if ctx.caps.has("test_hooks") else None
             st.check(layout is not None, "the pairing screen opened for its screenshot (menu layout %s)" % (layout,))
+            if layout is None:      # what the wall looked like (a screen an earlier step left open ignores F2 and the clicks)
+                window_shot(hwnd, "pairing-not-opened-window.png")
             if layout is not None:
                 time.sleep(1.0)
                 window_shot(hwnd, "pairing-1280x720.png")
