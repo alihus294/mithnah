@@ -339,6 +339,7 @@ private slots:
         // wrong
         f.typeAscii(QStringLiteral("1357"));
         f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!q->checking(), 20000);   // the check runs on a worker thread now
         QVERIFY(f.exits.empty());
         QVERIFY2(!q->message().isEmpty(), "a wrong PIN must say so");
         QVERIFY2(q->message().contains(strings::wrongPinAttemptsLeft(4)), qPrintable(q->message()));
@@ -348,7 +349,7 @@ private slots:
         for (int i = 0; i < 4; ++i) f.keyText(Qt::Key_2 + 2 * i, indic.mid(i, 1));
         QCOMPARE(q->pad()->pin(), QStringLiteral("2468"));
         f.key(Qt::Key_Return);
-        QCOMPARE(f.exits, (std::vector<int>{0}));
+        QTRY_COMPARE_WITH_TIMEOUT(f.exits, (std::vector<int>{0}), 20000);
     }
 
     void lockoutBlocksEvenTheRightPin() {
@@ -360,6 +361,7 @@ private slots:
         QVERIFY(q);
         for (int i = 0; i < 12 && f.rt->secrets().pinLockedForMs() == 0; ++i) {
             q->submitPin(QStringLiteral("0000"));
+            QTRY_VERIFY_WITH_TIMEOUT(!q->checking(), 20000);
         }
         QVERIFY(f.rt->secrets().pinLockedForMs() > 0);
         QVERIFY(!q->submitPin(QStringLiteral("2468")));

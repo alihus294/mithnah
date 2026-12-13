@@ -8,12 +8,13 @@ target_compile_definitions(test_app_text PRIVATE "MITHNAH_LINE_BOX_POLICY=\"${PR
 mithnah_add_unit_test(test_app_overlays TIMEOUT 120 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_runtime TIMEOUT 150 LIBRARIES mithnah_app_shell)
 mithnah_add_unit_test(test_app_platform LIBRARIES mithnah_app_shell)
-mithnah_add_unit_test(test_app_pin_check TIMEOUT 120 LIBRARIES mithnah_app_shell)
+mithnah_add_unit_test(test_app_pin_check TIMEOUT 300 LIBRARIES mithnah_app_shell)
+mithnah_add_unit_test(test_app_pin_worker TIMEOUT 120 LIBRARIES mithnah_app_shell)
 
 # tests/visual/text: the corpus test (own pack build, see its CMakeLists.txt)
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/text" "${CMAKE_CURRENT_BINARY_DIR}/visual_text")
 
 # LeakSanitizer: the offscreen plugin's own screen leak is suppressed for these widget tests (lsan.supp says why); ours are not.
-foreach(_t test_app_theme test_app_fonts test_app_text test_app_overlays test_app_runtime test_app_pin_check)
+foreach(_t test_app_theme test_app_fonts test_app_text test_app_overlays test_app_runtime test_app_pin_check test_app_pin_worker)
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()

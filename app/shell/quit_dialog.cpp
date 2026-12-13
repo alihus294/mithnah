@@ -19,13 +19,15 @@ QuitDialog::QuitDialog(security::SecretsStore* secrets, theme::ThemeController* 
       secrets_(secrets),
       theme_(theme),
       quitNow_(std::move(quitNow)),
-      pad_(new PinPad(theme, this)) {
-    checker_ = [secrets](const QString& pin, std::function<void(const security::PinResult&)> done) { done(secrets->authorize(pin)); };
+      pad_(new PinPad(theme, this)),
+      check_(new PinCheck(secrets, this)) {
+    checker_ = [this](const QString& pin, std::function<void(const security::PinResult&)> done) { check_->start(pin, std::move(done)); };
     connect(pad_, &PinPad::changed, this, [this](int) { update(); });
     refreshMode();
 }
 
 void QuitDialog::refreshMode() {
+    check_->cancel();   // a check of an earlier showing is over: its result must not land on this one
     message_.clear();
     checking_ = false;
     pad_->setChecking(false);
@@ -62,6 +64,7 @@ void QuitDialog::confirmStop() {
 void QuitDialog::aboutToClose() {
     closed_ = true;
     checking_ = false;
+    check_->cancel();   // frees the store's place at once; the worker's late answer goes nowhere
 }
 
 void QuitDialog::finishCheck(const security::PinResult& r) {
@@ -86,6 +89,8 @@ void QuitDialog::applyResult(const security::PinResult& r) {
         case security::PinOutcome::Locked:
             message_ = strings::lockedForMinutes(std::max<int>(1, static_cast<int>(std::ceil(r.retryAfterMs / 60000.0))));
             break;
+        case security::PinOutcome::TryAgain: message_ = strings::pinCheckAgain(); break;
+        case security::PinOutcome::Busy: message_ = strings::pinCheckBusy(); break;
         case security::PinOutcome::Unavailable:
         case security::PinOutcome::StorageError:
         case security::PinOutcome::BadFormat:

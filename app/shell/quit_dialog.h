@@ -4,8 +4,9 @@
 // Closing the window (Alt+F4, the menu's last item, the launcher's quit request is separate and PIN-free) opens this dialog at the top
 // level. The mode follows the secrets store:
 //   NotSet        "هل تريد إيقاف التطبيق؟" with "نعم، إيقاف" / "إلغاء"; cancel is the default (Enter cancels, Left selects stop)
-//   Set           PIN prompt with an on-screen keypad; the check is SecretsStore::authorize(), synchronous and counted, so a wrong PIN, a
-//                 lockout and a busy store each show their own catalogue message and nothing quits
+//   Set           PIN prompt with an on-screen keypad; the check is a PinCheck (PBKDF2 off the UI thread, counted once in the store's
+//                 finishPinCheck), so a wrong PIN, a lockout, a stale or busy check and an unusable store each show their own message
+//                 and nothing quits; closing the dialog during the check drops it
 //   Unavailable   secrets.json cannot be trusted or read: FAIL CLOSED, nothing quits; a "try again" button re-reads the store (phase 4-6
 //                 ruling 7: friendly message, retry scheduled by the store)
 // quitNow() is called exactly once, only after a granted PIN or an explicit confirmation when no PIN is set.
@@ -19,6 +20,7 @@
 
 #include "security/secrets_store.h"
 #include "shell/overlay.h"
+#include "shell/pin_check.h"
 #include "shell/pin_pad.h"
 #include "theme/theme_controller.h"
 
@@ -44,7 +46,7 @@ public:
     bool checking() const { return checking_; }
 
     /// How a PIN is checked: calls `done` exactly once, now or later (from the main thread), with the outcome. The default is
-    /// SecretsStore::authorize(), synchronous. A result that arrives after the dialog was closed is dropped (it never quits the app).
+    /// a PinCheck on the store (a worker thread; the result comes back on the main thread). A result that arrives after the dialog was closed is dropped (it never quits the app).
     using PinChecker = std::function<void(const QString& pin, std::function<void(const security::PinResult&)> done)>;
     void setPinChecker(PinChecker checker) { checker_ = std::move(checker); }
     /// Unavailable mode: reads the store again; the dialog changes mode when it became usable.
@@ -81,6 +83,7 @@ private:
     bool checking_ = false;   ///< a PIN check is running: input is ignored
     bool closed_ = false;     ///< aboutToClose() ran: a late result is dropped
     PinChecker checker_;
+    PinCheck* check_;   ///< the default checker's worker; cancelled whenever the dialog closes or resets
 };
 
 }  // namespace mithnah::shell

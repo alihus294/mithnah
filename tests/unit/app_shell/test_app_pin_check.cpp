@@ -4,7 +4,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QTest>
+#include <QThreadPool>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -15,6 +18,7 @@
 #include "security/secrets_store.h"
 #include "shell/pin_pad.h"
 #include "shell/quit_dialog.h"
+#include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
 #include "storage/atomic_file.h"
 #include "storage/file_ops.h"
@@ -33,9 +37,9 @@ struct Rig {
     std::unique_ptr<storage::MemoryFileOps> fs = std::make_unique<storage::MemoryFileOps>();
     common::FakeClock clock{common::UtcMs{1767225600000LL}};
     std::unique_ptr<storage::DurableFiles> df = std::make_unique<storage::DurableFiles>(*fs);
-    std::unique_ptr<security::SecretsStore> store() {
+    std::unique_ptr<security::SecretsStore> store(int iterations = 50) {
         security::SecretsOptions o;
-        o.pinIterations = 50;
+        o.pinIterations = iterations;
         return std::make_unique<security::SecretsStore>(*df, kPath, clock, security::systemRandom(), o);
     }
     int failuresOnDisk() {
@@ -60,6 +64,20 @@ struct Dialog {
         dlg->show();
     }
 };
+
+/// A store whose PBKDF2 takes a visible time (400,000 rounds: well over 40 ms even natively), with the PIN 2468 set.
+struct SlowRig {
+    Rig rig;
+    std::unique_ptr<security::SecretsStore> s;
+    SlowRig() {
+        s = rig.store(400000);
+        if (!s->load().ok() || !s->setPin(QStringLiteral("2468"), QString()).granted()) qFatal("slow rig setup failed");
+    }
+};
+void typeAndSubmit(Dialog& d, const QString& pin) {
+    for (const QChar c : pin) d.dlg->pad()->typeCharacter(QString(c));
+    d.dlg->submitPin(d.dlg->pad()->pin());
+}
 
 }  // namespace
 
@@ -233,12 +251,113 @@ private slots:
         Dialog d(s.get());
         for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
         QVERIFY(!d.dlg->submitPin(d.dlg->pad()->pin()));
-        QVERIFY(!d.dlg->checking());
+        QTRY_VERIFY_WITH_TIMEOUT(!d.dlg->checking(), 20000);   // the check runs on a worker thread; the answer is queued back
         QCOMPARE(rig.failuresOnDisk(), 1);
         QVERIFY(d.dlg->message().contains(strings::wrongPinAttemptsLeft(4)));
         for (const QChar c : QStringLiteral("2468")) d.dlg->pad()->typeCharacter(QString(c));
-        QVERIFY(d.dlg->submitPin(d.dlg->pad()->pin()));
+        QVERIFY(!d.dlg->submitPin(d.dlg->pad()->pin()));
+        QTRY_COMPARE_WITH_TIMEOUT(d.quits, 1, 20000);
+        QCOMPARE(rig.failuresOnDisk(), 0);
+    }
+
+    // ---- rulings 67/68: PBKDF2 on a worker, the UI thread keeps running ------------------------------------------------------------
+
+    void theUiThreadKeepsRunningWhileThePinIsChecked() {
+        SlowRig r;
+        Dialog d(r.s.get());
+        int ticks = 0;
+        QTimer timer;
+        timer.setInterval(5);
+        connect(&timer, &QTimer::timeout, [&] { ++ticks; });
+        timer.start();
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QVERIFY(d.dlg->checking());   // old behaviour: authorize() ran to the end inside submitPin(), so this was already over
+        QCOMPARE(d.quits, 0);
+        QElapsedTimer t;
+        t.start();
+        while (d.quits == 0 && t.elapsed() < 30000) QTest::qWait(5);
         QCOMPARE(d.quits, 1);
+        QVERIFY2(ticks >= 8, qPrintable(QStringLiteral("the main thread ticked only %1 times during the check").arg(ticks)));
+    }
+
+    void closingTheDialogDuringTheCheckFreesTheStoreAndNeverQuits() {
+        SlowRig r;
+        Dialog d(r.s.get());
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QVERIFY(d.dlg->checking());
+        d.dlg->aboutToClose();   // Esc during the check
+        // the place is free at once, although the worker is still running
+        security::PinCheckStart again = r.s->beginPinCheck();
+        QVERIFY2(again.job.has_value(), "the closed dialog left the store busy");
+        again = security::PinCheckStart();
+        QThreadPool::globalInstance()->waitForDone();
+        QTest::qWait(50);
+        QCOMPARE(d.quits, 0);
+        QVERIFY(!d.dlg->checking());
+        QCOMPARE(r.rig.failuresOnDisk(), 0);   // nothing was counted for the dropped check
+    }
+
+    void aDialogDeletedOrAppQuittingDuringTheCheckIsHarmless() {
+        SlowRig r;
+        auto d = std::make_unique<Dialog>(r.s.get());
+        typeAndSubmit(*d, QStringLiteral("2468"));
+        QVERIFY(d->dlg->checking());
+        d.reset();   // the window (and so the dialog and its worker handle) goes while PBKDF2 runs
+        QVERIFY2(r.s->beginPinCheck().job.has_value(), "a deleted dialog left the store busy");
+        QThreadPool::globalInstance()->waitForDone();   // what leaving the process would wait for: the one running PBKDF2
+        QTest::qWait(50);
+        QCOMPARE(r.rig.failuresOnDisk(), 0);
+    }
+
+    void aChangeOfTheStoreDuringTheCheckAsksToTryAgainAndCountsNothing() {
+        SlowRig r;
+        Dialog d(r.s.get());
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QVERIFY(d.dlg->checking());
+        QVERIFY(r.s->load().ok());   // every load() makes a running check stale
+        QTRY_VERIFY_WITH_TIMEOUT(!d.dlg->checking(), 30000);
+        QCOMPARE(d.quits, 0);   // even though 2468 is right, a stale check grants nothing
+        QCOMPARE(d.dlg->message(), strings::pinCheckAgain());
+        QCOMPARE(r.rig.failuresOnDisk(), 0);
+        // and the next try works
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QTRY_COMPARE_WITH_TIMEOUT(d.quits, 1, 30000);
+    }
+
+    void aCheckThatIsAlreadyRunningElsewhereSaysBusyAndCountsNothing() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->load().ok());
+        QVERIFY(s->setPin(QStringLiteral("2468"), QString()).granted());
+        Dialog d(s.get());
+        security::PinCheckStart other = s->beginPinCheck();   // another gate holds the one place
+        QVERIFY(other.job.has_value());
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QVERIFY(!d.dlg->checking());   // answered at once: nothing to wait for
+        QCOMPARE(d.dlg->message(), strings::pinCheckBusy());
+        QCOMPARE(d.quits, 0);
+        QCOMPARE(rig.failuresOnDisk(), 0);
+        other = security::PinCheckStart();   // the other gate closed: the place is free again
+        typeAndSubmit(d, QStringLiteral("2468"));
+        QTRY_COMPARE_WITH_TIMEOUT(d.quits, 1, 20000);
+    }
+
+    void aStoreWrittenByANewerVersionSaysSo() {
+        Rig rig;
+        rig.fs->putDurable(kPath, QByteArray("{\"schema\":2,\"devices\":[]}"));
+        auto s = rig.store();
+        Dialog d(s.get());
+        QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
+        QCOMPARE(d.dlg->message(), errors::describe(security::kErrReadOnly).title);
+        QCOMPARE(secretsUnavailableMessage(s.get()), errors::describe(security::kErrReadOnly).title);
+    }
+
+    void aUsableStoreHasNoUnavailableReason() {
+        Rig rig;
+        auto s = rig.store();
+        QVERIFY(s->load().ok());
+        QCOMPARE(secretsUnavailableCode(s.get()), std::string());
+        QVERIFY(secretsUnavailableMessage(s.get()).isEmpty());
     }
 };
 
