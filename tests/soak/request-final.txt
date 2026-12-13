@@ -1,0 +1,3 @@
+which=both
+hours=5
+run=
