@@ -644,3 +644,38 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 209. **(7) Only the prayer times on the region card, U1.** The empty areas stay.
 
 210. **After that:** goldens regenerated in the container with each change; VIS continued for the changed images only, with the font test's result; then FINAL.
+
+## FINAL plan (director, 2026-12-14)
+
+211. **The 60→90 minute ASan limit (f04963a) needs no ruling; accepted.** It is a CI limit, not a gate. If the UTC ASan leg ever passes 90 minutes, split it into two jobs rather than raising the limit again.
+
+212. **Evidence SHA.** The SHA of run 49168301527 becomes the evidence SHA if that run is fully green, ASan included. Every row of ruling 213 comes from that one SHA.
+     - After it, only two kinds of commit are allowed without redoing reviews and soaks: files under `docs/`, and the owner-confirmed village names in `ahsa.json`.
+     - The names commit needs a full `ci` and acceptance run again (profile gate, goldens, suite), but not the soaks or the reviews.
+
+213. **Checks of record at the evidence SHA:**
+
+| Row | Source |
+|---|---|
+| Linux: full ctest, ASan/UBSan, three time zones, goldens in the container, `najaf` profile build | `ci` run |
+| Windows i686: full ctest, W1–W6, no-libm, PBKDF2 ≤ 500 ms, footprint, size and import gates, warm limits, load trace from the staged tree only | `ci` run |
+| Cold gate, one conclusive pass (ruling 72) | `ci` run, coldstart step |
+| Shipped installer: install, 10 minutes under the launcher, kill and hang, phone pair and command, no-rule run without server or prompt | acceptance job |
+| Acceptance build: USB package, feed delta, unhealthy version rolls back and is not staged again, three mid-apply kills, unarmed update not applied | acceptance job |
+| Proof that the two builds differ only in `mithnah.exe`, and the release exe has no test switch or key | `ci` run |
+| Installed pair under Wine win7 for 10 minutes; Wine installer lifecycle | wine jobs |
+| Playwright against mock, testhost and the real app | e2e jobs |
+| Soak A (two simulated years, memory flat) and soak B (5 real hours on Windows, this SHA's installer) | manual workflows |
+| Reviews accepted: CR-1 to CR-1d, CR-2 to CR-2d, R-3 to R-3c, VIS and VIS-2 with the font test | reports in `docs/rebuild/phase7/` |
+
+214. **The three proofs, mechanical:**
+     - **Ruling 72:** read the coldstart output of the evidence run. A pass on the quiet branch, or on the noisy branch with a median of 100 ms or less, is conclusive. If it says "inconclusive", rerun that job, up to three times. If it is still inconclusive, the pairs go to the director.
+     - **Ruling 87:** from the acceptance job's ten-minute stage, quote the launcher log lines showing the first heartbeat, healthy, splash hidden, and zero kills and zero restarts after 120 s.
+     - **Ruling 140:** `ACCEPTANCE_REQUIRE_ALL=1` is set, and a search of every job log at that SHA finds no `WAIT`, `not_measured`, `cold_not_achieved`, no skipped acceptance stage and no skipped ctest test on either system. Each hit is listed with its reason; a skipped golden is a failure.
+
+215. **Agents: two.**
+     - **Runner (haiku/medium):** starts both soaks, then fills the table in ruling 213 with run ids, job names and the quoted lines of ruling 214. No verdicts.
+     - **FINAL (critical-reviewer, opus/medium), after the runner:** checks the runner's table against the logs for the three proofs, walks the gap list of `critic-completeness.md` (each item: done, dropped by ruling number, or open), and reads `RESIDUAL-RISKS.md` and the owner handover page against the rulings. It does not re-review code that CR or R-3 already accepted.
+     - Any FINAL finding goes back to the director before a fix is ordered.
+
+216. **What stays open after FINAL, by design:** the owner's confirmation of the 20 village names (the release workflow keeps refusing until then), the production signing key and feed URL, the source-offer wording, and the religious review list. None of them blocks FINAL; all of them block publishing the release.
