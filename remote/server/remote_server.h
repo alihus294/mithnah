@@ -29,11 +29,11 @@
 #include "remote/server/address_watch.h"
 #include "remote/server/city_directory.h"
 #include "remote/server/connection.h"
+#include "remote/server/device_store.h"
 #include "remote/server/limits.h"
 #include "remote/server/pairing.h"
 #include "remote/server/protocol.h"
 #include "remote/server/wall_bridge.h"
-#include "security/secrets_store.h"
 #include "time/time_source.h"
 
 namespace mithnah::remote {
@@ -41,7 +41,7 @@ namespace mithnah::remote {
 /// What the server works on. Everything outlives the server.
 struct RemoteDeps {
     appstate::AppState& state;
-    security::SecretsStore& secrets;
+    DeviceStore& secrets;   ///< the paired devices only (ruling 143): never the PIN
     config::ConfigStore& config;
     const content::LibraryIndex& library;
     const CityDirectory& cities;

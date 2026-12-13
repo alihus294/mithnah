@@ -5,7 +5,7 @@ hyg="$here/../hygiene.sh"
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 fails=0
-mk() { rm -rf "$tmp/t"; mkdir -p "$tmp/t/app" "$tmp/t/core/time" "$tmp/t/core/common" "$tmp/t/launcher"; }
+mk() { rm -rf "$tmp/t"; mkdir -p "$tmp/t/app" "$tmp/t/core/time" "$tmp/t/core/common" "$tmp/t/launcher" "$tmp/t/remote/server" "$tmp/t/remote/web"; }
 # expect <name> <0|1> <file> <line>   (the line is written to <file> inside a fresh tree)
 expect() {
   mk
@@ -60,6 +60,18 @@ expect "a comment naming authorize(QString()) is fine" 0 app/a.cpp '            
 expect "a comment with ->authorize( is fine" 0 app/a.cpp '  // the old way was secrets_->authorize(pin)'
 expect "worker_.checkPin / changePin / removePin are fine" 0 app/a.cpp 'worker_.checkPin(pin, done); worker_.changePin(n, c, done); worker_.removePin(c, done);'
 expect "core may hash" 0 core/time/a.cpp 'bool ok = pinMatches(pin, hash); store.setPin(a, b);'
+echo "ruling 143: the phone server never sees the PIN"
+expect "remote includes secrets_store.h fails" 1 remote/server/a.h '#include "security/secrets_store.h"'
+expect "remote includes <security/secrets_store.h> fails" 1 remote/server/a.cpp '#  include <security/secrets_store.h>'
+expect "remote calls setPin fails" 1 remote/server/a.cpp 'deps_.x.setPin(p, q);'
+expect "remote names clearPin fails" 1 remote/server/a.cpp 'auto f = &Store::clearPin;'
+expect "remote names beginSetPin fails" 1 remote/server/a.cpp 'store.beginSetPin(job);'
+expect "remote names commitPin fails" 1 remote/web/a.js 'send("commitPin")'
+expect "remote calls authorize fails" 1 remote/server/a.cpp 'if (s.authorize(pin).granted()) {}'
+expect "a comment naming authorize in remote fails too" 1 remote/server/a.cpp '// authorize(pin) is not ours'
+expect "remote includes device_store.h is fine" 0 remote/server/a.h '#include "remote/server/device_store.h"'
+expect "remote names authorized / setPinned / secrets_store_test is fine" 0 remote/server/a.cpp 'bool authorized = true; setPinned(1); // see secrets_store_test'
+expect "app may name setPin in a comment" 0 app/a.cpp '// setPin(new, current) goes through the worker'
 echo "clean tree"
 mk; out=$("$hyg" "$tmp/t" 2>&1); [ $? -eq 0 ] && echo "  ok   empty tree passes" || { echo "  FAIL empty tree"; fails=$((fails+1)); }
 if [ "$fails" -ne 0 ]; then echo "$fails hygiene self-test case(s) FAILED"; exit 1; fi

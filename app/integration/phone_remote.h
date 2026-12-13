@@ -20,6 +20,7 @@
 #include <memory>
 
 #include "integration/city_table.h"
+#include "integration/device_store_adapter.h"
 #include "integration/phone_dashboard.h"
 #include "pairing/backend.h"
 #include "remote/server/remote_server.h"
@@ -93,6 +94,7 @@ private:
     Deps d_;
     QPointer<wall::WallController> controller_;
     CityTable cities_;
+    DeviceStoreAdapter devices_;   // before server_: the server holds a reference
     std::unique_ptr<remote::RemoteServer> server_;
     PhonePairing* pairing_ = nullptr;
     PhoneTime* time_ = nullptr;

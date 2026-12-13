@@ -43,5 +43,16 @@ if [ -d app ]; then
   fi
 fi
 
+# 5. The phone server never sees the PIN (phase 7 ruling 143): nothing under remote/ includes security/secrets_store.h or names a PIN
+#    operation. remote/server/device_store.h is all the server knows of the secrets (the paired devices); the app adapts the store to it.
+#    Comment lines count here too: the names have no business in remote/ at all.
+if [ -d remote ]; then
+  hits=$(grep -rnE "${inc}([^>\"]*/)?secrets_store\.h[>\"]|\b(setPin|clearPin|beginSetPin|commitPin|authorize)\b" remote)
+  if [ -n "$hits" ]; then
+    echo "$hits"
+    echo "::error::remote/ reaches the secrets store or names a PIN operation: use remote::DeviceStore (phase 7 ruling 143)"; rc=1
+  fi
+fi
+
 [ "$rc" -eq 0 ] && echo "hygiene OK"
 exit "$rc"

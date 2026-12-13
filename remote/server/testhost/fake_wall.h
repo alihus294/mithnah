@@ -14,7 +14,7 @@
 #include "content/library_index.h"
 #include "content/pack_reader.h"
 #include "remote/server/remote_server.h"
-#include "security/secrets_store.h"
+#include "integration/device_store_adapter.h"   // the testhost plays the app, which owns the secrets store
 #include "storage/atomic_file.h"
 #include "tests/unit/slideshow/fake_paginator.h"
 #include "time/time_source.h"
@@ -83,6 +83,7 @@ private:
     std::unique_ptr<storage::DurableFiles> files_;
     std::unique_ptr<config::ConfigStore> config_;
     std::unique_ptr<security::SecretsStore> secrets_;
+    std::unique_ptr<integration::DeviceStoreAdapter> devices_;   // the app's own adapter (ruling 143): the server sees only this
     std::unique_ptr<time::TimeSource> time_;
     std::unique_ptr<appstate::AppState> state_;
     std::unique_ptr<remote::RemoteServer> server_;

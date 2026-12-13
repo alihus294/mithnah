@@ -42,6 +42,7 @@ add_library(mithnah_remote_server STATIC
   city_directory.cpp
   commands.cpp
   connection.cpp
+  device_store.h   # Q_OBJECT interface (ruling 143): listed so AUTOMOC runs on it
   http_head.cpp
   limiters.cpp
   pairing.cpp
@@ -58,8 +59,10 @@ target_link_libraries(mithnah_remote_server PUBLIC mithnah_core Qt5::Core Qt5::N
 mithnah_target_defaults(mithnah_remote_server)
 
 if(MITHNAH_BUILD_TESTS)
-  add_library(mithnah_remote_testkit STATIC testhost/control.cpp testhost/fake_wall.cpp)
-  target_include_directories(mithnah_remote_testkit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/testhost")
+  # The testhost plays the app: it owns a real secrets store and hands the server the app's own adapter (ruling 143), compiled in here.
+  add_library(mithnah_remote_testkit STATIC testhost/control.cpp testhost/fake_wall.cpp "${PROJECT_SOURCE_DIR}/app/integration/device_store_adapter.cpp"
+    "${PROJECT_SOURCE_DIR}/app/integration/device_store_adapter.h")
+  target_include_directories(mithnah_remote_testkit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/testhost" "${PROJECT_SOURCE_DIR}/app")
   target_link_libraries(mithnah_remote_testkit PUBLIC mithnah_remote_server)
   mithnah_target_defaults(mithnah_remote_testkit)
   add_executable(remote-testhost testhost/main.cpp)

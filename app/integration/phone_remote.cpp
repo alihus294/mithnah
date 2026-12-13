@@ -101,9 +101,10 @@ void PhoneTime::decline(std::uint64_t id) {
 // --- server ---------------------------------------------------------------------------------------------------------------------------
 
 PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObject* parent)
-    : QObject(parent), d_(deps), controller_(deps.controller), cities_(deps.contentDir + QStringLiteral("/data/cities.json"), deps.host->logger) {
+    : QObject(parent), d_(deps), controller_(deps.controller), cities_(deps.contentDir + QStringLiteral("/data/cities.json"), deps.host->logger),
+      devices_(deps.host->secrets) {
     shell::FeatureHost& h = *d_.host;
-    const remote::RemoteDeps rd{h.state, h.secrets, h.config, *d_.library, cities_, *d_.time, *this, security::systemRandom()};
+    const remote::RemoteDeps rd{h.state, devices_, h.config, *d_.library, cities_, *d_.time, *this, security::systemRandom()};
     server_ = std::make_unique<remote::RemoteServer>(rd, std::move(options));
     pairing_ = new PhonePairing(*server_, this);
     time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);

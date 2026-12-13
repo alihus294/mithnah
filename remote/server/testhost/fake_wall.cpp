@@ -98,6 +98,7 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
     w->secrets_ = std::make_unique<security::SecretsStore>(*w->files_, options.dataDir + QStringLiteral("/secrets.json"), w->clock_, security::systemRandom());
     const common::Status secrets = w->secrets_->load();
     if (!secrets.ok()) return fail(QStringLiteral("secrets"), secrets.error().message);
+    w->devices_ = std::make_unique<integration::DeviceStoreAdapter>(*w->secrets_);
     // "Built" on 2026-01-01, the schema's floor for time.sync, plus one day: a value between the two proves the server's own check.
     w->time_ = std::make_unique<time::TimeSource>(w->clock_, w->zone_, common::UtcMs{1767225600000 + 86400000}, w->timeStore_);
     w->state_ = std::make_unique<appstate::AppState>(w->paginator_, w->clock_);
@@ -106,7 +107,7 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
     FakeWall* self = w.get();
     remoteOptions.monotonicMs = [self] { return self->steady_.elapsed() + self->steadyShiftMs_; };
     remoteOptions.checkOutgoing = true;
-    const remote::RemoteDeps deps{*w->state_, *w->secrets_, *w->config_, w->library_, *w->cities_, *w->time_, *self, security::systemRandom()};
+    const remote::RemoteDeps deps{*w->state_, *w->devices_, *w->config_, w->library_, *w->cities_, *w->time_, *self, security::systemRandom()};
     w->server_ = std::make_unique<remote::RemoteServer>(deps, remoteOptions);
     const common::Status started = w->server_->start();
     if (!started.ok()) return fail(QStringLiteral("listen"), started.error().message);

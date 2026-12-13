@@ -11,7 +11,6 @@
 #include <memory>
 
 #include "remote/server/wire.h"
-#include "security/pin.h"
 
 Q_LOGGING_CATEGORY(lcRemote, "mithnah.remote")
 
@@ -59,7 +58,7 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireTimeProposal);
     // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
     connect(&deps_.state, &appstate::AppState::changed, this, [this](int topic, qint64) { onTopicChanged(topic); }, Qt::DirectConnection);
-    connect(&deps_.secrets, &security::SecretsStore::deviceRemoved, this, &RemoteServer::onDeviceRemoved, Qt::DirectConnection);
+    connect(&deps_.secrets, &DeviceStore::deviceRemoved, this, &RemoteServer::onDeviceRemoved, Qt::DirectConnection);
     connect(&deps_.config, &config::ConfigStore::changed, this, [this](const config::ConfigChange&) { refreshDashboard(); }, Qt::DirectConnection);
 }
 
@@ -653,7 +652,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
     }
     // 8f and 9. The record is written first: if the disk refuses, the secrets stay valid and the operator simply tries again. All of
     // this happens in one event-loop turn, so nobody can use the secrets in between.
-    const common::Result<security::PairedDevice> added = deps_.secrets.addDevice(frame.payload.value(QStringLiteral("deviceName")).toString(), connected);
+    const common::Result<NewDevice> added = deps_.secrets.addDevice(frame.payload.value(QStringLiteral("deviceName")).toString(), connected);
     if (!added.ok()) {
         storeFailure(id, added.error(), frame.id);
         return;
@@ -674,7 +673,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
 void RemoteServer::authResume(ConnectionId id, const ClientFrame& frame) {
     const common::Result<security::DeviceInfo> device = deps_.secrets.resumeDevice(frame.payload.value(QStringLiteral("deviceToken")).toString());
     if (!device.ok()) {
-        if (device.error().code == security::kErrAuthFailed) {
+        if (device.error().code == kErrUnknownDeviceToken) {
             refuseAuth(id, ErrorCode::AuthFailed, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
         } else {
             storeFailure(id, device.error(), frame.id);
