@@ -171,6 +171,9 @@ public:
     /// there is none. One try.
     /// Whether it could be replaced is only known after a save.
     QString lastGoodProblem(const QString& path);
+    /// For a path where neither copy exists: something else shows that it was in use (a stale mark, a corrupt copy kept aside), so the
+    /// files were lost. False: most likely a first run.
+    bool leftTraces(const QString& path);
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }

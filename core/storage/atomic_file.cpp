@@ -242,6 +242,11 @@ QString DurableFiles::lastGoodProblem(const QString& path) {
     return readMark(path) == Mark::None ? QString() : QString::fromLatin1(kErrLastGoodStale);
 }
 
+bool DurableFiles::leftTraces(const QString& path) {
+    QMutexLocker guard(lockFor(path));
+    return ops_.exists(staleMarkPath(path)) || ops_.exists(corruptAsidePath(path, 1));
+}
+
 common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator,
                                           const std::optional<RetryPolicy>& retryOverride, StuckLastGood stuckLastGood,
                                           QString* lastGoodIssue, QString* markIssue) {

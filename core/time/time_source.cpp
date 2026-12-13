@@ -26,6 +26,8 @@ std::int64_t TimeSource::storedCorrection() const {
     return (c < -kMaxAbsCorrectionMs || c > kMaxAbsCorrectionMs) ? 0 : c;
 }
 
+bool TimeSource::correctionInDoubt() const { return store_.correctionUnconfirmed() || store_.correctionMs() != storedCorrection(); }
+
 std::optional<UtcMs> TimeSource::storedLastSeen() const {
     const std::optional<UtcMs> s = store_.lastSeen();
     if (!s || *s < validRangeLow() || *s > validRangeHigh()) return std::nullopt;
@@ -71,6 +73,7 @@ TimeReading TimeSource::read() {
     if (out.utc < buildTime_) out.warnings |= kTimeWarningBeforeBuild;
     const std::optional<UtcMs> seen = storedLastSeen();
     if (seen && common::diffMs(*seen, out.utc) > kLastSeenToleranceMs) out.warnings |= kTimeWarningBeforeLastSeen;
+    if (correctionInDoubt()) out.warnings |= kTimeWarningCorrectionUnconfirmed | kTimeWarningBeforeLastSeen;
 
     // Never let a suspect clock move the stamp; otherwise advance it, throttled to limit writes.
     const bool suspect = (out.warnings & (kTimeWarningBeforeBuild | kTimeWarningBeforeLastSeen)) != 0;
@@ -158,8 +161,9 @@ void TimeSource::discardProposal() { decline(clock_.read().utc); }
 Status TimeSource::acknowledgeClock() {
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
-    const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, storedCorrection());
-    return store_.setLastSeen(now);
+    const std::int64_t correction = storedCorrection();
+    const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, correction);
+    return correctionInDoubt() ? store_.confirmTime(correction, now) : store_.setLastSeen(now);
 }
 
 }  // namespace mithnah::time

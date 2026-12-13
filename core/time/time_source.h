@@ -32,6 +32,14 @@ public:
     /// Confirmed app-level correction in milliseconds, added to the UTC derived from the OS wall clock. 0 = none.
     virtual std::int64_t correctionMs() const = 0;
     virtual common::Status setCorrectionMs(std::int64_t ms) = 0;
+    /// correctionMs() may not be the last confirmed one (the file was lost, damaged or cannot be read): the wall must say so until the
+    /// operator confirms the time (phase 7 ruling 97). A successful setCorrectionMs() or confirmTime() ends it.
+    virtual bool correctionUnconfirmed() const { return false; }
+    /// The operator confirmed the time `now`, shown with `correctionMs`.
+    virtual common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now) {
+        (void)correctionMs;
+        return setLastSeen(now);
+    }
 };
 
 /// In-memory store (tests; also a fallback when nothing is persisted).
@@ -64,6 +72,9 @@ enum TimeWarning : unsigned {
     kTimeWarningOsOffsetDisagrees = 1u << 0,  ///< Windows' offset differs from the bundled rules at this instant
     kTimeWarningBeforeBuild = 1u << 1,        ///< the derived time is earlier than this build was made (dead CMOS battery)
     kTimeWarningBeforeLastSeen = 1u << 2,     ///< the derived time is earlier than a time this PC has already shown
+    /// The confirmed correction was lost, so the time may be off by it. Always raised TOGETHER with kTimeWarningBeforeLastSeen: every screen that
+    /// asks the operator to check the clock does so for this one too, whether or not it knows the bit.
+    kTimeWarningCorrectionUnconfirmed = 1u << 3,
 };
 
 struct TimeReading {
@@ -123,8 +134,8 @@ public:
     /// minutes or more, for any time and from any device, is answered Suppressed (protocol README 4.3 "no nagging").
     void discardProposal();
     /// Wall-only (settings, a key press at the wall): the operator states that the time now shown is right, e.g. after fixing the
-    /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), which clears a
-    /// "before last seen" warning that no phone sync could clear (a sync within 2 minutes is ignored). Also drops a pending
+    /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), and confirms the correction in effect, which clears a
+    /// "before last seen" or "correction unconfirmed" warning that no phone sync could clear (a sync within 2 minutes is ignored). Also drops a pending
     /// proposal and ends the quiet window of a declined one. Returns the store's status.
     common::Status acknowledgeClock();
     bool hasPendingProposal() const { return pending_.has_value(); }
@@ -136,6 +147,7 @@ private:
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
     std::int64_t storedCorrection() const;
+    bool correctionInDoubt() const;
     std::optional<common::UtcMs> storedLastSeen() const;
 
     struct Pending {

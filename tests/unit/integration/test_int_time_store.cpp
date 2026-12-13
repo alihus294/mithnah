@@ -19,6 +19,14 @@ const QString kLastGood = kPath + QStringLiteral(".last-good");
 constexpr std::int64_t kT0 = 1797000000000LL;
 constexpr common::UtcMs kBuild{1796000000000LL};
 
+/// What a lost correction looks like: with the bit every screen already knows.
+constexpr unsigned kDoubt = unsigned(kTimeWarningCorrectionUnconfirmed) | unsigned(kTimeWarningBeforeLastSeen);
+
+QByteArray timeJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
+    return "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(seen)) + ",\"correctionMs\":" + QByteArray::number(qlonglong(correction)) + "}";
+}
+const QByteArray kNewer = "{\"schema\":2,\"x\":1}";
+
 struct Rig {
     MemoryFileOps fs;
     storage::DurableFiles df{fs};
@@ -159,6 +167,239 @@ private slots:
         }
     }
 
+    // Ruling 97, every state of the two files and the mark: the correction in use is the confirmed one, or the operator is asked.
+    void noStateShiftsTheTimeSilently_data() {
+        QTest::addColumn<QString>("main");
+        QTest::addColumn<QString>("lastGood");
+        QTest::addColumn<QString>("mark");
+        for (const char* m : {"ok", "missing", "damaged", "unreadable", "newer"})
+            for (const char* l : {"ok", "missing", "damaged", "unreadable", "newer"})
+                for (const char* k : {"none", "stale", "pending", "unreadable"})
+                    QTest::newRow(qPrintable(QStringLiteral("main %1, last-good %2, mark %3").arg(QLatin1String(m), QLatin1String(l), QLatin1String(k))))
+                        << QString::fromLatin1(m) << QString::fromLatin1(l) << QString::fromLatin1(k);
+    }
+    void noStateShiftsTheTimeSilently() {
+        QFETCH(QString, main);
+        QFETCH(QString, lastGood);
+        QFETCH(QString, mark);
+        const QString markPath = storage::DurableFiles::staleMarkPath(kPath);
+        constexpr std::int64_t kConfirmed = 7200000, kOlder = 3600000;
+        Rig r;
+        const auto put = [&](const QString& path, const QString& state, std::int64_t correction) {
+            if (state == "missing") return;
+            r.fs.putDurable(path, state == "damaged" ? QByteArray("garbage") : state == "newer" ? kNewer : timeJson(correction));
+            if (state == "unreadable") r.fs.injectFailure(Op::ReadAll, path, storage::kErrIo, 100000);
+        };
+        put(kPath, main, kConfirmed);
+        put(kLastGood, lastGood, kOlder);
+        if (mark != "none") r.fs.putDurable(markPath, mark == "pending" ? "pending\n" : "stale\n");
+        if (mark == "unreadable") r.fs.injectFailure(Op::ReadAll, markPath, storage::kErrIo, 100000);
+        const QByteArray mainBytes = main == "unreadable" ? timeJson(kConfirmed) : r.fs.readAll(kPath).valueOr(QByteArray());
+
+        FileTimeStore store(r.df, kPath);
+        const bool loaded = store.load().ok();
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        const TimeReading shown = source.read();
+        const bool silent = (shown.warnings & kTimeWarningCorrectionUnconfirmed) == 0;
+        const bool firstRun = main == "missing" && lastGood == "missing" && mark == "none";
+        QCOMPARE(silent, main == "ok" || firstRun);
+        if (!silent) QVERIFY(shown.warnings & kTimeWarningBeforeLastSeen);
+        const bool trusted = lastGood == "ok" && (mark == "none" || mark == "pending") && main != "newer";
+        QCOMPARE(shown.correctionMs, main == "ok" ? kConfirmed : trusted ? kOlder : std::int64_t(0));
+        if (main == "unreadable") QVERIFY(!loaded);
+
+        // The hour passes, the PC restarts: nobody has answered, so the question is still there.
+        (void)store.flush();
+        if (main == "unreadable") QCOMPARE(r.fs.readAll(kPath).ok(), false);
+        if (!firstRun) {
+            FileTimeStore next(r.df, kPath);
+            (void)next.load();
+            QCOMPARE(next.correctionUnconfirmed(), !silent);
+            QCOMPARE(next.correctionMs(), shown.correctionMs);
+        }
+
+        // The answer. It cannot be saved over a main file that cannot be read: refused, and the question stays.
+        const common::Status answered = source.acknowledgeClock();
+        QCOMPARE(answered.ok(), main != "unreadable");
+        QCOMPARE((source.read().warnings & kTimeWarningCorrectionUnconfirmed) == 0, main != "unreadable");
+        QCOMPARE(source.read().correctionMs, shown.correctionMs);
+        const bool newer = main == "newer" || (lastGood == "newer" && main != "ok" && main != "unreadable");
+        if (main == "newer") QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+        if (main == "unreadable") {
+            r.fs.clearFailures();
+            QCOMPARE(r.fs.readAll(kPath).value(), mainBytes);
+            QVERIFY(store.load().ok());
+            QCOMPARE(store.correctionMs(), kConfirmed);
+            QCOMPARE(store.correctionUnconfirmed(), shown.correctionMs != kConfirmed);
+            return;
+        }
+        FileTimeStore next(r.df, kPath);
+        QCOMPARE(next.load().ok(), !(newer && main != "newer" && mark == "unreadable"));   // the newer last-good is still behind its mark
+        QCOMPARE(next.correctionUnconfirmed(), newer);
+        if (!newer) QCOMPARE(next.correctionMs(), shown.correctionMs);
+    }
+
+    // A main file that comes back with the correction that was in use all the time: no question.
+    void aPassingLockAsksNothingWhenLastGoodAgrees() {
+        Rig r;
+        r.fs.putDurable(kPath, timeJson(600000));
+        r.fs.putDurable(kLastGood, timeJson(600000, kT0 - 5000));
+        r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(!store.load().ok());
+        QCOMPARE(store.correctionMs(), std::int64_t(600000));
+        QVERIFY(store.correctionUnconfirmed());
+        r.fs.clearFailures();
+        QVERIFY(store.load().ok());
+        QVERIFY(!store.correctionUnconfirmed());
+    }
+
+    void aConfirmationThatCannotBeSavedChangesNothing() {
+        Rig r;
+        r.fs.putDurable(kPath, "garbage");
+        r.fs.putDurable(kLastGood, timeJson(3600000));
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+        QVERIFY(!source.acknowledgeClock().ok());
+        QCOMPARE(source.read().warnings, kDoubt);
+        QCOMPARE(store.lastSeen()->ms, kT0 - 1000);
+        // the phone's way ends it too
+        const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + 600000});
+        QVERIFY(source.confirmProposal(p.id).ok());
+        QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(source.read().correctionMs, std::int64_t(600000));
+    }
+
+    // Ruling 75 for the time: a save that had to pass over a stuck last-good marks it. When main is lost afterwards, the correction from before
+    // that save is not used; its stamp still is.
+    void aStuckLastGoodIsMarkedAndItsCorrectionNotUsed() {
+        Rig r;
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0 - 1000}).ok());
+            QVERIFY(store.setCorrectionMs(3600000).ok());
+            QVERIFY(store.setCorrectionMs(3600001).ok());   // last-good now holds 3600000
+            r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 1000);
+            QVERIFY(store.setCorrectionMs(600000).ok());
+            r.fs.clearFailures();
+        }
+        QVERIFY(r.fs.exists(storage::DurableFiles::staleMarkPath(kPath)));
+        QVERIFY(r.fs.readAll(kLastGood).value().contains("\"correctionMs\":3600000,"));
+        r.fs.putDurable(kPath, "garbage");
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
+        QCOMPARE(store.lastSeen()->ms, kT0 - 1000);
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QCOMPARE(source.read().warnings, kDoubt);
+    }
+
+    // The open question is saved with the values by the next flush(), so it does not hang on the damaged files still being there.
+    void theOpenQuestionIsSavedByTheNextFlush() {
+        Rig r;
+        r.fs.putDurable(kPath, "garbage");
+        r.fs.putDurable(kLastGood, timeJson(3600000));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.dirty());
+            QVERIFY(store.flush().ok());
+        }
+        for (const QString& p : r.fs.paths())
+            if (p != kPath) QVERIFY(r.fs.remove(p).ok());
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        QCOMPARE(store.correctionMs(), std::int64_t(3600000));
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QCOMPARE(source.read().warnings, kDoubt);
+        QVERIFY(source.acknowledgeClock().ok());
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        QVERIFY(!next.correctionUnconfirmed());
+        QCOMPARE(next.correctionMs(), std::int64_t(3600000));
+    }
+
+    // The same with the power cut after every step of a save, and main lost on top of it: whatever is on the disk, a correction that is used without
+    // the question is the last confirmed one.
+    void powerCutsNeverShiftTheTimeSilently_data() {
+        QTest::addColumn<QByteArray>("main");
+        QTest::addColumn<bool>("unreadable");   // last-good
+        QTest::addColumn<bool>("stuck");
+        QTest::addColumn<bool>("answer");       // confirm a new correction, or only save what is known
+        for (const char* m : {"ok", "damaged", "missing"})
+            for (const bool unreadable : {false, true})
+                for (const bool stuck : {false, true})
+                    for (const bool answer : {true, false})
+                        QTest::newRow(qPrintable(QStringLiteral("main %1, last-good%2%3%4").arg(QLatin1String(m), unreadable ? QStringLiteral(" unreadable") : QString(),
+                                                 stuck ? QStringLiteral(" stuck") : QString(), answer ? QStringLiteral(", confirmed") : QString())))
+                            << (QByteArray(m) == "ok" ? timeJson(7200000) : QByteArray(m) == "damaged" ? QByteArray("garbage") : QByteArray()) << unreadable << stuck << answer;
+    }
+    void powerCutsNeverShiftTheTimeSilently() {
+        QFETCH(QByteArray, main);
+        QFETCH(bool, unreadable);
+        QFETCH(bool, stuck);
+        QFETCH(bool, answer);
+        constexpr std::int64_t kOld = 7200000, kNew = 1800000;
+        const bool mainOk = main == timeJson(kOld);
+        const auto setup = [&](MemoryFileOps& fs) {
+            if (!main.isEmpty()) fs.putDurable(kPath, main);
+            fs.putDurable(kLastGood, timeJson(3600000, kT0 - 900000));
+            if (unreadable) fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);
+            if (stuck) fs.injectFailure(Op::Replace, kLastGood, storage::kErrIo, 100000);
+        };
+        const auto op = [&](MemoryFileOps& fs) {   // how far it got: 0 nothing confirmed, 1 confirmed
+            storage::DurableFiles df(fs, storage::RetryPolicy::noWait());
+            FileTimeStore store(df, kPath);
+            (void)store.load();
+            const bool confirmed = answer && store.setCorrectionMs(kNew).ok();
+            (void)store.setLastSeen(common::UtcMs{kT0});
+            (void)store.flush();
+            (void)store.setLastSeen(common::UtcMs{kT0 + 1});
+            (void)store.flush();
+            return confirmed;
+        };
+        MemoryFileOps ref;
+        setup(ref);
+        ref.resetCounters();
+        QCOMPARE(op(ref), answer);
+        const int total = ref.steps();
+        int states = 0;
+        for (int k = 0; k <= total; ++k) {
+            for (const int partial : {0, 9, 1 << 20}) {
+                MemoryFileOps fs;
+                setup(fs);
+                fs.resetCounters();
+                if (k < total) fs.failAfterSteps(k);
+                fs.setPartialWriteBytes(partial);
+                const bool confirmed = op(fs);
+                for (const char* then : {"nothing", "main damaged", "main gone"}) {
+                    for (const auto& d : fs.powerCutStates()) {
+                        ++states;
+                        const bool lost = QByteArray(then) != "nothing";
+                        if (lost) d->putDurable(kPath, "{torn");
+                        if (QByteArray(then) == "main gone") QVERIFY(d->remove(kPath).ok());
+                        storage::DurableFiles df(*d, storage::RetryPolicy::noWait());
+                        FileTimeStore store(df, kPath);
+                        QVERIFY(store.load().ok());
+                        const QByteArray where = QByteArray("step ") + QByteArray::number(k) + ", then " + then + ": " + QByteArray::number(qlonglong(store.correctionMs()));
+                        if (store.correctionUnconfirmed()) {
+                            // asked although nothing was lost?
+                            QVERIFY2(lost || (!mainOk && !confirmed), where.constData());
+                            continue;
+                        }
+                        QVERIFY2(!lost, where.constData());
+                        if (confirmed) QVERIFY2(store.correctionMs() == kNew, where.constData());
+                        else QVERIFY2(store.correctionMs() == kNew ? answer : mainOk && store.correctionMs() == kOld, where.constData());
+                    }
+                }
+            }
+        }
+        QVERIFY(states > 100);
+    }
+
     void damagedFilesMeanNothingKnown_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::newRow("empty") << QByteArray();
@@ -178,8 +419,9 @@ private slots:
         QVERIFY(!store.lastSeen());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
         TimeSource source(r.clock, r.zone(), kBuild, store);
+        QCOMPARE(source.read().warnings, kDoubt);   // a correction may have been in it
+        QVERIFY(source.acknowledgeClock().ok());    // and the next start has a good file again
         QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
-        QVERIFY(store.flush().ok());   // and the next start has a good file again
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.lastSeen()->ms, kT0);
@@ -208,11 +450,20 @@ private slots:
         QVERIFY(store.loadPending());
         TimeSource source(r.clock, r.zone(), kBuild, store);
         source.read();
+        QVERIFY(store.setLastSeen(common::UtcMs{kT0}).ok());
         QVERIFY(!store.flush().ok());
         r.fs.clearFailures();
         QVERIFY(store.load().ok());
         QCOMPARE(source.read().correctionMs, std::int64_t(600000));
+        // The wall showed the time without it meanwhile, and the operator may have set the Windows clock by that.
+        QCOMPARE(source.read().warnings, kDoubt);
         QVERIFY(store.flush().ok());
+        {
+            FileTimeStore next(r.df, kPath);
+            QVERIFY(next.load().ok());
+            QVERIFY(next.correctionUnconfirmed());
+        }
+        QVERIFY(source.acknowledgeClock().ok());
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.correctionMs(), std::int64_t(600000));

@@ -376,7 +376,8 @@ private slots:
         const TimeReading r = ts.read();
         QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
         QCOMPARE(r.correctionMs, std::int64_t(0));
-        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        // ignored, but not silently: a confirmed correction was lost (ruling 97)
+        QCOMPARE(r.warnings, unsigned(kTimeWarningCorrectionUnconfirmed) | unsigned(kTimeWarningBeforeLastSeen));
         QCOMPARE(int(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).outcome), int(ProposalOutcome::NeedsConfirmation));
     }
 

@@ -1,5 +1,5 @@
 // The time source's two values on disk (7-INT commit 1): `<data dir>/time.json`, through core/storage like every other store.
-//   {"schema":1,"lastSeenUtcMs":N|null,"correctionMs":N}
+//   {"schema":1,"lastSeenUtcMs":N|null,"correctionMs":N}      optional "unconfirmed":true, see "No silent shift"
 //
 // When it writes:
 //   - the last-seen stamp moves forward in memory only; the app calls flush() once an hour and on quit (app/integration TimeHub). A power
@@ -8,13 +8,27 @@
 //     would bring a wrong time or a false warning back at the next start.
 // All retry pauses of one call are at most kMaxPauseMs (it runs on the UI thread).
 //
-// load() never blocks the app: missing or damaged file = nothing known; written by a newer app = used as "nothing known" and never
-// replaced; unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
+// No silent shift of the prayer times (phase 7 ruling 97). A correction counts as confirmed only when it comes from an intact main file. In
+// every other state correctionUnconfirmed() is true, the time source warns, and only the operator's confirmation ends it (also after
+// restarts: the flag is saved with the values):
+//   main missing or damaged, last-good good    its correction is used, with the warning: it is one save behind, perhaps the one save that matters
+//   ..., last-good marked stale (ruling 75)    its correction is not used (0: what Windows shows). Its last-seen stamp is: an older stamp is
+//                                              still a lower bound, and at worst it raises the same warning. It never moves the time.
+//   ..., last-good damaged or missing          0
+//   ..., last-good unreadable                  0, loadPending()
+//   main unreadable                            as above by the state of last-good, loadPending(). When main is read later and its correction is
+//                                              another than the one in use meanwhile, the warning stays: the operator may have set the
+//                                              Windows clock by what he saw.
+//   written by a newer app                     0; never replaced, a confirmation holds for this run
+// Both files missing is a first run, without a warning, unless a stale mark or a damaged copy kept aside shows that they were in use. Somebody
+// who deletes every time.json* file is not noticed.
+//
+// load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
 // correction cannot be lost to an antivirus lock.
 //
 // A stuck last-good copy never stops a save (phase 7 ruling 77, as in ConfigStore): it is passed over, logged (event=time_store.last_good)
 // and tried again by the next save. When the main file is missing or damaged and last-good cannot be read, last-good may hold a confirmed
-// correction: stamps wait for it (loadPending() stays true), a correction confirmed now replaces it and is written at once.
+// correction: stamps wait for it (loadPending() stays true), a time confirmed now replaces it and is written at once.
 #pragma once
 
 #include <QByteArray>
@@ -42,16 +56,23 @@ public:
     common::Status setLastSeen(common::UtcMs t) override;
     std::int64_t correctionMs() const override { return correctionMs_; }
     common::Status setCorrectionMs(std::int64_t ms) override;
+    bool correctionUnconfirmed() const override { return unconfirmed_ || loadPending_; }
+    common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now) override;
 
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
     common::Status write();
+    /// Takes over a confirmed correction (and stamp) and writes it at once; on failure nothing changes.
+    common::Status commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen);
+    void takeLastSeen(const std::optional<common::UtcMs>& seen);
 
     storage::DurableFiles& files_;
     QString path_;
     std::optional<common::UtcMs> lastSeen_;
     std::int64_t correctionMs_ = 0;
+    bool unconfirmed_ = false;
+    bool loadFailedBefore_ = false;  ///< correctionMs_ has been in use while the file could not be read
     bool loadPending_ = true;
     bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged
     QString lastGoodIssue_;            ///< as last logged
