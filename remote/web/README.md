@@ -33,4 +33,8 @@ carry no query string (the server answers a query string with 400). Size: about 
   coordinate boxes for the person to check before `location.setCoords`. A short link needs the internet and a short plus code lacks its town: both are refused
   with a sentence that says what to copy instead. The rules are those of the wall's `core/geo/coordinate_text.cpp`; `tests/data/coordinate_text_vectors.json`
   holds both parsers to the same answers (`tests/e2e/unit/core.test.mjs` here, `tests/unit/geo` there).
+- `location.setCoords` is never saved by the phone alone (phase 7 rulings 200-202, `remote/protocol/README.md` 4.4): after `ack {outcome:"wall_confirm"}` the page shows
+  «أكّد الموقع على الشاشة» (`#wall-box`) and says nothing was changed; only `location.decided` ends it (`confirmed`: «تم تغيير الموقع», `declined`, `expired`,
+  `replaced`, `failed`: each with its own sentence). `ack {outcome:"suppressed"}` (a decline less than a minute ago) says to try again later. Waits are counted, so a
+  `replaced` for an earlier proposal of this phone does not hide the box of the newer one; a 75 s timer clears a wait whose answer never came. `location.setCity` is unchanged.
 - No geolocation, no wake lock, no `fetch`/XHR, no inline script. ES2015 only (no `?.`, `??`, `async`, modules) so older phone browsers work.

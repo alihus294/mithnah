@@ -168,7 +168,14 @@ test('manual coordinates: Arabic digits accepted, range checked on the page, far
   await page.fill('#coord-lng', '٥٠٫٠٩');
   await page.fill('#coord-name', 'حي قريب');
   await page.click('#coord-save');
+  // the wall asks first (ruling 200): the page says so and nothing has changed yet
+  await expect(page.locator('#wall-box')).toBeVisible();
+  await expect(page.locator('#wall-text')).toContainText('الشاشة');
+  await expect(page.locator('#set-loc')).not.toHaveText('حي قريب');
+  await wall.wallDo('locationDecide', { outcome: 'confirmed' });
   await expect(page.locator('#set-loc')).toHaveText('حي قريب');
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
   await settle(page);
   // far: Paris
   await page.fill('#coord-lat', '48.85');
@@ -179,12 +186,67 @@ test('manual coordinates: Arabic digits accepted, range checked on the page, far
   await settle(page);
   await page.click('#far-yes');
   await expect(page.locator('#far-box')).toBeHidden();
+  await expect(page.locator('#wall-box')).toBeVisible();   // far points are asked at the wall too
+  await wall.wallDo('locationDecide', { outcome: 'confirmed' });
   await expect.poll(async () => (await wall.state()).location.lat).toBeCloseTo(48.85, 2);
   if (wall.kind === 'mock') {
     const c = wall.mock.commands.slice(mark).filter((x) => x.type === 'location.setCoords');
     expect(c[0].payload).toEqual({ lat: 26.43, lng: 50.09, source: 'manual', nameAr: 'حي قريب' });
     expect(c[2].payload).toEqual({ lat: 48.85, lng: 2.35, source: 'manual', confirmFar: true });
   }
+});
+
+test('coordinates: "confirm on the screen" until the wall decides; declined, expired, replaced and failed each say so; a decline is followed by a quiet minute', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await setBase(page);
+  const lat = '26.45', lng = '50.05';
+  const propose = async (name) => {
+    await page.fill('#coord-lat', lat);
+    await page.fill('#coord-lng', lng);
+    await page.fill('#coord-name', name);
+    await page.click('#coord-save');
+  };
+  await tab(page, 'set');
+  await page.locator('#coords-box summary').click();
+  await propose('اقتراح ١');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  expect(wall.mock.pendingLoc).not.toBeNull();
+  await wall.wallDo('locationDecide', { outcome: 'declined' });
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('لم يُعتمد');
+  expect((await wall.state()).location.nameAr).toContain('الدمام');
+  await settle(page);
+  await propose('اقتراح ٢');                                   // within the quiet minute: nothing is shown at the wall
+  await expect(page.locator('#toast')).toContainText('قبل قليل');
+  await expect(page.locator('#wall-box')).toBeHidden();
+  expect(wall.mock.pendingLoc).toBeNull();
+  wall.mock.endLocationQuietPeriod();
+  await settle(page);
+  await propose('اقتراح ٣');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  await wall.wallDo('locationDecide', { outcome: 'expired' });
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('انتهت المهلة');
+  wall.mock.endLocationQuietPeriod();
+  await settle(page);
+  await propose('اقتراح ٤');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  await wall.wallDo('locationDecide', { outcome: 'failed' });
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('لم تستطع الشاشة');
+  expect((await wall.state()).location.nameAr).toContain('الدمام');
+  await settle(page);
+  // a newer proposal replaces the pending one: the wait goes on for the new one only
+  await propose('اقتراح ٥');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  await settle(page);
+  await propose('اقتراح ٦');
+  await expect.poll(() => wall.mock.pendingLoc && wall.mock.pendingLoc.point.nameAr).toBe('اقتراح ٦');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  await wall.wallDo('locationDecide', { outcome: 'confirmed' });
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#set-loc')).toHaveText('اقتراح ٦');
 });
 
 test('time sync only proposes: the page explains what happens next, nothing changes by itself', async ({ page, wall }) => {

@@ -117,6 +117,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .check input { width: 28px; height: 28px; }
 .details { margin-top: 14px; }
 .details summary { min-height: 56px; display: flex; align-items: center; font-weight: 700; color: var(--green); cursor: pointer; }
+.wait { margin-top: 12px; padding: 12px; border: 2px solid var(--amber, #b7791f); border-radius: 12px; background: #fff7e0; font-weight: 700; }
 .far { margin-top: 12px; padding: 12px; border: 2px solid var(--red); border-radius: 12px; background: #fdecec; font-weight: 700; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .kv span:last-child { font-weight: 700; text-align: end; overflow-wrap: anywhere; }

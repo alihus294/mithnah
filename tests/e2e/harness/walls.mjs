@@ -3,7 +3,7 @@
 //   E2E_WALL=testhost  the real remote-testhost binary (work order 5A), see harness/testhost.mjs
 // Specs use only the common interface below, so the same files run on both:
 //   wall.url, wall.openPairing() -> {token, code}, wall.revoke(name?), wall.restart(), wall.stop(),
-//   wall.deviceCount(), wall.advanceClock(ms), wall.setClockWarning(v), wall.wallDo(what, args), wall.state() -> {slideshow, tracker, announcement, location, hijri} (for assertions)
+//   wall.deviceCount(), wall.advanceClock(ms), wall.setClockWarning(v), wall.wallDo(what, args) (what: next, goto, close, open, locationDecide {outcome: confirmed|declined|expired|failed}), wall.state() -> {slideshow, tracker, announcement, location, hijri} (for assertions)
 // Anything else (wall.mock.*) is available on the mock only; specs that need it call requireMock().
 import { MockWall } from './mock-wall.mjs';
 
@@ -28,6 +28,7 @@ export async function createWall() {
         if (what === 'open') return m.wallOpen(a.kind, a.id);
         if (what === 'next') return m.wallSlideshow((x) => { x.page = Math.min(x.page + 1, x.pageCount - 1); x.blanked = false; });
         if (what === 'goto') return m.wallSlideshow((x) => { x.page = Math.max(0, Math.min(a.page, x.pageCount - 1)); x.blanked = false; });
+        if (what === 'locationDecide') return m.decideLocation(a.outcome || 'confirmed');   // the person at the wall answers the coordinates prompt
         if (what === 'close') return m.wallSlideshow((x) => { x.active = false; x.deck = null; x.page = 0; x.pageCount = 0; x.blanked = false; });
         throw new Error(`wallDo ${what} not modelled`);
       },

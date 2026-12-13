@@ -293,6 +293,7 @@
       case 'state.tracker':
         if (revs.acceptPush('tracker', p.epoch, p.rev)) { data.tracker = p.tracker; renderControls(); }
         break;
+      case 'location.decided': onLocationDecided(p); break;
       case 'session.closing':
         closingReason = p.reason;
         break;
@@ -724,8 +725,49 @@
   var farPending = null;
   function hideFar() { farPending = null; $('far-box').hidden = true; }
 
+  // location.setCoords is never saved by the phone alone (ruling 200): the wall answers ack {outcome:"wall_confirm"} and asks at the screen; the page
+  // says "confirm on the screen" until a location.decided arrives (confirmed, declined, expired, replaced, failed). `suppressed` is the answer of a wall
+  // that was told no a moment ago (ruling 202). The count survives a reconnect (the wall sends the outcome to every connection of this phone), and
+  // a safety timer clears it if nothing ever comes.
+  var wallWaits = 0;
+  var wallWaitTimer = null;
+  var WALL_WAIT_MS = 75000;   // the wall gives up after 60 s
+  function showWallWait() {
+    $('wall-box').hidden = wallWaits <= 0;
+    clearTimeout(wallWaitTimer);
+    if (wallWaits > 0) {
+      wallWaitTimer = setTimeout(function () {
+        wallWaits = 0;
+        showWallWait();
+        toast('لم يصل ردّ من الشاشة. انظر إلى الشاشة.', true);
+      }, WALL_WAIT_MS);
+    }
+  }
+  var DECIDED_TEXT = {
+    confirmed: ['تم تغيير الموقع', false],
+    declined: ['لم يُعتمد الموقع على الشاشة. لم يتغير شيء.', true],
+    expired: ['انتهت المهلة ولم يجب أحد على الشاشة. لم يتغير شيء.', true],
+    replaced: ['حلّ محله اقتراح أحدث.', false],
+    failed: ['لم تستطع الشاشة حفظ الموقع. حاول مرة أخرى.', true]
+  };
+  function onLocationDecided(p) {
+    if (wallWaits > 0) wallWaits--;
+    showWallWait();
+    var t = DECIDED_TEXT[p.outcome];
+    if (t) toast(t[0], t[1]);
+  }
+
   function sendLocation(type, payload) {
-    cmd(type, payload, 'تم تغيير الموقع', function (m) {
+    var coords = type === 'location.setCoords';
+    cmd(type, payload, coords ? null : 'تم تغيير الموقع', function (m) {
+      if (m.type !== 'error' && coords) {
+        hideFar();
+        var o = m.payload.outcome;
+        if (o === 'wall_confirm') { wallWaits++; showWallWait(); }
+        else if (o === 'suppressed') toast('رُفض الموقع على الشاشة قبل قليل. حاول بعد دقيقة.', true);
+        else toast('تم تغيير الموقع', false);   // a wall that saves at once
+        return false;
+      }
       if (m.type === 'error' && m.payload.code === 'confirm_required') {
         farPending = { type: type, payload: payload };
         $('far-text').textContent = 'الموقع الجديد يبعد ' + C.toArabicDigits(Math.round(m.payload.distanceKm)) + ' كم عن الموقع الحالي. هل تريد تغييره؟';

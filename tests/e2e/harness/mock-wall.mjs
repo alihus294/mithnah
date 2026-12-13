@@ -99,6 +99,8 @@ export class MockWall {
     this.suppressTime = false;
     this.decks = buildDecks();
     this.location = { nameAr: 'القطيف', lat: 26.5196, lng: 50.0115, cityId: 109435 };
+    this.pendingLoc = null;                // the location.setCoords prompt waiting at the wall (one at most)
+    this.locSuppressUntil = new Map();     // deviceId -> ms: quiet period after a decline or expiry (ruling 202)
     this.ipFailures = new Map();
     this._seq = 0;
     this.conns = new Set();
@@ -177,6 +179,30 @@ export class MockWall {
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
     for (const k of ['clockFormat', 'clockWarning', 'prayerStatus']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
+  }
+
+  /**
+   * The person at the wall answers the pending location.setCoords prompt (README 4.4, rulings 200-202): 'confirmed' saves the point and pushes the
+   * dashboard, 'declined' / 'expired' start the 60 s quiet period of that device, 'failed' reports that the wall could not save it.
+   * Returns false when nothing was pending.
+   */
+  decideLocation(outcome) {
+    const pend = this.pendingLoc;
+    if (!pend) return false;
+    this.pendingLoc = null;
+    if (outcome === 'confirmed') {
+      this.location = { nameAr: pend.point.nameAr || 'موقع مخصص', lat: pend.point.lat, lng: pend.point.lng, cityId: null };
+      this._commit('dashboard');
+    } else if (outcome === 'declined' || outcome === 'expired') {
+      this.locSuppressUntil.set(pend.deviceId, Date.now() + 60000);
+    }
+    this._decided(pend.deviceId, outcome, outcome === 'failed' ? 'internal' : undefined);
+    return true;
+  }
+  /** Ends the quiet period of every device (a test then asks again without waiting 60 s). */
+  endLocationQuietPeriod() { this.locSuppressUntil.clear(); }
+  _decided(deviceId, outcome, code) {
+    for (const x of this.conns) if (x.authed && !x.closing && x.deviceId === deviceId) this._send(x, 'location.decided', code ? { outcome, code } : { outcome });
   }
 
   /** The wall (keys or another phone) opens a deck / navigates. */
@@ -542,7 +568,11 @@ export class MockWall {
       'location.setCoords'(c, m, p) {
         const km = distanceKm(T.location, p);
         if (km > 50 && !p.confirmFar) return T._error(c, m.id, 'confirm_required', `الموقع الجديد يبعد ${arDigits(Math.round(km))} كم — هل أنت متأكد؟`, { distanceKm: Math.round(km * 10) / 10 });
-        T._apply(c, m, 'dashboard', () => { T.location = { nameAr: p.nameAr || 'موقع مخصص', lat: p.lat, lng: p.lng, cityId: null }; });
+        // never saved by the phone alone: the wall asks first (README 4.4)
+        if ((T.locSuppressUntil.get(c.deviceId) || 0) > Date.now()) return T._send(c, 'ack', { outcome: 'suppressed' }, m.id);
+        if (T.pendingLoc) T._decided(T.pendingLoc.deviceId, 'replaced');
+        T.pendingLoc = { deviceId: c.deviceId, point: { lat: p.lat, lng: p.lng, nameAr: p.nameAr } };
+        T._send(c, 'ack', { outcome: 'wall_confirm' }, m.id);
       },
       'time.sync'(c, m, p) {
         const offsetMs = p.phoneUtcMs - (Date.now() + (T.wallClockOffset || 0));
