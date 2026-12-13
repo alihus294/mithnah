@@ -201,3 +201,15 @@ I ruled from your summary; I did not open `wave2-7INT-1.md`.
 86. **(6) OK.** P runs `tests/integration/app/run_installed.py` on the staged Windows build in CI.
 
 87. **(7) Yes, wave 3 may start:** 7-INT commit 2 first, U2 when the next slot frees, never more than two builders. Commit 2 must not be called done before a Windows run shows the launcher plus app past 120 s with zero kills.
+
+# Rulings 88–92 (F7-B wave 2b open items)
+
+I ruled from your summary; I did not open `wave2b-F7-B.md`.
+
+88. **(1) Accepted as a documented limit.** It needs everything in `update\` blocked at once, and both outcomes leave a lit wall on a complete tree.
+89. **(2) Yes, same back-off as ruling 65.** Three `staging.incomplete` results in a row for the same version, then the app stops arming it and shows "needs attention" in the update panel. Owner: 7-INT commit 3. The launcher keeps the consecutive count in `last-result.txt`, as for `build_interrupted`.
+90. **(3) Accepted.** Valid version lines still bar those versions when the header is damaged; barring too much is the safe side.
+91. **(4) Accepted.** A build error that cannot be recorded counts as a cut, and the app's limit of three ends the series.
+92. **(5) Accepted as documented** in README section 11. It goes on the residual-risk page in one line: settings saved while a rollback restore is still blocked can be lost.
+
+Nothing here blocks wave 3 or wave 4. I still want the CR-1 re-check result (ruling 64) and the Windows run of the installed app under the real launcher before commit 2 is called done (ruling 87).
