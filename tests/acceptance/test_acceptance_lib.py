@@ -249,6 +249,28 @@ class Feed(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(d, "latest.json.sig")))
 
 
+class SeedState(unittest.TestCase):
+    def test_the_seed_zone_is_one_the_bundled_tz_folder_has(self):
+        for off, zone in seed.ZONES_BY_OFFSET.items():
+            self.assertTrue(os.path.isfile(os.path.join(REPO, "content", "tz", *zone.split("/"))), zone)
+        self.assertIn(seed.config()["zone"], seed.ZONES_BY_OFFSET.values())
+        self.assertEqual(seed.config(zone="Asia/Dubai")["zone"], "Asia/Dubai")
+
+    def test_time_store_and_pin_files(self):
+        import base64
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            seed.write_time_store(d, 1234567890123)
+            t = json.load(open(os.path.join(d, "time.json")))
+            self.assertEqual(t, {"schema": 1, "lastSeenUtcMs": 1234567890123, "correctionMs": 0})     # no "unconfirmed": a confirmed store
+            seed.write_pin(d, "2468")
+            sec = json.load(open(os.path.join(d, "secrets.json")))
+            self.assertEqual(set(sec), {"schema", "seq", "pin"})
+            self.assertEqual(set(sec["pin"]), {"kdf", "iterations", "salt", "hash"})       # exactly the keys core/security/secrets_store.cpp accepts
+            self.assertEqual(len(base64.b64decode(sec["pin"]["salt"])), 16)
+            self.assertEqual(base64.b64decode(sec["pin"]["hash"]), hashlib.pbkdf2_hmac("sha256", b"2468", base64.b64decode(sec["pin"]["salt"]), 120000, 32))
+
+
 class Seed(unittest.TestCase):
     def test_the_seeded_config_has_every_field_the_app_writes(self):
         text = open(os.path.join(REPO, "core", "config", "schema.cpp"), encoding="utf-8").read()

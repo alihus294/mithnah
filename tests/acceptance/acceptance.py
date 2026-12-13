@@ -43,6 +43,7 @@ import run_installed as ri  # noqa: E402
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
 
 SIZE = ["--size", "1920x1080"]
+SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
 CLICK_SIZE = ["--size", "1024x576"]       # the stages that click (opening the pairing screen) need the whole window on a 1024x768 runner desktop
 ALL_STEPS = ["install", "mup-check", "ten-minutes", "city-weak", "kill-hang", "mid-apply", "unarmed", "bad-version", "usb-full", "feed-delta", "no-firewall", "screens"]
 
@@ -762,48 +763,112 @@ def step_no_firewall(ctx, st):
 
 
 def step_screens(ctx, st):
+    """Windows screenshots for VIS (ruling 157). The wall shots show the NORMAL wall: the seed is the machine's own zone (the wall reads Windows' clock fields as
+    the config's zone; a seed zone that is not the machine's is 3 hours off on a UTC runner and warns about the date) and a confirmed time store. One extra
+    wall shot (wall-clock-warning) shows the warning on purpose. The overlays are taken from the window itself at 1280x720, not from the desktop."""
     if not (osx.IS_WINDOWS and not ctx.wine):
         return st.skip("needs the real Windows desktop")
     if not installed_ok(ctx, st):
         return
-    VK = {"help": 0x70, "settings": 0x72, "library": 0x73, "tracker": 0x74}
-    # 1. the wall itself, from the app's own screenshot switch, at two sizes
+    exe = os.path.join(ctx.inst, "app", "mithnah.exe")
+    now_ms = int(time.time() * 1000)
+    st.note("seed zone %s (the machine's own, Windows offset %+d s); time store confirmed, last seen one minute ago" % (seed.machine_zone(), time.localtime().tm_gmtoff or 0))
+
+    def app_shot(name, size, data):
+        out = os.path.join(ctx.shots, name)
+        subprocess.run([exe, "--data-dir", data, "--size", size, "--screenshot", out, "--exit-after", "6"], timeout=90, capture_output=True)
+        st.check(os.path.exists(out) and os.path.getsize(out) > 10000, "%s written by the app (%s)" % (name, osx.png_size(out)))
+
+    # 1. the wall itself, from the app's own screenshot switch, at two sizes: the normal wall
     for size in ("1920x1080", "1280x720"):
-        out = os.path.join(ctx.shots, "wall-%s.png" % size)
         data = os.path.join(ctx.work, "shot-data-" + size)
         shutil.rmtree(data, ignore_errors=True)
         seed.write(data)
-        exe = os.path.join(ctx.inst, "app", "mithnah.exe")
-        subprocess.run([exe, "--data-dir", data, "--size", size, "--screenshot", out, "--exit-after", "6"], timeout=90, capture_output=True)
-        st.check(os.path.exists(out) and os.path.getsize(out) > 10000, "wall %s screenshot written by the app" % size)
+        seed.write_time_store(data, now_ms - 60000)
+        app_shot("wall-%s.png" % size, size, data)
+    # 1b. the same wall with the clock-date warning, on purpose: the time store says this PC has already shown a time a year from now
+    data = os.path.join(ctx.work, "shot-data-warning")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    seed.write_time_store(data, now_ms + 400 * 86400 * 1000)
+    app_shot("wall-clock-warning-1280x720.png", "1280x720", data)
     # 2. first run (onboarding): an empty data folder
     data = os.path.join(ctx.work, "shot-first-run")
     shutil.rmtree(data, ignore_errors=True)
     os.makedirs(data)
-    out = os.path.join(ctx.shots, "first-run-1920x1080.png")
-    subprocess.run([os.path.join(ctx.inst, "app", "mithnah.exe"), "--data-dir", data, "--size", "1920x1080", "--screenshot", out, "--exit-after", "6"], timeout=90, capture_output=True)
-    st.check(os.path.exists(out) and os.path.getsize(out) > 10000, "first-run screen screenshot written by the app")
-    # 3. the overlays, by their keys, captured from the desktop
+    app_shot("first-run-1920x1080.png", "1920x1080", data)
+
+    # 3. the overlays, by their keys, 1280x720, the window's own pixels
+    VK = {"help": 0x70, "settings": 0x72, "library": 0x73, "tracker": 0x74}
+
+    def run_wall(data, label):
+        proc = start_launcher(ctx, ctx.inst, data, SHOT_SIZE + ctx.caps.test_args())
+        time.sleep(15)
+        hwnd, rect = wall_window(ctx, proc.pid)
+        if not rect:
+            st.check(False, "the app's window was found for the %s shots" % label)
+            stop_launcher(ctx, proc)
+            return None, None, None
+        osx.bring_to_front(hwnd)
+        return proc, hwnd, rect
+
+    def window_shot(hwnd, name):
+        p = os.path.join(ctx.shots, name)
+        ok = osx.window_screenshot(hwnd, p)
+        size = osx.png_size(p) if ok else None
+        st.check(bool(size) and size[0] >= 1280 and size[1] >= 720, "%s: the window's own pixels, at least 1280x720 (got %s)" % (name, size))
+        if not ok or not size or size[0] < 1280:       # keep the desktop capture too, so the crop can be seen
+            osx.desktop_screenshot(os.path.join(ctx.shots, name.replace(".png", "-desktop.png")))
+
     data = os.path.join(ctx.work, "shot-keys")
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
-    proc = start_launcher(ctx, ctx.inst, data, SIZE)
-    try:
-        time.sleep(15)
-        wins = [w for w in osx.visible_windows() if w[0] in set(ri.wall_pids(ctx.inst))]
-        if not wins:
-            st.check(False, "the app's window was found for the key presses")
-            return
-        hwnd = wins[0][2]
-        for name, vk in VK.items():
-            osx.press_key(hwnd, vk)
-            time.sleep(2.5)
-            p = os.path.join(ctx.shots, "overlay-%s.png" % name)
-            st.check(osx.desktop_screenshot(p), "screenshot of the %s screen (F-key %#x), desktop capture" % (name, vk))
-            osx.press_key(hwnd, vk)       # the same key closes it again
+    seed.write_time_store(data, now_ms - 60000)
+    proc, hwnd, rect = run_wall(data, "overlay")
+    layout = None
+    if proc:
+        try:
+            for name, vk in VK.items():
+                osx.press_key(hwnd, vk)
+                time.sleep(2.5)
+                window_shot(hwnd, "overlay-%s-1280x720.png" % name)
+                osx.press_key(hwnd, vk)       # the same key closes it again
+                time.sleep(1.0)
+            # the pairing screen: through the floating menu, like an operator; it is open when the app writes its pairing file
+            pf = ctx.caps.pairing_file(data)
+            layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=15.0) if ctx.caps.has("test_hooks") else None
+            st.check(layout is not None, "the pairing screen opened for its screenshot (menu layout %s)" % (layout,))
+            if layout is not None:
+                time.sleep(1.0)
+                window_shot(hwnd, "pairing-1280x720.png")
+                osx.press_key(hwnd, 0x1B)
+        finally:
+            stop_launcher(ctx, proc)
+
+    # 4. the PIN gate: a PIN is set (test value, written into secrets.json), then the settings screen and the pairing screen ask for it
+    data = os.path.join(ctx.work, "shot-pin")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    seed.write_time_store(data, now_ms - 60000)
+    seed.write_pin(data)
+    proc, hwnd, rect = run_wall(data, "PIN gate")
+    if proc:
+        try:
+            osx.press_key(hwnd, VK["settings"])
+            time.sleep(3.0)
+            window_shot(hwnd, "pin-gate-settings-1280x720.png")
+            osx.press_key(hwnd, 0x1B)
             time.sleep(1.0)
-    finally:
-        stop_launcher(ctx, proc)
+            rows, row = layout or pairing_ui.LAYOUTS[0]
+            (bx, by), (rx, ry) = pairing_ui.menu_click_points(rect[2], rect[3], rows, row)
+            osx.click(rect[0] + bx, rect[1] + by)
+            time.sleep(1.0)
+            osx.click(rect[0] + rx, rect[1] + ry)
+            time.sleep(3.0)
+            window_shot(hwnd, "pin-gate-pairing-1280x720.png")
+            osx.press_key(hwnd, 0x1B)
+        finally:
+            stop_launcher(ctx, proc)
 
 
 STEPS = {"install": step_install, "mup-check": step_mup_check, "ten-minutes": step_ten_minutes, "city-weak": step_city_weak, "kill-hang": step_kill_hang,

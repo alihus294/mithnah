@@ -210,3 +210,37 @@ def x11_click(x, y):
 
 def x11_escape():
     subprocess.run(["xdotool", "key", "Escape"])
+
+
+def png_size(path):
+    """(width, height) from a PNG's header, or None."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+        if head[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        return struct.unpack(">II", head[16:24])
+    except OSError:
+        return None
+
+
+def window_screenshot(hwnd, path):
+    """The whole window as a PNG, taken with PrintWindow(PW_RENDERFULLCONTENT): it is the window's own size even when the desktop is smaller (a runner
+    desktop is 1024x768, a 1280x720 wall window is cropped by a desktop capture). Returns True when a file was written."""
+    if not IS_WINDOWS:
+        return False
+    ps = ("Add-Type -AssemblyName System.Drawing; "
+          "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class PW { "
+          "[DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f); "
+          "[DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr h, out RECT r); "
+          "public struct RECT { public int L, T, R, B; } }'; "
+          "$h = [IntPtr]%d; $r = New-Object PW+RECT; [void][PW]::GetWindowRect($h, [ref]$r); "
+          "$w = $r.R - $r.L; $ht = $r.B - $r.T; $bmp = New-Object System.Drawing.Bitmap $w, $ht; "
+          "$g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); [void][PW]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); "
+          "$bmp.Save('%s', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()" % (int(hwnd), path.replace("'", "''")))
+    try:
+        powershell(ps)
+    except Exception:
+        return False
+    return os.path.exists(path) and os.path.getsize(path) > 2000
