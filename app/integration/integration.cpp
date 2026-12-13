@@ -119,6 +119,7 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
 
     connect(launcher_.get(), &LauncherLink::quitRequested, window, [window] { window->quitNow(0); });
     connect(window, &shell::MainWindow::quitRequested, time_.get(), [this](int) {
+        quitting_ = true;   // ruling 142: from here the phone is told the screen is restarting
         if (phone_) phone_->stop();   // the phones hear that the wall goes, instead of waiting for a timeout
         time_->save();
     });
@@ -151,6 +152,7 @@ void Integration::startPhone(shell::FeatureHost& host) {
     d.library = &library->index();
     d.time = timeSource();
     d.contentDir = options_.contentDir;
+    d.restarting = [this] { return quitting_ || (updates_ && updates_->exiting()); };
     phone_ = std::make_unique<PhoneRemote>(d, options_.remote);
     phone_->start();
     if (options_.testHooks) {

@@ -67,6 +67,8 @@ public:
         const content::LibraryIndex* library = nullptr;
         time::TimeSource* time = nullptr;
         QString contentDir;
+        /// True while an update is armed or the app is exiting (ruling 142); empty: never.
+        std::function<bool()> restarting;
     };
     PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObject* parent = nullptr);
     ~PhoneRemote() override;
@@ -76,6 +78,8 @@ public:
     void stop();
 
     remote::RemoteServer& server() { return *server_; }
+    /// Ruling 142: an update is armed or the app is exiting (the server then refuses every change with reason "restarting").
+    bool restarting() const override;
     const CityTable& cities() const { return cities_; }
 
 private:

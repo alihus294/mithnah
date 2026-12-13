@@ -28,8 +28,11 @@ public:
     /// nullopt: not known (no valid date), the phone gets `busy`.
     virtual std::optional<HijriMonth> currentHijriMonth() const = 0;
 
-    /// False while remote changes must wait (onboarding, an update being applied): every mutating command gets `busy`.
+    /// False while remote changes must wait (onboarding): every mutating command gets `busy`.
     virtual bool acceptsRemoteChanges() const = 0;
+    /// True while an update is armed or the app is exiting (ruling 142): every mutating command gets `busy` with reason `restarting` and
+    /// the catalogue's sentence "the screen is restarting, try again in a minute".
+    virtual bool restarting() const = 0;
 };
 
 /// `text` made safe for a server-originated string of the schema: control characters dropped, cut to `maxCodePoints`.

@@ -130,6 +130,7 @@ private:
     bool painted_ = false;
     bool firewallOk_ = false;      ///< the rule is recorded (or --test-hooks without a record): the phone server may listen
     bool askingFirewall_ = false;
+    bool quitting_ = false;        ///< the window is quitting (any exit code)
     bool contentChecked_ = false;
     QStringList wallProblems_;
     QStringList contentProblems_;

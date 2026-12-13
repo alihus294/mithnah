@@ -17,6 +17,7 @@
 #include <unistd.h>
 #endif
 
+#include "errors/catalogue.h"
 #include "fake_wall.h"
 #include "remote/server/address_watch.h"
 #include "remote/server/protocol.h"
@@ -537,6 +538,22 @@ private slots:
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 1}})), QStringLiteral("library.result"));
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("state.get"))), QStringLiteral("state.snapshot"));
         QVERIFY(p.phone->waitFor(QStringLiteral("state.snapshot")).contains(QStringLiteral("rev")));
+    }
+
+    /// Ruling 142: an update armed or the app exiting: every mutating command is refused with the catalogue's reason; reads still answer.
+    void restartingWall() {
+        Wall w;
+        const Paired p = pair(w);
+        w->setRestarting(true);
+        const qint64 rev = w->state().rev();
+        for (const auto& [type, payload] : {std::pair<QString, QJsonObject>{QStringLiteral("tracker.open"), {}}, {QStringLiteral("announcement.set"), {{"text", "x"}}}}) {
+            const QJsonObject e = payloadOf(p.phone->ask(type, payload));
+            QCOMPARE(e.value(QStringLiteral("code")).toString(), QStringLiteral("busy"));
+            QCOMPARE(e.value(QStringLiteral("reason")).toString(), QStringLiteral("restarting"));
+            QCOMPARE(e.value(QStringLiteral("messageAr")).toString(), errors::describe(std::string("update.restarting")).title);
+        }
+        QCOMPARE(w->state().rev(), rev);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("state.get"))), QStringLiteral("state.snapshot"));
     }
 
     // Phase 7: config.json held by another program is "busy" for the phone, a full disk is a fault; neither changes the wall, and the

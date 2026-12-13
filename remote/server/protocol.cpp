@@ -1,5 +1,6 @@
 #include "remote/server/protocol.h"
 
+#include "errors/catalogue.h"
 #include "remote/server/schema_validator.h"
 #include "remote/server/strict_json.h"
 
@@ -49,6 +50,7 @@ const char* reasonName(ErrorReason reason) {
     switch (reason) {
         case ErrorReason::None: return nullptr;
         case ErrorReason::HijriMonthEdge: return "hijri_month_edge";
+        case ErrorReason::Restarting: return "restarting";
     }
     return nullptr;
 }
@@ -58,6 +60,7 @@ QString messageAr(ErrorReason reason) {
         case ErrorReason::None: return QString();
         case ErrorReason::HijriMonthEdge:
             return QStringLiteral("التصحيح الحالي نقل التاريخ إلى الشهر المجاور، فلا يُغيَّر من الهاتف اليوم. غيّره من إعدادات الشاشة.");
+        case ErrorReason::Restarting: return errors::describe(std::string("update.restarting")).title;
     }
     return QString();
 }

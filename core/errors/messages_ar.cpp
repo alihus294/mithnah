@@ -316,6 +316,10 @@ std::vector<Entry> buildEntries() {
     add("update.needs_attention", 9127, QStringLiteral("التحديث يحتاج إلى متابعة"),
         QStringLiteral("فشل تثبيت التحديث ثلاث مرات متتالية فتوقّف التطبيق عن المحاولة. اضغط «افحص الآن» لإعادة المحاولة، أو ثبّت التحديث من فلاش. التطبيق الحالي يعمل كما هو."));
 
+    // 7-INT (ruling 142): the phone's command arrived while an update is armed or the app is exiting
+    add("update.restarting", 9128, QStringLiteral("الشاشة تُعيد التشغيل الآن، حاول بعد دقيقة."),
+        QStringLiteral("يعود التحكم من الهاتف بعد أن تعمل الشاشة من جديد."));
+
     // The message for a code nobody wrote an entry for. Looked up by the reserved code "unknown".
     add("unknown", 9000, QStringLiteral("حدث خطأ غير متوقّع"),
         QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم وأعطهم رمز الدعم."));

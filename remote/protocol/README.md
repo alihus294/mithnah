@@ -158,7 +158,7 @@ An `auth.resume` whose token matches no record always gets `auth_failed`. The se
 6. Type: `auth.*` → `already_authenticated`; a reserved wall-only name (section 5) → `wall_only`; any other non-client type → `unknown_type`.
 7. Per-type rate bucket (7.2): `rate_limited`.
 8. Payload against the schema: `invalid_payload` with `field`.
-9. Wall cannot take remote changes now (mutating commands only): `busy`.
+9. Wall cannot take remote changes now (mutating commands only): `busy`; with `reason: "restarting"` while an update is armed or the app is exiting (ruling 142).
 10. State preconditions: `no_deck`, `tracker_closed`.
 11. Staleness: `ifRev` stale or `forMonth` not current → `conflict` with `currentRev`.
 12. Command-specific checks: `not_found`, `confirm_required`, `time_too_early`.
@@ -212,7 +212,7 @@ Close codes: 1000 normal; 1001 server shutdown (after `session.closing {reason:"
 
 `ifRev` (optional on navigation and tracker steps): if the command's topic (slideshow or tracker) changed after revision `ifRev` (its last change has a `rev` greater than `ifRev`), the command is not executed and the reply is `conflict` with `currentRev` (the `rev` of that topic's last change). This replaces the old 409 path. A phone that acts on a stale screen, for example CLOSE after someone else opened a new deck, gets the fresh state instead of a surprise.
 
-Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding, an update being applied), every mutating command gets `busy`.
+Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding; an update armed or the app exiting, with `reason: "restarting"`), every mutating command gets `busy`.
 
 ### 4.2 Wall to phone (`$defs/ServerType`)
 
@@ -294,7 +294,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set. `reason: "hijri_month_edge"` when an active correction moved the shown day into the neighbouring month and the phone sent that month: `messageAr` then says the correction is changed at the wall's own settings that day (ruling 117) | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding, update applying), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
+| `busy` | Wall cannot take remote changes now (onboarding; an update armed or the app exiting: `reason: "restarting"`, `messageAr` "the screen is restarting, try again in a minute", ruling 142), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |

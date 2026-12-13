@@ -151,6 +151,8 @@ std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
     return inputs(&in) ? correctionMonth(in) : std::nullopt;
 }
 
+bool PhoneRemote::restarting() const { return d_.restarting && d_.restarting(); }
+
 bool PhoneRemote::acceptsRemoteChanges() const { return !d_.host->overlays().isOpen(QString::fromLatin1(shell::ids::kOnboarding)); }
 
 void PhoneRemote::tellAboutEviction(const QString& deviceName) {

@@ -50,6 +50,8 @@ public:
     QJsonObject dashboard() const override;
     std::optional<remote::HijriMonth> currentHijriMonth() const override;
     bool acceptsRemoteChanges() const override { return accepting_; }
+    bool restarting() const override { return restarting_; }
+    void setRestarting(bool on) { restarting_ = on; }
 
     void setAccepting(bool on) { accepting_ = on; }
     void setClockWarning(const QString& w) { clockWarning_ = w; }
@@ -71,6 +73,7 @@ private:
     QElapsedTimer steady_;
     qint64 steadyShiftMs_ = 0;
     bool accepting_ = true;
+    bool restarting_ = false;
     QString clockWarning_ = QStringLiteral("none");
     time::MemoryTimeStore timeStore_;
     slideshowtest::LinePaginator paginator_{2};

@@ -10,7 +10,6 @@
 #include "errors/catalogue.h"
 #include "remote/protocol/time_sync_reply.h"
 #include "remote/server/wire.h"
-#include "security/pin.h"
 
 Q_DECLARE_LOGGING_CATEGORY(lcRemote)
 
@@ -156,6 +155,12 @@ void RemoteServer::authedText(ConnectionId id, const QString& text) {
         return;
     }
     // 9
+    if (entry->mutating && deps_.wall.restarting()) {
+        ErrorExtras x;
+        x.reason = ErrorReason::Restarting;
+        sendError(id, ErrorCode::Busy, frame.id, x);
+        return;
+    }
     if (entry->mutating && !deps_.wall.acceptsRemoteChanges()) {
         sendError(id, ErrorCode::Busy, frame.id);
         return;

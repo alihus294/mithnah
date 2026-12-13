@@ -72,10 +72,13 @@ private slots:
             else QVERIFY(a.win().overlays()->open(screen));
             QVERIFY(a.win().overlays()->isOpen(screen));
         }
-        a.integration->updates()->tick();
         const int code = staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart;
+        QTRY_VERIFY(a.integration->phone());
+        QVERIFY(!a.integration->phone()->restarting());   // ruling 142: not before
+        a.integration->updates()->tick();
         if (screen.isEmpty()) {
             QCOMPARE(a.exits, std::vector<int>{code});
+            QVERIFY(a.integration->phone()->restarting());   // from the arming on, the phone is told the screen is restarting
             return;
         }
         QCOMPARE(a.exits, std::vector<int>());

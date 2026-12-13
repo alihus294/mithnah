@@ -93,6 +93,8 @@ public:
     void stageFromUsb(const QString& mupPath);
 
     const UpdateLedger& ledger() const { return ledger_; }
+    /// An update was armed (exit 75) or the weekly restart began (exit 76): nothing may change any more in this run.
+    bool exiting() const { return exiting_; }
     /// What a package must pass here (for the USB scan): the trusted keys, the installed version, the delta base, bad-versions.txt.
     update::VerifyContext verifyContext() const;
     /// Something is staged and waits for a quiet moment.

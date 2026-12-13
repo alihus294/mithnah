@@ -29,6 +29,7 @@ QString messageAr(ErrorCode code);
 enum class ErrorReason {
     None,
     HijriMonthEdge,   ///< hijri.correction.set: the active correction moved the shown day into the neighbouring month (ruling 117)
+    Restarting,       ///< busy: an update is armed or the app is exiting (ruling 142); messageAr is catalogue entry update.restarting
 };
 /// The wire name of error.reason; null for None.
 const char* reasonName(ErrorReason reason);
