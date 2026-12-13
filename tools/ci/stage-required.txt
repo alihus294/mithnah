@@ -22,6 +22,7 @@ app/content/data/cities.json
 app/content/data/marjas.json
 app/content/data/display-order.json
 app/content/data/aliases.json
+app/content/data/countries-ar.json
 app/content/data/tasbih.json
 app/content/data/auto-content.json
 app/content/tz/manifest.json

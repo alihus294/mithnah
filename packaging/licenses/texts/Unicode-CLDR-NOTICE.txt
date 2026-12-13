@@ -1,14 +1,15 @@
 Unicode CLDR - notice
 =====================
 
-The Arabic country names of Mithnah (the country-name table in app\content\data) come from
-the Unicode Common Locale Data Repository (CLDR), release 46, Arabic territory names
-(main/ar/territories.json).
+The Arabic country names of Mithnah (app\content\data\countries-ar.json) come from the
+Unicode Common Locale Data Repository (CLDR), release 46.0: the Arabic territory names,
+cldr-localenames-full/main/ar/territories.json of
+https://github.com/unicode-org/cldr-json (tag 46.0.0).
 
   Copyright (c) 2004-2024 Unicode, Inc. Data files and software: Unicode License V3
   (SPDX Unicode-3.0). The full licence text, which has to accompany the data, is in
   Unicode-License-V3.txt in this folder.
 
-Changes made: only the territories that the bundled place list uses were taken, and they are
-written in the compact format of the table. The source is the CLDR JSON file named above
-(territories.json of CLDR 46).
+Changes made: the names were converted into a table keyed by the two-letter country code
+(tools/content/build-countries.py in the project source code, which also records the URL and
+the SHA-256 of the CLDR file in tools/content/cldr-sources.json).
