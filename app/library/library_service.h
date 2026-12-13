@@ -71,12 +71,15 @@ struct ServiceDeps {
     appstate::AppState* state = nullptr;
     const slideshow::Paginator* paginator = nullptr;   ///< for page counts on the cards (the same one AppState uses)
     QString dataDir;
+    storage::FileOps* fileOps = nullptr;   ///< the export of the own items is written through this (ruling 119); null: the real file system
 };
 
 class LibraryService : public QObject {
     Q_OBJECT
 public:
     LibraryService(ServiceDeps deps, ContentPaths paths, QObject* parent = nullptr);
+    /// Tests: where the export is written (null: the real file system).
+    void setFileOps(storage::FileOps* ops) { d_.fileOps = ops; }
     ~LibraryService() override;
 
     /// The service of this window (a child of it), or nullptr when the library feature is not built in.

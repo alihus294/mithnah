@@ -542,6 +542,31 @@ private slots:
         lib()->importFile();
         QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
     }
+    void aFailedExportLeavesAnEarlierFileWholeAndNoHalfFile() {   // ruling 119: the export goes through FileOps
+        startWall();
+        QVERIFY(svc().addCustom(0, QStringLiteral("دعاء أول"), QStringLiteral("مصدر"), QStringLiteral("نص أول")).ok());
+        storage::MemoryFileOps mem;
+        svc().setFileOps(&mem);
+        const QString out = f.dir.path() + QStringLiteral("/export-mem.json");
+        QVERIFY(svc().exportToFile(out).ok());
+        QVERIFY(mem.exists(out));          // through the seam, not beside it
+        QVERIFY(!QFile::exists(out));
+        const QByteArray first = mem.readAll(out).value();
+        QVERIFY(svc().addCustom(0, QStringLiteral("دعاء ثان"), QString(), QStringLiteral("نص ثان")).ok());
+        const storage::MemoryFileOps::Op ops[] = {storage::MemoryFileOps::Op::Create, storage::MemoryFileOps::Op::Write, storage::MemoryFileOps::Op::Flush,
+                                                   storage::MemoryFileOps::Op::Close, storage::MemoryFileOps::Op::Replace};
+        for (int i = 0; i < 5; ++i) {
+            mem.injectFailure(ops[i], QString(), storage::kErrIo, 1000);
+            const common::Status st = svc().exportToFile(out);
+            mem.clearFailures();
+            QVERIFY2(!st.ok(), qPrintable(QString::number(i)));
+            QVERIFY2(mem.readAll(out).value() == first, qPrintable(QString::number(i)));   // the earlier export, whole
+            for (const QString& p : mem.paths()) QVERIFY2(!p.endsWith(QLatin1String(".tmp")), qPrintable(p));
+        }
+        QVERIFY(svc().exportToFile(out).ok());
+        QVERIFY(mem.readAll(out).value() != first);
+        svc().setFileOps(nullptr);
+    }
     void importsTheOldFixtures() {
         startWall();
         const QString v2 = QStringLiteral(MITHNAH_SOURCE_ROOT "/tests/fixtures/legacy/custom/export-v2.json");

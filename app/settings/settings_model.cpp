@@ -18,6 +18,7 @@
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
+#include "library/atomic_write.h"
 #include "library/content_paths.h"
 #include "library/library_service.h"
 #include "settings/restore_marker.h"
@@ -697,7 +698,7 @@ common::Status SettingsModel::setLogo(const QString& pngFile) {
     if (bytes.size() < 8 || bytes.left(8) != QByteArray(magic, 8)) return fail(codes::kLogoNotPng, "not a PNG");
     QDir().mkpath(env_.dataDir);
     // the atomic, synced write (ruling 119): a failure leaves the old logo whole
-    if (!writeFileAtomically(ops(), logoPath(), bytes).ok()) return fail(codes::kFile, "cannot write the logo");
+    if (!library::writeFileAtomically(ops(), logoPath(), bytes).ok()) return fail(codes::kFile, "cannot write the logo");
     return common::Status();
 }
 
@@ -728,7 +729,7 @@ common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     if (!QFileInfo(dir).isDir()) return common::Result<QString>::failure(codes::kFile, "destination folder missing");
     QString path = dir + QStringLiteral("/mithnah-settings-") + stamp + QStringLiteral(".json");
     // the atomic, synced write (ruling 119): a failed export never leaves a half file, and an earlier file of the same name stays whole
-    if (!writeFileAtomically(ops(), path, bytes).ok()) return common::Result<QString>::failure(codes::kFile, "cannot write the export");
+    if (!library::writeFileAtomically(ops(), path, bytes).ok()) return common::Result<QString>::failure(codes::kFile, "cannot write the export");
     return path;
 }
 
@@ -833,19 +834,22 @@ common::Status SettingsModel::finishImport(Config next, std::optional<library::L
     // then says the restore did not finish and the operator runs it again. Only a restore of the own items needs it: the config alone is one
     // atomic write.
     std::optional<library::LibraryService::BackupData> before;
+    // A marker already there is an earlier restore that did not finish: the state "before" is a half state, and putting it back is not a
+    // whole state. Then a failure of this run leaves the marker, whatever the put-back did.
+    const bool markerWasThere = libraryData && restoreMarkerPresent(ops(), env_.dataDir);
     if (libraryData) {
         if (!writeRestoreMarker(ops(), env_.dataDir).ok()) return fail(codes::kImportMarker, "cannot write the restore marker");
         bool rolledBack = false;
         auto done = env_.library->restoreBackup(*libraryData, &rolledBack);
         if (!done.ok()) {
-            if (rolledBack) removeRestoreMarker(ops(), env_.dataDir);
+            if (rolledBack && !markerWasThere) removeRestoreMarker(ops(), env_.dataDir);
             return done.error();
         }
         before = std::move(done).value();
     }
     const auto r = env_.config->replaceAll(next, config::Origin::Import);
     if (!r.ok()) {
-        if (before && env_.library->putBackBackup(*before).ok()) removeRestoreMarker(ops(), env_.dataDir);
+        if (before && env_.library->putBackBackup(*before).ok() && !markerWasThere) removeRestoreMarker(ops(), env_.dataDir);
         return common::Status::failure(r.error().code, r.error().message);
     }
     if (libraryData) removeRestoreMarker(ops(), env_.dataDir);

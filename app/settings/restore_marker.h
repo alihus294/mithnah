@@ -33,9 +33,4 @@ common::Status writeRestoreMarker(storage::FileOps& ops, const QString& dataDir)
 /// Removes the marker; false when it is still there afterwards (then the wall keeps asking for a second run, which is safe).
 bool removeRestoreMarker(storage::FileOps& ops, const QString& dataDir);
 
-/// Replaces `path` with `bytes` the atomic, synced way (ruling 119): a temp file beside it is written, flushed and closed, renamed over
-/// `path`, and the folder is synced. On any failure the old `path` is untouched (the temp file is removed, best effort) and the status
-/// carries the failing step's error. One try, no retry: the person sees the error and tries again.
-common::Status writeFileAtomically(storage::FileOps& ops, const QString& path, const QByteArray& bytes);
-
 }  // namespace mithnah::settings

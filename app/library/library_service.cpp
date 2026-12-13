@@ -1,11 +1,12 @@
 #include "library/library_service.h"
 
+#include "library/atomic_write.h"
+
 #include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <algorithm>
 
@@ -287,10 +288,9 @@ QByteArray LibraryService::exportBytes() const {
 }
 
 common::Status LibraryService::exportToFile(const QString& path) {
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return common::Error{storage::kErrIo, "cannot open export file"};
-    f.write(exportBytes());
-    if (!f.commit()) return common::Error{storage::kErrIo, "cannot write export file"};
+    // the atomic, synced write (ruling 119): a failed export leaves an earlier file of the same name whole and no half file
+    storage::FileOps& ops = d_.fileOps ? *d_.fileOps : storage::platformFileOps();
+    if (!writeFileAtomically(ops, path, exportBytes()).ok()) return common::Error{storage::kErrIo, "cannot write export file"};
     return common::Status::success();
 }
 

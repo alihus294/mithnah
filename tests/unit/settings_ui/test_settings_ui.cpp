@@ -1731,13 +1731,34 @@ private slots:
         QVERIFY(!restoreMarkerPresent(mem, r.f.dir.path()));
     }
 
+    void aMarkerLeftByAnEarlierCutStaysWhenTheNextRestoreFailsCleanly() {
+        storage::MemoryFileOps mem;
+        BackupRig r;
+        r.f.startSettingsWithLibrary(repoContent(), &mem);
+        r.lib = library::LibraryService::find(&r.f.win());
+        r.addItem(0, "قبل");
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        QVERIFY(writeRestoreMarker(mem, r.f.dir.path()).ok());   // an earlier restore was cut: the marker is there and the state is half
+        // this run fails cleanly at the settings write and puts the (half) state back: that is not a whole state, so the marker must stay
+        mem.injectFailure(storage::MemoryFileOps::Op::Replace, r.f.dir.path() + QLatin1String("/config.json"), storage::kErrIo, 1000);
+        QVERIFY(!m.importConfig(path.value()).ok());
+        mem.clearFailures();
+        QVERIFY(restoreMarkerPresent(mem, r.f.dir.path()));
+        // and the run after that, which goes through, takes it away
+        QVERIFY(m.importConfig(path.value()).ok());
+        QVERIFY(!restoreMarkerPresent(mem, r.f.dir.path()));
+    }
+
     // A power cut after every step of the restore (the marker, the three writes and what lies between them). Whatever disk state the cut leaves,
     // when ANY of the three files has changed the marker is there too; the backup file itself is never touched; and the restore run again
     // completes and takes the marker away.
     void aCutAfterAnyStepOfTheRestoreLeavesTheMarkerAndAFullRestoreRemovesIt() {
         const QStringList files = {QStringLiteral("/custom-content.json"), QStringLiteral("/ui-prefs.json"), QStringLiteral("/config.json")};
         QByteArray afterBytes[3];   // what the three files hold when the restore has gone through (the first, uncut round)
-        int cutsWithMarker = 0;
+        bool sawMarkerBeforeAnyWrite = false, sawAfterFirstWrite = false, sawAfterSecondWrite = false, sawAfterLastWrite = false;
         bool finished = false;
         for (int k = -1; k < 400 && !finished; k += (k < 0 ? 1 : 3)) {   // k = -1: no cut; then a cut every third step (a restore is about sixty steps, a write a dozen)
             storage::MemoryFileOps mem;
@@ -1782,23 +1803,32 @@ private slots:
                 finished = true;
                 break;
             }
-            bool markerSeen = false;
-            for (const auto& disk : mem.powerCutStates(64)) {
-                bool changed = false;
-                for (int i = 0; i < 3; ++i) changed = changed || bytesOf(*disk, files[i]) != beforeBytes[i];
+            const auto states = mem.powerCutStates(20000);
+            QVERIFY2(states.size() < 20000, "the list of cut states was not cut short");
+            for (const auto& disk : states) {
+                const bool customNew = bytesOf(*disk, files[0]) != beforeBytes[0];
+                const bool prefsNew = bytesOf(*disk, files[1]) != beforeBytes[1];
+                const bool configNew = bytesOf(*disk, files[2]) != beforeBytes[2];
+                const bool changed = customNew || prefsNew || configNew;
                 // the settings are the LAST write: when they are the new ones, the restore is complete (the other two carry ids that differ per run)
                 const bool whole = bytesOf(*disk, files[2]) == afterBytes[2];
                 const bool marker = restoreMarkerPresent(*disk, r.f.dir.path());
-                markerSeen = markerSeen || marker;
                 // changed files and no marker is only right when the restore is complete (all three new): the marker's removal had reached the disk
                 QVERIFY2(!changed || marker || whole, qPrintable(QStringLiteral("cut after step %1: a half restore without a marker").arg(k)));
                 const auto b = disk->readAll(path.value());
                 QVERIFY2(b.ok() && b.value() == exported, qPrintable(QStringLiteral("cut after step %1: the backup file changed").arg(k)));
+                if (marker && customNew && !prefsNew && !configNew) sawAfterFirstWrite = true;
+                if (marker && customNew && prefsNew && !configNew) sawAfterSecondWrite = true;
+                if (marker && !changed) sawMarkerBeforeAnyWrite = true;
+                if (marker && configNew) sawAfterLastWrite = true;
             }
-            cutsWithMarker += markerSeen ? 1 : 0;
         }
         QVERIFY2(finished, "the restore was never completed within the steps tried");
-        QVERIFY2(cutsWithMarker >= 3, "the marker survived cuts after each of the three writes");
+        // the cut states with the marker: before the first write, after the first (own items), after the second (favourites), after the last (settings)
+        QVERIFY2(sawMarkerBeforeAnyWrite, "a cut after the marker and before any write");
+        QVERIFY2(sawAfterFirstWrite, "a cut after the own items were written");
+        QVERIFY2(sawAfterSecondWrite, "a cut after the favourites were written");
+        QVERIFY2(sawAfterLastWrite, "a cut after the settings were written, before the marker was removed");
     }
 
     // ---- ruling 119: the logo and the exports go through FileOps (atomic, synced) -------------------------------------------------------
