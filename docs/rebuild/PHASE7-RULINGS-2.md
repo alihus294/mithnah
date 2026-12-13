@@ -245,3 +245,18 @@ I ruled from your summary; I did not open `CR-1c.md`.
 102. **(4) Yes,** the consecutive count for `staging.incomplete` goes in the same increment.
 
 103. **Owner: F7-B continued, now. Re-check: the same reviewer once more, on these fixes only.** It keeps its probes and context, so it is the cheapest check, and ruling 100 is a dark-wall path I do not want to leave until CR-2. This must land before 7-INT commit 3.
+
+# Rulings 104–106
+
+I ruled from your summary; I did not open `wave2d-F7-A.md`.
+
+104. **(1) Yes, order changed:** the correction-unconfirmed question and the clock-date question come first, the zone-offset warning after. A wrong time matters more than a zone mismatch.
+     - Owner: U1 for `app/wall/wall_model.cpp`.
+     - `app/integration/phone_dashboard.cpp` is a seam file, so 7-INT makes the same change there in commit 3.
+     - One shared test fixes the order for both.
+
+105. **(2) Yes, a visible warning when there is no time source,** with a test; owner U1. Two additions:
+     - That state is a broken install, so the app must not report healthy in it. This already follows from the healthy definition (`content/tz` loaded); 7-INT confirms it with a test in commit 3.
+     - The warning text tells the operator to reinstall or call support, since nothing in settings can fix it.
+
+106. **Accepted:** deleting every `time.json*` looks like a first run. It needs deliberate deletion.
