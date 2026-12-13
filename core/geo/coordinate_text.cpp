@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
 
 namespace mithnah::geo {
 
@@ -16,6 +17,8 @@ namespace {
 using Answer = common::Result<LatLng>;
 
 Answer fail(const char* code, const std::string& why) { return common::Error{code, why}; }
+
+constexpr int kMaxInputChars = 512;  // after trimming; a map link with every parameter stays well below it
 
 const QString kOlcAlphabet = QStringLiteral("23456789CFGHJMPQRVWX");
 
@@ -160,7 +163,10 @@ std::optional<Answer> fromDms(const QString& t) {
     for (QRegularExpressionMatchIterator it = re.globalMatch(t); it.hasNext();) {
         const QRegularExpressionMatch m = it.next();
         ++count;
-        double v = m.captured(1).toDouble() + m.captured(2).toDouble() / 60.0 + m.captured(3).toDouble() / 3600.0;
+        const double minutes = m.captured(2).toDouble();
+        const double seconds = m.captured(3).toDouble();
+        if (minutes >= 60 || seconds >= 60) return fail(errors::kOutOfRange, "minutes and seconds are below 60");
+        double v = m.captured(1).toDouble() + minutes / 60.0 + seconds / 3600.0;
         const QChar h = m.captured(4).at(0).toUpper();
         if (h == QLatin1Char('S') || h == QLatin1Char('W')) v = -v;
         if (h == QLatin1Char('N') || h == QLatin1Char('S')) lat = v;
@@ -196,6 +202,9 @@ Answer fromNumbers(const QString& t) {
     if (isLng(a.hemi) || isLat(b.hemi)) std::swap(a, b);  // "49.58E 25.36N"
     if ((!a.hemi.isNull() && !isLat(a.hemi)) || (!b.hemi.isNull() && !isLng(b.hemi)))
         return fail(errors::kNoCoordinates, "hemisphere letters do not name one latitude and one longitude");
+    // A minus sign and a hemisphere letter on one number say the direction twice; refuse rather than guess which one is meant.
+    if ((!a.hemi.isNull() && a.v < 0) || (!b.hemi.isNull() && b.v < 0))
+        return fail(errors::kNoCoordinates, "a minus sign together with a hemisphere letter");
     double lat = a.v;
     double lng = b.v;
     if (a.hemi == QLatin1Char('S')) lat = -std::fabs(lat);
@@ -253,6 +262,7 @@ Answer decodePlusCode(const QString& input) {
 Answer parseCoordinateText(const QString& text) {
     const QString t = normalised(text);
     if (t.isEmpty()) return fail(errors::kEmpty, "nothing pasted");
+    if (t.size() > kMaxInputChars) return fail(errors::kTooLong, "pasted text longer than " + std::to_string(kMaxInputChars) + " characters");
     const QString lower = t.toLower();
     if (lower.startsWith(QLatin1String("geo:"))) return fromGeoUri(t);
     static const QRegularExpression linkLike(

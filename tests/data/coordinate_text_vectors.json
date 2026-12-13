@@ -320,6 +320,48 @@
       "input": "25.36467E 49.58764E",
       "error": "geo.no_coordinates",
       "note": "two longitudes"
+    },
+    {
+      "input": "-40.7128 N, 74.0060 W",
+      "error": "geo.no_coordinates",
+      "note": "minus sign and hemisphere letter on one number"
+    },
+    {
+      "input": "40.7128 N, -74.0060 W",
+      "error": "geo.no_coordinates"
+    },
+    {
+      "input": "-40.7128, -74.0060",
+      "lat": -40.7128,
+      "lng": -74.006,
+      "note": "minus signs without letters are fine"
+    },
+    {
+      "input": "25°61'52.8\"N 49°35'15.5\"E",
+      "error": "geo.out_of_range",
+      "note": "DMS minutes of 60 or more"
+    },
+    {
+      "input": "25°21'60\"N 49°35'15.5\"E",
+      "error": "geo.out_of_range",
+      "note": "DMS seconds of 60 or more"
+    },
+    {
+      "input": "25°21'59.9\"N 49°35'15.5\"E",
+      "lat": 25.36663888888889,
+      "lng": 49.58763888888889,
+      "note": "seconds just below 60"
+    },
+    {
+      "input": "25.36467, 49.58764                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "trailing spaces are trimmed before the length cap"
+    },
+    {
+      "input": "https://www.google.com/maps?q=25.36467,49.58764&x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "geo.too_long",
+      "note": "more than 512 characters after trimming"
     }
   ]
 }

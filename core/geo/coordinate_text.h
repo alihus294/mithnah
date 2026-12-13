@@ -14,7 +14,9 @@
 // Refused, each with its own code (core/errors/messages_ar.cpp says it plainly to the operator):
 //   - short links that need the internet to resolve (maps.app.goo.gl, goo.gl, g.co, bit.ly, osm.org/go, maps.apple, ...): short_link;
 //   - short plus codes (fewer than eight digits before '+'; they need a reference place): short_plus_code;
-//   - text or a link with no coordinates in it: no_coordinates; numbers outside latitude/longitude range: out_of_range.
+//   - text or a link with no coordinates in it, or a minus sign beside a hemisphere letter ("-40.7 N"): no_coordinates;
+//   - numbers outside latitude/longitude range, or DMS minutes or seconds of 60 or more: out_of_range;
+//   - more than 512 characters after trimming: too_long.
 #pragma once
 
 #include <QString>
@@ -29,6 +31,7 @@ constexpr const char* kShortLink = "geo.short_link";
 constexpr const char* kShortPlusCode = "geo.short_plus_code";
 constexpr const char* kNoCoordinates = "geo.no_coordinates";
 constexpr const char* kOutOfRange = "geo.out_of_range";
+constexpr const char* kTooLong = "geo.too_long";
 }  // namespace errors
 
 struct LatLng {

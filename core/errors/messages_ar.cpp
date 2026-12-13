@@ -110,6 +110,8 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("انسخ الرمز كاملاً: ثمانية أحرف قبل علامة الزائد، أو انسخ الإحداثيات بدلاً منه."));
     add("geo.no_coordinates", 4204, QStringLiteral("لا توجد إحداثيات فيما أُلصق"),
         QStringLiteral("انسخ الإحداثيات أو رابط الموقع من تطبيق الخرائط، أو اختر القرية من القائمة."));
+    add("geo.too_long", 4206, QStringLiteral("النص الملصق طويل جداً"),
+        QStringLiteral("انسخ الإحداثيات أو رابط الموقع وحده، بلا كلام قبله أو بعده."));
     add("geo.out_of_range", 4205, QStringLiteral("الإحداثيات خارج حدود الأرض"),
         QStringLiteral("قد يكون النسخ ناقصاً أو فيه رقم زائد. انسخ الإحداثيات من جديد."));
     const QString regionsTitle = QStringLiteral("ملف المناطق وطرق الحساب تالف");

@@ -409,6 +409,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"geo.short_plus_code", 4203},
         {"geo.no_coordinates", 4204},
         {"geo.out_of_range", 4205},
+        {"geo.too_long", 4206},
         {"events.json_invalid", 5001},
         {"events.read_failed", 5002},
         {"events.field_invalid", 5003},
