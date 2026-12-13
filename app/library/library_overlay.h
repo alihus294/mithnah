@@ -43,6 +43,8 @@ public:
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
     const shell::KeyMap* keyMap() const override { return &keys_; }
+    /// The key table, for the help screen while the library is closed (the live map is a copy of it).
+    static const shell::KeyMap& helpKeys();
     bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;
     bool requestClose() override;
@@ -118,6 +120,7 @@ private:
     void selectKey(const QString& key);
     void moveSelection(int delta, bool absolute = false, int target = 0);
     void queuePageCounts();
+    void dropOwnPageCounts();   // after an edit or a delete: the cached count of an own item is stale
     void computeNextPageCount();
     void applyQuery();
     void toast(const QString& key, const QString& title);

@@ -45,21 +45,6 @@ void drawStar(QPainter* p, const QRectF& r, bool filled, const QColor& c) {
     p->setBrush(filled ? QBrush(c) : QBrush(Qt::NoBrush));
     p->drawPath(path);
 }
-void drawPencil(QPainter* p, const QRectF& r, const QColor& c) {
-    p->setPen(QPen(c, std::max(2.0, r.width() / 12), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p->setBrush(Qt::NoBrush);
-    p->drawLine(QPointF(r.left() + r.width() * 0.2, r.bottom() - r.height() * 0.2), QPointF(r.right() - r.width() * 0.2, r.top() + r.height() * 0.2));
-    p->drawLine(QPointF(r.left() + r.width() * 0.2, r.bottom() - r.height() * 0.2), QPointF(r.left() + r.width() * 0.2, r.bottom() - r.height() * 0.38));
-    p->drawLine(QPointF(r.left() + r.width() * 0.2, r.bottom() - r.height() * 0.2), QPointF(r.left() + r.width() * 0.38, r.bottom() - r.height() * 0.2));
-}
-void drawBin(QPainter* p, const QRectF& r, const QColor& c) {
-    p->setPen(QPen(c, std::max(2.0, r.width() / 12), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p->setBrush(Qt::NoBrush);
-    const QRectF body(r.left() + r.width() * 0.27, r.top() + r.height() * 0.32, r.width() * 0.46, r.height() * 0.5);
-    p->drawRect(body);
-    p->drawLine(QPointF(r.left() + r.width() * 0.2, r.top() + r.height() * 0.26), QPointF(r.right() - r.width() * 0.2, r.top() + r.height() * 0.26));
-    p->drawLine(QPointF(r.center().x() - r.width() * 0.1, r.top() + r.height() * 0.18), QPointF(r.center().x() + r.width() * 0.1, r.top() + r.height() * 0.18));
-}
 void drawCross(QPainter* p, const QRectF& r, const QColor& c) {
     p->setPen(QPen(c, std::max(3.0, r.width() / 10), Qt::SolidLine, Qt::RoundCap));
     const QRectF q = r.adjusted(r.width() * 0.3, r.height() * 0.3, -r.width() * 0.3, -r.height() * 0.3);
@@ -110,6 +95,7 @@ LibraryOverlay::LibraryOverlay(LibraryService* service, theme::ThemeController* 
     connect(&pageTimer_, &QTimer::timeout, this, [this] { computeNextPageCount(); });
     connect(service_, &LibraryService::changed, this, [this] {
         today_ = service_->todaysDua();
+        dropOwnPageCounts();   // an edited own item keeps its key but not its page count
         rebuild();
     });
     connect(theme_, &theme::ThemeController::changed, this, [this] {
@@ -118,22 +104,7 @@ LibraryOverlay::LibraryOverlay(LibraryService* service, theme::ThemeController* 
         rebuild();
     });
 
-    // RTL: Left means "next tab" (the first tab is at the right edge).
-    keys_.add({Qt::Key_Up}, QStringLiteral("up"), QStringLiteral("السابق في القائمة"));
-    keys_.add({Qt::Key_Down}, QStringLiteral("down"), QStringLiteral("التالي في القائمة"));
-    keys_.add({Qt::Key_PageUp}, QStringLiteral("pgup"), QStringLiteral("صفحة للأعلى"));
-    keys_.add({Qt::Key_PageDown}, QStringLiteral("pgdn"), QStringLiteral("صفحة للأسفل"));
-    keys_.add({Qt::Key_Home}, QStringLiteral("home"), QStringLiteral("أول القائمة"));
-    keys_.add({Qt::Key_End}, QStringLiteral("end"), QStringLiteral("آخر القائمة"));
-    keys_.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("open"), QStringLiteral("فتح العنصر المحدّد"));
-    keys_.add({Qt::Key_Left}, QStringLiteral("tab-next"), QStringLiteral("التبويب التالي"));
-    keys_.add({Qt::Key_Right}, QStringLiteral("tab-prev"), QStringLiteral("التبويب السابق"));
-    keys_.add({Qt::Key_D}, QStringLiteral("favourite"), QStringLiteral("إضافة أو إزالة من المفضّلة"), Qt::ControlModifier);
-    keys_.add({Qt::Key_N}, QStringLiteral("new"), QStringLiteral("إضافة عنصر جديد"), Qt::ControlModifier);
-    keys_.add({Qt::Key_F2}, QStringLiteral("edit"), QStringLiteral("تعديل العنصر المحدّد"));
-    keys_.add({Qt::Key_Delete}, QStringLiteral("delete"), QStringLiteral("حذف العنصر المحدّد"));
-    keys_.add({Qt::Key_Slash}, QStringLiteral("search"), QStringLiteral("البحث"));
-    keys_.add({Qt::Key_F}, QStringLiteral("search"), QStringLiteral("البحث"), Qt::ControlModifier);
+    keys_ = helpKeys();
 
     restyleSearch();
 }
@@ -259,11 +230,15 @@ LibraryOverlay::Parts LibraryOverlay::parts(const QRect& row, bool custom) const
     int x = row.right() - pad;
     p.star = QRect(x - icon, row.top() + pad, icon, icon);
     x = p.star.left() - pad;
-    const int pagesW = static_cast<int>(m.px(260));
+    const int pagesW = static_cast<int>(m.px(200));
     int leftEdge = row.left() + pad;
     if (custom) {
-        p.del = QRect(leftEdge, row.top() + pad, icon, icon);
-        p.edit = QRect(p.del.right() + pad, row.top() + pad, icon, icon);
+        // «حذف» and «تعديل» are words (decision 7), as wide as the word needs plus room, and as tall as the row allows
+        const QFontMetrics fm(text::makeFont(text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)))));
+        const auto wordW = [&](const QString& w) { return std::max(static_cast<int>(m.px(100)), fm.horizontalAdvance(w) + static_cast<int>(m.px(36))); };
+        const int h = row.height() - 2 * pad;
+        p.del = QRect(leftEdge, row.top() + pad, wordW(strings::deleteLabel()), h);
+        p.edit = QRect(p.del.right() + pad, row.top() + pad, wordW(strings::editLabel()), h);
         leftEdge = p.edit.right() + pad;
     }
     p.pages = QRect(leftEdge, row.top(), pagesW, row.height());
@@ -368,6 +343,7 @@ void LibraryOverlay::setTab(int tab) {
     rebuild();
 }
 
+
 void LibraryOverlay::selectKey(const QString& key) {
     for (int d = 0; d < deckRowCount(); ++d)
         if (rowAt(d)->key() == key) {
@@ -386,6 +362,30 @@ void LibraryOverlay::applyQuery() {
     rebuild();
 }
 
+const shell::KeyMap& LibraryOverlay::helpKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap k;
+        // RTL: Left means "next tab" (the first tab is at the right edge).
+        k.add({Qt::Key_Up}, QStringLiteral("up"), strings::keyUp());
+        k.add({Qt::Key_Down}, QStringLiteral("down"), strings::keyDown());
+        k.add({Qt::Key_PageUp}, QStringLiteral("pgup"), strings::keyPageUp());
+        k.add({Qt::Key_PageDown}, QStringLiteral("pgdn"), strings::keyPageDown());
+        k.add({Qt::Key_Home}, QStringLiteral("home"), strings::keyFirst());
+        k.add({Qt::Key_End}, QStringLiteral("end"), strings::keyLast());
+        k.add({Qt::Key_Return, Qt::Key_Enter}, QStringLiteral("open"), strings::keyOpen());
+        k.add({Qt::Key_Left}, QStringLiteral("tab-next"), strings::keyTabNext());
+        k.add({Qt::Key_Right}, QStringLiteral("tab-prev"), strings::keyTabPrev());
+        k.add({Qt::Key_D}, QStringLiteral("favourite"), strings::keyFavourite(), Qt::ControlModifier);
+        k.add({Qt::Key_N}, QStringLiteral("new"), strings::keyNew(), Qt::ControlModifier);
+        k.add({Qt::Key_F2}, QStringLiteral("edit"), strings::keyEdit());
+        k.add({Qt::Key_Delete}, QStringLiteral("delete"), strings::keyDelete());
+        k.add({Qt::Key_Slash}, QStringLiteral("search"), strings::keySearch());
+        k.add({Qt::Key_F}, QStringLiteral("search"), strings::keySearch(), Qt::ControlModifier);
+        return k;
+    }();
+    return map;
+}
+
 void LibraryOverlay::flushSearch() {
     if (searchTimer_.isActive()) applyQuery();
 }
@@ -395,6 +395,16 @@ void LibraryOverlay::flushSearch() {
 std::optional<int> LibraryOverlay::shownPageCount(const Row& row) const {
     const auto it = pages_.constFind(row.key());
     return it == pages_.constEnd() ? std::nullopt : std::optional<int>(*it);
+}
+
+void LibraryOverlay::dropOwnPageCounts() {
+    const QString prefix = deckKey(QString::fromLatin1(content::deckKindName(content::DeckKind::Custom)), QString());
+    for (auto it = pages_.begin(); it != pages_.end();) {
+        if (it.key().startsWith(prefix)) it = pages_.erase(it);
+        else ++it;
+    }
+    pagePending_.erase(std::remove_if(pagePending_.begin(), pagePending_.end(), [&](const QString& k) { return k.startsWith(prefix); }),
+                       pagePending_.end());
 }
 
 void LibraryOverlay::queuePageCounts() {
@@ -822,8 +832,14 @@ void LibraryOverlay::paintEvent(QPaintEvent*) {
         const bool fav = service_->isFavourite(row);
         drawStar(&p, QRectF(pt.star).adjusted(6, 6, -6, -6), fav, fav ? pal.accentBright : pal.textMuted);
         if (row.customTab >= 0) {
-            drawPencil(&p, QRectF(pt.edit), pal.textSecondary);
-            drawBin(&p, QRectF(pt.del), pal.dangerText);
+            auto word = [&](const QRect& r, const QString& label, const QColor& edge, const QColor& ink) {
+                p.setPen(QPen(edge, 2));
+                p.setBrush(pal.bgSurface);
+                p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+                txt(label, r.adjusted(6, 0, -6, 0), ink, bodyPx, Qt::AlignHCenter);
+            };
+            word(pt.edit, strings::editLabel(), pal.hairlineBright, pal.textPrimary);
+            word(pt.del, strings::deleteLabel(), pal.dangerText, pal.dangerText);
         }
         text::TextStyle rs = text::uiStyle(bodyPx, pal.textPrimary);
         rs.align = Qt::AlignRight;

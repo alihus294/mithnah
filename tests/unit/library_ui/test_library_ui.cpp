@@ -18,6 +18,7 @@
 #include "pack_test_util.h"
 #include "shell_fixture.h"
 #include "slideshow/slideshow_wiring.h"
+#include "storage/memory_file_ops.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
 
@@ -79,6 +80,20 @@ QByteArray readFile(const QString& path) {
 class TestLibraryUi : public QObject {
     Q_OBJECT
     ShellFixture f;
+    /// Ruling 22/U1 notes: the screen registers its keys with FeatureHost::addHelpSource, and the registered table is the table of the live screen.
+    static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
+        QVERIFY(registered && live);
+        QVERIFY(!registered->isEmpty());
+        QCOMPARE(registered->bindings().size(), live->bindings().size());
+        for (int i = 0; i < live->bindings().size(); ++i) {
+            QCOMPARE(registered->bindings()[i].key, live->bindings()[i].key);
+            QCOMPARE(int(registered->bindings()[i].modifiers), int(live->bindings()[i].modifiers));
+            QCOMPARE(registered->bindings()[i].action, live->bindings()[i].action);
+            QCOMPARE(registered->bindings()[i].descriptionAr, live->bindings()[i].descriptionAr);
+            QVERIFY(!live->bindings()[i].descriptionAr.isEmpty());
+        }
+    }
+
     QTemporaryDir contentDir;
 
     void makeContent(const QStringList& omit = {}) {
@@ -142,6 +157,71 @@ private slots:
         QCOMPARE(library::judgePrefs(QByteArray("{")), storage::Verdict::Corrupt);
         QCOMPARE(library::judgePrefs(QByteArray("{\"schema\":2}")), storage::Verdict::KeepUntouched);
         QCOMPARE(library::judgePrefs(library::serializePrefs(rt)), storage::Verdict::Intact);
+    }
+
+    // Ruling 77 (the same rule as 60): a stuck last-good copy never stops a favourite or a font size from being saved.
+    void prefsAreSavedWhenOnlyTheLastGoodCopyIsStuck() {
+        using storage::MemoryFileOps;
+        const QString path = QStringLiteral("/data/ui-prefs.json");
+        for (const bool unreadable : {true, false}) {
+            for (const char* errorCode : {storage::kErrTransient, storage::kErrIo}) {
+                MemoryFileOps fs;
+                fs.putDurable(QStringLiteral("/data/.keep"), QByteArray());
+                storage::DurableFiles files(fs);
+                library::PrefsStore a(files, path);
+                QVERIFY(a.load().ok());
+                QVERIFY(a.update([](library::UiPrefs& p) { p.favourites = QStringList{QStringLiteral("dua:a")}; }).ok());
+                QVERIFY(a.update([](library::UiPrefs& p) { p.favourites = QStringList{QStringLiteral("dua:b")}; }).ok());
+                QCOMPARE(a.lastGoodIssue(), QString());
+                const QString lastGood = path + QStringLiteral(".last-good");
+                if (unreadable) fs.injectFailure(MemoryFileOps::Op::ReadAll, lastGood, errorCode, 100000);
+                fs.injectFailure(MemoryFileOps::Op::Replace, lastGood, errorCode, 100000);
+                library::PrefsStore b(files, path);
+                QVERIFY(b.load().ok());
+                QVERIFY(!b.readOnly());
+                const common::Status s = b.update([](library::UiPrefs& p) { p.favourites = QStringList{QStringLiteral("dua:c")}; });
+                QVERIFY2(s.ok(), "a stuck last-good must not refuse the save");
+                QCOMPARE(b.lastGoodIssue(), QString::fromLatin1(errorCode));
+                fs.clearFailures();
+                library::PrefsStore c(files, path);
+                QVERIFY(c.load().ok());
+                QCOMPARE(c.prefs().favourites, QStringList{QStringLiteral("dua:c")});   // the main file holds the new state
+                QVERIFY(c.update([](library::UiPrefs& p) { p.fontScale = 1.2; }).ok());
+                QCOMPARE(c.lastGoodIssue(), QString());                                 // and the next save repairs the second copy
+            }
+        }
+    }
+
+    // The wall's maghrib reaches the library's own today's-dua source (it was out of reach before: the source is private to the service).
+    void maghribProviderReachesTheOwnTodaySourceBeforeAndAfterTheLoad() {
+        startWall(QStringList{}, false);
+        int calls = 0;
+        svc().setMaghribProvider([&calls]() -> std::optional<common::UtcMs> {
+            ++calls;
+            return std::nullopt;
+        });
+        svc().ensureLoaded();   // the source is made now and gets the provider that was set before it existed
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        (void)svc().todaysDua();
+        QVERIFY2(calls > 0, "the source asked the provider for the wall's maghrib");
+        const int before = calls;
+        svc().setMaghribProvider([&calls]() -> std::optional<common::UtcMs> {
+            calls += 100;   // replaced once the source exists: the new one is used
+            return std::nullopt;
+        });
+        (void)svc().todaysDua();
+        QVERIFY(calls >= before + 100);
+    }
+
+    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
+        startWall();
+        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
+        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& s) { return s.overlayId == QLatin1String(shell::ids::kLibrary); });
+        QVERIFY(it != sources.end());
+        QCOMPARE(it->title, library::strings::title());
+        const shell::KeyMap* registered = it->map();
+        openLib();
+        compareKeys(registered, lib()->keyMap());
     }
 
     // --- listing and keys ---------------------------------------------------------------------------------------------------------------
@@ -693,6 +773,54 @@ private slots:
         QVERIFY(*n > 0);
         QCOMPARE(*n, *svc().pageCount(*lib()->rowAt(0)));
         lib()->grab();   // painting never computes anything
+    }
+
+    // Phase 7 orders (wave 3, U2): the count cached for an own item stayed after the item was edited.
+    void editedItemShowsItsNewPageCountNotTheCachedOne() {
+        startWall();
+        openLib();
+        const auto added = svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("اللهم صل على محمد وآل محمد"));
+        QVERIFY(added.ok());
+        QCOMPARE(lib()->shownTitles().first(), QStringLiteral("دعائي"));
+        lib()->flushPageCounts();
+        const auto before = lib()->shownPageCount(*lib()->rowAt(0));
+        QVERIFY(before);
+        QString body;
+        for (int i = 0; i < 150; ++i) body += QStringLiteral("اللهم صل على محمد وآل محمد وعجل فرجهم الشريف واجعلنا من أنصارهم وأعوانهم\n");
+        QVERIFY(svc().updateCustom(0, added.value().id, QStringLiteral("دعائي"), QString(), body).ok());
+        lib()->flushPageCounts();
+        const auto after = lib()->shownPageCount(*lib()->rowAt(0));
+        QVERIFY(after);
+        QCOMPARE(*after, *svc().pageCount(*lib()->rowAt(0)));
+        QVERIFY2(*after > *before, "the long text must paginate to more pages than the short one");
+    }
+
+    // Decision 7: the page count is read as Arabic is spoken.
+    void pageCountUsesArabicNumberGrammar() {
+        const QList<QPair<int, QString>> cases = {
+            {1, QStringLiteral("صفحة واحدة")}, {2, QStringLiteral("صفحتان")},     {3, QStringLiteral("٣ صفحات")},
+            {10, QStringLiteral("١٠ صفحات")},  {11, QStringLiteral("١١ صفحة")},  {12, QStringLiteral("١٢ صفحة")},
+            {99, QStringLiteral("٩٩ صفحة")},   {226, QStringLiteral("٢٢٦ صفحة")}};
+        for (const auto& c : cases) QCOMPARE(library::strings::pages(c.first), c.second);
+    }
+    // Decision 7: own items have the words «تعديل» and «حذف», each big enough to press, and a click on each does what it says.
+    void editAndDeleteAreWordsThatAreBigEnoughAndWork() {
+        startWall();
+        openLib();
+        QVERIFY(svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("نص")).ok());
+        QCOMPARE(library::strings::editLabel(), QStringLiteral("تعديل"));
+        QCOMPARE(library::strings::deleteLabel(), QStringLiteral("حذف"));
+        const QRect edit = lib()->editRect(0), del = lib()->deleteRect(0);
+        QVERIFY(edit.isValid() && del.isValid());
+        QVERIFY(!edit.intersects(del));
+        QVERIFY(edit.width() > edit.height() && del.width() > del.height());   // a word, not a square icon
+        QVERIFY(edit.height() * 2 >= lib()->rowRect(0).height() && del.height() * 2 >= lib()->rowRect(0).height());
+        QVERIFY(lib()->rowRect(0).contains(edit) && lib()->rowRect(0).contains(del));
+        QTest::mouseClick(lib(), Qt::LeftButton, Qt::NoModifier, del.center());
+        QVERIFY(f.ov().find(QStringLiteral("library.confirm")));
+        f.key(Qt::Key_Escape);
+        QTest::mouseClick(lib(), Qt::LeftButton, Qt::NoModifier, edit.center());
+        QVERIFY(f.ov().find(QStringLiteral("library.editor")));
     }
 
     // --- slideshow integration (font scale prefs, crash-resume) --------------------------------------------------------------------------------

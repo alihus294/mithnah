@@ -68,9 +68,9 @@ class TestLibraryGolden : public QObject {
         g_wiring.service->ensureLoaded();
     }
 
-    void check(const QString& name, QWidget* w) {
+    void check(const QString& name, QWidget* w, QSize size = QSize(1280, 720)) {
         QImage img = w->grab().toImage().convertToFormat(QImage::Format_RGB32);
-        QCOMPARE(img.size(), QSize(1280, 720));
+        QCOMPARE(img.size(), size);
         const QString path = QStringLiteral(MITHNAH_LIBRARY_GOLDEN_DIR "/") + name + QStringLiteral(".png");
         if (updateMode()) {
             QDir().mkpath(QStringLiteral(MITHNAH_LIBRARY_GOLDEN_DIR));
@@ -136,6 +136,25 @@ private slots:
         QVERIFY(lib());
         lib()->flushPageCounts();
         check(QStringLiteral("library-sections-1280x720"), lib());
+    }
+    // The own items with their «تعديل» and «حذف» words, at the other two window sizes.
+    void listOwnItemsOtherSizes() {
+        for (const QSize size : {QSize(1366, 768), QSize(1920, 1080)}) {
+            f.rt.reset();
+            QDir(f.dir.path()).removeRecursively();
+            QDir().mkpath(f.dir.path());
+            QDir(contentDir.path()).removeRecursively();
+            QDir().mkpath(contentDir.path());
+            start();
+            auto& s = *g_wiring.service;
+            QVERIFY(s.addCustom(0, QStringLiteral("دعائي الخاص"), QString(), QStringLiteral("نص")).ok());
+            QVERIFY(s.addCustom(0, QStringLiteral("دعاء ثانٍ أضفته"), QString(), QStringLiteral("نص")).ok());
+            f.win().resize(size);
+            f.key(Qt::Key_F4);
+            QVERIFY(lib());
+            lib()->flushPageCounts();
+            check(QStringLiteral("library-own-%1x%2").arg(size.width()).arg(size.height()), lib(), size);
+        }
     }
     void editor() {
         start();

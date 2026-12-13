@@ -52,6 +52,9 @@ public:
     /// Applies `edit` and writes when something changed. A write failure leaves memory unchanged and returns the error.
     common::Status update(const std::function<void(UiPrefs&)>& edit);
     bool readOnly() const { return readOnly_; }
+    /// Why the second copy (ui-prefs.json.last-good) was passed over by the last save (a storage error code); empty when it is up to date.
+    /// A save does not fail for it (ruling 77).
+    const QString& lastGoodIssue() const { return lastGoodIssue_; }
 
 private:
     storage::DurableFiles& files_;
@@ -59,6 +62,7 @@ private:
     UiPrefs prefs_;
     bool loaded_ = false;
     bool readOnly_ = false;
+    QString lastGoodIssue_;
 };
 
 }  // namespace mithnah::library

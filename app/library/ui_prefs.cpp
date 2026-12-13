@@ -100,7 +100,9 @@ common::Status PrefsStore::update(const std::function<void(UiPrefs&)>& edit) {
     next.recents = next.recents.mid(0, kMaxRecents);
     next.fontScale = clampReadingScale(next.fontScale);
     if (next == prefs_) return common::Status::success();
-    const common::Status s = files_.writeDurable(path_, serializePrefs(next), &judgePrefs);
+    // Ruling 77 (the same rule as 60): ui-prefs.json is written when it is itself writable, even if its last-good copy is stuck. The
+    // issue is kept for the log; a favourite or a font size is not worth refusing for a second copy of these few lines.
+    const common::Status s = files_.writeDurable(path_, serializePrefs(next), &judgePrefs, std::nullopt, storage::StuckLastGood::Skip, &lastGoodIssue_);
     if (s.ok()) prefs_ = next;
     return s;
 }

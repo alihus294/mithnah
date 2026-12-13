@@ -15,7 +15,7 @@ QString sectionFavourites();           // المفضّلة
 QString sectionRecents();              // الأخيرة
 QString sectionAll();                  // كل العناصر
 QString sectionOwn();                  // ما أضفته أنت
-QString pages(int n);                  // ٣٤ صفحة
+QString pages(int n);                  // صفحة واحدة، صفحتان، ٥ صفحات، ٣٤ صفحة (decision 7)
 QString close();
 QString importLabel();                 // استيراد
 QString exportLabel();                 // تصدير
@@ -41,6 +41,21 @@ QString save();
 QString bodyCounter(int used, int max);// ١٢٣ / ٢٠٬٠٠٠
 QString importDone(int added, int skipped, int rejected);
 QString exportDone();
+// the key table (help screen and the live key map; one source for both)
+QString keyUp();          // السابق في القائمة
+QString keyDown();
+QString keyPageUp();
+QString keyPageDown();
+QString keyFirst();
+QString keyLast();
+QString keyOpen();
+QString keyTabNext();
+QString keyTabPrev();
+QString keyFavourite();
+QString keyNew();
+QString keyEdit();
+QString keyDelete();
+QString keySearch();
 QStringList all();
 
 }  // namespace mithnah::library::strings

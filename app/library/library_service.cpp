@@ -42,6 +42,15 @@ void LibraryService::note(const QString& what, const common::Error& e) {
     if (d_.logger) d_.logger->warning(QStringLiteral("library"), QStringLiteral("%1: %2").arg(what, QString::fromStdString(e.code)));
 }
 
+common::Status LibraryService::updatePrefs(const std::function<void(UiPrefs&)>& edit) {
+    const QString before = prefs_.lastGoodIssue();
+    const common::Status s = prefs_.update(edit);
+    if (s.ok() && prefs_.lastGoodIssue() != before && d_.logger) {
+        d_.logger->warning(QStringLiteral("library"), QStringLiteral("prefs last-good: %1").arg(prefs_.lastGoodIssue().isEmpty() ? QStringLiteral("ok") : prefs_.lastGoodIssue()));
+    }
+    return s;
+}
+
 void LibraryService::ensureLoaded() {
     if (loaded_) return;
     loaded_ = true;
@@ -78,9 +87,15 @@ void LibraryService::ensureLoaded() {
     rebuildIndex();
     if (!todayProvider_ && d_.clock && d_.config) {
         todaySource_ = std::make_unique<TodayDuaSource>(*d_.clock, *d_.config, paths_);
+        if (maghribFn_) todaySource_->setMaghribProvider(maghribFn_);
         todayProvider_ = [this] { return todaySource_->pick(); };
     }
     emit loaded();
+}
+
+void LibraryService::setMaghribProvider(TodayDuaSource::MaghribFn fn) {
+    maghribFn_ = fn;
+    if (todaySource_) todaySource_->setMaghribProvider(std::move(fn));
 }
 
 void LibraryService::rebuildIndex() {
@@ -165,7 +180,7 @@ common::Status LibraryService::open(const Row& row) {
     const appstate::CommandResult r = d_.state->openDeck(std::move(deck).value());
     if (!r.accepted()) return common::Error{r.errorCode.empty() ? std::string("slideshow.bad_deck") : r.errorCode, "open rejected"};
     const QString key = row.key();
-    const common::Status s = prefs_.update([&](UiPrefs& p) {
+    const common::Status s = updatePrefs([&](UiPrefs& p) {
         p.recents.removeAll(key);
         p.recents.prepend(key);
     });
@@ -199,7 +214,7 @@ bool LibraryService::openById(const QString& deckId, int page) {
 
 common::Status LibraryService::toggleFavourite(const Row& row) {
     const QString key = row.key();
-    const common::Status s = prefs_.update([&](UiPrefs& p) {
+    const common::Status s = updatePrefs([&](UiPrefs& p) {
         if (!p.favourites.removeAll(key)) p.favourites.prepend(key);
     });
     if (s.ok()) emit changed();
@@ -235,7 +250,7 @@ common::Status LibraryService::removeCustom(int tab, const QString& storeId) {
     const common::Status s = custom_.remove(tabOf(tab), storeId);
     if (!s.ok()) return s;
     const QString key = deckKey(QStringLiteral("custom"), content::customDeckIdFor(storeId));
-    prefs_.update([&](UiPrefs& p) {
+    updatePrefs([&](UiPrefs& p) {
         p.favourites.removeAll(key);
         p.recents.removeAll(key);
     });
@@ -291,8 +306,100 @@ common::Result<content::ImportReport> LibraryService::importFromFile(const QStri
     return r;
 }
 
+// ---- the settings backup --------------------------------------------------------------------------------------------------------------
+
+QJsonObject LibraryService::backupMembers() const {
+    QJsonObject custom;
+    for (int t = 0; t < kTabCount; ++t) {
+        QJsonArray arr;
+        for (const content::CustomItem& it : custom_.items(tabOf(t))) {
+            QJsonObject o;
+            o.insert(QStringLiteral("id"), it.id);
+            o.insert(QStringLiteral("title_ar"), it.title);
+            o.insert(QStringLiteral("source"), it.source);
+            o.insert(QStringLiteral("body"), it.body);
+            arr.append(o);
+        }
+        custom.insert(QString::fromLatin1(content::customTabKey(tabOf(t))), arr);
+    }
+    QJsonArray favs;
+    for (const QString& k : prefs_.prefs().favourites) favs.append(k);
+    QJsonObject out;
+    out.insert(QStringLiteral("custom"), custom);
+    out.insert(QStringLiteral("favourites"), favs);
+    return out;
+}
+
+common::Result<LibraryService::BackupData> LibraryService::parseBackupMembers(const QJsonValue& custom, const QJsonValue& favourites) {
+    const auto bad = [](const char* why) { return common::Error{kErrBackupInvalid, why}; };
+    if (!custom.isObject() || !favourites.isArray()) return bad("custom must be an object and favourites an array");
+    BackupData out;
+    const QJsonObject c = custom.toObject();
+    for (int t = 0; t < kTabCount; ++t) {
+        const QJsonValue v = c.value(QString::fromLatin1(content::customTabKey(tabOf(t))));
+        if (!v.isArray()) return bad("a tab of the own items is missing");
+        for (const QJsonValue& e : v.toArray()) {
+            const QJsonObject o = e.toObject();
+            if (!e.isObject() || !o.value(QStringLiteral("id")).isString() || !o.value(QStringLiteral("title_ar")).isString() ||
+                !o.value(QStringLiteral("body")).isString() || (o.contains(QStringLiteral("source")) && !o.value(QStringLiteral("source")).isString()))
+                return bad("an own item is not an object of strings");
+            content::CustomItem item;
+            item.id = o.value(QStringLiteral("id")).toString();
+            item.title = o.value(QStringLiteral("title_ar")).toString();
+            item.source = o.value(QStringLiteral("source")).toString();
+            item.body = o.value(QStringLiteral("body")).toString();
+            out.tabs[static_cast<size_t>(t)].append(content::normalizedItem(item));
+        }
+    }
+    // every limit of the stores in one place: the validator the file itself is judged by (item rules, 100 a tab, unique ids)
+    if (content::CustomStore::judge(content::CustomStore::serialize(out.tabs)) != storage::Verdict::Intact) return bad("the own items break a limit of the store");
+    const QJsonArray f = favourites.toArray();
+    if (f.size() > kMaxFavourites) return bad("too many favourites");
+    for (const QJsonValue& k : f) {
+        if (!k.isString() || !k.toString().contains(QLatin1Char(':')) || k.toString().size() > 200) return bad("a favourite is not a deck key");
+        if (out.favourites.contains(k.toString())) return bad("a favourite twice");
+        out.favourites << k.toString();
+    }
+    return out;
+}
+
+common::Status LibraryService::canRestoreBackup() const {
+    if (!loaded_) return common::Error{storage::kErrReadOnly, "the library is not loaded"};
+    if (custom_.readOnly()) return common::Error{storage::kErrReadOnly, "the own items cannot be saved"};
+    if (prefs_.readOnly()) return common::Error{storage::kErrReadOnly, "the favourites cannot be saved"};
+    return common::Status::success();
+}
+
+common::Status LibraryService::writeBackupFiles(const BackupData& data) {
+    // The items file is replaced whole by one durable write (CustomStore itself only adds, edits, removes and merges an old export), then
+    // the store reads it back, so what it holds is what is on disk.
+    QString issue;
+    const common::Status w = d_.files->writeDurable(d_.dataDir + QStringLiteral("/custom-content.json"), content::CustomStore::serialize(data.tabs),
+                                                    &content::CustomStore::judge, std::nullopt, storage::StuckLastGood::Skip, &issue);
+    if (!w.ok()) return w;
+    if (const common::Status r = custom_.load(); !r.ok()) return r;
+    const common::Status s = updatePrefs([&](UiPrefs& p) { p.favourites = data.favourites; });
+    rebuildIndex();
+    emit changed();
+    return s;
+}
+
+common::Result<LibraryService::BackupData> LibraryService::restoreBackup(const BackupData& next) {
+    if (const common::Status s = canRestoreBackup(); !s.ok()) return s.error();
+    BackupData before;
+    for (int t = 0; t < kTabCount; ++t) before.tabs[static_cast<size_t>(t)] = custom_.items(tabOf(t));
+    before.favourites = prefs_.prefs().favourites;
+    if (const common::Status s = writeBackupFiles(next); !s.ok()) {
+        putBackBackup(before);   // the first write may have gone through: the old items back (best effort; the error shown is the first one)
+        return s.error();
+    }
+    return before;
+}
+
+common::Status LibraryService::putBackBackup(const BackupData& previous) { return writeBackupFiles(previous); }
+
 common::Status LibraryService::saveFontScale(double scale) {
-    return prefs_.update([&](UiPrefs& p) { p.fontScale = scale; });
+    return updatePrefs([&](UiPrefs& p) { p.fontScale = scale; });
 }
 
 }  // namespace mithnah::library
