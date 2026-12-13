@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QSignalSpy>
 #include <QFileInfo>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -1379,6 +1380,111 @@ private slots:
         QVERIFY2(!has("time.warn"), "after the yes the warning is gone");
         QCOMPARE(store.lastSeen()->ms, f.clock.read().utc.ms);
         QVERIFY(f.win().toasts()->isShowing());
+    }
+
+    // ---- ruling 151: a suspect clock asks "no" first ----------------------------------------------------------------------------------
+
+    void aSuspectClockStartsOnTheNoButtonAndEnterNeverConfirmsTheClock() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        const common::UtcMs ahead{f.clock.read().utc.ms + 3 * 3600LL * 1000};
+        store.setLastSeen(ahead);   // a time already shown that lies ahead of this clock: the clock is suspect
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Return);   // the freshly opened tab: Enter is "no", which only shows the steps
+        f.key(Qt::Key_Enter);
+        f.key(Qt::Key_Space);
+        QCOMPARE(store.lastSeen()->ms, ahead.ms);   // acknowledgeClock() would have replaced it with now
+        bool warned = false, step2 = false;
+        for (const Row& r : s->currentRows()) {
+            warned = warned || r.id == QLatin1String("time.warn");
+            step2 = step2 || r.id == QLatin1String("time.fix2");
+        }
+        QVERIFY2(warned, "the warning is still there");
+        QVERIFY2(step2, "«no» shows the rest of the steps in place");
+        QVERIFY(!f.win().toasts()->isShowing());
+        // «yes» needs a deliberate move: the arrow towards it, then Enter
+        f.key(Qt::Key_Left);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Right);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(store.lastSeen()->ms, f.clock.read().utc.ms);
+    }
+
+    void aClockThatTurnsSuspectWhileTheTabIsOpenMovesTheFocusOffYes() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));   // a good clock: «yes» is the only button
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+        s->refreshClock();                                               // the minute reading finds the clock wrong
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+        f.key(Qt::Key_Return);
+        QVERIFY(store.lastSeen()->ms > f.clock.read().utc.ms);           // nothing was confirmed
+    }
+
+    void aSuspectClockShowsBothButtonsAndTheFirstStepWithoutScrolling() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            time::MemoryTimeStore store;
+            store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            for (int pass = 0; pass < 2; ++pass) {   // before and after «no»
+                s->grab();
+                QCOMPARE(s->scrollOffset(), 0);
+                const QRect view = s->rowsViewport();
+                const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
+                QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
+                QCOMPARE(no.top(), yes.top());                 // one line
+                QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
+                QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
+                for (const QRect& r : {no, yes, step})
+                    QVERIFY2(view.contains(r), qPrintable(QStringLiteral("%1x%2 pass %3: a row is cut off").arg(size.width()).arg(size.height()).arg(pass)));
+                s->activateRow(QStringLiteral("time.no"));
+            }
+        }
+    }
+
+    // ---- ruling 155: one name for the PIN, no PNG / GPS in what the operator reads ---------------------------------------------------------
+
+    void thePinHasOneNameAndNoLatinAbbreviationReachesTheOperator() {
+        QCOMPARE(str(Str::PinHeader), QStringLiteral("الرقم السري"));
+        for (Str s : {Str::GateText, Str::PinSetAction, Str::PinChangeAction, Str::PinClearAction, Str::PinHint, Str::FlowCurrentText, Str::FlowConfirmTitle,
+                      Str::FlowSetDone, Str::FlowClearedDone, Str::FlowClearText})
+            QVERIFY2(str(s).contains(QStringLiteral("الرقم السري")), qPrintable(str(s)));
+        for (const QString& t : allStrings()) {
+            QVERIFY2(!t.contains(QLatin1String("PIN")) && !t.contains(QLatin1String("PNG")) && !t.contains(QLatin1String("GPS")), qPrintable(t));
+            QVERIFY2(!t.contains(QStringLiteral("رمز PIN")) && !t.contains(QStringLiteral("رمز الحماية")), qPrintable(t));
+        }
+    }
+
+    // ---- ruling 171: the file chooser lists local drives only ----------------------------------------------------------------------------
+
+    void theFileChooserSkipsNetworkAndDiscDrivesWithoutTouchingThem() {
+        QVERIFY(isLocalDriveType(2));    // DRIVE_REMOVABLE
+        QVERIFY(isLocalDriveType(3));    // DRIVE_FIXED
+        for (unsigned t : {0u, 1u, 4u, 5u, 6u, 99u}) QVERIFY2(!isLocalDriveType(t), qPrintable(QString::number(t)));   // unknown, no root, remote, cd-rom, ram disk
+        for (const char* fs : {"nfs", "NFS4", "cifs", "smb3", "fuse.sshfs", "9p"}) QVERIFY2(isNetworkFileSystem(QString::fromLatin1(fs)), fs);
+        for (const char* fs : {"ext4", "vfat", "ntfs", "exfat", "btrfs", "tmpfs"}) QVERIFY2(!isNetworkFileSystem(QString::fromLatin1(fs)), fs);
+        // and whatever the machine has, the roots listed never include a network file system (no call here waits for a drive: no thread needed)
+        const QStringList roots = defaultFileRoots();
+        for (const QString& r : roots) QVERIFY2(!isNetworkFileSystem(QStorageInfo(r).fileSystemType()), qPrintable(r));
     }
 
     void timeTabWithoutAClockSaysSoAndNeverCrashes() {

@@ -40,6 +40,7 @@ enum class Str {
     TimeTitle, TimeText, TimeNow, TimeProposed, TimeApply, TimeDecline, TimeApplied,
     // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
     TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeFixSteps, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
+    TimeNo, TimeQuestionSuspect, TimeFixStep1, TimeFixStep2,
     // diagnostics: the second copy of a file is not being refreshed
     DiagLastGoodConfig, DiagLastGoodCustom,
     // errors

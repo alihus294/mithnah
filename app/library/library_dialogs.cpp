@@ -118,12 +118,14 @@ void ConfirmOverlay::paintEvent(QPaintEvent*) {
 
 // --- CustomEditorOverlay -----------------------------------------------------------------------------------------------------------------
 
-CustomEditorOverlay::CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent)
+CustomEditorOverlay::CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent,
+                                         shell::OverlayManager* overlays)
     : shell::Overlay(QStringLiteral("library.editor"), shell::level::kModal, parent),
       theme_(theme),
       tab_(tab),
       isNew_(existing == nullptr),
       save_(std::move(save)),
+      overlays_(overlays),
       title_(new QLineEdit(this)),
       source_(new QLineEdit(this)),
       body_(new QPlainTextEdit(this)),
@@ -133,6 +135,12 @@ CustomEditorOverlay::CustomEditorOverlay(theme::ThemeController* theme, int tab,
     title_->setMaxLength(content::kTitleMax);
     source_->setMaxLength(content::kSourceMax);
     body_->setTabChangesFocus(true);
+    {   // the text itself runs right to left and starts at the right edge (layoutDirection alone leaves the document's paragraphs left-aligned)
+        QTextOption opt = body_->document()->defaultTextOption();
+        opt.setTextDirection(Qt::RightToLeft);
+        opt.setAlignment(Qt::AlignRight | Qt::AlignAbsolute);
+        body_->document()->setDefaultTextOption(opt);
+    }
     if (existing) {
         title_->setText(existing->title);
         source_->setText(existing->source);
@@ -207,8 +215,22 @@ bool CustomEditorOverlay::submit() {
         update();
         return false;
     }
+    closeAnyway_ = true;   // saved: nothing left to lose
     emit closeRequested();
     return true;
+}
+
+bool CustomEditorOverlay::requestClose() {
+    if (closeAnyway_ || !hasUnsavedText() || !overlays_) return true;
+    // Ruling 167: half-typed text is not thrown away by one stray Esc. The question's default answer is "no" (its focus), and it closes only itself.
+    auto* ask = new ConfirmOverlay(theme_, strings::discardTitle(), strings::discardText(), strings::discardYes(),
+                                   [this] {
+                                       closeAnyway_ = true;
+                                       emit closeRequested();
+                                   },
+                                   parentWidget());
+    overlays_->open(ask);
+    return false;
 }
 
 bool CustomEditorOverlay::eventFilter(QObject* watched, QEvent* event) {

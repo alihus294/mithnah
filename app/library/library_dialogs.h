@@ -13,6 +13,7 @@
 #include "common/result.h"
 #include "content/custom_store.h"
 #include "shell/overlay.h"
+#include "shell/overlay_manager.h"
 #include "theme/theme_controller.h"
 
 namespace mithnah::library {
@@ -58,9 +59,13 @@ class CustomEditorOverlay : public shell::Overlay {
 public:
     /// `existing` null: a new item. `save` returns the status of the store call; on failure the dialog stays open and shows the catalogue text.
     using SaveFn = std::function<common::Status(const QString& title, const QString& source, const QString& body)>;
-    CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent);
+    /// `overlays`: where the "discard the text?" question opens (ruling 167); null: closing never asks.
+    CustomEditorOverlay(theme::ThemeController* theme, int tab, const content::CustomItem* existing, SaveFn save, QWidget* parent,
+                        shell::OverlayManager* overlays = nullptr);
 
     bool isModal() const override { return true; }
+    /// Esc and the cancel button: with unsaved text they ask «تجاهل النص؟» first (the answer "no" is selected); without it they close.
+    bool requestClose() override;
     QLineEdit* titleEdit() const { return title_; }
     QLineEdit* sourceEdit() const { return source_; }
     QPlainTextEdit* bodyEdit() const { return body_; }
@@ -90,11 +95,13 @@ private:
     int tab_;
     bool isNew_;
     SaveFn save_;
+    shell::OverlayManager* overlays_;
     QLineEdit* title_;
     QLineEdit* source_;
     QPlainTextEdit* body_;
     QPushButton* saveBtn_;
     QPushButton* cancelBtn_;
+    bool closeAnyway_ = false;   ///< saved, or the text was given up: closing does not ask
     QString error_;
     QString initialTitle_, initialSource_, initialBody_;   ///< what the fields held when the editor opened
     QRect titleLabel_, sourceLabel_, bodyLabel_, counter_, unsaved_, heading_, card_;

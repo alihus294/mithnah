@@ -3,6 +3,15 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStorageInfo>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 #include <memory>
 
@@ -87,17 +96,34 @@ bool isRoot(const State& st, const QString& path) {
 
 }  // namespace
 
+bool isLocalDriveType(unsigned t) { return t == 2 || t == 3; }
+
+bool isNetworkFileSystem(const QString& fsType) {
+    const QString t = fsType.toLower();
+    for (const char* n : {"nfs", "nfs4", "cifs", "smb", "smbfs", "smb3", "sshfs", "fuse.sshfs", "afs", "ncpfs", "9p", "davfs", "fuse.davfs"})
+        if (t == QLatin1String(n)) return true;
+    return false;
+}
+
 QStringList defaultFileRoots(const QStringList& extra) {
     QStringList roots;
-    for (const QStorageInfo& v : QStorageInfo::mountedVolumes()) {
-        if (!v.isValid() || !v.isReady()) continue;
-        const QString p = v.rootPath();
-        // Linux mounts many pseudo file systems; the operator's media are under /media, /mnt, /run/media (and every drive letter on Windows)
-#ifndef Q_OS_WIN
-        if (!(p.startsWith(QLatin1String("/media")) || p.startsWith(QLatin1String("/mnt")) || p.startsWith(QLatin1String("/run/media")))) continue;
-#endif
+#ifdef Q_OS_WIN
+    // QDir::drives() is GetLogicalDrives (no disk access); GetDriveTypeW does not touch the medium or the network. QStorageInfo::isReady() would
+    // (it asks the volume for its free space), and on a dead share that call is the stall this avoids.
+    for (const QFileInfo& d : QDir::drives()) {
+        const QString p = d.absoluteFilePath();
+        if (!isLocalDriveType(GetDriveTypeW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(p).utf16())))) continue;
         if (!roots.contains(p)) roots << p;
     }
+#else
+    for (const QStorageInfo& v : QStorageInfo::mountedVolumes()) {
+        if (!v.isValid() || !v.isReady() || isNetworkFileSystem(QString::fromLatin1(v.fileSystemType()))) continue;
+        const QString p = v.rootPath();
+        // Linux mounts many pseudo file systems; the operator's media are under /media, /mnt, /run/media (and every drive letter on Windows)
+        if (!(p.startsWith(QLatin1String("/media")) || p.startsWith(QLatin1String("/mnt")) || p.startsWith(QLatin1String("/run/media")))) continue;
+        if (!roots.contains(p)) roots << p;
+    }
+#endif
     for (const QString& e : extra)
         if (!e.isEmpty() && !roots.contains(e)) roots << e;
     return roots;

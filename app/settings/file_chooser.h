@@ -22,7 +22,15 @@ struct FileRequest {
     QStringList roots;       ///< where to start: drives and folders; empty -> the chooser says nothing was found
 };
 
-/// The default roots: every mounted volume (drive letters on Windows), then `extra` (the data folder).
+/// Ruling 171: only removable and fixed LOCAL drives are listed; a network drive (a dead share can stall a call for half a minute) and a
+/// disc drive are skipped, and no call that touches the drive's medium is made on the way. `win32DriveType` is GetDriveTypeW's result
+/// (DRIVE_REMOVABLE 2 and DRIVE_FIXED 3 are local; 0 unknown, 1 no root, 4 remote, 5 cd-rom, 6 ram disk are not).
+bool isLocalDriveType(unsigned win32DriveType);
+/// The same for a file system type name where the volume list has one (Linux, for the development builds): nfs, cifs, smb, sshfs ... are network.
+bool isNetworkFileSystem(const QString& fsType);
+
+/// The default roots: every local removable or fixed drive (drive letters on Windows), then `extra` (the data folder). No thread is needed:
+/// nothing here waits for a drive that does not answer.
 QStringList defaultFileRoots(const QStringList& extra = QStringList());
 
 /// Opens the chooser. `onPicked` gets the absolute path of the chosen file, or of the folder (PickFolder: "save in this folder").

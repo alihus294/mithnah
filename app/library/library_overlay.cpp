@@ -526,7 +526,7 @@ void LibraryOverlay::addNew() {
                                            selectKey(deckKey(QStringLiteral("custom"), content::customDeckIdFor(r.value().id)));
                                            return common::Status::success();
                                        },
-                                       parentWidget());
+                                       parentWidget(), ui_.overlays);
     ui_.overlays->open(ed);
 }
 
@@ -541,7 +541,7 @@ void LibraryOverlay::editAt(int d) {
                                        [this, tab, id](const QString& title, const QString& source, const QString& body) {
                                            return service_->updateCustom(tab, id, title, source, body);
                                        },
-                                       parentWidget());
+                                       parentWidget(), ui_.overlays);
     ui_.overlays->open(ed);
 }
 

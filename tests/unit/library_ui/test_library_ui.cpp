@@ -538,10 +538,56 @@ private slots:
         f.key(Qt::Key_N, Qt::ControlModifier);
         auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
         QVERIFY(ed);
-        ed->bodyEdit()->setPlainText(QStringLiteral("مسودة طويلة"));
-        f.key(Qt::Key_Escape);
+        f.key(Qt::Key_Escape);   // nothing typed: nothing to lose
         QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
         QVERIFY(lib());   // old defect 10: Esc used to close the whole picker and lose the draft
+    }
+    void escInEditorWithTypedTextAsksAndTheDefaultAnswerKeepsTheText() {   // ruling 167
+        startWall();
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        ed->bodyEdit()->setPlainText(QStringLiteral("مسودة طويلة"));
+        f.key(Qt::Key_Escape);
+        auto* c = qobject_cast<library::ConfirmOverlay*>(f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY2(c, "a question is asked");
+        QVERIFY2(!c->confirmSelected(), "the default answer is no");
+        QVERIFY(f.ov().find(QStringLiteral("library.editor")));
+        f.key(Qt::Key_Return);   // Enter on the default: no
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(f.ov().find(QStringLiteral("library.editor")));
+        QCOMPARE(ed->bodyEdit()->toPlainText(), QStringLiteral("مسودة طويلة"));
+        f.key(Qt::Key_Escape);   // asked again; Esc answers the question (no), the editor stays
+        QVERIFY(f.ov().find(QStringLiteral("library.confirm")));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(f.ov().find(QStringLiteral("library.editor")));
+        f.key(Qt::Key_Escape);   // and the deliberate yes
+        f.key(Qt::Key_Left);
+        c = qobject_cast<library::ConfirmOverlay*>(f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(c && c->confirmSelected());
+        f.key(Qt::Key_Return);
+        QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(lib());
+        QVERIFY(svc().custom().items(content::CustomTab::Duas).isEmpty());
+    }
+    void aSavedEditorClosesWithoutAskingAndTheBodyIsRightToLeft() {   // ruling 167, 153
+        startWall();
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        const QTextOption opt = ed->bodyEdit()->document()->defaultTextOption();
+        QCOMPARE(opt.textDirection(), Qt::RightToLeft);
+        QVERIFY(opt.alignment() & Qt::AlignRight);
+        ed->titleEdit()->setText(QStringLiteral("عنوان"));
+        ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+        QVERIFY(ed->submit());
+        QVERIFY(!f.ov().find(QStringLiteral("library.confirm")));
+        QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
+        QCOMPARE(svc().custom().items(content::CustomTab::Duas).size(), 1);
     }
     void editorRefusesOverLimitAndShowsCounter() {
         startWall();

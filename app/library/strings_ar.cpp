@@ -52,6 +52,9 @@ QString fieldTitle() { return QStringLiteral("العنوان"); }
 QString fieldSource() { return QStringLiteral("المصدر (اختياري)"); }
 QString fieldBody() { return QStringLiteral("النص"); }
 QString save() { return QStringLiteral("حفظ"); }
+QString discardTitle() { return QStringLiteral("تجاهل النص؟"); }
+QString discardText() { return QStringLiteral("النص الذي كتبته لم يُحفظ بعد، وإن تجاهلته فلن تستعيده."); }
+QString discardYes() { return QStringLiteral("نعم، تجاهله"); }
 QString notSavedYet() { return QStringLiteral("لم يُحفظ بعد"); }
 QString bodyCounter(int used, int max) { return text::arabicIndicNumber(used) + QStringLiteral(" / ") + text::arabicIndicNumber(max); }
 QString importDone(int added, int skipped, int rejected) {
@@ -83,7 +86,7 @@ QStringList all() {
     l << title() << favouritesTitle() << searchPlaceholder() << sectionFavourites() << sectionRecents() << sectionAll() << sectionOwn() << pages(1) << pages(2) << pages(5) << pages(34)
       << close() << importLabel() << exportLabel() << editLabel() << deleteLabel() << favouriteLabel(true) << favouriteLabel(false) << todayTitle()
       << openLabel() << noResults() << noFavourites() << libraryUnavailable() << deleteConfirmTitle() << deleteConfirmText(QStringLiteral("دعاء كميل"))
-      << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save() << notSavedYet()
+      << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save() << notSavedYet() << discardTitle() << discardText() << discardYes()
       << bodyCounter(123, content::kBodyMax) << importDone(2, 1, 1) << exportDone() << keyUp() << keyDown() << keyPageUp() << keyPageDown() << keyFirst() << keyLast()
       << keyOpen() << keyTabNext() << keyTabPrev() << keyFavourite() << keyNew() << keyEdit() << keyDelete() << keySearch();
     return l;

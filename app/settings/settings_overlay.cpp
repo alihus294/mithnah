@@ -173,7 +173,11 @@ void SettingsOverlay::focusRow(const QString& rowId) {
 void SettingsOverlay::refreshClock() {
     clockTimer_.stop();
     if (!open_ || tab_ != Tab::Time) return;
+    const bool wasSuspect = model_.clockSuspect();
     model_.refreshClock();
+    // a clock that turns suspect while the tab is open (the minute reading): the focus goes to «no», never stays on «yes» for an Enter that was meant
+    // for something else (ruling 151)
+    if (model_.clockSuspect() && !wasSuspect) focusId_.clear();
     // the next reading is when the minute changes on the clock just read (never while painting; a hidden tab reads nothing)
     const int secs = model_.clockView() ? model_.clockView()->wall.second : 0;
     clockTimer_.start(std::max(1000, (60 - secs) * 1000 + 50));
@@ -288,9 +292,21 @@ void SettingsOverlay::adjustRow(const QString& rowId, int delta) {
     if (!open_) return;
     const QVector<Row> rows = currentRows();
     const Row* row = nullptr;
-    for (const Row& r : rows)
-        if (r.id == rowId) row = &r;
+    int at = -1;
+    for (int i = 0; i < rows.size(); ++i)
+        if (rows[i].id == rowId) {
+            row = &rows[i];
+            at = i;
+        }
     if (!row || !row->enabled) return;
+    if (row->half) {
+        // two buttons side by side: the arrow towards the other one moves the focus there (the first is at the right, the second at the left)
+        const bool isFirst = at + 1 < rows.size() && rows[at + 1].half;
+        const int other = isFirst ? at + 1 : at - 1;
+        const bool towardsOther = isFirst ? delta > 0 : delta < 0;   // "more" is the Left key: from the first button (at the right) it leads to the second
+        if (towardsOther && other >= 0 && other < rows.size() && rows[other].half) focusRow(rows[other].id);
+        return;
+    }
     switch (row->kind) {
         case RowKind::Stepper: {
             if (!pendingId_.isEmpty() && pendingId_ != rowId) flushPending();
@@ -495,6 +511,9 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             if (r.ok()) postInfo(QStringLiteral("settings.info"), str(Str::DiagDone).arg(text::ltrIsolate(QDir::toNativeSeparators(r.value()))));
             else present(r.error());
         });
+    } else if (rowId == QLatin1String("time.no")) {
+        model_.showClockFix();   // the steps appear under the buttons; nothing is confirmed
+        update();
     } else if (rowId == QLatin1String("time.confirm")) {
         report(model_.acknowledgeClock(), str(Str::TimeConfirmedToast));
     } else if (rowId == QLatin1String("update.action")) {
@@ -543,11 +562,28 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
     l.viewport = QRect(margin, y, width() - 2 * margin, std::max(0, l.footer.top() - y - margin / 3));
     int cy = 0;
     const int gap = look.px(6);
+    bool inPair = false;
     for (int i = 0; i < rows.size(); ++i) {
         RowGeom g;
         g.index = i;
         const int h = rowHeight(rows[i], l.viewport.width() - look.px(24), look);
-        g.rect = QRect(0, cy, l.viewport.width() - look.px(24), h);
+        const int fullW = l.viewport.width() - look.px(24);
+        g.rect = QRect(0, cy, fullW, h);
+        if (rows[i].half) {
+            // two buttons on one line (the model always gives them in pairs): the first at the right, as everywhere in this RTL layout
+            const int bw = (fullW - gap) / 2;
+            if (!inPair) {
+                g.rect = QRect(fullW - bw, cy, bw, h);
+                inPair = true;
+                l.rows.push_back(g);
+                continue;
+            }
+            g.rect = QRect(0, cy, bw, h);
+            inPair = false;
+            l.rows.push_back(g);
+            cy += h + gap;
+            continue;
+        }
         if (rows[i].kind == RowKind::Stepper) {
             const int bw = look.px(110), vw = look.px(170);
             g.plus = QRect(look.px(10), cy + (h - btnH) / 2, bw, btnH);
@@ -561,6 +597,20 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
     }
     l.contentHeight = cy;
     return l;
+}
+
+QRect SettingsOverlay::rowRect(const QString& rowId) const {
+    const kit::Look look(&host_.theme, window()->size());
+    const QVector<Row> rows = currentRows();
+    const Layout l = computeLayout(rows, look);
+    for (const RowGeom& g : l.rows)
+        if (rows[g.index].id == rowId) return g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+    return QRect();
+}
+
+QRect SettingsOverlay::rowsViewport() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return computeLayout(currentRows(), look).viewport;
 }
 
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
@@ -656,6 +706,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             kit::drawButton(&p, look, g.minus.translated(o), QStringLiteral("-"), kit::ButtonKind::Normal, false, row.step > row.min, 36);
             const QRect vr(g.plus.right() + 1, g.plus.top(), g.minus.left() - g.plus.right() - 1, g.plus.height());
             kit::drawLine(&p, vr.translated(o), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+        } else if (row.half) {  // one of two buttons on a line: its word in the middle
+            kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, labelColor, Qt::AlignHCenter));
         } else {  // Action
             kit::drawLine(&p, QRect(r.left() + pad + (row.value.isEmpty() ? 0 : r.width() / 3), r.top(), r.width() - 2 * pad - (row.value.isEmpty() ? 0 : r.width() / 3), r.height()),
                           row.label, kit::style(look, 32, labelColor, Qt::AlignRight));

@@ -423,7 +423,8 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
             break;
         }
         case Tab::Time: {
-            header(Str::TimeTabHeader);
+            const bool suspect = clockSuspect();
+            if (!suspect) header(Str::TimeTabHeader);   // (a suspect clock needs the room for the two buttons and the first step)
             if (!clock_) {
                 info(QStringLiteral("time.none"), QString(), QString(), str(Str::TimeNoSource));
             } else {
@@ -440,6 +441,18 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
                 if (clock_->warnings & time::kTimeWarningOsOffsetDisagrees) {
                     info(QStringLiteral("time.zone"), QString(), QString(), str(Str::TimeWarnZone));
                     out.last().danger = true;
+                }
+                if (suspect) {
+                    // ruling 151: the answer that does no harm comes first and has the focus; "yes" needs a deliberate move and is never what Enter
+                    // does on a freshly opened tab. The two buttons share one line, the first fix step is under them, and "no" shows the rest.
+                    info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestionSuspect));
+                    action(QStringLiteral("time.no"), str(Str::TimeNo));
+                    out.last().half = true;
+                    action(QStringLiteral("time.confirm"), str(Str::TimeYes));
+                    out.last().half = true;
+                    info(QStringLiteral("time.fix"), QString(), QString(), str(Str::TimeFixStep1));
+                    if (clockFixShown_) info(QStringLiteral("time.fix2"), QString(), QString(), str(Str::TimeFixStep2));
+                    break;
                 }
                 info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestion));
                 action(QStringLiteral("time.confirm"), str(Str::TimeYes));

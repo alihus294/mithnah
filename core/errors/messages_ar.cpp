@@ -134,14 +134,14 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("ملفك القديم محفوظ ولم يُحذف. تواصل مع الدعم وأعطهم رمز الدعم."));
 
     // ---- 7xxx security (core/security, core/session, work order 3B) ----
-    add("security.pin_format", 7001, QStringLiteral("الرمز السري غير صالح"),
+    add("security.pin_format", 7001, QStringLiteral("الرقم السري غير صالح"),
         QStringLiteral("اكتب أرقاماً فقط، من أربعة إلى ثمانية أرقام."));
-    add("security.pin_wrong", 7002, QStringLiteral("الرمز السري غير صحيح"),
-        QStringLiteral("تأكّد من الرمز وحاول مرة أخرى. لو نسيته، تواصل مع من ثبّت التطبيق."));
-    add("security.pin_locked", 7003, QStringLiteral("تم تجاوز عدد محاولات إدخال الرمز"),
+    add("security.pin_wrong", 7002, QStringLiteral("الرقم السري غير صحيح"),
+        QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى. لو نسيته، تواصل مع من ثبّت التطبيق."));
+    add("security.pin_locked", 7003, QStringLiteral("تم تجاوز عدد محاولات إدخال الرقم السري"),
         QStringLiteral("انتظر بضع دقائق ثم حاول مرة أخرى."));
-    add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رمز سري لحذفه"), QStringLiteral("لم يُضبط رمز سري أصلاً."));
-    add("security.unavailable", 7005, QStringLiteral("تعذّر التحقق من الرمز السري"),
+    add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رقم سري لحذفه"), QStringLiteral("لم يُضبط رقم سري أصلاً."));
+    add("security.unavailable", 7005, QStringLiteral("تعذّر التحقق من الرقم السري"),
         QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق، ولو تكرّرت المشكلة تواصل مع الدعم."));
     add("security.read_only", 7006, QStringLiteral("ملف الأمان كتبه إصدار أحدث من التطبيق"),
         QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
@@ -156,9 +156,9 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("حدّث القائمة وحاول مرة أخرى."));
     add("security.auth_failed", 7013, QStringLiteral("الجوال غير مقترن أو انتهى اقترانه"),
         QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
-    add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرمز مرة أخرى"),
-        QStringLiteral("تغيّرت حالة الرمز أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
-    add("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرمز. انتظر لحظة"),
+    add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرقم السري مرة أخرى"),
+        QStringLiteral("تغيّرت حالة الرقم السري أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
+    add("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرقم السري. انتظر لحظة"),
         QStringLiteral("يوجد تحقق آخر لم ينتهِ بعد. حاول مرة أخرى بعد ثوانٍ."));
 
     add("session.invalid", 7020, QStringLiteral("تعذّر حفظ موضع العرض الحالي"),
@@ -174,10 +174,10 @@ std::vector<Entry> buildEntries() {
     add("legacy_import.io", 8005, QStringLiteral("تعذّرت قراءة ملف إعدادات النسخة القديمة"), legacyHint);
     add("legacy_import.city_table", 8006, QStringLiteral("ملف المدن تالف"), reinstall);
     // Notices: the import worked, but something did not come over unchanged (the wall tells the operator once).
-    add("legacy_import.pin_dropped", 8010, QStringLiteral("لم يُنقل الرمز السري القديم"),
-        QStringLiteral("اضبط رمزاً سرياً جديداً من الإعدادات."));
-    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل العرض لأن الرمز السري لم يُنقل"),
-        QStringLiteral("اضبط رمزاً سرياً جديداً ثم فعّل القفل من الإعدادات."));
+    add("legacy_import.pin_dropped", 8010, QStringLiteral("لم يُنقل الرقم السري القديم"),
+        QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
+    add("legacy_import.kiosk_lock_off", 8011, QStringLiteral("أُوقف قفل العرض لأن الرقم السري لم يُنقل"),
+        QStringLiteral("اضبط رقماً سرياً جديداً من الإعدادات."));
     add("legacy_import.hijri_offset_dropped", 8012, QStringLiteral("لم يُنقل تعديل التقويم الهجري القديم"),
         QStringLiteral("إن كان تاريخ الشهر الحالي غير صحيح فصحّحه من إعدادات التقويم."));
     add("legacy_import.calendar_remapped", 8013, QStringLiteral("استُبدل نوع التقويم الهجري بما يعادله"),

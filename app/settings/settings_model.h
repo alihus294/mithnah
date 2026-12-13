@@ -46,6 +46,7 @@ struct Row {
     int step = 0, min = 0, max = 0;  ///< Stepper
     bool enabled = true;
     bool danger = false;
+    bool half = false;   ///< an Action that shares its line with the next half row (two buttons side by side; the first at the right)
     bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };
 
@@ -190,6 +191,11 @@ public:
     const std::optional<ClockView>& clockView() const { return clock_; }
     /// "The date and time shown are right": TimeSource::acknowledgeClock(). Needs unlock().
     common::Status acknowledgeClock();
+    /// «لا، غير صحيحين» on the time tab when the clock is suspect: the steps to fix the Windows clock show in place under the buttons.
+    void showClockFix() { clockFixShown_ = true; }
+    bool clockFixShown() const { return clockFixShown_; }
+    /// True when the last reading carried a warning (the date is old or the zone disagrees): then the time tab asks "no" first.
+    bool clockSuspect() const { return clock_ && clock_->warnings != 0; }
     /// «الخميس ١٢ كانون الأول ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
     QString clockDateText(const common::CivilDateTime& t) const;
     QString clockTimeText(const common::CivilDateTime& t) const;
@@ -222,6 +228,7 @@ private:
     QStringList lastNotices_;
     std::optional<ClockView> clock_;
     bool unlocked_ = false;
+    bool clockFixShown_ = false;
     mutable Row lastFound_;
 };
 

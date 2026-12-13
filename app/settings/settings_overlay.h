@@ -39,6 +39,10 @@ public:
     Tab tab() const { return tab_; }
     /// How far the list is scrolled (tests).
     int scrollOffset() const { return scroll_; }
+    /// Where a row is on the screen now (widget coordinates, scroll applied); an empty rect when there is no such row. For tests.
+    QRect rowRect(const QString& rowId) const;
+    /// The area the rows are drawn in (widget coordinates). For tests.
+    QRect rowsViewport() const;
     void setTab(Tab tab);
     QString focusedRowId() const { return focusId_; }
     void focusRow(const QString& rowId);
