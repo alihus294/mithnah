@@ -9,6 +9,8 @@
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
+#include "../update/update_test_support.h"
+#include "update/staging.h"
 #include "integration/install_info.h"
 #include "integration/phone_dashboard.h"
 #include "integration/read_only_file_ops.h"
@@ -598,9 +600,13 @@ private slots:
         QVERIFY(backend->open().ok());
         const QString code = backend->state().code;
         QCOMPARE(code.size(), 6);
-        const QString file = data.filePath(QStringLiteral("pairing-code.txt"));
+        const QString file = data.filePath(QStringLiteral("test-pairing.json"));   // tests/acceptance/contract.json "pairing_file"
         if (testHooks) {
-            QTRY_COMPARE(readAll(file).trimmed(), code.toLatin1());
+            QTRY_VERIFY(QFile::exists(file));
+            const QJsonObject j = QJsonDocument::fromJson(readAll(file)).object();
+            QCOMPARE(j.value(QStringLiteral("code")).toString(), code);
+            QCOMPARE(j.value(QStringLiteral("host")).toString(), QStringLiteral("127.0.0.1"));
+            QCOMPARE(j.value(QStringLiteral("port")).toInt(), int(a.integration->phone()->server().port()));
             backend->close();
             QTRY_VERIFY(!QFile::exists(file));
         } else {
@@ -804,6 +810,8 @@ private slots:
         QTest::newRow("pairing, PIN asked") << QString::fromLatin1(shell::ids::kPairing) << false;
         QTest::newRow("quit dialog") << QString::fromLatin1(shell::ids::kQuit) << false;
         QTest::newRow("USB PIN reset asked") << QStringLiteral("usb-reset") << false;
+        QTest::newRow("USB update asked") << QStringLiteral("usb-update") << false;
+        QTest::newRow("update staged, auto off, quiet, under the launcher") << QStringLiteral("staged") << false;
     }
     void noMessageReachesThePinAnUpdateAResetOrTheExit() {
         QFETCH(QString, screen);
@@ -823,10 +831,28 @@ private slots:
         QTemporaryDir data;
         seedConfig(data.path());
         writeAll(data.filePath(QStringLiteral("session.json")), R"({"schema":1,"deckId":null,"page":0,"updatedAtUtcMs":0,"restoreNotice":true})");
-        QTemporaryDir stick;
+        QTemporaryDir stick, install;
         writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        const QByteArray exe("new mithnah.exe");
+        const QJsonObject manifest = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
+        if (screen == QLatin1String("usb-update"))
+            update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), manifest, {{QStringLiteral("app/mithnah.exe"), exe}});
+        const QString updateDir = install.filePath(QStringLiteral("update"));
+        if (screen == QLatin1String("staged")) {   // staged in an earlier run: Ready from the start, only "install now" may arm it
+            const QString mup = install.filePath(QStringLiteral("p.mup"));
+            update::test::writePackage(mup, manifest, {{QStringLiteral("app/mithnah.exe"), exe}});
+            update::VerifyContext ctx;
+            ctx.trusted = update::test::trustA();
+            ctx.installed = currentVersion();
+            QVERIFY(QDir().mkpath(updateDir));
+            QVERIFY(update::stagePackage(mup, ctx, updateDir).ok());
+        }
+        writeAll(install.filePath(QStringLiteral("install-info.ini")), "[install]\r\nfirewall=ok\r\n");
         auto sticks = std::make_shared<QStringList>();
         App::Options o = App::defaults();
+        o.integration.update.installRoot = install.path();
+        o.integration.installInfo = install.filePath(QStringLiteral("install-info.ini"));
+        o.integration.update.trusted = update::test::trustA();
         o.integration.usbRoots = [sticks] { return *sticks; };
         o.integration.usbPollMs = 30;
         o.integration.remote.limits.allRatePerSec = o.integration.remote.limits.settingsRatePerSec = o.integration.remote.limits.searchRatePerSec = 1e6;
@@ -840,10 +866,14 @@ private slots:
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         pairingHub(a)->backend()->close();
-        if (screen == QLatin1String("usb-reset")) {   // the forgotten-PIN question is on the wall, waiting for its keyboard
+        if (screen.startsWith(QLatin1String("usb-"))) {   // the question is on the wall, waiting for its keyboard
             QTRY_VERIFY(a.integration->updates());
             *sticks << stick.path();
             QTRY_VERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));
+        } else if (screen == QLatin1String("staged")) {
+            QTRY_VERIFY(a.integration->updates());
+            QVERIFY(a.rt->config().update([](config::Config& c) { c.updateAuto = false; }, config::Origin::Wall).ok());
+            QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
         } else if (!screen.isEmpty()) {
             if (screen == QLatin1String(shell::ids::kQuit)) a.win().requestQuit();
             else QVERIFY(a.win().overlays()->open(screen));
@@ -861,6 +891,8 @@ private slots:
         const QByteArray session = readAll(data.filePath(QStringLiteral("session.json")));
         const config::Config before = a.rt->config().config();
         const QStringList files = contents(data.path()).keys();
+        const QByteArray ledger = readAll(data.filePath(QStringLiteral("update-state.json")));
+        const auto updateFiles = contents(updateDir);
 
         for (const QString& type : reserved) {
             for (const QJsonObject& payload : {QJsonObject(), QJsonObject{{"pin", "1111"}, {"newPin", "1111"}, {"currentPin", "2468"}, {"code", 75}, {"path", "C:\\x"}, {"confirm", true}}})
@@ -910,8 +942,11 @@ private slots:
         QVERIFY2(now == before, "a setting outside the protocol changed");
         for (const QString& f : contents(data.path()).keys())
             QVERIFY2(files.contains(f) || f.startsWith(QLatin1String("/backups/")) || f.startsWith(QLatin1String("/config.json")) || f.startsWith(QLatin1String("/session.json")), qPrintable(f));
-        if (screen == QLatin1String("usb-reset")) QVERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));   // still unanswered
-        QVERIFY(!QFile::exists(a.install.filePath(QStringLiteral("update/armed"))));   // nothing armed an update
+        if (screen.startsWith(QLatin1String("usb-"))) QVERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));   // still unanswered
+        QVERIFY(!QFile::exists(updateDir + QStringLiteral("/armed")));   // nothing armed an update
+        QCOMPARE(contents(updateDir), updateFiles);                       // nor staged, unstaged or discarded one
+        QCOMPARE(readAll(data.filePath(QStringLiteral("update-state.json"))), ledger);
+        if (screen == QLatin1String("staged")) QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
         QVERIFY(a.rt->secrets().setPin(QStringLiteral("1357"), QStringLiteral("2468")).granted());   // the PIN is still the operator's
     }
 

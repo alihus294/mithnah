@@ -10,6 +10,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 #endif
 
@@ -36,6 +37,9 @@ FirewallCommands firewallCommands(const QString& systemDir, const QString& insta
     const QString sys = noTrailingSlash(systemDir);
     const QString inst = noTrailingSlash(installDir);
     FirewallCommands c;
+    // cmd would expand %…% inside the line and a quote would end the argument: such a folder gets no command (the step reports "no")
+    for (const QString& p : {sys, inst})
+        if (p.isEmpty() || p.contains(QLatin1Char('%')) || p.contains(QLatin1Char('"'))) return c;
     c.program = sys + QString::fromUtf8(firewall::kCmdExeRelative);
     c.elevatedArgs = QString::fromUtf8(firewall::kElevatedArgsPrefix) + fill(firewall::kAddLine, sys, inst) + QString::fromUtf8(firewall::kElevatedArgsSuffix);
     c.confirmArgs = fill(firewall::kConfirmArgs, sys, inst);
@@ -60,6 +64,12 @@ bool addFirewallRuleNow(const FirewallCommands& c) {
     if (c.program.isEmpty()) return false;
     const std::wstring file = c.program.toStdWString();
     const std::wstring params = c.elevatedArgs.toStdWString();
+    // ShellExecuteEx may use COM (shell extensions); this is a worker thread of our own
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    struct ComGuard {
+        bool on;
+        ~ComGuard() { if (on) CoUninitialize(); }
+    } comGuard{SUCCEEDED(com)};
     SHELLEXECUTEINFOW info = {};
     info.cbSize = sizeof(info);
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;

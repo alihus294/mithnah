@@ -22,6 +22,8 @@ public:
     void start();
     /// One look (the timer's; tests call it).
     void poll();
+    /// The removable roots seen at the last look.
+    QStringList present() const { return QStringList(known_.begin(), known_.end()); }
 
 signals:
     void arrived(const QStringList& roots);

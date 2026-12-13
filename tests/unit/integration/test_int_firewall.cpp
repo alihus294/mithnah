@@ -31,6 +31,14 @@ private slots:
         back.replace(inst, QStringLiteral("{INSTDIR}")).replace(sys, QStringLiteral("{SYSDIR}"));
         QCOMPARE(back, QString::fromUtf8(firewall::kElevatedArgsPrefix) + QString::fromUtf8(firewall::kAddLine) + QString::fromUtf8(firewall::kElevatedArgsSuffix));
     }
+    /// A folder cmd would change gets no command at all (the step then answers "no" and the screen stays as it was).
+    void aFolderWithAPercentOrAQuoteGetsNoCommand() {
+        for (const char* bad : {"C:\\100%PATH%\\Mithnah", "C:\\a\"b", ""}) {
+            const FirewallCommands c = firewallCommands(QStringLiteral("C:\\Windows\\System32"), QString::fromUtf8(bad));
+            QVERIFY(c.program.isEmpty() && c.elevatedArgs.isEmpty() && c.confirmArgs.isEmpty());
+            QVERIFY(!addFirewallRuleNow(c));
+        }
+    }
     void theRecordIsRewrittenKeepingTheRest() {
         QTemporaryDir d;
         const QString f = d.filePath(QStringLiteral("install-info.ini"));

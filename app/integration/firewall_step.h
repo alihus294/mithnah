@@ -18,7 +18,8 @@ struct FirewallCommands {
     QString confirmArgs;    ///< kConfirmArgs, placeholders replaced; passed unchanged (native arguments)
 };
 
-/// The two command lines for this system folder and install folder (backslashes, no trailing one).
+/// The two command lines for this system folder and install folder (backslashes, no trailing one). All empty when a folder is empty or holds
+/// '%' or '"' (cmd would change the line).
 FirewallCommands firewallCommands(const QString& systemDir, const QString& installDir);
 
 /// The install folder of the running app, from its own path: the parent of app\ (or app.old\), native separators.

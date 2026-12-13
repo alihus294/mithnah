@@ -60,11 +60,15 @@ private slots:
     /// Ruling 132 through the wall: the marker, Enter, and the PIN is gone; the paired phone stays; the stick is untouched.
     void theMarkerResetsThePinAfterEnter_data() {
         QTest::addColumn<bool>("enter");
-        QTest::newRow("Enter") << true;
-        QTest::newRow("Esc") << false;
+        QTest::addColumn<bool>("gateOpen");
+        QTest::newRow("Enter") << true << false;
+        QTest::newRow("Esc") << false << false;
+        QTest::newRow("Enter, the settings asking for the forgotten PIN") << true << true;
+        QTest::newRow("Esc, the settings asking for the forgotten PIN") << false << true;
     }
     void theMarkerResetsThePinAfterEnter() {
         QFETCH(bool, enter);
+        QFETCH(bool, gateOpen);
         QTemporaryDir data, stick;
         seedConfig(data.path());
         writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
@@ -73,13 +77,19 @@ private slots:
         QVERIFY(a.settled());
         QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
         QVERIFY(a.rt->secrets().addDevice(QStringLiteral("جوال الإمام")).ok());
-        QTRY_VERIFY(a.integration->updates());   // the USB watch starts with the update path, once the wall is healthy
+        QTest::qWait(100);   // the drives already in are looked at first
+        if (gateOpen) {   // the operator is in front of the PIN pad and does not know the PIN
+            QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+            QTest::qWait(50);
+        }
         const auto before = stickFiles(stick.path());
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        key(a, enter ? Qt::Key_Return : Qt::Key_Escape);
+        key(a, enter ? Qt::Key_Return : Qt::Key_Escape);   // to whatever has the focus, as a real key would go
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), enter ? security::PinState::NotSet : security::PinState::Set);
+        // after the reset no gate is left asking for a PIN that no longer exists; without it, the gate is still there
+        if (gateOpen) QCOMPARE(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSettings)), !enter);
         QCOMPARE(a.rt->secrets().devices().size(), 1);
         QCOMPARE(stickFiles(stick.path()), before);
         QCOMPARE(a.exits, std::vector<int>());
@@ -92,6 +102,22 @@ private slots:
             *s.roots << stick.path();
             QTRY_VERIFY(prompt(a));
         }
+    }
+    /// Ruling 76: a secrets store that cannot be read (every gate denied) is reset from the stick too; the wall then has no PIN.
+    void anUnreadableStoreIsResetToo() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("secrets.json")), "{ not json");
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
     }
     /// Without a PIN the marker means nothing: no question.
     void noPinNoQuestion() {
@@ -120,7 +146,9 @@ private slots:
         const QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
         update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), m, {{QStringLiteral("app/mithnah.exe"), exe}});
         Sticks s;
-        App a(full_.path(), data.path(), options(s));
+        App::Options o = options(s);
+        o.integration.update.runAsync = {};   // the real worker threads: the scan and the staging off the UI thread
+        App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
         const auto before = stickFiles(stick.path());

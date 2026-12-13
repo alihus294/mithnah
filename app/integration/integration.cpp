@@ -50,6 +50,8 @@ void Integration::install(shell::RuntimeOptions& options) {
     options.onFeaturesReady = [this](shell::FeatureHost& host) { onFeaturesReady(host); };
     options.onShutdown = [this] {
         updates_.reset();   // cancels and waits for its worker
+        usb_.reset();
+        host_ = nullptr;    // a firewall step or USB scan still running answers into nothing
         phone_.reset();
         todaysDua_.reset();
     };
@@ -164,14 +166,17 @@ void Integration::writePairingCode() {
     auto* hub = h ? h->window.findChild<pairing::PairingHub*>() : nullptr;
     if (!hub) return;
     const pairing::PairingState s = hub->backend()->state();
-    const QString file = h->dataDir + QStringLiteral("/pairing-code.txt");
+    // the name and shape of tests/acceptance/contract.json "pairing_file"
+    const QString file = h->dataDir + QStringLiteral("/test-pairing.json");
     if (!s.open || s.code.isEmpty()) {
         QFile::remove(file);
         return;
     }
+    const QByteArray json = QByteArrayLiteral("{\"code\": \"") + s.code.toLatin1() + QByteArrayLiteral("\", \"host\": \"127.0.0.1\", \"port\": ") +
+                            QByteArray::number(phone_->server().port()) + QByteArrayLiteral("}\n");
     QSaveFile f(file);
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(s.code.toLatin1() + '\n');
+        f.write(json);
         (void)f.commit();
     }
 }
@@ -186,19 +191,20 @@ void Integration::watchFirewall(shell::FeatureHost& host) {
     if (!hub) return;
     hub->setFirewallStatus(firewallOk_ ? S::Allowed : S::Missing);
     if (firewallOk_) return;
-    shell::FeatureHost* h = &host;
-    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, h, hub] {
+    connect(hub, &pairing::PairingHub::firewallRuleRequested, &host.window, [this, hub] {
         if (askingFirewall_ || firewallOk_) return;
         askingFirewall_ = true;
         std::function<bool()> step = options_.addFirewallRule;
         if (!step) step = [] { return addFirewallRuleNow(firewallCommands(systemDir(), installDirOfThisApp())); };
         QPointer<pairing::PairingHub> guard(hub);
-        // the prompt waits for the operator: never on the UI thread
-        QThreadPool::globalInstance()->start([this, h, guard, step] {
+        // the prompt waits for the operator: never on the UI thread. The answer is posted to this object (it outlives the window; workers_
+        // is waited for in its destructor) and finds host_ cleared after shutdown.
+        workers_.start([this, guard, step] {
             const bool ok = step();
-            QMetaObject::invokeMethod(&h->window, [this, h, guard, ok] {
+            QMetaObject::invokeMethod(this, [this, guard, ok] {
                 askingFirewall_ = false;
-                if (!guard) return;
+                shell::FeatureHost* h = host_;
+                if (!guard || !h) return;
                 if (!ok) {
                     h->logger.warning(QStringLiteral("app"), QStringLiteral("firewall rule not made"));
                     guard->setFirewallStatus(pairing::FirewallStatus::Missing);
@@ -271,7 +277,8 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         }
         return in;
     };
-    d.mayExit = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall; };
+    // never while the operator is being asked something (a USB question, the firewall prompt)
+    d.mayExit = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_; };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
@@ -287,58 +294,80 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         t.durationMs = 15000;
         h->toasts().post(t);
     });
-    // USB: at the start and whenever a drive is put in (decision 1)
+    // the drives already in: now also for their packages
+    if (usb_) onUsb(usb_->present(), /*marker=*/false);
+}
+
+void Integration::watchUsb() {
+    // USB: at the start and whenever a drive is put in (decision 1). From features-ready, not from "healthy": a forgotten PIN must be
+    // resettable on a wall that is not healthy; packages wait for the update path (startUpdates looks again).
     usb_ = std::make_unique<UsbWatch>(options_.usbRoots, options_.usbPollMs);
-    connect(usb_.get(), &UsbWatch::arrived, &host.window, [this](const QStringList& roots) { onUsb(roots); });
+    connect(usb_.get(), &UsbWatch::arrived, this, [this](const QStringList& roots) { onUsb(roots, true); });
     usb_->start();
 }
 
 // Decision 1 and rulings 76, 132: the forgotten-PIN marker in a drive's root, only when a PIN is set or the store cannot be read; then any
-// update package on it. Each is a question on the wall, answered by its keyboard only; nothing is ever written to the drive.
-void Integration::onUsb(const QStringList& roots) {
+// update package on it. Each is a question on the wall, answered by its keyboard only; nothing is ever written to the drive. Looking at a
+// drive (it may have no medium, or be slow) and verifying a package happen on a worker.
+void Integration::onUsb(const QStringList& roots, bool marker) {
     shell::FeatureHost* h = host_;
-    if (!h || options_.besideAnotherWall) return;
-    bool marker = false;
-    for (const QString& r : roots) marker = marker || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
+    if (!h || options_.besideAnotherWall || roots.isEmpty()) return;
+    const bool wantMarker = marker && h->secrets.pinState() != security::PinState::NotSet;
+    std::optional<update::VerifyContext> ctx;
+    if (updates_) ctx = updates_->verifyContext();
+    if (!wantMarker && !ctx) return;
+    const auto scan = [this, roots, wantMarker, ctx] {
+        bool found = false;
+        if (wantMarker)
+            for (const QString& r : roots) found = found || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
+        QString path, version;
+        if (ctx) {
+            const update::UsbScanResult r = update::scanForPackages(roots, *ctx);
+            if (r.best >= 0) {
+                const update::UsbCandidate& c = r.candidates[static_cast<size_t>(r.best)];
+                path = c.path;
+                version = QString::fromStdString(versionToString(c.result.value().manifest.version));
+            }
+        }
+        QMetaObject::invokeMethod(this, [this, found, path, version] { askAboutUsb(found, path, version); }, Qt::QueuedConnection);
+    };
+    if (options_.update.runAsync) options_.update.runAsync(scan);
+    else workers_.start(scan);
+}
+
+void Integration::askAboutUsb(bool marker, const QString& package, const QString& version) {
+    shell::FeatureHost* h = host_;
+    if (!h) return;
     if (marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), strings::usbResetBody(), [h] {
-                                   const common::Status s = security::UsbPinReset::run(h->secrets);
-                                   h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(s.ok() ? QStringLiteral("ok") : QString::fromStdString(s.error().code)));
-                                   if (!s.ok()) {
-                                       h->errors().show(s.error().code);
-                                       return;
-                                   }
-                                   shell::ToastSpec t;
-                                   t.key = QStringLiteral("pin-reset");
-                                   t.title = strings::resetDoneTitle();
-                                   t.hint = strings::resetDoneHint();
-                                   t.durationMs = 20000;
-                                   h->toasts().post(t);
+        questions_ << Question{strings::usbResetTitle(), strings::usbResetBody(), [this] { resetPinFromUsb(); }};
+    }
+    if (!package.isEmpty() && updates_) {
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), strings::usbUpdateBody(), [this, package] {
+                                   if (!updates_) return;
+                                   usbStaging_ = true;
+                                   updates_->stageFromUsb(package);
                                }};
     }
-    if (updates_) {
-        // reading and verifying a package blocks: on a worker, the answer comes back here
-        const update::VerifyContext ctx = updates_->verifyContext();
-        QPointer<shell::MainWindow> window(&h->window);
-        const auto scan = [this, window, roots, ctx] {
-            const update::UsbScanResult r = update::scanForPackages(roots, ctx);
-            if (r.best < 0) return;
-            const QString path = r.candidates[static_cast<size_t>(r.best)].path;
-            const QString version = QString::fromStdString(versionToString(r.candidates[static_cast<size_t>(r.best)].result.value().manifest.version));
-            QMetaObject::invokeMethod(window, [this, window, path, version] {
-                if (!window || !updates_) return;
-                questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), strings::usbUpdateBody(), [this, path] {
-                                           if (!updates_) return;
-                                           usbStaging_ = true;
-                                           updates_->stageFromUsb(path);
-                                       }};
-                askNext();
-            }, Qt::QueuedConnection);
-        };
-        if (options_.update.runAsync) options_.update.runAsync(scan);
-        else QThreadPool::globalInstance()->start(scan);
-    }
     askNext();
+}
+
+void Integration::resetPinFromUsb() {
+    shell::FeatureHost* h = host_;
+    if (!h) return;
+    const common::Status s = security::UsbPinReset::run(h->secrets);
+    h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(s.ok() ? QStringLiteral("ok") : QString::fromStdString(s.error().code)));
+    if (!s.ok()) {
+        h->errors().show(s.error().code);
+        return;
+    }
+    // a settings gate that was asking for the old PIN goes away; opened again it needs none
+    if (h->overlays().isOpen(QString::fromLatin1(shell::ids::kSettings))) (void)h->overlays().close(QString::fromLatin1(shell::ids::kSettings));
+    shell::ToastSpec t;
+    t.key = QStringLiteral("pin-reset");
+    t.title = strings::resetDoneTitle();
+    t.hint = strings::resetDoneHint();
+    t.durationMs = 20000;
+    h->toasts().post(t);
 }
 
 void Integration::askNext() {
@@ -347,10 +376,10 @@ void Integration::askNext() {
     const Question q = questions_.takeFirst();
     auto* prompt = new UsbPrompt(&h->theme, q.title, q.body, &h->window);
     asking_ = true;
-    connect(prompt, &UsbPrompt::answered, &h->window, [this, yes = q.yes](bool ok) {
+    connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;
         if (ok) yes();
-        QTimer::singleShot(0, &host_->window, [this] { askNext(); });
+        QTimer::singleShot(0, this, [this] { askNext(); });
     });
     if (!h->overlays().open(prompt)) {   // another overlay refused to give way: asked again at the next drive
         asking_ = false;
@@ -396,6 +425,7 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         legacy_->cleanUp();
         prepareCrashLog(*h);
         watchFirewall(*h);
+        watchUsb();
         // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
         if (auto* library = library::LibraryService::find(&h->window)) {
             const auto later = [this, h] { QTimer::singleShot(0, &h->window, [this, h] { startPhone(*h); }); };

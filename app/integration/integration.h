@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QThreadPool>
 
 #include <functional>
 #include <memory>
@@ -94,7 +95,10 @@ private:
     void startPhone(shell::FeatureHost& host);
     void startUpdates(shell::FeatureHost& host);
     void watchFirewall(shell::FeatureHost& host);
-    void onUsb(const QStringList& roots);
+    void watchUsb();
+    void onUsb(const QStringList& roots, bool marker);
+    void askAboutUsb(bool marker, const QString& package, const QString& version);
+    void resetPinFromUsb();
     void askNext();
     void writePairingCode();
     void prepareCrashLog(shell::FeatureHost& host);
@@ -128,6 +132,9 @@ private:
     bool contentChecked_ = false;
     QStringList wallProblems_;
     QStringList contentProblems_;
+    /// The firewall step and the USB scan. Last member: destroyed first, it waits for them while every other member still exists, and what
+    /// they post to this object is dropped with it.
+    QThreadPool workers_;
 };
 
 }  // namespace mithnah::integration
