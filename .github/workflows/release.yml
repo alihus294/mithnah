@@ -58,6 +58,8 @@ jobs:
         shell: bash
         run: |
           python tools/ci/check_region_profile.py id "$REGION_PROFILE" || exit 1
+          # no unconfirmed village name ships: a place of the profile still marked "proposed": true stops the release (ci.yml builds are not affected)
+          python tools/ci/check_region_profile.py proposed "$REGION_PROFILE" || exit 1
           echo "building the region profile: $REGION_PROFILE"
 
       - name: 'This commit must be green in ci.yml (ruling 164) - no successful ci.yml run for exactly this SHA, no release'
