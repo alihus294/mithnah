@@ -15,6 +15,7 @@
 
 #include "geo/nearest_place.h"
 #include "onboarding/city_search.h"
+#include "place_confirm/place_card.h"
 #include "onboarding/hub.h"
 #include "onboarding/location_logic.h"
 #include "settings/kit.h"
@@ -58,10 +59,6 @@ public:
         int cityId = 0;
         int place = -1;   ///< index into config::buildRegion().places for a village tile, else -1
     };
-    struct PrayerCell {
-        QString name;
-        QString time;
-    };
 
     LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, Mode mode, QWidget* parent);
 
@@ -85,8 +82,10 @@ public:
     int tileColumns() const;
     /// Rows of the list or of the tile grid that are seen without scrolling at the current size.
     int visibleRows() const;
-    const std::optional<geo::NearPlace>& near() const { return near_; }
-    const QVector<PrayerCell>& pendingTimes() const { return times_; }
+    /// What the confirmation shows (place_confirm::Card): the «قرب» place for a typed point, and today's five times.
+    const place_confirm::Card& confirmCard() const { return card_; }
+    const std::optional<geo::NearPlace>& near() const { return card_.near; }
+    const QVector<place_confirm::TimeCell>& pendingTimes() const { return card_.times; }
     bool pendingIsManual() const { return pendingManual_; }
 
     // --- actions (keys, mouse and tests all come here) ---
@@ -139,7 +138,6 @@ private:
     bool hasSearchBox() const { return stage_ == Stage::Search && (cities_ != nullptr || tiles_); }
     int tileAt(const QPoint& pos, const Layout& l) const;
     void drawTiles(QPainter& p, const settings::kit::Look& look, const Layout& l);
-    void drawConfirmExtras(QPainter& p, const settings::kit::Look& look, const QRect& inner, int& y);
     void save(const LocationChoice& choice);
     void finish();
     void moveSelection(int delta);
@@ -158,8 +156,7 @@ private:
     bool pendingManual_ = false;
     QString pendingSource_ = QStringLiteral("city");
     bool pendingFromProfile_ = false;   // a village of the build's profile: the profile's method stays, no regional method is applied
-    std::optional<geo::NearPlace> near_;
-    QVector<PrayerCell> times_;
+    place_confirm::Card card_;
     int button_ = 0;
     std::optional<City> pending_;
     QString error_;

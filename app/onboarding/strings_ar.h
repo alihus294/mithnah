@@ -9,9 +9,9 @@ namespace mithnah::onboarding {
 
 enum class Str {
     Title, Subtitle, SettingsTitle, SettingsSubtitle, SearchLabel, SearchHint, PresetsTitle, ResultsTitle, NoResults, Loading, LoadFailed,
-    OfflineNote, CoordsButton, Skip, SkipTitle, SkipText, SkipYes, SkipNo, ConfirmTitle, ConfirmCoords, ConfirmZone, ConfirmCountry, ConfirmYes, ConfirmNo,
+    OfflineNote, CoordsButton, Skip, SkipTitle, SkipText, SkipYes, SkipNo,
     CoordsTitle, CoordsHint, Lat, Lng, Name, DefaultName, ErrLat, ErrLng, ErrName, Save, Back, Close, SaveFailed, ChooseHint, KeyUp, KeyDown, KeyChoose,
-    KeySwitch, RegionTitle, RegionText, RegionYes, RegionNo, PlacesSubtitle, PlacesHint, OtherCities, NoPlaceMatch, NearLine, TimesToday, Fajr, Dhuhr, Asr, Maghrib, Isha, Am, Pm, kCount
+    KeySwitch, RegionTitle, RegionText, RegionYes, RegionNo, PlacesSubtitle, PlacesHint, OtherCities, NoPlaceMatch, kCount
 };
 
 QString str(Str id);

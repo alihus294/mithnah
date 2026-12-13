@@ -1,0 +1,164 @@
+// The shared place confirmation (rulings 193, 200, 201): strings, the card (name, country, coordinates, zone, «قرب», five times) and, above all,
+// the rule of a phone's proposal: the focus starts on «لا», so an Enter (or Space) nobody meant never applies a place.
+#include <QFile>
+#include <QSignalSpy>
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "legacy_import/city_index.h"
+#include "place_confirm/confirm_overlay.h"
+#include "place_confirm/place_card.h"
+#include "place_confirm/strings_ar.h"
+#include "prayer/regions.h"
+#include "shell_fixture.h"
+#include "text/text_layout.h"
+
+using namespace mithnah;
+using namespace mithnah::place_confirm;
+
+namespace {
+
+QByteArray contentFile(const char* rel) {
+    QFile f(QStringLiteral(MITHNAH_CONTENT_DIR "/") + QString::fromLatin1(rel));
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+Card najafCard() {
+    Card c;
+    c.name = QStringLiteral("النجف الأشرف");
+    c.country = QStringLiteral("العراق");
+    c.coordinates = QStringLiteral("العرض ٣٢٫٠٢٥٩، الطول ٤٤٫٣٤٦٢");
+    c.zone = QStringLiteral("غرينتش +٣");
+    c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
+               {QStringLiteral("العصر"), QStringLiteral("٠٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")},
+               {QStringLiteral("العشاء"), QStringLiteral("٠٦:٤٠ م")}};
+    return c;
+}
+
+}  // namespace
+
+class TestPlaceConfirm : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+        qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
+    }
+
+    void stringTableIsInOrderWithGlyphs() {
+        QCOMPARE(stringCount(), static_cast<int>(Str::kCount));
+        for (int i = 0; i < stringCount(); ++i) {
+            QCOMPARE(static_cast<int>(stringIdAt(i)), i);
+            QVERIFY(!str(static_cast<Str>(i)).isEmpty());
+        }
+        for (const QString& s : allStrings()) {
+            const text::LaidText t = text::layoutText(s, text::uiStyle(40), 4000);
+            QVERIFY2(t.stats().missing == 0, qPrintable(s));
+            QVERIFY2(t.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(s));
+        }
+    }
+
+    void theCardHasTheNearLineOnlyForAPointAndFiveTimesInArabicDigits() {
+        const auto cities = legacy_import::CityIndex::fromJson(contentFile("data/cities.json"));
+        QVERIFY(cities.ok());
+        auto regions = prayer::RegionTable::fromJson(contentFile("data/regions.json"));
+        QVERIFY(regions.ok());
+        Sources src;
+        src.cities = &cities.value();
+        src.regions = &regions.value();
+        config::Config cfg = config::defaultConfig();
+        cfg.clockFormat = QStringLiteral("12");
+        PointInput in;
+        in.name = QStringLiteral("موقع مخصص");
+        in.lat = 33.3128;
+        in.lng = 44.3615;
+        in.zone = QStringLiteral("Asia/Baghdad");
+        in.showNear = true;
+        in.regionalMethod = true;
+        const Card withNear = buildCard(in, src, cfg, common::UtcMs{1760000000000LL});
+        QVERIFY(withNear.near.has_value());
+        QVERIFY(withNear.nearLine.startsWith(QStringLiteral("قرب: ")));
+        QVERIFY(withNear.nearLine.endsWith(QStringLiteral(" كم")));
+        QCOMPARE(withNear.times.size(), 5);
+        for (const TimeCell& t : withNear.times) {
+            QVERIFY(!t.name.isEmpty());
+            for (const QChar ch : t.time) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
+        }
+        QVERIFY(withNear.country.isEmpty());
+        in.showNear = false;
+        in.countryIso = QStringLiteral("IQ");
+        const Card named = buildCard(in, src, cfg, common::UtcMs{1760000000000LL});
+        QVERIFY(named.nearLine.isEmpty());
+        QVERIFY(!named.near.has_value());
+        QCOMPARE(named.country, QStringLiteral("العراق"));
+        QCOMPARE(named.times.size(), 5);
+        QCOMPARE(kmText(1.8), QStringLiteral("١٫٨"));
+        QCOMPARE(kmText(32.4), QStringLiteral("٣٢"));
+    }
+
+    void aPhonesProposalStartsOnNoSoEnterDeclines() {
+        testutil::ShellFixture f;
+        f.start();
+        auto* o = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::No);
+        QSignalSpy yes(o, &ConfirmOverlay::accepted), no(o, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o));
+        QCOMPARE(o->button(), 1);
+        f.key(Qt::Key_Return);
+        QCOMPARE(yes.count(), 0);   // Enter never applies a place a phone proposed
+        QCOMPARE(no.count(), 1);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(ids::kPlaceConfirm)));
+    }
+
+    void spaceAndAHeldEnterDoNotApplyEitherAndYesTakesADeliberateSwitch() {
+        testutil::ShellFixture f;
+        f.start();
+        auto* o = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::No);
+        QSignalSpy yes(o, &ConfirmOverlay::accepted), no(o, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o));
+        f.key(Qt::Key_Left);                 // a deliberate move to «نعم»
+        QCOMPARE(o->button(), 0);
+        f.key(Qt::Key_Right);                // and back: the focus is only ever where the person put it
+        QCOMPARE(o->button(), 1);
+        f.key(Qt::Key_Space);
+        QCOMPARE(yes.count(), 0);
+        QCOMPARE(no.count(), 1);
+        auto* o2 = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::No);
+        QSignalSpy yes2(o2, &ConfirmOverlay::accepted), no2(o2, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o2));
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(yes2.count(), 1);
+        QCOMPARE(no2.count(), 0);
+    }
+
+    void aPlaceChosenAtTheWallStartsOnYesAndEscAndAReplacementBehave() {
+        testutil::ShellFixture f;
+        f.start();
+        auto* o = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::Yes);
+        QSignalSpy yes(o, &ConfirmOverlay::accepted), no(o, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o));
+        QCOMPARE(o->button(), 0);
+        o->setCard(najafCard(), DefaultFocus::No);   // a newer proposal replaces the card and goes back to the safe default
+        QCOMPARE(o->button(), 1);
+        f.key(Qt::Key_Escape);                       // Esc says «لا»
+        QCOMPARE(no.count(), 1);
+        QCOMPARE(yes.count(), 0);
+        auto* o2 = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::Yes);
+        QSignalSpy yes2(o2, &ConfirmOverlay::accepted), no2(o2, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o2));
+        f.key(Qt::Key_Return);
+        QCOMPARE(yes2.count(), 1);
+        // closed by its owner (expired, replaced): resolve() first, and no «لا» is reported
+        auto* o3 = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::No);
+        QSignalSpy no3(o3, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o3));
+        o3->resolve();
+        f.ov().forceClose(QString::fromLatin1(ids::kPlaceConfirm));
+        QCOMPARE(no3.count(), 0);
+        QCOMPARE(o3->idleCloseAfterMs(), 0);
+    }
+};
+
+QTEST_MAIN(TestPlaceConfirm)
+#include "test_place_confirm.moc"

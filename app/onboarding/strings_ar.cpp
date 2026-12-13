@@ -31,12 +31,6 @@ const Entry kTable[] = {
     {Str::SkipText, "سيعمل التطبيق بموقع %1 حتى تختاروا موقع المسجد. يمكنكم تغييره في أي وقت من الإعدادات"},
     {Str::SkipYes, "نعم، تخطّي"},
     {Str::SkipNo, "لا، متابعة الاختيار"},
-    {Str::ConfirmTitle, "هل هذا موقع المسجد؟"},
-    {Str::ConfirmCoords, "الإحداثيات"},
-    {Str::ConfirmZone, "التوقيت"},
-    {Str::ConfirmCountry, "الدولة"},
-    {Str::ConfirmYes, "نعم، احفظ"},
-    {Str::ConfirmNo, "لا، رجوع"},
     {Str::CoordsTitle, "إدخال الإحداثيات"},
     {Str::CoordsHint, "العرض بين ٩٠ وسالب ٩٠، والطول بين ١٨٠ وسالب ١٨٠، أو الصقوا في خانة العرض موقعاً من خرائط الجوال"},
     {Str::Lat, "خط العرض"},
@@ -63,15 +57,6 @@ const Entry kTable[] = {
     {Str::PlacesHint, "اكتبوا اسم القرية هنا"},
     {Str::OtherCities, "مدينة أخرى أو إحداثيات"},
     {Str::NoPlaceMatch, "لا توجد قرية بهذا الاسم. اضغطوا «مدينة أخرى» للبحث في كل المدن"},
-    {Str::NearLine, "قرب: %1، %2 كم"},
-    {Str::TimesToday, "أوقات الصلاة اليوم"},
-    {Str::Fajr, "الفجر"},
-    {Str::Dhuhr, "الظهر"},
-    {Str::Asr, "العصر"},
-    {Str::Maghrib, "المغرب"},
-    {Str::Isha, "العشاء"},
-    {Str::Am, "ص"},
-    {Str::Pm, "م"},
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

@@ -10,10 +10,9 @@
 #include "config/region_profile.h"
 #include "errors/catalogue.h"
 #include "geo/coordinate_text.h"
-#include "prayer/prayer_service.h"
 #include "text/arabic_digits.h"
-#include "time/zone.h"
 #include "onboarding/strings_ar.h"
+#include "place_confirm/strings_ar.h"
 #include "settings/kit.h"
 #include "shell/place_text.h"
 #include "text/arabic_digits.h"
@@ -242,7 +241,7 @@ QString LocationOverlay::buttonLabel(int i) const {
         case Stage::Search:
             return i == 0 ? str(tiles_ ? Str::OtherCities : Str::CoordsButton) : (mode_ == Mode::Onboarding ? str(Str::Skip).arg(config::buildRegion().placeNameAr) : str(Str::Close));
         case Stage::Region: return i == 0 ? str(Str::RegionYes) : str(Str::RegionNo);
-        case Stage::Confirm: return i == 0 ? str(Str::ConfirmYes) : str(Str::ConfirmNo);
+        case Stage::Confirm: return i == 0 ? place_confirm::str(place_confirm::Str::Yes) : place_confirm::str(place_confirm::Str::No);
         case Stage::Coords: return i == 0 ? str(Str::Save) : str(Str::Back);
         case Stage::SkipConfirm: return i == 0 ? str(Str::SkipNo) : str(Str::SkipYes);
     }
@@ -345,56 +344,23 @@ void LocationOverlay::choose(int index) {
     beginPending(*city, QStringLiteral("city"), false);
 }
 
-namespace {
-QString kmText(double km) {
-    const QString n = km < 10 ? QString::number(km, 'f', 1) : QString::number(qRound(km));
-    return text::toArabicIndic(n).replace(QLatin1Char('.'), QChar(0x066B));
-}
-QString clockWords(int hour, int minute, bool twelve) {
-    const int h = twelve ? (hour % 12 == 0 ? 12 : hour % 12) : hour;
-    QString t = text::arabicIndicPadded(h, 2) + QStringLiteral(":") + text::arabicIndicPadded(minute, 2);
-    if (twelve) t += QLatin1Char(' ') + str(hour < 12 ? Str::Am : Str::Pm);
-    return t;
-}
-}  // namespace
-
 // What the operator reads before a point is kept: the nearest named place (ruling 193, for a point typed or pasted) and the day's five prayer
-// times for it, computed here with the same service the wall uses, so a wrong point shows as wrong times before it is saved.
+// times, from the shared confirmation card (place_confirm), the same one a phone's proposal shows.
 void LocationOverlay::prepareConfirm() {
-    near_.reset();
-    times_.clear();
+    card_ = place_confirm::Card();
     if (!pending_) return;
-    if (pendingManual_) near_ = geo::nearestPlace(pending_->lat, pending_->lng, hub_ ? hub_->cityIndex() : nullptr, config::buildRegion().places);
-    const config::Config& c = host_.config.config();
-    const prayer::RegionTable* regions = hub_ ? hub_->regions() : nullptr;
-    std::string method = c.method.toStdString();
-    if (mode_ == Mode::Onboarding && !pendingFromProfile_ && regions) method = regions->defaultMethodFor(pending_->lat, pending_->lng);
-    if (method == "Auto" && !regions) return;
-    auto zone = time::loadZone(shell::place::defaultTzDir(), pending_->zone.isEmpty() ? c.zone : pending_->zone);
-    if (!zone.ok()) return;
-    prayer::DayRequest r;
-    r.latitude = pending_->lat;
-    r.longitude = pending_->lng;
-    r.date = zone.value().wallAt(host_.clock.read().utc).date;
-    r.method = method;
-    r.madhab = c.madhab == QLatin1String("Hanafi") ? prayer::adhan::Madhab::Hanafi : prayer::adhan::Madhab::Shafi;
-    r.adjustments.fajr = c.adjustmentsMinutes[0];
-    r.adjustments.sunrise = c.adjustmentsMinutes[1];
-    r.adjustments.dhuhr = c.adjustmentsMinutes[2];
-    r.adjustments.asr = c.adjustmentsMinutes[3];
-    r.adjustments.maghrib = c.adjustmentsMinutes[4];
-    r.adjustments.isha = c.adjustmentsMinutes[5];
-    r.maghribDelayMinutes = c.maghribDelayMinutes;
-    static const prayer::RegionTable noRegions;
-    const auto day = prayer::calculateDay(r, regions ? *regions : noRegions);
-    if (!day.ok()) return;   // no times at this latitude: the card simply has no times row
-    const bool twelve = c.clockFormat != QLatin1String("24");
-    const common::UtcMs at[5] = {day.value().fajr, day.value().dhuhr, day.value().asr, day.value().maghrib, day.value().isha};
-    const Str names[5] = {Str::Fajr, Str::Dhuhr, Str::Asr, Str::Maghrib, Str::Isha};
-    for (int i = 0; i < 5; ++i) {
-        const common::CivilDateTime w = zone.value().wallAt(at[i]);
-        times_.push_back({str(names[i]), clockWords(w.hour, w.minute, twelve)});
-    }
+    place_confirm::PointInput in;
+    in.name = pending_->displayName();
+    in.lat = pending_->lat;
+    in.lng = pending_->lng;
+    in.zone = pending_->zone;
+    in.countryIso = pending_->country;
+    in.showNear = pendingManual_;
+    in.regionalMethod = mode_ == Mode::Onboarding && !pendingFromProfile_;
+    place_confirm::Sources src;
+    src.cities = hub_ ? hub_->cityIndex() : nullptr;
+    src.regions = hub_ ? hub_->regions() : nullptr;
+    card_ = place_confirm::buildCard(in, src, host_.config.config(), host_.clock.read().utc);
 }
 
 void LocationOverlay::activate() {
@@ -580,7 +546,7 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
     const int W = std::min(width() - 2 * margin, look.px(1500));
     const int x0 = (width() - W) / 2;
     int y = margin;
-    const QString title = stage_ == Stage::Confirm ? str(Str::ConfirmTitle)
+    const QString title = stage_ == Stage::Confirm ? place_confirm::str(place_confirm::Str::Title)
                           : stage_ == Stage::Region ? str(Str::RegionTitle).arg(config::buildRegion().placeNameAr)
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
@@ -681,7 +647,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
     p.fillRect(rect(), look.pal.bgBase);
     p.setRenderHint(QPainter::Antialiasing);
 
-    const QString title = stage_ == Stage::Confirm ? str(Str::ConfirmTitle)
+    const QString title = stage_ == Stage::Confirm ? place_confirm::str(place_confirm::Str::Title)
                           : stage_ == Stage::Region ? str(Str::RegionTitle).arg(config::buildRegion().placeNameAr)
                           : stage_ == Stage::Coords ? str(Str::CoordsTitle)
                           : stage_ == Stage::SkipConfirm ? str(Str::SkipTitle)
@@ -731,30 +697,10 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             kit::drawBlock(&p, l.message, str(Str::OfflineNote), kit::style(look, theme::type::kSmall, look.pal.textFaint, Qt::AlignHCenter));
             break;
         }
-        case Stage::Confirm: {
+        case Stage::Confirm:
             if (!pending_) break;
-            kit::drawCard(&p, look, l.card);
-            // compact on purpose: the place, its facts, the «قرب» line and the five times all fit a 720 px screen
-            const QRect inner = l.card.adjusted(pad * 2, pad, -pad * 2, -pad);
-            int y = inner.top();
-            auto line = [&](const QString& label, const QString& value, double px) {
-                const int h = kit::linePitch(look, px) + look.px(4);
-                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), label, kit::style(look, px, look.pal.textMuted, Qt::AlignRight));
-                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), value, kit::style(look, px, look.pal.textPrimary, Qt::AlignLeft));
-                y += h;
-            };
-            kit::drawLine(&p, QRect(inner.left(), y, inner.width(), kit::linePitch(look, theme::type::kTitle)), pending_->displayName(),
-                          kit::style(look, theme::type::kTitle, look.pal.accentBright, Qt::AlignHCenter));
-            y += kit::linePitch(look, theme::type::kTitle) + look.px(6);
-            // ruling 152: no code, no zone id, no Latin comma; a country the table does not know has no line
-            const QString country = shell::place::countryNameAr(pending_->country);
-            if (!country.isEmpty()) line(str(Str::ConfirmCountry), country, 34);
-            line(str(Str::ConfirmCoords), shell::place::coordinatesText(pending_->lat, pending_->lng), 34);
-            const QString zone = shell::place::zoneValue(pending_->zone, shell::place::defaultTzDir(), host_.clock.read().utc);
-            if (!zone.isEmpty()) line(str(Str::ConfirmZone), zone, 34);
-            drawConfirmExtras(p, look, inner, y);
+            place_confirm::paintCard(&p, look, l.card, card_);   // the one card of every confirmation (rulings 193, 201)
             break;
-        }
         case Stage::Region: {
             // what "yes" confirms, from the config the screen will keep: the place, its point and its time
             kit::drawCard(&p, look, l.card);
@@ -771,9 +717,9 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
                 kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), value, kit::style(look, theme::type::kBody, look.pal.textPrimary, Qt::AlignLeft));
                 y += h;
             };
-            line(str(Str::ConfirmCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
+            line(place_confirm::str(place_confirm::Str::Coords), shell::place::coordinatesText(c.location.lat, c.location.lng));
             const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), host_.clock.read().utc);
-            if (!zone.isEmpty()) line(str(Str::ConfirmZone), zone);
+            if (!zone.isEmpty()) line(place_confirm::str(place_confirm::Str::Zone), zone);
             y += look.px(12);
             kit::drawBlock(&p, QRect(inner.left(), y, inner.width(), std::max(0, inner.bottom() - y)), str(Str::RegionText),
                            kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
@@ -826,34 +772,6 @@ void LocationOverlay::drawTiles(QPainter& p, const kit::Look& look, const Layout
         }
     }
     p.restore();
-}
-
-// Under the place card: «قرب: …» for a point typed or pasted, then the day's five times (both are what the person checks before saying yes).
-void LocationOverlay::drawConfirmExtras(QPainter& p, const kit::Look& look, const QRect& inner, int& y) {
-    if (near_) {
-        QString name = near_->nameAr;
-        bool latin = false;
-        for (const QChar ch : name) latin = latin || (ch.unicode() < 0x250 && ch.isLetter());
-        if (latin) name = QChar(0x2066) + name + QChar(0x2069);   // a city with no Arabic name keeps its letters in order
-        const int h = kit::linePitch(look, 34) + look.px(4);
-        kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), str(Str::NearLine).arg(name, kmText(near_->distanceKm)),
-                      kit::style(look, 34, look.pal.accentBright, Qt::AlignHCenter));
-        y += h;
-    }
-    if (times_.isEmpty()) return;
-    y += look.px(4);
-    const int th = look.px(44);   // tight rows: the pitch of a line allows for tall marks that none of these words has
-    kit::drawLine(&p, QRect(inner.left(), y, inner.width(), th), str(Str::TimesToday), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
-    y += th + look.px(10);
-    const int cellW = inner.width() / times_.size();
-    const int nh = look.px(44);
-    const int vh = look.px(52);
-    for (int i = 0; i < times_.size(); ++i) {
-        const int x = inner.right() + 1 - (i + 1) * cellW;   // the first prayer at the right
-        kit::drawLine(&p, QRect(x, y, cellW, nh), times_[i].name, kit::style(look, theme::type::kSmall, look.pal.textSecondary, Qt::AlignHCenter));
-        kit::drawLine(&p, QRect(x, y + nh, cellW, vh), times_[i].time, kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
-    }
-    y += nh + vh;
 }
 
 void LocationOverlay::mousePressEvent(QMouseEvent* e) {

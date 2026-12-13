@@ -14,6 +14,7 @@
 #include "onboarding/location_logic.h"
 #include "onboarding/location_overlay.h"
 #include "onboarding/strings_ar.h"
+#include "place_confirm/strings_ar.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
 
@@ -521,12 +522,12 @@ private slots:
         QCOMPARE(o->pending()->nameAr, places[0].nameAr);
         QVERIFY2(!o->near(), "a named village needs no «قرب» line");
         QCOMPARE(o->pendingTimes().size(), 5);
-        const Str names[5] = {Str::Fajr, Str::Dhuhr, Str::Asr, Str::Maghrib, Str::Isha};
+        const place_confirm::Str names[5] = {place_confirm::Str::Fajr, place_confirm::Str::Dhuhr, place_confirm::Str::Asr, place_confirm::Str::Maghrib, place_confirm::Str::Isha};
         for (int i = 0; i < 5; ++i) {
-            QCOMPARE(o->pendingTimes()[i].name, str(names[i]));
+            QCOMPARE(o->pendingTimes()[i].name, place_confirm::str(names[i]));
             const QString t = o->pendingTimes()[i].time;
             QVERIFY2(t.contains(QChar(0x0660 + 0)) || t.contains(QChar(0x0661)) || t.contains(QChar(0x0662)) || t.contains(QChar(0x0663)), qPrintable(t));
-            QVERIFY2(t.endsWith(str(Str::Am)) || t.endsWith(str(Str::Pm)), qPrintable(t));   // the first run's clock is 12 h
+            QVERIFY2(t.endsWith(place_confirm::str(place_confirm::Str::Am)) || t.endsWith(place_confirm::str(place_confirm::Str::Pm)), qPrintable(t));   // the first run's clock is 12 h
             for (const QChar ch : t) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
         }
         QVERIFY(log.changes.isEmpty());
