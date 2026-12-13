@@ -1,7 +1,13 @@
 // Ruling 152: places are written in Arabic for the operator: the zone as an offset from Greenwich (never its id), the coordinates with
 // Arabic-Indic digits and the Arabic comma. The zone rules are the bundled ones.
 #include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTest>
 
 #include "shell/place_text.h"
@@ -57,6 +63,44 @@ private slots:
         QVERIFY(place::zoneLine(QStringLiteral("Mars/Olympus"), dir, january()).isEmpty());
         QVERIFY(place::zoneValue(QString(), dir, january()).isEmpty());
         QVERIFY(place::zoneValue(QStringLiteral("Asia/Baghdad"), QString(), january()).isEmpty());
+    }
+
+    /// Ruling 152: the country is named from content/data/countries-ar.json (Unicode CLDR); a code it does not know has no name, never the code.
+    void countriesAreNamedInArabicFromTheGeneratedTable() {
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
+        QCOMPARE(place::countryNameAr(QStringLiteral("IQ")), QStringLiteral("العراق"));
+        QCOMPARE(place::countryNameAr(QStringLiteral("sa")), QStringLiteral("المملكة العربية السعودية"));   // any case
+        QVERIFY(place::countryNameAr(QString()).isEmpty());
+        QVERIFY(place::countryNameAr(QStringLiteral("I")).isEmpty());
+        QVERIFY(place::countryNameAr(QStringLiteral("IRQ")).isEmpty());
+        QVERIFY(place::countryNameAr(QStringLiteral("ZZ")).isEmpty());   // CLDR's "unknown region" is not a country
+        QVERIFY(place::countryNameAr(QStringLiteral("EU")).isEmpty());
+        // every country of the bundled city list has a name, and no name has a Latin letter or digit
+        QFile cities(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json"));
+        QVERIFY(cities.open(QIODevice::ReadOnly));
+        const QJsonObject doc = QJsonDocument::fromJson(cities.readAll()).object();
+        int col = -1;
+        const QJsonArray columns = doc.value(QStringLiteral("columns")).toArray();
+        for (int i = 0; i < columns.size(); ++i)
+            if (columns.at(i).toString() == QLatin1String("cc")) col = i;
+        QVERIFY(col >= 0);
+        QSet<QString> codes;
+        for (const QJsonValue& row : doc.value(QStringLiteral("cities")).toArray()) codes.insert(row.toArray().at(col).toString());
+        QVERIFY(codes.size() > 100);
+        for (const QString& code : codes) {
+            const QString name = place::countryNameAr(code);
+            QVERIFY2(!name.isEmpty(), qPrintable(code));
+            QVERIFY2(!QRegularExpression(QStringLiteral("[A-Za-z0-9]")).match(name).hasMatch(), qPrintable(code + QLatin1Char(' ') + name));
+        }
+    }
+
+    void withoutTheTableThereIsNoCountryLine() {
+        QTemporaryDir empty;
+        QVERIFY(empty.isValid());
+        qputenv("MITHNAH_CONTENT_DIR", empty.path().toUtf8());
+        QVERIFY(place::countryNameAr(QStringLiteral("IQ")).isEmpty());   // unreadable table: nothing, not the code
+        qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
+        QCOMPARE(place::countryNameAr(QStringLiteral("IQ")), QStringLiteral("العراق"));   // and it reads again when the folder is right
     }
 
     void coordinatesUseArabicDigitsAndTheArabicComma() {

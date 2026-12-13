@@ -2,6 +2,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <cstdlib>
 
@@ -36,15 +40,35 @@ QString coordinatesText(double lat, double lng) {
     return QStringLiteral("العرض ") + one(lat) + QStringLiteral("، الطول ") + one(lng);
 }
 
-QString countryNameAr(const QString& isoCode) {
-    Q_UNUSED(isoCode);
-    return QString();   // the generated table arrives with the CLDR data (tools/content/build-country-names.py)
+namespace {
+QString contentDir() {
+    const QString env = qEnvironmentVariable("MITHNAH_CONTENT_DIR");
+    return !env.isEmpty() ? QDir::cleanPath(env) : QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/content"));
 }
 
-QString defaultTzDir() {
-    const QString env = qEnvironmentVariable("MITHNAH_CONTENT_DIR");
-    const QString content = !env.isEmpty() ? QDir::cleanPath(env) : QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/content"));
-    return content + QStringLiteral("/tz");
+/// content/data/countries-ar.json (tools/content/build-countries.py, Unicode CLDR): read once per content folder, on the UI thread only.
+/// A file that is missing or unreadable gives an empty table: no country name, the line is hidden (never a code).
+const QHash<QString, QString>& countryTable() {
+    static QString loadedFrom;
+    static QHash<QString, QString> table;
+    const QString dir = contentDir();
+    if (dir == loadedFrom) return table;
+    loadedFrom = dir;
+    table.clear();
+    QFile f(dir + QStringLiteral("/data/countries-ar.json"));
+    if (!f.open(QIODevice::ReadOnly)) return table;
+    const QJsonObject names = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("names")).toObject();
+    for (auto it = names.begin(); it != names.end(); ++it)
+        if (it.value().isString()) table.insert(it.key(), it.value().toString());
+    return table;
 }
+}  // namespace
+
+QString countryNameAr(const QString& isoCode) {
+    if (isoCode.size() != 2) return QString();
+    return countryTable().value(isoCode.toUpper());
+}
+
+QString defaultTzDir() { return contentDir() + QStringLiteral("/tz"); }
 
 }  // namespace mithnah::shell::place

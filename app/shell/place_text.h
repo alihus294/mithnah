@@ -4,8 +4,9 @@
 //   zoneOffsetText(+3h)      «غرينتش +٣»          zoneLine(...)   «التوقيت: غرينتش +٣»      (half hours: «غرينتش +٥:٣٠», negative: «غرينتش -٣»)
 //   coordinatesText(12.5, 45.25)  «العرض ١٢٫٥٠٠٠، الطول ٤٥٫٢٥٠٠»  (each number labelled so the decimal mark and the comma are never confused;
 //                                 Arabic-Indic digits, «٫» (U+066B) for the decimals, the Arabic comma between; latitude first)
-//   countryNameAr("IQ")      «العراق»              (from the table generated out of Unicode CLDR's Arabic territory names; EMPTY for a code
-//                                                   it does not know: the caller then hides the country line, it never prints the code)
+//   countryNameAr("IQ")      «العراق»              (content/data/countries-ar.json, generated from Unicode CLDR's Arabic territory names by
+//                                                   tools/content/build-countries.py; EMPTY for a code it does not know: the caller then hides
+//                                                   the country line, it never prints the code)
 // The zone id (Asia/Baghdad) is never shown: the line comes from the offset in force at the given instant, read from the bundled zone rules.
 #pragma once
 
