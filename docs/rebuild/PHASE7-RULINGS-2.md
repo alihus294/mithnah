@@ -575,3 +575,5 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - **Method:** a broken method field in a config whose coordinates are valid falls back to what region detection gives for those coordinates, not to the build region's method. A mosque elsewhere must not silently get Al-Ahsa's method. Only when the coordinates are broken too does it take the profile's method.
      - Either way the repair warning stays on the wall until the operator opens settings.
      - Owner: F7-A, with one test per case (valid coordinates in another region, broken coordinates).
+
+189. Your first proposal: list length is free, the gate checks only that every id exists and that the list is ordered with the region's own cities first (the profile marks how many leading entries are "own", and that count must fit in the visible rows at 1280×720); `najaf.json` keeps its 16 exactly and scrolls as today, with no exemption needed.
