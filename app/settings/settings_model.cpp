@@ -37,12 +37,13 @@ struct MethodName {
     const char* ar;
 };
 // content/data/methods.json "ar" (tests/unit/settings_ui compares every name with the file, so a rename there cannot drift unseen).
-// ONE documented exception: "Auto" differs on purpose. The file keeps «GPS» (pinned to the old app's data); operator text has no Latin
-// abbreviations (ruling 155), and the wall has no GPS, the place is the mosque's.
+// TWO documented exceptions (tests/unit/settings_ui): "Auto" and "JafariWide" differ on purpose. The file keeps «GPS» (pinned to the old app's data); operator text has no Latin
+// abbreviations (ruling 155), and the wall has no GPS, the place is the mosque's. "JafariWide" drops «(الفجر الفلكي ١٨°)»: the angle is shown only
+// in the advanced part (ruling 204, SettingsModel::addAdvancedSpecials).
 const MethodName kMethods[] = {
     {"Auto", "تلقائي — حسب موقع المسجد"},
     {"Jafari", "الجعفري — مؤسسة ليوا للأبحاث (قم)"},
-    {"JafariWide", "الجعفري — تقويم الأحساء والقطيف (الفجر الفلكي ١٨°)"},
+    {"JafariWide", "الجعفري — تقويم الأحساء والقطيف"},
     {"QatifShia", "جمعية الفلك بالقطيف — الرصد الميداني"},
     {"Tehran", "الجعفري — مؤسسة الجيوفيزياء (طهران)"},
     {"UmmAlQura", "أم القرى (مكة المكرمة)"},
@@ -426,9 +427,9 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
             D("location.name");
             // ruling 152: Arabic-Indic digits and «،» in the coordinates; the zone as its offset from Greenwich, never the id (and the row is left
             // out when the rules cannot be read). The settings hold no country: nothing to name, nothing to hide.
-            info(QStringLiteral("loc.coords"), str(Str::LocCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
-            if (const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), nowUtc()); !zone.isEmpty())
-                info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
+            // ruling 204: a named place shows its name only; the coordinates belong to a place the operator typed in, the zone to the advanced part
+            if (c.locationSource && *c.locationSource == QLatin1String("manual"))
+                info(QStringLiteral("loc.coords"), str(Str::LocCoords), shell::place::coordinatesText(c.location.lat, c.location.lng));
             action(QStringLiteral("loc.pick"), str(Str::LocPick), true);
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
             break;
@@ -455,14 +456,15 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
                 }
                 if (suspect) {
                     // ruling 151: the answer that does no harm comes first and has the focus; "yes" needs a deliberate move and is never what Enter
-                    // does on a freshly opened tab. The two buttons share one line, the first fix step is under them, and "no" shows the rest.
+                    // does on a freshly opened tab. The two buttons share one line, both fix steps are under them (ruling 206: nothing is hidden; where the second
+                    // does not fit the screen shows its scroll bar, and "no" scrolls to it).
                     info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestionSuspect));
                     action(QStringLiteral("time.no"), str(Str::TimeNo));
                     out.last().half = true;
                     action(QStringLiteral("time.confirm"), str(Str::TimeYes));
                     out.last().half = true;
                     info(QStringLiteral("time.fix"), QString(), QString(), str(Str::TimeFixStep1));
-                    if (clockFixShown_) info(QStringLiteral("time.fix2"), QString(), QString(), str(Str::TimeFixStep2));
+                    info(QStringLiteral("time.fix2"), QString(), QString(), str(Str::TimeFixStep2));
                     break;
                 }
                 info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestion));
@@ -510,6 +512,15 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
         r.danger = danger;
         out.push_back(r);
     };
+
+    // --- ruling 204: the zone and the Fajr angle, which the other tabs do not show ---
+    {
+        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), nowUtc());
+        const bool angle = c.method == QLatin1String("JafariWide");
+        if (!zone.isEmpty() || angle) header(Str::CalcHeader);
+        if (!zone.isEmpty()) info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
+        if (angle) info(QStringLiteral("method.angle"), str(Str::FajrAngle), text::ltrIsolate(text::toArabicIndic(QStringLiteral("18°"))));
+    }
 
     // --- PIN: the state is the secrets store's, read now, never a config flag (old defect 3: the toggle lied) ---
     header(Str::PinHeader);

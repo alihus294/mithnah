@@ -512,7 +512,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             else present(r.error());
         });
     } else if (rowId == QLatin1String("time.no")) {
-        model_.showClockFix();   // the steps appear under the buttons; nothing is confirmed
+        model_.showClockFix();                              // nothing is confirmed
+        scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
         update();
     } else if (rowId == QLatin1String("time.confirm")) {
         report(model_.acknowledgeClock(), str(Str::TimeConfirmedToast));

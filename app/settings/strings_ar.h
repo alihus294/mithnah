@@ -41,6 +41,8 @@ enum class Str {
     // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
     TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeFixSteps, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
     TimeNo, TimeQuestionSuspect, TimeFixStep1, TimeFixStep2,
+    // ruling 204: the details the other tabs do not show (the zone, the Fajr angle)
+    CalcHeader, FajrAngle,
     // diagnostics: the second copy of a file is not being refreshed
     DiagLastGoodConfig, DiagLastGoodCustom,
     // errors

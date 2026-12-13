@@ -206,9 +206,11 @@ private slots:
             QCOMPARE(methodIds()[i], m.value(QStringLiteral("id")).toString());
             const QString id = m.value(QStringLiteral("id")).toString();
             // the one documented exception (ruling 155): methods.json keeps «GPS» for the old app's data, the screen says the mosque's place
-            const QString expected = id == kAutoMethodId ? QStringLiteral("تلقائي — حسب موقع المسجد") : m.value(QStringLiteral("ar")).toString();
+            // and «JafariWide» loses «(الفجر الفلكي ١٨°)», which is shown only in the advanced part (ruling 204)
+            QString expected = id == kAutoMethodId ? QStringLiteral("تلقائي — حسب موقع المسجد") : m.value(QStringLiteral("ar")).toString();
+            if (id == QLatin1String("JafariWide")) expected = QStringLiteral("الجعفري — تقويم الأحساء والقطيف");
             QCOMPARE(methodNameAr(id), expected);
-            QVERIFY2(!methodNameAr(id).contains(QLatin1String("GPS")), "no Latin abbreviation in operator text");
+            QVERIFY2(!methodNameAr(id).contains(QLatin1String("GPS")) && !methodNameAr(id).contains(QStringLiteral("°")), "no GPS, no degree sign in a method's name");
             const text::LaidText t = text::layoutText(methodNameAr(methodIds()[i]), text::uiStyle(40), 4000);
             QCOMPARE(t.stats().missing, 0);
         }
@@ -426,7 +428,7 @@ private slots:
 
     // ---- ruling 152: a place is written for the operator, never as an id, a code or Latin digits --------------------------------------------
 
-    void theLocationTabShowsArabicCoordinatesAndTheZoneAsAnOffsetFromGreenwich() {
+    void aNamedPlaceShowsItsNameOnlyAndTheZoneAndAngleLiveInTheAdvancedPart() {   // rulings 152 and 204
         qputenv("MITHNAH_CONTENT_DIR", QByteArrayLiteral(MITHNAH_CONTENT_DIR));
         SettingsFixture f;
         f.startSettings();
@@ -434,30 +436,41 @@ private slots:
                     c.location.lat = 32.0256;
                     c.location.lng = 44.3269;
                     c.zone = QStringLiteral("Asia/Baghdad");
+                    c.method = QStringLiteral("JafariWide");
                     c.locationSource = QStringLiteral("city");
                 }).ok());
         SettingsModel m(f.env());
         m.unlock();
-        const Row* coords = nullptr;
-        const Row* zone = nullptr;
-        const auto rows = m.rows(Tab::Location);
-        for (const Row& r : rows) {
-            if (r.id == QLatin1String("loc.coords")) coords = &r;
-            if (r.id == QLatin1String("loc.zone")) zone = &r;
-        }
-        QVERIFY(coords && zone);
-        QCOMPARE(coords->value, shell::place::coordinatesText(32.0256, 44.3269));   // the one shared writer
-        QVERIFY2(coords->value.contains(QChar(0x060C)) && coords->value.contains(QStringLiteral("٣٢")) && coords->value.contains(QStringLiteral("٤٤")), qPrintable(coords->value));
+        auto find = [&](Tab t, const char* id) -> const Row* {
+            static QVector<Row> keep;
+            keep = m.rows(t);
+            for (const Row& r : keep)
+                if (r.id == QLatin1String(id)) return &r;
+            return nullptr;
+        };
+        QVERIFY2(!find(Tab::Location, "loc.coords"), "a named place shows no coordinates");
+        QVERIFY2(!find(Tab::Location, "loc.zone"), "the zone is not on the location tab");
+        for (const Row& r : m.rows(Tab::Prayer)) QVERIFY2(!r.value.contains(QStringLiteral("°")) && !r.label.contains(QStringLiteral("°")), qPrintable(r.id));
+        const Row* zone = find(Tab::Advanced, "loc.zone");
+        QVERIFY(zone);
         QCOMPARE(zone->label, QStringLiteral("التوقيت"));
         QVERIFY2(zone->value.contains(QStringLiteral("غرينتش")) && zone->value.contains(QStringLiteral("٣")), qPrintable(zone->value));
-        for (const Row& r : rows) {
+        const Row* angle = find(Tab::Advanced, "method.angle");
+        QVERIFY(angle);
+        QVERIFY2(angle->value.contains(QStringLiteral("١٨°")), qPrintable(angle->value));
+        for (const Row& r : m.rows(Tab::Advanced)) {
             QVERIFY2(!r.value.contains(QLatin1String("Asia/")) && !r.value.contains(QLatin1String("Baghdad")), qPrintable(r.id));
-            if (r.id == QLatin1String("loc.coords") || r.id == QLatin1String("loc.zone"))
+            if (r.id == QLatin1String("loc.zone"))
                 for (QChar ch : r.value) QVERIFY2(!(ch.unicode() >= '0' && ch.unicode() <= '9') && !(ch.unicode() >= 'A' && ch.unicode() <= 'z'), qPrintable(r.value));
         }
+        // a place typed in by hand shows its coordinates, written by the one shared writer
+        QVERIFY(f.cfg().update([](config::Config& c) { c.locationSource = QStringLiteral("manual"); }).ok());
+        const Row* coords = find(Tab::Location, "loc.coords");
+        QVERIFY(coords);
+        QCOMPARE(coords->value, shell::place::coordinatesText(32.0256, 44.3269));
         // a zone the rules do not know leaves the row out: the id is never the fallback
         QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Nowhere/Atlantis"); }).ok());
-        for (const Row& r : m.rows(Tab::Location)) QVERIFY2(r.id != QLatin1String("loc.zone"), "no zone row without readable rules");
+        QVERIFY2(!find(Tab::Advanced, "loc.zone"), "no zone row without readable rules");
     }
 
     void locationWarningIsTruthNotANameComparison() {
@@ -1519,6 +1532,33 @@ private slots:
         QVERIFY(store.lastSeen()->ms > f.clock.read().utc.ms);           // nothing was confirmed
     }
 
+    void everyKeyNameInTheTimeTextsIsInTheFormOfRuling154() {   // «زر الإدخال (Enter)», never a bare Latin key name
+        for (Str k : {Str::TimeFixSteps, Str::TimeFixStep1})
+            QVERIFY2(str(k).contains(QStringLiteral("زر الإدخال (Enter)")) && !str(k).contains(QStringLiteral(" Enter")), qPrintable(str(k)));
+    }
+
+    void theSuspectTimeTabIsDrawnInTheBundledFontOnly() {   // ruling 206: no system font, whatever the row says
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        s->model()->showClockFix();
+        QVector<Row> rows = s->model()->rows(Tab::Time);
+        QVERIFY(!rows.isEmpty());
+        for (Str k : {Str::TimeFixSteps, Str::TimeFixHeader, Str::TimeQuestion, Str::TimeYes, Str::TimeNo}) rows.push_back(Row{QStringLiteral("x"), RowKind::Info, str(k), QString(), QString()});
+        for (const Row& r : rows)
+            for (const QString& t : {r.label, r.value, r.hint})
+                for (int px : {28, 32, 40}) {
+                    if (t.isEmpty()) continue;
+                    const text::LaidText laid = text::layoutText(t, text::uiStyle(px), 4000);
+                    QVERIFY2(laid.stats().missing == 0, qPrintable(t));
+                    QVERIFY2(laid.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(t + QLatin1Char(' ') + QStringList(laid.stats().families.values()).join(QLatin1Char(','))));
+                }
+    }
+
     void aSuspectClockShowsBothButtonsAndTheFirstStepWithoutScrolling() {
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             SettingsFixture f;
@@ -1530,19 +1570,23 @@ private slots:
             f.rt->host().setTimeSource(&ts);
             SettingsOverlay* s = f.openSettings();
             s->setTab(Tab::Time);
-            for (int pass = 0; pass < 2; ++pass) {   // before and after «no»
-                s->grab();
-                QCOMPARE(s->scrollOffset(), 0);
-                const QRect view = s->rowsViewport();
-                const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
-                QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
-                QCOMPARE(no.top(), yes.top());                 // one line
-                QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
-                QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
-                for (const QRect& r : {no, yes, step})
-                    QVERIFY2(view.contains(r), qPrintable(QStringLiteral("%1x%2 pass %3: a row is cut off").arg(size.width()).arg(size.height()).arg(pass)));
-                s->activateRow(QStringLiteral("time.no"));
-            }
+            s->grab();
+            QCOMPARE(s->scrollOffset(), 0);
+            const QRect view = s->rowsViewport();
+            const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
+            QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
+            QVERIFY2(!s->rowRect(QStringLiteral("time.fix2")).isEmpty(), "the second step exists from the start: nothing is hidden behind a button");
+            QCOMPARE(no.top(), yes.top());                 // one line
+            QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
+            QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
+            for (const QRect& r : {no, yes, step})
+                QVERIFY2(view.contains(r), qPrintable(QStringLiteral("%1x%2: a row is cut off").arg(size.width()).arg(size.height())));
+            // «no» scrolls the last step into view when it did not fit; the buttons stay reachable
+            s->activateRow(QStringLiteral("time.no"));
+            s->grab();
+            const QRect step2 = s->rowRect(QStringLiteral("time.fix2")), view2 = s->rowsViewport();
+            QVERIFY2(view2.contains(step2), qPrintable(QStringLiteral("%1x%2: the second step is not visible after «no»").arg(size.width()).arg(size.height())));
+            QVERIFY2(view2.contains(s->rowRect(QStringLiteral("time.no"))), "the focused «no» button stays in view");
         }
     }
 
