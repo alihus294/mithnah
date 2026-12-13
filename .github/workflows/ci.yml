@@ -537,8 +537,13 @@ jobs:
           # a copy: the scenarios start the app from the folder they run in, and the staged tree itself must stay exactly what ships
           Copy-Item -Recurse stage stage-it
           $work = Join-Path $env:RUNNER_TEMP 'installed-it'
+          # The app reads the PC's wall clock in the configured zone (a new install: Asia/Baghdad). On a UTC runner that is three hours ago,
+          # before this very build, so the clock is suspect and the last-seen stamp is rightly not written (CI 49048328870, i3).
+          $zone = (Get-TimeZone).Id
+          Set-TimeZone -Id 'Arabic Standard Time'
           python tests/integration/app/run_installed.py --app-dir stage-it/app --launcher stage-it/launcher.exe --fake-app $fake --stopper $stopper --work $work 2>&1 | Tee-Object -FilePath out-ci/installed-it/run.txt
           $rc = $LASTEXITCODE
+          Set-TimeZone -Id $zone
           # whatever the script left running (a crash in it) must not disturb the cold-start measurements further down
           Get-Process -Name launcher, mithnah -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:RUNNER_TEMP\*" } | Stop-Process -Force
           # the evidence is the launchers' own logs (the work folders hold a full copy of the app per scenario: not uploaded)
