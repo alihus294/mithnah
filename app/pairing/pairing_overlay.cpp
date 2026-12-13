@@ -31,7 +31,10 @@ PairingOverlay::PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidge
     connect(panel_, &settings::PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
     connect(hub_, &PairingHub::backendChanged, this, [this] { watchBackend(); update(); });
-    connect(hub_, &PairingHub::firewallChanged, this, [this] { update(); });
+    connect(hub_, &PairingHub::firewallChanged, this, [this] {
+        if (open_ && !firewallStopsServer()) openPairing();   // the rule was made and the server runs: the code appears without leaving the screen
+        update();
+    });
     watchBackend();
 }
 
@@ -98,7 +101,7 @@ void PairingOverlay::submitGatePin(const QString& pin) {
 }
 
 void PairingOverlay::openPairing() {
-    if (opened_) return;
+    if (opened_ || firewallStopsServer()) return;   // no rule: the phone server does not run, so there is nothing to open (ruling 120)
     error_.clear();
     const common::Status s = hub_->backend()->open();
     if (!s.ok()) {
@@ -134,13 +137,20 @@ void PairingOverlay::aboutToClose() {
 const std::optional<QrCode>& PairingOverlay::qr() {
     // no code while the gate is shut or pairing is closed: a backend may still carry a stale URL, and a locked screen must show nothing
     const PairingState st = state();
-    const QString url = (open_ && st.open) ? st.pairingUrl : QString();
+    const QString url = (open_ && st.open && !firewallStopsServer()) ? st.pairingUrl : QString();
     if (url != qrUrl_) {
         qrUrl_ = url;
         qr_ = url.isEmpty() ? std::nullopt : QrCode::encode(url);
     }
     return qr_;
 }
+
+bool PairingOverlay::firewallStopsServer() const {
+    const FirewallStatus f = hub_->firewallStatus();
+    return f == FirewallStatus::Missing || f == FirewallStatus::Asking;
+}
+
+void PairingOverlay::requestFirewallRule() { hub_->requestFirewallRule(); }
 
 void PairingOverlay::openHotspotSettings() { hub_->backend()->openHotspotSettings(); }
 
@@ -153,8 +163,9 @@ bool PairingOverlay::handleKey(QKeyEvent* e) {
 }
 
 bool PairingOverlay::onAction(const QString& a) {
-    if (a == QLatin1String("hotspot")) {
-        if (state().network == PairingState::Network::Offline) openHotspotSettings();
+    if (a == QLatin1String("hotspot")) {   // Enter presses the one button the screen shows
+        if (hub_->firewallStatus() == FirewallStatus::Missing) requestFirewallRule();
+        else if (state().network == PairingState::Network::Offline) openHotspotSettings();
         return true;
     }
     return false;
@@ -170,6 +181,10 @@ void PairingOverlay::mousePressEvent(QMouseEvent* e) {
     const QRect close(margin, height() - margin - btnH, look.px(300), btnH);
     if (close.contains(e->pos())) {
         emit closeRequested();
+        return;
+    }
+    if (hub_->firewallStatus() == FirewallStatus::Missing) {
+        if (QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH).contains(e->pos())) requestFirewallRule();
         return;
     }
     if (state().network == PairingState::Network::Offline) {
@@ -196,7 +211,18 @@ void PairingOverlay::paintEvent(QPaintEvent*) {
     };
 
     using N = PairingState::Network;
-    if (st.network == N::Lan || st.network == N::Hotspot) {
+    if (firewallStopsServer()) {
+        // the phone server is not running: no code, no QR; one explanation and (Missing) one button, or the waiting state (Asking)
+        QRect text = content;
+        int y = text.top();
+        const bool asking = hub_->firewallStatus() == FirewallStatus::Asking;
+        block(&text, &y, str(asking ? Str::FirewallAskingTitle : Str::FirewallMissingTitle), theme::type::kHeading, look.pal.textPrimary);
+        block(&text, &y, str(asking ? Str::FirewallAskingText : Str::FirewallMissingText), theme::type::kBody * 1.25, look.pal.textSecondary);
+        if (!asking) {
+            block(&text, &y, str(Str::FirewallMissingNote), theme::type::kBody * 0.9, look.pal.textMuted);
+            kit::drawButton(&p, look, QRect(width() - margin - look.px(700), height() - margin - btnH, look.px(700), btnH), str(Str::FirewallButton), kit::ButtonKind::Primary, true);
+        }
+    } else if (st.network == N::Lan || st.network == N::Hotspot) {
         const int gap = look.px(theme::space::k6);
         const int qrSide = std::min(content.height(), content.width() * 2 / 5);
         const QRect qrArea(content.left(), content.top() + (content.height() - qrSide) / 2, qrSide, qrSide);

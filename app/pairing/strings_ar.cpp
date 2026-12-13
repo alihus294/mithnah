@@ -35,9 +35,15 @@ const Entry kTable[] = {
     {Str::OpenFailed, "تعذّر بدء الإقران. حاولوا مرة أخرى"},
     {Str::Close, "إغلاق"},
     {Str::Retry, "إعادة المحاولة"},
-    {Str::KeyHotspot, "فتح إعدادات نقطة الاتصال (عند عدم وجود شبكة)"},
+    {Str::KeyHotspot, "الزر الظاهر في الشاشة (نقطة الاتصال، أو السماح لويندوز)"},
     {Str::QrTooLong, "تعذّر رسم الصورة. اكتبوا العنوان والرمز في الجوال"},
     {Str::FirewallBlocked, "إن لم تفتح الصفحة، اسمحوا لمئذنة في جدار حماية ويندوز"},
+    {Str::FirewallMissingTitle, "الجوالات لا تستطيع الاتصال بعد"},
+    {Str::FirewallMissingText, "لن تتمكن الجوالات من الاتصال حتى يسمح ويندوز بذلك. اضغطوا الزر ثم اختاروا «نعم» في النافذة التي يعرضها ويندوز"},
+    {Str::FirewallMissingNote, "تظهر هذه النافذة من ويندوز نفسه، ولا يتغير شيء آخر في الجهاز"},
+    {Str::FirewallButton, "السماح للجوالات بالاتصال"},
+    {Str::FirewallAskingTitle, "بانتظار إذن ويندوز"},
+    {Str::FirewallAskingText, "اختاروا «نعم» في نافذة ويندوز. إن لم تظهر فانظروا إلى شريط المهام. سيظهر الرمز هنا بعد الموافقة"},
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

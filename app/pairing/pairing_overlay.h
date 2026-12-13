@@ -3,7 +3,8 @@
 //   - the QR code of the pairing URL (token in the fragment), dark on white;
 //   - the address to type and the six-digit code, grouped, in Arabic-Indic digits;
 //   - when there is no local network: Windows mobile-hotspot guidance and a button to its settings page;
-//   - when the server is stopped: a plain message.
+//   - when the server is stopped: a plain message;
+//   - when the firewall rule is missing (ruling 120/131): no code, an explanation and one button that asks the integration to make the rule.
 // Nothing here runs a timer: the backend rotates the secrets and says so with changed(); the screen repaints and closes itself when the
 // backend closed pairing (10 minutes). Closing the screen closes pairing (the secrets are forgotten at once).
 #pragma once
@@ -44,6 +45,10 @@ public:
     /// "٤٨٢ ٩٣٧": the code as shown.
     /// Hotspot button / Enter.
     void openHotspotSettings();
+    /// The button of the "Windows does not allow the phones yet" screen / Enter: asks the integration for the firewall rule (PairingHub).
+    void requestFirewallRule();
+    /// True while the firewall status says the phone server cannot be running (Missing, or Asking = waiting for Windows' consent).
+    bool firewallStopsServer() const;
 
     const shell::KeyMap* keyMap() const override { return open_ ? &keys_ : nullptr; }
     bool handleKey(QKeyEvent* event) override;

@@ -298,6 +298,77 @@ private slots:
         QVERIFY2(str(Str::FirewallBlocked).size() <= 60, "one line on the LAN screen at 1280x720");
     }
 
+    // ---- ruling 120/131: no firewall rule, so no server, so no code: one button asks the integration for the rule -----------------------
+
+    void aMissingRuleShowsNoCodeAndOneButtonThatAsksTheIntegration() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();   // a backend that would offer a QR if it were asked: it must not be asked
+        f.ph->setFirewallStatus(FirewallStatus::Missing);
+        QSignalSpy asked(f.ph, &PairingHub::firewallRuleRequested);
+        QSignalSpy changed(f.ph, &PairingHub::firewallChanged);
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        QVERIFY(o->firewallStopsServer());
+        QCOMPARE(f.backend.opens, 0);
+        QVERIFY2(!o->qr().has_value(), "no QR while the server cannot run");
+        // the button (bottom right, as the hotspot button is)
+        const QSize w = f.win().size();
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, QPoint(w.width() - 100, w.height() - 60));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(f.ph->firewallStatus(), FirewallStatus::Asking);   // waiting for Windows' consent prompt
+        QCOMPARE(changed.size(), 1);
+        // a second press, or Enter, while waiting asks nothing more
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, QPoint(w.width() - 100, w.height() - 60));
+        QTest::keyClick(o, Qt::Key_Return);
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(f.backend.opens, 0);
+        // Windows' prompt was declined: back to the explanation and the button; Enter presses it again
+        f.ph->setFirewallStatus(FirewallStatus::Missing);
+        QTest::keyClick(o, Qt::Key_Return);
+        QCOMPARE(asked.size(), 2);
+        QCOMPARE(f.ph->firewallStatus(), FirewallStatus::Asking);
+        QCOMPARE(f.backend.opens, 0);
+        // the rule was made, the server runs: the code appears on the same screen
+        f.ph->setFirewallStatus(FirewallStatus::Ok);
+        QVERIFY(!o->firewallStopsServer());
+        QCOMPARE(f.backend.opens, 1);
+        QVERIFY(o->qr().has_value());
+    }
+
+    void theMissingRuleScreenDiffersFromTheWaitingOneAndFromTheCodeScreen() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        f.ph->setFirewallStatus(FirewallStatus::Missing);
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        f.win().repaint();
+        const QImage missing = o->grab().toImage();
+        f.ph->setFirewallStatus(FirewallStatus::Asking);
+        const QImage asking = o->grab().toImage();
+        f.ph->setFirewallStatus(FirewallStatus::Ok);
+        f.win().repaint();
+        const QImage code = o->grab().toImage();
+        QVERIFY(missing != asking);
+        QVERIFY(missing != code);
+        QVERIFY(asking != code);
+        QVERIFY(str(Str::FirewallMissingText).contains(QStringLiteral("ويندوز")));
+        QVERIFY2(str(Str::FirewallButton).size() <= 30, "the button's label fits one line");
+    }
+
+    void aRequestOutsideTheMissingStatusDoesNothing() {
+        PairingFixture f;
+        f.startPairing();
+        QSignalSpy asked(f.ph, &PairingHub::firewallRuleRequested);
+        for (FirewallStatus s : {FirewallStatus::Unknown, FirewallStatus::Ok, FirewallStatus::Blocked, FirewallStatus::Asking}) {
+            f.ph->setFirewallStatus(s);
+            f.ph->requestFirewallRule();
+            QCOMPARE(f.ph->firewallStatus(), s);
+        }
+        QCOMPARE(asked.size(), 0);
+    }
+
     void theQrFollowsARotatedToken() {
         PairingFixture f;
         f.startPairing();

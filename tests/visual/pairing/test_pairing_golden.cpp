@@ -73,6 +73,39 @@ private slots:
         QCoreApplication::processEvents();
         SHOT(o, "pairing-server-stopped");
     }
+
+    /// Ruling 131: no firewall rule, so no code and no QR: the explanation with its one button, and the waiting state, at the two sizes the
+    /// wall PCs have (the goldens are looked at: readable from the back of the room).
+    void firewallRuleMissing() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768)}) {
+            SettingsFixture f;
+            FakeBackend b;
+            b.st.network = PairingState::Network::Lan;
+            b.st.pairingUrl = QStringLiteral("http://192.168.1.20:3100/#p=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-aBcDe");   // must never be drawn
+            b.st.code = QStringLiteral("482937");
+            f.start({{"pairing", &mithnah::app::registerFeature_pairing}, {"settings", &mithnah::app::registerFeature_settings}});
+            f.win().resize(size);
+            QCoreApplication::processEvents();
+            auto* hub = f.win().findChild<PairingHub*>();
+            hub->setBackend(&b);
+            hub->setFirewallStatus(FirewallStatus::Missing);
+            auto* o = qobject_cast<PairingOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kPairing)));
+            QVERIFY(o);
+            QCoreApplication::processEvents();
+            QCOMPARE(o->grab().toImage().size(), size);
+            const QString suffix = QStringLiteral("-%1x%2").arg(size.width()).arg(size.height());
+            {
+                const QString why = testutil::compareGolden(o->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("pairing-firewall-missing") + suffix);
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
+            hub->requestFirewallRule();
+            QCoreApplication::processEvents();
+            {
+                const QString why = testutil::compareGolden(o->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("pairing-firewall-waiting") + suffix);
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
+        }
+    }
 };
 
 QTEST_MAIN(TestPairingGolden)

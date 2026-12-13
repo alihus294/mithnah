@@ -10,6 +10,12 @@ void PairingHub::setFirewallStatus(FirewallStatus status) {
     emit firewallChanged();
 }
 
+void PairingHub::requestFirewallRule() {
+    if (firewall_ != FirewallStatus::Missing) return;   // one request at a time, and only where the screen offers it
+    setFirewallStatus(FirewallStatus::Asking);
+    emit firewallRuleRequested();
+}
+
 void PairingHub::setBackend(PairingBackend* backend) {
     backend_ = backend;
     emit backendChanged();

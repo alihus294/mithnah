@@ -56,7 +56,11 @@ public:
 
 /// What the integration found out about the Windows firewall for this program (the check runs in the integration, never here).
 /// Blocked: the phone probably cannot reach the page even though the address is right; the screen then says what to do.
-enum class FirewallStatus { Unknown, Allowed, Blocked };
+/// Missing (ruling 120/131): the install record does not say the rule exists, so the phone server is NOT running: the screen shows no code and
+/// no QR, explains it, and offers one button. Pressing it (or Enter) emits PairingHub::firewallRuleRequested() and the status becomes Asking
+/// (waiting for Windows' consent prompt). The integration then answers with setFirewallStatus(): Ok (rule made: start the server first, then
+/// say Ok; the screen opens pairing by itself) or Missing again (the operator declined: back to the explanation).
+enum class FirewallStatus { Unknown, Allowed, Ok = Allowed, Blocked, Missing, Asking };
 
 class PairingHub : public QObject {
     Q_OBJECT
@@ -67,7 +71,12 @@ public:
     /// The firewall result (Unknown until the integration sets it; the screen shows its hint only for Blocked).
     void setFirewallStatus(FirewallStatus status);
     FirewallStatus firewallStatus() const { return firewall_; }
+    /// What the button of the Missing screen calls: emits firewallRuleRequested() and moves Missing -> Asking (nothing from any other status).
+    void requestFirewallRule();
 signals:
+    /// The operator pressed the button: 7-INT runs the elevated rule step and answers with setFirewallStatus() (never from the UI thread's
+    /// event loop being blocked: the signal is only a request).
+    void firewallRuleRequested();
     void backendChanged();
     void firewallChanged();
 
