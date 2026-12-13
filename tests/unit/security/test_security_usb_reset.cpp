@@ -35,11 +35,13 @@ const QString kOther = QStringLiteral("1111");
 constexpr std::int64_t kT0 = 1767225600000LL;
 
 // At the API level: whatever holds a SecretsStore& (the phone server does) cannot call the reset.
-template <typename T, typename = void>
-struct HasPublicReset : std::false_type {};
+// A function template, not a class partial specialization: GCC 8 (the shipped MinGW 8.1) makes an access error inside a partial
+// specialization a hard error instead of a substitution failure.
 template <typename T>
-struct HasPublicReset<T, std::void_t<decltype(std::declval<T&>().resetPinFromUsb())>> : std::true_type {};
-static_assert(!HasPublicReset<SecretsStore>::value, "resetPinFromUsb() must stay private: only security::UsbPinReset may call it");
+auto hasPublicReset(int) -> decltype(std::declval<T&>().resetPinFromUsb(), std::true_type{});
+template <typename T>
+std::false_type hasPublicReset(...);
+static_assert(!decltype(hasPublicReset<SecretsStore>(0))::value, "resetPinFromUsb() must stay private: only security::UsbPinReset may call it");
 
 std::unique_ptr<SecretsStore> open(storage::DurableFiles& df, common::FakeClock& clock, test::SeededRandom& rnd) {
     SecretsOptions o;
