@@ -89,7 +89,12 @@ std::optional<QStringList> firewallRuleProgramsNow(const QString& ruleName) {
     VariantGuard rules;
     if (!dispCall(policy, L"Rules", DISPATCH_PROPERTYGET, nullptr, 0, &rules.v) || rules.v.vt != VT_DISPATCH || !rules.v.pdispVal) return std::nullopt;
     VariantGuard enumVar;
-    if (!dispCall(rules.v.pdispVal, L"_NewEnum", DISPATCH_PROPERTYGET, nullptr, 0, &enumVar.v)) return std::nullopt;
+    {   // _NewEnum is a restricted member: invoked by its fixed DISPID, not looked up by name
+        DISPPARAMS none = {nullptr, nullptr, 0, 0};
+        if (FAILED(rules.v.pdispVal->Invoke(DISPID_NEWENUM, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD | DISPATCH_PROPERTYGET, &none, &enumVar.v,
+                                            nullptr, nullptr)))
+            return std::nullopt;
+    }
     IUnknown* unk = enumVar.v.vt == VT_UNKNOWN ? enumVar.v.punkVal : enumVar.v.vt == VT_DISPATCH ? enumVar.v.pdispVal : nullptr;
     if (!unk) return std::nullopt;
     IEnumVARIANT* it = nullptr;

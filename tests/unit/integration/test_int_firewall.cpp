@@ -24,8 +24,7 @@ private slots:
         QVERIFY(c.elevatedArgs.endsWith(QStringLiteral("\"")));
         QVERIFY(c.elevatedArgs.contains(QStringLiteral("\"") + sys + QStringLiteral("\\netsh.exe\" advfirewall firewall add rule")));
         QVERIFY(!c.elevatedArgs.contains(QStringLiteral("{")) && !c.confirmArgs.contains(QStringLiteral("{")));
-        QVERIFY(c.confirmArgs.contains(QStringLiteral("\"") + sys + QStringLiteral("\\find.exe\"")));
-        QCOMPARE(c.confirmArgs, QString::fromUtf8(firewall::kConfirmArgs).replace(QStringLiteral("{SYSDIR}"), sys));
+        QCOMPARE(c.confirmArgs, QString::fromUtf8(firewall::kConfirmArgs).replace(QStringLiteral("{SYSDIR}"), sys).replace(QStringLiteral("{INSTDIR}"), inst));   // the installer's check; the app confirms through COM (161)
         // nothing but the two placeholders differs from the generated line
         QString back = c.elevatedArgs;
         back.replace(inst, QStringLiteral("{INSTDIR}")).replace(sys, QStringLiteral("{SYSDIR}"));
@@ -74,12 +73,14 @@ private slots:
         QFETCH(bool, ok);
         QCOMPARE(firewallProgramsCoverInstall(programs, inst), ok);
     }
-    /// Off Windows there is no firewall to read: never "present".
-    void noFirewallOffWindows() {
-#ifndef Q_OS_WIN
+    /// Windows: the rules are readable unelevated through COM (an answer, maybe an empty list). Elsewhere: nothing to read, never "present".
+    void theRulesAreReadable() {
+#ifdef Q_OS_WIN
+        QVERIFY(firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName)).has_value());
+#else
         QVERIFY(!firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName)));
-        QVERIFY(!firewallRulePresentNow(QStringLiteral("C:\\Mithnah")));
 #endif
+        QVERIFY(!firewallRulePresentNow(QStringLiteral("C:\\no such install")));
     }
     void theRecordIsRewrittenKeepingTheRest() {
         QTemporaryDir d;
