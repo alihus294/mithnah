@@ -321,3 +321,27 @@ I ruled from your summary; the report's open-items list has only the one-line ve
 126. **(11) Measure before changing.** P's acceptance job times the first city search under the weak-PC cap. If the UI thread is blocked more than 250 ms, 7-INT loads the list off the UI thread; otherwise it stays.
 
 127. **Reviews after wave 4 are unchanged:** CR-2 on all 7-INT commits plus F7-A's 2b–2d and ruling 108 work, R-3 on U1, U2, P and DOC, then VIS and FINAL.
+
+# Rulings 128–134
+
+128. **(1) `--test-hooks` on the command line only, no environment variable.** Its only effects are the pairing-code file (116) and the "missing install record counts as rule present" exception (120). It is logged at start, and a hygiene check fails the build if anything else reads it. The launcher never passes it.
+
+129. **(2) Yes.** The feed URL is a configure-time value like the trusted keys. When it is empty no network request is ever made; USB and the settings panel still work. The owner supplies the URL together with the production key; it joins the owner items list.
+
+130. **(3) Nothing of ours runs elevated.** The install folder is user-writable and the build is unsigned, so an elevated exe or script from it is the escalation risk you describe, and it cannot check its own integrity in a way that means anything.
+     - The app starts Windows' own binary by full path from `%SystemRoot%\System32` with "runas", using exactly the command line the installer's elevated step already uses for both rules (`app\` and `app.old\`). The consent prompt then shows a Microsoft-signed program.
+     - The arguments are built in the app from its own path; no file is read by the elevated process.
+     - Success is taken from the elevated process's exit code. The app then rewrites `install-info.ini` itself, unelevated, and starts the server.
+     - A declined prompt leaves the pairing screen as it was, with the hint.
+     - So P needs no new entry point. P only exposes the rule command line in one shared place (a generated header or a text file checked by a test), so installer and app cannot drift.
+     - Not verified by me: whether one consent prompt can cover both rules depends on how the installer already does it; if it needs two prompts, bring it back.
+
+131. **(4) Yes.** U1 adds `PairingHub::firewallRuleRequested()` and `setFirewallStatus(FirewallStatus::Missing)`.
+
+132. **(5) Yes.** F7-A adds `SecretsStore::resetPinFromUsb()` as you describe: usable store keeps the phones and replaces a stuck last-good; unusable store deletes both files; either way it ends in `load()`. Power-cut tests required: after any cut the store is either the old state or the reset state, never a PIN-less store with a stale lockout, and never unreadable.
+
+133. **(6) Yes.** The Failed phase with code `update.needs_attention`, an Arabic catalogue entry with a pinned number, shown in the panel with "check now", which clears the back-off.
+
+134. **Noted for CR-2:** the optional message text in `ErrorExtras` in `remote/server` (ruling 117). It must be a fixed catalogue string chosen by code, never free text from the wall's state, and the protocol schema and README are updated in the same commit.
+
+Note (main session, from packaging/nsis/mithnah.nsi:157,225-230): the installer already adds both rules with ONE prompt: ShellExecute "runas" of %SYSDIR%\cmd.exe /c with a `for %p in (app, app.old) do (netsh delete & netsh add)` line. So ruling 130 needs one prompt too.
