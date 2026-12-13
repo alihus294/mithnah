@@ -147,7 +147,13 @@ private slots:
         const ParseOutcome p = parseConfig(configToJson(d));
         QCOMPARE(p.issues, QStringList());
         QVERIFY(p.config == d);
-        QCOMPARE(d.zone, QStringLiteral("Asia/Baghdad"));
+        // The place, zone, method and calendar are the build's region (rulings 180-181; test_config_profiles checks the profiles).
+        QCOMPARE(d.zone, buildRegion().zone);
+        QCOMPARE(d.method, buildRegion().method);
+        QCOMPARE(d.calendar, buildRegion().calendar);
+        QCOMPARE(d.location.name, buildRegion().placeNameAr);
+        QCOMPARE(d.location.lat, buildRegion().lat);
+        QCOMPARE(d.location.lng, buildRegion().lng);
         QCOMPARE(d.textSize, QStringLiteral("large"));
         QCOMPARE(d.clockFormat, QStringLiteral("12"));
         QCOMPARE(d.mosqueName, QStringLiteral("مئذنة"));

@@ -18,10 +18,7 @@ namespace mithnah::config {
 
 namespace {
 
-const QString kDefaultMosqueName = QStringLiteral("مئذنة");     // old defaults.js
-const QString kDefaultLocationName = QStringLiteral("النجف");   // content/data/cities.json spelling
-const QString kDefaultZone = QStringLiteral("Asia/Baghdad");
-const QString kDefaultMethod = QStringLiteral("Jafari");         // the old region default for Najaf
+const QString kDefaultMosqueName = QStringLiteral("مئذنة");  // old defaults.js
 
 QString key(const char* k) { return QString::fromLatin1(k); }
 
@@ -155,15 +152,18 @@ const QStringList& textSizes() {
     return v;
 }
 
-Config defaultConfig() {
+Config defaultConfig() { return defaultConfigFor(buildRegion()); }
+
+Config defaultConfigFor(const RegionProfile& region) {
     Config c;
-    c.location = Location{};
-    c.location.name = kDefaultLocationName;
-    c.zone = kDefaultZone;
-    c.method = kDefaultMethod;
+    c.location.lat = region.lat;
+    c.location.lng = region.lng;
+    c.location.name = region.placeNameAr;
+    c.zone = region.zone;
+    c.method = region.method;
     c.madhab = QStringLiteral("Shafi");
     c.fiqh = QStringLiteral("shia");
-    c.calendar = calendarIds().at(0);
+    c.calendar = region.calendar;
     c.mosqueName = kDefaultMosqueName;
     c.occasionOverride = QStringLiteral("auto");
     // The old defaultConfig() said '12' and coerce() said '24' (spec-domain defect 7); a fresh install showed '12'.
@@ -192,7 +192,7 @@ ParseOutcome parseConfig(const QJsonObject& j) {
             if (name) {
                 c.location.name = *name;
             } else {
-                c.location.name.clear();  // keep the operator's point; a wrong name must not say "Najaf"
+                c.location.name.clear();  // keep the operator's point; a wrong name must not name the build's region
                 issue(QStringLiteral("location.name"));
             }
         } else {

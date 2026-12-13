@@ -21,8 +21,10 @@
 #include <QStringList>
 
 #include <array>
+#include <limits>
 #include <optional>
 
+#include "config/region_profile.h"
 #include "storage/atomic_file.h"
 
 namespace mithnah::config {
@@ -71,9 +73,10 @@ inline constexpr const char kErrMigration[] = "config.migration_failed";
 constexpr std::array<const char*, 6> kPrayerKeys = {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"};
 
 struct Location {
-    double lat = 32.0256;  // Najaf (old defaults.js)
-    double lng = 44.3269;
-    QString name;          // default set by defaultConfig()
+    // NaN until defaultConfigFor() sets the region's point: a Location nobody filled fails validation instead of passing for a place.
+    double lat = std::numeric_limits<double>::quiet_NaN();
+    double lng = std::numeric_limits<double>::quiet_NaN();
+    QString name;
 };
 
 /// hijri::MonthCorrection as stored: Hijri year 1356..1500, month 1..12, deltaDays -1 or +1 (0 is stored as "no correction").
@@ -131,8 +134,11 @@ inline bool operator!=(const Config& a, const Config& b) { return !(a == b); }
 const QStringList& locationSources();
 const QStringList& textSizes();
 
-/// The fresh-install config: Najaf, zone Asia/Baghdad, method Jafari, calendar jafari, text size large, clock 12 h.
+/// The fresh-install config: defaultConfigFor(buildRegion()).
 Config defaultConfig();
+/// The fresh-install config for `region`: its place (name = placeNameAr), zone, method and calendar; madhab Shafi, fiqh shia, text
+/// size large, clock 12 h. Only a true first run gets it; a legacy import and an existing config keep their own values (ruling 173).
+Config defaultConfigFor(const RegionProfile& region);
 
 struct ParseOutcome {
     Config config;

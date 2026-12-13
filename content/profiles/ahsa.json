@@ -1,0 +1,21 @@
+{
+  "schema": "mithnah-region-profile/1",
+  "id": "ahsa",
+  "place": {
+    "cityId": 109571,
+    "nameAr": "الأحساء",
+    "lat": 25.36467,
+    "lng": 49.58764
+  },
+  "zone": "Asia/Riyadh",
+  "method": "JafariWide",
+  "calendar": "jafari",
+  "pinnedChecks": [
+    {
+      "date": "2026-04-21",
+      "prayer": "fajr",
+      "expected": "03:54",
+      "source": "phase 7 rulings 175/183: the time the owner reported for Al-Ahsa; JafariWide (fajr 18 degrees) at this point, Asia/Riyadh, nearest minute"
+    }
+  ]
+}

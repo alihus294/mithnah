@@ -1,0 +1,14 @@
+{
+  "schema": "mithnah-region-profile/1",
+  "id": "najaf",
+  "place": {
+    "cityId": 98860,
+    "nameAr": "النجف",
+    "lat": 32.0256,
+    "lng": 44.3269,
+    "coordinatesReason": "The old app's default point (src/main/prayer-times defaults.js), kept so a Najaf build computes exactly what the old app showed; the bundled city row 98860 is GeoNames' centre, about 1.9 km east."
+  },
+  "zone": "Asia/Baghdad",
+  "method": "Jafari",
+  "calendar": "jafari"
+}

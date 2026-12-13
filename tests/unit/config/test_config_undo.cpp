@@ -210,6 +210,7 @@ private slots:
         }
         // A coordinate change with the same name is visible (the old table showed nothing for it).
         Config a = defaultConfig();
+        a.location.lat = 32.0256;
         Config b = a;
         b.location.lat = 26.2;
         const auto d = diffConfigs(a, b);
