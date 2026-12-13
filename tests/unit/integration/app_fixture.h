@@ -87,7 +87,9 @@ struct App {
         o.features = {{"library", &app::registerFeature_library}, {"onboarding", &app::registerFeature_onboarding}, {"pairing", &app::registerFeature_pairing},
                       {"settings", &app::registerFeature_settings}, {"slideshow", &app::registerFeature_slideshow}, {"tracker", &app::registerFeature_tracker},
                       {"wall", &app::registerFeature_wall}};
+        auto first = std::move(o.onConfigLoaded);   // a test's look at the stores right after load(), before the integration's own part
         integration->install(o);
+        if (first) o.onConfigLoaded = [first, then = std::move(o.onConfigLoaded)](shell::AppRuntime& r) { first(r); then(r); };
         rt = std::make_unique<shell::AppRuntime>(std::move(o));
         rt->start();
         rt->window().setExitFunction([this](int code) { exits.push_back(code); });

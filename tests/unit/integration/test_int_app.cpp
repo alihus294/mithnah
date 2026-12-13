@@ -170,6 +170,32 @@ private slots:
         QCOMPARE(readAll(data.filePath(QStringLiteral("time.json"))), stamp);
     }
 
+    /// Ruling 94 through the app's own wiring: when the settings are read, the warning is already on disk, whether load() itself wrote
+    /// the backup or the defaults (ruling 96) or not.
+    void theWarningIsOnDiskBeforeTheSettingsAreRead_data() {
+        QTest::addColumn<bool>("backups");
+        QTest::newRow("restored from a backup") << true;
+        QTest::newRow("every copy damaged") << false;
+    }
+    void theWarningIsOnDiskBeforeTheSettingsAreRead() {
+        QFETCH(bool, backups);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
+        writeAll(data.filePath(QStringLiteral("config.json.last-good")), "ruined");
+        if (!backups) QVERIFY(QDir(data.filePath(QStringLiteral("backups"))).removeRecursively());
+        App::Options o = App::defaults();
+        bool onDisk = false, saved = false;
+        o.runtime.onConfigLoaded = [&](shell::AppRuntime& rt) {   // the integration runs its own part after this one
+            saved = rt.config().foreignSaved();
+            onDisk = readAll(data.filePath(QStringLiteral("session.json"))).contains("restoreNotice");
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(saved);
+        QVERIFY(onDisk);
+        QVERIFY(a.notice());
+    }
+
     void aRestoredConfigWarnsOnTheWallUntilTheSettingsAreOpened_data() {
         QTest::addColumn<bool>("pin");
         QTest::newRow("without a PIN") << false;

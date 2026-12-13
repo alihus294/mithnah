@@ -9,6 +9,7 @@ Owner: 7-INT, three commits. This text describes commits 1 and 2; commit 3 adds 
 |---|---|---|
 | before `QApplication` | foreign Qt variables removed, plugins only from the exe's own folder | `environment.*` |
 | after the command line | one wall per data folder | `instance_guard.*` |
+| `RuntimeOptions::beforeForeignSave` (inside `ConfigStore::load()`, a retry or a later change) | the restore warning is written to `session.json` before a backup or the defaults replace the main file; taken back if that write failed (ruling 94). The store must not be called from here | `config_guard.*` |
 | `RuntimeOptions::onConfigLoaded` | import of the old app's settings; then the config guard (retry timer, restore warning) | `legacy_migration.*`, `config_guard.*` |
 | `RuntimeOptions::onFeaturesReady` | `time.json` read, the ONE time source made, the wall built with it; heartbeat and quit watch started | `time_hub.*`, `launcher_link.*` |
 | first paint + one event-loop turn | flag of an earlier restore read, content checked, old PIN hash and temp files removed, import retries | `integration.cpp` `afterFirstPaint` |
