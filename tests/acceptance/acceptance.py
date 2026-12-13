@@ -378,7 +378,7 @@ def step_ten_minutes(ctx, st):
                     splash_seen = now
                 if splash_seen is not None and not mine:
                     splash_gone = now
-            if not phone_done and now - t0 >= min(60, minutes * 18):
+            if not phone_done and not ctx.skip_phone and now - t0 >= min(60, minutes * 18):
                 phone_done = True
                 try:
                     phone_checks(ctx, phone_step, data)
@@ -393,7 +393,9 @@ def step_ten_minutes(ctx, st):
             time.sleep(0.25)
     finally:
         rc = stop_launcher(ctx, proc)
-    if not phone_done:
+    if ctx.skip_phone:
+        phone_step.skip("not driven here (--skip-phone: under Wine nobody clicks the pairing screen open; the Windows job runs it)")
+    elif not phone_done:
         phone_step.check(False, "the phone steps ran (the run ended before the 60 s mark)")
     ctx.report.end(phone_step)
     log = log_of(ctx.inst)[base_len:]
@@ -412,7 +414,7 @@ def step_ten_minutes(ctx, st):
     ex = read_kv(tick + ".exit")
     st.data["tick_exit"] = ex
     st.note("tick log: %s" % ex)
-    if ctx.wine:
+    if ctx.wine and not ctx.app_dir_arg:
         st.note("stand-in tree under Wine: the fake app writes no tick log, so its .startup/.exit files are not checked")
     else:
         st.check(bool(ex), "the app wrote its .exit file (a clean quit)")
@@ -962,10 +964,12 @@ def main():
     ap.add_argument("--require-all", action="store_true", default=os.environ.get("ACCEPTANCE_REQUIRE_ALL") == "1", help="a step that WAITS FOR COMMIT 3 fails the run (the final SHA)")
     ap.add_argument("--wine", action="store_true", help="logic test of the scripts under Wine on Linux (stand-in trees); Windows-only steps wait")
     ap.add_argument("--wine-bin", default="wine")
+    ap.add_argument("--skip-phone", action="store_true", help="ten-minutes without the phone row (the Wine run of ruling 160 has nobody to open the pairing screen)")
     a = ap.parse_args()
 
     ctx = Ctx()
     ctx.wine, ctx.wine_bin, ctx.stopper, ctx.minutes = a.wine, a.wine_bin, a.stopper, a.minutes
+    ctx.skip_phone = a.skip_phone
     ctx.installer = os.path.abspath(a.installer) if a.installer else ""
     ctx.acc_exe = os.path.abspath(a.acceptance_exe) if a.acceptance_exe else ""
     ctx.inst = os.path.abspath(a.install_dir) if a.install_dir else os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Mithnah")

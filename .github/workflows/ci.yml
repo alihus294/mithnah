@@ -130,6 +130,7 @@ jobs:
           pwsh -NoProfile -File tools/ci/test/loadtrace.tests.ps1
           pwsh -NoProfile -File tools/ci/test/pbkdf2_timing.tests.ps1
           pwsh -NoProfile -File tools/ci/test/install_nsis.tests.ps1
+          bash -n tools/ci/wine_ten_minutes.sh
           pwsh -NoProfile -File tools/ci/test/tree_manifest.tests.ps1
           python3 -m unittest discover -s tools/ci/test -p 'test_*.py'
           sh tools/ci/test/goldens_check_logs.tests.sh
@@ -964,4 +965,44 @@ jobs:
           path: |
             wine-installer.txt
             out-wine/
+          if-no-files-found: warn
+
+  wine-ten-minutes:
+    # Ruling 160: the REAL installer and the REAL installed pair (launcher + app) under Wine 6 in Windows 7 mode for 10 minutes: 0 kills, 0 restarts, clean stop.
+    # The only run-time evidence for Windows 7 we have. The step prints its own timing (install, the ten minutes, total) so the owner can see it fits the hour.
+    runs-on: ubuntu-22.04
+    needs: windows
+    if: ${{ !cancelled() }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Download the installer built by the windows job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: mithnah-installer
+          path: new
+
+      - name: Download the launcher test helpers (the stop request program)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: acceptance-tools
+          path: tools-in
+
+      - name: Build the mithnah-wine image (Wine 6 + Xvfb, pre-made 32-bit prefix)
+        run: docker build -f spikes/env/Dockerfile.wine -t mithnah-wine spikes/env
+
+      - name: 'Real installer + real installed pair under Wine (winver=win7), 10 minutes - tools/ci/wine_ten_minutes.sh'
+        run: |
+          bash tools/ci/wine_ten_minutes.sh --installer new/Mithnah-setup.exe --tools tools-in --minutes 10 --outdir out-wine-ten | tee wine-ten-minutes.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: Upload Wine ten-minute evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: wine-ten-minutes-evidence
+          path: |
+            wine-ten-minutes.txt
+            out-wine-ten/
           if-no-files-found: warn
