@@ -376,3 +376,22 @@ I ruled from your summary; I did not open `wave4-7INT-3.md`.
      - VIS needs the Windows screenshots from the acceptance job, so it waits for that artefact.
 
 140. **Reminder for FINAL:** ruling 72's conclusive cold-gate pass, ruling 87's 120 s proof, and every row of the "Done" table at one SHA. A row that only WAITs is not done.
+
+# Rulings 141–145 (CR-2)
+
+I ruled from your summary; I did not open `CR-2.md`.
+
+141. **B1 and B2: fixes confirmed as you sent them.** For B2 the rule is: no exit 75 or 76 while any overlay, dialog or slideshow is open; the arming simply waits for the next quiet moment in the same window. Both need CR-2's short continued re-check (ruling 139).
+
+142. **N1: yes.** The phone is refused while an update is armed or the app is exiting, with a specific catalogue reason ("the screen is restarting, try again in a minute"), and `wall_bridge.h` and the code say the same thing. Owner: 7-INT.
+
+143. **N2: narrow interface, and the hygiene check as well.**
+     - `remote/server` defines the small interface it needs (pairing and device tokens only); 7-INT implements it in `app/integration` as an adapter over `SecretsStore`. No core change, so F7-A is not needed.
+     - `remote/` no longer includes `secrets_store.h`; `hygiene.sh` fails the build if it does, or if anything under `remote/` names `setPin`, `clearPin`, `beginSetPin`, `commitPin` or `authorize`.
+     - This turns "the phone cannot reach the PIN" from a reviewed fact into a compile-time one.
+
+144. **N3: yes.** On quit or Windows shutdown the app stops waiting for the consent prompt and does not join that worker. The next start reads the real rule state before trusting `install-info.ini`. Owner: 7-INT. Test: quit during a pending prompt returns within 2 s.
+
+145. **Unencrypted LAN traffic:** already accepted, and already on the residual-risk list from the Phase 7 orders. DOC adds CR-2's detail: a captured token reaches only the remote-control commands, never the PIN, updates or the PIN reset, and removing the phone in settings ends it.
+
+Sequence: 7-INT does B1, B2 and 142–144 as one increment; CR-2 continued re-checks that increment only; R-3 and VIS proceed in parallel once CI is green.
