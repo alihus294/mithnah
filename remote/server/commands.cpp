@@ -424,10 +424,10 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     locationQuietUntil_.remove(c.deviceId);
     QString name = c.payload.value(QStringLiteral("nameAr")).toString().trimmed();
     if (name.isEmpty() && distanceKm(lat, lng, nearest->lat, nearest->lng) <= kFarKm) name = nearest->displayName();
-    // A device replacing its own proposal keeps the first one's 60 s (security review of ruling 202): re-sending cannot keep a question on
-    // the wall, and when that deadline passes the device is quiet like after a decline. Another device's point starts its own 60 s.
+    // Any replacement, from this device or another, keeps the first proposal's 60 s (security review of ruling 202): no chain of re-sends,
+    // by one phone or several taking turns, keeps a question on the wall; at that deadline the device holding it is quiet as after a decline.
     std::optional<qint64> keptSince;
-    if (pendingLocation_ && pendingLocation_->deviceId == c.deviceId) keptSince = pendingLocation_->receivedMs;
+    if (pendingLocation_) keptSince = pendingLocation_->receivedMs;
     if (pendingLocation_) endLocationProposal("replaced");
     PendingLocation p;
     p.id = nextLocationId_++;

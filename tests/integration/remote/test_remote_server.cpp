@@ -633,8 +633,8 @@ private slots:
         OK_OUTGOING(w);
     }
 
-    /// Security review of ruling 202: a phone that keeps re-sending its point cannot keep the prompt on the wall. Replacing its own proposal
-    /// keeps the first one's 60 s; at the deadline it expires and that phone is quiet for 60 s. Another phone's point starts its own 60 s.
+    /// Security review of ruling 202: re-sending cannot keep the prompt on the wall. Any replacement keeps the first proposal's 60 s; at the
+    /// deadline it expires and the phone holding it is quiet for 60 s. Two phones taking turns end within the same 60 s.
     void reSendingNeverKeepsThePromptUp() {
         Wall w;
         const Paired p = pair(w);
@@ -662,13 +662,27 @@ private slots:
         QVERIFY(!w->server().locationProposal());
         QCOMPARE(w->config().config().location.lat, from.lat);
 
-        // another phone replacing a pending point starts its own 60 s
+        // two phones taking turns: every replacement keeps the first deadline, and the chain ends within 60 s
         w->advance(60000);
         QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point(1))), QStringLiteral("wall_confirm"));
-        w->advance(50000);
-        QCOMPARE(outcome(other.phone->ask(QStringLiteral("location.setCoords"), point(2))), QStringLiteral("wall_confirm"));
-        QVERIFY(w->server().locationProposal()->expiresInMs > 55000);
+        elapsed = 0;
+        for (int i = 2; elapsed + 2000 <= 50000; ++i) {
+            w->advance(2000);
+            elapsed += 2000;
+            const Paired& who = i % 2 == 0 ? other : p;
+            QCOMPARE(outcome(who.phone->ask(QStringLiteral("location.setCoords"), point(i))), QStringLiteral("wall_confirm"));
+            const auto v = w->server().locationProposal();
+            QVERIFY(v);
+            QCOMPARE(v->deviceId, who.deviceId);
+            QVERIFY2(v->expiresInMs <= 60000 - elapsed, qPrintable(QStringLiteral("%1 left after %2").arg(v->expiresInMs).arg(elapsed)));
+        }
+        const QString holder = w->server().locationProposal()->deviceId;
+        w->advance(60000 - elapsed);
+        QVERIFY(!w->server().locationProposal());
+        const Paired& last = holder == p.deviceId ? p : other;
+        QCOMPARE(outcome(last.phone->ask(QStringLiteral("location.setCoords"), point(98))), QStringLiteral("suppressed"));
         QVERIFY(p.phone->schemaErrors.isEmpty());
+        QVERIFY(other.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);
     }
 
