@@ -679,3 +679,10 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - Any FINAL finding goes back to the director before a fix is ordered.
 
 216. **What stays open after FINAL, by design:** the owner's confirmation of the 20 village names (the release workflow keeps refusing until then), the production signing key and feed URL, the source-offer wording, and the religious review list. None of them blocks FINAL; all of them block publishing the release.
+
+217. **Approved as proposed; the evidence SHA is X**, the commit that adds the soak request file.
+     - Push the docs commit plus the request commit (both soaks, 5 hours). Every row of ruling 213, including the three proofs of ruling 214, comes from X's own runs; nothing is carried over from f04963a or from the cancelled run 49168301527.
+     - Rerun soak B on X once X's `ci` is green, so it installs X's own installer (ruling 165 kept).
+     - The runner records in the table that X differs from f04963a only by `docs/` and `tests/soak/request-*.txt`, with the `git diff --stat` output as proof.
+
+218. **Ruling 212 amended:** commits that touch only `tests/soak/request-*.txt` (adding or deleting a request) are allowed after the evidence SHA like `docs/` commits, with no redo. Deleting the request file afterwards is one of these. Anything else under `tests/` still needs a new evidence SHA.
