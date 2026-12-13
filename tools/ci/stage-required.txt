@@ -31,3 +31,8 @@ app/licenses/NOTICES.txt
 app/licenses/Source-offer.txt
 app/licenses/Qt-LGPL-3.0.txt
 app/licenses/GPL-3.0.txt
+# data notices (CC BY 4.0 for GeoNames, Unicode License V3 for the CLDR country names): the attribution travels with the data
+app/licenses/GeoNames-NOTICE.txt
+app/licenses/CC-BY-4.0.txt
+app/licenses/Unicode-CLDR-NOTICE.txt
+app/licenses/Unicode-License-V3.txt

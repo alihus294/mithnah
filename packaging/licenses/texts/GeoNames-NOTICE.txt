@@ -3,14 +3,21 @@ GeoNames - attribution notice
 
 The offline city list of Mithnah (app\content\data\cities.json: names, countries,
 coordinates, time zones, populations) is derived from the GeoNames geographical
-database.
+database, and so are the Al-Ahsa village places added to the place list (from the GeoNames
+file for Saudi Arabia, SA.zip).
 
   Place data: GeoNames (https://www.geonames.org), licensed under the
   Creative Commons Attribution 4.0 International licence (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/ . The full legal text is in
   CC-BY-4.0.txt in this folder.
 
+No warranty: the GeoNames data is provided as is, without warranty of any kind, and GeoNames
+does not endorse Mithnah.
+
 Changes made: the records were filtered, de-duplicated, given Arabic display names
 and written in the compact format of cities.json. The exact source files (URL and
-SHA-256 of each GeoNames dump, retrieved 2026-12-11) are recorded in cities.json
-("source") and in tools/content/geonames-sources.json of the project source code.
+SHA-256 of each GeoNames dump) are recorded in cities.json ("source") and in
+tools/content/geonames-sources.json of the project source code. The Saudi Arabia file is
+https://download.geonames.org/export/dump/SA.zip, SHA-256
+ba2761603c244c65715b030af324696cc5617ff73fc8d90a1fcdbeeaaa7ff28d (retrieved 2026-12-13); its
+records were filtered to the Al-Ahsa villages and given Arabic display names.
