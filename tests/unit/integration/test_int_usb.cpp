@@ -7,6 +7,7 @@
 #include "app_fixture.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
+#include "shell/overlay_manager.h"
 #include "../update/update_test_support.h"
 
 using namespace mithnah;
@@ -102,6 +103,38 @@ private slots:
             *s.roots << stick.path();
             QTRY_VERIFY(prompt(a));
         }
+    }
+    /// Ruling 146: nothing closes for lack of input while a USB question is open (neither the question nor the panel under it); once it
+    /// is answered, the panel's own idle time runs again.
+    void noIdleCloseDuringAQuestion() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QTest::qWait(100);
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        const qint64 panel = ov.idlePolicy().panelMs;
+        for (int i = 0; i < 3; ++i) {   // hours go by with the question on the screen
+            *clock += panel + ov.idlePolicy().retryMs;
+            ov.idleCheck();
+            QVERIFY(prompt(a));
+            QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        }
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);   // not answered by the idle close either way
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
+        QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        *clock += panel + ov.idlePolicy().retryMs;
+        ov.idleCheck();
+        QTRY_COMPARE(ov.count(), 0);
     }
     /// Ruling 76: a secrets store that cannot be read (every gate denied) is reset from the stick too; the wall then has no PIN.
     void anUnreadableStoreIsResetToo() {

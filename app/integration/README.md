@@ -85,6 +85,10 @@ logo copy and the exports of the settings screen (all need the operator).
   sentence (`update.restarting`, 9128).
 - No exit 75 or 76 while anything is open at the wall: an overlay or dialog of any kind, the slideshow, a USB question, the consent
   prompt (ruling 141). The arming waits for the next quiet moment of the same window.
+- Panels close after 10 minutes without input, the slideshow and the tracker after 3 hours (ruling 146, `shell::OverlayManager`), so a
+  panel left open does not hold off the night's restart for good. The integration's idle blocker stops every idle close while a USB
+  question or the consent prompt is open. Phone commands never call `noteActivity()`: a phone must not keep a forgotten panel open on
+  the wall (the custom-content editor with unsaved text blocks its own close).
 
 ## Test hooks (ruling 128)
 

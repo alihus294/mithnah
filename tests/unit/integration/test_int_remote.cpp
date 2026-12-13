@@ -27,6 +27,7 @@
 #include "wall/wall_data.h"
 #include "settings/settings_overlay.h"
 #include "shell/toast_host.h"
+#include "shell/overlay_manager.h"
 #include "text/arabic_digits.h"
 
 using namespace mithnah;
@@ -613,6 +614,38 @@ private slots:
         release->release();   // the prompt is answered after the app is gone
         QTest::qWait(300);    // its answer has nobody to go to
         QVERIFY(readAll(file).contains("firewall=declined"));
+    }
+    /// Ruling 146: while the Windows consent prompt runs, nothing at the wall closes for lack of input; after the answer the panels' idle
+    /// time runs again.
+    void noIdleCloseDuringTheConsentPrompt() {
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString file = install.filePath(QStringLiteral("install-info.ini"));
+        writeAll(file, "[install]\r\nfirewall=declined\r\n");
+        auto release = std::make_shared<QSemaphore>(0);
+        App::Options o = App::defaults();
+        o.integration.installInfo = file;
+        o.integration.firewallRulePresent = [] { return false; };
+        o.integration.addFirewallRule = [release] { return release->tryAcquire(1, 60000); };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QTRY_COMPARE(pairingHub(a)->firewallStatus(), pairing::FirewallStatus::Missing);
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        pairingHub(a)->requestFirewallRule();
+        QTRY_VERIFY(pairingHub(a)->firewallStatus() == pairing::FirewallStatus::Asking);
+        for (int i = 0; i < 3; ++i) {
+            *clock += ov.idlePolicy().panelMs + ov.idlePolicy().retryMs;
+            ov.idleCheck();
+            QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        }
+        release->release();   // the operator answered yes
+        QTRY_COMPARE(pairingHub(a)->firewallStatus(), pairing::FirewallStatus::Ok);
+        *clock += ov.idlePolicy().panelMs + ov.idlePolicy().retryMs;
+        ov.idleCheck();
+        QTRY_COMPARE(ov.count(), 0);
     }
     /// Ruling 144: the next start asks the real rule state before trusting a record that does not say ok.
     void aRuleMadeInAnEarlierRunIsFoundAtTheStart() {

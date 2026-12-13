@@ -85,6 +85,12 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
     host_ = h;
     shell::MainWindow* window = &host.window;
+    // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs or a USB question is open (the
+    // operator is answering something). Phone commands do not count as input here: a phone must not keep a forgotten panel on the wall.
+    host.overlays().setIdleBlocker([d = detached_] {
+        QMutexLocker lock(&d->m);
+        return d->owner && (d->owner->asking_ || d->owner->askingFirewall_);
+    });
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
     time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);

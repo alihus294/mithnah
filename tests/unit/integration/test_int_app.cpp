@@ -10,6 +10,9 @@
 #include "../update/update_test_support.h"
 #include "integration/strings_ar.h"
 #include "settings/settings_overlay.h"
+#include "settings/time_confirm.h"
+#include "library/library_service.h"
+#include "shell/overlay_manager.h"
 #include "wall/wall_strings.h"
 #include "settings/restore_marker.h"
 #include "text/text_layout.h"
@@ -31,47 +34,68 @@ private slots:
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
     }
 
-    /// Ruling 141 (CR-2 B2): the weekly restart and the arming wait while anything is open at the wall; with nothing open the same
-    /// quiet moment goes ahead.
-    void noRestartWhileTheOperatorIsAtTheWall_data() {
-        QTest::addColumn<QString>("screen");
-        QTest::addColumn<bool>("staged");
-        QTest::newRow("nothing open: weekly restart") << QString() << false;
-        QTest::newRow("nothing open: staged update") << QString() << true;
-        for (const char* id : {shell::ids::kSettings, shell::ids::kLibrary, shell::ids::kPairing, shell::ids::kTracker, shell::ids::kQuit}) {
-            QTest::newRow(qPrintable(QStringLiteral("%1: weekly restart").arg(QLatin1String(id)))) << QString::fromLatin1(id) << false;
-            QTest::newRow(qPrintable(QStringLiteral("%1: staged update").arg(QLatin1String(id)))) << QString::fromLatin1(id) << true;
-        }
-    }
-    void noRestartWhileTheOperatorIsAtTheWall() {
-        QFETCH(QString, screen);
-        QFETCH(bool, staged);
-        QTemporaryDir data, install;
-        seedConfig(data.path());
+    /// The night window with a weekly restart due (`staged` false: exit 76) or an update staged (true: exit 75), nothing open yet.
+    std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged) {
+        seedConfig(data);
         if (staged) {
             const QByteArray exe("new mithnah.exe");
-            const QString mup = install.filePath(QStringLiteral("p.mup"));
+            const QString mup = install + QStringLiteral("/p.mup");
             update::test::writePackage(mup, update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)}),
                                        {{QStringLiteral("app/mithnah.exe"), exe}});
             update::VerifyContext ctx;
             ctx.trusted = update::test::trustA();
             ctx.installed = currentVersion();
-            QVERIFY(QDir().mkpath(install.filePath(QStringLiteral("update"))));
-            QVERIFY(update::stagePackage(mup, ctx, install.filePath(QStringLiteral("update"))).ok());
+            if (!QDir().mkpath(install + QStringLiteral("/update")) || !update::stagePackage(mup, ctx, install + QStringLiteral("/update")).ok()) return nullptr;
         }
         App::Options o = App::defaults();
         o.now = kNow + 52200000;   // 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
-        o.integration.update.installRoot = install.path();
+        o.integration.update.installRoot = install;
         o.integration.update.trusted = update::test::trustA();
         o.integration.update.monotonicMs = [staged] { return staged ? std::int64_t(1000) : std::int64_t(8) * 86400000; };   // the run's own uptime
-        App a(full_.path(), data.path(), std::move(o));
+        return std::make_unique<App>(full_.path(), data, std::move(o));
+    }
+    /// Opens `screen` the way the operator would get it on the wall; the quit dialog through the window, the slideshow through a deck.
+    static bool openScreen(App& a, const QString& screen) {
+        if (screen == QLatin1String(shell::ids::kQuit)) {
+            a.win().requestQuit();
+        } else if (screen == QLatin1String(shell::ids::kSlideshow)) {
+            library::LibraryService* lib = library::LibraryService::find(&a.win());
+            if (!lib) return false;
+            lib->ensureLoaded();
+            const auto rows = lib->rows(0, QString());
+            if (rows.isEmpty() || !lib->open(rows.first()).ok()) return false;
+        } else if (!a.win().overlays()->open(screen)) {
+            return false;
+        }
+        return a.win().overlays()->isOpen(screen);
+    }
+    static void addScreenRows(const std::vector<const char*>& ids) {
+        for (const char* id : ids) {
+            QTest::newRow(qPrintable(QStringLiteral("%1: weekly restart").arg(QLatin1String(id)))) << QString::fromLatin1(id) << false;
+            QTest::newRow(qPrintable(QStringLiteral("%1: staged update").arg(QLatin1String(id)))) << QString::fromLatin1(id) << true;
+        }
+    }
+
+    /// Ruling 141 (CR-2 B2), rows of ruling 147: the weekly restart and the arming wait while anything is open at the wall; with nothing
+    /// open the same quiet moment goes ahead.
+    void noRestartWhileTheOperatorIsAtTheWall_data() {
+        QTest::addColumn<QString>("screen");
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("nothing open: weekly restart") << QString() << false;
+        QTest::newRow("nothing open: staged update") << QString() << true;
+        addScreenRows({shell::ids::kSettings, shell::ids::kLibrary, shell::ids::kPairing, shell::ids::kTracker, shell::ids::kQuit, shell::ids::kSlideshow,
+                       settings::dialog_ids::kTimeConfirm});
+    }
+    void noRestartWhileTheOperatorIsAtTheWall() {
+        QFETCH(QString, screen);
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), staged);
+        QVERIFY(app);
+        App& a = *app;
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
-        if (!screen.isEmpty()) {
-            if (screen == QLatin1String(shell::ids::kQuit)) a.win().requestQuit();
-            else QVERIFY(a.win().overlays()->open(screen));
-            QVERIFY(a.win().overlays()->isOpen(screen));
-        }
+        if (!screen.isEmpty()) QVERIFY(openScreen(a, screen));
         const int code = staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart;
         QTRY_VERIFY(a.integration->phone());
         QVERIFY(!a.integration->phone()->restarting());   // ruling 142: not before
@@ -86,8 +110,49 @@ private slots:
         // closed again, the same window goes ahead at the next tick
         a.win().overlays()->closeTop();
         QTRY_COMPARE(a.win().overlays()->count(), 0);
+        QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{code});
+    }
+
+    /// Ruling 146: a panel left open at night is closed after its idle time (10 minutes; the slideshow and the tracker after 3 hours) and
+    /// the next tick of the same window arms (exit 75) or restarts (exit 76).
+    void theIdleCloseLetsTheNightGoAhead_data() {
+        QTest::addColumn<QString>("screen");
+        QTest::addColumn<bool>("staged");
+        addScreenRows({shell::ids::kSettings, shell::ids::kSlideshow, settings::dialog_ids::kTimeConfirm});
+    }
+    void theIdleCloseLetsTheNightGoAhead() {
+        QFETCH(QString, screen);
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), staged);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QSignalSpy idleClosed(&ov, &shell::OverlayManager::idleClosed);
+        QVERIFY(openScreen(a, screen));
+        const qint64 idle = screen == QLatin1String(shell::ids::kSlideshow) ? ov.idlePolicy().wallContentMs : ov.idlePolicy().panelMs;
+        QCOMPARE(ov.idleTimeoutFor(ov.find(screen)), idle);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());   // left open: it holds the night off
+        *clock += idle - 1;
+        ov.idleCheck();
+        QVERIFY(ov.isOpen(screen));              // not yet
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        *clock += 1;
+        ov.idleCheck();
+        QTRY_COMPARE(ov.count(), 0);
+        QCOMPARE(idleClosed.count(), 1);
+        QCOMPARE(idleClosed.first().first().toString(), screen);
+        QVERIFY(!a.rt->state().slideshow().active());
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
     }
 
     /// Ruling 110: the restore marker shows on the wall at the start and is looked at again whenever the settings close.
