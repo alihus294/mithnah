@@ -54,5 +54,36 @@ if [ -d remote ]; then
   fi
 fi
 
+# 6. No region in the code (phase 7 ruling 184): the place name and coordinates of every profile in content/profiles/ appear in app/ and
+#    core/ only through the generated header (config::buildRegion()). Exempt: core/legacy_import (the old app's own defaults, needed for
+#    import fidelity); tests, the profiles and the generated header live outside app/ and core/ sources. Comments count: an example
+#    place in a comment is written with neutral values. Coordinates are matched as written in the profile and in Arabic-Indic digits.
+#    A method label (a line with a method id of content/data/methods.json in quotes) may name a region.
+if [ -d content/profiles ]; then
+  needles=$(mktemp) || exit 2
+  for f in content/profiles/*.json; do
+    [ -f "$f" ] || continue
+    sed -n 's/.*"nameAr"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f"
+    for k in lat lng; do
+      n=$(sed -n "s/.*\"$k\"[[:space:]]*:[[:space:]]*\(-\{0,1\}[0-9][0-9.]*\).*/\1/p" "$f")
+      [ -n "$n" ] || continue
+      echo "$n"
+      echo "$n" | sed 's/0/٠/g; s/1/١/g; s/2/٢/g; s/3/٣/g; s/4/٤/g; s/5/٥/g; s/6/٦/g; s/7/٧/g; s/8/٨/g; s/9/٩/g; s/\./٫/g'
+    done
+  done | grep -v '^$' > "$needles"
+  if [ -s "$needles" ]; then
+    hits=$(for d in app core; do [ -d "$d" ] && echo "$d"; done | xargs -r grep -rnIF -f "$needles" | grep -v '^core/legacy_import/')
+    # A method label is not a default: a line holding a method id of content/data/methods.json as a string literal is skipped
+    # ({"JafariWide", "الجعفري — تقويم ..."}).
+    ids=$(sed -n 's/^[[:space:]]*"id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_]*\)".*/\1/p' content/data/methods.json 2>/dev/null | paste -sd'|' -)
+    [ -n "$ids" ] && hits=$(printf '%s\n' "$hits" | grep -vE "^[^:]+:[0-9]+:.*\"($ids)\"")
+    if [ -n "$hits" ]; then
+      echo "$hits"
+      echo "::error::app/ or core/ names a region profile's place or coordinates: use config::buildRegion() (config/region_profile.h; phase 7 ruling 184)"; rc=1
+    fi
+  fi
+  rm -f "$needles"
+fi
+
 [ "$rc" -eq 0 ] && echo "hygiene OK"
 exit "$rc"

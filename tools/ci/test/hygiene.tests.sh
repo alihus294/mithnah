@@ -72,6 +72,28 @@ expect "a comment naming authorize in remote fails too" 1 remote/server/a.cpp '/
 expect "remote includes device_store.h is fine" 0 remote/server/a.h '#include "remote/server/device_store.h"'
 expect "remote names authorized / setPinned / secrets_store_test is fine" 0 remote/server/a.cpp 'bool authorized = true; setPinned(1); // see secrets_store_test'
 expect "app may name setPin in a comment" 0 app/a.cpp '// setPin(new, current) goes through the worker'
+echo "ruling 184: no region in the code"
+# region <name> <0|1> <file> <line>: as expect, with a profile in the tree
+region() {
+  mk; mkdir -p "$tmp/t/content/profiles" "$tmp/t/content/data" "$tmp/t/core/legacy_import" "$tmp/t/core/config"
+  printf '%s\n' '{ "methods": [' '    {' '      "id": "Auto",' '      "en": "x"' '    },' '    {' '      "id": "JafariWide",' '      "en": "y"' '    }' '] }' > "$tmp/t/content/data/methods.json"
+  printf '%s\n' '{ "id": "zz", "place": { "cityId": 1, "nameAr": "الزاوية", "lat": 25.36467, "lng": -49.5 }, "zone": "Asia/Riyadh" }' \
+    > "$tmp/t/content/profiles/zz.json"
+  printf '%s\n' "$4" > "$tmp/t/$3"
+  out=$("$hyg" "$tmp/t" 2>&1); rc=$?
+  if [ "$rc" -eq "$2" ]; then echo "  ok   $1"; else echo "  FAIL $1 (exit $rc, wanted $2)"; echo "$out" | sed 's/^/       /'; fails=$((fails+1)); fi
+}
+region "the place name in app fails" 1 app/a.cpp 'const QString n = QStringLiteral("الزاوية");'
+region "the place name inside a longer text fails" 1 app/a.cpp '{Str::Skip, "استخدام موقع الزاوية الافتراضي"},'
+region "the place name in a core comment fails" 1 core/config/a.h '// defaults: الزاوية'
+region "the latitude fails" 1 core/config/a.cpp 'double lat = 25.36467;'
+region "a negative longitude fails" 1 app/a.cpp 'f(-49.5);'
+region "the latitude in Arabic-Indic digits fails" 1 app/a.h '// «العرض ٢٥٫٣٦٤٦٧»'
+region "core/legacy_import may keep the old app's facts" 0 core/legacy_import/a.cpp 'double lat = 25.36467; QString n = QStringLiteral("الزاوية");'
+region "buildRegion() is fine" 0 app/a.cpp 'const QString n = config::buildRegion().placeNameAr;'
+region "a method label naming the place is fine" 0 app/a.cpp '    {"JafariWide", "الجعفري — تقويم الزاوية والقطيف"},'
+region "a non-method key naming the place fails" 1 app/a.cpp '    {"Skip", "تقويم الزاوية"},'
+region "other numbers are fine" 0 app/a.cpp 'double x = 25.3646; double y = 49.5;'
 echo "clean tree"
 mk; out=$("$hyg" "$tmp/t" 2>&1); [ $? -eq 0 ] && echo "  ok   empty tree passes" || { echo "  FAIL empty tree"; fails=$((fails+1)); }
 if [ "$fails" -ne 0 ]; then echo "$fails hygiene self-test case(s) FAILED"; exit 1; fi
