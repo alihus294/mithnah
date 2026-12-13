@@ -38,7 +38,7 @@ QString afterDays(int days) { return QStringLiteral("بعد ") + text::arabicInd
 
 QString defaultLocationWarning() { return QStringLiteral("موقع افتراضي — اضغط F3 لضبط موقع مسجدك"); }
 QString timeTabName() { return QStringLiteral("الوقت"); }
-QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. افتح الإعدادات وكرّر استعادة النسخة"); }
+QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعيدوها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 QString timeZoneWarning() {
     return QStringLiteral("فرق التوقيت في ويندوز لا يطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز");
