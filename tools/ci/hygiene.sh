@@ -30,5 +30,18 @@ if [ -d core ] && grep -rnE 'QDateTime::current|QDate::currentDate|QTime::curren
   echo "::error::core code reads the OS clock directly: inject mithnah::common::Clock"; rc=1
 fi
 
+# 4. No PBKDF2 on the UI thread (phase 7 ruling 108): app/ checks, sets, changes and clears the PIN only through
+#    core/security/pin_worker.h (security::PinWorker). Neither the synchronous store calls (authorize, setPin, clearPin with a PIN, the
+#    old PinGate::attempt) nor the hashing functions or the store's halves may appear there. Comment lines do not count;
+#    `panel_->clearPin()` without an argument is the keypad's and is fine.
+if [ -d app ]; then
+  hits=$(grep -rnE '\b(makePinHash|pinMatches|pbkdf2HmacSha256|beginPinCheck|finishPinCheck|beginSetPin|beginClearPin|commitPin|commitClearPin)\b|(->|\.|::)(authorize|attempt|setPin)[[:space:]]*\(|(->|\.)clearPin[[:space:]]*\([[:space:]]*[^)[:space:]]' app --include='*.cpp' --include='*.h' \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//')
+  if [ -n "$hits" ]; then
+    echo "$hits"
+    echo "::error::app/ hashes or checks a PIN itself: use security::PinWorker (core/security/pin_worker.h; phase 7 ruling 108)"; rc=1
+  fi
+fi
+
 [ "$rc" -eq 0 ] && echo "hygiene OK"
 exit "$rc"

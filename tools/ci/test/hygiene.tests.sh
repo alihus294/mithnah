@@ -44,6 +44,22 @@ expect "ev->time() is fine" 0 core/time/a.cpp 'auto t = ev->time();'
 expect "QDateTime(d, dt.time()) is fine" 0 core/time/a.cpp 'return QDateTime(d, dt.time(), Qt::UTC);'
 expect "runtime( / lifetime( / mktime_x( are fine" 0 core/time/a.cpp 'runtime(1); lifetime(2); local_time(3);'
 expect "clock.cpp itself may read the clock" 0 core/common/clock.cpp 'auto n = QDateTime::currentDateTimeUtc(); time(nullptr);'
+echo "ruling 108: PIN work only through PinWorker"
+expect "secrets_->authorize(pin) fails" 1 app/a.cpp '    return statusOf(secrets_->authorize(pin));'
+expect "store.setPin(new_, current_) fails" 1 app/a.cpp 'const auto r = store.setPin(new_, current_);'
+expect "secrets_->clearPin(current_) fails" 1 app/a.cpp 'const security::PinResult c = secrets_->clearPin(current_);'
+expect "gate_.attempt(pin) fails" 1 app/a.cpp '    applyGate(gate_.attempt(pin));'
+expect "PinGate::attempt definition fails" 1 app/a.cpp 'GateStatus PinGate::attempt(const QString& rawPin) {'
+expect "security::pinMatches fails" 1 app/a.cpp 'return security::pinMatches(pin, hash);'
+expect "makePinHash fails" 1 app/a.h 'auto h = security::makePinHash(p, salt, 50);'
+expect "beginPinCheck in app fails" 1 app/a.cpp 'security::PinCheckStart s = store_->beginPinCheck();'
+expect "commitPin in app fails" 1 app/a.cpp 'r = store_->commitPin(job, ok, h);'
+expect "panel_->clearPin() is fine" 0 app/a.cpp '        panel_->clearPin();'
+expect "void clearPin() { pad_->clear(); } is fine" 0 app/a.h '    void clearPin() { pad_->clear(); }'
+expect "a comment naming authorize(QString()) is fine" 0 app/a.cpp '            // asked of the store without any PIN attempt (authorize(QString()) could count an empty PIN)'
+expect "a comment with ->authorize( is fine" 0 app/a.cpp '  // the old way was secrets_->authorize(pin)'
+expect "worker_.checkPin / changePin / removePin are fine" 0 app/a.cpp 'worker_.checkPin(pin, done); worker_.changePin(n, c, done); worker_.removePin(c, done);'
+expect "core may hash" 0 core/time/a.cpp 'bool ok = pinMatches(pin, hash); store.setPin(a, b);'
 echo "clean tree"
 mk; out=$("$hyg" "$tmp/t" 2>&1); [ $? -eq 0 ] && echo "  ok   empty tree passes" || { echo "  FAIL empty tree"; fails=$((fails+1)); }
 if [ "$fails" -ne 0 ]; then echo "$fails hygiene self-test case(s) FAILED"; exit 1; fi
