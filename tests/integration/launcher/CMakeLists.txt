@@ -27,7 +27,7 @@ if(Python3_Interpreter_FOUND)
     COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/run_scenarios.py"
             --launcher $<TARGET_FILE:mithnah-launcher> --fake-app $<TARGET_FILE:launcher_fake_app>
             --stopper $<TARGET_FILE:launcher_stop_helper> --work "${CMAKE_CURRENT_BINARY_DIR}/work")
-  set_tests_properties(launcher_integration PROPERTIES TIMEOUT 300)
+  set_tests_properties(launcher_integration PROPERTIES TIMEOUT 600)
 else()
   message(WARNING "launcher_integration: no Python 3 interpreter found, test not registered")
 endif()

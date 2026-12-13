@@ -89,6 +89,8 @@ WinINet client as well on Windows).
   attempts up in one night.
 - An update can also stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), an unreadable
   `bad-versions.txt` or `app\.mithnah-tree`, or an ordinary build error. Try again at the next quiet window.
+- `staging\` gone and no `last-result.txt`: the launcher refused the update but could not write the file (full disk). Check `bad-versions.txt`; a
+  version that is not listed may be staged again.
 - `VerifyContext::installedAppDir` is the running app's own folder (`applicationDirPath()`): during a blocked rollback that is `app.old\`.
 - `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).

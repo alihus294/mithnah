@@ -174,7 +174,7 @@ bool UpdateApplier::confirmedAlready(const std::string& version) { return confir
 
 // Did the version on trial fail, although the journal still says "trial"? See rollback() for who wrote that down where.
 bool UpdateApplier::failedAlready(const std::string& version) {
-    return failedVersion_ == version || fs_.exists(snapshotRestored()) || listedBad(version);
+    return (!failedVersion_.empty() && failedVersion_ == version) || fs_.exists(snapshotRestored()) || listedBad(version);
 }
 
 // The same without a journal to go by, for the version at app/.
@@ -634,7 +634,8 @@ void UpdateApplier::giveOldTreeItsData() {
     std::string version = j ? j.value().version : trial_.version;
     if (version.empty())
         if (const Result<std::string> current = treeVersion(app())) version = current.value();
-    if (!version.empty() && dataBackFor_ == version) return;
+    if (version.empty()) version = kUnknown;  // never "": that is what failedVersion_ says when nothing failed
+    if (dataBackFor_ == version) return;
     if (Status s = swappedOnly ? Status::success() : copySnapshotBack(); !s) {
         log("event=restore.failed code=" + s.error().code);
         return;

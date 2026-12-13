@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <deque>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
@@ -366,7 +367,7 @@ Step exitAt(std::int64_t at, int code) { return {at, HostEvent::Exited, code}; }
 class TestLauncherSupervisor : public QObject {
     Q_OBJECT
 
-    int goodListed_ = 0;
+    std::map<std::string, int> goodListed_;  // reason -> how often
 
 private slots:
     void quitEndsTheLauncher() {
@@ -989,6 +990,25 @@ private slots:
         }
     }
 
+    // A good 1.1.0, cut in its first trial window, and then neither the journal nor the tree file can be read: nobody saw it fail, so the old
+    // version is only a stand-in. When the files can be read again the trial goes on and 1.1.0 stays.
+    void unreadableFilesAreNoFailure() {
+        FakeFileSystem fs = install(true);
+        QVERIFY(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        fs.unreadable = {kRoot + "/update/journal.txt", kRoot + "/app/.mithnah-tree"};
+        for (int session = 0; session < 3; ++session) {
+            if (session == 2) fs.unreadable.clear();
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, true, 600000);
+            FakeUi ui;
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            QVERIFY(h.lit >= 585000);
+            QCOMPARE(h.newStarts, session == 2 ? 1 : 0);
+        }
+        QCOMPARE(appVersion(fs), std::string("1.1.0"));
+        QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+    }
+
     // Chains of LASTING faults at the level of the wall: 2 to 5 sessions of the PC, each with up to four things blocked or unreadable for as long
     // as it lasts (from its start, or from the first start of 1.1.0 on), and some ended by a power cut at a random operation. In every session
     // the wall must be lit but for a few tries; a version seen to fail never runs again once one record of that could be made; what the operator
@@ -1013,7 +1033,7 @@ private slots:
             FakeFileSystem fs = install(true);
             std::string context = "run " + std::to_string(run) + (good ? " good" : " bad");
             auto note = [&](const std::string& what) { if (broken.size() < 20) broken.push_back(context + ": " + what); };
-            std::string latest = "cfg";
+            std::string latest = "cfg", why;  // why: the reason of the last refusal or rollback
             bool restoreBlocked = false, recordedFailure = false, wasTried = false;
             const int faulty = 2 + static_cast<int>(below(4));
             for (int session = 0; session < faulty + 4; ++session) {
@@ -1044,7 +1064,10 @@ private slots:
                     fs.failPrefixes = block;
                     fs.unreadable = unread;
                 };
-                UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+                UpdateApplier a(fs, kRoot, kData, [&why](const std::string& l) {
+                    for (const char* end : {"event=update.rejected ", "event=update.rollback "})
+                        if (l.find(end) == 0) why = l.substr(l.find("reason=") + 7);
+                }, test::armNow);
                 SessionHost h(fs, good, 600000);
                 if (late) h.onNewVersion = apply;
                 else apply();
@@ -1081,10 +1104,16 @@ private slots:
                 parseBadVersions(fs.files.count(kRoot + "/update/bad-versions.txt") ? fs.files[kRoot + "/update/bad-versions.txt"] : "");
             if (!good && (appVersion(fs) != "1.0.0")) note("ends on " + appVersion(fs));
             if (!good && wasTried && bad != std::vector<std::string>{"1.1.0"}) note("the failed version is not listed");
-            if (good && !bad.empty()) ++goodListed_;  // by the rules: three armed builds failed, or three trial starts were cut short
+            if (good && !bad.empty()) {
+                // Only by the rules: three armed builds failed, or three recorded trial starts ended before "healthy". Never for a record.
+                ++goodListed_[why];
+                if (why != kErrBuildIo && why != "trial.attempts") note("a good version is listed because of " + why);
+            }
         }
+        std::string listed;
+        for (const auto& g : goodListed_) listed += g.first + " " + std::to_string(g.second) + "; ";
         qInfo("lasting faults: %d runs, %d sessions, longest dark time %d s, settings lost %d times (%d without a blocked restore), %d second trials, "
-              "%d good versions listed", kRuns, sessions, int(worstDark / 1000), lost, lostUnexplained, secondTrials, goodListed_);
+              "good versions listed: %s", kRuns, sessions, int(worstDark / 1000), lost, lostUnexplained, secondTrials, listed.c_str());
         for (const std::string& b : broken) qInfo("broken chain: %s", b.c_str());
         QVERIFY2(broken.empty(), broken.empty() ? "" : broken.front().c_str());
     }
