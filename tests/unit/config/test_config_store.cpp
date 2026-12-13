@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
@@ -78,6 +79,12 @@ void breakMain(MemoryFileOps& fs, const common::FakeClock& clk) {
     (void)rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("الأحدث"); });
     (void)rig.store.update([](Config& c) { c.hideAsr = true; });
     fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+}
+
+/// The first slot, with its own last-good.
+void removeTodaysBackup(MemoryFileOps& fs) {
+    (void)fs.remove(slotPath(0));
+    (void)fs.remove(slotPath(0) + QStringLiteral(".last-good"));
 }
 
 }  // namespace
@@ -550,7 +557,15 @@ private slots:
             QVERIFY(rig.store.isWritable());
             QVERIFY(!rig.store.config().onboardingCompleted);
             QCOMPARE(stateSpy.count(), 1);
-            QVERIFY(!writesHappened(fs));  // a restart now still finds everything as it was
+            // Ruling 73: the defaults are the main file now, so a restart neither waits again nor reports a loss again.
+            QCOMPARE(fs.readAll(kConfig).value(), bytesOf(rig.store.config()));
+            {
+                Rig restarted(fs, clk);
+                QCOMPARE(restarted.store.load().state, LoadState::Loaded);
+                QVERIFY(!restarted.store.retryPending());
+                QVERIFY(restarted.store.health() == ConfigHealth::Normal);
+                QVERIFY(!restarted.store.config().onboardingCompleted);
+            }
 
             QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
             QVERIFY(rig.store.health() == ConfigHealth::Defaults);  // the warning stays
@@ -567,7 +582,139 @@ private slots:
         }
     }
 
-    // CR-1 N2 still holds: an unreadable backup is not "no backup". It is restored when it comes back, during the wait or at a start after it.
+    // The defaults cannot be written at the give-up: changes are accepted all the same, and the next start finds everything as it was.
+    void defaultsThatCannotBeWrittenAtTheGiveUp() {
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        breakMain(fs, clk);
+        fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, slotPath(0), storage::kErrIo, 100000);
+        fs.injectFailure(MemoryFileOps::Op::Replace, kConfig + QStringLiteral(".tmp"), storage::kErrNoSpace, 100000);
+        fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrNoSpace, 100000);
+        Rig rig(fs, clk);
+        rig.store.load();
+        runRetries(rig.store, clk, 60000);
+        QCOMPARE(rig.store.state(), LoadState::ResetToDefaults);
+        QVERIFY(rig.store.isWritable());
+        QCOMPARE(fs.readAll(kConfig).value(), QByteArrayLiteral("{torn"));
+        fs.clearFailures();
+        Rig restarted(fs, clk);
+        QCOMPARE(restarted.store.load().state, LoadState::RestoredFromBackup);
+        QCOMPARE(restarted.store.config().mosqueName, QStringLiteral("قديم"));
+    }
+
+    // Ruling 73: after the give-up every start is an ordinary one, with its own daily backups. They never go over a backup that still cannot be
+    // read, nor over the newest of those that can be read again: not on the same day, not weeks later.
+    void rotationSparesTheBackupsOfAGiveUp_data() {
+        QTest::addColumn<int>("backupCount");
+        QTest::newRow("one backup, from today") << 1;
+        QTest::newRow("three") << 3;
+        QTest::newRow("every slot") << kDailyBackups;
+    }
+    void rotationSparesTheBackupsOfAGiveUp() {
+        QFETCH(int, backupCount);
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        for (int day = 0; day < backupCount; ++day) {
+            if (day) clk.advanceMs(common::kMsPerDay);
+            Rig rig(fs, clk);
+            rig.store.load();
+            QVERIFY(rig.store.update([day](Config& c) { c = namedConfig(QStringLiteral("قبل %1").arg(day)); }).ok());
+        }
+        fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+        fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+        QVector<QByteArray> before;
+        const auto lockBackups = [&] {
+            for (int k = 0; k < backupCount; ++k) fs.injectFailure(MemoryFileOps::Op::ReadAll, slotPath(k), storage::kErrIo, 100000);
+        };
+        for (int k = 0; k < backupCount; ++k) before.append(fs.readAll(slotPath(k)).value());
+        lockBackups();
+        {
+            Rig rig(fs, clk);
+            rig.store.load();
+            runRetries(rig.store, clk, 60000);
+            QCOMPARE(rig.store.state(), LoadState::ResetToDefaults);
+        }
+        const auto useForADay = [&](int n) {
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::Loaded);
+            QVERIFY(rig.store.update([n](Config& c) { c = namedConfig(QStringLiteral("بعد %1").arg(n)); }).ok());
+        };
+        for (int n = 0; n < 10; ++n) {  // still unreadable
+            useForADay(n);
+            clk.advanceMs(common::kMsPerDay);
+        }
+        fs.clearFailures();
+        for (int k = 0; k < backupCount; ++k) QCOMPARE(fs.readAll(slotPath(k)).value(), before.at(k));
+        clk.advanceMs(-10 * common::kMsPerDay);  // readable again, on the very day of the give-up
+        for (int n = 0; n < 20; ++n) {
+            useForADay(100 + n);
+            QCOMPARE(fs.readAll(slotPath(backupCount - 1)).value(), before.last());
+            Rig rig(fs, clk);
+            ConfigBackups backups(rig.files, QStringLiteral("/data/backups"), [](const QString&) { return true; });
+            QVERIFY(backups.hasDaily(clk.read().wall.date));
+            clk.advanceMs(common::kMsPerDay);
+        }
+        // The settings used since then are the ones a later loss brings back.
+        QVERIFY(fs.remove(kConfig).ok());
+        (void)fs.remove(kLastGood);
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+        QVERIFY(rig.store.config().mosqueName.startsWith(QStringLiteral("بعد")));
+    }
+
+    // Both from the same day: the kept backup is the older one.
+    void aKeptBackupFromTodayIsTheOlderOne() {
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        breakMain(fs, clk);
+        fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+        fs.injectFailure(MemoryFileOps::Op::ReadAll, slotPath(0), storage::kErrIo, 100000);
+        {
+            Rig rig(fs, clk);
+            rig.store.load();
+            runRetries(rig.store, clk, 60000);
+            QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
+        }
+        fs.clearFailures();
+        QVERIFY(fs.remove(kConfig).ok());
+        QVERIFY(fs.remove(kLastGood).ok());
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+        QCOMPARE(rig.store.config().mosqueName, QStringLiteral("جديد"));
+    }
+
+    // The start after a give-up, on the same day, with the backup readable again: it is not taken for today's backup of the new settings, and the
+    // bare defaults are not worth one. So a loss brings the mosque's old settings back until there are new ones, and then the new ones.
+    void theStartAfterAGiveUpMakesItsOwnBackup() {
+        for (const bool changed : {false, true}) {
+            MemoryFileOps fs;
+            auto clk = clockAt();
+            breakMain(fs, clk);
+            fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+            fs.injectFailure(MemoryFileOps::Op::ReadAll, slotPath(0), storage::kErrIo, 100000);
+            {
+                Rig rig(fs, clk);
+                rig.store.load();
+                runRetries(rig.store, clk, 60000);
+                QCOMPARE(rig.store.state(), LoadState::ResetToDefaults);
+            }
+            fs.clearFailures();
+            {
+                Rig rig(fs, clk);
+                QCOMPARE(rig.store.load().state, LoadState::Loaded);
+                if (changed) QVERIFY(rig.store.update([](Config& c) { c.mosqueName = QStringLiteral("جديد"); }).ok());
+            }
+            QVERIFY(fs.remove(kConfig).ok());
+            QVERIFY(fs.remove(kLastGood).ok());
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+            QCOMPARE(rig.store.config().mosqueName, changed ? QStringLiteral("جديد") : QStringLiteral("قديم"));
+        }
+    }
+
+    // CR-1 N2 still holds: an unreadable backup is not "no backup". It is restored when it comes back during the wait. After the give-up the
+    // wall belongs to the new settings (ruling 73): the backup stays on the disk, untouched.
     void unreadableOnlyBackupIsRestoredWhenItComesBack() {
         for (const bool afterGivingUp : {false, true}) {
             MemoryFileOps fs;
@@ -587,8 +734,9 @@ private slots:
             ConfigStore& store = afterGivingUp ? restarted.store : rig.store;
             if (afterGivingUp) store.load();
             else QVERIFY(store.retryNow());
-            QCOMPARE(store.state(), LoadState::RestoredFromBackup);
-            QCOMPARE(store.config().mosqueName, QStringLiteral("قديم"));
+            QCOMPARE(store.state(), afterGivingUp ? LoadState::Loaded : LoadState::RestoredFromBackup);
+            if (!afterGivingUp) QCOMPARE(store.config().mosqueName, QStringLiteral("قديم"));
+            QVERIFY(fs.readAll(slotPath(0)).value().contains(QStringLiteral("قديم").toUtf8()));
             QCOMPARE(changedSpy.count(), afterGivingUp ? 0 : 1);
         }
     }
@@ -656,7 +804,9 @@ private slots:
             for (int start = 0; start < 3; ++start) {
                 Rig rig(fs, clk);
                 QCOMPARE(rig.store.load().state, LoadState::Loaded);
-                QCOMPARE(rig.store.lastGoodIssue(), unreadable ? QString::fromLatin1(code) : QString());  // seen before any save
+                // seen before any save
+                QCOMPARE(rig.store.lastGoodIssue(), unreadable ? QString::fromLatin1(code)
+                                                               : start ? QString::fromLatin1(storage::kErrLastGoodStale) : QString());
                 for (int i = 0; i < 2; ++i) {
                     fs.resetCounters();
                     QVERIFY(rig.store.update([&](Config& c) { c.imamName = QStringLiteral("%1-%2").arg(start).arg(i); }).ok());
@@ -702,14 +852,107 @@ private slots:
                 fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
                 if (mainMissing) QVERIFY(fs.remove(kConfig).ok());
                 Rig rig(fs, clk);
-                QCOMPARE(rig.store.load().state, LoadState::Unavailable);
-                QVERIFY(rig.store.config() == saved);  // on the wall at once, writable after the wait
-                runRetries(rig.store, clk, 60000);
-                QCOMPARE(rig.store.state(), LoadState::RestoredFromBackup);
+                QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);  // marked stale: not worth the wait
                 QVERIFY(rig.store.config() == saved);
                 QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
             }
         }
+    }
+
+    // Ruling 75: last-good can be read but not replaced, and main is damaged later. The old copy is never restored as if nothing had happened.
+    void staleLastGoodIsNotRestored_data() {
+        QTest::addColumn<bool>("mainMissing");
+        QTest::addColumn<bool>("backups");
+        QTest::newRow("torn main, backups") << false << true;
+        QTest::newRow("missing main, backups") << true << true;
+        QTest::newRow("torn main, no backups") << false << false;
+        QTest::newRow("missing main, no backups") << true << false;
+    }
+    void staleLastGoodIsNotRestored() {
+        QFETCH(bool, mainMissing);
+        QFETCH(bool, backups);
+        MemoryFileOps fs;
+        auto clk = clockAt();
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("سليم"))));
+        fs.putDurable(kLastGood, bytesOf(namedConfig(QStringLiteral("عتيق"))));
+        fs.injectFailure(MemoryFileOps::Op::Replace, kLastGood, storage::kErrIo, 100000);
+        Config saved;
+        {
+            Rig rig(fs, clk);
+            rig.store.load();
+            for (int i = 0; i < 3; ++i) QVERIFY(rig.store.update([i](Config& c) { c.imamName = QString::number(i); }).ok());
+            saved = rig.store.config();
+        }
+        fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+        if (mainMissing) QVERIFY(fs.remove(kConfig).ok());
+        if (!backups) removeTodaysBackup(fs);
+        {
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+            QVERIFY(rig.store.health() == ConfigHealth::RestoredFromBackup);
+            QVERIFY(rig.store.isWritable());
+            QCOMPARE(rig.store.lastLoad().errorCode, QString::fromLatin1(storage::kErrLastGoodStale));
+            if (backups) QVERIFY(rig.store.config() == saved);
+            else QCOMPARE(rig.store.config().mosqueName, QStringLiteral("عتيق"));  // better than the defaults, and with the warning
+        }
+        {
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::Loaded);
+            // Replaced at last: the mark goes, and last-good is trusted again.
+            fs.clearFailures();
+            QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
+            QVERIFY(!fs.exists(storage::DurableFiles::staleMarkPath(kConfig)));
+            QCOMPARE(rig.store.lastGoodIssue(), QString());
+        }
+        fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+        Rig rig(fs, clk);
+        QCOMPARE(rig.store.load().state, LoadState::RestoredFromLastGood);
+        if (backups) QVERIFY(rig.store.config() == saved);
+    }
+
+    // The same while main is only unreadable: the backup is on the wall, not the stale copy, and the store waits for main.
+    void staleLastGoodIsNotShownBesideAnUnreadableMain() {
+        for (const bool backups : {true, false}) {
+            MemoryFileOps fs;
+            auto clk = clockAt();
+            fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("سليم"))));
+            fs.putDurable(kLastGood, bytesOf(namedConfig(QStringLiteral("عتيق"))));
+            fs.injectFailure(MemoryFileOps::Op::Replace, kLastGood, storage::kErrIo, 100000);
+            Rig first(fs, clk);
+            first.store.load();
+            QVERIFY(first.store.update([](Config& c) { c.mosqueName = QStringLiteral("الأحدث"); }).ok());
+            if (!backups) removeTodaysBackup(fs);
+            fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig, storage::kErrIo, 100000);
+            Rig rig(fs, clk);
+            QCOMPARE(rig.store.load().state, LoadState::Unavailable);
+            QVERIFY(rig.store.health() == ConfigHealth::RestoredFromBackup);
+            QCOMPARE(rig.store.config().mosqueName, backups ? QStringLiteral("الأحدث") : QStringLiteral("عتيق"));
+            QVERIFY(!rig.store.isWritable());
+            runRetries(rig.store, clk, 600000);
+            QCOMPARE(rig.store.state(), LoadState::Unavailable);  // never given up on
+            fs.clearFailures();
+            QVERIFY(rig.store.retryNow());
+            QCOMPARE(rig.store.state(), LoadState::Loaded);
+            QCOMPARE(rig.store.config().mosqueName, QStringLiteral("الأحدث"));
+        }
+    }
+
+    // A mark that cannot be written costs no save and is logged; the next save writes it.
+    void unwritableMarkIsLogged() {
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        const QString mark = storage::DurableFiles::staleMarkPath(kConfig);
+        fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("سليم"))));
+        fs.putDurable(kLastGood, bytesOf(namedConfig(QStringLiteral("عتيق"))));
+        fs.injectFailure(MemoryFileOps::Op::Replace, kLastGood, storage::kErrIo, 100000);
+        fs.injectFailure(MemoryFileOps::Op::Replace, mark, storage::kErrIo, 1);
+        Rig rig(fs, clk);
+        rig.store.load();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("event=config.last_good_mark result=failed")));
+        QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
+        QVERIFY(!fs.exists(mark));
+        QVERIFY(rig.store.update([](Config& c) { c.hideIsha = false; }).ok());
+        QVERIFY(fs.exists(mark));
     }
 
     // Main is damaged while the app runs and last-good is stuck: memory holds the newest settings, and a save puts them back on the disk.

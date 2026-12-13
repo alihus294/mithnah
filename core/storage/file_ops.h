@@ -28,6 +28,8 @@ inline constexpr const char kErrNoSpace[] = "storage.no_space";
 inline constexpr const char kErrIo[] = "storage.io";
 /// readDurable: neither the main file nor the last-good copy is intact (the corrupt main has been copied aside).
 inline constexpr const char kErrCorrupt[] = "storage.corrupt";
+/// readDurable with ReadOptions::staleLastGood: main is missing or corrupt, and last-good is marked as out of date (ruling 75).
+inline constexpr const char kErrLastGoodStale[] = "storage.last_good_stale";
 /// writeDurable: the main file was judged Verdict::KeepUntouched (for example written by a newer app version) and is not replaced.
 inline constexpr const char kErrReadOnly[] = "storage.read_only";
 /// writeDurable: the caller's own check rejected the bytes it asked to write (programming error in the caller).

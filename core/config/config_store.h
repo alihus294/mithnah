@@ -17,6 +17,7 @@
 //   RestoredFromLastGood  main corrupt (copied aside by storage), the last-good copy was used.
 //   RestoredFromBackup    main and last-good corrupt or missing (or given up on, see below); the newest daily backup was used and saved
 //                         as the main file.
+//                         Also a last-good marked stale when no daily backup is usable (see "A stuck last-good").
 //   ResetToDefaults       nothing usable is left of main, last-good and the daily backups: defaults (onboarding runs again); a corrupt
 //                         main stays aside.
 //   ReadOnlyNewerSchema   written by a newer app version: readable (known fields), every change refused (kErrReadOnly), the file
@@ -35,10 +36,11 @@
 // cannot be read: that file may hold the newest settings, so the store waits in Unavailable. After giveUpAfterMs of failed retries:
 //   a daily backup is readable       RestoredFromBackup: saved as the main file, changes are accepted again;
 //   none is (none exists, or ruling 45: all that exist are unreadable)
-//                                    ResetToDefaults: changes are accepted, so that the operator can set the wall up again. Nothing is
-//                                    written before the first change: a restart that can read the files again still finds them.
+//                                    ResetToDefaults: the defaults are saved as the main file (ruling 73) and changes are accepted, so
+//                                    that the operator can set the wall up again. The next start is an ordinary one; files that can be
+//                                    read again by then are no longer restored by themselves.
 // The unreadable last-good is not touched, then or by later saves of this run, while it cannot be read; the unreadable daily backups not
-// at all in this run. A main file that exists but cannot be read is never given up on: it is never replaced (ruling 4), and the best copy
+// at all in this run, and later runs keep the newest of them out of the rotation (backups.h). A main file that exists but cannot be read is never given up on: it is never replaced (ruling 4), and the best copy
 // stays on the wall, read-only.
 //
 // A stuck last-good (ruling 60). When main can be written, a save succeeds. A last-good that cannot be read or replaced is passed over,
@@ -46,8 +48,10 @@
 // screen is what was saved. What protects the settings meanwhile:
 //   - main is still replaced atomically: a power cut during a save leaves the old or the new file, complete;
 //   - today's daily backup is written again after EVERY save (normally once a day), so a main damaged later loses no saved change when
-//     last-good cannot be read (RestoredFromBackup, after the wait above).
-// Not covered: last-good can be read but not replaced, and main is damaged on top. Then the old last-good is what the next start restores.
+//     last-good cannot be read;
+//   - last-good is marked stale on the disk (ruling 75, atomic_file.h). When main is damaged later, a marked last-good is skipped without any
+//     wait: RestoredFromBackup. Only when no daily backup is usable the marked copy is shown after all, also as RestoredFromBackup: old
+//     settings with the warning are better than the defaults. A mark that cannot be written is logged (event=config.last_good_mark).
 //
 // health() is the question the wall asks: are these the mosque's own settings? (ruling 37)
 //
@@ -139,7 +143,7 @@ public:
     /// Changes are accepted in this state.
     bool isWritable() const;
     /// Why the second copy of the settings (config.json.last-good) is not up to date (a storage error code), for the diagnostics screen;
-    /// empty when all is well. Set by load() and retries (it cannot be read) and by every save (it cannot be read or replaced).
+    /// empty when all is well. Set by load() and retries (it cannot be read, or is marked stale) and by every save (it cannot be read or replaced).
     QString lastGoodIssue() const { return lastGoodIssue_; }
 
     /// The one mutation entry for callers that change fields (wall settings, phone). See the file comment for the order.
@@ -192,20 +196,21 @@ private:
         Waiting waiting = Waiting::No;
         QString errorCode;   ///< when `main` failed: why
         BackupScan backups;  ///< when `main` failed
+        std::optional<QJsonObject> staleLastGood;  ///< a last-good marked stale, when there is no usable backup
     };
     /// `mainRetry` empty: the retries of `files_`.
     Reading readFiles(const std::optional<storage::RetryPolicy>& mainRetry, const storage::RetryPolicy& backupRetry);
     /// The body of load() for one reading. `giveUp`: do not wait for the copies that cannot be read.
     LoadReport applyRead(const Reading& reading, bool giveUp);
-    /// Puts the backup into config_ (migrated in memory). False when there is none.
-    bool showBackup(const BackupScan& backups);
+    /// Puts the newest backup, else the stale last-good, into config_ (migrated in memory). False when there is neither.
+    bool showBackup(const Reading& reading);
     void scheduleRetry(bool first);
     common::Result<ConfigChange> commit(Config next, Origin origin, Mode mode,
                                         const std::function<void(const ConfigChange&)>& afterSave);
     common::Status checkWritable() const;
     common::Status writeMain(const Config& config, const storage::RetryPolicy& retry);
     common::Status ensurePreMigrationBackup(const storage::RetryPolicy& retry);
-    /// Once a day; while last-good is stuck after every save (file comment). Skipped when the save's pause budget is used up (something is
+    /// Once a day, never the bare defaults; while last-good is stuck after every save (file comment). Skipped when the save's pause budget is used up (something is
     /// locking files): the next save tries again.
     void maybeDailyBackup(const storage::RetryPolicy& retry);
     storage::Validator validator() const;

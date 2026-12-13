@@ -346,6 +346,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"storage.corrupt", 1005},
         {"storage.read_only", 1006},
         {"storage.invalid_payload", 1007},
+        {"storage.last_good_stale", 1009},
         {"store.write_failed", 1008},
         {"time.no_pending_proposal", 2001},
         {"time.proposal_mismatch", 2002},

@@ -11,6 +11,12 @@
 // Phase 7 (N2): a slot whose file exists but cannot be read now is "unreadable", never "absent" or "damaged": it is not written over, and
 // scanDaily() reports it, because it may hold the newest backup. leaveAlone() keeps such slots untouched for the rest of a run even when
 // they can be read again (ruling 45).
+//
+// After the store gave up on unreadable slots (ruling 73) the next start is an ordinary one, so the rotation itself has to spare them:
+//   config.kept-slots.json         {"slots":[k,...]}: the slots that could not be read when the store gave up.
+// While such a slot cannot be read it is never written (as every unreadable slot). Once it can be read, the NEWEST kept backup stays out of
+// the rotation, also when it is dated today, as long as another slot can take the new backup; older kept ones rotate normally and
+// leave the list when they are replaced. scanDaily() reads kept slots like the others.
 #pragma once
 
 #include <QByteArray>
@@ -53,9 +59,10 @@ public:
     ConfigBackups(storage::DurableFiles& files, QString backupDir, EnsureDir ensureDir);
 
     QString dailyPath(int slot) const;
+    QString keptListPath() const;
     QString preMigrationPath(int fromVersion) const;
 
-    /// True when one of the daily slots holds a backup taken on `day`.
+    /// True when one of the daily slots holds a backup taken on `day` (a kept one does not count).
     bool hasDaily(const common::CivilDate& day, const storage::RetryPolicy& retry = storage::RetryPolicy());
     /// Writes today's backup into the slot chosen as described in the file comment (the slot already holding `day`, if any). When no
     /// slot can be read: that read error, nothing written.
@@ -69,7 +76,11 @@ public:
     /// These daily slots are neither written nor counted as a backup of their day until the next call.
     void leaveAlone(const QVector<int>& dailySlots) { leftAlone_ = dailySlots; }
 
+    /// Adds these daily slots to the kept ones (file comment), also for later runs.
+    common::Status keep(const QVector<int>& dailySlots, const storage::RetryPolicy& retry = storage::RetryPolicy());
+
     static storage::Verdict judge(const QByteArray& bytes);
+    static storage::Verdict judgeKeptList(const QByteArray& bytes);
 
 private:
     common::Status write(const QString& path, const QJsonObject& config, const char* reason, const common::CivilDate& day,
@@ -78,6 +89,10 @@ private:
     common::Result<BackupRead> read(const QString& path, const storage::RetryPolicy& retry);
     /// The slot for a backup of `day` (see the file comment).
     common::Result<int> chooseDailySlot(const common::CivilDate& day, const storage::RetryPolicy& retry);
+
+    /// Empty when there is no list, or a damaged one; an error when it cannot be read now.
+    common::Result<QVector<int>> keptSlots(const storage::RetryPolicy& retry);
+    common::Status writeKeptSlots(const QVector<int>& dailySlots, const storage::RetryPolicy& retry);
 
     storage::DurableFiles& files_;
     QString dir_;

@@ -115,7 +115,9 @@ public:
     bool unreadable() const { return unreadable_; }
     /// Why the second copy (custom-content.json.last-good) is not up to date (a storage error code), for the diagnostics screen; empty when
     /// all is well. A save does not fail for it (phase 7 ruling 60, as in ConfigStore) and tries it again every time. Until then the file
-    /// itself, still replaced atomically, is the only current copy: if it is damaged later, changes since then are lost.
+    /// itself, still replaced atomically, is the only current copy: if it is damaged later, changes since then are lost. No stale mark here
+    /// (ruling 75): it tells the config to take a daily backup instead, and these texts have none. The old last-good is then all there is,
+    /// and skipping it would lose every text to spare the operator a few old ones he can see and correct.
     QString lastGoodIssue() const { return lastGoodIssue_; }
 
     /// Adds a normalised, valid item at the top of the tab. Empty id -> newCustomId().

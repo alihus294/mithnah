@@ -13,6 +13,12 @@ namespace {
 
 Verdict judge(const Validator& v, const QByteArray& bytes) { return v ? v(bytes) : Verdict::Intact; }
 
+const QByteArray kPendingMark = QByteArrayLiteral("pending\n");
+const QByteArray kStaleMark = QByteArrayLiteral("stale\n");
+
+bool marks(StuckLastGood s) { return s == StuckLastGood::SkipAndMark || s == StuckLastGood::LeaveAndMark; }
+bool skips(StuckLastGood s) { return s == StuckLastGood::Skip || s == StuckLastGood::SkipAndMark; }
+
 bool isTransient(const common::Error& e) { return e.code == kErrTransient; }
 
 QString dirOf(const QString& path) {
@@ -111,6 +117,34 @@ common::Result<QString> DurableFiles::copyAside(const QString& path, const QByte
     return QString();  // kMaxCorruptAsides distinct corrupt versions already kept: keep no more
 }
 
+DurableFiles::Mark DurableFiles::readMark(const QString& path) {
+    const QString mark = staleMarkPath(path);
+    if (!ops_.exists(mark)) return Mark::None;
+    const common::Result<QByteArray> r = ops_.readAll(mark);
+    if (!r) return r.error().code == kErrNotFound ? Mark::None : Mark::Unknown;
+    return r.value() == kPendingMark ? Mark::Pending : Mark::Stale;
+}
+
+common::Status DurableFiles::putMark(const QString& path, Mark mark) {
+    const QString p = staleMarkPath(path);
+    return putAtomically(tempPath(p), p, mark == Mark::Pending ? kPendingMark : kStaleMark, RetryPolicy::noWait());
+}
+
+common::Status DurableFiles::removeMark(const QString& path) {
+    const common::Status s = ops_.remove(staleMarkPath(path));
+    if (!s && s.error().code != kErrNotFound) return s;
+    return ops_.syncDir(dirOf(path));
+}
+
+void DurableFiles::settleMark(const QString& path, const QByteArray& mainBytes) {
+    const Mark mark = readMark(path);
+    if (mark == Mark::None) return;
+    const common::Result<QByteArray> lastGood = ops_.readAll(lastGoodPath(path));
+    const bool applies = lastGood ? lastGood.value() != mainBytes : lastGood.error().code != kErrNotFound;
+    if (!applies) (void)removeMark(path);
+    else if (mark == Mark::Pending) (void)putMark(path, Mark::Stale);
+}
+
 common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const Validator& validator, const ReadOptions& options) {
     const RetryPolicy policy = sanitized(options.retry);
     QMutexLocker guard(lockFor(path));
@@ -121,10 +155,12 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
     common::Error mainError;
 
     if (options.mainIssue) options.mainIssue->clear();
+    if (options.staleLastGood) *options.staleLastGood = false;
     common::Result<QByteArray> main = readWithRetry(path, policy);
     if (main) {
         const Verdict v = judge(validator, main.value());
         if (v != Verdict::Corrupt) {
+            if (v == Verdict::Intact && options.staleLastGood) settleMark(path, main.value());
             out.bytes = std::move(main).value();
             out.source = Copy::Main;
             out.readOnly = v == Verdict::KeepUntouched;
@@ -143,6 +179,17 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
             if (!options.serveDegraded) return mainError;
             degraded = true;
         }
+    }
+
+    if (options.staleLastGood && ops_.exists(lastGoodPath(path))) {
+        const Mark mark = readMark(path);
+        if (mark == Mark::Stale || (mark == Mark::Unknown && degraded)) {
+            *options.staleLastGood = true;
+            if (degraded) return mainError;
+            return common::Error{kErrLastGoodStale, "last-good is marked out of date: " + path.toStdString()};
+        }
+        // Last-good may be the newest copy or an old one: as if it could not be read itself, so the caller waits and tries again.
+        if (mark == Mark::Unknown) return common::Error{kErrTransient, "the mark of last-good cannot be read: " + path.toStdString()};
     }
 
     common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
@@ -179,21 +226,22 @@ common::Status DurableFiles::refreshLastGood(const QString& path, const QByteArr
     const common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
     if (lastGood && lastGood.value() == mainBytes) return common::Status();
     const bool unreadable = !lastGood && lastGood.error().code != kErrNotFound;
-    if (unreadable && stuck == StuckLastGood::Leave) return lastGood.error();
+    if (unreadable && stuck == StuckLastGood::LeaveAndMark) return lastGood.error();
     // Skip: the pauses for this file were spent on reading it.
-    const RetryPolicy replacePolicy = unreadable && stuck == StuckLastGood::Skip ? RetryPolicy::noWait() : policy;
+    const RetryPolicy replacePolicy = unreadable && skips(stuck) ? RetryPolicy::noWait() : policy;
     return putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), mainBytes, replacePolicy);
 }
 
 QString DurableFiles::lastGoodProblem(const QString& path) {
     QMutexLocker guard(lockFor(path));
     const common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), RetryPolicy::noWait());
-    return lastGood || lastGood.error().code == kErrNotFound ? QString() : QString::fromStdString(lastGood.error().code);
+    if (!lastGood) return lastGood.error().code == kErrNotFound ? QString() : QString::fromStdString(lastGood.error().code);
+    return readMark(path) == Mark::None ? QString() : QString::fromLatin1(kErrLastGoodStale);
 }
 
 common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator,
                                           const std::optional<RetryPolicy>& retryOverride, StuckLastGood stuckLastGood,
-                                          QString* lastGoodIssue) {
+                                          QString* lastGoodIssue, QString* markIssue) {
     if (judge(validator, bytes) != Verdict::Intact)
         return common::Status::failure(kErrInvalidPayload, "refusing to write bytes the store's own check rejects: " +
                                                                path.toStdString());
@@ -226,9 +274,9 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
 
     // The pauses of last-good: a copy that may be passed over gets at most half of what is left of a shared budget, so that main keeps
     // its own retries; one the caller has given up on gets none.
-    RetryPolicy lastGoodPolicy = stuckLastGood == StuckLastGood::Leave ? RetryPolicy::noWait() : policy;
+    RetryPolicy lastGoodPolicy = stuckLastGood == StuckLastGood::LeaveAndMark ? RetryPolicy::noWait() : policy;
     PauseBudget share;
-    const bool shared = stuckLastGood == StuckLastGood::Skip && policy.budget;
+    const bool shared = skips(stuckLastGood) && policy.budget;
     if (shared) {
         share.remainingMs = policy.budget->remainingMs / 2;
         policy.budget->remainingMs -= share.remainingMs;
@@ -248,9 +296,30 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
     }
     if (shared) policy.budget->remainingMs += share.remainingMs;
     if (!lastGoodStatus && stuckLastGood == StuckLastGood::Refuse) return lastGoodStatus;
-    if (lastGoodIssue) *lastGoodIssue = lastGoodStatus ? QString() : QString::fromStdString(lastGoodStatus.error().code);
+    QString issue = lastGoodStatus ? QString() : QString::fromStdString(lastGoodStatus.error().code);
 
-    return putAtomically(tempPath(path), path, bytes, policy);
+    // The stale mark: the file comment has the order and why.
+    common::Status marked;
+    bool markAfterMain = false;
+    if (marks(stuckLastGood)) {
+        const Mark mark = readMark(path);
+        if (!lastGoodStatus) {
+            if (mark != Mark::Stale) {
+                marked = putMark(path, mainIntact ? Mark::Stale : Mark::Pending);
+                markAfterMain = !mainIntact;
+            }
+        } else if (mark != Mark::None) {
+            // Beside an intact main last-good was brought up to date just now. Otherwise it was left as it was: a stale one is still stale.
+            if (mainIntact || mark == Mark::Pending) marked = removeMark(path);
+            if (!marked || (!mainIntact && mark != Mark::Pending)) issue = QString::fromLatin1(kErrLastGoodStale);
+        }
+    }
+    if (lastGoodIssue) *lastGoodIssue = issue;
+
+    const common::Status written = putAtomically(tempPath(path), path, bytes, policy);
+    if (written && markAfterMain) marked = putMark(path, Mark::Stale);
+    if (markIssue) *markIssue = marked ? QString() : QString::fromStdString(marked.error().code);
+    return written;
 }
 
 }  // namespace mithnah::storage

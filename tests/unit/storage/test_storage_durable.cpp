@@ -18,6 +18,7 @@ namespace {
 
 const QString kPath = QStringLiteral("/data/config.json");
 const QString kLastGood = QStringLiteral("/data/config.json.last-good");
+const QString kMark = QStringLiteral("/data/config.json.last-good.stale");
 const QString kTmp = QStringLiteral("/data/config.json.tmp");
 
 Verdict jsonCheck(const QByteArray& b) {
@@ -371,13 +372,13 @@ private slots:
                 QCOMPARE(df.readDurable(kPath, jsonCheck, options).error().code, std::string(code));
                 QCOMPARE(mainIssue, QString::fromLatin1(mainMissing ? kErrNotFound : kErrCorrupt));
                 QVERIFY(!df.writeDurable(kPath, doc("a"), jsonCheck).ok());
-                QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
-                QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, StuckLastGood::LeaveAndMark).ok());
+                QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, StuckLastGood::LeaveAndMark).ok());
                 fs.clearFailures();
                 QCOMPARE(fileOf(fs, kPath), doc("b"));
                 QCOMPARE(fileOf(fs, kLastGood), doc("newest"));
                 // Readable again: the normal rotation.
-                QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, StuckLastGood::LeaveAndMark).ok());
                 QCOMPARE(fileOf(fs, kLastGood), doc("b"));
             }
         }
@@ -400,7 +401,8 @@ private slots:
         QFETCH(QByteArray, lastGood);
         QFETCH(bool, unreadable);
         for (const char* code : {kErrIo, kErrTransient}) {
-            for (const StuckLastGood mode : {StuckLastGood::Refuse, StuckLastGood::Skip, StuckLastGood::Leave}) {
+            for (const StuckLastGood mode : {StuckLastGood::Refuse, StuckLastGood::Skip, StuckLastGood::SkipAndMark, StuckLastGood::LeaveAndMark}) {
+                const bool marking = mode == StuckLastGood::SkipAndMark || mode == StuckLastGood::LeaveAndMark;
                 MemoryFileOps fs;
                 if (!main.isEmpty()) fs.putDurable(kPath, main);
                 if (!lastGood.isEmpty()) fs.putDurable(kLastGood, lastGood);
@@ -409,8 +411,11 @@ private slots:
                 DurableFiles df(fs);
                 QString issue = QStringLiteral("untouched");
                 const common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck, std::nullopt, mode, &issue);
+                QCOMPARE(fs.exists(kMark), marking);
+                if (marking) QCOMPARE(fileOf(fs, kMark), QByteArrayLiteral("stale\n"));
                 const QString problem = df.lastGoodProblem(kPath);
-                QCOMPARE(problem, unreadable ? QString::fromLatin1(code) : QString());
+                QCOMPARE(problem, unreadable ? QString::fromLatin1(code)
+                                             : marking && !lastGood.isEmpty() ? QString::fromLatin1(kErrLastGoodStale) : QString());
                 fs.clearFailures();
                 QCOMPARE(fileOf(fs, kLastGood), lastGood.isEmpty() ? QByteArrayLiteral("<missing>") : lastGood);
                 if (mode == StuckLastGood::Refuse) {
@@ -426,8 +431,86 @@ private slots:
                 QVERIFY(df.writeDurable(kPath, doc("newer"), jsonCheck, std::nullopt, mode, &issue).ok());
                 QCOMPARE(issue, QString());
                 QCOMPARE(fileOf(fs, kLastGood), doc("new"));
+                QVERIFY(!fs.exists(kMark));
             }
         }
+    }
+
+    // Ruling 75, the reading side: who asks does not get a marked last-good; "pending" counts only beside an intact main.
+    void staleMarkIsOnlyForReadersThatAsk() {
+        for (const bool mainMissing : {false, true}) {
+            for (const char* mark : {"stale\n", "pending\n", "", "x"}) {
+                const bool pending = QByteArray(mark) == "pending\n";
+                MemoryFileOps fs;
+                if (!mainMissing) fs.putDurable(kPath, kTorn);
+                fs.putDurable(kLastGood, doc("old"));
+                fs.putDurable(kMark, mark);
+                DurableFiles df(fs);
+                QCOMPARE(df.readDurable(kPath, jsonCheck).value().bytes, doc("old"));
+                bool stale = !pending;
+                ReadOptions options;
+                options.staleLastGood = &stale;
+                common::Result<DurableRead> r = df.readDurable(kPath, jsonCheck, options);
+                QCOMPARE(stale, !pending);
+                QCOMPARE(r.ok(), pending);
+                if (!pending) QCOMPARE(r.error().code, std::string(kErrLastGoodStale));
+                // a mark that cannot be read: neither trusted nor skipped, the caller tries again
+                fs.injectFailure(Op::ReadAll, kMark, kErrIo, 1);
+                r = df.readDurable(kPath, jsonCheck, options);
+                QVERIFY(!r.ok());
+                QCOMPARE(r.error().code, std::string(kErrTransient));
+                QVERIFY(!stale);
+                // a mark without a last-good means nothing
+                QVERIFY(fs.remove(kLastGood).ok());
+                r = df.readDurable(kPath, jsonCheck, options);
+                QVERIFY(!stale);
+                QCOMPARE(r.error().code, std::string(mainMissing ? kErrNotFound : kErrCorrupt));
+            }
+        }
+    }
+
+    void staleMarkIsSettledBesideAnIntactMain() {
+        struct Case { const char* mark; QByteArray lastGood; QByteArray after; };
+        for (const Case& c : {Case{"pending\n", doc("old"), "stale\n"}, Case{"stale\n", doc("old"), "stale\n"}, Case{"stale\n", doc("main"), "<missing>"},
+                              Case{"pending\n", doc("main"), "<missing>"}, Case{"stale\n", QByteArray(), "<missing>"}}) {
+            MemoryFileOps fs;
+            fs.putDurable(kPath, doc("main"));
+            if (!c.lastGood.isEmpty()) fs.putDurable(kLastGood, c.lastGood);
+            fs.putDurable(kMark, c.mark);
+            DurableFiles df(fs);
+            QVERIFY(df.readDurable(kPath, jsonCheck).ok());
+            QCOMPARE(fileOf(fs, kMark), QByteArray(c.mark));  // only for who asks
+            bool stale = true;
+            ReadOptions options;
+            options.staleLastGood = &stale;
+            QCOMPARE(df.readDurable(kPath, jsonCheck, options).value().bytes, doc("main"));
+            QVERIFY(!stale);
+            QCOMPARE(fileOf(fs, kMark), c.after);
+        }
+    }
+
+    // The mark cannot be written, or not removed: the save succeeds and says so.
+    void markThatCannotBeWrittenOrRemoved() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.putDurable(kLastGood, doc("old"));
+        fs.injectFailure(Op::Replace, kLastGood, kErrIo, 2);
+        fs.injectFailure(Op::Replace, kMark, kErrNoSpace, 1);
+        DurableFiles df(fs);
+        QString issue, markIssue;
+        QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, StuckLastGood::SkipAndMark, &issue, &markIssue).ok());
+        QCOMPARE(markIssue, QString::fromLatin1(kErrNoSpace));
+        QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, StuckLastGood::SkipAndMark, &issue, &markIssue).ok());
+        QCOMPARE(markIssue, QString());
+        QVERIFY(fs.exists(kMark));
+        fs.injectFailure(Op::Remove, kMark, kErrIo, 1);
+        QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, StuckLastGood::SkipAndMark, &issue, &markIssue).ok());
+        QCOMPARE(markIssue, QString::fromLatin1(kErrIo));
+        QCOMPARE(issue, QString::fromLatin1(kErrLastGoodStale));  // still skipped at a start, so the caller keeps its other copy current
+        QCOMPARE(fileOf(fs, kPath), doc("c"));
+        QVERIFY(df.writeDurable(kPath, doc("d"), jsonCheck, std::nullopt, StuckLastGood::SkipAndMark, &issue, &markIssue).ok());
+        QVERIFY(!fs.exists(kMark));
+        QCOMPARE(issue, QString());
     }
 
     // An unreadable last-good that CAN be replaced is replaced (Skip), so a damaged copy heals with the next save.

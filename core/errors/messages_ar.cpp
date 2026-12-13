@@ -33,6 +33,8 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
     add("storage.invalid_payload", 1007, QStringLiteral("تعذّر الحفظ لأن البيانات غير صالحة"),
         QStringLiteral("لم يتغيّر شيء من إعداداتك. حاول مرة أخرى، ولو تكرّر تواصل مع الدعم وأعطهم رمز الدعم."));
+    add("storage.last_good_stale", 1009, QStringLiteral("النسخة الاحتياطية الثانية من الإعدادات قديمة"),
+        QStringLiteral("إعداداتك الحالية محفوظة. أعد تشغيل الكمبيوتر، ولو بقيت الرسالة تواصل مع الدعم وأعطهم رمز الدعم."));
     add("store.write_failed", 1008, QStringLiteral("تعذّر حفظ التعديل"),
         QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم."));
 

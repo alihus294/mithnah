@@ -84,14 +84,26 @@ ConfigStore::Reading ConfigStore::readFiles(const std::optional<storage::RetryPo
     opts.serveDegraded = true;  // ruling 4: an unreadable main shows last-good, read-only
     opts.retry = mainRetry;
     opts.mainIssue = &mainIssue;
-    Reading x{files_.readDurable(configPath_, validator(), opts), Waiting::No, QString(), BackupScan()};
+    bool stale = false;
+    opts.staleLastGood = &stale;  // ruling 75
+    Reading x{files_.readDurable(configPath_, validator(), opts), Waiting::No, QString(), BackupScan(), std::nullopt};
     if (x.main) return x;
-    const std::string& c = x.main.error().code;
-    x.errorCode = QString::fromStdString(c);
     x.backups = backups_.scanDaily(options_.migrations.minReadableVersion(), kSchemaVersion, backupRetry);
+    if (stale && !x.backups.newest) {  // the marked copy is the best there is
+        opts.staleLastGood = nullptr;
+        common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator(), opts);
+        if (r && r.value().source == storage::Copy::LastGood && !r.value().readOnly) {
+            x.staleLastGood = objectOf(r.value().bytes);
+        } else {
+            x.main = r;  // main itself after all, a newer version's file, or no use either
+            if (x.main) return x;
+        }
+    }
+    const std::string c = x.main.error().code;
+    x.errorCode = QString::fromStdString(c);
     if (mainIssue != QLatin1String(storage::kErrCorrupt) && mainIssue != QLatin1String(storage::kErrNotFound)) {
         x.waiting = Waiting::Main;
-    } else if (c != storage::kErrCorrupt && c != storage::kErrNotFound) {
+    } else if (c != storage::kErrCorrupt && c != storage::kErrNotFound && c != storage::kErrLastGoodStale) {
         x.waiting = Waiting::Copies;  // last-good exists and cannot be read
     } else if (x.backups.unreadable) {
         x.waiting = Waiting::Copies;
@@ -135,7 +147,7 @@ bool ConfigStore::retryNow() {
     if (state_ != LoadState::Unavailable || x.waiting != Waiting::Copies) waitedForCopiesMs_ = 0;
     const bool giveUp = x.waiting == Waiting::Copies && state_ == LoadState::Unavailable && waitedForCopiesMs_ >= options_.giveUpAfterMs;
     waiting_ = x.waiting;
-    const bool betterCopy = state_ == LoadState::Unavailable && (degraded || (shown_ == Shown::Defaults && x.backups.newest));
+    const bool betterCopy = state_ == LoadState::Unavailable && (degraded || (shown_ == Shown::Defaults && (x.backups.newest || x.staleLastGood)));
     if ((degraded || x.waiting != Waiting::No) && !giveUp && !betterCopy) {
         scheduleRetry(false);
         qCInfo(lcConfig) << "event=config.retry result=still_unreadable next_ms=" << retryDelayMs_;
@@ -159,9 +171,9 @@ bool ConfigStore::retryNow() {
     return done;
 }
 
-bool ConfigStore::showBackup(const BackupScan& backups) {
-    if (!backups.newest) return false;
-    const QJsonObject& raw = backups.newest->config;
+bool ConfigStore::showBackup(const Reading& reading) {
+    if (!reading.backups.newest && !reading.staleLastGood) return false;
+    const QJsonObject raw = reading.backups.newest ? reading.backups.newest->config : *reading.staleLastGood;
     const common::Result<QJsonObject> migrated = options_.migrations.migrate(raw, static_cast<int>(*schemaVersionOf(raw)));
     if (!migrated) return false;
     const ParseOutcome p = parseConfig(migrated.value());
@@ -193,23 +205,32 @@ LoadReport ConfigStore::applyRead(const Reading& reading, bool giveUp) {
             // Something that may hold newer settings cannot be read: show the best copy there is, write nothing. Retried with backoff
             // (retryIfDue).
             state_ = LoadState::Unavailable;
-            if (!showBackup(reading.backups)) shown_ = Shown::Defaults;
+            if (!showBackup(reading)) shown_ = Shown::Defaults;
             scheduleRetry(true);
             qCWarning(lcConfig) << "event=config.load result=unavailable code=" << report_.errorCode
                                 << "shown=" << (shown_ == Shown::Backup ? "backup" : "defaults");
         } else {
             lastGoodGivenUp_ = giveUp;
             backups_.leaveAlone(reading.backups.unreadableSlots);
+            if (giveUp && !reading.backups.unreadableSlots.isEmpty()) {
+                // Before main is written: from then on every start is an ordinary one, and its backup would go over the one of today.
+                const common::Status s = backups_.keep(reading.backups.unreadableSlots, saveRetry);
+                if (!s) qCWarning(lcConfig) << "event=config.backup kind=keep result=failed code=" << code(s.error());
+            }
             waiting_ = Waiting::No;
-            if (showBackup(reading.backups)) {
+            if (showBackup(reading)) {
                 state_ = LoadState::RestoredFromBackup;
                 const common::Status s = writeMain(config_, saveRetry);
                 if (!s) qCWarning(lcConfig) << "event=config.restore_save result=failed code=" << code(s.error());
-                qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << reading.backups.newest->path
+                qCWarning(lcConfig) << "event=config.load result=restored_from_backup backup=" << (reading.backups.newest ? reading.backups.newest->path : QStringLiteral("stale last-good"))
                                     << "gave_up=" << giveUp;
             } else {
                 state_ = LoadState::ResetToDefaults;
                 shown_ = Shown::Defaults;
+                if (giveUp) {  // ruling 73: the next start must not wait again
+                    const common::Status s = writeMain(config_, saveRetry);
+                    if (!s) qCWarning(lcConfig) << "event=config.reset_save result=failed code=" << code(s.error());
+                }
                 qCWarning(lcConfig) << "event=config.load result=reset_to_defaults gave_up=" << giveUp;
             }
         }
@@ -301,14 +322,17 @@ common::Status ConfigStore::writeMain(const Config& config, const storage::Retry
     const common::Status b = ensurePreMigrationBackup(retry);
     if (!b) return b;
     // Skip is safe here: no write happens in a state where the files have not been read (checkWritable), so memory is the newest there is.
-    const common::Status s =
-        files_.writeDurable(configPath_, serializeConfig(config), validator(), retry,
-                            lastGoodGivenUp_ ? storage::StuckLastGood::Leave : storage::StuckLastGood::Skip, &lastGoodIssue_);
+    QString markIssue;
+    const common::Status s = files_.writeDurable(configPath_, serializeConfig(config), validator(), retry,
+                                                 lastGoodGivenUp_ ? storage::StuckLastGood::LeaveAndMark : storage::StuckLastGood::SkipAndMark,
+                                                 &lastGoodIssue_, &markIssue);
+    if (!markIssue.isEmpty()) qCWarning(lcConfig) << "event=config.last_good_mark result=failed code=" << markIssue;
     if (!lastGoodIssue_.isEmpty()) qCWarning(lcConfig) << "event=config.last_good result=stuck code=" << lastGoodIssue_;
     return s;
 }
 
 void ConfigStore::maybeDailyBackup(const storage::RetryPolicy& retry) {
+    if (config_ == defaultConfig()) return;  // nothing of the mosque's in it; after a reset it would pass for newer than the kept backups
     const common::CivilDate day = today();
     const bool onlyCopy = !lastGoodIssue_.isEmpty();  // last-good is stuck: today's backup stands in for it and follows every save
     if (!onlyCopy && dailyBackupDone_ && *dailyBackupDone_ == day) return;

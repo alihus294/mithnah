@@ -5,6 +5,7 @@
 //   <p>.tmp           the temp file of a write in progress (a leftover after a power cut is ignored and overwritten)
 //   <p>.last-good     the previous intact version (refreshed before each write, only from bytes read back and judged Intact)
 //   <p>.last-good.tmp its temp file
+//   <p>.last-good.stale  the mark of an out-of-date last-good, see below (and .tmp, its temp file)
 //   <p>.corrupt-<N>   a main file judged Corrupt, copied aside (N = 1, 2, ...; the same bytes are never copied twice). Never deleted.
 //
 // writeDurable(p, bytes):
@@ -39,6 +40,18 @@
 // Phase 7 (review A, B1): a last-good copy that exists but cannot be read right now is never taken for "no intact copy". With a
 // corrupt or missing main, readDurable returns last-good's own read error, so a store stays closed and retries instead of restoring
 // an older backup over settings that are still on the disk.
+//
+// The stale mark (phase 7 ruling 75), only for a caller that has a better third copy (config: the daily backups). A save that passes over
+// last-good (SkipAndMark, LeaveAndMark) marks it; readDurable with ReadOptions::staleLastGood then does not serve it. Order on the disk,
+// every step durable before the next:
+//   main intact, last-good stuck:         mark "stale"; main. Cut in between: main is still the old one, and last-good is marked although it
+//                                         is only one version behind. The next save that can replace it takes the mark away.
+//   main missing or corrupt, last-good    mark "pending"; main; mark "stale". Last-good may be the newest copy until main is written, so
+//   unreadable:                           "pending" counts only beside an intact main: that proves main was written, and the next read makes
+//                                         it "stale". Beside a main that is still missing or corrupt it is ignored.
+//   last-good replaced:                   last-good; mark removed; main. Cut before the removal: last-good equals main, the next read
+//                                         removes the mark.
+// A mark that cannot be written costs no save: writeDurable reports it (`markIssue`), and every later save tries again.
 //
 // Calls are synchronous and, per file, serialised: one DurableFiles object (built once in main() and passed by reference) holds one
 // lock per canonical path, so two writes of the same file never interleave, from any thread. Different files proceed independently.
@@ -95,6 +108,9 @@ struct ReadOptions {
     /// When set: receives why the main file was not used (as DurableRead::mainIssue, empty when it was), also when the call fails.
     /// kErrNotFound or kErrCorrupt there with another error returned means: last-good exists but cannot be read.
     QString* mainIssue = nullptr;
+    /// When set: a last-good marked stale is not served. Set to true when one was passed over; the call then fails with kErrLastGoodStale
+    /// (main missing or corrupt) or with main's own error. Beside an intact main the mark is brought up to date (see the file comment).
+    bool* staleLastGood = nullptr;
 };
 
 /// writeDurable: what a save does about a last-good copy it cannot bring up to date (cannot be read, or cannot be replaced).
@@ -106,8 +122,11 @@ enum class StuckLastGood {
     /// Only for a caller that holds the newest state in memory. Main itself stays atomic (old or new bytes), but until last-good can be
     /// replaced there is no up-to-date second copy here: the caller keeps one elsewhere, or tells the operator.
     Skip,
-    /// Skip, and a last-good that cannot be read is not replaced either: the caller has given up on it for this run (ruling 13).
-    Leave,
+    /// Skip, and last-good is marked stale (ruling 75). For a caller that has another copy to fall back to and reads with
+    /// ReadOptions::staleLastGood.
+    SkipAndMark,
+    /// SkipAndMark, and a last-good that cannot be read is not replaced either: the caller has given up on it for this run (ruling 13).
+    LeaveAndMark,
 };
 
 enum class Copy { Main, LastGood };
@@ -141,16 +160,20 @@ public:
     /// (kErrInvalidPayload otherwise). Errors: kErrReadOnly, kErrInvalidPayload, kErrTransient, kErrNoSpace, kErrIo, kErrNotFound
     /// (the directory does not exist), or the main file's own read error (ruling 4: an unreadable main is never replaced).
     /// `retry` overrides the object's RetryPolicy for this call. `lastGoodIssue`: receives why last-good was passed over (an error code;
-    /// empty when it is up to date); left alone when the call ends before it looks at last-good.
+    /// empty when it is up to date); left alone when the call ends before it looks at last-good. `markIssue` (the ...AndMark modes): why
+    /// the stale mark could not be written or removed, else empty.
     common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator(),
                                 const std::optional<RetryPolicy>& retry = std::nullopt,
-                                StuckLastGood stuckLastGood = StuckLastGood::Refuse, QString* lastGoodIssue = nullptr);
-    /// Why the last-good copy of `path` cannot be read now (an error code); empty when it can be, or when there is none. One read.
+                                StuckLastGood stuckLastGood = StuckLastGood::Refuse, QString* lastGoodIssue = nullptr,
+                                QString* markIssue = nullptr);
+    /// Why the last-good copy of `path` is of no use now: its read error, or kErrLastGoodStale when it is marked; empty when all is well or
+    /// there is none. One try.
     /// Whether it could be replaced is only known after a save.
     QString lastGoodProblem(const QString& path);
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }
+    static QString staleMarkPath(const QString& path) { return lastGoodPath(path) + QStringLiteral(".stale"); }
     static QString corruptAsidePath(const QString& path, int n) {
         return path + QStringLiteral(".corrupt-") + QString::number(n);
     }
@@ -159,6 +182,12 @@ public:
     static constexpr int kMaxCorruptAsides = 50;
 
 private:
+    enum class Mark { None, Pending, Stale, Unknown };  ///< Unknown: it exists and cannot be read now
+    Mark readMark(const QString& path);
+    common::Status putMark(const QString& path, Mark mark);
+    common::Status removeMark(const QString& path);
+    /// Beside an intact main (`mainBytes`): removes a mark that no longer applies, turns "pending" into "stale". Best effort.
+    void settleMark(const QString& path, const QByteArray& mainBytes);
     QMutex* lockFor(const QString& path);
     common::Result<QByteArray> readWithRetry(const QString& path, const RetryPolicy& policy);
     common::Status writeFileWithRetry(const QString& path, const QByteArray& bytes, const RetryPolicy& policy);
