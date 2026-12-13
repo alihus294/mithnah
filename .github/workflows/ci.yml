@@ -164,7 +164,8 @@ jobs:
   # The sanitizer suite takes about 25 minutes per zone: one job per zone, in parallel.
   linux-asan:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    # 90: the UTC leg also runs test_int_remote and test_int_config_guard (ruling 124), about 20 extra minutes; it hit 60 twice (runs 49158962564, 49160086007)
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
