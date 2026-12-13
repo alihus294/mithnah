@@ -496,3 +496,35 @@ I ruled from your summary; I did not open `R-3.md`.
 171. **N11: fix cheaply, no thread.** The chooser lists only removable and fixed local drives and skips network drives, so a dead share cannot stall it. Owner: U2.
 
 **Order:** P does 159–165 and 170; U1 does 166 and 168 with its ruling 152–155 work; U2 does 167 and 171 with its 151–155 work; 7-INT does its half of 161; DOC does 169. R-3 and VIS are continued for the diffs only, then FINAL.
+
+# Rulings 172–179 (Al-Ahsa first release)
+
+172. **Fresh-install defaults become Al-Ahsa, as you propose.**
+     - Place: the `ahsa` entry, shown as «الأحساء», with its coordinates (25.36467, 49.58764).
+     - Zone: `Asia/Riyadh`.
+     - Method: `JafariWide`, set explicitly, not `Auto`, so the default wall does not depend on the regions file.
+     - Calendar: `jafari`, with the new day from maghrib as already built.
+     - Owner: F7-A for `core/config` defaults and tests.
+
+173. **Old installs are untouched.** The legacy import and any existing new-app config keep their own place, zone and method. Only a true first run gets the new defaults. F7-A adds a test that an imported Najaf config stays Najaf.
+
+174. **Onboarding opens with one question: «هل المسجد في الأحساء؟».** "Yes" confirms the default with one key and clears the default-location warning; "no" goes to the city search. Skipping keeps Al-Ahsa and keeps the warning. Owner: U1, with the goldens regenerated in the container.
+
+175. **Pinned Fajr check: yes, but as evidence, not as a target.**
+     - A test computes Fajr for the `ahsa` coordinates on 2026-04-21 with `JafariWide` and the app's rounding.
+     - If it gives 03:54, the test pins it.
+     - If it gives 03:53 or 03:55, nothing is adjusted: bring me the number. We do not know which coordinates the operator's phone used, and the port's rule is exact agreement with adhan 4.4.3, not with one phone.
+     - Owner: F7-A.
+
+176. **The country-name table waits.** Until the owner answers the download question, the country line is hidden everywhere; city name and coordinates are enough. This replaces the country part of ruling 152. The rest of 152 stands (no zone id, offset form, Arabic comma and digits).
+
+177. **Nothing else in code changes for Al-Ahsa.** The `Auto` region mapping, the other methods and the QatifShia preset stay as they are.
+
+178. **Owner and reviewer list, Al-Ahsa additions (DOC):**
+     - confirm `JafariWide` against the local timetable for a few dates across the year, not only 2026-04-21;
+     - confirm the Hijri month starts followed in Al-Ahsa and that the ±1 correction is the accepted way to follow the local announcement;
+     - the event dates and marja data review, now explicitly for the Al-Ahsa community.
+
+179. **DOC and handover:** the guide, the residual-risk page and the owner handover page say the first release targets Al-Ahsa and that other regions must run onboarding. Acceptance seeds stay on `Asia/Riyadh`; P checks that no seed or golden still shows Najaf as "the default place" (Najaf as a chosen city in a test is fine).
+
+VIS and R-3 continued pick up the regenerated onboarding and wall goldens with the other diffs.
