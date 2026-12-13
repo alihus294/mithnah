@@ -148,6 +148,14 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
     std::int64_t graceFrom = start, trialFrom = start, lastBeat = start;
     int trialRestarts = 0;     // in this run
     int silentOversleeps = 0;  // since the last heartbeat
+    // The splash goes with the healthy signal, or some time after the first heartbeat: an app that beats is on the wall, healthy or not, and
+    // must not stay behind the splash for its whole life. Says nothing about the trial.
+    bool splashUp = true;
+    std::int64_t splashUntil = -1;  // -1: no heartbeat yet
+    auto hideSplash = [&] {
+        if (splashUp) ui_.hideSplash();
+        splashUp = false;
+    };
     std::int64_t confirmAt = -1;  // the confirmation could not be recorded: try again then
     auto confirm = [&] {
         Status s = applier_.confirm();
@@ -165,10 +173,12 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
         const bool trialOpen = trial && !healthy;
         const std::int64_t trialDeadline = trialOpen ? trialFrom + config_.trialMs : heartbeatDeadline;
         const std::int64_t until = std::min(heartbeatDeadline, trialDeadline);
-        const HostWait w = host_.waitApp(until);
+        const HostWait w = host_.waitApp(splashUp && splashUntil >= 0 ? std::min(until, splashUntil) : until);
         const std::int64_t now = host_.nowMs();
+        if (splashUntil >= 0 && now >= splashUntil && w.event != HostEvent::Exited) hideSplash();
         switch (w.event) {
         case HostEvent::Heartbeat:
+            if (!seenBeat) splashUntil = now + config_.splashAfterBeatMs;
             seenBeat = true;
             lastBeat = now;
             silentOversleeps = 0;
@@ -177,7 +187,7 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
         case HostEvent::Healthy:
             if (!healthy) {
                 healthy = true;
-                ui_.hideSplash();
+                hideSplash();
                 if (trial) confirm();
             }
             break;
@@ -213,7 +223,7 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
             return result;
         }
         case HostEvent::Timeout: {
-            if (now < until) break;  // spurious early return: wait again
+            if (now < until) break;  // the splash was due, or a spurious early return: wait again
             const bool trialOver = trialOpen && now >= trialDeadline;
             const bool beatOver = now >= heartbeatDeadline;
             if (now - until > config_.oversleepMs && !(trialOver && trialRestarts >= config_.maxOversleeps) &&

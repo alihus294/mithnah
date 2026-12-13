@@ -2,6 +2,7 @@
 // backoff (cap, reset after a stable run, never giving up), exit codes 0/75/76, suspend/resume gaps, the update trial (confirm on
 // healthy, rollback on crash / hang / no healthy within 60 s) and the installer's stop request. The host is a scripted fake with a
 // monotonic fake clock; the file system is the in-memory fake.
+#include <QVector>
 #include <QtTest>
 
 #include <algorithm>
@@ -169,7 +170,7 @@ public:
             return {HostEvent::Timeout, 0};
         }
         clock = until;
-        if (lateWaits > 0) {
+        if (lateWaits > 0 && clock - start_ >= 60000) {  // a deadline, not the moment the splash goes
             --lateWaits;
             clock += late;
             if (keepsBeating) nextBeat_ = clock + 3000;
@@ -310,8 +311,13 @@ private:
 class FakeUi : public Ui {
 public:
     int shows = 0, hides = 0;
+    const FakeHost* host = nullptr;         // if set:
+    std::vector<std::int64_t> hiddenAt;     // the moment of each hide, in ms since the start of the run it belongs to
     void showSplash() override { ++shows; }
-    void hideSplash() override { ++hides; }
+    void hideSplash() override {
+        ++hides;
+        if (host) hiddenAt.push_back(host->clock - host->startTimes.back());
+    }
 };
 
 std::string sha(const std::string& s) {
@@ -907,6 +913,80 @@ private slots:
             saved = h.saved;
         }
         QCOMPARE(appVersion(fs), std::string("1.0.0"));
+    }
+
+    // Ruling 74: the splash goes with the healthy signal, or 15 s after the first heartbeat of the run. Once per run, at every start alike.
+    void splashGoes15sAfterTheFirstHeartbeat_data() {
+        QTest::addColumn<QVector<int>>("beats");
+        QTest::addColumn<int>("healthyAt");
+        QTest::addColumn<int>("exitsAt");
+        QTest::addColumn<int>("hiddenAt");
+        const QVector<int> every5s{2000, 7000, 12000, 17000, 22000, 27000, 32000};
+        QTest::newRow("never healthy") << every5s << -1 << 33000 << 17000;
+        QTest::newRow("never healthy, beats between the deadlines") << QVector<int>{2000, 16000, 30000} << -1 << 33000 << 17000;
+        QTest::newRow("healthy at once") << every5s << 2500 << 33000 << 2500;
+        QTest::newRow("healthy just before") << every5s << 16999 << 33000 << 16999;
+        QTest::newRow("healthy after") << every5s << 25000 << 33000 << 17000;
+        QTest::newRow("healthy before any heartbeat") << QVector<int>{3000, 8000, 13000, 18000, 23000} << 1000 << 24000 << 1000;
+        QTest::newRow("late first heartbeat") << QVector<int>{100000, 105000, 110000, 115000} << -1 << 119000 << 115000;
+        QTest::newRow("ends before") << every5s << -1 << 16000 << -1;
+        QTest::newRow("no heartbeat") << QVector<int>{} << -1 << 90000 << -1;
+    }
+    void splashGoes15sAfterTheFirstHeartbeat() {
+        QFETCH(QVector<int>, beats);
+        QFETCH(int, healthyAt);
+        QFETCH(int, exitsAt);
+        QFETCH(int, hiddenAt);
+        Run run;
+        for (int at : beats)
+            if (at < exitsAt) run.steps.push_back(beat(at));
+        if (healthyAt >= 0) run.steps.push_back(healthy(healthyAt));
+        std::stable_sort(run.steps.begin(), run.steps.end(), [](const Step& a, const Step& b) { return a.at < b.at; });
+        run.steps.push_back(exitAt(exitsAt, 0xC0000005));
+        FakeFileSystem fs = install(false);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        ui.host = &h;
+        // Crashes twice, then is restarted on request: three runs, all the same.
+        h.runs.push_back(run);
+        h.runs.push_back(run);
+        run.steps.back() = exitAt(exitsAt, 76);
+        h.runs.push_back(run);
+        QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+        QCOMPARE(h.startTimes.size(), std::size_t(4));  // the last one quits at once
+        QVERIFY(h.kills.empty());
+        QCOMPARE(ui.shows, 4);
+        QCOMPARE(ui.hiddenAt, hiddenAt < 0 ? std::vector<std::int64_t>() : std::vector<std::int64_t>(3, hiddenAt));
+    }
+
+    // In a trial: the splash goes, the deadline stays. 60 s without healthy is a rollback, and the old version's splash goes the same way.
+    void splashSaysNothingAboutTheTrial() {
+        for (bool getsHealthy : {false, true}) {
+            FakeFileSystem fs = install(true);
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            FakeHost h;
+            FakeUi ui;
+            ui.host = &h;
+            Run run;
+            for (int at = 1000; at < 60000; at += 5000) run.steps.push_back(beat(at));
+            if (getsHealthy) {
+                run.steps.push_back(healthy(59000));
+                run.steps.push_back(exitAt(59500, 0));
+            }
+            h.runs.push_back(run);
+            h.runs.push_back(Run{{beat(1000), beat(10000), beat(20000), exitAt(21000, 0)}});
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            QCOMPARE(appVersion(fs), std::string(getsHealthy ? "1.1.0" : "1.0.0"));
+            if (getsHealthy) {
+                QVERIFY(h.kills.empty());
+                QCOMPARE(ui.hiddenAt, (std::vector<std::int64_t>{16000}));
+            } else {
+                QCOMPARE(h.kills.size(), std::size_t(1));
+                QCOMPARE(h.kills[0] - h.startTimes[0], std::int64_t(60000));
+                QCOMPARE(ui.hiddenAt, (std::vector<std::int64_t>{16000, 16000}));
+            }
+        }
     }
 
     // Chains of LASTING faults at the level of the wall: 2 to 5 sessions of the PC, each with up to four things blocked or unreadable for as long

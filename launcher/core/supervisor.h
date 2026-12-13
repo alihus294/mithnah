@@ -70,6 +70,7 @@ struct SupervisorConfig {
     std::int64_t oldTreeRetryMs = 1000;  ///< only app.old/ left because its rename is blocked: try again this often ...
     std::int64_t oldTreeAfterMs = 10000; ///< ... and start the app from app.old/ once the wall was dark this long
     std::int64_t recordsWaitMs = 2000;   ///< the old version is back and only a record of the rollback is blocked: wait this long in all
+    std::int64_t splashAfterBeatMs = 15000;  ///< the splash goes this long after the first heartbeat of a run that does not get healthy
     std::int64_t confirmRetryMs = 60000; ///< the confirmation of a healthy version could not be written: try again this often
     bool noRestart = false;              ///< run once and return the app's exit code
 };

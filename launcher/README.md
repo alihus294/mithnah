@@ -158,7 +158,7 @@ Environment variables set for `mithnah.exe` (absent = the app runs without a lau
 |---|---|
 | `MITHNAH_LAUNCHER=1` | started by the launcher |
 | `MITHNAH_HEARTBEAT_EVENT` | name of an auto-reset event: `SetEvent` it from a **main-thread** timer at least every 10 s (5 s recommended). A hung event loop then stops the heartbeat. |
-| `MITHNAH_HEALTHY_EVENT` | name of a manual-reset event: `SetEvent` it ONCE after the first frame is painted and startup checks passed. Confirms an update trial; hides the splash. |
+| `MITHNAH_HEALTHY_EVENT` | name of a manual-reset event: `SetEvent` it ONCE after the first frame is painted and startup checks passed. Confirms an update trial; hides the splash at once. |
 | `MITHNAH_QUIT_EVENT` | name of a manual-reset event the LAUNCHER sets when the installer asks it to stop: the app must quit (exit 0) without the PIN prompt. |
 | `MITHNAH_DATA_DIR` | the data folder the launcher snapshots (section 5). The app should use it when set (open item: see report). |
 
@@ -175,6 +175,7 @@ Timing (defaults; test flags in section 9 change them):
 - hang: no heartbeat for **60 s** after the first one -> the launcher kills the app (`TerminateProcess`) and treats it as a crash;
 - startup grace: no first heartbeat within **120 s** of start -> same;
 - update trial: no healthy signal within **60 s** of start -> rollback.
+- splash: hidden by the healthy signal, or **15 s** after the first heartbeat of the run, whichever comes first (section 8). It decides nothing else;
 - All timing uses the monotonic, suspend-excluding clock (`QueryUnbiasedInterruptTime`), never the wall clock (the app syncs time).
   A wait that returns more than 5 s past its deadline (machine was suspended or starved) grants a fresh window instead of a kill, for the
   heartbeat, the startup grace and the update trial alike. At most 3 times per trial, and 3 times in a row without a heartbeat: then a late
@@ -307,7 +308,9 @@ and a rollback puts the old version back as usual but stays open, trying again a
 
 Crash or hang -> restart after a backoff of 1, 2, 5, 10, 30, 60, 120, 300, 300 ... seconds (consecutive failures); the count resets once the
 app has run 10 minutes. The launcher never gives up on a version that is not under trial (a wall display must keep trying). The splash is
-shown whenever the app is not running. An app that ends because Windows shuts down or logs off counts as a quit, not as a crash.
+shown whenever the app is not running, and stays until the app reports healthy or 15 s after the first heartbeat of that run, the same at every start: after
+a crash, a rollback, in a trial, from `app.old\`. An app that beats but never gets healthy (restored settings, a missing pack) is thus not hidden behind it.
+That does not make it healthy: a trial still ends after its 60 s. An app that ends because Windows shuts down or logs off counts as a quit, not as a crash.
 
 ## 9. Flags
 
