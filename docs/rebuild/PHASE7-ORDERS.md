@@ -153,6 +153,7 @@ All of this at one SHA, on GitHub runners.
 | The same installed pair under Wine with winver=win7 for 10 minutes | wine job |
 | Soak A: real app offscreen through 2 simulated years on an accelerated clock, memory flat | manual workflow |
 | Soak B: installed product on Windows for 5 real hours with scripted phone commands and slideshow; working-set growth ≤ 5 MB after the first 30 minutes, GDI and USER handles flat, 0 restarts | manual workflow |
+| Which build runs what (ruling 135): the shipped installer runs install, the 10 minutes under the launcher, kill and hang, phone pairing and command, the firewall-prompt check, Wine win7 and soak B; the acceptance build (same SHA, CMake option MITHNAH_ACCEPTANCE_BUILD=ON) runs the USB package, the feed delta, the unhealthy-version rollback, the mid-apply kills, the unarmed check and soak A. CI builds both and checks that the two staged trees have the same file list and differ only in mithnah.exe; release.yml fails if the option is on and scans the release exe for the four acceptance switches and the test public key | ci.yml, release.yml, tests/acceptance/contract.json |
 | CR-1, CR-2, R-3, VIS, FINAL: no blocking finding | reports |
 
 ## Residual risks to disclose to the owner

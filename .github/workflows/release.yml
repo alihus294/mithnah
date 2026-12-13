@@ -6,7 +6,8 @@
 #   SHA256SUMS                               sha256sum -c compatible, covers the three files above
 # Packages are UNSIGNED (PHASE4-6-ORDERS ruling 14): a device rejects them until the owner signs them offline with tools/update/sign.py and replaces
 # the assets (the release notes say how). The production key never enters this repository or CI; the public key given to the build is refused when it is
-# one of the committed test keys (tools/ci/check_release_keys.py). Nothing here pushes, tags or publishes.
+# one of the committed test keys (tools/ci/check_release_keys.py). Ruling 135: an acceptance build (MITHNAH_ACCEPTANCE_BUILD=ON) is never a release: the
+# build cache is checked, and the staged exe is scanned for the four acceptance-only switches and every test public key. Nothing here pushes, tags or publishes.
 # The old Electron release workflow (electron-builder, latest.yml) is obsolete and was replaced by this file.
 # Every third-party action is pinned by commit SHA (same pins as ci.yml).
 name: release
@@ -140,6 +141,12 @@ jobs:
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'Never an acceptance build (ruling 135) - MITHNAH_ACCEPTANCE_BUILD must not be ON in this build (the cache is checked, however it got there)'
+        shell: pwsh
+        run: |
+          python tools/ci/check_acceptance_build.py cache build/CMakeCache.txt
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: ctest - the full suite
         shell: pwsh
         run: |
@@ -151,6 +158,12 @@ jobs:
         shell: pwsh
         run: |
           .\tools\ci\stage.ps1 -BuildDir build -StageDir stage -ContentPack content.pack
+
+      - name: 'The release exe holds none of the four acceptance switches (--test-clock-speed, --test-usb-dir, --test-update-feed, --test-update-pub) and no test public key (ruling 135)'
+        shell: pwsh
+        run: |
+          python tools/ci/check_acceptance_build.py scan --absent stage/app/mithnah.exe
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Staged tree check - every file the app needs is there (content, data, time zones, licence notices), identical to the source
         shell: pwsh

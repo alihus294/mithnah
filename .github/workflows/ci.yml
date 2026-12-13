@@ -109,7 +109,7 @@ jobs:
       - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
-            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py
+            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
@@ -327,7 +327,7 @@ jobs:
   windows:
     # windows-2022 is the oldest hosted Windows image (windows-2019 was retired): https://github.com/actions/runner-images
     runs-on: windows-2022
-    timeout-minutes: 80
+    timeout-minutes: 95   # was 80: the acceptance build (ruling 135) is a second build of mithnah.exe and the launcher
     env:
       PYTHONUTF8: '1'
     steps:
@@ -467,6 +467,38 @@ jobs:
           python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
+
+      # ---- Ruling 135: the acceptance build = the same SHA with MITHNAH_ACCEPTANCE_BUILD=ON (the four acceptance-only switches, the test public key and
+      # the loopback feed are compiled in only under it). Staged by the SAME script; the two trees may differ in app\mithnah.exe only. ----
+      - name: 'Acceptance build (ruling 135) - the same SHA with -DMITHNAH_ACCEPTANCE_BUILD=ON (mithnah and the launcher only), staged by the same tools/ci/stage.ps1 into stage-acc'
+        id: accbuild
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S . -B build-acc -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s" -DMITHNAH_ACCEPTANCE_BUILD=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build-acc --target mithnah mithnah-launcher -j 4
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/ci/assert_pe_floor.py build-acc --expect 2
+          if ($LASTEXITCODE) { exit 1 }
+          .\tools\ci\stage.ps1 -BuildDir build-acc -StageDir stage-acc -ContentPack content.pack
+
+      - name: 'Two builds, one SHA (ruling 135) - identical file lists, only app\mithnah.exe differs; the shipped exe holds none of the four acceptance switches nor a test public key; the acceptance exe holds all four'
+        if: ${{ !cancelled() && steps.accbuild.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $bad = 0
+          python tools/ci/check_acceptance_build.py compare stage stage-acc
+          if ($LASTEXITCODE) { $bad = 1 }
+          python tools/ci/check_acceptance_build.py scan --absent stage/app/mithnah.exe
+          if ($LASTEXITCODE) { $bad = 1 }
+          python tools/ci/check_acceptance_build.py scan --present stage-acc/app/mithnah.exe
+          if ($LASTEXITCODE) { $bad = 1 }
+          "### Two builds, one SHA (ruling 135)`n`nfile lists identical and only app\mithnah.exe differs; the shipped exe has none of the acceptance switches or test keys; the acceptance exe has all four switches." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($bad) { exit 1 }
       - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)
         if: ${{ !cancelled() && steps.stage.outcome == 'success' && steps.build.outcome == 'success' }}
         shell: pwsh
@@ -663,6 +695,14 @@ jobs:
           .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: acceptance-exe
+          path: stage-acc/app/mithnah.exe
+          if-no-files-found: warn
+
       - name: Upload the launcher test helpers the acceptance job needs (the fake app and the stop helper; test tools, never shipped)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -721,53 +761,59 @@ jobs:
           name: acceptance-tools
           path: acc-in
 
+      - name: Download the exe of the acceptance build (ruling 135, the same SHA with MITHNAH_ACCEPTANCE_BUILD=ON)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: acceptance-exe
+          path: acc-in\acc
+
       - name: 'Acceptance - library self-test (phone client against a fake wall, switch probe, report, seeded config)'
         run: python -m unittest discover -s tests/acceptance -p "test_*.py"
 
       - name: 'Acceptance - install (silent, no firewall switch: the products own path)'
-        run: python tests/acceptance/acceptance.py --installer acc-in\Mithnah-setup.exe --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\install --only install
+        run: python tests/acceptance/acceptance.py --installer acc-in\Mithnah-setup.exe --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\install --only install
         shell: pwsh
 
       - name: 'Acceptance - mup_tool check on the INSTALLED tree (ruling 23)'
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\mup-check --only mup-check
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\mup-check --only mup-check
 
       - name: 'Acceptance - ten minutes: installer + launcher + real app, 0 kills, 0 restarts, splash gone by the healthy signal; phone pairs by code, five prayer cells, city search, one command'
         if: ${{ !cancelled() }}
         timeout-minutes: 25
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\ten-minutes --only ten-minutes --minutes 10
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\ten-minutes --only ten-minutes --minutes 10
 
       - name: 'Acceptance - first city search under the weak-PC cap, how long the UI thread was blocked (ruling 126)'
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\city-weak --only city-weak
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\city-weak --only city-weak
 
       - name: 'Acceptance - kill and hang the app: restarted both times'
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\kill-hang --only kill-hang
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\kill-hang --only kill-hang
 
       - name: 'Acceptance - launcher killed at three points mid-apply; unarmed update not applied; never-healthy version rolls back and is marked bad'
         if: ${{ !cancelled() }}
         timeout-minutes: 40
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\apply --only mid-apply,unarmed,bad-version
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\apply --only mid-apply,unarmed,bad-version
 
       - name: 'Acceptance - full package from a USB-style folder and a delta from a local feed, applied with the real app, config intact (waits for commit 3)'
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\update-routes --only usb-full,feed-delta
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\update-routes --only usb-full,feed-delta
 
       - name: 'Acceptance - no firewall rule: no dialog, nothing listens beyond the loopback (ruling 120) + Windows screenshots for the VIS review'
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         shell: pwsh
-        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --work $env:RUNNER_TEMP\acc --out out-acc\screens --only no-firewall,screens
+        run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\screens --only no-firewall,screens
 
       - name: Summary of every stage (waiting stages listed, never hidden)
         if: ${{ !cancelled() }}
@@ -810,12 +856,10 @@ jobs:
           if (Test-Path $u) { Start-Process -FilePath $u -ArgumentList '/S' -Wait }
 
   e2e-app:
-    # Playwright (the real phone page) against the REAL app binary on Linux. Needs the app's test switch (7-INT commit 3): until then the runner prints
+    # Playwright (the real phone page) against the REAL app binary on Linux (the SHIPPED build, ruling 135; on Xvfb: the pairing screen is opened by a click). Needs the app's test switch (7-INT commit 3): until then the runner prints
     # WAITS FOR COMMIT 3 as a warning and a summary line and exits 3, which this step turns into a visible warning, not a pass and not a failure.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: System packages
@@ -823,7 +867,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
             libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core xvfb xdotool
       - name: Install Qt 5.15.2 gcc_64
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
@@ -850,7 +894,7 @@ jobs:
         run: |
           app="$(find build -name mithnah -type f -perm -u+x | head -1)"
           rc=0
-          python3 tests/acceptance/e2e-app/run_e2e_app.py --app "$app" --out out-e2e-app || rc=$?
+          xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/acceptance/e2e-app/run_e2e_app.py --app "$app" --out out-e2e-app || rc=$?
           if [ "$rc" = 3 ]; then exit 0; fi   # waiting: already shown as a warning and a summary line by the runner
           exit "$rc"
       - name: Upload e2e-app evidence
