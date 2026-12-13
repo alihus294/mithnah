@@ -137,12 +137,15 @@ public:
 
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
+    /// The screen closed: a check still out is dropped (its answer is never used).
+    void aboutToClose() override;
 
 protected:
     void resizeEvent(QResizeEvent*) override;
 
 private:
     void refresh();
+    void stageDone(PinFlow::Stage stage);
 
     security::SecretsStore* secrets_;
     PinFlow flow_;

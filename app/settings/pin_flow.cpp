@@ -4,10 +4,11 @@
 #include "settings/pin_gate.h"
 #include "settings/strings_ar.h"
 #include "shell/pin_pad.h"
+#include "shell/secrets_status.h"
 
 namespace mithnah::settings {
 
-PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets), kind_(kind) {
+PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets), kind_(kind), check_(new shell::PinCheck(secrets)) {
     switch (secrets_->pinState()) {
         case security::PinState::NotSet:
             if (kind_ == Kind::Clear) {
@@ -24,7 +25,7 @@ PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets)
             break;
         case security::PinState::Unavailable:
             stage_ = Stage::Failed;
-            message_ = errors::describe(secrets_->authorize(QString()).code).title;
+            message_ = shell::secretsUnavailableMessage(secrets_);   // no PIN attempt is made to find out (FIX-QUEUE 4)
             break;
     }
 }
@@ -39,41 +40,38 @@ QString PinFlow::doneText() const {
     return QString();
 }
 
+PinFlow::~PinFlow() = default;
+
+void PinFlow::cancel() { check_->cancel(); }
+
 void PinFlow::fail(const security::PinResult& r) {
-    message_ = messageForPinResult(r);
+    message_ = r.outcome == security::PinOutcome::Unavailable ? shell::secretsUnavailableMessage(secrets_) : messageForPinResult(r);
     current_.clear();
     new_.clear();
     // a wrong or locked current PIN may be tried again (the limiter decides); anything else ends the flow: the store is the truth
-    const bool retryable = r.outcome == security::PinOutcome::Wrong || r.outcome == security::PinOutcome::BadFormat;
+    // ("try again" and "busy" counted nothing: the same step is asked again)
+    using security::PinOutcome;
+    const bool retryable = r.outcome == PinOutcome::Wrong || r.outcome == PinOutcome::BadFormat || r.outcome == PinOutcome::TryAgain || r.outcome == PinOutcome::Busy;
     stage_ = retryable ? (stage_ == Stage::Current ? Stage::Current : Stage::New) : Stage::Failed;
 }
 
-PinFlow::Stage PinFlow::submit(const QString& rawPin) {
-    if (finished()) return stage_;
-    const QString pin = shell::PinPad::normalizeDigits(rawPin);
-    if (pin.size() < security::kPinMinDigits) return stage_;
-    message_.clear();
-    switch (stage_) {
-        case Stage::Current: {
-            const security::PinResult r = secrets_->authorize(pin);
-            if (!r.granted()) {
-                fail(r);
-                break;
-            }
-            current_ = pin;
-            if (kind_ == Kind::Clear) {
-                const security::PinResult c = secrets_->clearPin(current_);
-                if (c.granted()) {
-                    stage_ = Stage::Done;
-                    current_.clear();
-                } else {
-                    fail(c);
-                }
-            } else {
-                stage_ = Stage::New;
-            }
-            break;
+void PinFlow::currentGranted(const QString& pin) {
+    current_ = pin;
+    if (kind_ == Kind::Clear) {
+        const security::PinResult c = secrets_->clearPin(current_);
+        if (c.granted()) {
+            stage_ = Stage::Done;
+            current_.clear();
+        } else {
+            fail(c);
         }
+    } else {
+        stage_ = Stage::New;
+    }
+}
+
+void PinFlow::advance(const QString& pin) {
+    switch (stage_) {
         case Stage::New:
             if (!security::isValidPinFormat(pin)) {
                 message_ = errors::describe(security::kErrPinFormat).title;
@@ -100,10 +98,49 @@ PinFlow::Stage PinFlow::submit(const QString& rawPin) {
             }
             break;
         }
+        case Stage::Current:
         case Stage::Done:
         case Stage::Failed: break;
     }
+}
+
+PinFlow::Stage PinFlow::submit(const QString& rawPin) {
+    if (finished()) return stage_;
+    const QString pin = shell::PinPad::normalizeDigits(rawPin);
+    if (pin.size() < security::kPinMinDigits) return stage_;
+    message_.clear();
+    if (stage_ == Stage::Current) {
+        const security::PinResult r = secrets_->authorize(pin);
+        if (!r.granted()) fail(r);
+        else currentGranted(pin);
+    } else {
+        advance(pin);
+    }
     return stage_;
+}
+
+void PinFlow::submitAsync(const QString& rawPin, std::function<void(Stage)> done) {
+    check_->cancel();
+    if (finished()) {
+        if (done) done(stage_);
+        return;
+    }
+    const QString pin = shell::PinPad::normalizeDigits(rawPin);
+    if (pin.size() < security::kPinMinDigits) {
+        if (done) done(stage_);
+        return;
+    }
+    message_.clear();
+    if (stage_ != Stage::Current) {
+        advance(pin);
+        if (done) done(stage_);
+        return;
+    }
+    check_->start(pin, [this, pin, done = std::move(done)](const security::PinResult& r) {
+        if (!r.granted()) fail(r);
+        else currentGranted(pin);
+        if (done) done(stage_);
+    });
 }
 
 }  // namespace mithnah::settings

@@ -4,10 +4,12 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QPolygon>
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <limits>
 
 #include "errors/catalogue.h"
 #include "settings/file_chooser.h"
@@ -18,12 +20,17 @@ namespace mithnah::settings {
 namespace {
 
 constexpr int kStepFlushMs = 400;
+// The time tab's clock: the boxes the date (34) and the time (88) are drawn in, as tight as their glyphs allow (digits and the date carry no
+// stacked marks), so that the question, the yes button and the steps to fix the Windows clock all fit under it at 1280x720.
+constexpr int kClockDateBox = 54;
+constexpr int kClockTimeBox = 120;
 
 Str tabLabel(Tab t) {
     switch (t) {
         case Tab::Basics: return Str::TabBasics;
         case Tab::Prayer: return Str::TabPrayer;
         case Tab::Location: return Str::TabLocation;
+        case Tab::Time: return Str::TabTime;
         case Tab::Advanced: return Str::TabAdvanced;
     }
     return Str::TabBasics;
@@ -33,22 +40,31 @@ bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKi
 
 }  // namespace
 
+const shell::KeyMap& SettingsOverlay::helpKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap k;
+        k.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyUp));
+        k.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyDown));
+        k.add({Qt::Key_Left}, QStringLiteral("more"), str(Str::KeyMore));
+        k.add({Qt::Key_Right}, QStringLiteral("less"), str(Str::KeyLess));
+        k.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), str(Str::KeyActivate));
+        k.add({Qt::Key_PageDown}, QStringLiteral("nextTab"), str(Str::KeyNextTab));
+        k.add({Qt::Key_PageUp}, QStringLiteral("prevTab"), str(Str::KeyPrevTab));
+        k.add({Qt::Key_Home}, QStringLiteral("first"), str(Str::KeyFirst));
+        k.add({Qt::Key_End}, QStringLiteral("last"), str(Str::KeyLast));
+        return k;
+    }();
+    return map;
+}
+
 SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(shell::ids::kSettings), shell::level::kSettings, parent),
       host_(host),
       hub_(hub),
       gate_(&host.secrets),
-      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir}),
+      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
       panel_(new PinEntryPanel(&host.theme, this)) {
-    keys_.add({Qt::Key_Up}, QStringLiteral("up"), str(Str::KeyUp));
-    keys_.add({Qt::Key_Down}, QStringLiteral("down"), str(Str::KeyDown));
-    keys_.add({Qt::Key_Left}, QStringLiteral("more"), str(Str::KeyMore));
-    keys_.add({Qt::Key_Right}, QStringLiteral("less"), str(Str::KeyLess));
-    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), str(Str::KeyActivate));
-    keys_.add({Qt::Key_PageDown}, QStringLiteral("nextTab"), str(Str::KeyNextTab));
-    keys_.add({Qt::Key_PageUp}, QStringLiteral("prevTab"), str(Str::KeyPrevTab));
-    keys_.add({Qt::Key_Home}, QStringLiteral("first"), str(Str::KeyFirst));
-    keys_.add({Qt::Key_End}, QStringLiteral("last"), str(Str::KeyLast));
+    keys_ = helpKeys();
 
     panel_->setTexts(str(Str::GateTitle), str(Str::GateText), str(Str::GateHint));
     connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
@@ -58,6 +74,8 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     stepTimer_.setSingleShot(true);
     stepTimer_.setInterval(kStepFlushMs);
     connect(&stepTimer_, &QTimer::timeout, this, [this] { flushPending(); });
+    clockTimer_.setSingleShot(true);
+    connect(&clockTimer_, &QTimer::timeout, this, [this] { refreshClock(); });
     connect(&host_.config, &config::ConfigStore::changed, this, [this] { update(); });
     connect(&host_.config, &config::ConfigStore::stateChanged, this, [this] { update(); });
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
@@ -87,8 +105,16 @@ void SettingsOverlay::applyGate(const GateStatus& s) {
 }
 
 void SettingsOverlay::submitGatePin(const QString& pin) {
-    if (open_) return;
-    applyGate(gate_.attempt(pin));
+    if (open_ || gate_.checking()) return;   // one check at a time; a second Enter while the first is out does nothing
+    // The check takes about a second on a weak PC, so it runs off the UI thread (rulings 4, 67, 68): "checking" is painted first, the
+    // answer comes back here, and closing the screen drops it (aboutToClose) so a late "granted" can never open a closed screen.
+    panel_->setChecking(true);
+    QPointer<SettingsOverlay> self(this);
+    gate_.attemptAsync(pin, [self](const GateStatus& s) {
+        if (!self) return;
+        self->panel_->setChecking(false);
+        self->applyGate(s);
+    });
 }
 
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
@@ -129,8 +155,13 @@ void SettingsOverlay::moveFocus(int delta) {
         idx.push_back(i);
     }
     if (idx.isEmpty()) return;
-    const int next = std::clamp(cur < 0 ? 0 : cur + delta, 0, static_cast<int>(idx.size()) - 1);
+    const int wanted = cur < 0 ? 0 : cur + delta;
+    const int next = std::clamp(wanted, 0, static_cast<int>(idx.size()) - 1);
     focusId_ = rows[idx[next]].id;
+    // Past the last (first) control the arrow scrolls to the end (start) of the list: text that follows the last control, such as the steps
+    // to fix the Windows clock on the time tab, is reached with the same arrow keys, and nothing is left that only the mouse can reach.
+    if (wanted > next) scroll_ = std::numeric_limits<int>::max() / 2;
+    else if (wanted < next) scroll_ = 0;
     update();
 }
 
@@ -139,12 +170,24 @@ void SettingsOverlay::focusRow(const QString& rowId) {
     update();
 }
 
+void SettingsOverlay::refreshClock() {
+    clockTimer_.stop();
+    if (!open_ || tab_ != Tab::Time) return;
+    model_.refreshClock();
+    // the next reading is when the minute changes on the clock just read (never while painting; a hidden tab reads nothing)
+    const int secs = model_.clockView() ? model_.clockView()->wall.second : 0;
+    clockTimer_.start(std::max(1000, (60 - secs) * 1000 + 50));
+    update();
+}
+
 void SettingsOverlay::setTab(Tab tab) {
     if (!open_ || tab == tab_) return;
     flushPending();
+    clockTimer_.stop();
     tab_ = tab;
     scroll_ = 0;
     focusId_.clear();
+    refreshClock();   // does nothing unless this is the time tab
     ensureFocus(currentRows());
     update();
 }
@@ -178,7 +221,12 @@ bool SettingsOverlay::requestClose() {
     return true;
 }
 
-void SettingsOverlay::aboutToClose() { flushPending(); }
+void SettingsOverlay::aboutToClose() {
+    clockTimer_.stop();
+    gate_.cancel();
+    panel_->setChecking(false);
+    flushPending();
+}
 
 // ---- results ---------------------------------------------------------------------------------------------------------------------
 
@@ -200,6 +248,7 @@ void SettingsOverlay::present(const common::Error& e) {
         {codes::kLocked, Str::ErrLocked},        {codes::kFile, Str::ErrFile},           {codes::kImportInvalid, Str::ImportInvalid},
         {codes::kImportNewer, Str::ImportNewer}, {codes::kImportOld, Str::ImportOld},   {codes::kImportTooBig, Str::ImportTooBig},
         {codes::kLogoNotPng, Str::LogoNotPng},   {codes::kLogoTooBig, Str::LogoTooBig}, {codes::kUnknownRow, Str::ErrSave},
+        {codes::kClockUnavailable, Str::ErrClock}, {codes::kImportNoTables, Str::ImportNoTables},
     };
     for (const Local& l : local) {
         if (e.code == l.code) {
@@ -403,6 +452,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         case RowKind::Text: editText(rowId); return;
         case RowKind::Stepper:
         case RowKind::Header:
+        case RowKind::Clock:
         case RowKind::Info: return;
         case RowKind::Action: break;
     }
@@ -434,7 +484,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         });
     } else if (rowId == QLatin1String("backup.import")) {
         pickFile(str(Str::FcTitleImport), {QStringLiteral("json")}, [this](const QString& f) {
-            confirm(str(Str::ImportTitle), str(Str::ImportText), str(Str::ImportYes), true, [this, f] { report(model_.importConfig(f), str(Str::ImportDone)); });
+            confirm(str(Str::ImportTitle), str(Str::ImportText), str(Str::ImportYes), true, [this, f] {
+                const common::Status s = model_.importConfig(f);
+                report(s, model_.lastImportNotices().isEmpty() ? str(Str::ImportDone) : str(Str::ImportDoneNotes));
+            });
         });
     } else if (rowId == QLatin1String("diag.export")) {
         pickFolder(str(Str::FcTitleFolderDiag), [this](const QString& dir) {
@@ -442,6 +495,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             if (r.ok()) postInfo(QStringLiteral("settings.info"), str(Str::DiagDone).arg(text::ltrIsolate(QDir::toNativeSeparators(r.value()))));
             else present(r.error());
         });
+    } else if (rowId == QLatin1String("time.confirm")) {
+        report(model_.acknowledgeClock(), str(Str::TimeConfirmedToast));
     } else if (rowId == QLatin1String("update.action")) {
         const UpdateStatus us = hub_->update()->status();
         if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
@@ -458,6 +513,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     const int pad = look.px(8);
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
+        case RowKind::Clock: return look.px(kClockDateBox) + look.px(kClockTimeBox) + pad * 3;
         case RowKind::Info:
             if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
             return labelP + pad * 2;
@@ -510,6 +566,7 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
 
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
+    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     for (int i = 0; i < rows.size(); ++i) {
         if (rows[i].id != focusId_) continue;
         const QRect r = l.rows[i].rect;
@@ -557,9 +614,16 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             p.drawLine(r.left(), r.bottom(), r.right(), r.bottom());
             continue;
         }
+        if (row.kind == RowKind::Clock) {
+            // the date and the time of this PC, large enough to read from a few steps away
+            const int dateH = look.px(kClockDateBox);
+            kit::drawLine(&p, QRect(r.left(), r.top() + pad, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
+            kit::drawLine(&p, QRect(r.left(), r.top() + pad * 2 + dateH, r.width(), r.height() - dateH - pad * 3), row.value, kit::style(look, 88, look.pal.accentBright, Qt::AlignHCenter));
+            continue;
+        }
         if (row.kind == RowKind::Info) {
             if (row.label.isEmpty()) {
-                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, row.id == QLatin1String("loc.warning") ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
+                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
             } else {
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, look.pal.textSecondary, Qt::AlignRight));
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignLeft));

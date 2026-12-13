@@ -4,6 +4,8 @@
 #include "fonts/font_set.h"
 #include "golden_compare.h"
 #include "settings/dialogs.h"
+#include "time/time_source.h"
+#include "time/zone.h"
 #include "settings_fixture.h"
 
 using namespace mithnah;
@@ -54,6 +56,48 @@ private slots:
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
     }
 
+    // Ruling 85: the PC's date and time large, the question, one yes button, the steps to fix the Windows clock; and the same with the
+    // dead-battery warning showing.
+    void timeTab() {
+        SettingsFixture f;
+        f.startSettings();
+        common::CivilDateTime build;
+        build.date = common::CivilDate{2025, 1, 1};
+        common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+        QVERIFY(zone.ok());
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-time");
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+        s->refreshClock();
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-time-warning");
+    }
+
+    // The other two window sizes of the wall PCs (the screen follows the window; the fixture opens 1280x720).
+    void otherSizes() {
+        for (const QSize size : {QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            const QString tag = QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
+            settle(f);
+            QCOMPARE(s->size(), size);
+            QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-basics-") + tag);
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+            s->setTab(Tab::Advanced);
+            settle(f);
+            why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-advanced-") + tag);
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
     void gateAndDialogs() {
         SettingsFixture f;
         f.startSettings();
@@ -62,9 +106,13 @@ private slots:
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-gate");
         s->submitGatePin(QStringLiteral("1111"));
+        QVERIFY(s->gatePanel()->checking());   // painted before the answer comes (nothing is processed between the call and the grab)
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-gate-checking");
+        QTRY_VERIFY_WITH_TIMEOUT(!s->gatePanel()->checking(), 20000);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-gate-wrong");
         s->submitGatePin(QStringLiteral("2468"));
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
         s->setTab(Tab::Prayer);
         s->activateRow(QStringLiteral("method"));
         auto* d = qobject_cast<ListDialog*>(f.ov().top());

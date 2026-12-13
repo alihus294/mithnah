@@ -3,12 +3,15 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QWheelEvent>
 
 #include <algorithm>
 
 #include "settings/kit.h"
+#include "security/pin.h"
 #include "settings/strings_ar.h"
+#include "shell/pin_pad.h"
 
 namespace mithnah::settings {
 
@@ -336,7 +339,20 @@ void PinFlowDialog::refresh() {
 }
 
 void PinFlowDialog::submit(const QString& pin) {
-    const PinFlow::Stage st = flow_.submit(pin);
+    if (panel_->checking() || flow_.checking()) return;   // one check at a time
+    // Whatever takes long (the check of the current PIN on a worker; at the last step the store's own setPin or clearPin, which hash on this
+    // thread) starts only after "checking" has been painted. Typing the first digits of a step takes no time and shows nothing.
+    const PinFlow::Stage before = flow_.stage();
+    const bool slow = before == PinFlow::Stage::Current || before == PinFlow::Stage::Confirm;
+    if (slow && shell::PinPad::normalizeDigits(pin).size() >= security::kPinMinDigits) panel_->setChecking(true);
+    QPointer<PinFlowDialog> self(this);
+    flow_.submitAsync(pin, [self](PinFlow::Stage st) {
+        if (self) self->stageDone(st);
+    });
+}
+
+void PinFlowDialog::stageDone(PinFlow::Stage st) {
+    panel_->setChecking(false);
     if (flow_.finished()) {
         if (!reported_ && onFinished) {
             reported_ = true;
@@ -348,6 +364,11 @@ void PinFlowDialog::submit(const QString& pin) {
         }
     }
     refresh();
+}
+
+void PinFlowDialog::aboutToClose() {
+    flow_.cancel();
+    panel_->setChecking(false);
 }
 
 bool PinFlowDialog::handleKey(QKeyEvent* e) {

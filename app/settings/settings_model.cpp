@@ -3,16 +3,24 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 
 #include <algorithm>
 
 #include "config/migrations.h"
+#include "config/undo.h"
 #include "diagnostics/export.h"
 #include "errors/catalogue.h"
 #include "hijri/calendar_id.h"
 #include "hijri/hijri_calendar.h"
+#include "legacy_import/city_index.h"
+#include "legacy_import/config_v3.h"
+#include "legacy_import/errors.h"
+#include "library/content_paths.h"
+#include "library/library_service.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::settings {
@@ -207,12 +215,22 @@ std::vector<SettingDef> buildDefinitions() {
     v.push_back(textDef("location.name", Tab::Location, Str::LocName, "location.name", config::kMaxLocationName,
                         [](const Config& c) { return c.location.name; }, [](Config& c, const QString& s) { c.location.name = s; }));
 
-    v.push_back(toggleDef("feature.autoLaunch", Str::AutoLaunch, &config::Features::autoLaunch, "features.autoLaunch"));
-    v.push_back(toggleDef("feature.kioskLock", Str::KioskLock, &config::Features::kioskLock, "features.kioskLock"));
+    // Decision 3: autoLaunch, kioskLock, qiblaDisplay and ramadanCountdown have no row (reserved keys, "no UI by design"). The old toggle
+    // "open today's dua at start" stays as the key that shows today's dua card in the library (the screen does not open by itself any more).
     v.push_back(toggleDef("feature.autoContentToday", Str::AutoContent, &config::Features::autoContentToday, "features.autoContentToday"));
-    v.push_back(toggleDef("feature.qiblaDisplay", Str::Qibla, &config::Features::qiblaDisplay, "features.qiblaDisplay"));
-    v.push_back(toggleDef("feature.ramadanCountdown", Str::Ramadan, &config::Features::ramadanCountdown, "features.ramadanCountdown"));
     v.push_back(toggleDef("feature.configBackup", Str::ConfigBackup, &config::Features::configBackup, "features.configBackup"));
+    {
+        // Decision 4: one row for the automatic update (update.auto, on unless switched off). It is not a feature flag, so no toggleDef.
+        SettingDef d;
+        d.id = QStringLiteral("update.auto");
+        d.tab = Tab::Advanced;
+        d.kind = RowKind::Toggle;
+        d.label = Str::UpdAuto;
+        d.leafKeys = QStringList{QStringLiteral("update.auto")};
+        d.getBool = [](const Config& c) { return c.updateAuto; };
+        d.setBool = [](Config& c, bool v) { c.updateAuto = v; };
+        v.push_back(d);
+    }
     v.push_back(textDef("supportContact", Tab::Advanced, Str::SupportContact, "supportContact", config::kMaxSupportContact,
                         [](const Config& c) { return c.supportContact; }, [](Config& c, const QString& s) { c.supportContact = s; }));
     return v;
@@ -285,6 +303,38 @@ Row SettingsModel::rowFromDef(const SettingDef& d, const Config& c) const {
         default: break;
     }
     return r;
+}
+
+void SettingsModel::refreshClock() {
+    time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
+    if (!source) {
+        clock_.reset();
+        return;
+    }
+    const time::TimeReading r = source->read();
+    clock_ = ClockView{r.wall, r.warnings};
+}
+
+common::Status SettingsModel::acknowledgeClock() {
+    if (const common::Status l = locked(); !l.ok()) return l;
+    time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr;
+    if (!source) return fail(codes::kClockUnavailable, "the application has no clock to confirm");
+    const common::Status s = source->acknowledgeClock();
+    refreshClock();   // the warning (if any) is gone from the next reading
+    return s;
+}
+
+QString SettingsModel::clockDateText(const common::CivilDateTime& t) const {
+    return weekdayName(common::weekday(t.date)) + QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.d)) + QLatin1Char(' ') + monthName(t.date.m) +
+           QLatin1Char(' ') + text::toArabicIndic(QString::number(t.date.y));
+}
+
+QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const {
+    const QString mm = QStringLiteral("%1").arg(t.minute, 2, 10, QLatin1Char('0'));
+    if (env_.config->config().clockFormat == QLatin1String("24"))
+        return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(t.hour, 2, 10, QLatin1Char('0')).arg(mm)));
+    const int h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(h12).arg(mm))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
 }
 
 QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const {
@@ -371,11 +421,35 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
             info(QStringLiteral("loc.hint"), QString(), QString(), str(Str::LocHint));
             break;
         }
+        case Tab::Time: {
+            header(Str::TimeTabHeader);
+            if (!clock_) {
+                info(QStringLiteral("time.none"), QString(), QString(), str(Str::TimeNoSource));
+            } else {
+                Row r;
+                r.id = QStringLiteral("time.clock");
+                r.kind = RowKind::Clock;
+                r.label = clockDateText(clock_->wall);
+                r.value = clockTimeText(clock_->wall);
+                out.push_back(r);
+                if (clock_->warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) {
+                    info(QStringLiteral("time.warn"), QString(), QString(), str(Str::TimeWarnOld));
+                    out.last().danger = true;
+                }
+                if (clock_->warnings & time::kTimeWarningOsOffsetDisagrees) {
+                    info(QStringLiteral("time.zone"), QString(), QString(), str(Str::TimeWarnZone));
+                    out.last().danger = true;
+                }
+                info(QStringLiteral("time.question"), QString(), QString(), str(Str::TimeQuestion));
+                action(QStringLiteral("time.confirm"), str(Str::TimeYes));
+            }
+            header(Str::TimeFixHeader);
+            info(QStringLiteral("time.fix"), QString(), QString(), str(Str::TimeFixSteps));
+            break;
+        }
         case Tab::Advanced: {
             header(Str::Features);
-            for (const char* id : {"feature.autoLaunch", "feature.kioskLock", "feature.autoContentToday", "feature.qiblaDisplay",
-                                   "feature.ramadanCountdown", "feature.configBackup"})
-                D(id);
+            for (const char* id : {"feature.autoContentToday", "feature.configBackup"}) D(id);
             addAdvancedSpecials(out);
             break;
         }
@@ -462,7 +536,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     } else {
         int n = 0;
         for (const config::UndoListItem& u : undo) {
-            if (++n > 5) break;
+            if (++n > config::kUndoDepth) break;   // the store keeps ten; the list shows all of them (it showed five)
             info(QStringLiteral("undo.item.") + QString::number(n), QString(), QString(), u.summariesAr.join(QStringLiteral(" · ")));
         }
         action(QStringLiteral("undo.last"), str(Str::UndoLast));
@@ -474,10 +548,20 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     action(QStringLiteral("backup.import"), str(Str::Import), c.features.configBackup);
     header(Str::DiagHeader);
     info(QStringLiteral("diag.hint"), QString(), QString(), str(Str::DiagText));
+    // A second copy that cannot be kept up to date is said in words (never as a code): the settings and the own items are still saved.
+    if (!env_.config->lastGoodIssue().isEmpty()) {
+        info(QStringLiteral("diag.lastgood.config"), QString(), QString(), str(Str::DiagLastGoodConfig));
+        out.last().danger = true;
+    }
+    if (env_.library && !env_.library->custom().lastGoodIssue().isEmpty()) {
+        info(QStringLiteral("diag.lastgood.custom"), QString(), QString(), str(Str::DiagLastGoodCustom));
+        out.last().danger = true;
+    }
     action(QStringLiteral("diag.export"), str(Str::DiagExport));
 
     // --- update ---
     header(Str::UpdHeader);
+    if (const SettingDef* d = findDef(QStringLiteral("update.auto"))) out.push_back(rowFromDef(*d, c));
     const UpdateStatus us = env_.hub->update()->status();
     const QString version = !us.currentVersion.isEmpty() ? us.currentVersion : env_.hub->services.appVersion;
     if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
@@ -632,9 +716,14 @@ common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     const QString stamp = QStringLiteral("%1%2%3-%4%5%6").arg(t.date.y, 4, 10, QLatin1Char('0')).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute)).arg(two(t.second));
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("mithnah.config-export"));
-    root.insert(QStringLiteral("formatVersion"), 1);
+    // version 2: the same file also carries the own items and the favourites (decision 7); a version 1 reader finds its "config" where it was
+    root.insert(QStringLiteral("formatVersion"), env_.library ? kBackupVersion : 1);
     root.insert(QStringLiteral("exportedAt"), stamp);
     root.insert(QStringLiteral("config"), config::configToJson(env_.config->config()));
+    if (env_.library) {
+        const QJsonObject members = env_.library->backupMembers();
+        for (auto it = members.begin(); it != members.end(); ++it) root.insert(it.key(), it.value());
+    }
     const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (!QFileInfo(dir).isDir()) return common::Result<QString>::failure(codes::kFile, "destination folder missing");
     QString path = dir + QStringLiteral("/mithnah-settings-") + stamp + QStringLiteral(".json");
@@ -643,22 +732,89 @@ common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     return path;
 }
 
+namespace {
+
+/// How the old app read a schemaVersion: JavaScript's Number(x) || 0. A string such as "2" is a version, as in the first-run import.
+double legacyVersion(const QJsonValue& v) {
+    if (v.isDouble()) return v.toDouble();
+    if (!v.isString()) return 0;
+    bool ok = false;
+    const double d = v.toString().trimmed().toDouble(&ok);
+    return ok ? d : 0;
+}
+
+QByteArray readContentFile(const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+QStringList marjaIdsOf(const QByteArray& json) {
+    QStringList ids;
+    const QJsonArray rows = QJsonDocument::fromJson(json).object().value(QStringLiteral("marjas")).toArray();
+    for (const QJsonValue& row : rows) {
+        const QString id = row.toObject().value(QStringLiteral("id")).toString();
+        if (!id.isEmpty()) ids << id;
+    }
+    return ids;
+}
+
+}  // namespace
+
 common::Status SettingsModel::importConfig(const QString& file) {
+    lastNotices_.clear();
     if (const common::Status l = locked(); !l.ok()) return l;
     QFile in(file);
     if (!in.open(QIODevice::ReadOnly)) return fail(codes::kFile, "cannot open the import file");
-    if (in.size() > config::kMaxFileBytes) return fail(codes::kImportTooBig, "import file too large");
-    const QByteArray bytes = in.readAll();
+    const qint64 fileSize = in.size();
+    if (fileSize > kMaxBackupBytes) return fail(codes::kImportTooBig, "import file too large");
+    const QByteArray bytes = in.readAll();   // the file is only ever read
+    in.close();
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(bytes, &pe);
-    if (pe.error != QJsonParseError::NoError || !doc.isObject()) return fail(codes::kImportInvalid, "not a JSON object");
+    if (pe.error != QJsonParseError::NoError || !doc.isObject())
+        return fileSize > config::kMaxFileBytes ? fail(codes::kImportTooBig, "import file too large") : fail(codes::kImportInvalid, "not a JSON object");
     QJsonObject cfg = doc.object();
+    // a settings file alone is small; only a backup with the own items may be larger
+    if (fileSize > config::kMaxFileBytes && !cfg.contains(QStringLiteral("custom"))) return fail(codes::kImportTooBig, "import file too large");
     const QString format = cfg.value(QStringLiteral("format")).toString();
-    if (!format.isEmpty()) {
+    std::optional<library::LibraryService::BackupData> libraryData;
+    Config next;
+    if (format.isEmpty() && !cfg.contains(QStringLiteral("format"))) {
+        // A settings file of the old app has no marker of its own; a bare config of this app has schema 3 and no location/method pair.
+        QJsonObject shaped = cfg;
+        const QJsonValue version = cfg.value(QStringLiteral("schemaVersion"));
+        if (version.isString()) shaped.insert(QStringLiteral("schemaVersion"), legacyVersion(version));
+        if (legacy_import::isLegacyExport(shaped)) {
+            const library::ContentPaths paths = env_.library ? env_.library->paths() : library::defaultContentPaths();
+            const auto cities = legacy_import::CityIndex::fromJson(readContentFile(paths.data(QStringLiteral("cities.json"))));
+            const QStringList marjas = marjaIdsOf(readContentFile(paths.data(QStringLiteral("marjas.json"))));
+            if (!cities.ok() || marjas.isEmpty()) return fail(codes::kImportNoTables, "the city or marja table is missing");
+            // a string version goes in as the number the old app made of it (this copy only: the file itself is never written)
+            const QByteArray forParser = version.isString() ? QJsonDocument(shaped).toJson(QJsonDocument::Compact) : bytes;
+            const auto mapped = legacy_import::importLegacyExport(forParser, {cities.value(), marjas}, env_.config->config());
+            if (!mapped.ok()) {
+                const std::string& code = mapped.error().code;
+                if (code == legacy_import::kErrTooLarge) return fail(codes::kImportTooBig, "import file too large");
+                if (code == legacy_import::kErrFutureSchema) return fail(codes::kImportNewer, "written by a newer version");
+                return fail(codes::kImportInvalid, "not a settings file this app can read");
+            }
+            next = mapped.value().config;
+            for (const legacy_import::Notice& n : mapped.value().notices) lastNotices_ << n.code;
+            return finishImport(std::move(next), std::nullopt);
+        }
+    } else {
         if (format != QLatin1String("mithnah.config-export") && format != QLatin1String("mithnah.config-backup")) return fail(codes::kImportInvalid, "unknown format");
         if (!cfg.value(QStringLiteral("config")).isObject()) return fail(codes::kImportInvalid, "no config member");
+        const int fileVersion = cfg.value(QStringLiteral("formatVersion")).toInt(1);
+        if (fileVersion >= kBackupVersion && env_.library) {
+            // version 2 is one file with all three: a missing or broken member is a broken file, never "restore what is there"
+            auto parsed = library::LibraryService::parseBackupMembers(cfg.value(QStringLiteral("custom")), cfg.value(QStringLiteral("favourites")));
+            if (!parsed.ok()) return fail(codes::kImportInvalid, "the own items or favourites in the file are not valid");
+            libraryData = std::move(parsed).value();
+        }
         cfg = cfg.value(QStringLiteral("config")).toObject();
     }
+    if (QJsonDocument(cfg).toJson(QJsonDocument::Compact).size() > config::kMaxFileBytes) return fail(codes::kImportTooBig, "config too large");
     const std::optional<double> ver = config::schemaVersionOf(cfg);
     if (!ver) return fail(codes::kImportInvalid, "no schemaVersion");
     if (*ver > config::kSchemaVersion) return fail(codes::kImportNewer, "written by a newer version");
@@ -669,13 +825,34 @@ common::Status SettingsModel::importConfig(const QString& file) {
         if (!m.ok()) return fail(codes::kImportOld, "migration failed");
         cfg = m.value();
     }
-    Config next = config::parseConfig(cfg).config;
+    next = config::parseConfig(cfg).config;
+    return finishImport(std::move(next), std::move(libraryData));
+}
+
+common::Status SettingsModel::finishImport(Config next, std::optional<library::LibraryService::BackupData> libraryData) {
     const Config& now = env_.config->config();
     // an import never sends the wall back to the first-run screen, and a lock without a PIN could not be opened again
     if (now.onboardingCompleted) next.onboardingCompleted = true;
     if (env_.secrets->pinState() != security::PinState::Set) next.features.kioskLock = false;
+    // Everything that can be checked is checked before the first write: the file is read and valid (above), both stores of the library and the
+    // config can be saved now.
+    if (!env_.config->isWritable()) return fail(codes::kFile, "the settings cannot be saved now");
+    if (libraryData) {
+        if (const common::Status s = env_.library->canRestoreBackup(); !s.ok()) return s;
+    }
+    // The writes: the own items and favourites first (undone if the next one fails), the config last (it clears the undo list and it is
+    // what the screen shows). A power cut between them leaves the new items beside the old settings; running the import again completes it.
+    std::optional<library::LibraryService::BackupData> before;
+    if (libraryData) {
+        auto done = env_.library->restoreBackup(*libraryData);
+        if (!done.ok()) return done.error();
+        before = std::move(done).value();
+    }
     const auto r = env_.config->replaceAll(next, config::Origin::Import);
-    if (!r.ok()) return common::Status::failure(r.error().code, r.error().message);
+    if (!r.ok()) {
+        if (before) env_.library->putBackBackup(*before);
+        return common::Status::failure(r.error().code, r.error().message);
+    }
     return common::Status();
 }
 

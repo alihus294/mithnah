@@ -29,6 +29,11 @@ public:
     const QString& message() const { return message_; }
     shell::PinPad* pad() { return pad_; }
     void clearPin() { pad_->clear(); }
+    /// The PIN is being checked (off the UI thread, about a second on a weak PC): the keypad and the main button rest, the line says so and
+    /// the panel paints at once, before the caller goes on (the cancel button still works: it is the way out). Off again before the result's
+    /// message is set.
+    void setChecking(bool checking);
+    bool checking() const { return checking_; }
 
     /// Digits, Backspace and Enter. True when the key was used (the owning overlay offers its keys here).
     bool handleKey(QKeyEvent* event);
@@ -55,6 +60,7 @@ private:
     shell::PinPad* pad_;
     Mode mode_ = Mode::Entry;
     QString title_, text_, hint_, message_, primary_;
+    bool checking_ = false;
 };
 
 }  // namespace mithnah::settings

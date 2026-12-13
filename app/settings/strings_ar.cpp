@@ -19,6 +19,7 @@ const Entry kTable[] = {
     {Str::TabBasics, "الأساسية"},
     {Str::TabPrayer, "الصلاة"},
     {Str::TabLocation, "الموقع"},
+    {Str::TabTime, "الوقت"},
     {Str::TabAdvanced, "متقدّم"},
     {Str::Close, "إغلاق"},
     {Str::Cancel, "إلغاء"},
@@ -105,11 +106,7 @@ const Entry kTable[] = {
     {Str::LocDone, "تم حفظ الموقع"},
 
     {Str::Features, "الميزات"},
-    {Str::AutoLaunch, "تشغيل التطبيق مع ويندوز"},
-    {Str::KioskLock, "قفل التطبيق (لا يُغلق بدون PIN)"},
-    {Str::AutoContent, "فتح دعاء اليوم تلقائياً عند الإقلاع"},
-    {Str::Qibla, "عرض اتجاه القبلة"},
-    {Str::Ramadan, "عدّاد الإفطار في رمضان"},
+    {Str::AutoContent, "إظهار بطاقة دعاء اليوم في المكتبة"},
     {Str::ConfigBackup, "النسخ الاحتياطي للإعدادات"},
     {Str::PinHeader, "رمز الحماية (PIN)"},
     {Str::PinStatus, "الحالة"},
@@ -136,22 +133,25 @@ const Entry kTable[] = {
     {Str::UndoToastAction, "تراجع"},
     {Str::UndoDone, "تم التراجع عن التغيير"},
     {Str::BackupHeader, "النسخ الاحتياطي"},
-    {Str::Export, "تصدير الإعدادات إلى ملف"},
-    {Str::Import, "استيراد الإعدادات من ملف"},
+    {Str::Export, "حفظ الإعدادات والأدعية المضافة في ملف"},
+    {Str::Import, "استعادة الإعدادات والأدعية من ملف"},
     {Str::ImportTitle, "استيراد الإعدادات"},
-    {Str::ImportText, "ستحل الإعدادات الموجودة في الملف محل الإعدادات الحالية. هل تريد المتابعة؟"},
+    {Str::ImportText, "ستحل محتويات الملف محل الإعدادات الحالية، والأدعية المضافة، والمفضّلة. هل تريد المتابعة؟"},
     {Str::ImportYes, "نعم، استيراد"},
-    {Str::ExportDone, "تم حفظ الإعدادات في الملف %1"},
+    {Str::ExportDone, "تم حفظ الإعدادات والأدعية المضافة في الملف %1"},
     {Str::ImportDone, "تم استيراد الإعدادات"},
     {Str::ImportInvalid, "الملف ليس نسخة إعدادات صالحة"},
     {Str::ImportNewer, "الملف من نسخة أحدث من التطبيق"},
     {Str::ImportOld, "الملف من نسخة أقدم ولا يمكن استيراده"},
     {Str::ImportTooBig, "حجم الملف كبير جداً"},
+    {Str::ImportNoTables, "تعذّر قراءة ملف التطبيق القديم، فجداول المدن غير موجودة في هذا التثبيت"},
+    {Str::ImportDoneNotes, "تم الاستيراد، وبعض القيم لم تنتقل كما هي، فراجع الإعدادات"},
     {Str::DiagHeader, "التشخيص"},
     {Str::DiagExport, "حفظ ملفات التشخيص على USB"},
     {Str::DiagText, "ملفات تساعد الدعم الفني ولا تحتوي أي رمز سري"},
     {Str::DiagDone, "تم حفظ ملفات التشخيص في %1"},
     {Str::UpdHeader, "تحديث التطبيق"},
+    {Str::UpdAuto, "تحديث التطبيق تلقائياً"},
     {Str::UpdVersion, "الإصدار الحالي: %1"},
     {Str::UpdDisabled, "التحديث غير مُعدّ على هذا الجهاز"},
     {Str::UpdIdle, "لم يُفحص بعد"},
@@ -203,10 +203,26 @@ const Entry kTable[] = {
     {Str::TimeDecline, "لا، اترك الوقت"},
     {Str::TimeApplied, "تم ضبط الوقت"},
 
+    {Str::TimeTabHeader, "تاريخ هذا الجهاز ووقته"},
+    {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟"},
+    {Str::TimeYes, "نعم، صحيحان"},
+    {Str::TimeConfirmedToast, "تم تأكيد التاريخ والوقت"},
+    {Str::TimeFixHeader, "إن كانا خاطئين"},
+    {Str::TimeFixSteps, "اضغط زر ويندوز في لوحة المفاتيح، ثم اكتب «التاريخ والوقت» واضغط Enter، وصحّح التاريخ والوقت، ثم ارجع إلى هذه الشاشة واضغط «نعم، صحيحان»."},
+    {Str::TimeWarnOld, "تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة"},
+    {Str::TimeWarnZone, "منطقة الوقت في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات"},
+    {Str::TimeNoSource, "ساعة التطبيق غير متاحة الآن"},
+    {Str::TimeAm, "ص"},
+    {Str::TimePm, "م"},
+
+    {Str::DiagLastGoodConfig, "النسخة الاحتياطية الثانية للإعدادات لا تُحدَّث الآن، لكن إعداداتك محفوظة"},
+    {Str::DiagLastGoodCustom, "النسخة الاحتياطية الثانية لما أضفتَه من أدعية لا تُحدَّث الآن، لكنه محفوظ"},
+
     {Str::ErrLocked, "الإعدادات مُقفلة"},
     {Str::ErrSave, "تعذّر حفظ التغيير"},
     {Str::ErrTooLong, "النص طويل جداً"},
     {Str::ErrFile, "تعذّر قراءة الملف أو كتابته"},
+    {Str::ErrClock, "تعذّر تأكيد الوقت"},
 
     {Str::KeyUp, "الصف السابق"},
     {Str::KeyDown, "الصف التالي"},
@@ -222,6 +238,16 @@ const Entry kTable[] = {
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));
 
 }  // namespace
+
+QString weekdayName(int weekday0) {
+    static const char* const k[7] = {"الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"};
+    return QString::fromUtf8(k[weekday0 < 0 ? 0 : weekday0 > 6 ? 6 : weekday0]);
+}
+
+QString monthName(int month1) {
+    static const char* const k[12] = {"كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"};
+    return QString::fromUtf8(k[month1 < 1 ? 0 : month1 > 12 ? 11 : month1 - 1]);
+}
 
 QString str(Str id) {
     const int i = static_cast<int>(id);
@@ -240,6 +266,8 @@ QStringList allStrings() {
         s.replace(QStringLiteral("%2"), mithnah::text::toArabicIndic(QStringLiteral("20")));
         out << s;
     }
+    for (int d = 0; d < 7; ++d) out << weekdayName(d);
+    for (int m = 1; m <= 12; ++m) out << monthName(m);
     return out;
 }
 

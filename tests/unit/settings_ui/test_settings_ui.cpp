@@ -1,5 +1,7 @@
 // Work order 4-4, settings: the table-driven "every setting writes its config key" test, the PIN-flow tests (one per defect 1-4 of
 // spec-renderer-2.md), PIN set/change/clear, import/undo/devices/diagnostics/logo/update/time panels, and the string tables.
+#include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,6 +11,16 @@
 #include <QTest>
 
 #include "config/diff.h"
+#include "legacy_import/city_index.h"
+#include "legacy_import/config_v3.h"
+#include "legacy_import/errors.h"
+#include "library/library_service.h"
+#include "shell/secrets_status.h"
+#include "shell/strings_ar.h"
+#include "storage/memory_file_ops.h"
+#include "time/time_source.h"
+#include "time/zone.h"
+#include "wall/wall_strings.h"
 #include "fonts/font_set.h"
 #include "settings/dialogs.h"
 #include "settings/file_chooser.h"
@@ -55,10 +67,86 @@ public:
     common::Status confirmResult;
 };
 
+/// The PIN check runs on a worker (phase 7 rulings 67, 68): the screen shows "checking", then the answer comes back on the UI thread.
+void submitGate(SettingsOverlay* s, const QString& pin) {
+    s->submitGatePin(pin);
+    QTRY_VERIFY_WITH_TIMEOUT(!s->gatePanel()->checking(), 20000);
+}
+void submitDialog(PinFlowDialog* d, const QString& pin) {
+    d->submit(pin);
+    QTRY_VERIFY_WITH_TIMEOUT(!d->panel()->checking(), 20000);
+}
+
+QString writeFileAt(const QString& path, const QByteArray& bytes) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return QString();
+    file.write(bytes);
+    return path;
+}
+
+/// The content folder of the repository: its data/cities.json and data/marjas.json are what the old-app import reads.
+library::ContentPaths repoContent() {
+    library::ContentPaths p;
+    p.dir = QStringLiteral(MITHNAH_CONTENT_DIR);
+    return p;
+}
+
+QString legacyFixture(const char* name) { return QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/prayer-config/") + QString::fromLatin1(name); }
+
+time::Zone baghdad() {
+    common::Result<time::Zone> z = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+    if (!z.ok()) qFatal("zone");
+    return std::move(z).value();
+}
+
+common::UtcMs utcAt(int y, int m, int d, int hh, int mi) {
+    common::CivilDateTime f;
+    f.date = common::CivilDate{y, m, d};
+    f.hour = hh;
+    f.minute = mi;
+    return common::utcMsFromUtcFields(f);
+}
+
+/// Every byte of every file under `dir` (the data folder), to look for something that must be nowhere.
+QByteArray everythingUnder(const QString& dir) {
+    QByteArray all;
+    QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) { QFile f(it.next()); if (f.open(QIODevice::ReadOnly)) all += f.readAll(); }
+    return all;
+}
+
 QByteArray readAll(const QString& path) {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
+
+struct BackupRig {
+    SettingsFixture f;
+    QTemporaryDir out;
+    library::LibraryService* lib = nullptr;
+    void start(storage::FileOps* ops = nullptr) {
+        f.startSettingsWithLibrary(repoContent(), ops);
+        lib = library::LibraryService::find(&f.win());
+    }
+    QString addItem(int tab, const char* title) {
+        const auto r = lib->addCustom(tab, QString::fromUtf8(title), QStringLiteral("مصدر"), QStringLiteral("نص الدعاء"));
+        if (!r.ok()) qFatal("add");
+        return r.value().id;
+    }
+    void favouriteFirstOwn(int tab) {
+        for (const library::Row& r : lib->rows(tab, QString()))
+            if (r.customTab >= 0) {
+                if (!lib->isFavourite(r)) QVERIFY(lib->toggleFavourite(r).ok());
+                return;
+            }
+    }
+    QStringList titles(int tab) {
+        QStringList t;
+        for (const content::CustomItem& i : lib->custom().items(static_cast<content::CustomTab>(tab))) t << i.title;
+        return t;
+    }
+};
+
 
 }  // namespace
 
@@ -148,7 +236,8 @@ private slots:
             for (const QString& k : d.leafKeys) covered.insert(k);
             ++ran;
         }
-        QVERIFY(ran >= 24);
+        QCOMPARE(ran, static_cast<int>(SettingsModel::definitions().size()));   // every one of them, none skipped
+        QVERIFY(ran >= 20);
     }
 
     void settingsAndOtherScreensTogetherCoverEveryLeafKey() {
@@ -160,14 +249,105 @@ private slots:
         const QStringList special = {QStringLiteral("imamList"), QStringLiteral("location.lat"), QStringLiteral("location.lng"), QStringLiteral("zone"),
                                      QStringLiteral("locationSource"), QStringLiteral("locationFixedAt"), QStringLiteral("onboardingCompleted")};
         const QStringList noUi = {QStringLiteral("madhab"), QStringLiteral("fiqh"), QStringLiteral("marja"), QStringLiteral("locationAccuracyMeters"),
-                                  QStringLiteral("maghribDelayMinutes"), QStringLiteral("hideAsr"), QStringLiteral("hideIsha")};
-        // Ordered but not built yet: PHASE7-ORDERS wave 3 (U2) adds the row. The check below fails once it exists, so this line goes with it.
-        const QStringList pending = {QStringLiteral("update.auto")};
-        for (const QString& k : pending) QVERIFY2(!covered.contains(k), qPrintable(k + QStringLiteral(" has a row now: remove it from pending")));
+                                  QStringLiteral("maghribDelayMinutes"), QStringLiteral("hideAsr"), QStringLiteral("hideIsha"),
+                                  // decision 3: reserved keys of schema 3, inert, no row on the wall or the phone page
+                                  QStringLiteral("features.autoLaunch"), QStringLiteral("features.kioskLock"), QStringLiteral("features.qiblaDisplay"),
+                                  QStringLiteral("features.ramadanCountdown")};
+        QVERIFY2(covered.contains(QStringLiteral("update.auto")), "decision 4: the automatic update has its row");
         QStringList missing;
         for (const QString& k : config::allLeafKeys())
-            if (!covered.contains(k) && !special.contains(k) && !noUi.contains(k) && !pending.contains(k)) missing << k;
+            if (!covered.contains(k) && !special.contains(k) && !noUi.contains(k)) missing << k;
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QLatin1Char(' '))));
+    }
+
+    // The screen registers its keys with FeatureHost::addHelpSource; the registered table is the table of the live screen.
+    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
+        SettingsFixture f;
+        f.startSettings();
+        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
+        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& src) { return src.overlayId == QLatin1String(shell::ids::kSettings); });
+        QVERIFY(it != sources.end());
+        QCOMPARE(it->title, str(Str::Title));
+        const shell::KeyMap* registered = it->map();
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->keyMap());
+        QVERIFY(registered && !registered->isEmpty());
+        QCOMPARE(registered->bindings().size(), s->keyMap()->bindings().size());
+        for (int i = 0; i < registered->bindings().size(); ++i) {
+            QCOMPARE(registered->bindings()[i].key, s->keyMap()->bindings()[i].key);
+            QCOMPARE(registered->bindings()[i].action, s->keyMap()->bindings()[i].action);
+            QCOMPARE(registered->bindings()[i].descriptionAr, s->keyMap()->bindings()[i].descriptionAr);
+        }
+    }
+
+    // Decision 3: the four toggles are gone from the screen and from the model; the reserved keys keep their values untouched.
+    void decision3_theFourTogglesHaveNoRowAndTheirKeysStayReserved() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        for (const char* gone : {"feature.autoLaunch", "feature.kioskLock", "feature.qiblaDisplay", "feature.ramadanCountdown"}) {
+            for (int t = 0; t < kTabCount; ++t)
+                for (const Row& r : m.rows(static_cast<Tab>(t))) QVERIFY2(r.id != QLatin1String(gone), gone);
+            QVERIFY(!m.toggle(QString::fromLatin1(gone)).ok());
+        }
+        const config::Features before = f.cfg().config().features;
+        QVERIFY(m.toggle(QStringLiteral("feature.autoContentToday")).ok());
+        QCOMPARE(f.cfg().config().features.autoLaunch, before.autoLaunch);
+        QCOMPARE(f.cfg().config().features.kioskLock, before.kioskLock);
+        QCOMPARE(f.cfg().config().features.qiblaDisplay, before.qiblaDisplay);
+        QCOMPARE(f.cfg().config().features.ramadanCountdown, before.ramadanCountdown);
+        // the one that stays says what it does, in plain words
+        const Row* r = m.findRow(QStringLiteral("feature.autoContentToday"));
+        QVERIFY(r);
+        QCOMPARE(r->label, QStringLiteral("إظهار بطاقة دعاء اليوم في المكتبة"));
+    }
+
+    // Decision 4: one row for the automatic update, on by default, writing exactly update.auto.
+    void decision4_oneRowForTheAutomaticUpdate() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        int n = 0;
+        bool on = false;
+        for (const Row& r : m.rows(Tab::Advanced))
+            if (r.id == QLatin1String("update.auto")) {
+                ++n;
+                QCOMPARE(r.kind, RowKind::Toggle);
+                on = r.on;
+            }
+        QCOMPARE(n, 1);
+        QVERIFY2(on, "the default is on");
+        ChangeLog log(f.cfg());
+        QVERIFY(m.toggle(QStringLiteral("update.auto")).ok());
+        QVERIFY(!f.cfg().config().updateAuto);
+        QCOMPARE(log.lastKeys(), QStringList{QStringLiteral("update.auto")});
+        QVERIFY(m.toggle(QStringLiteral("update.auto")).ok());
+        QVERIFY(f.cfg().config().updateAuto);
+    }
+
+    // The orders: the list shows the last ten changes (it showed five).
+    void undoListShowsTenChanges() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsModel m(f.env());
+        m.unlock();
+        int made = 0;
+        for (const char* k : config::kPrayerKeys) {
+            QVERIFY(m.setStep(QStringLiteral("adjust.") + QString::fromLatin1(k), 3 + made).ok());
+            ++made;
+        }
+        QVERIFY(m.setChoice(QStringLiteral("clockFormat"), QStringLiteral("24")).ok());
+        QVERIFY(m.setChoice(QStringLiteral("textSize"), QStringLiteral("large")).ok());
+        QVERIFY(m.toggle(QStringLiteral("feature.maghribPivot")).ok());
+        QVERIFY(m.toggle(QStringLiteral("feature.announcementBanner")).ok());
+        QVERIFY(m.toggle(QStringLiteral("update.auto")).ok());
+        QVERIFY(f.cfg().undoList().size() >= 10);
+        int items = 0;
+        for (const Row& r : m.rows(Tab::Advanced))
+            if (r.id.startsWith(QLatin1String("undo.item."))) ++items;
+        QCOMPARE(items, 10);
     }
 
     void imamListWritesItsKeysAndRemovingTheCurrentImamMovesOn() {
@@ -252,15 +432,15 @@ private slots:
         QVERIFY(s);
         QVERIFY(s->isLocked());
         QVERIFY(s->currentRows().isEmpty());
-        s->submitGatePin(QStringLiteral("1357"));
+        submitGate(s, QStringLiteral("1357"));
         QVERIFY(s->isLocked());
         QVERIFY(s->currentRows().isEmpty());
         QVERIFY2(!s->gateStatus().message.isEmpty(), "a wrong PIN says why");
         // the model refuses writes before the gate opened it, whatever the caller does
-        QVERIFY(!s->model()->toggle(QStringLiteral("feature.qiblaDisplay")).ok());
-        QCOMPARE(s->model()->toggle(QStringLiteral("feature.qiblaDisplay")).error().code, std::string(codes::kLocked));
+        QVERIFY(!s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
+        QCOMPARE(s->model()->toggle(QStringLiteral("feature.maghribPivot")).error().code, std::string(codes::kLocked));
         QVERIFY(!s->model()->importConfig(QStringLiteral("/nonexistent.json")).ok());
-        s->submitGatePin(QStringLiteral("2468"));
+        submitGate(s, QStringLiteral("2468"));
         QVERIFY(!s->isLocked());
         QVERIFY(!s->currentRows().isEmpty());
     }
@@ -270,12 +450,12 @@ private slots:
         f.startSettings();
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
         SettingsOverlay* s = f.openSettings();
-        for (int i = 0; i < 8; ++i) s->submitGatePin(QStringLiteral("1111"));
+        for (int i = 0; i < 8; ++i) submitGate(s, QStringLiteral("1111"));
         QVERIFY(s->isLocked());
-        s->submitGatePin(QStringLiteral("2468"));  // the right one during the lockout: still no
+        submitGate(s, QStringLiteral("2468"));  // the right one during the lockout: still no
         QVERIFY(s->isLocked());
         f.clock.advanceMs(60LL * 60 * 1000);       // the lockout is over
-        s->submitGatePin(QStringLiteral("2468"));
+        submitGate(s, QStringLiteral("2468"));
         QVERIFY(!s->isLocked());
     }
 
@@ -291,7 +471,7 @@ private slots:
         }
         // ten probes did not use up the attempts: the right PIN still opens it
         SettingsOverlay* s = f.openSettings();
-        s->submitGatePin(QStringLiteral("2468"));
+        submitGate(s, QStringLiteral("2468"));
         QVERIFY(!s->isLocked());
         f.ov().closeTop();
         // no grant survives a close: opened again, the gate asks again
@@ -313,8 +493,13 @@ private slots:
         QVERIFY2(s->isLocked(), "an unreadable secrets store must not open settings");
         QVERIFY(s->currentRows().isEmpty());
         QVERIFY(s->gateStatus().kind != GateStatus::Kind::Open);
-        s->submitGatePin(QStringLiteral("1234"));
+        // the reason is asked of the store without any PIN attempt (the old authorize(QString()) could count an empty PIN as wrong)
+        const QString reason = shell::secretsUnavailableMessage(&f.secrets());
+        QVERIFY(!reason.isEmpty());
+        QCOMPARE(s->gateStatus().message, reason);
+        submitGate(s, QStringLiteral("1234"));
         QVERIFY(s->isLocked());
+        QCOMPARE(s->gateStatus().message, reason);
     }
 
     void gateWorksWithRealKeys() {
@@ -327,7 +512,7 @@ private slots:
         QVERIFY(s->isLocked());
         f.typeAscii(QStringLiteral("2468"));
         f.key(Qt::Key_Return);
-        QVERIFY(!s->isLocked());
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
         f.key(Qt::Key_Escape);
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
     }
@@ -411,8 +596,8 @@ private slots:
         s->activateRow(QStringLiteral("pin.set"));
         auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
         QVERIFY(d);
-        d->submit(QStringLiteral("2468"));
-        d->submit(QStringLiteral("2468"));
+        submitDialog(d, QStringLiteral("2468"));
+        submitDialog(d, QStringLiteral("2468"));
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
     }
 
@@ -423,7 +608,7 @@ private slots:
         f.startSettings();
         SettingsModel m(f.env());
         m.unlock();
-        QVERIFY(m.toggle(QStringLiteral("feature.qiblaDisplay")).ok());  // an undoable change exists
+        QVERIFY(m.toggle(QStringLiteral("feature.maghribPivot")).ok());  // an undoable change exists
         PinFlow set(&f.secrets(), PinFlow::Kind::Set);
         set.submit(QStringLiteral("2468"));
         set.submit(QStringLiteral("2468"));
@@ -456,14 +641,14 @@ private slots:
         QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("من الهاتف"); }, config::Origin::Phone).ok());
         QVERIFY(f.win().toasts()->currentKey() != QStringLiteral("settings.undo"));
         SettingsOverlay* s = f.openSettings();
-        QVERIFY(s->model()->toggle(QStringLiteral("feature.qiblaDisplay")).ok());
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
         QCOMPARE(f.win().toasts()->currentKey(), QStringLiteral("settings.undo"));
         f.win().toasts()->dismissCurrent();
         // a phone edit while the screen is open: no new toast
         QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("آخر"); }, config::Origin::Phone).ok());
         QVERIFY(!f.win().toasts()->isShowing());
         // the toast goes away with the screen
-        QVERIFY(s->model()->toggle(QStringLiteral("feature.qiblaDisplay")).ok());
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
         QVERIFY(f.win().toasts()->isShowing());
         f.ov().closeTop();
         QVERIFY(!f.win().toasts()->isShowing());
@@ -647,7 +832,6 @@ private slots:
         };
         QCOMPARE(m.importConfig(write("a.json", "not json")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(write("b.json", "{\"schemaVersion\": 99}")).error().code, std::string(codes::kImportNewer));
-        QCOMPARE(m.importConfig(write("c.json", "{\"mosqueName\": \"x\"}")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(write("d.json", "[1,2]")).error().code, std::string(codes::kImportInvalid));
         QCOMPARE(m.importConfig(QStringLiteral("/no/such/file.json")).error().code, std::string(codes::kFile));
         QCOMPARE(m.importConfig(write("e.json", QByteArray(config::kMaxFileBytes + 10, ' '))).error().code, std::string(codes::kImportTooBig));
@@ -876,6 +1060,527 @@ private slots:
         d->choose(jsonRow);
         QCOMPARE(picked, root.path() + QStringLiteral("/a.json"));
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kFiles)));
+    }
+
+    // ---- ruling 4, 67, 68: the PIN check runs off the UI thread; the screen shows "checking" first ------------------------------------------
+
+    void gateShowsCheckingFirstThenTheAnswerAndIgnoresASecondEnter() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(!s->gatePanel()->checking());
+        s->submitGatePin(QStringLiteral("2468"));
+        QVERIFY2(s->gatePanel()->checking(), "the answer is not there yet: the screen says it is checking");
+        QVERIFY(s->isLocked());
+        QCOMPARE(s->gatePanel()->message(), shell::strings::pinChecking());
+        s->submitGatePin(QStringLiteral("1111"));   // a second Enter while the first is out does nothing (it would count a wrong attempt)
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
+        QVERIFY(!s->gatePanel()->checking());
+        QCOMPARE(f.secrets().pinLockedForMs(), 0);
+    }
+
+    void closingTheScreenWhileCheckingDropsALateGrant() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        s->submitGatePin(QStringLiteral("2468"));
+        QVERIFY(s->gatePanel()->checking());
+        f.ov().closeTop();
+        QTest::qWait(1500);   // the worker finishes; its answer must not open or rebuild a closed screen
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        QVERIFY(s->isLocked());
+        QVERIFY(!s->gatePanel()->checking());
+        SettingsOverlay* again = f.openSettings();
+        QVERIFY2(again->isLocked(), "no grant survives a close");
+    }
+
+    void aWrongPinAfterCheckingSaysHowManyAttemptsAreLeft() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        submitGate(s, QStringLiteral("1357"));
+        QVERIFY(s->isLocked());
+        QVERIFY(!s->gateStatus().message.isEmpty());
+        QCOMPARE(s->gatePanel()->message(), s->gateStatus().message);
+    }
+
+    void overtakenAndBusyChecksHaveTheirOwnWords() {
+        security::PinResult again;
+        again.outcome = security::PinOutcome::TryAgain;
+        QCOMPARE(messageForPinResult(again), shell::strings::pinCheckAgain());
+        security::PinResult busy;
+        busy.outcome = security::PinOutcome::Busy;
+        QCOMPARE(messageForPinResult(busy), shell::strings::pinCheckBusy());
+    }
+
+    void pinFlowDialogShowsCheckingWhileTheCurrentPinIsChecked() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        submitGate(s, QStringLiteral("2468"));
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("pin.change"));
+        auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->submit(QStringLiteral("2468"));
+        QVERIFY2(d->panel()->checking(), "checking is shown before the slow part");
+        QTRY_VERIFY_WITH_TIMEOUT(!d->panel()->checking(), 20000);
+        submitDialog(d, QStringLiteral("1357"));
+        submitDialog(d, QStringLiteral("1357"));
+        QCOMPARE(f.secrets().authorize(QStringLiteral("1357")).granted(), true);
+    }
+
+    void closingThePinFlowWhileCheckingChangesNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        submitGate(s, QStringLiteral("2468"));
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("pin.clear"));
+        auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->submit(QStringLiteral("2468"));
+        f.ov().closeTop();
+        QTest::qWait(1500);
+        QCOMPARE(f.secrets().pinState(), security::PinState::Set);
+    }
+
+    // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
+
+    void timeTabHasTheNameTheWallWarningGives() {
+        QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
+        QCOMPARE(kTabCount, 5);
+        QCOMPARE(static_cast<int>(Tab::Time), 3);   // between the location and the advanced tab
+        QVERIFY(wall::strings::clockDateWarning().contains(str(Str::TabTime)));
+    }
+
+    void timeTabShowsThePcClockAndOneYesButton() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        const Row* clock = nullptr;
+        const Row* yes = nullptr;
+        int questions = 0;
+        for (const Row& r : rows) {
+            if (r.id == QLatin1String("time.clock")) clock = &r;
+            if (r.id == QLatin1String("time.confirm")) yes = &r;
+            if (r.id == QLatin1String("time.question")) ++questions;
+        }
+        QVERIFY(clock && yes);
+        QCOMPARE(clock->kind, RowKind::Clock);
+        QVERIFY2(clock->label.contains(QStringLiteral("٢٠٢٥")) && clock->value.contains(QStringLiteral("٥٣")), qPrintable(clock->label + clock->value));
+        QCOMPARE(yes->label, str(Str::TimeYes));
+        QCOMPARE(questions, 1);
+        int buttons = 0;
+        for (const Row& r : rows) buttons += r.kind == RowKind::Action ? 1 : 0;
+        QCOMPARE(buttons, 1);
+        QVERIFY(!clock->focusable());
+    }
+
+    void timeTabReadsTheClockOnEntryAndEveryMinuteNotWhileShowing() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QString first = s->currentRows().at(1).value;
+        f.clock.advanceMs(3600LL * 1000);
+        for (int i = 0; i < 3; ++i) (void)s->currentRows();   // building the rows again (painting does) reads nothing
+        s->grab();
+        QCOMPARE(s->currentRows().at(1).value, first);
+        s->refreshClock();   // the minute timer's job
+        QVERIFY(s->currentRows().at(1).value != first);
+        s->setTab(Tab::Basics);
+        f.clock.advanceMs(3600LL * 1000);
+        s->setTab(Tab::Time);   // entering the tab reads again
+        QVERIFY(s->currentRows().at(1).value != first);
+    }
+
+    void timeTabYesAcknowledgesTheClockAndClearsTheWarning() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});   // a time already shown that lies ahead of this clock
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        auto has = [&](const char* id) {
+            for (const Row& r : s->currentRows())
+                if (r.id == QLatin1String(id)) return true;
+            return false;
+        };
+        QVERIFY2(has("time.warn"), "a clock behind the last time shown is said to be wrong");
+        s->activateRow(QStringLiteral("time.confirm"));
+        QVERIFY2(!has("time.warn"), "after the yes the warning is gone");
+        QCOMPARE(store.lastSeen()->ms, f.clock.read().utc.ms);
+        QVERIFY(f.win().toasts()->isShowing());
+    }
+
+    void timeTabWithoutAClockSaysSoAndNeverCrashes() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        bool none = false, confirm = false;
+        for (const Row& r : s->currentRows()) {
+            none = none || r.id == QLatin1String("time.none");
+            confirm = confirm || r.id == QLatin1String("time.confirm");
+        }
+        QVERIFY(none && !confirm);
+        s->activateRow(QStringLiteral("time.confirm"));   // nothing to do, nothing breaks
+        s->grab();
+    }
+
+    void downArrowPastTheLastButtonScrollsToTheStepsAndUpComesBack() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);   // the clock, the question and the yes button are all in view when the tab opens
+        f.key(Qt::Key_Down);               // the yes button is the only control: past it the list scrolls to the steps
+        s->grab();
+        QVERIFY2(s->scrollOffset() > 0, "the steps to fix the Windows clock are reached with the arrow keys");
+        f.key(Qt::Key_Up);
+        s->grab();
+        QCOMPARE(s->scrollOffset(), 0);
+    }
+
+    void timeTabHasTheStepsToFixTheWindowsClockInPlainWords() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        bool steps = false;
+        for (const Row& r : s->currentRows())
+            if (r.id == QLatin1String("time.fix")) steps = r.hint == str(Str::TimeFixSteps) && !r.hint.isEmpty();
+        QVERIFY(steps);
+    }
+
+    // ---- diagnostics: the second copy that cannot be kept ------------------------------------------------------------------------------------
+
+    void diagnosticsSaysInWordsWhenTheSecondCopyOfTheSettingsIsStuck() {
+        SettingsFixture clean;
+        clean.startSettings();
+        {
+            SettingsModel m(clean.env());
+            m.unlock();
+            for (const Row& r : m.rows(Tab::Advanced)) QVERIFY2(!r.id.startsWith(QLatin1String("diag.lastgood")), qPrintable(r.id));
+        }
+        SettingsFixture f;
+        f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) { QDir().mkpath(dir + QStringLiteral("/config.json.last-good")); });
+        f.hub = f.win().findChild<SettingsHub*>();
+        QVERIFY(!f.cfg().lastGoodIssue().isEmpty());
+        SettingsModel m(f.env());
+        m.unlock();
+        const Row* row = nullptr;
+        const QVector<Row> rows = m.rows(Tab::Advanced);
+        for (const Row& r : rows)
+            if (r.id == QLatin1String("diag.lastgood.config")) row = &r;
+        QVERIFY(row);
+        QCOMPARE(row->hint, str(Str::DiagLastGoodConfig));
+        QVERIFY2(!row->hint.contains(f.cfg().lastGoodIssue()) && !row->hint.contains(QLatin1Char('.')), "a sentence, not a code");
+        QVERIFY(row->danger);
+    }
+
+    void diagnosticsSaysInWordsWhenTheSecondCopyOfTheOwnItemsIsStuck() {
+        SettingsFixture f;
+        testutil::g_libraryPaths = repoContent();
+        f.start({{"library", &testutil::wireTestLibrary}, {"settings", &mithnah::app::registerFeature_settings}},
+                [](const QString& dir) { QDir().mkpath(dir + QStringLiteral("/custom-content.json.last-good")); });
+        f.hub = f.win().findChild<SettingsHub*>();
+        library::LibraryService::find(&f.win())->ensureLoaded();
+        QVERIFY(!library::LibraryService::find(&f.win())->custom().lastGoodIssue().isEmpty());
+        SettingsModel m(f.env());
+        m.unlock();
+        bool found = false, configRow = false;
+        for (const Row& r : m.rows(Tab::Advanced)) {
+            if (r.id == QLatin1String("diag.lastgood.custom")) {
+                found = true;
+                QCOMPARE(r.hint, str(Str::DiagLastGoodCustom));
+            }
+            configRow = configRow || r.id == QLatin1String("diag.lastgood.config");
+        }
+        QVERIFY(found);
+        QVERIFY(!configRow);
+    }
+
+    // ---- decision 5, ruling 18: a settings file of the old app ----------------------------------------------------------------------------------
+
+    void oldAppSettingsFileImportsThroughTheFirstRunMappingAndIsNeverTouched() {
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent());
+        SettingsModel m(f.env());
+        m.unlock();
+        QTemporaryDir d;
+        const QByteArray src = readAll(legacyFixture("typical-v2.input.json"));
+        QVERIFY(src.contains("settingsPinHash"));
+        const QString file = writeFileAt(d.path() + QStringLiteral("/old.json"), src);
+        const QStringList listing = QDir(d.path()).entryList(QDir::Files);
+        const config::Config before = f.cfg().config();
+        QVERIFY(m.importConfig(file).ok());
+        // what the first-run import makes of the same bytes
+        const auto cities = legacy_import::CityIndex::fromJson(readAll(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
+        QVERIFY(cities.ok());
+        QJsonArray marjaRows = QJsonDocument::fromJson(readAll(QStringLiteral(MITHNAH_CONTENT_DIR "/data/marjas.json"))).object().value(QStringLiteral("marjas")).toArray();
+        QStringList marjas;
+        for (const QJsonValue& v : marjaRows) marjas << v.toObject().value(QStringLiteral("id")).toString();
+        const auto expected = legacy_import::importLegacyExport(src, {cities.value(), marjas}, before);
+        QVERIFY(expected.ok());
+        const config::Config& got = f.cfg().config();
+        QCOMPARE(got.mosqueName, expected.value().config.mosqueName);
+        QCOMPARE(got.mosqueName, QStringLiteral("حسينية الإمام الحسن"));
+        QCOMPARE(got.adjustmentsMinutes, expected.value().config.adjustmentsMinutes);
+        QCOMPARE(got.method, expected.value().config.method);
+        QCOMPARE(got.updateAuto, before.updateAuto);   // unknown to the old app: this wall's choice stays
+        // the old app's PIN hash is nowhere: not in the config, the data folder, the logs, nor the notices
+        QVERIFY(!everythingUnder(f.dir.path()).contains("67d27b6b"));
+        QVERIFY(!everythingUnder(f.dir.path()).contains("settingsPinHash"));
+        QVERIFY(!f.secrets().authorize(QStringLiteral("0000")).granted() || f.secrets().pinState() == security::PinState::NotSet);
+        QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);   // the file's PIN did not become this wall's PIN
+        QVERIFY(m.lastImportNotices().contains(QString::fromLatin1(legacy_import::kNoticeKioskLockOff)));
+        for (const QString& n : m.lastImportNotices()) QVERIFY(!n.contains(QStringLiteral("67d27b6b")));
+        // the user's file: same bytes, nothing beside it
+        QCOMPARE(readAll(file), src);
+        QCOMPARE(QDir(d.path()).entryList(QDir::Files), listing);
+    }
+
+    void oldAppFileWithAStringSchemaVersionIsAccepted() {
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent());
+        SettingsModel m(f.env());
+        m.unlock();
+        QTemporaryDir d;
+        const QByteArray src = readAll(legacyFixture("schema-string.input.json"));
+        QVERIFY(QJsonDocument::fromJson(src).object().value(QStringLiteral("schemaVersion")).isString());
+        // the gap in core, kept visible: isLegacyExport() wants a JSON number, the first-run import (JS Number()) accepts the string
+        if (legacy_import::isLegacyExport(QJsonDocument::fromJson(src).object()))
+            qInfo("core now accepts a string schemaVersion: the copy made in SettingsModel::importConfig can go");
+        const QString file = writeFileAt(d.path() + QStringLiteral("/s.json"), src);
+        const common::Status st = m.importConfig(file);
+        QVERIFY2(st.ok(), st.ok() ? "" : st.error().code.c_str());
+        QCOMPARE(readAll(file), src);
+    }
+
+    void oldAppFileFromTheFutureOrWithoutTablesIsRefusedAndChangesNothing() {
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent());
+        SettingsModel m(f.env());
+        m.unlock();
+        QTemporaryDir d;
+        const config::Config before = f.cfg().config();
+        // an old-shaped file that claims a schema of the future (the fixture's own "3" is this app's schema, so it is made 99 here)
+        QJsonObject fromTheFuture = QJsonDocument::fromJson(readAll(legacyFixture("typical-v2.input.json"))).object();
+        fromTheFuture.insert(QStringLiteral("schemaVersion"), 99);
+        const QString future = writeFileAt(d.path() + QStringLiteral("/f.json"), QJsonDocument(fromTheFuture).toJson());
+        const common::Status st = m.importConfig(future);
+        QVERIFY(!st.ok());
+        QCOMPARE(st.error().code, std::string(codes::kImportNewer));
+        QCOMPARE(f.cfg().config(), before);
+        // an install without its city table cannot read an old file: said in its own words, nothing changes
+        SettingsFixture g;
+        library::ContentPaths none;
+        none.dir = d.path() + QStringLiteral("/no-content");
+        g.startSettingsWithLibrary(none);
+        SettingsModel m2(g.env());
+        m2.unlock();
+        const config::Config before2 = g.cfg().config();
+        const common::Status st2 = m2.importConfig(writeFileAt(d.path() + QStringLiteral("/o.json"), readAll(legacyFixture("typical-v2.input.json"))));
+        QVERIFY(!st2.ok());
+        QCOMPARE(st2.error().code, std::string(codes::kImportNoTables));
+        QCOMPARE(g.cfg().config(), before2);
+    }
+
+    void importOfAnOldFileSaysSoWhenSomeValuesDidNotComeOverUnchanged() {
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent());
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        QTemporaryDir d;
+        const QString file = writeFileAt(d.path() + QStringLiteral("/old.json"), readAll(legacyFixture("typical-v2.input.json")));
+        QVERIFY(s->model()->importConfig(file).ok());
+        QVERIFY(!s->model()->lastImportNotices().isEmpty());
+        QVERIFY(!str(Str::ImportDoneNotes).isEmpty());
+    }
+
+    // ---- decision 7: the backup is one file with the settings, the own items and the favourites -------------------------------------------------
+
+    void backupIsOneFileWithTheSettingsTheOwnItemsAndTheFavouritesAndNoSecret() {
+        BackupRig r;
+        r.start();
+        QVERIFY(r.f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        r.addItem(0, "دعاء خاص");
+        r.addItem(1, "زيارة خاصة");
+        r.favouriteFirstOwn(0);
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        QCOMPARE(QDir(r.out.path()).entryList(QDir::Files).size(), 1);   // ONE file
+        const QByteArray bytes = readAll(path.value());
+        const QJsonObject o = QJsonDocument::fromJson(bytes).object();
+        QCOMPARE(o.value(QStringLiteral("formatVersion")).toInt(), 2);
+        QVERIFY(o.value(QStringLiteral("config")).isObject());
+        QCOMPARE(o.value(QStringLiteral("custom")).toObject().value(QStringLiteral("duas")).toArray().size(), 1);
+        QCOMPARE(o.value(QStringLiteral("custom")).toObject().value(QStringLiteral("ziyarat")).toArray().size(), 1);
+        QCOMPARE(o.value(QStringLiteral("favourites")).toArray().size(), 1);
+        QCOMPARE(o.value(QStringLiteral("custom")).toObject().value(QStringLiteral("duas")).toArray().at(0).toObject().value(QStringLiteral("title_ar")).toString(),
+                 QStringLiteral("دعاء خاص"));
+        const QByteArray low = bytes.toLower();
+        for (const char* secret : {"pin", "token", "secret", "hash", "salt"}) QVERIFY2(!low.contains(secret), secret);
+    }
+
+    void restoreBringsBackAllThreeAtOnce() {
+        BackupRig r;
+        r.start();
+        r.addItem(0, "الأول");
+        r.favouriteFirstOwn(0);
+        SettingsModel m(r.f.env());
+        m.unlock();
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("مسجد النسخة")).ok());
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        // after the backup: everything changes
+        QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("بعدها")).ok());
+        for (const library::Row& row : r.lib->rows(0, QString()))
+            if (row.customTab >= 0) {
+                QVERIFY(r.lib->isFavourite(row));
+                QVERIFY(r.lib->toggleFavourite(row).ok());
+                QVERIFY(r.lib->removeCustom(0, row.storeId).ok());
+            }
+        r.addItem(0, "الثاني");
+        QVERIFY(m.importConfig(path.value()).ok());
+        QCOMPARE(r.f.cfg().config().mosqueName, QStringLiteral("مسجد النسخة"));
+        QCOMPARE(r.titles(0), QStringList{QStringLiteral("الأول")});
+        QCOMPARE(r.lib->prefs().favourites.size(), 1);
+        QVERIFY2(r.f.cfg().undoList().isEmpty(), "an import is not undone one change at a time");
+    }
+
+    void aBackupWithABrokenMemberChangesNothing() {
+        BackupRig r;
+        r.start();
+        r.addItem(0, "باقٍ");
+        SettingsModel m(r.f.env());
+        m.unlock();
+        const auto path = m.exportConfig(r.out.path());
+        QVERIFY(path.ok());
+        const QJsonObject good = QJsonDocument::fromJson(readAll(path.value())).object();
+        const config::Config before = r.f.cfg().config();
+        auto tryFile = [&](const char* name, const QJsonObject& o) {
+            const QString p = writeFileAt(r.out.path() + QLatin1Char('/') + QLatin1String(name), QJsonDocument(o).toJson());
+            const common::Status st = m.importConfig(p);
+            QVERIFY2(!st.ok(), name);
+            QCOMPARE(QString::fromStdString(st.error().code), QString::fromLatin1(codes::kImportInvalid));
+            QCOMPARE(r.f.cfg().config(), before);
+            QCOMPARE(r.titles(0), QStringList{QStringLiteral("باقٍ")});
+        };
+        QJsonObject noFav = good;
+        noFav.remove(QStringLiteral("favourites"));
+        tryFile("nofav.json", noFav);
+        QJsonObject noCustom = good;
+        noCustom.remove(QStringLiteral("custom"));
+        tryFile("nocustom.json", noCustom);
+        QJsonObject badItem = good;
+        QJsonObject c = badItem.value(QStringLiteral("custom")).toObject();
+        QJsonArray duas = c.value(QStringLiteral("duas")).toArray();
+        QJsonObject it = duas.at(0).toObject();
+        it.insert(QStringLiteral("title_ar"), QString());   // an item with no title
+        duas.replace(0, it);
+        c.insert(QStringLiteral("duas"), duas);
+        badItem.insert(QStringLiteral("custom"), c);
+        tryFile("badItem.json", badItem);
+        QJsonObject tooMany = good;
+        QJsonObject c2 = tooMany.value(QStringLiteral("custom")).toObject();
+        QJsonArray many;
+        for (int i = 0; i < 101; ++i) many.append(QJsonObject{{"id", QStringLiteral("x%1").arg(i)}, {"title_ar", QStringLiteral("ت")}, {"source", QString()}, {"body", QStringLiteral("ن")}});
+        c2.insert(QStringLiteral("duas"), many);
+        tooMany.insert(QStringLiteral("custom"), c2);
+        tryFile("many.json", tooMany);
+        QJsonObject badFav = good;
+        badFav.insert(QStringLiteral("favourites"), QJsonArray{1, 2});
+        tryFile("badfav.json", badFav);
+    }
+
+    void aBackupOfAnOlderKindOnlyReplacesTheSettings() {
+        BackupRig r;
+        r.start();
+        r.addItem(0, "يبقى");
+        r.favouriteFirstOwn(0);
+        SettingsModel m(r.f.env());
+        m.unlock();
+        QJsonObject v1;
+        v1.insert(QStringLiteral("format"), QStringLiteral("mithnah.config-export"));
+        v1.insert(QStringLiteral("formatVersion"), 1);
+        QJsonObject cfg = config::configToJson(r.f.cfg().config());
+        cfg.insert(QStringLiteral("mosqueName"), QStringLiteral("قديم"));
+        v1.insert(QStringLiteral("config"), cfg);
+        QVERIFY(m.importConfig(writeFileAt(r.out.path() + QStringLiteral("/v1.json"), QJsonDocument(v1).toJson())).ok());
+        QCOMPARE(r.f.cfg().config().mosqueName, QStringLiteral("قديم"));
+        QCOMPARE(r.titles(0), QStringList{QStringLiteral("يبقى")});
+        QCOMPARE(r.lib->prefs().favourites.size(), 1);
+    }
+
+    // The three writes of a restore, a failure at each: nothing is left half done (the config goes last because it clears the undo list).
+    void aFailureAtAnyWriteOfTheRestoreLeavesTheOldStateWhole() {
+        struct Case {
+            const char* name;
+            const char* file;
+        };
+        const Case cases[] = {{"the own items file", "/custom-content.json"}, {"the favourites file", "/ui-prefs.json"}, {"the settings file", "/config.json"}};
+        for (const Case& c : cases) {
+            storage::MemoryFileOps mem;
+            BackupRig r;
+            r.f.startSettingsWithLibrary(repoContent(), &mem);
+            r.lib = library::LibraryService::find(&r.f.win());
+            r.addItem(0, "قبل");
+            r.favouriteFirstOwn(0);
+            SettingsModel m(r.f.env());
+            m.unlock();
+            QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("قبل")).ok());
+            const auto path = m.exportConfig(r.out.path());
+            QVERIFY(path.ok());
+            // a different state to be restored over
+            QVERIFY(m.setText(QStringLiteral("mosqueName"), QStringLiteral("الآن")).ok());
+            for (const library::Row& row : r.lib->rows(0, QString()))
+                if (row.customTab >= 0) {
+                    QVERIFY(r.lib->toggleFavourite(row).ok());
+                    QVERIFY(r.lib->removeCustom(0, row.storeId).ok());
+                }
+            r.addItem(0, "الآن");
+            r.favouriteFirstOwn(0);
+            const config::Config configBefore = r.f.cfg().config();
+            const QStringList titlesBefore = r.titles(0);
+            const QStringList favsBefore = r.lib->prefs().favourites;
+            const QByteArray customDisk = mem.readAll(r.f.dir.path() + QLatin1String("/custom-content.json")).value();
+
+            mem.injectFailure(storage::MemoryFileOps::Op::Replace, r.f.dir.path() + QLatin1String(c.file), storage::kErrIo, 1000);
+            const common::Status st = m.importConfig(path.value());
+            mem.clearFailures();
+            QVERIFY2(!st.ok(), c.name);
+            QVERIFY2(r.f.cfg().config() == configBefore, c.name);
+            QVERIFY2(r.titles(0) == titlesBefore, c.name);
+            QVERIFY2(r.lib->prefs().favourites == favsBefore, c.name);
+            QVERIFY2(mem.readAll(r.f.dir.path() + QLatin1String("/custom-content.json")).value() == customDisk, c.name);   // the disk too
+            // and the same file restores fine once the disk works again
+            QVERIFY2(m.importConfig(path.value()).ok(), c.name);
+            QCOMPARE(r.f.cfg().config().mosqueName, QStringLiteral("قبل"));
+        }
     }
 };
 

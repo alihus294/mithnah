@@ -10,7 +10,7 @@ namespace mithnah::settings {
 
 enum class Str {
     // window
-    Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, Retry, ChooseHere,
+    Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabTime, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, Retry, ChooseHere,
     // gate
     GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
     // basics
@@ -24,11 +24,11 @@ enum class Str {
     // location
     LocName, LocCoords, LocZone, LocPick, LocDefaultWarning, LocHint, LocDone,
     // advanced
-    Features, AutoLaunch, KioskLock, AutoContent, Qibla, Ramadan, ConfigBackup, PinHeader, PinStatus, PinOn, PinOff, PinUnavailable,
+    Features, AutoContent, ConfigBackup, PinHeader, PinStatus, PinOn, PinOff, PinUnavailable,
     PinSetAction, PinChangeAction, PinClearAction, PinHint, SupportContact, DevicesHeader, DevicesNone, DeviceConnected, DeviceLastSeen,
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoDone,
     BackupHeader, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportNewer, ImportOld,
-    ImportTooBig, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate,
+    ImportTooBig, ImportNoTables, ImportDoneNotes, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate,
     UpdDownloading, UpdReady, UpdFailed, UpdCheckNow, UpdInstallNow, On, Off, SettingsKeysHint,
     // PIN flow
     FlowCurrentTitle, FlowCurrentText, FlowNewTitle, FlowNewText, FlowConfirmTitle, FlowConfirmText, FlowMismatch, FlowSetDone,
@@ -38,13 +38,20 @@ enum class Str {
     LogoNotPng, LogoTooBig, LogoSaved, LogoRemoved,
     // time confirmation
     TimeTitle, TimeText, TimeNow, TimeProposed, TimeApply, TimeDecline, TimeApplied,
+    // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
+    TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeFixSteps, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
+    // diagnostics: the second copy of a file is not being refreshed
+    DiagLastGoodConfig, DiagLastGoodCustom,
     // errors
-    ErrLocked, ErrSave, ErrTooLong, ErrFile,
+    ErrLocked, ErrSave, ErrTooLong, ErrFile, ErrClock,
     // key descriptions (the help screen reads them from the key map)
     KeyUp, KeyDown, KeyMore, KeyLess, KeyActivate, KeyNextTab, KeyPrevTab, KeyFirst, KeyLast,
     kCount
 };
 
+/// Gregorian weekday (0 = Sunday) and month (1..12) names, as they are said in Iraq.
+QString weekdayName(int weekday0);
+QString monthName(int month1);
 /// The text of one string.
 QString str(Str id);
 /// Every string, with sample numbers filled in (the glyph test).

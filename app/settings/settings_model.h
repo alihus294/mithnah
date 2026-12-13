@@ -15,21 +15,25 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "common/clock.h"
 #include "common/result.h"
 #include "config/config_store.h"
 #include "security/secrets_store.h"
+#include "library/library_service.h"
 #include "settings/hub.h"
 #include "settings/strings_ar.h"
+#include "time/time_source.h"
 
 namespace mithnah::settings {
 
-enum class Tab { Basics = 0, Prayer, Location, Advanced };
-inline constexpr int kTabCount = 4;
+enum class Tab { Basics = 0, Prayer, Location, Time, Advanced };
+inline constexpr int kTabCount = 5;
 
-enum class RowKind { Header, Info, Choice, Toggle, Stepper, Text, Action };
+/// Clock: the date (label) and the time (value) of this PC, shown large (the time tab).
+enum class RowKind { Header, Info, Choice, Toggle, Stepper, Text, Action, Clock };
 
 struct Row {
     QString id;
@@ -41,7 +45,7 @@ struct Row {
     int step = 0, min = 0, max = 0;  ///< Stepper
     bool enabled = true;
     bool danger = false;
-    bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && enabled; }
+    bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };
 
 struct Choice {
@@ -63,6 +67,11 @@ struct ModelEnv {
     const common::Clock* clock = nullptr;
     SettingsHub* hub = nullptr;
     QString dataDir;
+    /// The application's clock (the wall's one TimeSource), looked up when it is needed: it may be installed late or not at all.
+    std::function<time::TimeSource*()> timeSource;
+    /// The library service of this window: the own items and favourites that travel in the backup, and the content folder (cities, marjas) the
+    /// import of an old settings file needs. Null where the library is not built in (the backup is then the config alone).
+    library::LibraryService* library = nullptr;
 };
 
 /// One data-driven setting (a toggle, a choice, a stepper or a text). Special screens (PIN, devices, files) are model methods below.
@@ -102,6 +111,8 @@ inline constexpr char kImportOld[] = "settings.import_old";
 inline constexpr char kImportTooBig[] = "settings.import_too_big";
 inline constexpr char kLogoNotPng[] = "settings.logo_not_png";
 inline constexpr char kLogoTooBig[] = "settings.logo_too_big";
+inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
+inline constexpr char kImportNoTables[] = "settings.import_no_tables";
 }  // namespace codes
 
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.
@@ -147,12 +158,35 @@ public:
     common::Status setLogo(const QString& pngFile);
     common::Status removeLogo();
     static constexpr qint64 kMaxLogoBytes = 2 * 1024 * 1024;
+    /// A backup with the own items can be large (100 items of 20000 letters in each of three tabs); the config in it keeps its own limit.
+    static constexpr qint64 kMaxBackupBytes = 24 * 1024 * 1024;
+    static constexpr int kBackupVersion = 2;
 
     // backup
-    /// Writes mithnah-settings-<date>-<time>.json in `dir` (config only: no PIN hash, no device tokens, they are not in the config).
+    /// Writes mithnah-settings-<date>-<time>.json in `dir`: ONE file with the config, the own items and the favourites (decision 7). Never a
+    /// secret: no PIN hash, no device token (they are not in the config nor in the library).
     common::Result<QString> exportConfig(const QString& dir) const;
-    /// Replaces the whole config with the file's (schema must be the current one). Needs unlock().
+    /// Restores a backup file (this app's, any version of it) or a settings file exported by the old app (decision 5, ruling 18; read through
+    /// the same mapping as the first-run import, and "settingsPinHash" in it is ignored). A backup with the own items and favourites restores
+    /// all three or none (see library::LibraryService::restoreBackup); the file is only ever read. Needs unlock().
     common::Status importConfig(const QString& file);
+    /// What the last import of an old file could not carry over unchanged (legacy_import notice codes); empty after any other import.
+    const QStringList& lastImportNotices() const { return lastNotices_; }
+
+    // the time tab (ruling 85)
+    struct ClockView {
+        common::CivilDateTime wall;   ///< what the app (and the wall) shows as now
+        unsigned warnings = 0;        ///< time::TimeWarning bits
+    };
+    /// One reading of the application's clock. It advances the clock's last-seen stamp, so the screen takes it when the tab opens and once a
+    /// minute while it is shown, never while painting. No reading (null view) when the app has no clock.
+    void refreshClock();
+    const std::optional<ClockView>& clockView() const { return clock_; }
+    /// "The date and time shown are right": TimeSource::acknowledgeClock(). Needs unlock().
+    common::Status acknowledgeClock();
+    /// «الخميس ١٢ كانون الأول ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
+    QString clockDateText(const common::CivilDateTime& t) const;
+    QString clockTimeText(const common::CivilDateTime& t) const;
 
     // phones
     common::Status revokeDevice(const QString& deviceId);
@@ -167,6 +201,7 @@ public:
 private:
     const SettingDef* findDef(const QString& id) const;
     common::Status locked() const;
+    common::Status finishImport(config::Config next, std::optional<library::LibraryService::BackupData> libraryData);
     common::Status apply(const std::function<void(config::Config&)>& edit);
     QVector<Row> rowsForDefs(Tab tab) const;
     Row rowFromDef(const SettingDef& d, const config::Config& c) const;
@@ -178,6 +213,8 @@ private:
 private:
 
     ModelEnv env_;
+    QStringList lastNotices_;
+    std::optional<ClockView> clock_;
     bool unlocked_ = false;
     mutable Row lastFound_;
 };

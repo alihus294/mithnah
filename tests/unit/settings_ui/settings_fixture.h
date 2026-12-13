@@ -4,7 +4,9 @@
 
 #include <QSet>
 
+#include "library/library_wiring.h"
 #include "settings/feature.h"
+#include "storage/file_ops.h"
 #include "settings/settings_overlay.h"
 #include "shell_fixture.h"
 
@@ -27,6 +29,10 @@ struct ChangeLog {
     QObject sink;
 };
 
+/// Where the library of a settings test finds its content folder (cities.json, marjas.json for the old-app import); set before start.
+inline mithnah::library::ContentPaths g_libraryPaths;
+inline void wireTestLibrary(mithnah::shell::FeatureHost& host) { mithnah::library::wireLibrary(host, g_libraryPaths); }
+
 struct SettingsFixture : ShellFixture {
     settings::SettingsHub* hub = nullptr;
 
@@ -34,13 +40,39 @@ struct SettingsFixture : ShellFixture {
         start({{"settings", &mithnah::app::registerFeature_settings}});
         hub = win().findChild<settings::SettingsHub*>();
     }
+    /// Settings beside the library (the backup carries its own items and favourites; the old-app import reads its city table). With `ops` the
+    /// stores of the data folder live on that file layer (a MemoryFileOps), so a test can make any one write fail.
+    void startSettingsWithLibrary(const mithnah::library::ContentPaths& paths, mithnah::storage::FileOps* ops = nullptr,
+                                  const std::function<void(mithnah::storage::FileOps*)>& beforeStart = nullptr) {
+        g_libraryPaths = paths;
+        shell::RuntimeOptions o;
+        o.dataDir = dir.path();
+        o.clock = &clock;
+        o.fileOps = ops;
+        o.secrets.pinIterations = 100;
+        o.features = {{"library", &wireTestLibrary}, {"settings", &mithnah::app::registerFeature_settings}};
+        if (beforeStart) beforeStart(ops);
+        rt = std::make_unique<shell::AppRuntime>(std::move(o));
+        rt->start();
+        rt->window().setExitFunction([this](int code) { exits.push_back(code); });
+        rt->window().showWall(false, QSize(1280, 720));
+        QVERIFY2(QTest::qWaitForWindowExposed(&rt->window()), "window not exposed");
+        rt->window().activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&rt->window()));
+        rt->window().setFocus(Qt::OtherFocusReason);
+        hub = win().findChild<settings::SettingsHub*>();
+        mithnah::library::LibraryService::find(&win())->ensureLoaded();
+    }
     config::ConfigStore& cfg() { return rt->config(); }
     security::SecretsStore& secrets() { return rt->secrets(); }
     settings::SettingsOverlay* openSettings() {
         return qobject_cast<settings::SettingsOverlay*>(ov().open(QString::fromLatin1(shell::ids::kSettings)));
     }
     /// A model on the live services, as the screen builds it (not unlocked).
-    settings::ModelEnv env() { return settings::ModelEnv{&rt->config(), &rt->secrets(), &clock, hub, dir.path()}; }
+    settings::ModelEnv env() {
+        return settings::ModelEnv{&rt->config(), &rt->secrets(), &clock, hub, dir.path(), [this] { return rt->host().timeSource(); },
+                                  mithnah::library::LibraryService::find(&win())};
+    }
 };
 
 }  // namespace testutil

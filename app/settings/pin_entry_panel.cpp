@@ -36,6 +36,15 @@ void PinEntryPanel::setPrimaryLabel(const QString& label) {
     update();
 }
 
+void PinEntryPanel::setChecking(bool checking) {
+    if (checking_ == checking) return;
+    checking_ = checking;
+    pad_->setChecking(checking);
+    message_ = checking ? shell::strings::pinChecking() : QString();
+    update();
+    if (checking && isVisible()) repaint();   // the "checking" state must reach the screen before whatever follows holds the thread
+}
+
 void PinEntryPanel::setMode(Mode mode) {
     mode_ = mode;
     pad_->setVisible(mode == Mode::Entry);
@@ -44,6 +53,7 @@ void PinEntryPanel::setMode(Mode mode) {
 }
 
 void PinEntryPanel::activatePrimary() {
+    if (checking_) return;   // one check at a time; the answer is on its way
     if (mode_ == Mode::Unavailable) {
         emit retryRequested();
         return;
@@ -58,7 +68,7 @@ bool PinEntryPanel::handleKey(QKeyEvent* e) {
         activatePrimary();
         return true;
     }
-    if (mode_ != Mode::Entry) return false;
+    if (mode_ != Mode::Entry || checking_) return mode_ == Mode::Entry;   // checking: the keys are used up, nothing is typed
     if (e->key() == Qt::Key_Backspace) {
         pad_->backspace();
         return true;
@@ -119,8 +129,8 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
     kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
     if (mode_ == Mode::Entry) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
-    kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, look.pal.dangerText));
-    const bool ready = mode_ == Mode::Unavailable || pad_->pin().size() >= security::kPinMinDigits;
+    kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
+    const bool ready = !checking_ && (mode_ == Mode::Unavailable || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     kit::drawButton(&p, look, l.primary.translated(o), mode_ == Mode::Unavailable ? str(Str::Retry) : primary_, kit::ButtonKind::Primary, ready);
 }

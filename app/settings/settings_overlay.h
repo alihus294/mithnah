@@ -33,8 +33,12 @@ public:
     PinEntryPanel* gatePanel() { return panel_; }
     /// The gate's keypad Enter (tests call it with a typed PIN).
     void submitGatePin(const QString& pin);
+    /// The time tab: a reading of the clock now (tests call it instead of waiting for the minute).
+    void refreshClock();
     SettingsModel* model() { return &model_; }
     Tab tab() const { return tab_; }
+    /// How far the list is scrolled (tests).
+    int scrollOffset() const { return scroll_; }
     void setTab(Tab tab);
     QString focusedRowId() const { return focusId_; }
     void focusRow(const QString& rowId);
@@ -50,6 +54,8 @@ public:
 
     QString exclusiveGroup() const override { return QStringLiteral("panel"); }
     const shell::KeyMap* keyMap() const override { return open_ ? &keys_ : nullptr; }
+    /// The key table, for the help screen while settings are closed (the live map is a copy of it).
+    static const shell::KeyMap& helpKeys();
     bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;
     bool requestClose() override;
@@ -104,6 +110,7 @@ private:
     int scroll_ = 0;
     shell::KeyMap keys_;
     QTimer stepTimer_;
+    QTimer clockTimer_;   ///< the time tab re-reads the app's clock when the minute changes (single shot, only while that tab is shown)
     QString pendingId_;
     int pendingValue_ = 0;
 };
