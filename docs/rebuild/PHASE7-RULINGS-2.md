@@ -561,3 +561,17 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - P: the profile check and a build of the `najaf` profile in CI (compile and unit tests only, no installer), which proves the switch works; the release workflow records the profile id in the release notes.
      - DOC: one paragraph in the handover page on how to add a region.
      - CR-2 continued re-reads the `core/config` change; R-3 continued the rest.
+
+# Rulings 187–188
+
+187. **(1) Yes, the shortcuts come from the profile.** A hard-coded Iraqi list in an Al-Ahsa release is exactly the hard-coding ruling 184 forbids.
+     - The profile gets an optional ordered list of city ids; the Arabic names shown come from the bundled city data, or from the profile where the data has none.
+     - The profile gate checks that every id exists and that the list has at most as many entries as the screen shows without scrolling at 1280×720.
+     - `najaf.json` keeps today's list. For `ahsa.json` the worker proposes the list from the bundled data (Al-Ahsa/Al-Hufuf, Al-Mubarraz, Qatif, Dammam and similar), and the owner confirms it; it goes on the owner items list as a one-line question.
+     - Owners: F7-A for the field and gate, then U1 for the screen and its golden.
+
+188. **(2) Confirmed for the zone, changed for the method.**
+     - **Zone:** a broken zone field falls back to the build region's zone, with the repair warning. Accepted.
+     - **Method:** a broken method field in a config whose coordinates are valid falls back to what region detection gives for those coordinates, not to the build region's method. A mosque elsewhere must not silently get Al-Ahsa's method. Only when the coordinates are broken too does it take the profile's method.
+     - Either way the repair warning stays on the wall until the operator opens settings.
+     - Owner: F7-A, with one test per case (valid coordinates in another region, broken coordinates).
