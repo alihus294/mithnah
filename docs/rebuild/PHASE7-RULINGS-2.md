@@ -175,3 +175,29 @@ I ruled from your summary; I did not open `wave2b-F7-A.md`.
 79. **(7) Confirmed.** Settings save when the main file is damaged mid-run and last-good is stuck, because memory holds the newest copy.
 
 80. **Nothing here blocks wave 3.** F7-A's part (73, 75, 77) runs as "2c" when a builder slot is free and must land before wave 4, because commit 3's USB reset and health rule depend on it. Ruling 74 rides with F7-B's current work. CR-2 reviews 2c with the rest.
+
+# Rulings 81–87 (7-INT commit 1)
+
+I ruled from your summary; I did not open `wave2-7INT-1.md`.
+
+81. **(1) Accepted.** Import right after `ConfigStore::load()` on the FirstRun signal, skipped when the new app's backups exist, logo included.
+
+82. **(2) Changed: never two walls.** Two instances mean two servers and two writers on the same settings files.
+    - The launcher-started wall asks the hand-started one to quit and waits up to 3 s.
+    - If it is still there, the new wall terminates that process and then runs. The stores are atomic, so a kill loses nothing.
+    - If termination fails, the new wall still runs, but without the phone server and with the stores read-only, and logs it.
+    - Owner: 7-INT commit 2.
+
+83. **(3) Accepted.** With a PIN set, the restore warning clears only after the PIN is entered.
+
+84. **(4) OK.** U1 adds the warning input to `WallController` (20 px rule, one painter); 7-INT commit 2 removes `WallHost`.
+
+85. **(5) A button, no self-clearing.** A clock that looks steady for some days can still be days wrong, and that shifts prayer times without anyone noticing.
+    - In the time panel: the PC's date and time shown large, the question "is this date and time correct?", and one "yes" button that calls `acknowledgeClock()`.
+    - The wall warning says where to go (F3, then the time panel).
+    - The phone's existing confirmation path stays as the second way.
+    - Owner: U2.
+
+86. **(6) OK.** P runs `tests/integration/app/run_installed.py` on the staged Windows build in CI.
+
+87. **(7) Yes, wave 3 may start:** 7-INT commit 2 first, U2 when the next slot frees, never more than two builders. Commit 2 must not be called done before a Windows run shows the launcher plus app past 120 s with zero kills.
