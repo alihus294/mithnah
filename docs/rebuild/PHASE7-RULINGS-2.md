@@ -456,3 +456,43 @@ I ruled from your summary and your own look at the time-warning image; I did not
      - Overlay shots recaptured full-size at 1280×720, plus pairing and the gate screens.
 
 158. **Then:** VIS continued for the changed images only; R-3 continued re-reads the same diffs. Goldens for every changed screen are regenerated in the container and committed with the change, not after.
+
+# Rulings 159–171 (R-3)
+
+I ruled from your summary; I did not open `R-3.md`.
+
+**Blocking**
+
+159. **B1: yes.** `ACCEPTANCE_REQUIRE_ALL` becomes `1` and return code 3 fails the job, as soon as CI 49078531194 shows every stage running. A row that waits is not done (ruling 140). Owner: P.
+
+160. **B2: add the job.** The installed pair under Wine with winver=win7 for 10 minutes, on the real installed tree, is our only run-time evidence for Windows 7, so I do not want to strike it. If it cannot fit in one runner hour, bring me the timing instead of striking the row. Until the job is green, DOC's Wine claim is worded as "installer lifecycle only". Owner: P.
+
+**Non-blocking**
+
+161. **N1: fix, confirm by program path.** A rule counts only if its program equals this install's `app\mithnah.exe` (and the `app.old\` one). Owners: P for `firewall.json`, 7-INT for `firewall_step`. This closes the hole in ruling 120.
+
+162. **N2: fix.** The declined text points to the button on the pairing screen. Owner: P.
+
+163. **N3: fix both.** A `%` guard on `$INSTDIR` before it reaches `cmd`; and the installer stops our launcher through its own quit request, falling back to a kill filtered by executable path, never by image name alone. Owner: P.
+
+164. **N4: fix.** `release.yml` fails without a green `ci` run on the same SHA, runs the provenance and PE audits itself, and uses NSIS pinned by version and hash. Owner: P.
+
+165. **N5: fix.** Soak B installs the installer built from its own SHA. Owner: P.
+
+166. **N6: fix, same rule as 151.** The phone time proposal panel opens with focus on «لا»; applying needs a deliberate move; Enter and Space on the fresh panel never apply. Owner: U1, with the same kind of test.
+
+167. **N7: fix.** Esc in the editor with unsaved text asks «تجاهل النص؟», default "no". Owner: U2.
+
+168. **N8: yes, add arrows and Enter to the floating menu.** Operators are keyboard-first, and pairing, quit and the firewall button must not need a mouse. The help table picks the keys up from the key map. Owner: U1.
+
+169. **N9: DOC adds all four:** the mixed state after a power cut mid-restore, the non-atomic diagnostics export, "an open screen delays updates until it closes itself", and the reset window appearing when the store is unreadable.
+
+170. **N10: turn the warnings into gates where the limit is already ruled.**
+     - PBKDF2 ≤ 500 ms uncapped fails the job (145 ms measured, so there is ample margin).
+     - "Bad version is not staged again" becomes a real assert.
+     - The cold-start "inconclusive" stays a warning by ruling 72; FINAL reads it explicitly and needs the one conclusive pass.
+     - Owner: P.
+
+171. **N11: fix cheaply, no thread.** The chooser lists only removable and fixed local drives and skips network drives, so a dead share cannot stall it. Owner: U2.
+
+**Order:** P does 159–165 and 170; U1 does 166 and 168 with its ruling 152–155 work; U2 does 167 and 171 with its 151–155 work; 7-INT does its half of 161; DOC does 169. R-3 and VIS are continued for the diffs only, then FINAL.
