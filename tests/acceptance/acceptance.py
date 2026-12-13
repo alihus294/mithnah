@@ -659,7 +659,13 @@ def _find_mups(root, names):
     return out
 
 
-def _bad_version_not_staged_again(ctx, st, root, app):
+def _bad_version_not_staged_again(ctx, st, launcher_root, _fake_app):
+    # The rollback part above runs the FAKE app (it never reports healthy on purpose); a fake app has no update controller and reads no feed,
+    # so the app side needs its own install with the REAL tree, carrying the launcher's own record of the bad version from that part.
+    root = ri.install("bad-app", real_tree(ctx), "1.0.0")
+    os.makedirs(os.path.join(root, "update"), exist_ok=True)
+    shutil.copyfile(os.path.join(launcher_root, "update", "bad-versions.txt"), os.path.join(root, "update", "bad-versions.txt"))
+    app = os.path.join(root, "app")
     key = _throwaway_key(ctx)
     try:
         feed = os.path.join(ctx.work, "bad-feed")
@@ -764,8 +770,11 @@ def step_usb_full(ctx, st):
         shutil.rmtree(key, ignore_errors=True)
 
 
+FEED_CLOCK_SPEED = 1000  # 48 simulated hours in under 3 real minutes; the 60 s tick still meets the 48 h grace if it misses the 90-minute window
+
+
 def step_feed_delta(ctx, st):
-    if not _update_prereq(ctx, st, "update_feed"):
+    if not _update_prereq(ctx, st, "update_feed", "clock_speed"):
         return
     key = _throwaway_key(ctx)
     try:
@@ -790,7 +799,9 @@ def step_feed_delta(ctx, st):
         data = os.path.join(ctx.work, "feed-data")
         shutil.rmtree(data, ignore_errors=True)
         seed.write(data)
-        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("update_feed", feed))
+        # A package the app fetched by itself is armed only in the 02:00-03:30 window or after 48 h staged (core/update quiet_time, Scheduled
+        # trigger), never at once like an operator's or a USB package. The acceptance clock (x FEED_CLOCK_SPEED) brings that moment within the wait.
+        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("update_feed", feed), ("clock_speed", FEED_CLOCK_SPEED))
         _update_run(ctx, st, "delta package from a local feed", extra, ctx.version_new, data)
     finally:
         shutil.rmtree(key, ignore_errors=True)

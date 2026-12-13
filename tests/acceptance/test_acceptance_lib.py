@@ -294,6 +294,50 @@ class Steps(unittest.TestCase):
             self.assertIn(name, acceptance.ALL_STEPS)
 
 
+class UpdateSteps(unittest.TestCase):
+    """CI 49092251697: the feed stages never saw the app read a feed. These pin the two causes."""
+
+    def caps(self):
+        c = hooks.Capabilities(None)
+        c.have = {k: True for k in c.contract["switches"]}
+        return c
+
+    def test_the_feed_run_has_the_fast_clock(self):
+        # an update the app fetched itself is armed only at 02:00-03:30 or after 48 h staged: without the acceptance clock the 900 s wait cannot see it
+        import acceptance
+        ctx = mock.Mock(caps=self.caps(), work="work", inst="inst", version_new="0.1.1")
+        got = {}
+        with mock.patch.object(acceptance, "_update_prereq", return_value=True), mock.patch.object(acceptance, "_throwaway_key", return_value=ctx.work), \
+                mock.patch.object(acceptance, "_new_tree_copy", return_value="tree"), mock.patch.object(acceptance, "copy_without_reserved"), \
+                mock.patch.object(acceptance.subprocess, "run"), mock.patch.object(acceptance.feedlib, "write_latest"), \
+                mock.patch.object(acceptance.osx, "installed_version", return_value="0.1.0"), mock.patch.object(acceptance.os.path, "getsize", return_value=1), \
+                mock.patch.object(acceptance.seed, "write"), mock.patch.object(acceptance.shutil, "rmtree"), mock.patch.object(acceptance.os, "makedirs"), \
+                mock.patch.object(acceptance, "_update_run", side_effect=lambda c, st, label, extra, v, d: got.setdefault("extra", extra)):
+            acceptance.step_feed_delta(ctx, mock.Mock())
+        extra = got["extra"]
+        self.assertIn("--test-clock-speed", extra)
+        speed = float(extra[extra.index("--test-clock-speed") + 1])
+        self.assertLessEqual(48 * 3600 / speed + 60, 600, "48 simulated hours plus one tick must fit well inside the 900 s wait")
+
+    def test_the_app_side_of_bad_version_runs_the_real_app(self):
+        # the rollback part runs the fake app, which has no update controller: the feed must be offered to an install of the REAL tree
+        import acceptance
+        real = {"mithnah.exe": b"the real app"}
+        ctx = mock.Mock(caps=self.caps(), app_dir="app-dir")
+        installed = []
+
+        class Stop(Exception):
+            pass
+
+        def install(name, files, version):
+            installed.append(files)
+            raise Stop()
+        with mock.patch.object(acceptance, "real_tree", return_value=real), mock.patch.object(acceptance.ri, "install", side_effect=install):
+            with self.assertRaises(Stop):
+                acceptance._bad_version_not_staged_again(ctx, mock.Mock(), "fake-root", "fake-root/app")
+        self.assertEqual(installed, [real])
+
+
 class Builds(unittest.TestCase):
     """Ruling 135: every stage runs on exactly one build; the four acceptance switches are the acceptance build's."""
 
