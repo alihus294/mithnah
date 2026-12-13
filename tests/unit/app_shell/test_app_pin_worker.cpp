@@ -37,13 +37,12 @@ struct Gate {
     std::atomic<QThread*> workerThread{nullptr};
     std::atomic<int> calls{0};
     ~Gate() { release.release(1000); }
-    PinCheck::Matcher matcher() {
-        return [this](const QString& pin, const security::PinHash& hash) {
+    std::function<void()> hook() {
+        return [this] {
             workerThread = QThread::currentThread();
             ++calls;
             entered.release();
             release.acquire();
-            return security::pinMatches(pin, hash);
         };
     }
     bool waitEntered() { return entered.tryAcquire(1, 10000); }
@@ -108,7 +107,7 @@ private slots:
         Rig r;
         Gate gate;
         PinCheck check(r.s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         int ticks = 0;
         QTimer timer;
         timer.setInterval(5);
@@ -134,7 +133,7 @@ private slots:
         Rig r;
         Gate gate;
         PinCheck check(r.s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         Answers a;
         check.start(QStringLiteral("2468"), a.sink());
         QVERIFY(gate.waitEntered());
@@ -159,7 +158,7 @@ private slots:
         Answers a;
         {
             auto check = std::make_unique<PinCheck>(r.s.get());
-            check->setMatcher(gate.matcher());
+            check->setWorkerHook(gate.hook());
             check->start(QStringLiteral("1357"), a.sink());   // a WRONG pin: its late answer must not be counted either
             QVERIFY(gate.waitEntered());
         }
@@ -174,7 +173,7 @@ private slots:
         auto r = std::make_unique<Rig>();
         Gate gate;
         PinCheck check(r->s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         Answers a;
         check.start(QStringLiteral("2468"), a.sink());
         QVERIFY(gate.waitEntered());
@@ -195,7 +194,7 @@ private slots:
         Rig r;
         Gate gate;
         PinCheck check(r.s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         Answers a;
         check.start(QStringLiteral("2468"), a.sink());
         QVERIFY(gate.waitEntered());
@@ -207,7 +206,7 @@ private slots:
         QCOMPARE(r.failuresOnDisk(), 0);
         // a wrong PIN that went stale is not counted either
         Gate gate2;
-        check.setMatcher(gate2.matcher());
+        check.setWorkerHook(gate2.hook());
         check.start(QStringLiteral("1357"), a.sink());
         QVERIFY(gate2.waitEntered());
         QVERIFY(r.s->load().ok());
@@ -221,7 +220,7 @@ private slots:
         Rig r;
         Gate gate;
         PinCheck first(r.s.get());
-        first.setMatcher(gate.matcher());
+        first.setWorkerHook(gate.hook());
         Answers a;
         first.start(QStringLiteral("2468"), a.sink());
         QVERIFY(gate.waitEntered());
@@ -242,7 +241,7 @@ private slots:
         Rig r;
         Gate gate;
         PinCheck check(r.s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         Answers first, second;
         check.start(QStringLiteral("1357"), first.sink());
         QVERIFY(gate.waitEntered());
@@ -277,7 +276,7 @@ private slots:
         QVERIFY(r.s->clearPin(QStringLiteral("2468")).granted());
         Gate gate;
         PinCheck check(r.s.get());
-        check.setMatcher(gate.matcher());
+        check.setWorkerHook(gate.hook());
         Answers a;
         check.start(QString(), a.sink());
         QCOMPARE(int(a.got.size()), 1);

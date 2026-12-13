@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QSignalSpy>
+#include <QThreadPool>
 #include <QTest>
 
 #include "fonts/font_set.h"
@@ -323,12 +324,41 @@ private slots:
         QCOMPARE(f.backend.opens, 0);  // no secrets exist while the gate is shut
         QVERIFY(!o->qr());
         o->submitGatePin(QStringLiteral("1357"));
+        QTRY_VERIFY_WITH_TIMEOUT(!o->gatePanel()->checking(), 20000);   // the check runs on a worker thread (ruling 108)
         QVERIFY(o->isLocked());
         QCOMPARE(f.backend.opens, 0);
         o->submitGatePin(QStringLiteral("2468"));
-        QVERIFY(!o->isLocked());
+        QTRY_VERIFY_WITH_TIMEOUT(!o->isLocked(), 20000);
         QCOMPARE(f.backend.opens, 1);
         QVERIFY(o->qr());
+    }
+
+    /// Ruling 108: the gate never hashes on the UI thread. "Checking" is shown while the worker runs, and a screen that was closed meanwhile
+    /// never acts on the late answer: nothing opens, nothing is counted.
+    void theGateShowsCheckingAndAClosedScreenNeverActsOnALateAnswer() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o->isLocked());
+        o->submitGatePin(QStringLiteral("2468"));   // the RIGHT pin: its late "granted" must not open anything
+        QVERIFY(o->gatePanel()->checking());
+        QVERIFY(o->isLocked());
+        QCOMPARE(f.backend.opens, 0);
+        f.ov().closeTop();   // Esc during the check
+        QThreadPool::globalInstance()->waitForDone();
+        QTest::qWait(100);
+        QCOMPARE(f.backend.opens, 0);
+        // a wrong pin dropped the same way is not counted either: the next wrong guess finds all attempts but one left
+        o = f.openPairing();
+        QVERIFY(!o->gatePanel()->checking());
+        o->submitGatePin(QStringLiteral("1357"));
+        f.ov().closeTop();
+        QThreadPool::globalInstance()->waitForDone();
+        QTest::qWait(100);
+        QCOMPARE(f.secrets().authorize(QStringLiteral("1357")).attemptsLeft, 4);
     }
 
     void openingTenTimesCountsNoAttemptAndAnUnreadableStoreKeepsItShut() {
@@ -341,7 +371,7 @@ private slots:
         }
         QVERIFY(f.openPairing());
         f.openPairing()->submitGatePin(QStringLiteral("2468"));
-        QVERIFY(!f.openPairing()->isLocked());
+        QTRY_VERIFY_WITH_TIMEOUT(!f.openPairing()->isLocked(), 20000);
         PairingFixture g;
         g.start({{"pairing", &mithnah::app::registerFeature_pairing}}, [](const QString& dir) {
             QFile secrets(dir + QStringLiteral("/secrets.json"));

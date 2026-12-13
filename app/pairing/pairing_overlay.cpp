@@ -4,6 +4,7 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 
 #include <algorithm>
 
@@ -45,7 +46,11 @@ const shell::KeyMap& PairingOverlay::helpKeys() {
 
 PairingOverlay::~PairingOverlay() { closeBackend(); }
 
-void PairingOverlay::aboutToOpen() { applyGate(gate_.probe()); }
+void PairingOverlay::aboutToOpen() {
+    gate_.cancel();
+    panel_->setChecking(false);
+    applyGate(gate_.probe());
+}
 
 void PairingOverlay::closeBackend() {
     if (!opened_) return;
@@ -80,8 +85,16 @@ void PairingOverlay::applyGate(const settings::GateStatus& s) {
 }
 
 void PairingOverlay::submitGatePin(const QString& pin) {
-    if (open_) return;
-    applyGate(gate_.attempt(pin));
+    if (open_ || gate_.checking()) return;   // one check at a time; a second Enter while the first is out does nothing
+    // The check takes about a second on a weak PC, so it runs off the UI thread (rulings 4, 67, 68, 108): "checking" is painted first, the
+    // answer comes back here, and closing the screen drops it (aboutToClose) so a late "granted" can never open a closed screen.
+    panel_->setChecking(true);
+    QPointer<PairingOverlay> self(this);
+    gate_.attemptAsync(pin, [self](const settings::GateStatus& s) {
+        if (!self) return;
+        self->panel_->setChecking(false);
+        self->applyGate(s);
+    });
 }
 
 void PairingOverlay::openPairing() {
@@ -111,6 +124,8 @@ void PairingOverlay::onBackendChanged() {
 }
 
 void PairingOverlay::aboutToClose() {
+    gate_.cancel();   // a late answer must not open the secrets of a closed screen; nothing is counted for it
+    panel_->setChecking(false);
     closeBackend();
     qr_.reset();
     qrUrl_.clear();

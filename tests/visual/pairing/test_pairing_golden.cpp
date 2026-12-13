@@ -46,6 +46,7 @@ private slots:
         QCoreApplication::processEvents();
         SHOT(o, "pairing-gate");
         o->submitGatePin(QStringLiteral("2468"));
+        QTRY_VERIFY_WITH_TIMEOUT(!o->isLocked(), 20000);   // the check runs on a worker thread
         b.st.network = PairingState::Network::Lan;
         b.st.open = true;
         b.st.pairingUrl = QStringLiteral("http://192.168.1.20:3100/#p=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-aBcDe");
