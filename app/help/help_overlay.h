@@ -19,6 +19,8 @@ public:
     void refresh();   ///< rebuilds the content from the live key maps and config
     int scroll() const { return scroll_; }
     /// Width of the key-cap column on a page `pageWidth` wide: every key name stands on one line inside it (ruling 208; tests check that).
+    /// The key caps of one row: ONE cap per key, never two keys in a cap (ruling 208); a row of two keys shows two caps one under the other.
+    static QStringList keyCaps(const QString& keys);
     int keyColumnWidth(int pageWidth, const settings::kit::Look& look) const;
 
     const shell::KeyMap* keyMap() const override { return &keys_; }

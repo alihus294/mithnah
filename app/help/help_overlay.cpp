@@ -61,10 +61,15 @@ void HelpOverlay::mousePressEvent(QMouseEvent*) { emit closeRequested(); }
 
 namespace {
 /// The key cap holds Arabic names (a key may have several: «زر الإدخال (Enter) / زر المسافة»). A name never wraps (ruling 208): several keys stand one under
-/// the other, each on its own line, and the cap column is as wide as the longest single name needs (at most half the page).
-QStringList keyNames(const QString& keys) { return keys.split(QStringLiteral(" / "), Qt::SkipEmptyParts); }
+/// the other, each in its own cap, and the cap column is as wide as the longest single name needs (at most half the page).
+QStringList keyNames(const QString& keys) { return HelpOverlay::keyCaps(keys); }
 
-int capHeight(const QString& keys, const kit::Look& look) { return keyNames(keys).size() * kit::linePitch(look, 32) + look.px(12); }
+int oneCapHeight(const kit::Look& look) { return kit::linePitch(look, 32) + look.px(12); }
+int capGap(const kit::Look& look) { return look.px(6); }
+int capHeight(const QString& keys, const kit::Look& look) {
+    const int n = std::max<int>(1, keyNames(keys).size());
+    return n * oneCapHeight(look) + (n - 1) * capGap(look);
+}
 
 int capColumnWidth(const QVector<KeyRow>& rows, int width, const kit::Look& look) {
     double widest = 0;
@@ -76,6 +81,8 @@ int capColumnWidth(const QVector<KeyRow>& rows, int width, const kit::Look& look
     return std::clamp(static_cast<int>(widest) + look.px(40), width * 28 / 100, width / 2);
 }
 }  // namespace
+
+QStringList HelpOverlay::keyCaps(const QString& keys) { return keys.split(QStringLiteral(" / "), Qt::SkipEmptyParts); }
 
 int HelpOverlay::keyColumnWidth(int pageWidth, const kit::Look& look) const {
     QVector<KeyRow> allRows;
@@ -151,15 +158,16 @@ void HelpOverlay::paintEvent(QPaintEvent*) {
                 p.drawLine(r.left(), r.bottom() - 2, r.right(), r.bottom() - 2);
                 break;
             case Line::Kind::Key: {
-                const QRect cap(r.right() - keyW, r.top(), keyW, std::min(r.height() - look.px(10), capHeight(l.a, look)));
                 p.setPen(QPen(look.pal.hairlineBright, 2));
                 p.setBrush(look.pal.bgSurface);
-                p.drawRoundedRect(cap, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
                 // right-to-left like the rest of the page: the key names are Arabic words with a Latin cap in brackets inside (isolated), not a Latin cell
                 const QStringList names = keyNames(l.a);
-                for (int k = 0; k < names.size(); ++k)
-                    kit::drawLine(&p, QRect(cap.left() + look.px(8), cap.top() + look.px(6) + k * kit::linePitch(look, 32), cap.width() - look.px(16), kit::linePitch(look, 32)),
-                                  names[k], kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+                for (int k = 0; k < names.size(); ++k) {   // one cap per key
+                    const QRect cap(r.right() - keyW, r.top() + k * (oneCapHeight(look) + capGap(look)), keyW, oneCapHeight(look));
+                    p.setPen(QPen(look.pal.hairlineBright, 2));
+                    p.drawRoundedRect(cap, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
+                    kit::drawLine(&p, cap.adjusted(look.px(8), look.px(6), -look.px(8), 0), names[k], kit::style(look, 32, look.pal.accentBright, Qt::AlignHCenter));
+                }
                 kit::drawBlock(&p, QRect(r.left(), r.top(), W - keyW - gap, r.height()), l.b, kit::style(look, 34, look.pal.textPrimary, Qt::AlignRight));
                 break;
             }

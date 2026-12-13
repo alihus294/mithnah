@@ -314,6 +314,18 @@ private slots:
             }
             QVERIFY(names > 20);
         }
+        // a cap holds ONE key: a row of several keys is drawn as several caps (the Enter / space-bar row is two)
+        int multi = 0;
+        for (const Section& s : h->content().sections) {
+            if (s.collapsed) continue;
+            for (const KeyRow& r : s.rows) {
+                const QStringList caps = HelpOverlay::keyCaps(r.keys);
+                QCOMPARE(caps, r.keys.split(QStringLiteral(" / ")));
+                for (const QString& c : caps) QVERIFY2(!c.contains(QStringLiteral(" / ")), qPrintable(c));
+                if (caps.size() > 1) ++multi;
+            }
+        }
+        QVERIFY2(multi > 0, "no row with two keys was found: the check looks at nothing");
     }
 
     /// Ruling 208: the Latin cap in brackets only for Enter, Esc, PgUp and PgDn; every other key has its Arabic name alone.
