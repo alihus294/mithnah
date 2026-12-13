@@ -85,10 +85,11 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Arabic texts (the only language). MB_RIGHT|MB_RTLREADING is set on the boxes that show them.
 !define TXT_FW_ASK "لاستخدام الهاتف في التحكم بالشاشة سيطلب منك ويندوز الإذن مرة واحدة.$\r$\n$\r$\nهل تريد المتابعة الآن؟"
-!define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد، وعند ربط الهاتف قد يسألك ويندوز عن السماح بالاتصال، فاختر «السماح»."
+!define TXT_FW_DECLINED "لم يُمنح الإذن. يعمل Mithnah كالمعتاد. لربط الهاتف لاحقاً افتح القائمة ثم «إقران الجوال»، واضغط الزر «السماح للجوالات بالاتصال»."
 !define TXT_CANNOT_CLOSE "تعذّر إغلاق Mithnah. أغلقه ثم أعد المحاولة."
 !define TXT_LEFTOVERS "تعذّر إكمال التثبيت لأن بعض ملفات التحديث السابق ما زالت مفتوحة في برنامج آخر.$\r$\n$\r$\nأغلق Mithnah وأي نافذة تعرض مجلد التثبيت ثم أعد المحاولة. لم يتغير البرنامج المثبّت."
 !define TXT_FOLDER_REFUSED "المجلد المختار ليس فارغاً وليس مجلد تثبيت مئذنة، لذلك لم يتم تثبيت شيء ولم يُحذف ولم يتغير أي ملف فيه.$\r$\n$\r$\nاختر مجلداً فارغاً أو جديداً ثم أعد المحاولة."
+!define TXT_FOLDER_PERCENT "اسم المجلد المختار يحتوي على علامة %، ولا يمكن التثبيت فيه. لم يتم تثبيت شيء.$\r$\n$\r$\nاختر مجلداً لا يحتوي على هذه العلامة ثم أعد المحاولة."
 !define TXT_UNINSTALL_ASK "هل تريد إزالة Mithnah من هذا الحاسوب؟$\r$\n$\r$\nستبقى إعداداتك ومحتواك المحفوظ كما هي."
 
 Page instfiles
@@ -126,12 +127,59 @@ Var TreeTries
         Sleep 250
       ${Loop}
     ${EndIf}
-    ; 2. Whatever is still there (an older launcher without the event, a hung app): the launcher first (it would restart the app), then the app.
-    ;    Not finding a process is the normal case. (No /T: Wine's taskkill rejects it.)
-    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM launcher.exe'
-    Pop $Tmp
-    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM mithnah.exe'
-    Pop $Tmp
+    ; 2. Whatever is still there (an older launcher without the event, a hung app): the launcher first (it would restart the app), then the app (both of
+    ;    its folders, app.old\ runs after a rollback). Ruling 163: a process is ended only when its executable IS one of OUR files in THIS install folder;
+    ;    never by image name (another copy of Mithnah, or any other program called mithnah.exe, is not ours to end). Not finding one is the normal case.
+    Push $0
+    StrCpy $0 "$INSTDIR\launcher.exe"
+    Call ${un}KillExeByPath
+    StrCpy $0 "$INSTDIR\app\mithnah.exe"
+    Call ${un}KillExeByPath
+    StrCpy $0 "$INSTDIR\app.old\mithnah.exe"
+    Call ${un}KillExeByPath
+    Pop $0
+  FunctionEnd
+
+  ; Ends every process whose executable file is exactly $0 (full path, any case). in: $0. Uses the process list (Toolhelp) and each process's own
+  ; image path (psapi GetModuleFileNameExW); a process of another user, which cannot be opened, is not ours either. Waits up to 3 s for each to end.
+  Function ${un}KillExeByPath
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+    Push $7
+    System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r1'
+    ${If} $1 != -1
+      System::Alloc 600
+      Pop $2
+      System::Call '*$2(i 556)'
+      System::Call 'kernel32::Process32FirstW(p r1, p r2) i .r3'
+      ${DoWhile} $3 != 0
+        System::Call '*$2(i, i, i .r4)'
+        System::Call 'kernel32::OpenProcess(i 0x0411, i 0, i r4) p .r5'
+        ${If} $5 != 0
+          System::Call 'psapi::GetModuleFileNameExW(p r5, p 0, w .r6, i ${NSIS_MAX_STRLEN}) i .r7'
+          ${If} $7 != 0
+          ${AndIf} "$6" == "$0"
+            System::Call 'kernel32::TerminateProcess(p r5, i 1)'
+            System::Call 'kernel32::WaitForSingleObject(p r5, i 3000)'
+          ${EndIf}
+          System::Call 'kernel32::CloseHandle(p r5)'
+        ${EndIf}
+        System::Call 'kernel32::Process32NextW(p r1, p r2) i .r3'
+      ${Loop}
+      System::Free $2
+      System::Call 'kernel32::CloseHandle(p r1)'
+    ${EndIf}
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
   FunctionEnd
 
   ; Removes a folder as a whole; retries ($TreeTries half-second attempts) while the OS still holds the files of a process that was just killed.
@@ -155,6 +203,27 @@ Var TreeTries
     ${Loop}
   FunctionEnd
 
+  ; $Tmp = yes when $INSTDIR holds a percent sign (cmd.exe would expand %NAME% in a line that holds the folder), else no.
+  Function ${un}InstdirHasPercent
+    Push $0
+    Push $1
+    Push $2
+    StrCpy $Tmp "no"
+    StrLen $0 "$INSTDIR"
+    StrCpy $1 0
+    ${DoWhile} $1 < $0
+      StrCpy $2 "$INSTDIR" 1 $1
+      ${If} "$2" == "%"
+        StrCpy $Tmp "yes"
+        ${Break}
+      ${EndIf}
+      IntOp $1 $1 + 1
+    ${Loop}
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
   ; Runs netsh elevated (one UAC prompt). in: $0 = the command line after "cmd.exe /c". Error flag set = declined or not started.
   Function ${un}RunElevatedCmd
     ClearErrors
@@ -170,6 +239,15 @@ Var TreeTries
 Function CheckInstallDir
   Push $0
   Push $1
+  Push $2
+  StrCpy $Tmp "ok"
+  ; Ruling 163: the install folder reaches cmd.exe (the firewall lines), which would expand %NAME% in it. A folder with a percent sign is refused, before
+  ; anything is touched (exit code 5).
+  Call InstdirHasPercent
+  ${If} $Tmp == "yes"
+    StrCpy $Tmp "percent"
+    Goto done
+  ${EndIf}
   StrCpy $Tmp "ok"
   ${IfNot} ${FileExists} "$INSTDIR\*.*"
     Goto done
@@ -201,6 +279,7 @@ Function CheckInstallDir
   ${Loop}
   FindClose $0
   done:
+  Pop $2
   Pop $1
   Pop $0
 FunctionEnd
@@ -213,6 +292,13 @@ Function .onInit
       MessageBox MB_OK|MB_ICONSTOP|MB_RIGHT|MB_RTLREADING "${TXT_FOLDER_REFUSED}"
     ${EndIf}
     SetErrorLevel 3
+    Abort
+  ${EndIf}
+  ${If} $Tmp == "percent"
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP|MB_RIGHT|MB_RTLREADING "${TXT_FOLDER_PERCENT}"
+    ${EndIf}
+    SetErrorLevel 5
     Abort
   ${EndIf}
 FunctionEnd
@@ -438,6 +524,11 @@ Section "Uninstall"
 SectionEnd
 
 Function un.RemoveFirewallRule
+  ; a folder with a percent sign cannot be put into a cmd line safely (an install made before the installer refused such folders): leave the rule
+  Call un.InstdirHasPercent
+  ${If} $Tmp == "yes"
+    Return
+  ${EndIf}
   ; both rules (app\ and app.old\) in one elevated command line, same loop form as AddFirewallRule (string length: see there)
   StrCpy $0 '${FW_DELETE_LINE}'
   StrCpy $0 '"$0"'

@@ -164,6 +164,15 @@ section_custom_folders() {
   rm -rf "$CUSTOM"
   run_before="$(regval "$RUNKEY" Mithnah)"
 
+  # 6z. ruling 163: a folder with a percent sign (cmd.exe would expand %NAME% in the firewall lines) is refused with exit code 5 before anything is touched.
+  # Not through custom_install (cmd would expand the sign itself): wine hands the argument over as it is.
+  PCT_WIN='C:\Test%Folder%Mithnah'
+  PCT="$(winepath -u 'C:\')/Test%Folder%Mithnah"
+  rm -rf "$PCT"
+  timeout 120 wine /in/new.exe /S "/D=$PCT_WIN" >>"$LOG" 2>&1; rc=$?
+  check "custom folder with a percent sign: installer refuses (rc=$rc, want 5)" test $rc -eq 5
+  check "custom folder with a percent sign: nothing was created" test ! -e "$PCT"
+
   # 6a. a non-empty folder that is not ours (a foreign file): refused, nothing changed
   mkdir -p "$CUSTOM"; echo mine > "$CUSTOM/not-ours.txt"
   custom_install "$CUSTOM_WIN"; rc=$?
@@ -285,6 +294,28 @@ check "upgrade with the app running: launcher and app were stopped (processes le
 echo "INFO  the app's own throwaway data folder holds: $(ls "$APPRUN" 2>/dev/null | tr '\n' ' ')"
 rm -rf "$APPRUN"
 assert_installed "upgrade-while-running" "$NEWVER"
+
+# ---- 3d. ruling 163: with no launcher to ask, the installer ends OUR app by its path; a program of the same name elsewhere is left alone -------------------
+DECOY=/tmp/mithnah-decoy; rm -rf "$DECOY"; mkdir -p "$DECOY"; cp -a "$INST/app" "$DECOY/app"
+DDATA=/tmp/mithnah-decoy-data; IDATA=/tmp/mithnah-inst-data; rm -rf "$DDATA" "$IDATA"; mkdir -p "$DDATA" "$IDATA"
+( cd "$DECOY/app" && wine ./mithnah.exe --size 800x600 "--data-dir=$(winepath -w "$DDATA")" >>"$LOG" 2>&1 ) &
+( cd "$INST/app" && wine ./mithnah.exe --size 800x600 "--data-dir=$(winepath -w "$IDATA")" >>"$LOG" 2>&1 ) &
+sleep 1
+two=0
+for _ in $(seq 1 40); do
+  if [ "$(ps -eo args | grep -v grep | grep -ciE 'mithnah\.exe')" -ge 2 ]; then two=1; break; fi
+  sleep 1
+done
+check "two programs called mithnah.exe run, ours and a copy elsewhere (precondition of the by-path test)" test $two -eq 1
+run_installer /in/new.exe /S; rc=$?
+check "upgrade with a bare app and a same-named program elsewhere: rc=0 (rc=$rc)" test $rc -eq 0
+sleep 1
+ours_left="$(ps -eo args | grep -v grep | grep -i 'mithnah\.exe' | grep -vc 'mithnah-decoy')"
+decoy_left="$(ps -eo args | grep -v grep | grep -i 'mithnah\.exe' | grep -c 'mithnah-decoy')"
+check "ours was ended by its path (processes of this install left: $ours_left)" test "$ours_left" = 0
+check "the same-named program in another folder was NOT ended (left: $decoy_left)" test "$decoy_left" -ge 1
+pkill -f mithnah-decoy 2>/dev/null; wineserver -k 2>/dev/null; rm -rf "$DECOY" "$DDATA" "$IDATA"
+assert_installed "upgrade-by-path" "$NEWVER"
 
 # ---- 3c. ruling 51: a leftover that cannot be deleted stops the install (exit code 4), app\ untouched ---------------------------------------------------
 # Wine cannot be made to refuse NSIS's delete of a file another process holds open (tried: a cmd redirect, ping and NSIS file holders: RMDir /r removed the
