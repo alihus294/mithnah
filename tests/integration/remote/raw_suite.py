@@ -41,7 +41,7 @@ def http(h):
     # Every page whole, and none cut off by the server's close (CI 49048328870: some answers of 0 bytes on Windows).
     cut = []
     for i in range(400):
-        got, page = h.http((get + "\r\n").encode(), new_ip() if i % 20 == 0 else "127.1.0.1")
+        got, page = h.http((get + "\r\n").encode(), new_ip())   # one address each: the pre-auth limit per address must not race the close of the last page
         if got != 200 or page != body:
             cut.append("page %d: %s, %s" % (i, got, h.http_end))
     check("400 pages, each one whole (%d bytes)" % len(body), not cut and body.lower().rstrip().endswith(b"</html>"), "%d cut: %s" % (len(cut), cut[:5]))

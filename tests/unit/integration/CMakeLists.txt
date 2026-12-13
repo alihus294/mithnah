@@ -9,6 +9,12 @@ mithnah_add_unit_test(test_int_instance_guard LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_legacy_migration TIMEOUT 240 LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_config_guard LIBRARIES mithnah_app_integration)
 
+# Under ASan with full stacks (LSAN_OPTIONS below) the power-cut sweep and the composed app run about five times slower.
+if(MITHNAH_SANITIZE)
+  set_tests_properties(test_int_config_guard PROPERTIES TIMEOUT 1200)
+  set_property(TEST test_int_config_guard APPEND PROPERTY ENVIRONMENT "QTEST_FUNCTION_TIMEOUT=1100000")   # QtTest's own 300 s per row
+endif()
+
 add_test(NAME int_build_time COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}/core/time -DWORK=${CMAKE_CURRENT_BINARY_DIR}/build_time
   -P ${CMAKE_CURRENT_SOURCE_DIR}/build_time_test.cmake)
 
@@ -36,6 +42,9 @@ foreach(_t test_int_app test_int_remote)
   add_dependencies(${_t} mithnah_int_pack)
   target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}")
   target_compile_definitions(${_t} PRIVATE "MITHNAH_INT_PACK=\"${MITHNAH_INT_PACK}\"")
+  if(MITHNAH_SANITIZE)
+    set_tests_properties(${_t} PROPERTIES TIMEOUT 1200)
+  endif()
 endforeach()
 
 foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int_remote)

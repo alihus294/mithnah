@@ -41,7 +41,8 @@ public:
     QString ask(const QString& type, const QJsonObject& payload = {}, QJsonObject* reply = nullptr) {
         const QString id = send(type, payload);
         QJsonObject r;
-        (void)QTest::qWaitFor([&] { return !(r = replyTo(id)).isEmpty() || closed; }, 5000);
+        // only bounds a failure: the first city search reads the whole list, about five times slower under ASan
+        (void)QTest::qWaitFor([&] { return !(r = replyTo(id)).isEmpty() || closed; }, 30000);
         if (reply) *reply = r.value(QStringLiteral("payload")).toObject();
         const QString t = r.value(QStringLiteral("type")).toString();
         return t == QLatin1String("error") ? r.value(QStringLiteral("payload")).toObject().value(QStringLiteral("code")).toString() : t;

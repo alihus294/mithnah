@@ -2,6 +2,8 @@
 // restarts, goes when the operator opens the settings, and is not remembered when the mosque's own settings come back.
 #include <QtTest>
 
+#include <QLoggingCategory>
+
 #include "common/clock.h"
 #include "integration/config_guard.h"
 #include "storage/memory_file_ops.h"
@@ -183,13 +185,15 @@ private slots:
         QTest::addColumn<bool>("giveUp");
         QTest::newRow("backup, at the start") << true << false;
         QTest::newRow("backup, given up") << true << true;
-        QTest::newRow("defaults, at the start, then a change") << false << false;
-        QTest::newRow("defaults, given up") << false << true;
+        QTest::newRow("every copy damaged, at the start (ruling 96), then a change") << false << false;
+        QTest::newRow("every copy damaged, given up") << false << true;
     }
     void noPowerCutLeavesForeignSettingsWithoutAWarning() {
         QFETCH(bool, backups);
         QFETCH(bool, giveUp);
         int states = 0, foreign = 0, cuts = 0;
+        QLoggingCategory::setFilterRules(QStringLiteral("mithnah.*=false"));   // hundreds of starts: their log lines cost minutes under ASan
+        struct Restore { ~Restore() { QLoggingCategory::setFilterRules(QString()); } } restore;
         for (bool cut = true; cut; ++cuts) {
             QVERIFY(cuts < 500);
             MemoryFileOps fs;

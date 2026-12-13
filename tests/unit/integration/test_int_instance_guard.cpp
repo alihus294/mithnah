@@ -143,9 +143,7 @@ private slots:
         QTemporaryDir d;
         auto first = systemInstanceChannel(d.path());
         QVERIFY(first->tryClaim());
-        bool canBeEnded = false;
-    int ends = 0;
-    int shows = 0, quits = 0;
+        int shows = 0, quits = 0;
         first->listen(this, [&shows] { ++shows; }, [&quits] { ++quits; });
         auto second = systemInstanceChannel(d.path());
         QVERIFY(!second->tryClaim());
