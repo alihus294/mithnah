@@ -1275,6 +1275,10 @@ private slots:
             if (r.id == QLatin1String("time.fix")) steps = r.hint == str(Str::TimeFixSteps) && !r.hint.isEmpty();
         QVERIFY(steps);
         // the steps are below the fold when the warning shows: the question next to the yes button says where they are (the down arrow)
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        s->refreshClock();
         bool pointer = false;
         for (const Row& r : s->currentRows())
             if (r.id == QLatin1String("time.question")) pointer = r.hint.contains(QStringLiteral("السهم للأسفل"));
