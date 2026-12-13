@@ -115,6 +115,12 @@ struct ConfigStoreOptions {
     int retryMaxMs = 60000;
     /// Ruling 13: failed retries for this long end the wait for an unreadable last-good or daily backup (see the file comment).
     int giveUpAfterMs = 60000;
+    /// Ruling 94. Called right before the main file is replaced with settings that are not the mosque's own newest ones: a daily backup, a
+    /// last-good marked stale, or the defaults after a loss (RestoredFromBackup, ResetToDefaults), whether load(), a retry or a later
+    /// update() or undo() writes them. Called again before every such write until one has succeeded; never for a first run, the mosque's own
+    /// settings, or replaceAll(). Nothing of that write is on the disk yet (the data folder exists), so a warning saved here cannot be lost to a
+    /// power cut. Must not call the store; runs on its thread. foreignSaved() tells afterwards whether it was needed.
+    std::function<void()> beforeForeignSave;
 };
 
 /// One entry of the undo list for the settings screen.
@@ -136,6 +142,9 @@ public:
     /// Follows every retry (stateChanged). It describes this run's load and does not change with a later save; the next start finds a
     /// saved restore as an ordinary main file and reports Normal.
     ConfigHealth health() const;
+    /// In this run the main file was replaced as described at ConfigStoreOptions::beforeForeignSave. Also true when such a write failed but
+    /// may have reached the disk; false after a failure only when the old main is proven to be still there (or still missing).
+    bool foreignSaved() const { return foreignSaved_; }
     const LoadReport& lastLoad() const { return report_; }
     const Config& config() const { return config_; }
     /// No config file exists yet (FirstRun until the first successful save).
@@ -209,6 +218,8 @@ private:
                                         const std::function<void(const ConfigChange&)>& afterSave);
     common::Status checkWritable() const;
     common::Status writeMain(const Config& config, const storage::RetryPolicy& retry);
+    /// After a failed write: main holds `bytes`, or cannot be read to tell.
+    bool mayHold(const QByteArray& bytes);
     common::Status ensurePreMigrationBackup(const storage::RetryPolicy& retry);
     /// Once a day, never the bare defaults; while last-good is stuck after every save (file comment). Skipped when the save's pause budget is used up (something is
     /// locking files): the next save tries again.
@@ -235,6 +246,8 @@ private:
     std::int64_t retryDelayMs_ = 0;
     std::int64_t lastReadAtMs_ = 0;
     Shown shown_ = Shown::Own;
+    bool foreignUnsaved_ = false;  ///< config_ derives from a backup or the defaults after a loss, and main does not hold it yet
+    bool foreignSaved_ = false;
     Waiting waiting_ = Waiting::No;
     std::int64_t waitedForCopiesMs_ = 0;
     /// This run gave up on an unreadable last-good: saves leave it alone.

@@ -45,6 +45,48 @@ private slots:
         report("stale-mark, start first", run(setup, op, check(true)));
     }
 
+    // Ruling 94: the hook saves the warning. After any cut a main that holds a backup or the defaults has the warning next to it.
+    void theWarningIsOnTheDiskBeforeAForeignMain_data() {
+        QTest::addColumn<bool>("backup");
+        QTest::addColumn<bool>("giveUp");
+        QTest::newRow("backup at load") << true << false;
+        QTest::newRow("backup at the give-up") << true << true;
+        QTest::newRow("defaults at the give-up") << false << true;
+    }
+    void theWarningIsOnTheDiskBeforeAForeignMain() {
+        QFETCH(bool, backup);
+        QFETCH(bool, giveUp);
+        const QString flag = QStringLiteral("/data/session.json");
+        const Setup setup = [&](MemoryFileOps& fs) {
+            if (backup) {
+                fs.putDurable(kConfig, bytesOf(oldConfig()));
+                Rig warm(fs, dayClock(0));
+                warm.store.load();
+            }
+            fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+            fs.putDurable(kLastGoodPath, QByteArrayLiteral("{torn too"));
+            if (giveUp) fs.injectFailure(MemoryFileOps::Op::ReadAll, kLastGoodPath, storage::kErrIo, 1000000);
+        };
+        const Operation op = [&](MemoryFileOps& fs) {
+            common::FakeClock clk = dayClock(0);
+            storage::DurableFiles session(fs);
+            ConfigStoreOptions o;
+            o.beforeForeignSave = [&] { (void)session.writeDurable(flag, "notice"); };
+            Rig rig(fs, clk, o);
+            rig.store.load();
+            for (int i = 0; i < 20 && rig.store.retryPending(); ++i) {
+                clk.advanceMs(rig.store.retryDueInMs());
+                rig.store.retryIfDue();
+            }
+            return rig.store.foreignSaved();
+        };
+        const Check check = [&](MemoryFileOps& d, bool) -> QString {
+            const bool foreign = d.readAll(kConfig).valueOr(QByteArray()) != QByteArrayLiteral("{torn");
+            return foreign && d.readAll(flag).valueOr(QByteArray()) != "notice" ? QStringLiteral("a foreign main without the warning") : QString();
+        };
+        report("warning first", run(setup, op, check));
+    }
+
     // The way back: last-good can be replaced again. After any cut one more save is enough to have it trusted, and a last-good that already
     // equals main does not even need the save.
     void staleMarkGoesWithAReplacedLastGood() {

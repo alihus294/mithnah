@@ -199,6 +199,148 @@ private slots:
         QVERIFY(fs.exists(storage::DurableFiles::corruptAsidePath(kConfig, 1)));
     }
 
+    // Ruling 94: the hook runs before anything of a foreign write is on the disk, in every way such a write comes about, and never otherwise.
+    void beforeForeignSave_data() {
+        QTest::addColumn<QString>("origin");
+        for (const char* o : {"backup at load", "missing files, backup", "stale last-good", "give-up, backup", "give-up, defaults"})
+            QTest::newRow(o) << QString::fromLatin1(o);
+    }
+    void beforeForeignSave() {
+        QFETCH(QString, origin);
+        using Op = MemoryFileOps::Op;
+        for (const bool firstWriteFails : {false, true}) {
+            MemoryFileOps fs;
+            auto clk = clockAt();
+            breakMain(fs, clk);
+            fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+            if (origin == "missing files, backup") {
+                QVERIFY(fs.remove(kConfig).ok());
+                QVERIFY(fs.remove(kLastGood).ok());
+            } else if (origin == "stale last-good") {
+                fs.putDurable(kLastGood, bytesOf(namedConfig(QStringLiteral("عتيق"))));
+                fs.putDurable(storage::DurableFiles::staleMarkPath(kConfig), "stale\n");
+                removeTodaysBackup(fs);
+            } else if (origin == "give-up, backup") {
+                fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);
+            } else if (origin == "give-up, defaults") {
+                fs.injectFailure(Op::ReadAll, slotPath(0), storage::kErrIo, 100000);
+            }
+            if (firstWriteFails) fs.injectFailure(Op::Replace, kConfig, storage::kErrNoSpace, 1);
+            const QByteArray before = fs.readAll(kConfig).valueOr(QByteArray());
+            // Main, its last-good and the mark, with what is in them. (The list of kept backups is written earlier, and is no settings.)
+            const auto settingsFiles = [&fs] {
+                QMap<QString, QByteArray> m;
+                for (const QString& p : fs.paths())
+                    if (p == kConfig || p == kLastGood || p == storage::DurableFiles::staleMarkPath(kConfig)) m.insert(p, fs.readAll(p).valueOr("unreadable"));
+                return m;
+            };
+            const auto filesBefore = settingsFiles();
+            int calls = 0;
+            ConfigStoreOptions o;
+            o.beforeForeignSave = [&] {
+                ++calls;
+                if (calls == 1) QVERIFY(settingsFiles() == filesBefore);
+                QCOMPARE(fs.readAll(kConfig).valueOr(QByteArray()), before);
+            };
+            Rig rig(fs, clk, o);
+            fs.resetCounters();
+            rig.store.load();
+            const bool waits = origin.startsWith(QStringLiteral("give-up"));
+            if (waits) {
+                QCOMPARE(calls, 0);
+                QVERIFY(!rig.store.foreignSaved());
+                fs.resetCounters();
+                runRetries(rig.store, clk, 60000);
+            }
+            QVERIFY(rig.store.state() == LoadState::RestoredFromBackup || rig.store.state() == LoadState::ResetToDefaults);
+            QCOMPARE(calls, 1);
+            QCOMPARE(rig.store.foreignSaved(), !firstWriteFails);
+            if (firstWriteFails) {
+                QCOMPARE(fs.readAll(kConfig).valueOr(QByteArray()), before);
+                fs.resetCounters();
+                QVERIFY(rig.store.update([](Config& c) { c.hideIsha = !c.hideIsha; }).ok());
+                QCOMPARE(calls, 2);
+                QVERIFY(rig.store.foreignSaved());
+            }
+            fs.resetCounters();
+            QVERIFY(rig.store.update([](Config& c) { c.imamName = QStringLiteral("بعد"); }).ok());
+            QCOMPARE(calls, firstWriteFails ? 2 : 1);  // the operator's own change from here on
+            QVERIFY(rig.store.foreignSaved());
+        }
+    }
+
+    void beforeForeignSaveIsNotForTheMosquesOwnSettings() {
+        int calls = 0;
+        ConfigStoreOptions o;
+        o.beforeForeignSave = [&calls] { ++calls; };
+        const auto clk = clockAt();
+        {  // a first run
+            MemoryFileOps fs;
+            Rig rig(fs, clk, o);
+            rig.store.load();
+            QVERIFY(rig.store.replaceAll(namedConfig(QStringLiteral("أ"))).ok());
+            QVERIFY(rig.store.update([](Config& c) { c.hideIsha = true; }).ok());
+            QVERIFY(!rig.store.foreignSaved());
+            // main lost, last-good there: the mosque's own
+            fs.putDurable(kConfig, QByteArrayLiteral("{torn"));
+            Rig again(fs, clk, o);
+            QCOMPARE(again.store.load().state, LoadState::RestoredFromLastGood);
+            QVERIFY(again.store.update([](Config& c) { c.hideIsha = false; }).ok());
+            QVERIFY(!again.store.foreignSaved());
+        }
+        {  // a migration
+            MemoryFileOps fs;
+            fs.putDurable(kConfig, v2File());
+            ConfigStoreOptions m = o;
+            m.migrations = syntheticChain();
+            Rig rig(fs, clk, m);
+            QCOMPARE(rig.store.load().migratedFrom, 2);
+            QVERIFY(!rig.store.foreignSaved());
+        }
+        {  // an import over a restored backup that could not be saved
+            MemoryFileOps fs;
+            breakMain(fs, clk);
+            fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+            fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrNoSpace, 2);
+            Rig rig(fs, clk, o);
+            QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+            QCOMPARE(calls, 1);
+            QVERIFY(!rig.store.replaceAll(namedConfig(QStringLiteral("ب"))).ok());
+            QCOMPARE(calls, 1);
+            QVERIFY(rig.store.replaceAll(namedConfig(QStringLiteral("ب"))).ok());
+            QCOMPARE(calls, 1);
+            QVERIFY(!rig.store.foreignSaved());
+        }
+        {  // the import fails and the operator goes on with the restored backup: that save is a foreign one
+            calls = 0;
+            MemoryFileOps fs;
+            breakMain(fs, clk);
+            fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+            fs.injectFailure(MemoryFileOps::Op::Replace, kConfig, storage::kErrNoSpace, 2);
+            Rig rig(fs, clk, o);
+            QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+            QVERIFY(!rig.store.replaceAll(namedConfig(QStringLiteral("ب"))).ok());
+            QCOMPARE(calls, 1);
+            QVERIFY(rig.store.update([](Config& c) { c.hideIsha = !c.hideIsha; }).ok());
+            QCOMPARE(calls, 2);
+            QVERIFY(rig.store.foreignSaved());
+        }
+    }
+
+    // The rename worked and the step after it did not: the write is reported failed, but the backup's settings are on the disk, so the warning must stay.
+    void foreignSavedWhenTheWriteMayHaveReachedTheDisk() {
+        MemoryFileOps fs;
+        const auto clk = clockAt();
+        breakMain(fs, clk);
+        fs.putDurable(kLastGood, QByteArrayLiteral("{torn too"));
+        ConfigStoreOptions o;
+        o.beforeForeignSave = [&fs] { fs.injectFailure(MemoryFileOps::Op::SyncDir, kDir, storage::kErrIo, 1); };
+        Rig rig(fs, clk, o);
+        QCOMPARE(rig.store.load().state, LoadState::RestoredFromBackup);
+        QCOMPARE(fs.readAll(kConfig).value(), bytesOf(rig.store.config()));
+        QVERIFY(rig.store.foreignSaved());
+    }
+
     void newerSchemaIsReadOnlyAndNeverWritten() {
         MemoryFileOps fs;
         const QByteArray future = newerSchemaFile();

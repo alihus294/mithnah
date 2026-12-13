@@ -191,6 +191,7 @@ LoadReport ConfigStore::applyRead(const Reading& reading, bool giveUp) {
     pendingMigrationOriginal_.reset();
     dailyBackupDone_.reset();
     shown_ = Shown::Own;
+    foreignUnsaved_ = false;
     waiting_ = reading.waiting;
     lastGoodIssue_ = files_.lastGoodProblem(configPath_);  // also next to a good main: the diagnostics must not need a save to see it
     if (!lastGoodIssue_.isEmpty()) qCWarning(lcConfig) << "event=config.last_good result=unreadable code=" << lastGoodIssue_;
@@ -218,6 +219,7 @@ LoadReport ConfigStore::applyRead(const Reading& reading, bool giveUp) {
                 if (!s) qCWarning(lcConfig) << "event=config.backup kind=keep result=failed code=" << code(s.error());
             }
             waiting_ = Waiting::No;
+            foreignUnsaved_ = true;
             if (showBackup(reading)) {
                 state_ = LoadState::RestoredFromBackup;
                 const common::Status s = writeMain(config_, saveRetry);
@@ -322,13 +324,28 @@ common::Status ConfigStore::writeMain(const Config& config, const storage::Retry
     const common::Status b = ensurePreMigrationBackup(retry);
     if (!b) return b;
     // Skip is safe here: no write happens in a state where the files have not been read (checkWritable), so memory is the newest there is.
+    const bool foreign = foreignUnsaved_;
+    if (foreign && options_.beforeForeignSave) options_.beforeForeignSave();
     QString markIssue;
-    const common::Status s = files_.writeDurable(configPath_, serializeConfig(config), validator(), retry,
+    const QByteArray bytes = serializeConfig(config);
+    const common::Status s = files_.writeDurable(configPath_, bytes, validator(), retry,
                                                  lastGoodGivenUp_ ? storage::StuckLastGood::LeaveAndMark : storage::StuckLastGood::SkipAndMark,
                                                  &lastGoodIssue_, &markIssue);
     if (!markIssue.isEmpty()) qCWarning(lcConfig) << "event=config.last_good_mark result=failed code=" << markIssue;
     if (!lastGoodIssue_.isEmpty()) qCWarning(lcConfig) << "event=config.last_good result=stuck code=" << lastGoodIssue_;
+    if (s) foreignUnsaved_ = false;
+    if (foreign) foreignSaved_ = foreignSaved_ || s.ok() || mayHold(bytes);
     return s;
+}
+
+bool ConfigStore::mayHold(const QByteArray& bytes) {
+    storage::ReadOptions once;
+    once.retry = storage::RetryPolicy::noWait();
+    QString mainIssue;
+    once.mainIssue = &mainIssue;
+    const common::Result<storage::DurableRead> r = files_.readDurable(configPath_, validator(), once);
+    if (r && r.value().source == storage::Copy::Main) return r.value().bytes == bytes;
+    return mainIssue != QLatin1String(storage::kErrNotFound) && mainIssue != QLatin1String(storage::kErrCorrupt);
 }
 
 void ConfigStore::maybeDailyBackup(const storage::RetryPolicy& retry) {
@@ -368,7 +385,10 @@ common::Result<ConfigChange> ConfigStore::commit(Config next, Origin origin, Mod
     }
 
     storage::PauseBudget budget{kMaxSavePauseMs};
+    const bool foreignBefore = foreignUnsaved_;
+    if (mode == Mode::ForceWrite) foreignUnsaved_ = false;  // replaceAll(): nothing of the backup or the defaults is left in it
     const common::Status s = writeMain(next, within(budget));
+    if (!s) foreignUnsaved_ = foreignBefore;
     if (!s) {
         qCWarning(lcConfig) << "event=config.write result=failed code=" << code(s.error());
         if (s.error().code == storage::kErrReadOnly) return common::Error{kErrReadOnly, s.error().message};
