@@ -253,10 +253,15 @@ jobs:
           PY
           ctest --test-dir build-najaf -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not in the najaf build's test list"; exit 1; }
 
-      - name: ctest (Release, najaf profile) under TZ=UTC
+      # The screenshot goldens of these three screens show the release profile's place (the onboarding question, the settings location tab, the help
+      # text with the place): they are the ahsa goldens, so they are compared in the jobs above, which build the default profile. Under najaf they
+      # would differ by design. Every other test (the profile gate and the Najaf-stays-Najaf tests included) runs here. Add a golden to this list
+      # only when its picture shows the profile's place.
+      - name: ctest (Release, najaf profile) under TZ=UTC - without the three goldens of the ahsa pictures
         env:
           CTEST_TZ_ZONES: UTC
-        run: tools/ci/ctest-tz.sh build-najaf
+        run: |
+          tools/ci/ctest-tz.sh build-najaf -E '^(test_help_golden|test_onboarding_golden|test_settings_golden)$'
 
   goldens:
     # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help) are compared byte for byte, which only means

@@ -111,7 +111,7 @@ class LicenceManifest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             repo = os.path.join(t, "r")
             shutil.copytree(os.path.join(REPO, "packaging"), os.path.join(repo, "packaging"))
-            for sub in ("core/third_party", "app/third_party", "app/fonts/data"):
+            for sub in ("core/third_party", "app/third_party", "app/fonts/data", "tools/content/cldr"):
                 shutil.copytree(os.path.join(REPO, *sub.split("/")), os.path.join(repo, *sub.split("/")), ignore=shutil.ignore_patterns("*.ttf"))
             shutil.copy(os.path.join(REPO, "LICENSE"), os.path.join(repo, "LICENSE"))
             for d, _, names in os.walk(repo):
