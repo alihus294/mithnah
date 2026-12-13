@@ -15,3 +15,10 @@ target_compile_definitions(mithnah_app_integration PRIVATE "MITHNAH_UPDATE_FEED_
 if(WIN32)
   target_link_libraries(mithnah_app_integration PRIVATE shell32 ole32)   # ShellExecuteExW "runas" of cmd.exe for the firewall rule (ruling 130)
 endif()
+
+# Ruling 135: MITHNAH_ACCEPTANCE_BUILD (top-level CMakeLists.txt) adds the four test switches and the loopback feed; off, the exe holds
+# none of their names (tests/unit/integration int_acceptance_names, tools/ci/check_acceptance_build.py).
+if(MITHNAH_ACCEPTANCE_BUILD)
+  target_sources(mithnah_app_integration PRIVATE acceptance_switches.cpp)
+  target_compile_definitions(mithnah_app_integration PUBLIC MITHNAH_ACCEPTANCE_BUILD=1)
+endif()

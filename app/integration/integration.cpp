@@ -421,6 +421,12 @@ void Integration::askNext() {
     shell::FeatureHost* h = host_;
     if (asking_ || questions_.isEmpty() || !h) return;
     const Question q = questions_.takeFirst();
+    if (options_.answerUsbQuestionsYes) {
+        h->logger.warning(QStringLiteral("app"), QStringLiteral("usb question answered yes without a person: %1").arg(q.title));
+        q.yes();
+        QTimer::singleShot(0, this, [this] { askNext(); });
+        return;
+    }
     auto* prompt = new UsbPrompt(&h->theme, q.title, q.body, &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {

@@ -52,6 +52,8 @@ struct IntegrationOptions {
     /// The removable drives now (usb_watch.h); empty: update::removableDriveRoots. `usbPollMs`: how often they are looked at.
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
+    /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
+    bool answerUsbQuestionsYes = false;
     /// The update path (update_controller.h). Empty fields: the real ones (the install folder above applicationDirPath(), the compiled-in
     /// feed and keys, WinINet on Windows, the PC clock, GetTickCount64, a worker thread).
     struct Update {

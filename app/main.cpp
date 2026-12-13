@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "font_policy.h"
+#ifdef MITHNAH_ACCEPTANCE_BUILD
+#include "integration/acceptance_switches.h"
+#endif
 #include "integration/environment.h"
 #include "integration/instance_guard.h"
 #include "integration/integration.h"
@@ -66,6 +69,21 @@ int runApp(int argc, char** argv) {
     // --test-hooks (ruling 128): command line only, never from the environment; the launcher never passes it. Taken out before the parser.
     QStringList arguments = app.arguments();
     const bool testHooks = arguments.removeAll(QStringLiteral("--test-hooks")) > 0;
+#ifdef MITHNAH_ACCEPTANCE_BUILD
+    // ruling 135: the acceptance build's four switches; the shipped build has none of this, so there they are unknown arguments
+    mithnah::integration::acceptance::Switches acceptanceSwitches;
+    {
+        QString error;
+        if (!mithnah::integration::acceptance::takeSwitches(arguments, &acceptanceSwitches, &error)) {
+            QTextStream(stderr) << error << "\n";
+            return kExitBadCommandLine;
+        }
+        if (acceptanceSwitches.any() && !testHooks) {
+            QTextStream(stderr) << "the acceptance switches need --test-hooks\n";
+            return kExitBadCommandLine;
+        }
+    }
+#endif
     const mithnah::shell::CliOptions cli = mithnah::shell::parseCommandLine(arguments);
     if (!cli.ok) {
         QTextStream(stderr) << cli.error << "\n";
@@ -92,11 +110,24 @@ int runApp(int argc, char** argv) {
     parts.launcher = std::move(launcher);
     parts.besideAnotherWall = outcome == Guard::Outcome::Beside;
     parts.testHooks = testHooks;
+#ifdef MITHNAH_ACCEPTANCE_BUILD
+    {
+        QString error;
+        if (!mithnah::integration::acceptance::applySwitches(acceptanceSwitches, parts, options, &error)) {
+            QTextStream(stderr) << error << "\n";
+            return kExitBadCommandLine;
+        }
+    }
+#endif
     mithnah::integration::Integration integration(std::move(parts));   // before the runtime: it must outlive the wall
     integration.install(options);
     mithnah::shell::AppRuntime runtime(options);
     runtime.start();
     if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall does not answer and cannot be ended: no phone remote, nothing is saved"));
+#ifdef MITHNAH_ACCEPTANCE_BUILD
+    runtime.logger().warning(QStringLiteral("app"), QStringLiteral("ACCEPTANCE BUILD (ruling 135): not for a mosque; acceptance switches %1")
+                                                        .arg(acceptanceSwitches.any() ? QStringLiteral("on") : QStringLiteral("off")));
+#endif
     if (testHooks) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("test hooks on: pairing code file, missing install record taken as firewall ok"));
     if (outcome == Guard::Outcome::Replaced) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall did not answer: its process was ended"));
     if (!environment.removed.isEmpty())

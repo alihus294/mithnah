@@ -9,6 +9,9 @@ include(MithnahModules)
 
 option(MITHNAH_BUILD_TESTS "Build the unit tests (ctest)" ON)
 option(MITHNAH_SANITIZE "Build own code with AddressSanitizer + UndefinedBehaviorSanitizer (Linux only)" OFF)
+# Phase 7 ruling 135: the acceptance build (same source) adds four test switches, the throwaway-key option and the loopback feed to
+# app/mithnah.exe. Never for a release: release.yml fails when it is on, and the shipped exe is checked for none of the names.
+option(MITHNAH_ACCEPTANCE_BUILD "Compile in the acceptance test switches (never for a release)" OFF)
 
 find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets)   # the last two: the phone remote, linked by app/integration
 if(MITHNAH_BUILD_TESTS)

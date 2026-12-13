@@ -92,6 +92,17 @@ logo copy and the exports of the settings screen (all need the operator).
 two things: the current pairing code and the server address go to `<data>/test-pairing.json` while pairing is open (ruling 116, the shape of `tests/acceptance/contract.json`), and a missing install record
 counts as a firewall rule. `test_int_firewall` fails when any other source file names it.
 
+## The acceptance build (ruling 135)
+
+`-DMITHNAH_ACCEPTANCE_BUILD=ON` (top-level option, off by default and refused by release.yml) compiles in `acceptance_switches.*`: four
+switches, each valid only together with `--test-hooks` (`tests/acceptance/contract.json`):
+- clock speed: the app's one clock runs N times faster from the start (timers sized in real milliseconds still wait real time);
+- USB folder: a folder that counts as a drive inserted at the start, its questions answered "yes" without a person;
+- update feed: "the loopback feed", `http://127.0.0.1/latest.json` (+ `.sig`) served from the folder without a socket; the feed must name
+  its packages `http://127.0.0.1/<file in the folder>` (core/update accepts https and loopback http only);
+- public key: the update check trusts the key in that file (keygen.py `.pub`) instead of the production key.
+The shipped exe has none of their names: `int_acceptance_names` checks the built exe in both configurations.
+
 ## Updates (rulings 50, 65, 89, 115, 129, 133; CR-1d)
 
 - `update_controller.h` is the settings panel's `UpdateBackend` and the whole update path: check (24 h, only with a feed URL compiled in by

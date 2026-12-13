@@ -39,7 +39,11 @@ add_custom_command(
 add_custom_target(mithnah_int_pack DEPENDS "${MITHNAH_INT_PACK}")
 
 # The features the composed test uses are named in the test itself; every app library is linked, as into the exe.
-foreach(_t test_int_app test_int_remote test_int_usb)
+set(_int_app_tests test_int_app test_int_remote test_int_usb)
+if(MITHNAH_ACCEPTANCE_BUILD)
+  list(APPEND _int_app_tests test_int_acceptance)   # ruling 135: the four switches exist only in this build
+endif()
+foreach(_t ${_int_app_tests})
   mithnah_add_unit_test(${_t} TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_pairing mithnah_app_slideshow
     mithnah_app_settings mithnah_app_tracker)
   target_sources(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/update/update_test_support.cpp")   # signed test packages (test key A)
@@ -56,5 +60,15 @@ foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
     "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()
+
+# Ruling 135, both configurations: the exe holds the four switch names exactly when it is the acceptance build.
+if(TARGET mithnah)
+  if(MITHNAH_ACCEPTANCE_BUILD)
+    set(_want ON)
+  else()
+    set(_want OFF)
+  endif()
+  add_test(NAME int_acceptance_names COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:mithnah> -DWANT=${_want} -P ${CMAKE_CURRENT_SOURCE_DIR}/acceptance_names.cmake)
+endif()
 
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/integration/app" "${CMAKE_CURRENT_BINARY_DIR}/process")
