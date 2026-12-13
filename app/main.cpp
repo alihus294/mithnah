@@ -93,6 +93,7 @@ int runApp(int argc, char** argv) {
     mithnah::shell::AppRuntime runtime(options);
     runtime.start();
     if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall does not answer and cannot be ended: no phone remote, nothing is saved"));
+    if (outcome == Guard::Outcome::Replaced) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall did not answer: its process was ended"));
     if (!environment.removed.isEmpty())
         runtime.logger().info(QStringLiteral("app"), QStringLiteral("ignored environment: %1").arg(environment.removed.join(QLatin1Char(' '))));
 

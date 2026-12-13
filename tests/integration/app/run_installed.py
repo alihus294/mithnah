@@ -13,6 +13,8 @@ Runs natively on Windows (after tools/ci/stage.ps1: ci.yml, on a copy of the sta
  i6  the wall also runs from app.old\\ (same files, other folder) and finds its content there
  i7  a wall started by hand is replaced by the launcher's: the first one ends with 0, the launcher's goes on
  i9  past the DEFAULT limits (heartbeat gap 60 s, first heartbeat 120 s): 150 s with launcher.exe's own defaults, one start, no kill, no restart
+ i10 a wall started by hand that hangs is asked, then ended, by the launcher's (ruling 82): never two walls
+ i11 the phone remote answers on this PC while the wall runs, and no longer after it was stopped
  i8  a frozen wall (Wine: SIGSTOP, Windows: NtSuspendProcess) is killed as hung and started again; a start by hand meanwhile ends with 0
 """
 import argparse
@@ -22,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "launcher"))
 import run_scenarios as s  # noqa: E402
@@ -81,6 +84,18 @@ def freeze(pids):
             ctypes.windll.kernel32.CloseHandle(h)
 
 
+def phone_page():
+    """The port on which the app serves the phone page, or None (it takes the first free one of ten)."""
+    for port in range(3100, 3110):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=3) as r:
+                if r.status == 200 and b"<html" in r.read(4096).lower():
+                    return port
+        except OSError:
+            pass
+    return None
+
+
 def wait_for(cond, seconds):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -119,7 +134,10 @@ def main():
     log = log_of(root)
     s.check(rc == 0 and wall.poll() is None and log.count("event=app.started") == 1 and "event=app.quit" not in log,
             "i2 a second start by hand ends with 0, the first goes on (rc=%s)" % rc)
+    port = phone_page()
+    s.check(port is not None, "i11 the phone page is served (port %s)" % port)
     rc = stop(wall)
+    s.check(phone_page() is None, "i11 nothing listens after the stop")
     s.check(rc == 0 and "event=app.failed" not in log_of(root), "i3 the stop request ends the launcher with 0 (rc=%s)" % rc)
     s.check(os.path.exists(os.path.join(root, "data", "time.json")), "i3 time.json written on quit")
 
@@ -162,6 +180,26 @@ def main():
     log = log_of(root)
     s.check(running and by_hand.poll() == 0 and wall.poll() is None and log.count("event=app.started") == 1 and "event=app.quit" not in log,
             "i7 the launcher's wall takes over from one started by hand (rc=%s)" % by_hand.poll())
+    stop(wall)
+    if by_hand.poll() is None:
+        by_hand.kill()
+
+    # i10
+    root = install("i10-hung-by-hand", real, "1.0.0")
+    app_cmd = ([s.ARGS.wine_bin] if s.ARGS.wine else []) + [os.path.join(root, "app", "mithnah.exe"), "--data-dir",
+                                                            s.winpath(os.path.join(root, "data"))] + size
+    by_hand = subprocess.Popen(app_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(8)
+    pids = wall_pids(root)
+    freeze(pids)
+    wall = s.run_launcher(root, size, background=True)
+    wait_for(lambda: by_hand.poll() is not None, 30)
+    time.sleep(5)
+    log = log_of(root)
+    app_log = s.read(os.path.join(root, "data", "logs", "mithnah.log"))
+    s.check(len(pids) == 1 and by_hand.poll() is not None and wall.poll() is None and log.count("event=app.started") == 1
+            and "event=app.failed" not in log and "its process was ended" in app_log,
+            "i10 a hanging wall started by hand is ended, the launcher's goes on (frozen %s, rc=%s) %s" % (pids, by_hand.poll(), app_log[-300:]))
     stop(wall)
     if by_hand.poll() is None:
         by_hand.kill()
