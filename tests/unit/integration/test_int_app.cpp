@@ -12,6 +12,8 @@
 #include "settings/settings_overlay.h"
 #include "settings/time_confirm.h"
 #include "library/library_service.h"
+#include "library/library_dialogs.h"
+#include "library/library_overlay.h"
 #include "shell/overlay_manager.h"
 #include "wall/wall_strings.h"
 #include "settings/restore_marker.h"
@@ -151,6 +153,50 @@ private slots:
         QCOMPARE(idleClosed.count(), 1);
         QCOMPARE(idleClosed.first().first().toString(), screen);
         QVERIFY(!a.rt->state().slideshow().active());
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+
+    /// Rulings 146-147: the custom-content editor with unsaved text never closes itself, so the night waits for as long as it is open;
+    /// once the text is gone it closes like any panel and the same window goes ahead.
+    void anUnsavedEditorKeepsTheNightWaiting_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("weekly restart") << false;
+        QTest::newRow("staged update") << true;
+    }
+    void anUnsavedEditorKeepsTheNightWaiting() {
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), staged);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QVERIFY(openScreen(a, QString::fromLatin1(shell::ids::kLibrary)));
+        auto* lib = qobject_cast<library::LibraryOverlay*>(ov.find(QString::fromLatin1(shell::ids::kLibrary)));
+        QVERIFY(lib);
+        lib->addNew();
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(ov.top());
+        QVERIFY(ed);
+        const QString dua = QString::fromUtf8("\xd8\xa7\xd9\x84\xd9\x84\xd9\x87\xd9\x85");
+        ed->bodyEdit()->setPlainText(dua);
+        QVERIFY(ed->hasUnsavedText());
+        for (int i = 0; i < 6; ++i) {   // a whole night with the typed text on the screen
+            *clock += ov.idlePolicy().wallContentMs;
+            ov.idleCheck();
+            QCOMPARE(ov.top(), ed);
+            QCOMPARE(ed->bodyEdit()->toPlainText(), dua);
+            a.integration->updates()->tick();
+            QCOMPARE(a.exits, std::vector<int>());
+        }
+        ed->bodyEdit()->clear();   // nothing left to lose
+        QVERIFY(!ed->hasUnsavedText());
+        *clock += ov.idlePolicy().panelMs + ov.idlePolicy().retryMs;
+        ov.idleCheck();
+        QTRY_COMPARE(ov.count(), 0);
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
     }
