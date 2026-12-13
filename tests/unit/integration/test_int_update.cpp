@@ -8,6 +8,8 @@
 
 #include "common/clock.h"
 #include "integration/update_controller.h"
+#include "update/update_errors.h"
+#include "update/http_client.h"
 #include "storage/file_ops.h"
 #include "update/arming.h"
 #include "update/staging.h"
@@ -107,6 +109,8 @@ private slots:
         s.make().start();
         s.settle();
         QVERIFY(s.c->ledger().stopStaging());   // across a restart without a new result
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);   // and the panel still says so (CR-2 B1)
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
         s.c->checkNow();
         QVERIFY(!s.c->ledger().stopStaging());
         QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
@@ -154,6 +158,52 @@ private slots:
         s.c->installNow();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
         QVERIFY(s.armed());
+    }
+    /// CR-2 B1: the needs-attention notice survives a restart without a new last-result, and the tick neither arms nor clears it.
+    void theNoticeSurvivesARestart() {
+        QTemporaryDir root;
+        { Start s(root); s.stage("2.0.0"); s.lastResult(result("postponed", "2.0.0", "build_interrupted", 3)); s.make().start(); s.settle();
+          QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention)); }
+        Start s(root);
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->ledger().stopArming());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        s.c->tick();
+        QVERIFY(s.exits.empty() && !s.armed());
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+    }
+    /// CR-2 B1: with a feed URL and an offline PC the start-up check does not overwrite the notice.
+    void theNoticeSurvivesAnOfflineCheck() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.lastResult(result("postponed", "2.0.0", "build_interrupted", 3));
+        UpdateDeps d;
+        d.updateDir = s.updateDir();
+        d.appDir = root.filePath(QStringLiteral("app"));
+        d.stateFile = root.filePath(QStringLiteral("data/update-state.json"));
+        d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
+        d.installed = Version{1, 0, 0};
+        d.files = &s.files;
+        d.osClock = &s.clock;
+        d.autoEnabled = [] { return true; };
+        d.feedUrl = QStringLiteral("https://example.invalid/feed.json");
+        d.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        d.activity = &s.idle;
+        d.mayExit = [] { return true; };
+        d.exit = [](int) {};
+        d.runAsync = [](std::function<void()> work) { work(); };
+        QDir().mkpath(root.filePath(QStringLiteral("data")));
+        UpdateController c(std::move(d));
+        c.start();
+        s.settle();
+        QVERIFY(c.ledger().stopArming());
+        QCOMPARE(c.status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(c.status().errorCode, std::string(kErrUpdateNeedsAttention));
     }
     void twoCutBuildsArmAgain() {
         QTemporaryDir root;

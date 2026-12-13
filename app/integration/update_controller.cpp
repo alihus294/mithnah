@@ -64,6 +64,16 @@ void UpdateController::post(std::function<void()> fn) {
 }
 
 void UpdateController::setPhase(Phase phase, const std::string& error) {
+    // CR-2 B1: while the version is stopped (arming or staging), every resting state says so: after a restart, after a failed or offline
+    // check, with a package still staged. Only work in progress shows itself; "check now" and a confirmed USB package clear the counts.
+    if (ledger_.needsAttention() && phase != Phase::Checking && phase != Phase::Downloading) {
+        phase = Phase::Failed;
+        status_.phase = phase;
+        status_.errorCode = kErrUpdateNeedsAttention;
+        status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+        emit changed();
+        return;
+    }
     status_.phase = phase;
     status_.errorCode = error;
     status_.version = stagedVersion_ ? *stagedVersion_ : QString();
