@@ -21,6 +21,7 @@ $ctlExe = Join-Path $ctlDir 'splash_control.exe'
 $env:RUNNER_TEMP = $tmp
 $env:GITHUB_STEP_SUMMARY = ''
 $fails = 0
+$script:longLines = @()
 function Assert([bool]$ok, [string]$what) {
   if ($ok) { Write-Host "  ok   $what" } else { Write-Host "  FAIL $what"; $script:fails++ }
 }
@@ -39,6 +40,7 @@ function Measure-Scenario([string]$name, [bool]$RequireSplash = $false, [bool]$R
   $mexit = $LASTEXITCODE
   $json = Get-Content (Join-Path $out 'coldstart.json') -Raw | ConvertFrom-Json
   $gl = & $cs -Gate -OutDir $out *>&1 | Out-String
+  foreach ($ln in ($gl -split "`r?`n")) { if (($ln.StartsWith('::') -and $ln.Length -gt 118) -or (-not $ln.StartsWith('::') -and $ln.Length -gt 104)) { $script:longLines += ,$ln } }
   $gexit = $LASTEXITCODE
   return [pscustomobject]@{ name = $name; out = $out; log = $log; mexit = $mexit; json = $json; gateLog = $gl; gateExit = $gexit }
 }
@@ -67,7 +69,7 @@ Assert ($r.gateLog -match 'reported, not gated' -and $r.gateLog -match 'launcher
 Assert ((@([regex]::Matches($r.gateLog, '  pair \d+ \((launcher|control)-first\): launcher \d+ ms, control \d+ ms, difference 200 ms')).Count) -eq 10) 'EVERY one of the 10 pairs is printed with its order and difference'
 Assert ($r.json.gate_splash.median_delta_ms -eq 200 -and $r.json.gate_splash.pair_count -eq 10 -and $r.json.gate_splash.limit_ms -eq 1000) 'median +200 over 10 pairs, alarm limit 1000 recorded'
 Assert ($r.json.gate_phase.cold_median_diff_ms -eq 0 -and $r.json.gate_phase.cold_pairs_complete -eq 10 -and $r.json.gate_phase.launcher_cold_max_ms -eq 90 -and $r.json.gate_phase.control_cold_max_ms -eq 90 -and $r.json.gate_phase.warm_max_ms -eq 40) 'the phase gate saw 10 complete cold pairs (difference 0, absolute 90 ms each side) and the warm runs (40 ms)'
-Assert ($r.gateLog -match 'PHASES \(reported, not gated\): entry to first paint, cold launcher median 90 / max 90 ms, cold control median 90 / max 90 ms') 'the absolute cold phase numbers are printed'
+Assert ($r.gateLog -match 'PHASES \(reported, not gated\)' -and $r.gateLog -match 'cold launcher median 90 / max 90 ms, cold control median 90 / max 90 ms') 'the absolute cold phase numbers are printed'
 Assert ($r.json.gate_splash_warm.warm_max_ms -eq 60) 'the warm splash gate saw the slowest warm run (60 ms)'
 Assert ($r.json.launcher_static.size_bytes -eq 460800 -and $r.json.gate_launcher.size_limit_bytes -eq 576000) 'launcher.exe 460,800 bytes, cap 576,000 (baseline + 25%)'
 Assert ($r.gateLog -match 'LAUNCHER SIZE: launcher.exe is 460800 bytes' -and $r.gateLog -match 'LAUNCHER IMPORTS \(load-time\): advapi32.dll, gdi32.dll, kernel32.dll, msvcrt.dll, user32.dll') 'size and imports printed on every run'
@@ -230,7 +232,7 @@ Assert ($r.json.gate_splash.state -eq 'pass' -and $r.json.gate_phase.state -eq '
 Write-Host "launcher static gate: size cap, import allowlist, delay-loaded imports, unreadable file"
 $r = Measure-Scenario 'launcher-shell32'
 Assert ($r.json.gate_launcher.state -eq 'fail' -and @($r.json.gate_launcher.imports_beyond_allowlist) -join ',' -eq 'shell32.dll') 'shell32.dll at load time: fail, named'
-Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'LAUNCHER STATIC GATE: FAIL - load-time imports beyond the allowlist: shell32.dll') '-Gate exits 1 and says which DLL'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'LAUNCHER STATIC GATE: FAIL' -and $r.gateLog -match '  - load-time imports beyond the allowlist: shell32.dll') '-Gate exits 1 and says which DLL'
 Assert ($r.json.gate_splash.state -eq 'pass' -and $r.json.gate.state -eq 'pass') 'the other gates are independent'
 $r = Measure-Scenario 'launcher-delay'
 Assert ($r.json.gate_launcher.state -eq 'pass' -and @($r.json.gate_launcher.delay_imports) -join ',' -eq 'shell32.dll') 'the same DLL only delay-loaded: allowed'
@@ -374,6 +376,8 @@ Write-Host "-Gate without coldstart.json"
 $gl = & $cs -Gate -OutDir (Join-Path $tmp 'nothing-here') *>&1 | Out-String
 Assert ($LASTEXITCODE -eq 1 -and $gl -match 'FAIL') 'exits 1'
 
+# Windows PowerShell 5.1 hard-wraps captured host output at 120 columns (CI 49039723796): no gate line may come near that, whatever the scenario
+Assert ($script:longLines.Count -eq 0) ("no line of any -Gate report is longer than 104 characters (workflow commands 118); too long: " + (@($script:longLines | Sort-Object -Unique) -join " || "))
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 if ($fails) { Write-Host "$fails assertion(s) FAILED"; exit 1 }
 Write-Host 'coldstart self-test: all assertions passed'

@@ -402,99 +402,136 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
     purge_proven = ($why.Count -eq 0); not_proven_because = $why }
 }
 
+# Every line of the gate report goes through here. Windows PowerShell 5.1 hard-wraps captured host output at the host width (120 in CI) in the middle of a phrase
+# (CI 49039723796: three self-test assertions that look for text past column 120 failed under 5.1 and passed under pwsh 7). Lines are therefore cut at
+# 100 characters on a space, deterministically and identically in both shells, the continuation indented by 4; a phrase that must stay whole is kept in one short line.
+function Write-Line([string]$Text) {
+  foreach ($raw in ($Text -split "`r?`n")) {
+    $line = $raw
+    $indent = ''
+    # a workflow command (::warning ...) must stay ONE line; its texts are kept under 118 characters
+    while ($line.Length -gt 100 -and -not $line.StartsWith('::')) {
+      $cut = $line.LastIndexOf(' ', 100)
+      if ($cut -lt 20) { $cut = 100 }
+      Write-Host ($indent + $line.Substring(0, $cut).TrimEnd())
+      $line = $line.Substring($cut).TrimStart()
+      $indent = '    '
+    }
+    Write-Host ($indent + $line)
+  }
+}
 function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
   switch ($g.state) {
-    'pass' { Write-Host ("COLD APP GATE: PASS - uncapped cold first paint median = {0} ms (limit {1} ms; max {2} ms reported), purge proven on: {3}" -f $g.uncapped_cold_median_ms, $g.limit_ms, $g.uncapped_cold_max_ms, ($g.gated_legs -join ', ')) }
+    'pass' {
+      Write-Line ("COLD APP GATE: PASS - uncapped cold first paint median = {0} ms (limit {1} ms)" -f $g.uncapped_cold_median_ms, $g.limit_ms)
+      Write-Line ("  cold max {0} ms reported (not gated); purge proven on: {1}" -f $g.uncapped_cold_max_ms, ($g.gated_legs -join ', '))
+    }
     'fail' {
-      if (@($g.unpainted_legs).Count) { Write-Host ("COLD APP GATE: FAIL - the app never painted in some cold runs of: {0}" -f (@($g.unpainted_legs) -join ', ')) }
-      else { Write-Host ("COLD APP GATE: FAIL - uncapped cold first paint median = {0} ms (limit {1} ms; max {2} ms reported), purge proven on: {3}" -f $g.uncapped_cold_median_ms, $g.limit_ms, $g.uncapped_cold_max_ms, (@($g.gated_legs) -join ', ')) }
+      if (@($g.unpainted_legs).Count) { Write-Line ("COLD APP GATE: FAIL - the app never painted in some cold runs of: {0}" -f (@($g.unpainted_legs) -join ', ')) }
+      else {
+        Write-Line ("COLD APP GATE: FAIL - uncapped cold first paint median = {0} ms (limit {1} ms)" -f $g.uncapped_cold_median_ms, $g.limit_ms)
+        Write-Line ("  cold max {0} ms reported (not gated); purge proven on: {1}" -f $g.uncapped_cold_max_ms, (@($g.gated_legs) -join ', '))
+      }
     }
     default {
-      Write-Host "COLD APP GATE: COLD NOT ACHIEVED - the file-cache purge could not be proven, so this is not a pass and not a fail."
-      foreach ($k in $UncappedLegs) { $l = $g.legs.$k; foreach ($w in @($l.not_proven_because)) { Write-Host ("  {0}: {1}" -f $k, $w) } }
-      Write-Host "::warning title=cold start gate::cold not achieved - the cold first paint was NOT verified on this runner (see coldstart.json, gate.legs)"
+      Write-Line "COLD APP GATE: COLD NOT ACHIEVED - the file-cache purge could not be proven, so this is not a pass and not a fail."
+      foreach ($k in $UncappedLegs) { $l = $g.legs.$k; foreach ($w in @($l.not_proven_because)) { Write-Line ("  {0}: {1}" -f $k, $w) } }
+      Write-Line "::warning title=cold start gate::cold not achieved - the cold first paint was NOT verified (see coldstart.json)"
     }
   }
-  if ($gw.state -eq 'pass') { Write-Host ("WARM APP GATE: PASS - warm first paint median = {0} ms (limit {1} ms)" -f $gw.worst_warm_median_ms, $gw.limit_ms) }
-  else { Write-Host ("WARM APP GATE: FAIL - warm first paint median = {0} ms (limit {1} ms; legs without a reading: {2})" -f $gw.worst_warm_median_ms, $gw.limit_ms, (@($gw.legs_without_a_reading) -join ', ')) }
+  if ($gw.state -eq 'pass') { Write-Line ("WARM APP GATE: PASS - warm first paint median = {0} ms (limit {1} ms)" -f $gw.worst_warm_median_ms, $gw.limit_ms) }
+  else { Write-Line ("WARM APP GATE: FAIL - warm first paint median = {0} ms (limit {1} ms; legs without a reading: {2})" -f $gw.worst_warm_median_ms, $gw.limit_ms, (@($gw.legs_without_a_reading) -join ', ')) }
 
   # launcher.exe, static
   if ($gl.Contains('size_bytes')) {
-    Write-Host ("LAUNCHER SIZE: launcher.exe is {0} bytes (baseline {1}, cap {2})" -f $gl.size_bytes, $(if ($gl.size_baseline_bytes) { $gl.size_baseline_bytes } else { 'NOT SET' }), $(if ($null -ne $gl.size_limit_bytes) { $gl.size_limit_bytes } else { 'none' }))
-    Write-Host ("LAUNCHER IMPORTS (load-time): {0}; delay-loaded: {1}" -f (@($gl.imports) -join ', '), $(if (@($gl.delay_imports).Count) { @($gl.delay_imports) -join ', ' } else { 'none' }))
+    Write-Line ("LAUNCHER SIZE: launcher.exe is {0} bytes (baseline {1}, cap {2})" -f $gl.size_bytes, $(if ($gl.size_baseline_bytes) { $gl.size_baseline_bytes } else { 'NOT SET' }), $(if ($null -ne $gl.size_limit_bytes) { $gl.size_limit_bytes } else { 'none' }))
+    Write-Line ("LAUNCHER IMPORTS (load-time): {0}; delay-loaded: {1}" -f (@($gl.imports) -join ', '), $(if (@($gl.delay_imports).Count) { @($gl.delay_imports) -join ', ' } else { 'none' }))
   }
   switch ($gl.state) {
-    'pass' { Write-Host "LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only kernel32/user32/gdi32/advapi32/msvcrt" }
-    'fail' { Write-Host ("LAUNCHER STATIC GATE: FAIL - {0}" -f $gl.reason) }
+    'pass' { Write-Line "LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only kernel32/user32/gdi32/advapi32/msvcrt" }
+    'fail' {
+      $parts = @(([string]$gl.reason) -split '; ')
+      Write-Line "LAUNCHER STATIC GATE: FAIL"
+      foreach ($x in $parts) { Write-Line ("  - {0}" -f $x) }
+    }
     'not_set' {
-      Write-Host ("LAUNCHER STATIC GATE: SIZE CAP NOT SET - imports are within the allowlist, but no baseline size is written into coldstart.ps1 yet. launcher.exe is {0} bytes in THIS build: put that number into the default of -LauncherSizeBaselineBytes (the cap becomes baseline x 1.25)." -f $gl.size_bytes)
-      Write-Host ("::warning title=launcher size cap::NOT SET - launcher.exe is {0} bytes; write it into LauncherSizeBaselineBytes in tools/ci/coldstart.ps1 (ruling 39)" -f $gl.size_bytes)
+      Write-Line ("LAUNCHER STATIC GATE: SIZE CAP NOT SET - imports are within the allowlist, but no baseline size is written into coldstart.ps1 yet. launcher.exe is {0} bytes in THIS build: put that number into the default of -LauncherSizeBaselineBytes (the cap becomes baseline x 1.25)." -f $gl.size_bytes)
+      Write-Line ("::warning title=launcher size cap::NOT SET - launcher.exe is {0} bytes; set LauncherSizeBaselineBytes" -f $gl.size_bytes)
     }
     default {
-      Write-Host ("LAUNCHER STATIC GATE: NOT MEASURED - {0}" -f $gl.reason)
-      Write-Host "::warning title=launcher static gate::launcher.exe could not be read (size cap and import allowlist not checked)"
+      Write-Line ("LAUNCHER STATIC GATE: NOT MEASURED - {0}" -f $gl.reason)
+      Write-Line "::warning title=launcher static gate::launcher.exe could not be read (size cap and imports not checked)"
     }
   }
 
   # absolute cold figures and every pair: reported, never gated
   if ($gs.Contains('launcher_cold_max_ms')) {
-    Write-Host ("SPLASH (reported, not gated): launcher cold median {0} / max {1} ms, control cold median {2} / max {3} ms" -f $gs.launcher_cold_median_ms, $gs.launcher_cold_max_ms, $gs.control_cold_median_ms, $gs.control_cold_max_ms)
-    foreach ($d in @($gs.pairs)) { Write-Host ("  pair {0} ({1}): launcher {2} ms, control {3} ms, difference {4} ms" -f $d.index, $d.order, $d.launcher_ms, $d.control_ms, $d.delta_ms) }
-    if (@($gs.pairs_with_different_methods).Count) { Write-Host ("  note: pair(s) {0} compared two different measurement methods (hook vs polled window)" -f (@($gs.pairs_with_different_methods) -join ', ')) }
+    Write-Line "SPLASH (reported, not gated), cold, process start to first paint:"
+    Write-Line ("  launcher cold median {0} / max {1} ms, control cold median {2} / max {3} ms" -f $gs.launcher_cold_median_ms, $gs.launcher_cold_max_ms, $gs.control_cold_median_ms, $gs.control_cold_max_ms)
+    foreach ($d in @($gs.pairs)) { Write-Line ("  pair {0} ({1}): launcher {2} ms, control {3} ms, difference {4} ms" -f $d.index, $d.order, $d.launcher_ms, $d.control_ms, $d.delta_ms) }
+    if (@($gs.pairs_with_different_methods).Count) { Write-Line ("  note: pair(s) {0} compared two different measurement methods (hook vs polled window)" -f (@($gs.pairs_with_different_methods) -join ', ')) }
   }
   switch ($gs.state) {
-    'pass' { Write-Host ("SPLASH ALARM: PASS - median difference launcher - control = {0} ms over {1} pairs (alarm above {2} ms; slowest pair {3} ms); purge proven for all cold runs" -f $gs.median_delta_ms, $gs.pair_count, $gs.limit_ms, $gs.max_delta_ms) }
+    'pass' { Write-Line ("SPLASH ALARM: PASS - median difference launcher - control = {0} ms over {1} pairs (alarm above {2} ms; slowest pair {3} ms); purge proven for all cold runs" -f $gs.median_delta_ms, $gs.pair_count, $gs.limit_ms, $gs.max_delta_ms) }
     'fail' {
-      if ($gs.reason -and $gs.Contains('control_measured')) { Write-Host ("SPLASH ALARM: FAIL - {0}" -f $gs.reason) }
-      else { Write-Host ("SPLASH ALARM: FAIL - {0} (-RequireSplash is set)" -f $gs.reason) }
+      if ($gs.reason -and $gs.Contains('control_measured')) { Write-Line ("SPLASH ALARM: FAIL - {0}" -f $gs.reason) }
+      else { Write-Line ("SPLASH ALARM: FAIL - {0} (-RequireSplash is set)" -f $gs.reason) }
     }
     'inconclusive' {
-      Write-Host ("SPLASH ALARM: INCONCLUSIVE - {0}" -f $gs.reason)
-      Write-Host "::warning title=splash alarm::inconclusive on a noisy runner (not a failure, and not a conclusive pass): see the pairs above"
+      Write-Line ("SPLASH ALARM: INCONCLUSIVE - {0}" -f $gs.reason)
+      Write-Line "::warning title=splash alarm::inconclusive on a noisy runner (not a failure, not a conclusive pass)"
     }
     'cold_not_achieved' {
-      Write-Host ("SPLASH ALARM: COLD NOT ACHIEVED - median difference {0} ms is within {1} ms, but the file-cache purge was NOT proven for the splash runs (not a pass, not a fail)" -f $gs.median_delta_ms, $gs.limit_ms)
-      foreach ($w in @($gs.not_proven_because)) { Write-Host ("  splash: {0}" -f $w) }
-      Write-Host "::warning title=splash alarm::cold not achieved - the cold launcher splash was NOT verified on this runner (the purge was not proven)"
+      Write-Line ("SPLASH ALARM: COLD NOT ACHIEVED - median difference {0} ms is within {1} ms, but the file-cache purge was NOT proven for the splash runs (not a pass, not a fail)" -f $gs.median_delta_ms, $gs.limit_ms)
+      foreach ($w in @($gs.not_proven_because)) { Write-Line ("  splash: {0}" -f $w) }
+      Write-Line "::warning title=splash alarm::cold not achieved - the cold splash was NOT verified (purge not proven)"
     }
     default {
-      Write-Host ("SPLASH ALARM: NOT MEASURED - {0}" -f $gs.reason)
-      Write-Host "::warning title=splash alarm::the launcher splash was not measured (no splash window); -RequireSplash makes this a failure"
+      Write-Line ("SPLASH ALARM: NOT MEASURED - {0}" -f $gs.reason)
+      Write-Line "::warning title=splash alarm::the launcher splash was not measured (no window); -RequireSplash fails it"
     }
   }
   switch ($gsw.state) {
-    'pass' { Write-Host ("WARM SPLASH GATE: PASS - slowest warm launcher splash {0} ms (limit {1} ms)" -f $gsw.warm_max_ms, $gsw.limit_ms) }
-    'fail' { Write-Host ("WARM SPLASH GATE: FAIL - {0}" -f $(if ($gsw.reason) { $gsw.reason } else { ('slowest warm launcher splash {0} ms, limit {1} ms (runs: {2})' -f $gsw.warm_max_ms, $gsw.limit_ms, (@($gsw.warm_runs_ms) -join ', ')) })) }
+    'pass' { Write-Line ("WARM SPLASH GATE: PASS - slowest warm launcher splash {0} ms (limit {1} ms)" -f $gsw.warm_max_ms, $gsw.limit_ms) }
+    'fail' { Write-Line ("WARM SPLASH GATE: FAIL - {0}" -f $(if ($gsw.reason) { $gsw.reason } else { ('slowest warm launcher splash {0} ms, limit {1} ms (runs: {2})' -f $gsw.warm_max_ms, $gsw.limit_ms, (@($gsw.warm_runs_ms) -join ', ')) })) }
     default {
-      Write-Host ("WARM SPLASH GATE: NOT MEASURED - {0}" -f $gsw.reason)
-      Write-Host "::warning title=warm splash gate::the warm launcher splash was not measured (no splash window)"
+      Write-Line ("WARM SPLASH GATE: NOT MEASURED - {0}" -f $gsw.reason)
+      Write-Line "::warning title=warm splash gate::the warm launcher splash was not measured (no splash window)"
     }
   }
   if ($gp.Contains('launcher_cold_max_ms')) {
-    Write-Host ("PHASES (reported, not gated): entry to first paint, cold launcher median {0} / max {1} ms, cold control median {2} / max {3} ms; launcher entry to window {4} ms, window to paint {5} ms (control {6} / {7} ms)" -f $gp.launcher_cold_median_ms, $gp.launcher_cold_max_ms, $gp.control_cold_median_ms, $gp.control_cold_max_ms, $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms)
+    Write-Line "PHASES (reported, not gated): wWinMain entry to first paint, medians over the pairs:"
+    Write-Line ("  cold launcher median {0} / max {1} ms, cold control median {2} / max {3} ms" -f $gp.launcher_cold_median_ms, $gp.launcher_cold_max_ms, $gp.control_cold_median_ms, $gp.control_cold_max_ms)
+    Write-Line ("  launcher: entry to window {0} ms, window to paint {1} ms; control: {2} ms, {3} ms" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms)
   }
   if ($gp.Contains('pairs')) {
-    Write-Host ("PHASE PAIRS (entry to first paint, launcher - control; runner {0}: control cold median {1} ms; launcher slower in {2} of {3} pairs):" -f $(if ($gp.noisy_runner) { 'NOISY' } else { 'quiet' }), $gp.control_cold_median_for_noise_ms, $gp.slower_pairs, @($gp.pairs).Count)
-    foreach ($d in @($gp.pairs)) { Write-Host ("  pair {0} ({1}): launcher {2} ms, control {3} ms, difference {4} ms" -f $d.index, $d.order, $d.launcher_ms, $d.control_ms, $d.delta_ms) }
+    Write-Line ("PHASE PAIRS (entry to first paint, launcher - control; runner {0}: control cold median {1} ms; launcher slower in {2} of {3} pairs):" -f $(if ($gp.noisy_runner) { 'NOISY' } else { 'quiet' }), $gp.control_cold_median_for_noise_ms, $gp.slower_pairs, @($gp.pairs).Count)
+    foreach ($d in @($gp.pairs)) { Write-Line ("  pair {0} ({1}): launcher {2} ms, control {3} ms, difference {4} ms" -f $d.index, $d.order, $d.launcher_ms, $d.control_ms, $d.delta_ms) }
   }
   switch ($gp.state) {
-    'pass' { Write-Host ("PHASE GATE: PASS - cold median (launcher - control) entry to first paint = {0} ms over {1} pairs (limit {2} ms; slowest pair {3} ms); warm launcher slowest run {4} ms (limit {2} ms); purge proven" -f $gp.cold_median_diff_ms, $gp.cold_pairs_complete, $gp.limit_ms, $gp.cold_max_diff_ms, $gp.warm_max_ms) }
+    'pass' { Write-Line ("PHASE GATE: PASS - cold median (launcher - control) entry to first paint = {0} ms over {1} pairs (limit {2} ms; slowest pair {3} ms); warm launcher slowest run {4} ms (limit {2} ms); purge proven" -f $gp.cold_median_diff_ms, $gp.cold_pairs_complete, $gp.limit_ms, $gp.cold_max_diff_ms, $gp.warm_max_ms) }
     'fail' {
-      Write-Host ("PHASE GATE: FAIL - {0}{1}" -f $gp.reason, $(if ($gp.require -and $gp.reason -match 'no main_entry|no splash|wrote no') { ' (-RequireLauncherPhases is set)' } else { '' }))
-      if ($gp.Contains('launcher_cold_max_ms')) { Write-Host ("  per-phase split for the director (ruling 41): launcher entry to window {0} ms, window to paint {1} ms; control {2} / {3} ms (medians over the cold pairs)" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms) }
+      Write-Line ("PHASE GATE: FAIL - {0}{1}" -f $gp.reason, $(if ($gp.require -and $gp.reason -match 'no main_entry|no splash|wrote no') { ' (-RequireLauncherPhases is set)' } else { '' }))
+      if ($gp.Contains('launcher_pairs_without_keys') -and ($gp.launcher_pairs_without_keys.Count -or $gp.control_pairs_without_keys.Count -or $gp.warm_runs_without_keys.Count -or $gp.cold_pairs_complete -lt $gp.cold_pairs_measured)) {
+        Write-Line ("  cold pairs complete: {0} of {1}" -f $gp.cold_pairs_complete, $gp.cold_pairs_measured)
+        Write-Line ("  launcher keys missing in pair(s) [{0}]" -f (@($gp.launcher_pairs_without_keys) -join ', '))
+        Write-Line ("  control keys missing in pair(s) [{0}]" -f (@($gp.control_pairs_without_keys) -join ', '))
+        Write-Line ("  warm launcher runs without keys [{0}]" -f (@($gp.warm_runs_without_keys) -join ', '))
+      }
+      if ($gp.Contains('launcher_cold_max_ms')) { Write-Line ("  per-phase split for the director (ruling 41): launcher entry to window {0} ms, window to paint {1} ms; control {2} / {3} ms (medians over the cold pairs)" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms) }
     }
     'inconclusive' {
-      Write-Host ("PHASE GATE: INCONCLUSIVE - {0}" -f $gp.reason)
-      Write-Host "::warning title=phase gate::inconclusive on a noisy runner (not a failure, and not the conclusive pass the final SHA needs): see the pairs above"
+      Write-Line ("PHASE GATE: INCONCLUSIVE - {0}" -f $gp.reason)
+      Write-Line "::warning title=phase gate::inconclusive on a noisy runner (not a failure, not a conclusive pass)"
     }
     'cold_not_achieved' {
-      Write-Host ("PHASE GATE: COLD NOT ACHIEVED - cold median difference {0} ms and warm slowest {1} ms are within {2} ms, but the purge was NOT proven (not a pass, not a fail)" -f $gp.cold_median_diff_ms, $gp.warm_max_ms, $gp.limit_ms)
-      foreach ($w in @($gp.not_proven_because)) { Write-Host ("  phase: {0}" -f $w) }
-      Write-Host "::warning title=phase gate::cold not achieved - the launcher's cold phase differential was NOT verified on this runner"
+      Write-Line ("PHASE GATE: COLD NOT ACHIEVED - cold median difference {0} ms and warm slowest {1} ms are within {2} ms, but the purge was NOT proven (not a pass, not a fail)" -f $gp.cold_median_diff_ms, $gp.warm_max_ms, $gp.limit_ms)
+      foreach ($w in @($gp.not_proven_because)) { Write-Line ("  phase: {0}" -f $w) }
+      Write-Line "::warning title=phase gate::cold not achieved - the cold phase differential was NOT verified"
     }
     default {
-      Write-Host ("PHASE GATE: NOT MEASURED - {0}" -f $gp.reason)
-      Write-Host "::warning title=phase gate::the launcher phases (main_entry_ms) were not measured; the gate arms with -RequireLauncherPhases once the launcher writes them"
+      Write-Line ("PHASE GATE: NOT MEASURED - {0}" -f $gp.reason)
+      Write-Line "::warning title=phase gate::the phases (main_entry_ms) were not measured; -RequireLauncherPhases arms the gate"
     }
   }
 }
