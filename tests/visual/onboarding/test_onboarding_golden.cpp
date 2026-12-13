@@ -35,6 +35,11 @@ private slots:
         SHOT(o, "onboarding-region");
         o->regionNo();
         QCoreApplication::processEvents();
+        if (o->tiles()) {
+            SHOT(o, "onboarding-places");   // the build's villages, ruling 191
+            o->showOtherCities();
+            QCoreApplication::processEvents();
+        }
         SHOT(o, "onboarding-search-empty");
         o->setQuery(QStringLiteral("najaf"));
         QCoreApplication::processEvents();
@@ -44,9 +49,23 @@ private slots:
         QCoreApplication::processEvents();
         SHOT(o, "onboarding-confirm");
         o->confirmNo();
+        if (o->hasPlaces()) {
+            o->showPlaces();
+            o->choose(0);
+            QCoreApplication::processEvents();
+            SHOT(o, "onboarding-confirm-place");   // a village: the place and today's five times
+            o->confirmNo();
+        }
         o->showCoords();
         QCoreApplication::processEvents();
         SHOT(o, "onboarding-coords");
+        o->latEdit()->setText(QStringLiteral("32.0256"));
+        o->lngEdit()->setText(QStringLiteral("44.3269"));
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QCoreApplication::processEvents();
+        SHOT(o, "onboarding-confirm-manual");   // a typed point: «قرب: …» and the times
+        o->confirmNo();
         o->latEdit()->setText(QStringLiteral("99"));
         o->lngEdit()->setText(QStringLiteral("44.3"));
         o->submitCoords();

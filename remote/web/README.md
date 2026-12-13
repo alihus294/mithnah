@@ -28,4 +28,9 @@ carry no query string (the server answers a query string with 400). Size: about 
   Blank always sends an explicit `on`. Navigation does not carry `ifRev` (a double tap must not produce a conflict).
 - Text is shown with `textContent` only. Free text is cleaned of the code points WallText refuses (bidi marks, zero-width, controls) and trimmed
   before sending; the wall stays the judge of the rest.
+- A pin pasted from the phone's map app (ruling 192): the settings card's paste box reads it with `core.js` `parseCoordinateText` (plain numbers in
+  Latin or Arabic digits, hemisphere letters, degrees-minutes-seconds, `geo:` links, map links that carry the point, full plus codes) and fills the two
+  coordinate boxes for the person to check before `location.setCoords`. A short link needs the internet and a short plus code lacks its town: both are refused
+  with a sentence that says what to copy instead. The rules are those of the wall's `core/geo/coordinate_text.cpp`; `tests/data/coordinate_text_vectors.json`
+  holds both parsers to the same answers (`tests/e2e/unit/core.test.mjs` here, `tests/unit/geo` there).
 - No geolocation, no wake lock, no `fetch`/XHR, no inline script. ES2015 only (no `?.`, `??`, `async`, modules) so older phone browsers work.

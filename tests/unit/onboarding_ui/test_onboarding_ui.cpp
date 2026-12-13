@@ -7,6 +7,7 @@
 #include <QTest>
 
 #include "config/region_profile.h"
+#include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "onboarding/city_search.h"
 #include "onboarding/feature.h"
@@ -28,6 +29,9 @@ struct OnboardingFixture : SettingsFixture {
     /// The first run opens on the region question (ruling 174). Most tests are about the city search and come after it, so they answer
     /// "no" first unless they say `keepRegionQuestion` (the tests of the question itself).
     bool keepRegionQuestion = false;
+    /// After "no" the screen shows the build's villages as tiles (ruling 191). The older tests are about the city list, so they go on to it
+    /// unless they say `keepTiles`.
+    bool keepTiles = false;
     void startAll(const std::function<void(const QString&)>& before = nullptr) {
         start({{"onboarding", &mithnah::app::registerFeature_onboarding}, {"settings", &mithnah::app::registerFeature_settings}}, before);
         hub = win().findChild<settings::SettingsHub*>();
@@ -35,10 +39,14 @@ struct OnboardingFixture : SettingsFixture {
         if (LocationOverlay* o = firstRun()) {
             o->setFocus(Qt::OtherFocusReason);
             if (!keepRegionQuestion) answerNo(o);
+            if (!keepRegionQuestion && !keepTiles) toCities(o);
         }
     }
     static void answerNo(LocationOverlay* o) {
         if (o && o->stage() == Stage::Region) o->regionNo();
+    }
+    static void toCities(LocationOverlay* o) {
+        if (o && o->stage() == Stage::Search && o->tiles()) o->showOtherCities();
     }
     /// A city whose point is not the build's default place (so choosing it is a visible change whatever profile the build has).
     int cityOtherThanTheRegion(LocationOverlay* o) {
@@ -326,6 +334,11 @@ private slots:
         QCOMPARE(o->stage(), Stage::Confirm);
         f.key(Qt::Key_Escape);
         QCOMPARE(o->stage(), Stage::Search);
+        if (o->hasPlaces()) {   // the list of cities goes back to the villages first
+            f.key(Qt::Key_Escape);
+            QCOMPARE(o->stage(), Stage::Search);
+            QVERIFY(o->tiles());
+        }
         f.key(Qt::Key_Escape);  // first stage: Esc asks whether to skip
         QCOMPARE(o->stage(), Stage::SkipConfirm);
         QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
@@ -395,6 +408,207 @@ private slots:
         QCOMPARE(o->items()[0].cityId, 98860);
     }
 
+    // ---- the villages of the build's profile (rulings 190-191) --------------------------------------------------------------------
+
+    void noButtonShowsTheProfilesVillagesAsTilesInTheProfilesOrder() {
+        const auto& places = config::buildRegion().places;
+        if (places.isEmpty()) QSKIP("this build's profile lists no places");
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(o->tiles());
+        QCOMPARE(o->items().size(), places.size());   // no cap: every place, scrolling
+        for (int i = 0; i < places.size(); ++i) QCOMPARE(o->items()[i].label, places[i].nameAr);
+        QCOMPARE(o->items()[0].label, config::buildRegion().places[0].nameAr);
+        QVERIFY(o->tileColumns() >= 2);
+        QVERIFY(o->visibleRows() >= 1);
+        QVERIFY2(o->queryEdit()->hasFocus(), "the box has the keyboard: typing filters the tiles at once");
+    }
+
+    void theBoxFiltersTilesByFoldedArabicNameAndAlternativeSpellings() {
+        const auto& places = config::buildRegion().places;
+        if (places.isEmpty()) QSKIP("this build's profile lists no places");
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        const int k = places.size() - 1;
+        o->setQuery(places[k].nameAr);
+        QVERIFY(!o->items().isEmpty());
+        bool found = false;
+        for (const auto& it : o->items()) found = found || it.label == places[k].nameAr;
+        QVERIFY(found);
+        // folding: a hamza or taa marbuta spelled the other way still finds it
+        QString folded = places[k].nameAr;
+        folded.replace(QChar(0x0629), QChar(0x0647)).replace(QChar(0x0623), QChar(0x0627)).replace(QChar(0x0649), QChar(0x064A));
+        o->setQuery(folded);
+        found = false;
+        for (const auto& it : o->items()) found = found || it.label == places[k].nameAr;
+        QVERIFY2(found, qPrintable(folded));
+        for (const auto& p : places)
+            if (!p.altNames.isEmpty()) {
+                o->setQuery(p.altNames.first());
+                found = false;
+                for (const auto& it : o->items()) found = found || it.label == p.nameAr;
+                QVERIFY2(found, qPrintable(p.altNames.first()));
+                break;
+            }
+        o->setQuery(QStringLiteral("zzzzzzzz"));
+        QVERIFY(o->items().isEmpty());
+        o->setQuery(QString());
+        QCOMPARE(o->items().size(), places.size());
+    }
+
+    void arrowsMoveByTileAndByRowAndRightToLeftAndEnterPicksWithOneKey() {
+        const auto& places = config::buildRegion().places;
+        if (places.size() < 3) QSKIP("this build's profile lists too few places");
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        const int cols = o->tileColumns();
+        QCOMPARE(o->selected(), 0);
+        f.key(Qt::Key_Left);    // the first tile is at the right edge: Left goes to the next one
+        QCOMPARE(o->selected(), 1);
+        f.key(Qt::Key_Right);
+        QCOMPARE(o->selected(), 0);
+        f.key(Qt::Key_Right);   // nothing beyond the first tile
+        QCOMPARE(o->selected(), 0);
+        f.key(Qt::Key_Down);
+        QCOMPARE(o->selected(), qMin(cols, static_cast<int>(places.size()) - 1));
+        f.key(Qt::Key_Up);
+        QCOMPARE(o->selected(), 0);
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);   // ONE key picks the highlighted village
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QCOMPARE(o->pending()->nameAr, places[1].nameAr);
+        QVERIFY(!f.cfg().config().onboardingCompleted);   // choosing is not saving
+    }
+
+    void downFromTheLastRowReachesTheButtonsAndTheFirstOpensTheCityList() {
+        if (config::buildRegion().places.isEmpty()) QSKIP("this build's profile lists no places");
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        for (int i = 0; i < 60; ++i) f.key(Qt::Key_Down);
+        QCOMPARE(o->button(), 0);
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(o->tiles());
+        f.key(Qt::Key_Return);   // «مدينة أخرى أو إحداثيات»
+        QVERIFY(!o->tiles());
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(!o->items().isEmpty());
+        QVERIFY(o->items().size() <= 16 + 2);   // the shortcut list
+        f.key(Qt::Key_Escape);                   // back to the villages
+        QVERIFY(o->tiles());
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+    }
+
+    void aVillageGoesToConfirmWithTodaysFiveTimesAndSavesOnceKeepingTheProfilesMethod() {
+        const auto& places = config::buildRegion().places;
+        if (places.isEmpty()) QSKIP("this build's profile lists no places");
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        const QString method = f.cfg().config().method;
+        o->choose(0);
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QCOMPARE(o->pending()->nameAr, places[0].nameAr);
+        QVERIFY2(!o->near(), "a named village needs no «قرب» line");
+        QCOMPARE(o->pendingTimes().size(), 5);
+        const Str names[5] = {Str::Fajr, Str::Dhuhr, Str::Asr, Str::Maghrib, Str::Isha};
+        for (int i = 0; i < 5; ++i) {
+            QCOMPARE(o->pendingTimes()[i].name, str(names[i]));
+            const QString t = o->pendingTimes()[i].time;
+            QVERIFY2(t.contains(QChar(0x0660 + 0)) || t.contains(QChar(0x0661)) || t.contains(QChar(0x0662)) || t.contains(QChar(0x0663)), qPrintable(t));
+            QVERIFY2(t.endsWith(str(Str::Am)) || t.endsWith(str(Str::Pm)), qPrintable(t));   // the first run's clock is 12 h
+            for (const QChar ch : t) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
+        }
+        QVERIFY(log.changes.isEmpty());
+        o->confirmYes();
+        QCOMPARE(log.changes.size(), 1);
+        const config::Config& c = f.cfg().config();
+        QVERIFY(c.onboardingCompleted);
+        QCOMPARE(c.location.name, places[0].nameAr);
+        QCOMPARE(c.location.lat, places[0].lat);
+        QCOMPARE(*c.locationSource, QStringLiteral("city"));
+        QCOMPARE(c.method, method);   // a village of the region keeps the region's method
+        QCOMPARE(c.zone, config::buildRegion().zone);
+        QVERIFY(!log.changes.last().touches(QStringLiteral("method")));
+    }
+
+    void aTypedPointShowsANameNearItAndTheTimesBeforeAnythingIsKept() {
+        OnboardingFixture f;
+        f.startAll();
+        ChangeLog log(f.cfg());
+        LocationOverlay* o = f.firstRun();
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("33.3128"));
+        o->lngEdit()->setText(QStringLiteral("44.3615"));
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(o->pendingIsManual());
+        QVERIFY(o->near().has_value());
+        QVERIFY(!o->near()->nameAr.isEmpty());
+        QVERIFY2(o->near()->distanceKm < 40, "Baghdad's own point is near a city of the table");
+        QCOMPARE(o->pendingTimes().size(), 5);
+        QVERIFY(log.changes.isEmpty());
+        f.key(Qt::Key_Left);                  // «لا»: back to the boxes, still filled in
+        f.key(Qt::Key_Return);
+        QCOMPARE(o->stage(), Stage::Coords);
+        QCOMPARE(parseLatitude(o->latEdit()->text()).value_or(0), 33.3128);
+        o->submitCoords();
+        o->confirmYes();
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(*f.cfg().config().locationSource, QStringLiteral("manual"));
+    }
+
+    void aPinPastedIntoTheFirstBoxFillsBothAndAShortLinkIsRefusedInPlainArabic() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("https://maps.app.goo.gl/AbCdEf123"));
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Coords);
+        QCOMPARE(o->error(), errors::describe(std::string("geo.short_link")).title);
+        o->latEdit()->setText(QStringLiteral("geo:33.3128,44.3615?z=15"));
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(qAbs(o->pending()->lat - 33.3128) < 1e-6);
+        QVERIFY(qAbs(o->pending()->lng - 44.3615) < 1e-6);
+        o->confirmNo();
+        o->latEdit()->setText(QStringLiteral("https://www.google.com/maps/@33.3128,44.3615,15z"));
+        o->lngEdit()->setText(QString());
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        o->confirmNo();
+        o->latEdit()->setText(QStringLiteral("hello"));
+        o->submitCoords();
+        QCOMPARE(o->error(), str(Str::ErrLat));   // a plain mistyped number keeps the old message
+    }
+
+    // The profile gate (tests/unit/config/test_config_profiles.cpp, kVisibleShortcutRows) is told how many rows the screen shows without scrolling.
+    // This pins what the screen really does at 1280x720, so a change of layout shows up here and the gate's constant is set from a measurement.
+    void theScreenShowsTheRowsTheProfileGateIsTold() {
+        OnboardingFixture f;
+        f.keepTiles = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QCOMPARE(f.win().size(), QSize(1280, 720));
+        if (o->tiles()) {
+            QCOMPARE(o->tileColumns(), 5);
+            QCOMPARE(o->visibleRows(), 2);   // 10 tiles without scrolling
+        }
+        o->showOtherCities();
+        QCOMPARE(o->visibleRows(), 2);      // the 16 shortcut cities: two rows (each row is a line of 40 px text plus its padding)
+    }
+
     void manualCoordinatesValidateThenWriteOnce() {
         OnboardingFixture f;
         f.startAll();
@@ -415,6 +629,9 @@ private slots:
         QVERIFY(log.changes.isEmpty());
         o->nameEdit()->setText(QString());
         o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);   // ruling 193: the point is shown (with a name near it) before it is kept
+        QVERIFY(log.changes.isEmpty());
+        o->confirmYes();
         QCOMPARE(log.changes.size(), 1);
         const config::Config& c = f.cfg().config();
         QCOMPARE(c.location.lat, 33.3128);
@@ -460,6 +677,7 @@ private slots:
         LocationOverlay* p = f.picker();
         QVERIFY(p);
         QCOMPARE(p->mode(), LocationOverlay::Mode::Settings);
+        OnboardingFixture::toCities(p);
         p->setQuery(QStringLiteral("الهفوف"));
         p->choose(0);
         p->confirmYes();
@@ -488,6 +706,17 @@ private slots:
         QCOMPARE(f.picker()->stage(), Stage::Search);
         f.key(Qt::Key_Escape);  // search -> closed
         QVERIFY(!f.picker());
+        // from the list of cities Esc goes back to the villages first (when the build has some), then closes
+        f.ov().open(QString::fromLatin1(ids::kLocationPicker));
+        QVERIFY(f.picker());
+        f.picker()->showOtherCities();
+        f.key(Qt::Key_Escape);
+        if (f.picker()->hasPlaces()) {
+            QVERIFY(f.picker());
+            QVERIFY(f.picker()->tiles());
+            f.key(Qt::Key_Escape);
+        }
+        QVERIFY(!f.picker());
         QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kSettings)));
     }
 
@@ -500,12 +729,15 @@ private slots:
         auto* o = qobject_cast<LocationOverlay*>(f.ov().open(QString::fromLatin1(shell::ids::kOnboarding)));
         QVERIFY(o);
         f.answerNo(o);
+        f.toCities(o);
         QVERIFY(!o->citiesAvailable());
         QVERIFY(o->items().isEmpty());
         o->showCoords();
         o->latEdit()->setText(QStringLiteral("30"));
         o->lngEdit()->setText(QStringLiteral("40"));
         o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        o->confirmYes();
         QVERIFY(f.cfg().config().onboardingCompleted);
         QCOMPARE(f.cfg().config().zone, config::defaultConfig().zone);  // no list: the zone is left alone
     }

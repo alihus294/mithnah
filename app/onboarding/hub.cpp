@@ -52,9 +52,20 @@ const prayer::RegionTable* OnboardingHub::regions() {
     return regions_.get();
 }
 
+const legacy_import::CityIndex* OnboardingHub::cityIndex() {
+    if (cityIndex_) return cityIndex_.get();
+    const QByteArray bytes = citiesSource ? citiesSource() : QByteArray();
+    if (bytes.isEmpty()) return nullptr;
+    auto r = legacy_import::CityIndex::fromJson(bytes);
+    if (!r.ok()) return nullptr;
+    cityIndex_ = std::make_unique<legacy_import::CityIndex>(std::move(r.value()));
+    return cityIndex_.get();
+}
+
 void OnboardingHub::unload() {
     cities_.reset();
     regions_.reset();
+    cityIndex_.reset();
 }
 
 }  // namespace mithnah::onboarding

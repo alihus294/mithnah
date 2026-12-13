@@ -38,7 +38,7 @@ const Entry kTable[] = {
     {Str::ConfirmYes, "نعم، احفظ"},
     {Str::ConfirmNo, "لا، رجوع"},
     {Str::CoordsTitle, "إدخال الإحداثيات"},
-    {Str::CoordsHint, "خط العرض رقم بين ٩٠ وسالب ٩٠، وخط الطول رقم بين ١٨٠ وسالب ١٨٠. استخدموا إشارة السالب للجنوب والغرب"},
+    {Str::CoordsHint, "العرض بين ٩٠ وسالب ٩٠، والطول بين ١٨٠ وسالب ١٨٠، أو الصقوا في خانة العرض موقعاً من خرائط الجوال"},
     {Str::Lat, "خط العرض"},
     {Str::Lng, "خط الطول"},
     {Str::Name, "اسم الموقع"},
@@ -59,6 +59,19 @@ const Entry kTable[] = {
     {Str::RegionText, "نعم تعني أن أوقات الصلاة تُحسب لهذا المكان"},
     {Str::RegionYes, "نعم، المسجد هنا"},
     {Str::RegionNo, "لا، اختيار مكان آخر"},
+    {Str::PlacesSubtitle, "اختاروا قريتكم، أو اكتبوا أول حروف اسمها"},
+    {Str::PlacesHint, "اكتبوا اسم القرية هنا"},
+    {Str::OtherCities, "مدينة أخرى أو إحداثيات"},
+    {Str::NoPlaceMatch, "لا توجد قرية بهذا الاسم. اضغطوا «مدينة أخرى» للبحث في كل المدن"},
+    {Str::NearLine, "قرب: %1، %2 كم"},
+    {Str::TimesToday, "أوقات الصلاة اليوم"},
+    {Str::Fajr, "الفجر"},
+    {Str::Dhuhr, "الظهر"},
+    {Str::Asr, "العصر"},
+    {Str::Maghrib, "المغرب"},
+    {Str::Isha, "العشاء"},
+    {Str::Am, "ص"},
+    {Str::Pm, "م"},
 };
 
 constexpr int kEntries = static_cast<int>(sizeof(kTable) / sizeof(kTable[0]));

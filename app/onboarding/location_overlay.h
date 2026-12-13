@@ -10,8 +10,10 @@
 #pragma once
 
 #include <QLineEdit>
+#include <QPainter>
 #include <QVector>
 
+#include "geo/nearest_place.h"
 #include "onboarding/city_search.h"
 #include "onboarding/hub.h"
 #include "onboarding/location_logic.h"
@@ -32,6 +34,11 @@ public:
     using settings::kit::LineEdit::LineEdit;
 signals:
     void moveRequested(int delta);
+    /// +1 = the next tile, -1 = the previous one: Left/Right while the box is empty and the screen shows village tiles.
+    void sideRequested(int dir);
+
+public:
+    bool tilesMode = false;   // set by the screen: Left/Right move between tiles while there is no text to move a caret in (right to left: Left = the next one)
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -49,6 +56,11 @@ public:
         QString label;
         QString detail;
         int cityId = 0;
+        int place = -1;   ///< index into config::buildRegion().places for a village tile, else -1
+    };
+    struct PrayerCell {
+        QString name;
+        QString time;
     };
 
     LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, Mode mode, QWidget* parent);
@@ -65,6 +77,17 @@ public:
     QLineEdit* lngEdit() { return lng_; }
     QLineEdit* nameEdit() { return name_; }
     int button() const { return button_; }
+    /// The first screen shows the profile's villages as tiles (ruling 191) instead of the list of 16 cities. Only while a profile has places.
+    bool tiles() const { return tiles_; }
+    bool hasPlaces() const;
+    void showOtherCities();   ///< the city list (and its coordinates button)
+    void showPlaces();        ///< back to the village tiles
+    int tileColumns() const;
+    /// Rows of the list or of the tile grid that are seen without scrolling at the current size.
+    int visibleRows() const;
+    const std::optional<geo::NearPlace>& near() const { return near_; }
+    const QVector<PrayerCell>& pendingTimes() const { return times_; }
+    bool pendingIsManual() const { return pendingManual_; }
 
     // --- actions (keys, mouse and tests all come here) ---
     void setQuery(const QString& query);
@@ -103,12 +126,20 @@ private:
         QRect title, subtitle, field, list, message, buttons[2], card;
         QRect coordLabel[3], coordField[3];
         int rowHeight = 0, visibleRows = 0;
+        int cols = 1, tileGap = 0, tileW = 0, tileH = 0;   // the village grid (tiles_)
     };
     Layout computeLayout() const;
     void layoutWidgets();
     void setStage(Stage s);
     void rebuildKeys();
     void rebuildItems();
+    void prepareConfirm();
+    void queueSide(int dir);
+    void beginPending(const City& city, const QString& source, bool manual);
+    bool hasSearchBox() const { return stage_ == Stage::Search && (cities_ != nullptr || tiles_); }
+    int tileAt(const QPoint& pos, const Layout& l) const;
+    void drawTiles(QPainter& p, const settings::kit::Look& look, const Layout& l);
+    void drawConfirmExtras(QPainter& p, const settings::kit::Look& look, const QRect& inner, int& y);
     void save(const LocationChoice& choice);
     void finish();
     void moveSelection(int delta);
@@ -122,7 +153,13 @@ private:
     Stage stage_ = Stage::Search;
     Stage skipFrom_ = Stage::Search;   // where "no, keep choosing" of the skip question returns to
     QVector<Item> items_;
-    int selected_ = 0, first_ = 0;
+    int selected_ = 0, first_ = 0;   // first_: first visible row of the list, or of the tile grid
+    bool tiles_ = false;
+    bool pendingManual_ = false;
+    QString pendingSource_ = QStringLiteral("city");
+    bool pendingFromProfile_ = false;   // a village of the build's profile: the profile's method stays, no regional method is applied
+    std::optional<geo::NearPlace> near_;
+    QVector<PrayerCell> times_;
     int button_ = 0;
     std::optional<City> pending_;
     QString error_;
