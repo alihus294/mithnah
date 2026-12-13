@@ -1,5 +1,7 @@
 """Self-test of the acceptance library on any machine: the phone client against a fake wall that speaks the protocol (handshake with Host/Origin check, auth.pair by
 code, commands, pushes), the capability probe, the report states, the seeded configuration against core/config/schema.cpp, and the step table."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -154,22 +156,26 @@ class Capabilities(unittest.TestCase):
 
 class Report(unittest.TestCase):
     def test_states_and_the_table(self):
+        # the report prints "FAIL" for the failing step c ON PURPOSE: it is captured so the CI log shows no fake failure
         with tempfile.TemporaryDirectory() as d:
             r = report.Report(d)
-            a = r.begin("a", "A")
-            a.check(True, "x")
-            b = r.begin("b", "B")
-            b.waits("needs --test-hooks")
-            c = r.begin("c", "C")
-            c.check(False, "bad")
-            c.waits("late waits must not turn a failure into a wait")
-            d_ = r.begin("d", "D")
-            d_.skip("needs Windows")
-            e = r.begin("e", "E")
-            e.check(True, "ok")
-            e.skip("a skip after a pass still is not a pass")
-            for s_ in (a, b, c, d_, e):
-                r.end(s_)
+            out_ = io.StringIO()
+            with contextlib.redirect_stdout(out_):
+                a = r.begin("a", "A")
+                a.check(True, "x")
+                b = r.begin("b", "B")
+                b.waits("needs --test-hooks")
+                c = r.begin("c", "C")
+                c.check(False, "bad")
+                c.waits("late waits must not turn a failure into a wait")
+                d_ = r.begin("d", "D")
+                d_.skip("needs Windows")
+                e = r.begin("e", "E")
+                e.check(True, "ok")
+                e.skip("a skip after a pass still is not a pass")
+            with contextlib.redirect_stdout(out_):
+                for s_ in (a, b, c, d_, e):
+                    r.end(s_)
             self.assertEqual((a.status, b.status, c.status, d_.status, e.status), ("pass", "waits", "fail", "skip", "skip"))
             self.assertEqual(r.counts(), {"pass": 1, "fail": 1, "waits": 1, "skip": 2})
             md = open(os.path.join(d, "acceptance.md"), encoding="utf-8").read()
@@ -177,6 +183,40 @@ class Report(unittest.TestCase):
             self.assertIn("**FAIL**", md)
             self.assertIn("**NOT RUN HERE**", md)
             self.assertEqual(json.load(open(os.path.join(d, "acceptance.json"), encoding="utf-8"))["counts"]["waits"], 1)
+
+
+class MupTree(unittest.TestCase):
+    def test_the_package_is_built_from_the_installed_tree_without_the_launcher_marker(self):
+        import acceptance
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            app = os.path.join(d, "app")
+            for rel, data in ((".mithnah-tree", b"mithnah-tree 1\n"), ("mithnah.exe", b"exe"), ("plugins/platforms/q.dll", b"dll")):
+                os.makedirs(os.path.dirname(os.path.join(app, rel)), exist_ok=True)
+                open(os.path.join(app, rel), "wb").write(data)
+
+            class Ctx:
+                work = d
+
+            class St:
+                def __init__(self):
+                    self.res = []
+
+                def check(self, ok, what):
+                    self.res.append(ok)
+            st = St()
+            copy = acceptance.mup_tree_copy(Ctx, st, app)
+            self.assertEqual(st.res, [True, True])
+            self.assertEqual(sorted(os.listdir(copy)), ["mithnah.exe", "plugins"])
+            self.assertEqual(open(os.path.join(copy, "plugins", "platforms", "q.dll"), "rb").read(), b"dll")
+            key = os.path.join(d, "k")
+            os.makedirs(key)
+            self.assertEqual(subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "update", "keygen.py"), "--out-dir", key, "--name", "t"], capture_output=True).returncode, 0)
+            pkg = os.path.join(d, "p.mup")
+            r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "update", "mkupdate.py"), "full", "--app-dir", copy, "--version", "9.9.9", "--out", pkg, "--key", os.path.join(key, "t.key")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "ci", "mup_tool.py"), "check", pkg, copy], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
 
 
 class Seed(unittest.TestCase):

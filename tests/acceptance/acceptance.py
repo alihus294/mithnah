@@ -187,12 +187,37 @@ def step_install(ctx, st):
     st.data["version"] = osx.installed_version(ctx.inst)
 
 
+def mup_tree_copy(ctx, st, installed_app):
+    """The installed app\\ holds the launcher's own tree manifest (.mithnah-tree), which a package may never carry (the launcher writes it itself). The copy the
+    package is built from and compared with is the installed tree WITHOUT the launcher's reserved files; which files are reserved is decided by the rule the app
+    and mkupdate share (tools/update/mup.py check_path = core/update/path_rules.cpp validatePackagePath), not by a list here. Everything else is kept byte for byte."""
+    sys.path.insert(0, os.path.join(REPO, "tools", "update"))
+    import mup
+    dst = os.path.join(ctx.work, "mup-tree")
+    shutil.rmtree(dst, ignore_errors=True)
+    reserved = []
+    for d, _dirs, files in os.walk(installed_app):
+        for f in files:
+            full = os.path.join(d, f)
+            rel = os.path.relpath(full, installed_app).replace(os.sep, "/")
+            if mup.check_path(rel) == "reserved launcher file name":
+                reserved.append(rel)
+                continue
+            os.makedirs(os.path.dirname(os.path.join(dst, *rel.split("/"))), exist_ok=True)
+            shutil.copyfile(full, os.path.join(dst, *rel.split("/")))
+    st.check(reserved == [".mithnah-tree"], "the installed tree holds exactly one launcher-reserved file, left out of the package (found %s)" % reserved)
+    st.check(os.path.isdir(dst), "the rest of the installed tree is copied for the package")
+    return dst if os.path.isdir(dst) else None
+
+
 def step_mup_check(ctx, st):
     if ctx.wine:
         return st.skip("the stand-in tree under Wine is not a real staged tree (the windows job runs this on the real one)")
     if not installed_ok(ctx, st):
         return
-    app = os.path.join(ctx.inst, "app")
+    app = mup_tree_copy(ctx, st, os.path.join(ctx.inst, "app"))
+    if app is None:
+        return
     key_dir = tempfile.mkdtemp(prefix="acc-key-")
     try:
         kg = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "update", "keygen.py"), "--out-dir", key_dir, "--name", "acc-throwaway"],
@@ -228,32 +253,41 @@ def wall_window(ctx, extra_pid=None):
     return None, None
 
 
-def open_pairing_screen(ctx, st, pf, timeout=60):
+def open_pairing_screen(ctx, st, pf, timeout=60, wait_s=8.0):
     """The pairing file exists only while the pairing screen is open (7-INT): open it through the floating menu, as an operator would."""
     if not (osx.IS_WINDOWS and not ctx.wine):
         return os.path.exists(pf)
-    end = time.monotonic() + timeout
+    t_start = time.monotonic()
+    end = t_start + timeout
     hwnd = rect = None
     while time.monotonic() < end and not rect:
         hwnd, rect = wall_window(ctx)
         time.sleep(0.5)
+    t_window = time.monotonic() - t_start
     if not rect:
-        st.check(False, "the wall's window was found to open the pairing screen")
+        osx.desktop_screenshot(os.path.join(ctx.shots, "pairing-no-window.png"))
+        st.check(False, "the wall's window was found to open the pairing screen (waited %.0f s; windows: %s)" % (t_window, [(p, t) for p, t, _ in osx.visible_windows()][:12]))
         return False
     osx.bring_to_front(hwnd)
-    layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B))
+    t_open = time.monotonic()
+    layout = pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B), wait_s=wait_s)
+    took = time.monotonic() - t_open
+    if layout is None:
+        osx.desktop_screenshot(os.path.join(ctx.shots, "pairing-not-opened.png"))
     st.check(layout is not None, "the pairing screen was opened through the floating menu (window %dx%d, menu layout %s)" % (rect[2], rect[3], layout))
+    st.note("pairing screen: window found after %.1f s, the menu clicks to the pairing file took %.1f s (waits of %.0f s per menu layout)" % (t_window, took, wait_s))
+    st.data["pairing_open_s"] = round(took, 1)
     return layout is not None
 
 
-def pair_phone(ctx, st, data, timeout=60):
+def pair_phone(ctx, st, data, timeout=60, open_wait=8.0):
     """Opens the pairing screen, learns the code from the pairing file (ruling 116; 7-INT writes it only while that screen is open) and pairs.
     Returns a Phone, or None after st.waits() / a failed check."""
     if not ctx.caps.has("test_hooks"):
         st.waits(str(hooks.Waits(ctx.caps.missing("test_hooks"), "pairing by code needs the test switch (ruling 116)")))
         return None
     pf = ctx.caps.pairing_file(data)
-    if not open_pairing_screen(ctx, st, pf, timeout) and not os.path.exists(pf):
+    if not open_pairing_screen(ctx, st, pf, timeout, open_wait) and not os.path.exists(pf):
         return None
     info = {}
     for _ in range(20):
@@ -402,7 +436,7 @@ def step_city_weak(ctx, st):
             return
         st.check(poll(lambda: os.path.exists(tick + ".startup"), 120, 0.5), "the app reached its first paint under the cap")
         time.sleep(5)
-        ph = pair_phone(ctx, st, data, timeout=120)
+        ph = pair_phone(ctx, st, data, timeout=120, open_wait=60.0)     # under the cap every click takes its time: wait up to a minute per menu layout
         if ph is None:
             return
         probe = phone.Phone(ph.host, ph.port)           # a second connection of the same device: it measures how long the wall's thread is busy
