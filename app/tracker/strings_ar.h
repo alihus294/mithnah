@@ -28,6 +28,11 @@ QString tasbihTitleFallback();                 // تسبيح السيدة الز
 QString times(int count);                      // ×٣٤
 QString tasbihPhraseFallback(int order);       // plain names, used only when tasbih.json is missing
 QString tasbihProgress();                      // ثم التسبيح
+QString helpTitle();                           // the name of the screen in the help table
+QString keyNext();
+QString keyPrev();
+QString keyReset();
+QString keyLast();
 QStringList all();
 
 }  // namespace mithnah::tracker::strings

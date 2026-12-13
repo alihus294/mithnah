@@ -36,6 +36,19 @@ class TestTrackerUi : public QObject {
     ShellFixture f;
     QTemporaryDir contentDir;
 
+    static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
+        QVERIFY(registered && live);
+        QVERIFY(!registered->isEmpty());
+        QCOMPARE(registered->bindings().size(), live->bindings().size());
+        for (int i = 0; i < live->bindings().size(); ++i) {
+            QCOMPARE(registered->bindings()[i].key, live->bindings()[i].key);
+            QCOMPARE(int(registered->bindings()[i].modifiers), int(live->bindings()[i].modifiers));
+            QCOMPARE(registered->bindings()[i].action, live->bindings()[i].action);
+            QCOMPARE(registered->bindings()[i].descriptionAr, live->bindings()[i].descriptionAr);
+            QVERIFY(!live->bindings()[i].descriptionAr.isEmpty());
+        }
+    }
+
     void startWall(bool withTasbihData = true) {
         g_contentDir = contentDir.path();
         if (withTasbihData) {
@@ -62,6 +75,18 @@ class TestTrackerUi : public QObject {
     }
 
 private slots:
+    // The screen registers its keys with FeatureHost::addHelpSource; the registered table is the table of the live screen.
+    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
+        startWall();
+        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
+        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& s) { return s.overlayId == QLatin1String(shell::ids::kTracker); });
+        QVERIFY(it != sources.end());
+        QCOMPARE(it->title, tracker::strings::helpTitle());
+        const shell::KeyMap* registered = it->map();
+        openTracker();
+        compareKeys(registered, ov()->keyMap());
+    }
+
     void init() {
         f.rt.reset();
         f.clock.setUtc(common::UtcMs{1760000000000LL});   // Thursday

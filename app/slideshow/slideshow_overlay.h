@@ -30,6 +30,8 @@ public:
     SlideshowOverlay(appstate::AppState* state, theme::ThemeController* theme, ReadingSettings* settings, QWidget* parent = nullptr);
 
     const shell::KeyMap* keyMap() const override { return &keys_; }
+    /// The key table, for the help screen while the slideshow is closed (the live map is a copy of it).
+    static const shell::KeyMap& helpKeys();
     bool onAction(const QString& action) override;
     /// Commands AppState to close; the overlay is removed by the manager (or earlier by the feature reacting to the state change).
     bool requestClose() override;

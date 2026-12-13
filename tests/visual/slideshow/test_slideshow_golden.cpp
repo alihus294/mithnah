@@ -103,6 +103,9 @@ private slots:
     }
     void blank720() { check(QStringLiteral("blank-1280x720"), QSize(1280, 720), 1, true, false); }
     void chrome720() { check(QStringLiteral("chrome-1280x720"), QSize(1280, 720), 1, false, true); }
+    void text768() { check(QStringLiteral("text-1366x768"), QSize(1366, 768), 1, false, false); }
+    void chrome768() { check(QStringLiteral("chrome-1366x768"), QSize(1366, 768), 1, false, true); }
+    void chrome1080() { check(QStringLiteral("chrome-1920x1080"), QSize(1920, 1080), 1, false, true); }
     void text1080() { check(QStringLiteral("text-1920x1080"), QSize(1920, 1080), 1, false, false); }
     void textEid1080() { check(QStringLiteral("text-eid-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("eid")); }
 };

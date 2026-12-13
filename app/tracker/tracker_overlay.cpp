@@ -40,17 +40,26 @@ void cross(QPainter* p, const QRectF& r, const QColor& c) {
 }
 }  // namespace
 
+const shell::KeyMap& TrackerOverlay::helpKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap k;
+        // RTL reading: the next rakah is leftwards, as the slideshow and the presenter remote.
+        k.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), strings::keyNext());
+        k.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), strings::keyPrev());
+        k.add({Qt::Key_Home}, QStringLiteral("reset"), strings::keyReset());
+        k.add({Qt::Key_End}, QStringLiteral("last"), strings::keyLast());
+        return k;
+    }();
+    return map;
+}
+
 TrackerOverlay::TrackerOverlay(TrackerDeps deps, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(shell::ids::kTracker), shell::level::kTracker, parent), d_(std::move(deps)), imam_(new QComboBox(this)) {
     setLayoutDirection(Qt::RightToLeft);
     setMouseTracking(true);
     setAttribute(Qt::WA_OpaquePaintEvent);
 
-    // RTL reading: the next rakah is leftwards, as the slideshow and the presenter remote.
-    keys_.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), QStringLiteral("الركعة التالية"));
-    keys_.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), QStringLiteral("الركعة السابقة"));
-    keys_.add({Qt::Key_Home}, QStringLiteral("reset"), QStringLiteral("العودة إلى الركعة الأولى"));
-    keys_.add({Qt::Key_End}, QStringLiteral("last"), QStringLiteral("الانتقال إلى التسبيح"));
+    keys_ = helpKeys();
 
     chromeTimer_.setSingleShot(true);
     chromeTimer_.setInterval(kChromeHideMs);

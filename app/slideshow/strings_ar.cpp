@@ -20,10 +20,23 @@ QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }
 QString blankLabel() { return QStringLiteral("إخفاء الشاشة"); }
 
+QString helpTitle() { return QStringLiteral("عرض الأدعية"); }
+QString keyNext() { return QStringLiteral("الصفحة التالية"); }
+QString keyPrev() { return QStringLiteral("الصفحة السابقة"); }
+QString keyFirst() { return QStringLiteral("أول صفحة"); }
+QString keyLast() { return QStringLiteral("آخر صفحة"); }
+QString keyBlank() { return QStringLiteral("إخفاء الشاشة أو إظهارها"); }
+QString keyFontUp() { return QStringLiteral("تكبير الخط"); }
+QString keyFontDown() { return QStringLiteral("تصغير الخط"); }
+QString keyFontReset() { return QStringLiteral("حجم الخط الأصلي"); }
+QString keyClose() { return QStringLiteral("إغلاق"); }
+
 QStringList all() {
     return {pageBadge(2, 12), sourceLine(QStringLiteral("مفاتيح الجنان")), hint(),      close(),
             fontSmaller(),    fontLarger(),                                     fontScaleLabel(1.15), prev(),
-            next(),           blankLabel()};
+            next(),           blankLabel(),     helpTitle(),          keyNext(),            keyPrev(),
+            keyFirst(),       keyLast(),        keyBlank(),           keyFontUp(),          keyFontDown(),
+            keyFontReset(),   keyClose()};
 }
 
 }  // namespace mithnah::slideshow::strings

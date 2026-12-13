@@ -8,6 +8,7 @@
 #include "appstate/app_state.h"
 #include "library/library_service.h"
 #include "slideshow/slideshow_overlay.h"
+#include "slideshow/strings_ar.h"
 #include "slideshow/text_paginator.h"
 
 namespace mithnah::slideshow {
@@ -77,6 +78,8 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings](QWidget* parent) -> shell::Overlay* {
         return new SlideshowOverlay(&host.state, &host.theme, settings, parent);
     });
+
+    host.addHelpSource({strings::helpTitle(), [] { return &SlideshowOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kSlideshow)});
 
     QObject::connect(&host.state, &appstate::AppState::changed, window, [&host](int topic, qint64) {
         if (topic != static_cast<int>(appstate::Topic::Slideshow)) return;

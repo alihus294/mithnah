@@ -65,6 +65,19 @@ class TestSlideshowUi : public QObject {
     Q_OBJECT
     ShellFixture f;
 
+    static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
+        QVERIFY(registered && live);
+        QVERIFY(!registered->isEmpty());
+        QCOMPARE(registered->bindings().size(), live->bindings().size());
+        for (int i = 0; i < live->bindings().size(); ++i) {
+            QCOMPARE(registered->bindings()[i].key, live->bindings()[i].key);
+            QCOMPARE(int(registered->bindings()[i].modifiers), int(live->bindings()[i].modifiers));
+            QCOMPARE(registered->bindings()[i].action, live->bindings()[i].action);
+            QCOMPARE(registered->bindings()[i].descriptionAr, live->bindings()[i].descriptionAr);
+            QVERIFY(!live->bindings()[i].descriptionAr.isEmpty());
+        }
+    }
+
     void startWall() {
         f.start({{"slideshow", &wire}});
         if (QTest::currentTestFailed()) return;
@@ -162,6 +175,19 @@ private slots:
         const QVector<Page> pages = slideshow::TextPaginator::paginateWith(d, slideshow::readingGeometry(QSize(1280, 720), 1.5, 2.0));
         QCOMPARE(pages.size(), 2);
         QCOMPARE(pages.at(1).lines.size(), 3);
+    }
+
+    // The screen registers its keys with FeatureHost::addHelpSource; the registered table is the table of the live screen.
+    void helpSourceIsRegisteredAndMatchesTheLiveKeys() {
+        startWall();
+        const std::vector<shell::FeatureHost::HelpKeySource>& sources = f.rt->host().helpSources();
+        const auto it = std::find_if(sources.begin(), sources.end(), [](const auto& s) { return s.overlayId == QLatin1String(shell::ids::kSlideshow); });
+        QVERIFY(it != sources.end());
+        QCOMPARE(it->title, slideshow::strings::helpTitle());
+        const shell::KeyMap* registered = it->map();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 3)).applied());
+        QVERIFY(ov());
+        compareKeys(registered, ov()->keyMap());
     }
 
     // --- overlay: keys (RTL) ---------------------------------------------------------------------------------------------------------

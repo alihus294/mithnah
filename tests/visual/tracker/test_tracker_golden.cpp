@@ -32,7 +32,7 @@ class TestTrackerGolden : public QObject {
     ShellFixture f;
     QTemporaryDir contentDir;
 
-    void start() {
+    void start(QSize size = QSize(1280, 720)) {
         g_contentDir = contentDir.path();
         QDir().mkpath(g_contentDir + QStringLiteral("/data"));
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_SOURCE_ROOT "/content/data/tasbih.json"), g_contentDir + QStringLiteral("/data/tasbih.json")));
@@ -41,15 +41,16 @@ class TestTrackerGolden : public QObject {
                     c.imamList = QStringList{QStringLiteral("الشيخ أحمد"), QStringLiteral("الشيخ علي")};
                     c.imamName = QStringLiteral("الشيخ أحمد");
                 }).ok());
+        if (size != QSize(1280, 720)) f.win().resize(size);
         f.key(Qt::Key_F5);
         QVERIFY(ov());
     }
     tracker::TrackerOverlay* ov() { return qobject_cast<tracker::TrackerOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kTracker))); }
     appstate::AppState& st() { return f.rt->state(); }
 
-    void check(const QString& name) {
+    void check(const QString& name, QSize size = QSize(1280, 720)) {
         QImage img = ov()->grab().toImage().convertToFormat(QImage::Format_RGB32);
-        QCOMPARE(img.size(), QSize(1280, 720));
+        QCOMPARE(img.size(), size);
         const QString path = QStringLiteral(MITHNAH_TRACKER_GOLDEN_DIR "/") + name + QStringLiteral(".png");
         if (updateMode()) {
             QDir().mkpath(QStringLiteral(MITHNAH_TRACKER_GOLDEN_DIR));
@@ -85,6 +86,19 @@ private slots:
         st().trackerSelectPrayer(Prayer::Dhuhr);
         st().trackerNext();
         check(QStringLiteral("rakah-2-of-4-1280x720"));
+    }
+    void rakahOtherSizes() {
+        for (const QSize size : {QSize(1366, 768), QSize(1920, 1080)}) {
+            f.rt.reset();
+            QDir(f.dir.path()).removeRecursively();
+            QDir().mkpath(f.dir.path());
+            QDir(contentDir.path()).removeRecursively();
+            QDir().mkpath(contentDir.path());
+            start(size);
+            st().trackerSelectPrayer(Prayer::Dhuhr);
+            st().trackerNext();
+            check(QStringLiteral("rakah-2-of-4-%1x%2").arg(size.width()).arg(size.height()), size);
+        }
     }
     void rakahChromeHidden() {
         start();

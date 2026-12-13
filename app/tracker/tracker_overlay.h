@@ -48,6 +48,8 @@ public:
     TrackerOverlay(TrackerDeps deps, QWidget* parent = nullptr);
 
     const shell::KeyMap* keyMap() const override { return &keys_; }
+    /// The key table, for the help screen while the tracker is closed (the live map is a copy of it).
+    static const shell::KeyMap& helpKeys();
     bool onAction(const QString& action) override;
     void aboutToOpen() override;
     /// Commands AppState to close the tracker; the overlay is removed by the manager or by the feature reacting to the state change.

@@ -54,18 +54,27 @@ SlideshowOverlay::SlideshowOverlay(appstate::AppState* state, theme::ThemeContro
     connect(state_, &appstate::AppState::changed, this, [this](int, qint64) { update(); });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
 
-    // RTL: reading goes leftwards, so Left is "next" (the old handler and the old on-screen hint agree; the old HELP rows said the opposite)
-    keys_.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), QStringLiteral("الصفحة التالية"));
-    keys_.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), QStringLiteral("الصفحة السابقة"));
-    keys_.add({Qt::Key_Home}, QStringLiteral("first"), QStringLiteral("أول صفحة"));
-    keys_.add({Qt::Key_End}, QStringLiteral("last"), QStringLiteral("آخر صفحة"));
-    keys_.add({Qt::Key_B, Qt::Key_Period}, QStringLiteral("blank"), QStringLiteral("إخفاء الشاشة أو إظهارها"));
-    keys_.add({Qt::Key_Equal, Qt::Key_Plus}, QStringLiteral("font-up"), QStringLiteral("تكبير الخط"), Qt::ControlModifier);
-    keys_.add({Qt::Key_Plus}, QStringLiteral("font-up"), QStringLiteral("تكبير الخط"), Qt::ControlModifier | Qt::ShiftModifier);
-    keys_.add({Qt::Key_Minus}, QStringLiteral("font-down"), QStringLiteral("تصغير الخط"), Qt::ControlModifier);
-    keys_.add({Qt::Key_Underscore, Qt::Key_Minus}, QStringLiteral("font-down"), QStringLiteral("تصغير الخط"), Qt::ControlModifier | Qt::ShiftModifier);
-    keys_.add({Qt::Key_0}, QStringLiteral("font-reset"), QStringLiteral("حجم الخط الأصلي"), Qt::ControlModifier);
-    keys_.add({Qt::Key_Escape}, QStringLiteral("close"), QStringLiteral("إغلاق"));
+    keys_ = helpKeys();
+}
+
+const shell::KeyMap& SlideshowOverlay::helpKeys() {
+    static const shell::KeyMap map = [] {
+        shell::KeyMap k;
+        // RTL: reading goes leftwards, so Left is "next" (the old handler and the old on-screen hint agree; the old HELP rows said the opposite)
+        k.add({Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Space}, QStringLiteral("next"), strings::keyNext());
+        k.add({Qt::Key_Right, Qt::Key_PageUp}, QStringLiteral("prev"), strings::keyPrev());
+        k.add({Qt::Key_Home}, QStringLiteral("first"), strings::keyFirst());
+        k.add({Qt::Key_End}, QStringLiteral("last"), strings::keyLast());
+        k.add({Qt::Key_B, Qt::Key_Period}, QStringLiteral("blank"), strings::keyBlank());
+        k.add({Qt::Key_Equal, Qt::Key_Plus}, QStringLiteral("font-up"), strings::keyFontUp(), Qt::ControlModifier);
+        k.add({Qt::Key_Plus}, QStringLiteral("font-up"), strings::keyFontUp(), Qt::ControlModifier | Qt::ShiftModifier);
+        k.add({Qt::Key_Minus}, QStringLiteral("font-down"), strings::keyFontDown(), Qt::ControlModifier);
+        k.add({Qt::Key_Underscore, Qt::Key_Minus}, QStringLiteral("font-down"), strings::keyFontDown(), Qt::ControlModifier | Qt::ShiftModifier);
+        k.add({Qt::Key_0}, QStringLiteral("font-reset"), strings::keyFontReset(), Qt::ControlModifier);
+        k.add({Qt::Key_Escape}, QStringLiteral("close"), strings::keyClose());
+        return k;
+    }();
+    return map;
 }
 
 bool SlideshowOverlay::requestClose() {
