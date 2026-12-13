@@ -55,21 +55,27 @@ private slots:
         QVERIFY(!b.contains("skipped"));
         QVERIFY(recordFirewallOk(d.filePath(QStringLiteral("new.ini"))));   // no record yet: one is made
     }
-    /// Ruling 128: the switch is read in main.cpp and acted on in integration.* only.
+    /// Rulings 128 and 137: the switch is read in main.cpp and acted on in integration.* only. Every file under app/, core/, remote/ and
+    /// launcher/ is looked at (sources, scripts, build files, web pages), only documentation (*.md) and binary assets are not.
     void onlyTheIntegrationReadsTheTestHooks() {
         const QStringList allowed{QStringLiteral("app/main.cpp"), QStringLiteral("app/integration/integration.cpp"), QStringLiteral("app/integration/integration.h")};
         QStringList found;
+        int scanned = 0;
         for (const char* root : {"app", "core", "launcher", "remote"}) {
-            QDirIterator it(QStringLiteral(MITHNAH_SOURCE_DIR "/") + QLatin1String(root), {QStringLiteral("*.cpp"), QStringLiteral("*.h"), QStringLiteral("*.js")}, QDir::Files,
-                            QDirIterator::Subdirectories);
+            QDirIterator it(QStringLiteral(MITHNAH_SOURCE_DIR "/") + QLatin1String(root), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
             while (it.hasNext()) {
                 const QString path = it.next();
+                static const QStringList skipped{QStringLiteral("md"), QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("ico"),
+                                                 QStringLiteral("ttf"), QStringLiteral("otf"), QStringLiteral("woff2"), QStringLiteral("svg")};
+                if (skipped.contains(QFileInfo(path).suffix().toLower())) continue;
+                ++scanned;
                 QFile f(path);
                 if (!f.open(QIODevice::ReadOnly)) continue;
                 const QByteArray b = f.readAll();
                 if (b.contains("test-hooks") || b.contains("testHooks")) found << path.mid(int(qstrlen(MITHNAH_SOURCE_DIR)) + 1);
             }
         }
+        QVERIFY(scanned > 500);   // the whole tree was there
         found.sort();
         QStringList want = allowed;
         want.sort();
