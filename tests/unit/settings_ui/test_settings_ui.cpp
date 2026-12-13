@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1084,14 +1085,16 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
-        SettingsOverlay* s = f.openSettings();
+        QPointer<SettingsOverlay> s = f.openSettings();   // the screen is deleted a moment after it closes
         s->submitGatePin(QStringLiteral("2468"));
         QVERIFY(s->gatePanel()->checking());
         f.ov().closeTop();
         QTest::qWait(1500);   // the worker finishes; its answer must not open or rebuild a closed screen
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
-        QVERIFY(s->isLocked());
-        QVERIFY(!s->gatePanel()->checking());
+        if (s) {   // still alive: nothing about it came back open
+            QVERIFY(s->isLocked());
+            QVERIFY(!s->gatePanel()->checking());
+        }
         SettingsOverlay* again = f.openSettings();
         QVERIFY2(again->isLocked(), "no grant survives a close");
     }
