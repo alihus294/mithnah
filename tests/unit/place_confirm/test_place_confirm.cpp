@@ -9,6 +9,7 @@
 #include "place_confirm/confirm_overlay.h"
 #include "place_confirm/place_card.h"
 #include "place_confirm/strings_ar.h"
+#include "settings/kit.h"
 #include "prayer/regions.h"
 #include "shell_fixture.h"
 #include "text/text_layout.h"
@@ -26,9 +27,6 @@ QByteArray contentFile(const char* rel) {
 Card najafCard() {
     Card c;
     c.name = QStringLiteral("النجف الأشرف");
-    c.country = QStringLiteral("العراق");
-    c.coordinates = QStringLiteral("العرض ٣٢٫٠٢٥٩، الطول ٤٤٫٣٤٦٢");
-    c.zone = QStringLiteral("غرينتش +٣");
     c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
                {QStringLiteral("العصر"), QStringLiteral("٠٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")},
                {QStringLiteral("العشاء"), QStringLiteral("٠٦:٤٠ م")}};
@@ -40,6 +38,15 @@ Card najafCard() {
 class TestPlaceConfirm : public QObject {
     Q_OBJECT
 private slots:
+    /// Ruling 203: the times are at least 28 px at 720p (the names too are large and in the normal text colour).
+    void theTimesAreAtLeast28PixelsAt720p() {
+        testutil::ShellFixture f;
+        f.start();
+        const settings::kit::Look look(&f.rt->host().theme, QSize(1280, 720));
+        QVERIFY2(look.textPx(kTimeValueDesignPx) >= 28, qPrintable(QString::number(look.textPx(kTimeValueDesignPx))));
+        QVERIFY(look.textPx(kTimeNameDesignPx) >= 24);
+    }
+
     void initTestCase() {
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
@@ -85,14 +92,15 @@ private slots:
             QVERIFY(!t.name.isEmpty());
             for (const QChar ch : t.time) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
         }
-        QVERIFY(withNear.country.isEmpty());
+        QVERIFY2(!withNear.coordinates.isEmpty(), "a typed point shows its coordinates (ruling 204)");
+        for (const QChar ch : withNear.coordinates) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
         in.showNear = false;
-        in.countryIso = QStringLiteral("IQ");
         const Card named = buildCard(in, src, cfg, common::UtcMs{1760000000000LL});
         QVERIFY(named.nearLine.isEmpty());
         QVERIFY(!named.near.has_value());
-        QCOMPARE(named.country, QStringLiteral("العراق"));
+        QVERIFY2(named.coordinates.isEmpty(), "a named place shows its name only");
         QCOMPARE(named.times.size(), 5);
+        for (const TimeCell& t : named.times) QVERIFY(!t.time.isEmpty());
         QCOMPARE(kmText(1.8), QStringLiteral("١٫٨"));
         QCOMPARE(kmText(32.4), QStringLiteral("٣٢"));
     }

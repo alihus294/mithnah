@@ -26,7 +26,15 @@ constexpr int kMaxResults = 40;
 constexpr int kCoordsRowId = -1;
 constexpr int kSecondRowId = -2;  // skip (first run) or close (settings)
 
-QString coordText(double v) { return text::ltrIsolate(text::toArabicIndic(QString::number(v, 'f', 4))); }
+QString coordText(double v) { return text::ltrIsolate(text::toArabicIndic(QString::number(v, 'f', 4)).replace(QLatin1Char('.'), QChar(0x066B))); }
+
+/// What the person typed, shown in the app's own digits (ruling 205): Latin digits and '.' become Arabic-Indic digits and «٫»; every other character
+/// stays, so the length (and the caret) does not move. The parser reads both styles.
+QString arabicDigitsShown(const QString& s) {
+    QString t = text::toArabicIndic(s);
+    t.replace(QLatin1Char('.'), QChar(0x066B));
+    return t;
+}
 }  // namespace
 
 void QueryEdit::keyPressEvent(QKeyEvent* e) {
@@ -79,6 +87,13 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
     connect(query_, &QLineEdit::returnPressed, this, [this] { activate(); });
     connect(query_, &QueryEdit::moveRequested, this, [this](int d) { moveSelection(d); });
     connect(query_, &QueryEdit::sideRequested, this, [this](int dir) { queueSide(dir); });
+    for (QLineEdit* e : {lat_, lng_}) connect(e, &QLineEdit::textEdited, this, [e](const QString& t) {
+        const QString shown = arabicDigitsShown(t);
+        if (shown == t) return;
+        const int caret = e->cursorPosition();
+        e->setText(shown);
+        e->setCursorPosition(caret);
+    });
     connect(lat_, &QLineEdit::returnPressed, this, [this] { lng_->setFocus(); });
     connect(lng_, &QLineEdit::returnPressed, this, [this] { name_->setFocus(); });
     connect(name_, &QLineEdit::returnPressed, this, [this] { submitCoords(); });
@@ -103,8 +118,21 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
         stage_ = Stage::Region;
         button_ = 0;   // «نعم»
     }
+    if (stage_ == Stage::Region) prepareRegionCard();
     rebuildItems();
     rebuildKeys();
+}
+
+void LocationOverlay::prepareRegionCard() {
+    const config::Config& c = host_.config.config();
+    place_confirm::PointInput in;
+    in.name = config::buildRegion().placeNameAr;
+    in.lat = c.location.lat;
+    in.lng = c.location.lng;
+    in.zone = c.zone;
+    place_confirm::Sources src;
+    src.regions = hub_ ? hub_->regions() : nullptr;
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.read().utc);   // the config's own method: «نعم» keeps it
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
@@ -354,7 +382,6 @@ void LocationOverlay::prepareConfirm() {
     in.lat = pending_->lat;
     in.lng = pending_->lng;
     in.zone = pending_->zone;
-    in.countryIso = pending_->country;
     in.showNear = pendingManual_;
     in.regionalMethod = mode_ == Mode::Onboarding && !pendingFromProfile_;
     place_confirm::Sources src;
@@ -460,6 +487,8 @@ void LocationOverlay::submitCoords() {
     if (!lng) { error_ = str(Str::ErrLng); lng_->setFocus(); update(); return; }
     const QString name = name_->text().trimmed();
     if (name.size() > config::kMaxLocationName) { error_ = str(Str::ErrName); name_->setFocus(); update(); return; }
+    lat_->setText(arabicDigitsShown(lat_->text()));   // the boxes show «٫» and Arabic-Indic digits whichever style was typed or pasted
+    lng_->setText(arabicDigitsShown(lng_->text()));
     City point;
     point.lat = *lat;
     point.lng = *lng;
@@ -665,7 +694,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
                 break;
             }
             p.setBrush(look.pal.bgInset);
-            p.setPen(QPen(query_->hasFocus() ? look.pal.accentBright : look.pal.hairlineBright, 3));
+            p.setPen(QPen(look.pal.hairlineBright, 2));   // one focus mark on the screen: the selected row (ruling 207); the field has a plain border
             p.drawRoundedRect(l.field, look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
             if (query_->text().isEmpty())
                 kit::drawLine(&p, l.field.adjusted(pad, 0, -pad, 0), query_->placeholderText(), kit::style(look, 34, look.pal.textFaint, Qt::AlignRight));
@@ -702,25 +731,9 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             place_confirm::paintCard(&p, look, l.card, card_);   // the one card of every confirmation (rulings 193, 201)
             break;
         case Stage::Region: {
-            // what "yes" confirms, from the config the screen will keep: the place, its point and its time
-            kit::drawCard(&p, look, l.card);
-            const QRect inner = l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2);
-            const config::Config& c = host_.config.config();
-            int y = inner.top();
-            const int hh = kit::linePitch(look, theme::type::kHeading);
-            kit::drawLine(&p, QRect(inner.left(), y, inner.width(), hh), config::buildRegion().placeNameAr,
-                          kit::style(look, theme::type::kHeading, look.pal.accentBright, Qt::AlignHCenter));
-            y += hh + look.px(12);
-            auto line = [&](const QString& label, const QString& value) {
-                const int h = kit::linePitch(look, theme::type::kBody) + look.px(8);
-                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), label, kit::style(look, theme::type::kBody, look.pal.textMuted, Qt::AlignRight));
-                kit::drawLine(&p, QRect(inner.left(), y, inner.width(), h), value, kit::style(look, theme::type::kBody, look.pal.textPrimary, Qt::AlignLeft));
-                y += h;
-            };
-            line(place_confirm::str(place_confirm::Str::Coords), shell::place::coordinatesText(c.location.lat, c.location.lng));
-            const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), host_.clock.read().utc);
-            if (!zone.isEmpty()) line(place_confirm::str(place_confirm::Str::Zone), zone);
-            y += look.px(12);
+            // what "yes" confirms, from the config the screen will keep: the place and today's times (ruling 209; no coordinates, no zone line: 204)
+            const int y = place_confirm::paintCard(&p, look, l.card, regionCard_) + look.px(12);
+            const QRect inner = l.card.adjusted(pad * 2, pad, -pad * 2, -pad);
             kit::drawBlock(&p, QRect(inner.left(), y, inner.width(), std::max(0, inner.bottom() - y)), str(Str::RegionText),
                            kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;

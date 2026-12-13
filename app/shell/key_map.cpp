@@ -36,6 +36,7 @@ namespace {
 QString cap(const QString& latin) { return QString(QChar(0x2066)) + latin + QChar(0x2069); }
 
 QString withCap(const QString& arabic, const QString& latin) { return arabic + QStringLiteral(" (") + cap(latin) + QLatin1Char(')'); }
+// Ruling 208: the Latin cap in brackets only for the four keys printed that way for the people who read it here: Enter, Esc, PgUp, PgDn (ruling 154).
 
 QString arabicKey(int key) {
     switch (key) {
@@ -45,14 +46,14 @@ QString arabicKey(int key) {
         case Qt::Key_Down: return QStringLiteral("السهم الأسفل");
         case Qt::Key_Return: case Qt::Key_Enter: return withCap(QStringLiteral("زر الإدخال"), QStringLiteral("Enter"));
         case Qt::Key_Escape: return withCap(QStringLiteral("زر الخروج"), QStringLiteral("Esc"));
-        case Qt::Key_Space: return withCap(QStringLiteral("زر المسافة"), QStringLiteral("Space"));
+        case Qt::Key_Space: return QStringLiteral("زر المسافة");
         case Qt::Key_PageUp: return withCap(QStringLiteral("زر الصفحة السابقة"), QStringLiteral("PgUp"));
         case Qt::Key_PageDown: return withCap(QStringLiteral("زر الصفحة التالية"), QStringLiteral("PgDn"));
-        case Qt::Key_Home: return withCap(QStringLiteral("زر البداية"), QStringLiteral("Home"));
-        case Qt::Key_End: return withCap(QStringLiteral("زر النهاية"), QStringLiteral("End"));
-        case Qt::Key_Backspace: return withCap(QStringLiteral("زر المسح"), QStringLiteral("Backspace"));
-        case Qt::Key_Delete: return withCap(QStringLiteral("زر الحذف"), QStringLiteral("Delete"));
-        case Qt::Key_Tab: return withCap(QStringLiteral("زر التبويب"), QStringLiteral("Tab"));
+        case Qt::Key_Home: return QStringLiteral("زر البداية");
+        case Qt::Key_End: return QStringLiteral("زر النهاية");
+        case Qt::Key_Backspace: return QStringLiteral("زر المسح");
+        case Qt::Key_Delete: return QStringLiteral("زر الحذف");
+        case Qt::Key_Tab: return QStringLiteral("زر التبويب");
         case Qt::Key_Plus: return QStringLiteral("زر الزائد (+)");
         case Qt::Key_Minus: return QStringLiteral("زر الناقص (-)");
         case Qt::Key_Equal: return QStringLiteral("زر يساوي (=)");
@@ -71,9 +72,9 @@ QString KeyMap::keyNameAr(const KeyBinding& b) {
         name = QKeySequence(b.key).toString(QKeySequence::PortableText);   // one Latin run on its own: nothing to isolate
     }
     QString prefix;
-    if (b.modifiers & Qt::ControlModifier) prefix += withCap(QStringLiteral("زر التحكم"), QStringLiteral("Ctrl")) + QStringLiteral(" + ");
-    if (b.modifiers & Qt::ShiftModifier) prefix += withCap(QStringLiteral("زر التحويل"), QStringLiteral("Shift")) + QStringLiteral(" + ");
-    if (b.modifiers & Qt::AltModifier) prefix += withCap(QStringLiteral("زر البديل"), QStringLiteral("Alt")) + QStringLiteral(" + ");
+    if (b.modifiers & Qt::ControlModifier) prefix += QStringLiteral("زر التحكم") + QStringLiteral(" + ");
+    if (b.modifiers & Qt::ShiftModifier) prefix += QStringLiteral("زر التحويل") + QStringLiteral(" + ");
+    if (b.modifiers & Qt::AltModifier) prefix += QStringLiteral("زر البديل") + QStringLiteral(" + ");
     return prefix + name;
 }
 

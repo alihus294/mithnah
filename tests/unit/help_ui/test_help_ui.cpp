@@ -257,7 +257,7 @@ private slots:
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Return, Qt::NoModifier, QString(), QString()}),
                  QStringLiteral("زر الإدخال (\u2066Enter\u2069)"));
         QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_Left, Qt::NoModifier, QString(), QString()}), QStringLiteral("السهم الأيسر"));
-        QVERIFY(shell::KeyMap::keyNameAr({Qt::Key_D, Qt::ControlModifier, QString(), QString()}).contains(QStringLiteral("Ctrl")));
+        QCOMPARE(shell::KeyMap::keyNameAr({Qt::Key_D, Qt::ControlModifier, QString(), QString()}), QStringLiteral("زر التحكم + D"));   // ruling 208: no cap for Ctrl
         int rows = 0;
         const QRegularExpression bracketed(QStringLiteral("\\([^)]*\\)"));
         for (const Section& sec : h->content().sections)
@@ -274,21 +274,60 @@ private slots:
         QVERIFY(rows > 20);
     }
 
-    /// Ruling 152: the settings rows never show the zone id or Latin coordinates: «غرينتش +٣», Arabic-Indic digits, the Arabic comma.
-    void theValueRowsNeverShowTheZoneIdOrALatinComma() {
+    /// Ruling 204: the settings card of the help screen names the place and nothing raw: no coordinates, no zone line, no zone id (ruling 152).
+    void theHelpCardShowsThePlaceNameOnly() {
         qputenv("MITHNAH_CONTENT_DIR", MITHNAH_CONTENT_DIR);
         HelpFixture f;
         f.startHelp();
         HelpOverlay* h = f.openHelp();
         QVERIFY(h);
-        QString zone, coords;
+        QString place;
         for (const InfoRow& r : h->content().config) {
-            if (r.label == str(Str::CfgZone)) zone = r.value;
-            if (r.label == str(Str::CfgCoords)) coords = r.value;
+            QVERIFY2(r.label != QStringLiteral("التوقيت") && r.label != QStringLiteral("الإحداثيات"), qPrintable(r.label));
+            if (r.label == str(Str::CfgPlace)) place = r.value;
         }
-        QVERIFY2(zone.startsWith(QStringLiteral("غرينتش")), qPrintable(zone));
-        QVERIFY2(!zone.contains(QLatin1Char('/')) && !QRegularExpression(QStringLiteral("[A-Za-z0-9]")).match(zone).hasMatch(), qPrintable(zone));
-        QVERIFY2(coords.contains(QStringLiteral("،")) && !coords.contains(QLatin1Char(',')) && !QRegularExpression(QStringLiteral("[A-Za-z0-9]")).match(coords).hasMatch(), qPrintable(coords));
+        QCOMPARE(place, f.cfg().config().location.name);
+        QVERIFY(!place.isEmpty());
+    }
+
+    /// Ruling 208: no key name wraps: every name of every key of the full page fits on one line in the cap column, at the three screen sizes.
+    void noKeyNameWraps() {
+        HelpFixture f;
+        f.start(helptest::realFeatures());
+        helptest::finishFirstRun(f);
+        f.openSettings();
+        HelpOverlay* h = f.openHelp();
+        QVERIFY(h);
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            const settings::kit::Look look(&f.rt->host().theme, size);
+            const int page = std::min(size.width() - 2 * look.px(theme::space::k6), look.px(1500));
+            const int cap = h->keyColumnWidth(page, look);
+            int names = 0;
+            for (const Section& s : h->content().sections) {
+                if (s.collapsed) continue;   // a closed screen shows one line, no key names
+                for (const KeyRow& r : s.rows)
+                    for (const QString& n : r.keys.split(QStringLiteral(" / "))) {
+                        ++names;
+                        const text::LaidText t = text::layoutText(n, settings::kit::style(look, 32, QColor(Qt::white)), cap - look.px(16));
+                        QVERIFY2(t.lineCount() == 1, qPrintable(QStringLiteral("%1 cap %2 page %3 size %4").arg(n).arg(cap).arg(page).arg(size.width())));
+                    }
+            }
+            QVERIFY(names > 20);
+        }
+    }
+
+    /// Ruling 208: the Latin cap in brackets only for Enter, Esc, PgUp and PgDn; every other key has its Arabic name alone.
+    void onlyFourKeysCarryALatinCap() {
+        for (int key : {Qt::Key_Space, Qt::Key_Home, Qt::Key_End, Qt::Key_Backspace, Qt::Key_Delete, Qt::Key_Tab, Qt::Key_Left}) {
+            const QString name = shell::KeyMap::keyNameAr({key, Qt::NoModifier, QString(), QString()});
+            QVERIFY2(!QRegularExpression(QStringLiteral("[A-Za-z]")).match(name).hasMatch(), qPrintable(name));
+        }
+        const QString ctrl = shell::KeyMap::keyNameAr({Qt::Key_Left, Qt::ControlModifier, QString(), QString()});
+        QVERIFY2(!QRegularExpression(QStringLiteral("[A-Za-z]")).match(ctrl).hasMatch(), qPrintable(ctrl));
+        for (const auto& [key, cap] : {std::pair<int, const char*>{Qt::Key_Return, "Enter"}, {Qt::Key_Escape, "Esc"}, {Qt::Key_PageUp, "PgUp"}, {Qt::Key_PageDown, "PgDn"}}) {
+            const QString name = shell::KeyMap::keyNameAr({key, Qt::NoModifier, QString(), QString()});
+            QVERIFY2(name.contains(QLatin1String(cap)), qPrintable(name));
+        }
     }
 
     void everyRowHasItsGlyphsInTheBundledFont() {

@@ -7,7 +7,7 @@
 
 namespace mithnah::place_confirm {
 
-enum class Str { Title, Country, Coords, Zone, Yes, No, NearLine, TimesToday, Fajr, Dhuhr, Asr, Maghrib, Isha, Am, Pm, KeySwitch, KeyChoose, kCount };
+enum class Str { Title, Coords, Yes, No, NearLine, TimesToday, Fajr, Dhuhr, Asr, Maghrib, Isha, Am, Pm, KeySwitch, KeyChoose, kCount };
 
 QString str(Str id);
 int stringCount();

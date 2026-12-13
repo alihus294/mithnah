@@ -12,9 +12,7 @@ struct Entry {
 // In enum order (the test checks stringIdAt(i) == i).
 const Entry kTable[] = {
     {Str::Title, "هل هذا موقع المسجد؟"},
-    {Str::Country, "الدولة"},
     {Str::Coords, "الإحداثيات"},
-    {Str::Zone, "التوقيت"},
     {Str::Yes, "نعم، احفظ"},
     {Str::No, "لا، رجوع"},
     {Str::NearLine, "قرب: %1، %2 كم"},

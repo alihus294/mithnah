@@ -131,13 +131,13 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
             out.sections.push_back({str(Str::SectionHelp), QString::fromLatin1(shell::ids::kHelp), rowsOf(map->bindings()), false});
     }
 
+    Q_UNUSED(now);   // (the zone line that used it is gone: ruling 204)
     // the mosque's settings, read now
     auto add = [&](Str label, const QString& value) { out.config.push_back({str(label), value.isEmpty() ? str(Str::CfgNone) : value}); };
     add(Str::CfgMosque, c.mosqueName);
     add(Str::CfgImam, c.imamName);
     add(Str::CfgMethod, settings::methodNameAr(c.method));
-    add(Str::CfgZone, shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), now));   // never the zone id (ruling 152)
-    add(Str::CfgCoords, shell::place::coordinatesText(c.location.lat, c.location.lng));
+    add(Str::CfgPlace, c.location.name);   // the place's name only: no coordinates, no zone line (ruling 204)
     add(Str::CfgSource, sourceLabel(c));
     if (c.locationAccuracyMeters) add(Str::CfgAccuracy, accuracyLabel(*c.locationAccuracyMeters));
     add(Str::CfgCalendar, calendarLabel(c.calendar));

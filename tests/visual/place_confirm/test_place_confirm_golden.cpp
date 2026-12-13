@@ -25,9 +25,6 @@ private slots:
         f.start();
         Card c;
         c.name = QStringLiteral("النجف الأشرف");
-        c.country = QStringLiteral("العراق");
-        c.coordinates = QStringLiteral("العرض ٣٢٫٠٢٥٩، الطول ٤٤٫٣٤٦٢");
-        c.zone = QStringLiteral("غرينتش +٣");
         c.times = {{QStringLiteral("الفجر"), QStringLiteral("٠٤:٥٠ ص")}, {QStringLiteral("الظهر"), QStringLiteral("١١:٥٠ ص")},
                    {QStringLiteral("العصر"), QStringLiteral("٠٣:٠٨ م")}, {QStringLiteral("المغرب"), QStringLiteral("٠٥:٥٢ م")},
                    {QStringLiteral("العشاء"), QStringLiteral("٠٦:٤٠ م")}};

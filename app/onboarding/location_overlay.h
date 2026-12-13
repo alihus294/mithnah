@@ -84,6 +84,7 @@ public:
     int visibleRows() const;
     /// What the confirmation shows (place_confirm::Card): the «قرب» place for a typed point, and today's five times.
     const place_confirm::Card& confirmCard() const { return card_; }
+    const place_confirm::Card& regionCard() const { return regionCard_; }
     const std::optional<geo::NearPlace>& near() const { return card_.near; }
     const QVector<place_confirm::TimeCell>& pendingTimes() const { return card_.times; }
     bool pendingIsManual() const { return pendingManual_; }
@@ -133,6 +134,7 @@ private:
     void rebuildKeys();
     void rebuildItems();
     void prepareConfirm();
+    void prepareRegionCard();
     void queueSide(int dir);
     void beginPending(const City& city, const QString& source, bool manual);
     bool hasSearchBox() const { return stage_ == Stage::Search && (cities_ != nullptr || tiles_); }
@@ -156,7 +158,8 @@ private:
     bool pendingManual_ = false;
     QString pendingSource_ = QStringLiteral("city");
     bool pendingFromProfile_ = false;   // a village of the build's profile: the profile's method stays, no regional method is applied
-    place_confirm::Card card_;
+    place_confirm::Card card_;         // the Confirm stage's card
+    place_confirm::Card regionCard_;   // the region question's card: the place and today's times from the config the screen will keep (ruling 209)
     int button_ = 0;
     std::optional<City> pending_;
     QString error_;

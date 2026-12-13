@@ -620,6 +620,63 @@ private slots:
         }
     }
 
+    // ---- VIS-2 polish (rulings 203-209) ------------------------------------------------------------------------------------------
+
+    void theRegionCardHasThePlaceAndTodaysTimesAndNoRawValues() {
+        OnboardingFixture f;
+        f.keepRegionQuestion = true;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        QCOMPARE(o->stage(), Stage::Region);
+        const place_confirm::Card& c = o->regionCard();
+        QCOMPARE(c.name, config::buildRegion().placeNameAr);
+        QCOMPARE(c.times.size(), 5);            // ruling 209
+        QVERIFY(c.coordinates.isEmpty());       // ruling 204: no coordinates, no zone line on a named place
+        QVERIFY(c.nearLine.isEmpty());
+    }
+
+    void aNamedPlaceCardHasNoCoordinatesAndATypedPointDoes() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        const int pick = f.cityOtherThanTheRegion(o);
+        QVERIFY(pick >= 0);
+        o->choose(pick);
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(o->confirmCard().coordinates.isEmpty());
+        QVERIFY(o->confirmCard().nearLine.isEmpty());
+        QCOMPARE(o->confirmCard().times.size(), 5);
+        o->confirmNo();
+        o->showCoords();
+        o->latEdit()->setText(QStringLiteral("33.3128"));
+        o->lngEdit()->setText(QStringLiteral("44.3615"));
+        o->submitCoords();
+        QVERIFY(!o->confirmCard().coordinates.isEmpty());
+        QVERIFY(!o->confirmCard().nearLine.isEmpty());
+    }
+
+    void typedCoordinatesAreShownInArabicIndicDigitsAndBothStylesAreAccepted() {
+        OnboardingFixture f;
+        f.startAll();
+        LocationOverlay* o = f.firstRun();
+        o->showCoords();
+        o->latEdit()->clear();
+        o->lngEdit()->clear();
+        QTest::keyClicks(o->latEdit(), QStringLiteral("33.3128"));
+        QCOMPARE(o->latEdit()->text(), QStringLiteral("٣٣٫٣١٢٨"));
+        QTest::keyClicks(o->lngEdit(), QStringLiteral("44.3615"));
+        QCOMPARE(o->lngEdit()->text(), QStringLiteral("٤٤٫٣٦١٥"));
+        QCOMPARE(*parseLatitude(o->latEdit()->text()), 33.3128);
+        o->latEdit()->setText(QStringLiteral("33.3128"));   // set by code in Latin digits: still read
+        o->submitCoords();
+        QCOMPARE(o->stage(), Stage::Confirm);
+        QVERIFY(qAbs(o->pending()->lat - 33.3128) < 1e-9);
+        o->confirmNo();
+        QVERIFY2(!o->latEdit()->text().contains(QLatin1Char('.')), "the boxes come back showing «٫»");
+        // the fields' own text is Arabic-Indic from the start too
+        o->confirmNo();
+    }
+
     void manualCoordinatesValidateThenWriteOnce() {
         OnboardingFixture f;
         f.startAll();
