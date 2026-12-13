@@ -182,31 +182,38 @@ void UpdateController::check(bool byOperator) {
     const QString url = d.feedUrl;
     run([this, ledger, url, byOperator, cancel, &d] {
         Outcome out;
+        out.fromFeed = true;
         const auto finish = [&] { post([this, out, byOperator] { onOutcome(out, byOperator); }); };
         std::unique_ptr<update::HttpClient> client = d.http();
         const auto json = update::fetchSmall(*client, url, update::kMaxFeedBytes, d.allowLoopbackHttp);
         const auto sig = json.ok() ? update::fetchSmall(*client, url + QStringLiteral(".sig"), 64, d.allowLoopbackHttp) : common::Result<QByteArray>(json.error());
         if (!sig.ok()) {
             out.code = sig.error().code;
+            out.detail = sig.error().message;
             return finish();
         }
         const auto feed = update::parseSignedFeed(json.value(), sig.value(), d.trusted);
         if (!feed.ok()) {
             out.code = feed.error().code;
+            out.detail = feed.error().message;
             return finish();
         }
         const QString newest = versionText(feed.value().version);
+        out.offered = newest;
         const bool fullOnly = ledger.fullOnly && ledger.version == newest;
         const auto pkg = update::choosePackage(feed.value(), d.installed, update::readBadVersions(d.updateDir),
                                                fullOnly ? update::DeltaPolicy::FullOnly : update::DeltaPolicy::PreferDelta);
         if (!pkg.ok()) {
             out.kind = pkg.error().code == E::kNoPackage ? Outcome::Kind::UpToDate : Outcome::Kind::Failed;
             out.code = pkg.error().code;
+            out.detail = pkg.error().message;
             return finish();
         }
         out.version = newest;
+        out.package = pkg.value().kind == update::PackageKind::Delta ? QStringLiteral("delta") : QStringLiteral("full");
         if (ledger.version == newest && ledger.stopStaging() && !byOperator) {
             out.code = kErrUpdateNeedsAttention;
+            out.detail = "this version is stopped until the operator checks again";
             return finish();
         }
         QDir().mkpath(d.downloadDir);
@@ -222,9 +229,14 @@ void UpdateController::check(bool byOperator) {
         const auto got = update::downloadResumable(*client, target, o);
         if (!got.ok()) {
             out.code = got.error().code;
+            out.detail = got.error().message;
             return finish();
         }
-        out = stageWorker(target.finalPath, newest);
+        Outcome staged = stageWorker(target.finalPath, newest);
+        staged.fromFeed = true;
+        staged.offered = out.offered;
+        staged.package = out.package;
+        out = staged;
         finish();
     });
 }
@@ -268,8 +280,31 @@ void UpdateController::stageFile(const QString& mupPath, const QString& version,
     });
 }
 
+void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
+    if (!d_.logger || !out.fromFeed) return;
+    using K = Outcome::Kind;
+    QString result;
+    switch (out.kind) {
+        case K::UpToDate: result = QStringLiteral("skipped"); break;
+        case K::Staged: result = QStringLiteral("staged"); break;
+        case K::WrongBase: result = QStringLiteral("wrong_base"); break;
+        case K::BadPackage: result = QStringLiteral("refused"); break;
+        case K::Failed: result = QStringLiteral("failed"); break;
+    }
+    QString line = QStringLiteral("event=update.check by=%1 installed=%2 offered=%3 result=%4")
+                       .arg(byOperator ? QStringLiteral("operator") : QStringLiteral("auto"), versionText(d_.installed),
+                            out.offered.isEmpty() ? QStringLiteral("-") : out.offered, result);
+    if (!out.package.isEmpty()) line += QStringLiteral(" package=") + out.package;
+    if (!out.code.empty()) line += QStringLiteral(" code=") + QString::fromStdString(out.code);
+    if (!out.detail.empty()) line += QStringLiteral(" why=\"") + QString::fromStdString(out.detail) + QLatin1Char('"');
+    // warning, every outcome: the app log keeps warnings and above only (AppRuntime's logLevel), and this line is what support and the
+    // acceptance steps read. One line a day (or per "check now").
+    d_.logger->warning(QStringLiteral("update"), line);
+}
+
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
+    logCheck(out, byOperator);
     using K = Outcome::Kind;
     switch (out.kind) {
         case K::UpToDate:

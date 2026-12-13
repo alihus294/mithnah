@@ -7,6 +7,9 @@
 #include "app_fixture.h"
 #include "integration/update_controller.h"
 #include "update/staging.h"
+#include "update/http_client.h"
+#include "update/update_errors.h"
+#include "mithnah/version.h"
 #include "../update/update_test_support.h"
 #include "integration/strings_ar.h"
 #include "settings/settings_overlay.h"
@@ -24,6 +27,23 @@
 using namespace mithnah;
 using namespace mithnah::integration;
 using namespace testutil;
+
+/// A feed served from memory: url -> body (200, whole body; no ranges needed for packages read in one go).
+struct MemoryFeed final : update::HttpClient {
+    std::shared_ptr<QMap<QString, QByteArray>> files;
+    explicit MemoryFeed(std::shared_ptr<QMap<QString, QByteArray>> f) : files(std::move(f)) {}
+    common::Result<void> get(const update::HttpGet& request, update::HttpSink& sink) override {
+        if (!files) return common::Error{update::errors::kTransport, "offline"};
+        update::HttpResponseHead head;
+        const auto it = files->constFind(request.url);
+        head.status = it == files->constEnd() ? 404 : 200;
+        const QByteArray body = it == files->constEnd() ? QByteArray() : *it;
+        head.contentLength = body.size();
+        if (!sink.onHead(head)) return common::Error{update::errors::kCancelled, "cancelled"};
+        if (!body.isEmpty() && !sink.onData(body.constData(), static_cast<size_t>(body.size()))) return common::Error{update::errors::kCancelled, "cancelled"};
+        return {};
+    }
+};
 
 class TestIntApp : public QObject {
     Q_OBJECT
@@ -199,6 +219,76 @@ private slots:
         QTRY_COMPARE(ov.count(), 0);
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+
+    /// Every update check is one line in the app log: who asked, what the feed offered, what was done and why (support and the acceptance
+    /// steps prove from it what happened). Nothing on the screen changes.
+    void everyUpdateCheckIsLogged_data() {
+        QTest::addColumn<QString>("offer");     // the feed's version; "current" = this build's own; empty = offline
+        QTest::addColumn<bool>("markedBad");
+        QTest::addColumn<bool>("otherKey");
+        QTest::addColumn<QString>("expected");  // what the line must hold
+        QTest::newRow("newer: staged") << QStringLiteral("99.0.0") << false << false << QStringLiteral("offered=99.0.0 result=staged package=full");
+        QTest::newRow("marked bad: skipped") << QStringLiteral("99.0.0") << true << false << QStringLiteral("offered=99.0.0 result=skipped code=update.no_package why=\"newest version is marked bad\"");
+        QTest::newRow("same version: skipped") << QStringLiteral("current") << false << false << QStringLiteral("result=skipped code=update.no_package why=\"no newer version\"");
+        QTest::newRow("signed with another key: failed") << QStringLiteral("99.0.0") << false << true << QStringLiteral("offered=- result=failed code=update.bad_signature");
+        QTest::newRow("offline: failed") << QString() << false << false << QStringLiteral("offered=- result=failed code=update.transport");
+    }
+    void everyUpdateCheckIsLogged() {
+        QFETCH(QString, offer);
+        QFETCH(bool, markedBad);
+        QFETCH(bool, otherKey);
+        QFETCH(QString, expected);
+        if (offer == QLatin1String("current")) offer = QString::fromLatin1(versionString());
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString base = QStringLiteral("https://feed.test/");
+        auto files = std::make_shared<QMap<QString, QByteArray>>();
+        if (!offer.isEmpty()) {
+            const QByteArray exe("new mithnah.exe");
+            const QString mup = install.filePath(QStringLiteral("p.mup"));
+            update::test::writePackage(mup, update::test::manifestObject(offer, QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)}),
+                                       {{QStringLiteral("app/mithnah.exe"), exe}});
+            const QByteArray bytes = update::test::readAll(mup);
+            const QJsonObject doc{{"format", 1}, {"product", "mithnah"}, {"version", offer},
+                                  {"packages", QJsonArray{QJsonObject{{"kind", "full"}, {"url", base + QStringLiteral("full.mup")}, {"size", bytes.size()},
+                                                                      {"sha512", QString::fromLatin1(update::test::sha512Hex(bytes))}}}}};
+            const QByteArray json = update::test::toJson(doc);
+            files->insert(base + QStringLiteral("latest.json"), json);
+            files->insert(base + QStringLiteral("latest.json.sig"), update::test::ed25519Sign(update::test::testSeed(otherKey ? "test-key-b" : "test-key-a"), json));
+            files->insert(base + QStringLiteral("full.mup"), bytes);
+        }
+        if (markedBad) {
+            QVERIFY(QDir().mkpath(install.filePath(QStringLiteral("update"))));
+            writeAll(install.filePath(QStringLiteral("update/bad-versions.txt")), "mithnah-bad-versions 1\n" + offer.toLatin1() + "\n");
+        }
+        App::Options o = App::defaults();
+        o.integration.update.installRoot = install.path();
+        o.integration.update.trusted = update::test::trustA();
+        o.integration.update.feedUrl = base + QStringLiteral("latest.json");
+        o.integration.update.http = [files, offline = offer.isEmpty()] {
+            return std::unique_ptr<update::HttpClient>(new MemoryFeed(offline ? nullptr : files));
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const QString log = data.filePath(QStringLiteral("logs/mithnah.log"));
+        const QString installed = QStringLiteral("installed=") + QString::fromLatin1(versionString());
+        auto line = [&]() -> QString {
+            for (const QString& l : QString::fromUtf8(readAll(log)).split(QLatin1Char('\n')))
+                if (l.contains(QLatin1String("event=update.check"))) return l;
+            return QString();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!line().isEmpty(), 10000);   // the check as the app gets healthy
+        const QString first = line();
+        QVERIFY2(first.contains(QStringLiteral("event=update.check by=auto ") + installed + QLatin1Char(' ')), qPrintable(first));
+        QVERIFY2(first.contains(expected), qPrintable(first));
+        QVERIFY2(!first.contains(QLatin1String("https://")), qPrintable(first));   // no address in the line
+        // the operator's "check now" is a line of its own
+        const int before = QString::fromUtf8(readAll(log)).count(QLatin1String("event=update.check"));
+        a.integration->updates()->checkNow();
+        QTRY_COMPARE(QString::fromUtf8(readAll(log)).count(QLatin1String("event=update.check")), before + 1);
+        QVERIFY(QString::fromUtf8(readAll(log)).contains(QLatin1String("event=update.check by=operator")));
     }
 
     /// Ruling 110: the restore marker shows on the wall at the start and is looked at again whenever the settings close.

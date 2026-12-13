@@ -106,7 +106,13 @@ private:
         enum class Kind { UpToDate, Staged, WrongBase, BadPackage, Failed } kind = Kind::Failed;
         QString version;
         std::string code;
+        // for the log line of a feed check (support and the acceptance steps read it): what the feed offered and what was done
+        bool fromFeed = false;
+        QString offered;        ///< the feed's version; empty when the feed was not read
+        QString package;        ///< "delta" / "full" when one was downloaded
+        std::string detail;     ///< the developer message of a skip or an error (never a URL with a secret: the feed URL is public)
     };
+    void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);
     void stageFile(const QString& mupPath, const QString& version, bool byOperator);
     Outcome stageWorker(const QString& mupPath, const QString& version) const;
