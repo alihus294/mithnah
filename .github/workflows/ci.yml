@@ -525,6 +525,26 @@ jobs:
           .\tools\ci\installer_lifecycle.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\installer -RequireFirewall
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'Installed behaviour (ruling 86, P0-1) - the real launcher.exe supervising the real mithnah.exe, on a COPY of the stage: outlives the heartbeat limits, 150 s with the default limits (no kill, no restart), update confirmed, broken update rolled back, frozen wall restarted (tests/integration/app/run_installed.py)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.stage.outcome == 'success' }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $fake = 'build/tests/integration/launcher/launcher_fake_app.exe'
+          $stopper = 'build/tests/integration/launcher/launcher_stop_helper.exe'
+          foreach ($f in $fake, $stopper) { if (-not (Test-Path $f)) { throw "missing $f (built by the Configure + build step)" } }
+          New-Item -ItemType Directory -Force out-ci/installed-it | Out-Null
+          # a copy: the scenarios start the app from the folder they run in, and the staged tree itself must stay exactly what ships
+          Copy-Item -Recurse stage stage-it
+          $work = Join-Path $env:RUNNER_TEMP 'installed-it'
+          python tests/integration/app/run_installed.py --app-dir stage-it/app --launcher stage-it/launcher.exe --fake-app $fake --stopper $stopper --work $work 2>&1 | Tee-Object -FilePath out-ci/installed-it/run.txt
+          $rc = $LASTEXITCODE
+          # whatever the script left running (a crash in it) must not disturb the cold-start measurements further down
+          Get-Process -Name launcher, mithnah -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:RUNNER_TEMP\*" } | Stop-Process -Force
+          # the evidence is the launchers' own logs (the work folders hold a full copy of the app per scenario: not uploaded)
+          Get-ChildItem $work -Recurse -Filter launcher.log -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName ("out-ci/installed-it/" + $_.Directory.Parent.Name + '-launcher.log') }
+          if ($rc) { throw "run_installed.py: exit code $rc" }
+
       - name: Summary
         if: always()
         shell: pwsh
