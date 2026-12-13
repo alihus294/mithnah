@@ -264,7 +264,12 @@ check "same version over itself: rc=0 (rc=$rc)" test $rc -eq 0
 assert_installed "reinstall" "$NEWVER"
 
 # ---- 3. upgrade while launcher + app run ---------------------------------------------------------------------------------------------
-( cd "$INST" && wine ./launcher.exe --size 800x600 >>"$LOG" 2>&1 ) &
+# The app runs in a throwaway data folder, NOT in %APPDATA%\Mithnah: since 7-INT commit 2 the real app finds the sentinel config.json (not a settings file)
+# unreadable, replaces it with defaults and keeps the original as config.json.corrupt-1 (plus session.json and logs/). That is the APP writing, not the
+# installer; the promise (install, upgrade, uninstall leave %APPDATA%\Mithnah alone) is tested with the app away from it.
+APPRUN=/tmp/mithnah-lifecycle-appdata; rm -rf "$APPRUN"; mkdir -p "$APPRUN"
+APPRUN_WIN="$(winepath -w "$APPRUN")"
+( cd "$INST" && wine ./launcher.exe --size 800x600 "--launcher-data-dir=$APPRUN_WIN" >>"$LOG" 2>&1 ) &
 sleep 1
 running=0
 for _ in $(seq 1 40); do
@@ -277,6 +282,8 @@ run_installer /in/new.exe /S; rc=$?
 check "upgrade with the app running: rc=0 (rc=$rc)" test $rc -eq 0
 sleep 1; left="$(ps -eo args | grep -v grep | grep -ciE 'mithnah\.exe|launcher\.exe')"
 check "upgrade with the app running: launcher and app were stopped (processes left: $left)" test "$left" = 0
+echo "INFO  the app's own throwaway data folder holds: $(ls "$APPRUN" 2>/dev/null | tr '\n' ' ')"
+rm -rf "$APPRUN"
 assert_installed "upgrade-while-running" "$NEWVER"
 
 # ---- 3c. ruling 51: a leftover that cannot be deleted stops the install (exit code 4), app\ untouched ---------------------------------------------------

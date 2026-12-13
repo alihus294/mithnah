@@ -226,7 +226,13 @@ Check "after the hold is released: the install succeeds (rc=$rc)" ($rc -eq 0)
 Assert-Installed 'after-hold'
 
 # ---- 4 -------------------------------------------------------------------------------------------------------------------------------
-$lp = Start-Process -FilePath (Join-Path $inst 'launcher.exe') -ArgumentList '--size 800x600' -WorkingDirectory $inst -PassThru
+# The app runs in a throwaway data folder, NOT in %APPDATA%\Mithnah: since 7-INT commit 2 the real app finds the sentinel config.json (not a settings file)
+# unreadable, replaces it with defaults and keeps the original as config.json.corrupt-1 (plus session.json and logs\), exactly as designed. That is the APP
+# writing, not the installer, so the user-data promise (install, upgrade, uninstall leave %APPDATA%\Mithnah alone) is tested with the app away from it.
+$appData = Join-Path $env:TEMP 'mithnah-lifecycle-appdata'
+if ($appData -match '\s') { throw "the throwaway app data folder must not contain a space: $appData" }
+Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue
+$lp = Start-Process -FilePath (Join-Path $inst 'launcher.exe') -ArgumentList "--size 800x600 --launcher-data-dir=$appData" -WorkingDirectory $inst -PassThru
 $up = $false
 for ($i = 0; $i -lt 60; $i++) { if (Get-Process -Name mithnah -ErrorAction SilentlyContinue) { $up = $true; break }; Start-Sleep -Milliseconds 500 }
 Check 'launcher started the app (precondition of the running-upgrade test)' $up
@@ -238,6 +244,8 @@ $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -in
 Check "upgrade while running: launcher and app were stopped (left: $($left.Count))" ($left.Count -eq 0)
 Assert-Installed 'upgrade-while-running'
 $left | ForEach-Object { try { $_.Kill() } catch {} }
+Write-Host ('INFO  the app''s own throwaway data folder holds: ' + ((Get-ChildItem $appData -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue
 
 # ---- 5 -------------------------------------------------------------------------------------------------------------------------------
 Check "before the uninstall: both firewall rules exist (got $(Get-RuleCount (Get-FirewallRules)); otherwise 'both gone' proves nothing)" ((Get-RuleCount (Get-FirewallRules)) -eq 2 -or -not $RequireFirewall)
