@@ -414,3 +414,45 @@ Sequence: 7-INT does B1, B2 and 142–144 as one increment; CR-2 continued re-ch
 149. **Still open before FINAL:** P's acceptance script fixes pushed with 7-INT's ruling 135 switches, then one run where the USB, feed-delta, rollback and both soak rows pass instead of waiting (ruling 140).
 
 150. All three confirmed as is: reading the test key from the `--test-update-pub` file in the acceptance build only is stricter than what I ordered (no test key in either binary), real-millisecond timers staying real under the accelerated clock is accepted with the stage timeouts allowing for it, and the testhost reaching `secrets_store.h` through the app's adapter is fine since it is test code never linked into the app; to keep that last point true in future, P adds CR-2's ninja-deps check on the server library's objects to CI as a gate.
+
+# Rulings 151–158 (VIS)
+
+I ruled from your summary and your own look at the time-warning image; I did not open `VIS.md`.
+
+**Blocking**
+
+151. **B1, time warning: as you propose, owner U2.**
+     - When the clock is suspect, focus starts on «لا، غير صحيحين», which shows the fix steps in place.
+     - «نعم، صحيحان» needs a deliberate move and is never the Enter default.
+     - Both buttons and the first fix step are visible without scrolling at 1280×720.
+     - Test: Enter on the freshly opened panel never calls `acknowledgeClock()`.
+
+152. **B2, raw values: nothing in Latin letters reaches the operator except a city that has no Arabic name.**
+     - **Country:** Arabic name from a table generated from Unicode CLDR's Arabic territory names, not typed by hand. If a code has no entry, the country line is hidden.
+     - **Zone:** the id is never shown. One form for all zones, from the offset: «التوقيت: غرينتش +٣». No zone-name table.
+     - **City:** Arabic name where the data has one, otherwise the existing name (my Phase 1 ruling stands).
+     - **Coordinates:** Arabic-Indic digits and the Arabic comma.
+     - **Owners:** U1 for onboarding, help, and the country table with its generator under `tools/content` and `content/data`; U2 for settings. P adds the new data file to `stage-required.txt` and the CLDR notice to the licence texts.
+     - Not verified by me: CLDR's licence terms. P reads the licence file shipped with the data before adding the notice.
+
+153. **B3, editor alignment:** right-aligned, right-to-left body text in the library editor. Owner: U2.
+
+154. **B4, key names in help:** Arabic names, with the Latin key cap in brackets only where it is printed on the keyboard, as in «زر الإدخال (Enter)». They come from the same key map as the handlers, so the generated-table rule stays. Owner: U1.
+
+**Non-blocking**
+
+155. **Fix in the same pass:**
+     - one name for the PIN everywhere, «الرقم السري»;
+     - "PNG" and "GPS" dropped from operator text;
+     - the restore-incomplete warning names F3 and says when it disappears;
+     - the kiosk-lock hint at `messages_ar.cpp:179-180` removed, since no such row exists;
+     - skip label grammar; search placeholder; a next step on the unavailable screen.
+     - Owners by file: U1 for shell, onboarding and help; U2 for settings and library; whoever owns `messages_ar.cpp` for the catalogue line.
+
+156. **Accepted as is:** month-name difference between settings and wall, primary-button side, text shrink on a crowded wall, number agreement, tracker combo, the shahadah rose contrast, the «القائمة» pill over the ornament. DOC lists them under "known cosmetic points".
+
+157. **P's two items:**
+     - The clock-date warning on a correct date in the Windows wall shots: P must show it comes from the acceptance seed. If a fresh real install shows it too, that is a product defect and goes to 7-INT before anything else.
+     - Overlay shots recaptured full-size at 1280×720, plus pairing and the gate screens.
+
+158. **Then:** VIS continued for the changed images only; R-3 continued re-reads the same diffs. Goldens for every changed screen are regenerated in the container and committed with the change, not after.
