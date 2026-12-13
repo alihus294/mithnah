@@ -224,3 +224,24 @@ I ruled from your summary; I did not open `wave2c-F7-A.md`.
 96. **(4) Yes, ruling 73 extended.** Defaults taken because every copy is damaged are written at once, with the flag, so the next start is Normal and updates can be confirmed. Owner: F7-A.
 97. **(5) Yes.** `time.json` uses the ruling 75 stale mark: a marked copy's correction is not trusted, and the clock warning asks the operator to confirm (ruling 85's panel). A silent shift of prayer times is the one outcome we must never allow. Owner: F7-A.
 98. **Rulings 96 and 97 are one small F7-A increment now,** when a builder slot is free; it must land before wave 4. CR-2 reviews it with the rest.
+
+# Rulings 99–103 (CR-1c)
+
+I ruled from your summary; I did not open `CR-1c.md`.
+
+99. **(1) Yes, and this narrows rulings 50 and 58.**
+    - A staging hash mismatch seen by the launcher is treated like `staging.incomplete`: discarded, not barred, counted for the ruling 89 back-off.
+    - `core/update` syncs every staged file and the folder before it publishes `staging\`.
+    - **No case is left where the launcher bars on content.** The launcher bars a version only after a failed trial. A package whose content fails its signed manifest is refused by the app at staging time; that is a bad download, discarded and counted for the back-off, not a bad version.
+
+100. **(2) Yes, must-fix before release.** `trialMayBeOpen()` is also true for a missing or damaged journal, with the healthy side protected as in `b7fd984`. A complete `app.old\` with a dark wall is never acceptable.
+
+101. **(3) Fix findings 3, 4 and 6 and the two README gaps in the same increment:**
+    - No restore while `app.new\` exists.
+    - A healthy version is not barred when the journal can be written but not deleted.
+    - An undeletable `snapshot.restored` or `snapshot.confirmed` does not bar later good versions.
+    - **Findings 5 and 7 are accepted** (2 of 72,000 chains; three power cuts inside the 60 s trial) and documented in the launcher README.
+
+102. **(4) Yes,** the consecutive count for `staging.incomplete` goes in the same increment.
+
+103. **Owner: F7-B continued, now. Re-check: the same reviewer once more, on these fixes only.** It keeps its probes and context, so it is the cheapest check, and ruling 100 is a dark-wall path I do not want to leave until CR-2. This must land before 7-INT commit 3.
