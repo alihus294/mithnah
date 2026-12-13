@@ -17,6 +17,7 @@
 #include "integration/environment.h"
 #include "integration/instance_guard.h"
 #include "integration/integration.h"
+#include "integration/read_only_file_ops.h"
 #include "log/logger.h"
 #include "mithnah/version.h"
 #include "shell/app_runtime.h"
@@ -80,13 +81,18 @@ int runApp(int argc, char** argv) {
     const Guard::Outcome outcome = guard.claim(launcher->underLauncher());
     if (outcome == Guard::Outcome::Leave) return 0;
 
+    // Two walls on one data folder, and the other one cannot be made to go: this one shows the wall and changes nothing (ruling 82).
+    mithnah::integration::ReadOnlyFileOps readOnly(mithnah::storage::platformFileOps());
+    if (outcome == Guard::Outcome::Beside) options.fileOps = &readOnly;
+
     mithnah::integration::IntegrationOptions parts;
     parts.launcher = std::move(launcher);
+    parts.besideAnotherWall = outcome == Guard::Outcome::Beside;
     mithnah::integration::Integration integration(std::move(parts));   // before the runtime: it must outlive the wall
     integration.install(options);
     mithnah::shell::AppRuntime runtime(options);
     runtime.start();
-    if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another instance does not answer"));
+    if (outcome == Guard::Outcome::Beside) runtime.logger().warning(QStringLiteral("app"), QStringLiteral("another wall does not answer and cannot be ended: no phone remote, nothing is saved"));
     if (!environment.removed.isEmpty())
         runtime.logger().info(QStringLiteral("app"), QStringLiteral("ignored environment: %1").arg(environment.removed.join(QLatin1Char(' '))));
 

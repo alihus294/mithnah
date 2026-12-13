@@ -1,0 +1,818 @@
+// The phone remote inside the composed application (7-INT commit 2), over real sockets: the real AppRuntime, Integration, stores and features;
+// only the clock, the launcher and the network addresses are the test's. What the server itself does (floods, broken frames, limits) is
+// tested in tests/integration/remote.
+#include <QtTest>
+
+#include <QDirIterator>
+#include <QTcpServer>
+#include <QTemporaryDir>
+
+#include "app_fixture.h"
+#include "integration/install_info.h"
+#include "integration/phone_dashboard.h"
+#include "integration/read_only_file_ops.h"
+#include "integration/strings_ar.h"
+#include "pairing/pairing_overlay.h"
+#include "phone_client.h"
+#include "prayer/prayer_service.h"
+#include "remote/server/address_watch.h"
+#include "settings/hub.h"
+#include "settings/settings_overlay.h"
+#include "shell/toast_host.h"
+#include "text/arabic_digits.h"
+
+using namespace mithnah;
+using namespace mithnah::integration;
+using namespace testutil;
+using pairing::PairingState;
+
+namespace {
+
+constexpr int kWait = 20000;
+
+PhoneRemote* phoneOf(App& a) {
+    (void)QTest::qWaitFor([&] { return a.integration->phone() != nullptr; }, kWait);
+    return a.integration->phone();
+}
+QString localUrl(App& a) { return QStringLiteral("http://127.0.0.1:%1/").arg(a.integration->phone()->server().port()); }
+pairing::PairingHub* pairingHub(App& a) { return a.win().findChild<pairing::PairingHub*>(); }
+settings::SettingsHub* settingsHub(App& a) { return a.win().findChild<settings::SettingsHub*>(); }
+
+QString pair(App& a, Phone& phone, const QString& name = QStringLiteral("جوال الإمام"), QJsonObject* reply = nullptr) {
+    auto* backend = pairingHub(a)->backend();
+    if (!backend->state().open && !backend->open().ok()) return QStringLiteral("not open");
+    if (!phone.connected()) return QStringLiteral("not connected");
+    return phone.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", backend->state().code}, {"deviceName", name}}, reply);
+}
+
+/// A key at the wall, where the focus is.
+void press(App& a, Qt::Key key) { QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &a.win(), key); }
+
+/// Every file of a folder with its bytes.
+QMap<QString, QByteArray> contents(const QString& dir) {
+    QMap<QString, QByteArray> out;
+    QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString f = it.next();
+        out.insert(f.mid(dir.size()), readAll(f));
+    }
+    return out;
+}
+
+QJsonObject times(const QJsonObject& dashboard) { return dashboard.value(QStringLiteral("prayer")).toObject().value(QStringLiteral("times")).toObject(); }
+
+/// The dashboard of this app at its clock's instant, without a socket.
+QJsonObject dashboardNow(App& a) { return a.integration->phone()->server().dashboard(); }
+
+QStringList schemaProblems(const QJsonObject& dashboard) {
+    const QJsonObject message{{"v", 1}, {"type", "state.dashboard"}, {"id", "s1"}, {"payload", QJsonObject{{"epoch", "0123456789abcdef"}, {"rev", 1}, {"dashboard", dashboard}}}};
+    const auto bad = remote::checkServerMessage(QJsonDocument(message).toJson(QJsonDocument::Compact));
+    return bad ? QStringList{*bad} : QStringList();
+}
+
+}  // namespace
+
+class TestIntRemote : public QObject {
+    Q_OBJECT
+    QTemporaryDir full_;
+
+private slots:
+    void initTestCase() {
+        copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/data"), full_.path() + QStringLiteral("/data"));
+        copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), full_.path() + QStringLiteral("/tz"));
+        QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
+    }
+
+    // --- part 1: the server ---------------------------------------------------------------------------------------------------------
+
+    void itStartsAfterTheFirstPaintAndTheLibrary() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(!a.integration->phone());
+        bool atPaint = true, atLoad = true;
+        connect(&a.win(), &shell::MainWindow::firstPaint, &a.win(), [&] { atPaint = a.integration->phone() != nullptr; });
+        connect(library::LibraryService::find(&a.win()), &library::LibraryService::loaded, &a.win(), [&] { atLoad = a.integration->phone() != nullptr; });
+        QVERIFY(phoneOf(a));
+        QVERIFY(!atPaint);
+        QVERIFY(!atLoad);
+        QVERIFY(a.integration->phone()->server().listening());
+        QVERIFY(!a.integration->phone()->cities().isLoaded());   // nobody asked for a city
+    }
+
+    void withoutAnyNetworkNothingIsShownAndNothingIsWritten() {
+        QTemporaryDir data;
+        App::Options o = App::defaults();
+        o.runtime.installQtMessageHandler = true;   // qWarning of the server would land in the log file
+        o.integration.remote.limits.addressPollMs = 20;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, kWait);
+        QTest::qWait(500);   // 25 looks for an address
+        QVERIFY(!a.win().toasts()->isShowing());
+        QCOMPARE(contents(data.path()).keys(), QStringList());
+        const PairingState s = pairingHub(a)->backend()->state();
+        QCOMPARE(s.network, PairingState::Network::Offline);
+        QCOMPARE(s.addresses, QStringList());
+        QCOMPARE(s.pairingUrl, QString());
+    }
+
+    void aTakenPortLeavesTheWallAloneAndIsTriedAgain() {
+        QTcpServer other;
+        QVERIFY(other.listen(QHostAddress::LocalHost));
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.runtime.installQtMessageHandler = true;
+        o.integration.remote.port = other.serverPort();
+        o.integration.remote.limits.portAttempts = 1;
+        o.integration.remote.limits.addressPollMs = 20;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, kWait);
+        QTest::qWait(500);
+        QVERIFY(!a.win().toasts()->isShowing());
+        auto* backend = pairingHub(a)->backend();
+        QCOMPARE(backend->state().network, PairingState::Network::Stopped);
+        QCOMPARE(QString::fromStdString(backend->open().error().code), QStringLiteral("pairing.server_stopped"));
+        QCOMPARE(readAll(data.filePath(QStringLiteral("logs/mithnah.log"))).count("event=remote.listen result=failed"), 1);   // not one line every 8 s
+        QSignalSpy changed(backend, &pairing::PairingBackend::changed);
+        other.close();
+        QTRY_COMPARE(backend->state().network, PairingState::Network::Offline);
+        QVERIFY(changed.count() > 0);   // an open pairing screen follows
+    }
+
+    void aNewAddressShowsOnThePairingScreen() {
+        const QVector<QHostAddress> here = remote::localPrivateAddresses();
+        if (here.isEmpty()) QSKIP("this machine has no private address");
+        QTemporaryDir data;
+        seedConfig(data.path());
+        auto found = std::make_shared<QVector<QHostAddress>>();
+        App::Options o = App::defaults();
+        o.integration.remote.addresses = [found] { return *found; };
+        o.integration.remote.limits.addressPollMs = 20;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        auto* backend = pairingHub(a)->backend();
+        QVERIFY(backend->open().ok());
+        QCOMPARE(backend->state().network, PairingState::Network::Offline);
+        *found = {here.first()};
+        QTRY_COMPARE(backend->state().network, PairingState::Network::Lan);
+        const PairingState s = backend->state();
+        const QString address = QStringLiteral("http://%1:%2").arg(here.first().toString()).arg(a.integration->phone()->server().port());
+        QCOMPARE(s.addresses, QStringList{address});
+        QVERIFY(s.pairingUrl.startsWith(address + QStringLiteral("/#p=")));
+        Phone phone(address + QLatin1Char('/'));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        found->clear();   // the cable is out
+        QVERIFY(phone.waitClosed());
+        QCOMPARE(backend->state().network, PairingState::Network::Offline);
+        QTest::qWait(100);
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+
+    void itGoesBeforeTheStoresWithAPhoneAndAQuestionOpen() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        auto a = std::make_unique<App>(full_.path(), data.path());
+        QVERIFY(phoneOf(*a));
+        Phone phone(localUrl(*a));
+        QCOMPARE(pair(*a, phone), QStringLiteral("auth.paired"));
+        QCOMPARE(phone.ask(QStringLiteral("time.sync"), {{"phoneUtcMs", static_cast<qint64>(kNow + 600000)}}), QStringLiteral("time.synced"));
+        QVERIFY(a->win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        a.reset();   // ASan watches
+        QVERIFY(phone.waitClosed());
+    }
+
+    void quittingTellsThePhones() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        a.win().quitNow(0);
+        QVERIFY(phone.waitClosed());
+        QCOMPARE(phone.last(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("server_shutdown"));
+    }
+
+    // --- what the phone is told ---------------------------------------------------------------------------------------------------------
+
+    /// The phone's dashboard and the wall, computed from the same instant, name the same prayer, day, month, events and warnings.
+    void thePhoneAndTheWallAgreeThroughTheYear_data() {
+        QTest::addColumn<QString>("zone");
+        QTest::addColumn<double>("lat");
+        QTest::addColumn<double>("lng");
+        QTest::addColumn<QString>("method");
+        QTest::newRow("Najaf") << QStringLiteral("Asia/Baghdad") << 32.0256 << 44.3269 << QStringLiteral("Auto");
+        QTest::newRow("London, summer time") << QStringLiteral("Europe/London") << 51.5074 << -0.1278 << QStringLiteral("Jafari");
+        QTest::newRow("Tromso, days without a sunset") << QStringLiteral("Europe/Oslo") << 69.6492 << 18.9553 << QStringLiteral("MoonsightingCommittee");
+    }
+    void thePhoneAndTheWallAgreeThroughTheYear() {
+        QFETCH(QString, zone);
+        QFETCH(double, lat);
+        QFETCH(double, lng);
+        QFETCH(QString, method);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        QVERIFY(a.rt->config().update([&](config::Config& c) {
+            c.location.lat = lat;
+            c.location.lng = lng;
+            c.zone = zone;
+            c.method = method;
+            c.adjustmentsMinutes[0] = 2;
+            c.maghribDelayMinutes = 3;
+        }).ok());
+        int ok = 0, unavailable = 0, nights = 0, withEvents = 0;
+        for (int step = 0; step < 355 * 4; ++step) {   // a Hijri year, every six hours and a bit: each part of the day gets its turn
+            a.clock.setUtc(common::UtcMs{kNow + step * (6 * 3600000LL + 97000)});
+            a.wall().tick();
+            const wall::WallComputation& w = a.wall().computation();
+            const QJsonObject d = dashboardNow(a);
+            {
+                const QStringList bad = schemaProblems(d);
+                QVERIFY2(bad.isEmpty(), qPrintable(bad.join(QLatin1Char(' ')) + QJsonDocument(d).toJson()));
+            }
+            const QJsonObject p = d.value(QStringLiteral("prayer")).toObject();
+            const QString when = QStringLiteral("step %1 ").arg(step);
+            if (p.value(QStringLiteral("status")) == QLatin1String("ok")) {
+                ++ok;
+                QVERIFY2(w.state.prayers == wall::PrayerAvailability::Available, qPrintable(when));
+                const QJsonObject t = times(d);
+                QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("fajr")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.schedule.fajr->ms);
+                QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("asr")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.schedule.asr->ms);
+                QCOMPARE(static_cast<std::int64_t>(t.value(QStringLiteral("maghrib")).toObject().value(QStringLiteral("utcMs")).toDouble()), w.maghribToday->ms);
+                for (const wall::PrayerCell& cell : w.state.cells) {   // the wall writes 12-hour or 24-hour Arabic digits; the config here says 24
+                    QCOMPARE(text::toArabicIndic(t.value(cell.key).toObject().value(QStringLiteral("local")).toString()), cell.time);
+                }
+                const QJsonValue next = p.value(QStringLiteral("next"));
+                QCOMPARE(next.isObject(), w.state.hasNext);
+                if (w.state.hasNext) QCOMPARE(static_cast<qint64>(next.toObject().value(QStringLiteral("utcMs")).toDouble()), w.state.nextAtMs);
+            } else {
+                ++unavailable;
+                // the wall also shows a day whose midnight alone cannot be calculated; the protocol has no such half
+                const bool onlyMidnight = w.state.prayers == wall::PrayerAvailability::Available && w.state.cells.last().time.contains(QLatin1Char('-'));
+                QVERIFY2(w.state.prayers != wall::PrayerAvailability::Available || onlyMidnight, qPrintable(when));
+            }
+            const QJsonObject h = d.value(QStringLiteral("hijri")).toObject();
+            QVERIFY2(w.state.hijri.contains(h.value(QStringLiteral("monthNameAr")).toString()), qPrintable(when));
+            QVERIFY2(w.state.hijri.contains(text::toArabicIndic(QString::number(h.value(QStringLiteral("day")).toInt()))), qPrintable(when));
+            const bool night = w.state.hijri.contains(QStringLiteral("ليلة"));
+            QCOMPARE(h.value(QStringLiteral("nightOf")).toBool(), night);
+            nights += night;
+            const QJsonArray events = d.value(QStringLiteral("eventsToday")).toArray();
+            QCOMPARE(!events.isEmpty(), w.state.hasEvent && w.state.event.today);
+            withEvents += !events.isEmpty();
+        }
+        QVERIFY2(ok > (zone == QLatin1String("Europe/Oslo") ? 100 : 1400), qPrintable(QStringLiteral("ok %1 unavailable %2").arg(ok).arg(unavailable)));
+        QCOMPARE(unavailable > 0, zone == QLatin1String("Europe/Oslo"));
+        QVERIFY(nights > 200);
+        QVERIFY(withEvents > 20);
+    }
+
+    void aDeadClockNeverBreaksTheProtocol() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        for (const std::int64_t t : {-3000000000000LL, 0LL, 315532800000LL, 946684799000LL, 1230768000000LL, 4102444800000LL, 9999999999999LL}) {
+            a.clock.setUtc(common::UtcMs{t});
+            a.wall().tick();
+            QVERIFY2(schemaProblems(dashboardNow(a)).isEmpty(), qPrintable(QString::number(t) + schemaProblems(dashboardNow(a)).join(' ')));
+        }
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("none"));
+        a.clock.setUtc(common::UtcMs{1230768000000LL});
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
+        a.clock.setUtc(common::UtcMs{kNow});
+        a.clock.setOsOffsetSeconds(7200);
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("tz_mismatch"));
+    }
+
+    void theWallsOwnChangesReachThePhone() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.mosqueName = QStringLiteral("حسينية الزهراء"); }).ok());
+        QTRY_COMPARE(phone.dashboard().value(QStringLiteral("mosque")).toObject().value(QStringLiteral("nameAr")).toString(), QStringLiteral("حسينية الزهراء"));
+        const int before = phone.received(QStringLiteral("state.dashboard"));
+        for (int i = 0; i < 5; ++i) {   // five quiet minutes: the phone counts by itself
+            a.clock.advanceMs(60000);
+            a.wall().tick();
+        }
+        QTest::qWait(100);
+        QCOMPARE(phone.received(QStringLiteral("state.dashboard")), before);
+        a.clock.advanceMs(9 * 3600000);   // past maghrib: another day, another next prayer
+        a.wall().tick();
+        QTRY_COMPARE(phone.received(QStringLiteral("state.dashboard")), before + 1);
+        QVERIFY(phone.dashboard().value(QStringLiteral("hijri")).toObject().value(QStringLiteral("nightOf")).toBool());
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
+    void theHijriCorrectionIsForTheMonthThePhoneSees() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        // the last evening of a month, after maghrib: the wall already shows the first night of the next one
+        int hours = 0;
+        const auto hijriNow = [&] { return dashboardNow(a).value(QStringLiteral("hijri")).toObject(); };
+        a.clock.setUtc(common::UtcMs{kNow + 8 * 3600000});   // 20:00
+        while (!(hijriNow().value(QStringLiteral("day")).toInt() == 1 && hijriNow().value(QStringLiteral("nightOf")).toBool()) && hours < 24 * 40) {
+            a.clock.advanceMs(24 * 3600000);
+            hours += 24;
+        }
+        QVERIFY(hours < 24 * 40);
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const QJsonObject seen = hijriNow();
+        const QJsonObject month{{"year", seen.value(QStringLiteral("year"))}, {"month", seen.value(QStringLiteral("month"))}};
+        QCOMPARE(seen.value(QStringLiteral("correction")).toInt(), 0);
+        QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", month}}), QStringLiteral("ack"));
+        QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 1);
+        QCOMPARE(hijriNow().value(QStringLiteral("day")).toInt(), 2);
+        QCOMPARE(phone.ask(QStringLiteral("hijri.correction.set"), {{"delta", 1}, {"forMonth", QJsonObject{{"year", 1440}, {"month", 1}}}}), QStringLiteral("conflict"));
+        a.clock.advanceMs(40LL * 24 * 3600000);   // another month: the old correction is no longer one
+        QCOMPARE(hijriNow().value(QStringLiteral("correction")).toInt(), 0);
+    }
+
+    // --- part 2: pairing, devices ------------------------------------------------------------------------------------------------------
+
+    void thePairingScreenPairsAndTheListRevokes() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        QVERIFY(!pairingHub(a)->backend()->state().open);
+        QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kPairing)));
+        auto* screen = a.win().findChild<pairing::PairingOverlay*>();
+        QVERIFY(screen->state().open);
+        const QString code = screen->state().code;
+        QCOMPARE(code.size(), 6);
+        QCOMPARE(screen->state().attemptsLeft, 5);
+        {
+            Phone wrong(localUrl(a));
+            QVERIFY(wrong.connected());
+            QCOMPARE(wrong.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", code == QLatin1String("000000") ? "000001" : "000000"}, {"deviceName", "x1"}}), QStringLiteral("auth_failed"));
+            QCOMPARE(screen->state().attemptsLeft, 4);
+        }
+        Phone phone(localUrl(a));
+        QJsonObject paired;
+        QCOMPARE(pair(a, phone, QStringLiteral("جوال الإمام"), &paired), QStringLiteral("auth.paired"));
+        QTRY_COMPARE(screen->state().lastPairedDevice, QStringLiteral("جوال الإمام"));
+        QVERIFY(screen->state().code != code);
+        const QString id = paired.value(QStringLiteral("deviceId")).toString();
+        QCOMPARE(settingsHub(a)->services.connectedDevices(), QSet<QString>{id});
+        a.win().overlays()->closeTop();
+        QVERIFY(!pairingHub(a)->backend()->state().open);   // the screen is the only place that keeps pairing open
+        QVERIFY(a.rt->secrets().revokeDevice(id).ok());     // what the settings list does
+        QVERIFY(phone.waitClosed());
+        QCOMPARE(phone.last(QStringLiteral("session.closing")).value(QStringLiteral("reason")).toString(), QStringLiteral("revoked"));
+        QCOMPARE(settingsHub(a)->services.connectedDevices(), QSet<QString>());
+        Phone again(localUrl(a));
+        QVERIFY(again.connected());
+        QCOMPARE(again.ask(QStringLiteral("auth.resume"), {{"deviceToken", paired.value(QStringLiteral("deviceToken"))}}), QStringLiteral("auth_failed"));
+    }
+
+    void theNinthPhoneReplacesTheLeastRecentlyUsedAndTheWallSaysSo() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        for (int i = 1; i <= 8; ++i) {
+            Phone phone(localUrl(a));
+            QCOMPARE(pair(a, phone, QStringLiteral("جوال %1").arg(i)), QStringLiteral("auth.paired"));
+            a.clock.advanceMs(60000);
+        }
+        QTRY_COMPARE(settingsHub(a)->services.connectedDevices(), QSet<QString>());
+        QVERIFY(!a.win().toasts()->isShowing());
+        Phone ninth(localUrl(a));
+        QCOMPARE(pair(a, ninth, QStringLiteral("التاسع")), QStringLiteral("auth.paired"));
+        QCOMPARE(a.rt->secrets().devices().size(), 8);
+        for (const security::DeviceInfo& d : a.rt->secrets().devices()) QVERIFY(d.name != QStringLiteral("جوال 1"));
+        QTRY_VERIFY(a.win().toasts()->isShowing());
+        QCOMPARE(a.win().toasts()->current()->title, strings::evictedTitle(QStringLiteral("جوال 1")));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::evictedHint());
+        if (qEnvironmentVariableIsSet("MITHNAH_SHOT_DIR")) a.win().grab().save(qEnvironmentVariable("MITHNAH_SHOT_DIR") + QStringLiteral("/evicted.png"));
+    }
+
+    void theInstallersFirewallResultReachesThePairingScreen_data() {
+        QTest::addColumn<QByteArray>("ini");
+        QTest::addColumn<int>("status");
+        using S = pairing::FirewallStatus;
+        QTest::newRow("no file") << QByteArray() << int(S::Unknown);
+        QTest::newRow("ok") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=ok\r\n") << int(S::Allowed);
+        QTest::newRow("declined") << QByteArray("[install]\r\nversion=1.0.0\r\nfirewall=declined\r\nfirewall_show_exit=1\r\n") << int(S::Blocked);
+        QTest::newRow("unconfirmed") << QByteArray("[install]\r\nfirewall=unconfirmed\r\n") << int(S::Blocked);
+        QTest::newRow("skipped") << QByteArray("[install]\r\nfirewall=skipped") << int(S::Blocked);
+        QTest::newRow("another section") << QByteArray("[other]\r\nfirewall=declined\r\n") << int(S::Unknown);
+        QTest::newRow("another word") << QByteArray("[install]\r\nfirewall=maybe\r\n") << int(S::Unknown);
+    }
+    void theInstallersFirewallResultReachesThePairingScreen() {
+        QFETCH(QByteArray, ini);
+        QFETCH(int, status);
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        const QString file = install.filePath(QStringLiteral("install-info.ini"));
+        if (!ini.isEmpty()) writeAll(file, ini);
+        App::Options o = App::defaults();
+        o.integration.installInfo = file;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        QCOMPARE(int(pairingHub(a)->firewallStatus()), status);
+    }
+
+    // --- part 3: the phone's time -------------------------------------------------------------------------------------------------------
+
+    void aConfirmedTimeIsOnDiskAndOnTheWallAtOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const QString before = a.wall().state().clockTime;
+        const qint64 right = kNow + 25 * 60000;
+        QCOMPARE(phone.ask(QStringLiteral("time.sync"), {{"phoneUtcMs", right}}), QStringLiteral("time.synced"));
+        auto* backend = settingsHub(a)->timeProposals();
+        const auto info = backend->current();
+        QVERIFY(info);
+        QCOMPARE(info->deviceName, QStringLiteral("جوال الإمام"));
+        QCOMPARE(info->offsetMs, std::int64_t(25 * 60000));
+        QCOMPARE(info->currentWall.hour, 12);
+        QCOMPARE(info->proposedWall.minute, 25);
+        QVERIFY(a.win().overlays()->top());   // the question is on the wall
+        QCOMPARE(a.wall().state().clockTime, before);
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));
+        const int pushes = phone.received(QStringLiteral("state.dashboard"));
+
+        press(a, Qt::Key_Return);   // a person at the wall
+        QVERIFY(!backend->current());
+        QVERIFY(a.wall().state().clockTime != before);   // no waiting for the next minute
+        {   // what a power cut would leave behind
+            storage::DurableFiles files(storage::platformFileOps());
+            time::FileTimeStore onDisk(files, data.filePath(QStringLiteral("time.json")));
+            QVERIFY(onDisk.load().ok());
+            QCOMPARE(onDisk.correctionMs(), std::int64_t(25 * 60000));
+        }
+        QTRY_VERIFY(phone.received(QStringLiteral("state.dashboard")) > pushes);
+        QCOMPARE(static_cast<qint64>(phone.dashboard().value(QStringLiteral("serverTimeUtcMs")).toDouble()), right);
+    }
+
+    void aDeclinedTimeChangesNothing() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QCOMPARE(phone.ask(QStringLiteral("time.sync"), {{"phoneUtcMs", static_cast<qint64>(kNow + 25 * 60000)}}), QStringLiteral("time.synced"));
+        const std::uint64_t id = settingsHub(a)->timeProposals()->current()->id;
+        press(a, Qt::Key_Escape);
+        QVERIFY(!settingsHub(a)->timeProposals()->current());
+        QCOMPARE(a.integration->timeSource()->read().correctionMs, std::int64_t(0));
+        QVERIFY(!settingsHub(a)->timeProposals()->confirm(id).ok());
+        QCOMPARE(a.integration->timeSource()->read().correctionMs, std::int64_t(0));
+    }
+
+    // --- part 4: today's dua --------------------------------------------------------------------------------------------------------------
+
+    void todaysDuaTurnsAtTheWallsMaghrib() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        auto* library = library::LibraryService::find(&a.win());
+        const auto card = [&] {
+            a.wall().tick();
+            const auto r = library->todaysDua();
+            return r ? r->key() : QString();
+        };
+        int turned = 0;
+        for (int day = 0; day < 360; ++day) {
+            a.clock.setUtc(common::UtcMs{kNow + day * 86400000LL});
+            a.wall().tick();
+            const std::int64_t maghrib = a.wall().computation().maghribToday->ms;
+            a.clock.setUtc(common::UtcMs{maghrib - 60000});
+            const QString before = card();
+            a.clock.setUtc(common::UtcMs{maghrib + 60000});
+            const QString after = card();
+            turned += before != after;
+        }
+        // some day of the year has an event or begins or ends Ramadan: its dua belongs to the evening before, too
+        QVERIFY2(turned > 0, "the card never changes at maghrib");
+    }
+
+    // --- part 8: a crash leaves its line ------------------------------------------------------------------------------------------------------
+
+    void theCrashLogHasAPlace() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        std::string path;
+        App::Options o = App::defaults();
+        o.integration.setCrashLog = [&path](const std::string& p) { path = p; };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QCOMPARE(QString::fromStdString(path), QDir::toNativeSeparators(data.path() + QStringLiteral("/logs/mithnah.crash.log")));
+        QVERIFY(QDir(data.filePath(QStringLiteral("logs"))).exists());
+    }
+
+    void theFirstSavedSettingMakesThePlaceForTheCrashLog() {
+        QTemporaryDir data;
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        QVERIFY(!QDir(data.filePath(QStringLiteral("logs"))).exists());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.onboardingCompleted = true; }).ok());
+        QTRY_VERIFY(QDir(data.filePath(QStringLiteral("logs"))).exists());
+    }
+
+    // --- ruling 82: beside another wall ---------------------------------------------------------------------------------------------------
+
+    void besideAnotherWallNothingIsWrittenAndNoPhoneIsServed() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("session.json")), R"({"schema":1,"deckId":null,"page":0,"updatedAtUtcMs":0,"restoreNotice":true})");
+        const auto before = contents(data.path());
+        ReadOnlyFileOps readOnly(storage::platformFileOps());
+        {
+            App::Options o = App::defaults();
+            o.runtime.fileOps = &readOnly;
+            o.integration.besideAnotherWall = true;
+            App a(full_.path(), data.path(), std::move(o));
+            QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, kWait);   // it is a wall
+            QCOMPARE(a.wall().state().mosqueName, QStringLiteral("مسجد النور"));
+            QTest::qWait(300);
+            QVERIFY(!a.integration->phone());
+            QCOMPARE(pairingHub(a)->backend()->state().network, PairingState::Network::Stopped);
+            QVERIFY(!a.rt->config().update([](config::Config& c) { c.mosqueName = QStringLiteral("x"); }).ok());
+            QVERIFY(!a.rt->secrets().setPin(QStringLiteral("1234"), QString()).granted());
+            auto* library = library::LibraryService::find(&a.win());
+            QVERIFY(!library->addCustom(0, QStringLiteral("عنوان"), QString(), QStringLiteral("نص")).ok());
+            (void)library->open(library->rows(0, QString()).first());
+            a.clock.advanceMs(3600000);
+            a.rt->session().flush();
+            QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+            a.integration->timeHub()->save();
+            a.win().quitNow(0);
+        }
+        auto after = contents(data.path());
+        after.remove(QStringLiteral("/logs/mithnah.log"));   // "and logs it"
+        QCOMPARE(after, before);
+    }
+
+    // --- part 6 ------------------------------------------------------------------------------------------------------------------------------
+
+    /// Ruling 78: after the built-in defaults had to take the place of unreadable settings, the next start asks for the city again.
+    void afterTheDefaultsTheNextStartOffersTheFirstRunScreen() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
+        writeAll(data.filePath(QStringLiteral("config.json.last-good")), "ruined");
+        QVERIFY(QDir(data.filePath(QStringLiteral("backups"))).removeRecursively());
+        const QString screen = QString::fromLatin1(shell::ids::kOnboarding);
+        {
+            App a(full_.path(), data.path());
+            QCOMPARE(a.rt->config().health(), config::ConfigHealth::Defaults);
+            QTRY_VERIFY(a.win().overlays()->isOpen(screen));
+            // ruling 73 (the store itself, after its wait) or any small change saves the defaults as the new settings
+            QVERIFY(a.rt->config().update([](config::Config& c) { c.clockFormat = QStringLiteral("24"); }).ok());
+        }
+        App next(full_.path(), data.path());
+        QCOMPARE(next.rt->config().health(), config::ConfigHealth::Normal);
+        QTRY_VERIFY(next.win().overlays()->isOpen(screen));
+        QTRY_VERIFY(next.notice());
+    }
+
+    // --- part 9: what a phone can never reach ---------------------------------------------------------------------------------------------
+
+    void theWallIsNotThePhonesWhileTheFirstRunScreenIsOpen() {
+        QTemporaryDir data;
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        QTRY_VERIFY(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kOnboarding)));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "x"}}), QStringLiteral("busy"));
+        QCOMPARE(phone.ask(QStringLiteral("tracker.open")), QStringLiteral("busy"));
+        QCOMPARE(phone.ask(QStringLiteral("state.get")), QStringLiteral("state.snapshot"));
+    }
+
+    /// Every reserved name of the protocol README, every made-up one and every message of the protocol itself, at every screen of the wall
+    /// that guards something: the PIN, the paired devices, the exit code, the restore warning and every setting a phone has no business with
+    /// stay as they were.
+    void noMessageReachesThePinAnUpdateAResetOrTheExit_data() {
+        QTest::addColumn<QString>("screen");
+        QTest::addColumn<bool>("pastThePin");
+        QTest::newRow("bare wall") << QString() << false;
+        QTest::newRow("settings, PIN asked") << QString::fromLatin1(shell::ids::kSettings) << false;
+        QTest::newRow("settings, PIN given") << QString::fromLatin1(shell::ids::kSettings) << true;
+        QTest::newRow("pairing, PIN asked") << QString::fromLatin1(shell::ids::kPairing) << false;
+        QTest::newRow("quit dialog") << QString::fromLatin1(shell::ids::kQuit) << false;
+    }
+    void noMessageReachesThePinAnUpdateAResetOrTheExit() {
+        QFETCH(QString, screen);
+        QFETCH(bool, pastThePin);
+        QStringList reserved;
+        {   // the table between the markers of remote/protocol/README.md, second column
+            const QString readme = QString::fromUtf8(readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/README.md")));
+            const QString table = readme.section(QStringLiteral("<!-- wallonly:begin -->"), 1).section(QStringLiteral("<!-- wallonly:end -->"), 0, 0);
+            const QRegularExpression name(QStringLiteral("`([a-z]+\\.[a-z]+)`"));
+            for (const QString& row : table.split(QLatin1Char('\n'))) {   // the third column names allowed messages, too
+                QRegularExpressionMatchIterator it = name.globalMatch(row.section(QLatin1Char('|'), 2, 2));
+                while (it.hasNext()) reserved << it.next().captured(1);
+            }
+        }
+        QVERIFY(reserved.contains(QStringLiteral("pin.reset")) && reserved.contains(QStringLiteral("update.install")) && reserved.size() >= 15);
+
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("session.json")), R"({"schema":1,"deckId":null,"page":0,"updatedAtUtcMs":0,"restoreNotice":true})");
+        App::Options o = App::defaults();
+        o.integration.remote.limits.allRatePerSec = o.integration.remote.limits.settingsRatePerSec = o.integration.remote.limits.searchRatePerSec = 1e6;
+        o.integration.remote.limits.allBurst = o.integration.remote.limits.settingsBurst = o.integration.remote.limits.searchBurst = 1e6;
+        o.integration.remote.limits.timeSyncRatePerSec = o.integration.remote.limits.timeSyncBurst = 1e6;
+        o.integration.remote.limits.maxBadPerMinute = o.integration.remote.limits.maxRefusedPer10Sec = 1000000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QTRY_VERIFY(a.notice());
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        pairingHub(a)->backend()->close();
+        if (!screen.isEmpty()) {
+            if (screen == QLatin1String(shell::ids::kQuit)) a.win().requestQuit();
+            else QVERIFY(a.win().overlays()->open(screen));
+            QVERIFY(a.win().overlays()->isOpen(screen));
+        }
+        auto* settings = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->top());
+        if (pastThePin) {
+            settings->submitGatePin(QStringLiteral("2468"));
+            QTRY_VERIFY(settings->gateStatus().open());   // checked off the UI thread
+        } else if (settings) {
+            QVERIFY(!settings->gateStatus().open());
+        }
+        const bool noticeBefore = a.notice();
+        const QByteArray secrets = readAll(data.filePath(QStringLiteral("secrets.json")));
+        const QByteArray session = readAll(data.filePath(QStringLiteral("session.json")));
+        const config::Config before = a.rt->config().config();
+        const QStringList files = contents(data.path()).keys();
+
+        for (const QString& type : reserved) {
+            for (const QJsonObject& payload : {QJsonObject(), QJsonObject{{"pin", "1111"}, {"newPin", "1111"}, {"currentPin", "2468"}, {"code", 75}, {"path", "C:\\x"}, {"confirm", true}}})
+                QCOMPARE(phone.ask(type, payload), QStringLiteral("wall_only"));
+        }
+        for (const char* type : {"pin", "reset", "app.restart", "update.arm", "update.apply", "session.reset", "settings.open", "time.confirm", "overlay.open", "__proto__", "state.set"})
+            QCOMPARE(phone.ask(QString::fromLatin1(type)), QStringLiteral("unknown_type"));
+        // the whole allowed protocol, with the examples of the schema
+        QStringList sent;
+        QDirIterator it(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/examples/valid"), {QStringLiteral("c-*.json")}, QDir::Files);
+        while (it.hasNext()) {
+            const QJsonObject m = QJsonDocument::fromJson(readAll(it.next())).object().value(QStringLiteral("message")).toObject();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            if (type.startsWith(QLatin1String("auth.")) || type == QLatin1String("device.forget")) continue;
+            const QString reply = phone.ask(type, m.value(QStringLiteral("payload")).toObject());
+            QVERIFY2(!reply.isEmpty() && reply != QLatin1String("internal"), qPrintable(type + QLatin1Char(' ') + reply));
+            sent << type;
+        }
+        // extra fields that name something else are refused, never half obeyed
+        QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "x"}, {"pin", ""}, {"updateAuto", false}}), QStringLiteral("invalid_payload"));
+        sent << QStringLiteral("auth.pair") << QStringLiteral("auth.resume") << QStringLiteral("device.forget");
+        for (const QString& type : remote::RemoteServer::dispatchedTypes()) QVERIFY2(sent.contains(type), qPrintable(type));   // none was left out
+        QCOMPARE(sent.contains(QStringLiteral("time.sync")), true);
+
+        QVERIFY(!phone.closed);
+        QCOMPARE(phone.schemaErrors, QStringList());
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(readAll(data.filePath(QStringLiteral("secrets.json"))), secrets);   // PIN hash, its counter, the devices
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+        QCOMPARE(a.notice(), noticeBefore);
+        if (!pastThePin) QVERIFY(readAll(data.filePath(QStringLiteral("session.json"))).contains("\"restoreNotice\":true"));
+        else Q_UNUSED(session)
+        if (auto* s = a.win().findChild<settings::SettingsOverlay*>()) QCOMPARE(s->gateStatus().open(), pastThePin);
+        QVERIFY(!pairingHub(a)->backend()->state().open);
+        QVERIFY(a.integration->timeSource()->read().correctionMs == 0);   // asked for, never applied
+        // only what the protocol names may differ, and it did
+        config::Config now = a.rt->config().config();
+        QVERIFY(now.announcementText != before.announcementText);
+        now.announcementText = before.announcementText;
+        now.features.announcementBanner = before.features.announcementBanner;
+        now.location = before.location;
+        now.zone = before.zone;
+        now.locationSource = before.locationSource;
+        now.locationAccuracyMeters = before.locationAccuracyMeters;
+        now.locationFixedAt = before.locationFixedAt;
+        now.hijriCorrection = before.hijriCorrection;
+        QVERIFY2(now == before, "a setting outside the protocol changed");
+        for (const QString& f : contents(data.path()).keys())
+            QVERIFY2(files.contains(f) || f.startsWith(QLatin1String("/backups/")) || f.startsWith(QLatin1String("/config.json")) || f.startsWith(QLatin1String("/session.json")), qPrintable(f));
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("1357"), QStringLiteral("2468")).granted());   // the PIN is still the operator's
+    }
+
+    /// Without pairing nothing at all is answered, reserved or not.
+    void aStrangerGetsNothing() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.integration.remote.limits.ipFailures = 1000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(phoneOf(a));
+        QStringList types = remote::RemoteServer::dispatchedTypes();
+        types << QStringLiteral("pin.reset") << QStringLiteral("update.install") << QStringLiteral("app.quit");
+        for (const QString& type : types) {
+            Phone stranger(localUrl(a));
+            QVERIFY(stranger.connected());
+            QCOMPARE(stranger.ask(type), QStringLiteral("auth_required"));
+            QVERIFY(stranger.waitClosed());
+            QCOMPARE(stranger.inbox.size(), 1);
+        }
+        Phone stranger(localUrl(a));   // pairing is closed on the wall: no code works
+        QVERIFY(stranger.connected());
+        QCOMPARE(stranger.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", "123456"}, {"deviceName", "x1"}}), QStringLiteral("pair_expired"));
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+
+    /// An update on trial that lost the mosque's settings must roll back. A phone that saves something in that run must not turn it into a
+    /// healthy one, nor remove the warning.
+    void aPhoneCannotMakeALostConfigHealthy_data() {
+        QTest::addColumn<bool>("backups");
+        QTest::newRow("backup") << true;
+        QTest::newRow("defaults") << false;
+    }
+    void aPhoneCannotMakeALostConfigHealthy() {
+        QFETCH(bool, backups);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("config.json")), "ruined");
+        writeAll(data.filePath(QStringLiteral("config.json.last-good")), "ruined");
+        if (!backups) QVERIFY(QDir(data.filePath(QStringLiteral("backups"))).removeRecursively());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        a.win().overlays()->forceClose(QString::fromLatin1(shell::ids::kOnboarding));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "نص"}}), QStringLiteral("ack"));
+        QTest::qWait(200);
+        QCOMPARE(a.launcher->healthy, 0);
+        QVERIFY(a.notice());
+    }
+
+    // --- the whole way ----------------------------------------------------------------------------------------------------------------------
+
+    void aPhonePairsCommandsTheWallAndComesBackAfterARestart() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        QString token;
+        {
+            App a(full_.path(), data.path());
+            QVERIFY(phoneOf(a));
+            QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kPairing)));   // a person at the wall
+            Phone phone(localUrl(a));
+            QJsonObject paired;
+            QCOMPARE(pair(a, phone, QStringLiteral("جوال الإمام"), &paired), QStringLiteral("auth.paired"));
+            token = paired.value(QStringLiteral("deviceToken")).toString();
+            a.win().overlays()->closeTop();
+
+            QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "مجلس عزاء الليلة"}}), QStringLiteral("ack"));
+            QCOMPARE(a.wall().state().announcement, QStringLiteral("مجلس عزاء الليلة"));   // painted from this state
+            // the city table is read for this, and only now
+            QJsonObject found;
+            QCOMPARE(phone.ask(QStringLiteral("location.searchCities"), {{"query", "كربلاء"}, {"limit", 5}}, &found), QStringLiteral("location.cities"));
+            QVERIFY(a.integration->phone()->cities().isLoaded());
+            const QJsonObject city = found.value(QStringLiteral("items")).toArray().first().toObject();
+            const QString nextTime = a.wall().state().nextTime;
+            QCOMPARE(phone.ask(QStringLiteral("location.setCity"), {{"cityId", city.value(QStringLiteral("cityId"))}, {"confirmFar", true}}), QStringLiteral("ack"));
+            QVERIFY(a.wall().state().locationName.contains(QStringLiteral("كربلاء")));
+            QTRY_COMPARE(phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")), city.value(QStringLiteral("cityId")));
+            // a deck on the big screen
+            QJsonObject page;
+            QCOMPARE(phone.ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 5}}, &page), QStringLiteral("library.result"));
+            const QJsonObject deck = page.value(QStringLiteral("items")).toArray().first().toObject();
+            QCOMPARE(phone.ask(QStringLiteral("library.open"), {{"kind", deck.value(QStringLiteral("kind"))}, {"id", deck.value(QStringLiteral("id"))}}), QStringLiteral("ack"));
+            QTRY_VERIFY(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+            QTRY_COMPARE(phone.last(QStringLiteral("state.slideshow")).value(QStringLiteral("slideshow")).toObject().value(QStringLiteral("active")).toBool(), true);
+            QCOMPARE(phone.ask(QStringLiteral("slideshow.close")), QStringLiteral("ack"));
+            QTRY_VERIFY(!a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSlideshow)));
+            QCOMPARE(phone.schemaErrors, QStringList());
+            QCOMPARE(a.integration->phone()->server().stats().outgoingInvalid, quint64(0));
+            a.win().quitNow(0);
+        }
+        App next(full_.path(), data.path());
+        QVERIFY(phoneOf(next));
+        QCOMPARE(next.wall().state().announcement, QStringLiteral("مجلس عزاء الليلة"));
+        Phone phone(localUrl(next));
+        QVERIFY(phone.connected());
+        QCOMPARE(phone.ask(QStringLiteral("auth.resume"), {{"deviceToken", token}}), QStringLiteral("auth.ok"));
+        QTRY_COMPARE(phone.dashboard().value(QStringLiteral("announcement")).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("مجلس عزاء الليلة"));
+        QCOMPARE(phone.ask(QStringLiteral("tracker.open")), QStringLiteral("ack"));
+        QTRY_VERIFY(next.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kTracker)));
+        QVERIFY(!pairingHub(next)->backend()->state().open);   // it came back without pairing
+    }
+};
+
+QTEST_MAIN(TestIntRemote)
+#include "test_int_remote.moc"

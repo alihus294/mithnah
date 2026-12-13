@@ -43,10 +43,15 @@ struct RuntimeOptions {
     bool installQtMessageHandler = false;       ///< route qWarning and above into the log (the real run; tests keep Qt's console output)
     bool keepDisplayOn = false;                 ///< SetThreadExecutionState (Windows); the real run turns it on
     log::Level logLevel = log::Level::Warning;
+    /// 7-INT (app/integration). ConfigStoreOptions::beforeForeignSave, also during load(): only logger(), config() and session() exist then, and
+    /// config() must not be called.
+    std::function<void(AppRuntime&)> beforeForeignSave;
     /// 7-INT (app/integration). After ConfigStore::load() and before anything reads the config: the import of the old app's settings.
     std::function<void(AppRuntime&)> onConfigLoaded;
     /// After every feature registered itself and before the wall is built: may replace the wall factory.
     std::function<void(FeatureHost&)> onFeaturesReady;
+    /// First thing in the destructor, while the window and every store still exist: what works on them from outside goes here.
+    std::function<void()> onShutdown;
 };
 
 /// --data-dir, else MITHNAH_DATA_DIR, else the user's AppData folder for application name "Mithnah" (%APPDATA%\Mithnah on Windows).

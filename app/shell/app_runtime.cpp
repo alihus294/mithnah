@@ -23,6 +23,7 @@ QString resolveDataDir(const QString& cliValue) {
 AppRuntime::AppRuntime(RuntimeOptions options, QObject* parent) : QObject(parent), options_(std::move(options)), clock_(options_.clock ? options_.clock : &common::systemClock()) {}
 
 AppRuntime::~AppRuntime() {
+    if (options_.onShutdown) options_.onShutdown();
     if (options_.keepDisplayOn) platform::keepDisplayOn(false);
     if (options_.installQtMessageHandler) log::removeQtMessageHandler();
     // the window first: its widgets read the services
@@ -42,11 +43,14 @@ void AppRuntime::start() {
     logger_ = std::make_unique<log::Logger>(*clock_, lo);
     if (options_.installQtMessageHandler) log::installQtMessageHandler(logger_.get());
 
-    config_ = std::make_unique<config::ConfigStore>(*files_, options_.dataDir, *clock_);
+    // before the settings: their load may have to leave a warning in it (ruling 94). Nothing is read yet.
+    session_ = std::make_unique<session::SessionStore>(*files_, options_.dataDir + QStringLiteral("/session.json"), *clock_);
+    config::ConfigStoreOptions co;
+    if (options_.beforeForeignSave) co.beforeForeignSave = [this] { options_.beforeForeignSave(*this); };
+    config_ = std::make_unique<config::ConfigStore>(*files_, options_.dataDir, *clock_, std::move(co));
     const config::LoadReport report = config_->load();
     secrets_ = std::make_unique<security::SecretsStore>(*files_, options_.dataDir + QStringLiteral("/secrets.json"), *clock_, random, options_.secrets);
     const common::Status secretsStatus = secrets_->load();
-    session_ = std::make_unique<session::SessionStore>(*files_, options_.dataDir + QStringLiteral("/session.json"), *clock_);
     if (options_.onConfigLoaded) options_.onConfigLoaded(*this);
 
     state_ = std::make_unique<appstate::AppState>(paginator_, *clock_);

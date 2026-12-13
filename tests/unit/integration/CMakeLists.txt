@@ -1,4 +1,4 @@
-# Tests of app/integration (7-INT commit 1). The core parts behind it (restore notice in session.json, time.json, the build-time floor) are
+# Tests of app/integration (7-INT). The core parts behind it (restore notice in session.json, time.json, the build-time floor) are
 # tested here too: they exist for it. tests/integration/app (the real exe as a process) is pulled in at the end, because
 # tests/CMakeLists.txt, a shared file, only discovers tests/unit/*.
 mithnah_add_unit_test(test_int_session_notice)
@@ -30,12 +30,15 @@ add_custom_command(
 add_custom_target(mithnah_int_pack DEPENDS "${MITHNAH_INT_PACK}")
 
 # The features the composed test uses are named in the test itself; every app library is linked, as into the exe.
-mithnah_add_unit_test(test_int_app TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_slideshow mithnah_app_settings)
-add_dependencies(test_int_app mithnah_int_pack)
-target_include_directories(test_int_app PRIVATE "${PROJECT_SOURCE_DIR}")
-target_compile_definitions(test_int_app PRIVATE "MITHNAH_INT_PACK=\"${MITHNAH_INT_PACK}\"")
+foreach(_t test_int_app test_int_remote)
+  mithnah_add_unit_test(${_t} TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_pairing mithnah_app_slideshow
+    mithnah_app_settings mithnah_app_tracker)
+  add_dependencies(${_t} mithnah_int_pack)
+  target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}")
+  target_compile_definitions(${_t} PRIVATE "MITHNAH_INT_PACK=\"${MITHNAH_INT_PACK}\"")
+endforeach()
 
-foreach(_t test_int_legacy_migration test_int_config_guard test_int_app)
+foreach(_t test_int_legacy_migration test_int_config_guard test_int_app test_int_remote)
   set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT
     "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
 endforeach()

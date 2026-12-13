@@ -2,10 +2,11 @@
 
 namespace mithnah::integration::strings {
 
-QString restoreNotice() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من النسخة السابقة"); }
 QString importedHintAllFine() { return QStringLiteral("يمكنك مراجعتها من الإعدادات."); }
+QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي اقتران الجوال «%1»").arg(deviceName); }
+QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخدامًا. يمكن إقرانه من جديد."); }
 
-QStringList all() { return {restoreNotice(), importedTitle(), importedHintAllFine()}; }
+QStringList all() { return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint()}; }
 
 }  // namespace mithnah::integration::strings

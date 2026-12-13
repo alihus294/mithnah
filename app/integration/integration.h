@@ -4,7 +4,7 @@
 //   integration.install(runtimeOptions);   adds the two hooks
 //   AppRuntime runtime(runtimeOptions); runtime.start(); window.showWall()
 //
-// Commits 2 and 3 add their parts here: timeSource() for the server and the device store, window().quitNow(75 / 76) for update and restart.
+// Commit 3 adds its parts here: window().quitNow(75 / 76) for update and restart.
 #pragma once
 
 #include <QObject>
@@ -19,8 +19,9 @@
 #include "integration/health_monitor.h"
 #include "integration/launcher_link.h"
 #include "integration/legacy_migration.h"
+#include "integration/phone_remote.h"
 #include "integration/time_hub.h"
-#include "integration/wall_host.h"
+#include "library/today_dua.h"
 #include "shell/app_runtime.h"
 #include "wall/wall_controller.h"
 
@@ -31,6 +32,12 @@ struct IntegrationOptions {
     std::unique_ptr<LauncherSignals> launcher;      ///< null: systemLauncherSignals()
     int beatIntervalMs = LauncherLink::kBeatIntervalMs;
     std::optional<common::UtcMs> buildTime;         ///< empty: time::buildTimeFloor()
+    /// Another wall on the same data folder could be neither asked nor made to go (ruling 82): no phone remote, and nothing is written. The
+    /// stores are read-only because main.cpp also gives the runtime a ReadOnlyFileOps.
+    bool besideAnotherWall = false;
+    remote::RemoteOptions remote;                   ///< tests: a free port, fixed addresses
+    QString installInfo;                            ///< empty: installInfoPath()
+    std::function<void(const std::string&)> setCrashLog;   ///< empty: shell::platform::setCrashLogFile
 };
 
 class Integration : public QObject {
@@ -39,7 +46,7 @@ public:
     explicit Integration(IntegrationOptions options, QObject* parent = nullptr);
     ~Integration() override;
 
-    /// Sets onConfigLoaded and onFeaturesReady of `options`.
+    /// Sets onConfigLoaded, onFeaturesReady and onShutdown of `options`.
     void install(shell::RuntimeOptions& options);
 
     /// The one time source (null until the wall is built, and when the zone rules are missing).
@@ -49,13 +56,17 @@ public:
     HealthMonitor* health() { return health_; }
     ConfigGuard* configGuard() { return guard_; }
     LegacyMigration* legacy() { return legacy_; }
-    WallHost* wallHost() { return wallHost_; }
+    /// Null until the library is loaded (after the first paint), without zone rules, beside another wall, and after the shutdown began.
+    PhoneRemote* phone() { return phone_.get(); }
 
 private:
+    ConfigGuard& guardOf(shell::AppRuntime& runtime);
     void onConfigLoaded(shell::AppRuntime& runtime);
     void onFeaturesReady(shell::FeatureHost& host);
-    QWidget* buildWall(shell::FeatureHost& host, QWidget* parent);
+    QWidget* buildWall(QWidget* parent);
     void afterFirstPaint(shell::FeatureHost& host);
+    void startPhone(shell::FeatureHost& host);
+    void prepareCrashLog(shell::FeatureHost& host);
     void tellAboutImport(shell::FeatureHost& host);
     void watchSettings(shell::FeatureHost& host);
     QStringList missingForHealth(shell::FeatureHost& host) const;
@@ -64,11 +75,13 @@ private:
     std::unique_ptr<TimeHub> time_;
     std::function<QWidget*(QWidget*)> wallFactory_;   // the wall feature's own
     std::unique_ptr<LauncherLink> launcher_;
+    std::unique_ptr<WallClock> wallClock_;
+    std::unique_ptr<library::TodayDuaSource> todaysDua_;
+    std::unique_ptr<PhoneRemote> phone_;              // over the runtime's stores: reset by onShutdown, before they go
     // children of the window or of the runtime; gone with them, hence QPointer
     QPointer<LegacyMigration> legacy_;
     QPointer<ConfigGuard> guard_;
     QPointer<HealthMonitor> health_;
-    QPointer<WallHost> wallHost_;
     QPointer<wall::WallController> controller_;
     bool painted_ = false;
     bool contentChecked_ = false;

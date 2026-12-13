@@ -1,12 +1,16 @@
 #include "integration/integration.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QTimer>
 
 #include "integration/content_check.h"
+#include "integration/install_info.h"
 #include "integration/strings_ar.h"
 #include "library/library_service.h"
+#include "pairing/backend.h"
 #include "settings/settings_overlay.h"
+#include "shell/platform.h"
 #include "time/build_time.h"
 #include "wall/wall_data.h"
 
@@ -15,14 +19,22 @@ namespace mithnah::integration {
 Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(parent), options_(std::move(options)) {
     if (options_.contentDir.isEmpty()) options_.contentDir = wall::resolveContentDir();
     if (!options_.launcher) options_.launcher = systemLauncherSignals();
+    if (options_.installInfo.isEmpty()) options_.installInfo = installInfoPath();
+    if (!options_.setCrashLog) options_.setCrashLog = [](const std::string& path) { shell::platform::setCrashLogFile(path); };
     launcher_ = std::make_unique<LauncherLink>(std::move(options_.launcher));
 }
 
 Integration::~Integration() = default;
 
 void Integration::install(shell::RuntimeOptions& options) {
+    // during ConfigStore::load(), too: the guard is made by whichever comes first
+    options.beforeForeignSave = [this](shell::AppRuntime& runtime) { guardOf(runtime).beforeForeignSave(); };
     options.onConfigLoaded = [this](shell::AppRuntime& runtime) { onConfigLoaded(runtime); };
     options.onFeaturesReady = [this](shell::FeatureHost& host) { onFeaturesReady(host); };
+    options.onShutdown = [this] {
+        phone_.reset();
+        todaysDua_.reset();
+    };
 }
 
 void Integration::onConfigLoaded(shell::AppRuntime& runtime) {
@@ -34,8 +46,12 @@ void Integration::onConfigLoaded(shell::AppRuntime& runtime) {
     d.contentDir = options_.contentDir;
     legacy_ = new LegacyMigration(d, &runtime);
     legacy_->importNow();
-    guard_ = new ConfigGuard(runtime.config(), runtime.session(), runtime.logger(), &runtime);
-    guard_->start();
+    guardOf(runtime).start();
+}
+
+ConfigGuard& Integration::guardOf(shell::AppRuntime& runtime) {
+    if (!guard_) guard_ = new ConfigGuard(runtime.config(), runtime.session(), runtime.logger(), &runtime);
+    return *guard_;
 }
 
 void Integration::onFeaturesReady(shell::FeatureHost& host) {
@@ -46,10 +62,10 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
     host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
-    // the feature's own wall, inside the host that can show the restore warning above it
+    // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
-        host.setWallFactory([this, h](QWidget* parent) { return buildWall(*h, parent); });
+        host.setWallFactory([this](QWidget* parent) { return buildWall(parent); });
     }
 
     health_ = new HealthMonitor([this, h] { return missingForHealth(*h); }, window);
@@ -61,31 +77,65 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     connect(&host.config, &config::ConfigStore::changed, health_, [this](const config::ConfigChange&) { health_->recheck(); });
 
     connect(window, &shell::MainWindow::firstPaint, window, [this, h] { afterFirstPaint(*h); });
-    if (auto* library = library::LibraryService::find(window))
+    if (auto* library = library::LibraryService::find(window)) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
+        // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
+        // makes a source of its own.
+        wallClock_ = std::make_unique<WallClock>(host.clock, [this] { return timeSource(); });
+        todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
+        todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
+        library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
+    }
 
     connect(guard_, &ConfigGuard::noticeChanged, window, [this](bool on) {
-        if (wallHost_) wallHost_->setNotice(on ? strings::restoreNotice() : QString());
+        if (controller_) controller_->setRestoreWarning(on);
     });
     watchSettings(host);
 
     connect(launcher_.get(), &LauncherLink::quitRequested, window, [window] { window->quitNow(0); });
-    connect(window, &shell::MainWindow::quitRequested, time_.get(), [this](int) { time_->save(); });
+    connect(window, &shell::MainWindow::quitRequested, time_.get(), [this](int) {
+        if (phone_) phone_->stop();   // the phones hear that the wall goes, instead of waiting for a timeout
+        time_->save();
+    });
     connect(qApp, &QCoreApplication::aboutToQuit, time_.get(), &TimeHub::save);   // Windows is shutting down
     launcher_->start(options_.beatIntervalMs);
 }
 
-QWidget* Integration::buildWall(shell::FeatureHost& host, QWidget* parent) {
-    wallHost_ = new WallHost(&host.theme, parent);
-    QWidget* wall = wallFactory_(wallHost_);
-    if (wall) wallHost_->setWall(wall);
-    controller_ = wallHost_->findChild<wall::WallController*>();
+QWidget* Integration::buildWall(QWidget* parent) {
+    QWidget* wall = wallFactory_(parent);
+    controller_ = parent->findChild<wall::WallController*>();
     if (controller_) {
         wallProblems_ = controller_->data().problems;
         connect(controller_, &wall::WallController::changed, health_, [this](unsigned) { health_->recheck(); });
+        controller_->setRestoreWarning(guard_->noticeVisible());
     }
-    wallHost_->setNotice(guard_->noticeVisible() ? strings::restoreNotice() : QString());
-    return wallHost_;
+    return wall;
+}
+
+void Integration::startPhone(shell::FeatureHost& host) {
+    if (phone_ || options_.besideAnotherWall) return;
+    auto* library = library::LibraryService::find(&host.window);
+    // without zone rules the wall shows Windows' own clock and is never healthy; there are no times to send either
+    if (!library || !controller_ || !timeSource()) return;
+    PhoneRemote::Deps d;
+    d.host = &host;
+    d.controller = controller_;
+    d.library = &library->index();
+    d.time = timeSource();
+    d.contentDir = options_.contentDir;
+    phone_ = std::make_unique<PhoneRemote>(d, options_.remote);
+    phone_->start();
+}
+
+void Integration::prepareCrashLog(shell::FeatureHost& host) {
+    const QString logs = host.dataDir + QStringLiteral("/logs");
+    // A clean start writes no log, so the folder may not exist when the first crash comes. A PC that has saved nothing yet stays untouched
+    // until its first saved setting (the end of the first-run screen).
+    if (!options_.besideAnotherWall) {
+        if (!QDir(host.dataDir).isEmpty()) QDir().mkpath(logs);
+        else connect(&host.config, &config::ConfigStore::changed, &host.window, [logs](const config::ConfigChange&) { QDir().mkpath(logs); });
+    }
+    options_.setCrashLog(QDir::toNativeSeparators(logs + QStringLiteral("/mithnah.crash.log")).toStdString());
 }
 
 void Integration::afterFirstPaint(shell::FeatureHost& host) {
@@ -113,6 +163,14 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
             case LegacyMigration::Result::NotNeeded: break;
         }
         legacy_->cleanUp();
+        prepareCrashLog(*h);
+        if (auto* hub = h->window.findChild<pairing::PairingHub*>()) hub->setFirewallStatus(firewallStatus(options_.installInfo));
+        // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
+        if (auto* library = library::LibraryService::find(&h->window)) {
+            const auto later = [this, h] { QTimer::singleShot(0, &h->window, [this, h] { startPhone(*h); }); };
+            if (library->isLoaded()) later();
+            else connect(library, &library::LibraryService::loaded, &h->window, later);
+        }
     });
 }
 
@@ -137,7 +195,7 @@ void Integration::watchSettings(shell::FeatureHost& host) {
     const auto passed = [open] { return *open && (*open)->gateStatus().open(); };
     connect(&host.overlays(), &shell::OverlayManager::opened, &host.window, [this, h, open, passed](const QString& id) {
         if (id != QLatin1String(shell::ids::kSettings)) return;
-        *open = h->window.findChild<settings::SettingsOverlay*>();
+        *open = qobject_cast<settings::SettingsOverlay*>(h->overlays().find(id));   // not findChild: a closed one may still wait for its deletion
         if (passed()) guard_->settingsOpened();
     });
     // A wall with a PIN opens the gate later, without a signal. Whoever closes the screen either got past it or did not.

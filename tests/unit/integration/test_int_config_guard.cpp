@@ -41,17 +41,24 @@ struct Start {
     storage::DurableFiles files;
     LiveClock clock;
     log::Logger logger;
-    config::ConfigStore config;
     session::SessionStore session;
+    ConfigGuard* hooked = nullptr;
+    config::ConfigStore config;
     ConfigGuard guard;
 
     explicit Start(MemoryFileOps& fs, int giveUpAfterMs = 60000)
-        : files(fs), logger(clock, quiet()), config(files, kDir, clock, options(giveUpAfterMs)), session(files, kDir + QStringLiteral("/session.json"), clock),
+        : files(fs), logger(clock, quiet()), session(files, kDir + QStringLiteral("/session.json"), clock), config(files, kDir, clock, withHook(giveUpAfterMs)),
           guard(config, session, logger) {
+        hooked = &guard;
         config.load();
         guard.start();
     }
     void firstPaint() { guard.readSavedNotice(); }
+    config::ConfigStoreOptions withHook(int giveUpAfterMs) {
+        config::ConfigStoreOptions o = options(giveUpAfterMs);
+        o.beforeForeignSave = [this] { hooked->beforeForeignSave(); };
+        return o;
+    }
     static config::ConfigStoreOptions options(int giveUpAfterMs) {
         config::ConfigStoreOptions o;
         o.ensureDir = [](const QString&) { return true; };
@@ -170,6 +177,116 @@ private slots:
         QVERIFY(s.guard.noticeVisible());
     }
 
+    /// Ruling 94, with the power cut after every single step on the disk: a start that finds foreign settings as ordinary ones warns.
+    void noPowerCutLeavesForeignSettingsWithoutAWarning_data() {
+        QTest::addColumn<bool>("backups");
+        QTest::addColumn<bool>("giveUp");
+        QTest::newRow("backup, at the start") << true << false;
+        QTest::newRow("backup, given up") << true << true;
+        QTest::newRow("defaults, at the start, then a change") << false << false;
+        QTest::newRow("defaults, given up") << false << true;
+    }
+    void noPowerCutLeavesForeignSettingsWithoutAWarning() {
+        QFETCH(bool, backups);
+        QFETCH(bool, giveUp);
+        int states = 0, foreign = 0, cuts = 0;
+        for (bool cut = true; cut; ++cuts) {
+            QVERIFY(cuts < 500);
+            MemoryFileOps fs;
+            saveConfig(fs);
+            ruin(fs, !backups);
+            if (giveUp) fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
+            fs.resetCounters();
+            if (!giveUp) fs.failAfterSteps(cuts);
+            {
+                Start s(fs, 1);
+                if (giveUp) {
+                    QCOMPARE(s.config.state(), LoadState::Unavailable);
+                    fs.resetCounters();
+                    fs.failAfterSteps(cuts);
+                    QTest::qSleep(3);
+                    (void)s.config.retryNow();
+                }
+                if (!backups) (void)s.config.update([](config::Config& c) { c.clockFormat = QStringLiteral("24"); });
+            }
+            cut = fs.powerCut();
+            for (const auto& disk : fs.powerCutStates()) {
+                ++states;
+                disk->clearFailures();
+                Start next(*disk);
+                next.firstPaint();
+                if (next.config.state() == LoadState::FirstRun || next.config.state() == LoadState::NotLoaded) continue;
+                const bool fromRestore = next.config.health() != ConfigHealth::Normal || next.session.restoreNotice();
+                ++foreign;
+                QVERIFY2(next.guard.noticeVisible() && fromRestore, qPrintable(QStringLiteral("cut after %1 steps: state %2, name \"%3\"").arg(cuts).arg(int(next.config.state())).arg(next.config.config().mosqueName)));
+            }
+        }
+        QVERIFY2(states > 20 && foreign == states, qPrintable(QStringLiteral("%1 of %2 states after %3 cuts").arg(foreign).arg(states).arg(cuts)));
+    }
+    void aGiveUpThatCouldNotSaveLeavesNoFlag() {
+        MemoryFileOps fs;
+        saveConfig(fs);
+        ruin(fs, false);
+        fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
+        Start s(fs, 1);
+        s.firstPaint();
+        fs.injectFailure(Op::Replace, kMain, storage::kErrIo, 1);
+        QTest::qSleep(3);
+        (void)s.config.retryNow();
+        QCOMPARE(s.config.state(), LoadState::RestoredFromBackup);
+        QVERIFY(!s.config.foreignSaved());
+        QVERIFY(s.guard.noticeVisible());   // this run still warns
+        QVERIFY(!s.session.restoreNotice());
+        QVERIFY(!fs.readAll(QStringLiteral("/data/session.json")).value().contains("restoreNotice"));
+        // a later change saves the old settings after all: flag first again
+        QVERIFY(s.config.update([](config::Config& c) { c.announcementText = QStringLiteral("نص"); }).ok());
+        QVERIFY(s.session.restoreNotice());
+    }
+    void aFlagFromAnEarlierRestoreSurvivesAFailedSave() {
+        MemoryFileOps fs;
+        saveConfig(fs);
+        ruin(fs, false);
+        { Start s(fs); QVERIFY(s.session.restoreNotice()); }
+        ruin(fs, false);
+        fs.injectFailure(Op::Replace, kMain, storage::kErrIo, 1);
+        Start s(fs);
+        QVERIFY(!s.config.foreignSaved());
+        QVERIFY(s.session.restoreNotice());
+    }
+    void aDiskThatRefusesTheNoticeIsTriedAgainAndLoggedOnce() {
+        MemoryFileOps fs;
+        saveConfig(fs);
+        ruin(fs, false);
+        QTemporaryDir logs;
+        LiveClock clock;
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(clock, lo);
+        QVERIFY(logger.open().ok());
+        storage::DurableFiles files(fs);
+        config::ConfigStore config(files, kDir, clock, Start::options(60000));
+        const QString sessionFile = kDir + QStringLiteral("/session.json");
+        session::SessionStore session(files, sessionFile, clock);
+        ConfigGuard guard(config, session, logger);
+        config.load();
+        fs.injectFailure(Op::Create, QString(), storage::kErrIo, 1000);
+        guard.start();
+        QTimer& again = guard.saveAgainTimer();
+        for (int i = 0; i < 5; ++i) {
+            QVERIFY(again.isActive());   // and it goes on trying
+            again.start(0);
+            QTest::qWait(5);
+        }
+        QFile f(logs.filePath(QStringLiteral("mithnah.log")));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll().count("restore notice not saved"), 1);
+        fs.clearFailures();
+        again.start(0);   // the next try, a minute later
+        QTest::qWait(5);
+        QVERIFY(!again.isActive());
+        session::SessionStore afterACrash(files, sessionFile, clock);
+        QVERIFY(afterACrash.restoreNotice());
+    }
     void aWaitThatEndsWellIsNotRemembered() {
         MemoryFileOps fs;
         saveConfig(fs);

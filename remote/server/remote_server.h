@@ -275,6 +275,7 @@ private:
     QHash<QHostAddress, QTcpServer*> listeners_;
     QVector<QHostAddress> bound_;       ///< private addresses in use, best first
     QSet<QByteArray> allowedHosts_;
+    bool listenFailed_ = false;    ///< logged; no port has been bound since
     QString lastUrl_;
     QTimer addressTimer_;
 

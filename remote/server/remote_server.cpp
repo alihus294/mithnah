@@ -140,11 +140,14 @@ common::Status RemoteServer::bindAll(const QVector<QHostAddress>& addresses) {
             else if (inUse) portTaken = true;  // the port must be the same everywhere; an address that vanished meanwhile is skipped
         }
         if (portTaken) continue;
+        listenFailed_ = false;
         qCInfo(lcRemote).noquote().nospace() << "event=remote.listen result=ok port=" << port_ << " private_addresses=" << bound_.size();
         return common::Status();
     }
     closeListeners();
-    qCWarning(lcRemote) << "event=remote.listen result=failed";
+    // tried again at every address poll: one line for the whole time, or it would push everything else out of the log
+    if (!listenFailed_) qCWarning(lcRemote) << "event=remote.listen result=failed";
+    listenFailed_ = true;
     return common::Error{"remote.listen_failed", "no port could be bound"};
 }
 

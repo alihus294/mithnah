@@ -1,0 +1,178 @@
+#include "integration/phone_remote.h"
+
+#include "integration/strings_ar.h"
+#include "settings/hub.h"
+#include "shell/toast_host.h"
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+
+#include <shellapi.h>
+#endif
+
+namespace mithnah::integration {
+
+// --- pairing screen -----------------------------------------------------------------------------------------------------------------
+
+PhonePairing::PhonePairing(remote::RemoteServer& server, QObject* parent) : PairingBackend(parent), server_(&server) {
+    connect(&server, &remote::RemoteServer::pairingChanged, this, &PhonePairing::changed);
+    connect(&server, &remote::RemoteServer::urlChanged, this, &PhonePairing::changed);
+    connect(&server, &remote::RemoteServer::devicePaired, this, [this](const QString&, const QString& name) {
+        lastPaired_ = name;
+        emit changed();
+    });
+}
+
+pairing::PairingState PhonePairing::state() const {
+    using N = pairing::PairingState::Network;
+    pairing::PairingState s;
+    if (!server_ || !server_->listening()) return s;
+    const remote::PairingView v = server_->pairing();
+    s.open = v.open;
+    s.code = v.code;
+    s.attemptsLeft = v.attemptsLeft;
+    s.codeBlockedForMs = v.codeBlockedForMs;
+    s.lastPairedDevice = lastPaired_;
+    const QStringList urls = server_->urls();   // only this PC's own address when there is no network
+    if (urls.isEmpty() || urls.first().startsWith(QLatin1String("http://127."))) {
+        s.network = N::Offline;
+        return s;
+    }
+    // Windows gives its mobile hotspot this range
+    s.network = urls.first().startsWith(QLatin1String("http://192.168.137.")) ? N::Hotspot : N::Lan;
+    for (const QString& u : urls) s.addresses << u.left(u.size() - 1);
+    s.pairingUrl = server_->pairingUrl();
+    return s;
+}
+
+common::Status PhonePairing::open() {
+    if (!server_ || !server_->listening()) return common::Status::failure("pairing.server_stopped", "the phone remote does not listen");
+    lastPaired_.clear();
+    if (!server_->openPairing()) return common::Status::failure("pairing.no_random", "no pairing secrets");
+    return {};
+}
+
+void PhonePairing::close() {
+    if (server_) server_->closePairing();
+}
+
+void PhonePairing::openHotspotSettings() {
+#ifdef Q_OS_WIN
+    // Windows 10 and later; older versions have no such page: nothing happens
+    SHELLEXECUTEINFOW e = {};
+    e.cbSize = sizeof e;
+    e.fMask = SEE_MASK_FLAG_NO_UI;   // no "you need an app for this link" box over the wall on an old Windows
+    e.lpFile = L"ms-settings:network-mobilehotspot";
+    e.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW(&e);
+#endif
+}
+
+// --- time panel -----------------------------------------------------------------------------------------------------------------------
+
+PhoneTime::PhoneTime(remote::RemoteServer& server, time::TimeSource& time, std::function<void()> onApplied, QObject* parent)
+    : TimeProposalBackend(parent), server_(&server), time_(time), onApplied_(std::move(onApplied)) {
+    connect(&server, &remote::RemoteServer::timeProposalChanged, this, &PhoneTime::changed);
+}
+
+std::optional<settings::TimeProposalInfo> PhoneTime::current() const {
+    const auto p = server_ ? server_->timeProposal() : std::nullopt;
+    if (!p) return std::nullopt;
+    settings::TimeProposalInfo i;
+    i.id = p->id;
+    i.deviceName = p->deviceName;
+    i.offsetMs = p->offsetMs;
+    i.proposedWall = time_.zone().wallAt(p->proposedUtc);
+    i.currentWall = time_.read().wall;
+    return i;
+}
+
+common::Status PhoneTime::confirm(std::uint64_t id) {
+    if (!server_) return common::Status::failure("time.no_pending_proposal", "the phone remote has stopped");
+    const common::Status s = server_->confirmTimeProposal(id);
+    if (s.ok()) onApplied_();
+    return s;
+}
+
+void PhoneTime::decline(std::uint64_t id) {
+    if (server_) server_->declineTimeProposal(id);
+}
+
+// --- server ---------------------------------------------------------------------------------------------------------------------------
+
+PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObject* parent)
+    : QObject(parent), d_(deps), controller_(deps.controller), cities_(deps.contentDir + QStringLiteral("/data/cities.json"), deps.host->logger) {
+    shell::FeatureHost& h = *d_.host;
+    const remote::RemoteDeps rd{h.state, h.secrets, h.config, *d_.library, cities_, *d_.time, *this, security::systemRandom()};
+    server_ = std::make_unique<remote::RemoteServer>(rd, std::move(options));
+    pairing_ = new PhonePairing(*server_, this);
+    time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);
+    connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
+    if (controller_) {
+        // What the phone shows of the wall. Not the clock and the countdown: the phone runs its own from serverTimeUtcMs.
+        connect(controller_, &wall::WallController::changed, this, [this](unsigned groups) {
+            if (groups & (wall::kGroupMasthead | wall::kGroupDates | wall::kGroupNextBlock | wall::kGroupRow | wall::kGroupLook)) server_->refreshDashboard();
+        });
+    }
+}
+
+PhoneRemote::~PhoneRemote() { stop(); }
+
+void PhoneRemote::start() {
+    (void)server_->start();   // a failure is in the log, shows as "stopped" on the pairing screen and is tried again
+    shell::MainWindow& w = d_.host->window;
+    if (auto* hub = w.findChild<pairing::PairingHub*>()) hub->setBackend(pairing_);
+    if (auto* hub = w.findChild<settings::SettingsHub*>()) {
+        hub->setTimeProposalBackend(time_);
+        hub->services.connectedDevices = [s = QPointer<remote::RemoteServer>(server_.get())] { return s ? s->connectedDevices() : QSet<QString>(); };
+    }
+}
+
+void PhoneRemote::stop() { server_->stop(); }
+
+bool PhoneRemote::inputs(DashboardInputs* in) const {
+    if (!controller_) return false;
+    in->config = &d_.host->config.config();
+    in->data = &controller_->data();
+    in->calendar = controller_->context().calendar;
+    in->now = d_.time->read();
+    in->zone = &d_.time->zone();
+    in->cityId = cities_.cityAt(in->config->location.lat, in->config->location.lng);
+    return true;
+}
+
+QJsonObject PhoneRemote::dashboard() const {
+    DashboardInputs in;
+    return inputs(&in) ? phoneDashboard(in) : QJsonObject();
+}
+
+std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
+    DashboardInputs in;
+    return inputs(&in) ? correctionMonth(in) : std::nullopt;
+}
+
+bool PhoneRemote::acceptsRemoteChanges() const { return !d_.host->overlays().isOpen(QString::fromLatin1(shell::ids::kOnboarding)); }
+
+void PhoneRemote::tellAboutEviction(const QString& deviceName) {
+    shell::ToastSpec t;
+    t.key = QStringLiteral("phone-evicted");
+    t.title = strings::evictedTitle(deviceName);
+    t.hint = strings::evictedHint();
+    t.durationMs = 20000;
+    d_.host->toasts().post(t);
+}
+
+// --- WallClock ------------------------------------------------------------------------------------------------------------------------
+
+common::ClockReading WallClock::read() const {
+    time::TimeSource* s = source_();
+    if (!s) return os_.read();
+    const time::TimeReading r = s->read();
+    common::ClockReading out;
+    out.utc = r.utc;
+    out.wall = r.wall;
+    out.osOffsetSeconds = r.zoneOffsetSeconds;
+    return out;
+}
+
+}  // namespace mithnah::integration

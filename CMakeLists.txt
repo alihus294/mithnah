@@ -10,7 +10,7 @@ include(MithnahModules)
 option(MITHNAH_BUILD_TESTS "Build the unit tests (ctest)" ON)
 option(MITHNAH_SANITIZE "Build own code with AddressSanitizer + UndefinedBehaviorSanitizer (Linux only)" OFF)
 
-find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Gui Widgets Network WebSockets)   # the last two: the phone remote, linked by app/integration
 if(MITHNAH_BUILD_TESTS)
   find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
   enable_testing()
