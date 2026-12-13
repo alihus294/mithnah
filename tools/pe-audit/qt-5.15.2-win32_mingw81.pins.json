@@ -9,6 +9,13 @@
    "sha1": "13fa4c0b8ba43e915e7122247411f14c97d12c8c"
   },
   {
+   "package": "qt.qt5.5152.win32_mingw81 qtwebsockets (Qt5WebSockets.dll, the phone remote; added 2026-12-13 after 7-INT commit 2)",
+   "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt5_5152/qt.qt5.5152.win32_mingw81/5.15.2-0-202011130602qtwebsockets-Windows-Windows_7-Mingw-Windows-Windows_7-X86.7z",
+   "file": "5.15.2-0-202011130602qtwebsockets-Windows-Windows_7-Mingw-Windows-Windows_7-X86.7z",
+   "sha256": "d9cf543952c0b63e7db775ec805d44db6caaf1c4370168cce2df94d1f278769e",
+   "sha1": "61b77ceb1bdf1b89b7ce38a55b34419114172cce"
+  },
+  {
    "package": "qt.qt5.5152.win32_mingw81 MinGW runtime DLLs",
    "url": "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt5_5152/qt.qt5.5152.win32_mingw81/5.15.2-0-202011130602i686-8.1.0-release-posix-dwarf-rt_v6-rev0-runtime.7z",
    "file": "5.15.2-0-202011130602i686-8.1.0-release-posix-dwarf-rt_v6-rev0-runtime.7z",
