@@ -346,6 +346,7 @@ jobs:
           python -m pip install --disable-pip-version-check pefile==2024.8.26
 
       - name: Configure + build (W2 flags)
+        id: build
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
@@ -357,6 +358,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: W2 - compile floor on EVERY translation unit (derived from compile_commands.json, no hard-coded list)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           $cc = Get-Content build/compile_commands.json -Raw | ConvertFrom-Json
@@ -381,12 +383,14 @@ jobs:
           "W2 PASS: all $n compile commands carry [$($platform -join ' ')] (+ [$($warn -join ' ')] outside core/third_party and app/third_party)"
 
       - name: W2 - PE headers of every built executable are exactly Windows 7 (OS/subsystem 6.1, i386, DEP, ASLR)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
 
       - name: ctest - the FULL suite (unit tests, font engine probe and app smoke on the real windows platform plugin)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # A failed test must not hide the stage, installer and lifecycle results of the same run: the job goes on, and its LAST step fails it.
         id: ctest
         continue-on-error: true
@@ -410,10 +414,12 @@ jobs:
           if (Test-Path build/tests/unit/app_smoke) { Copy-Item build/tests/unit/app_smoke out-ci/app_smoke -Recurse }
 
       - name: 'No platform libm in core/prayer (MinGW 8.1 nm on the COFF archives, ruling 11) + negative control'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: bash tools/ci/nolibm_check.sh build
 
       - name: 'PBKDF2 timing of the shipped 120000 iterations on the 32-bit build (ruling 12: target <= 500 ms uncapped; reports, warns above the target)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: powershell
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
@@ -421,6 +427,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Content pack (the same pack release.yml ships)
+        id: pack
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tools/content/requirements.txt
@@ -429,17 +437,21 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Stage - tools/ci/stage.ps1 (launcher.exe + app\ with windeployqt, pruned plugin folders, MinGW runtime, content pack)
+        id: stage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.pack.outcome == 'success' }}
         shell: pwsh
         run: |
           .\tools\ci\stage.ps1 -BuildDir build -StageDir stage -ContentPack content.pack
 
       - name: 'Staged tree check - every file the app needs is there (programs, Qt/MinGW, content pack, content/data, content/tz, licence notices), content identical to the source - tools/ci/check_stage.py'
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: |
           python tools/ci/check_stage.py stage --pack content.pack --pe-imports
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Font engine probe against the staged Qt DLLs (FreeType, hinting none; no Qt private API in the shipped exe)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
@@ -456,6 +468,7 @@ jobs:
           if (-not ($out | Select-String -Pattern 'engine=Freetype hinting=none platform=windows' -Quiet)) { throw "probe did not report engine=Freetype hinting=none platform=windows" }
 
       - name: Launcher forwards arguments and the app's exit code (staged tree)
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
@@ -471,6 +484,7 @@ jobs:
           Remove-Item -Recurse -Force stage-run
 
       - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out-ci | Out-Null
@@ -478,16 +492,20 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
       - name: W3 - PE audit of the staged tree
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: python tools/pe-audit/audit.py stage --report out-ci/pe-audit-stage.json
 
       - name: Build installer (NSIS, per-user, lzma solid) - tools/ci/build_installer.ps1
+        id: installer
+        if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
         shell: pwsh
         run: |
           .\tools\ci\build_installer.ps1 -StageDir stage -OutFile Mithnah-setup.exe
           (Get-FileHash Mithnah-setup.exe -Algorithm SHA256).Hash
 
       - name: Footprint regression - install, run, measure, throttle, contention (tools/ci/footprint.ps1)
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
         shell: powershell
         run: |
           .\tools\ci\footprint.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\footprint
@@ -501,6 +519,7 @@ jobs:
           python tools/pe-audit/audit.py "$env:LOCALAPPDATA\Programs\Mithnah" Mithnah-setup.exe --report out-ci/pe-audit-installed.json
 
       - name: 'Installer lifecycle on the runner - install, firewall rule (LocalSubnet), upgrade, upgrade while running, uninstall keeps data, custom folder (tools/ci/installer_lifecycle.ps1)'
+        if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
         shell: powershell
         run: |
           .\tools\ci\installer_lifecycle.ps1 -Installer Mithnah-setup.exe -OutDir out-ci\installer -RequireFirewall
