@@ -42,9 +42,7 @@ add_custom_target(mithnah_int_pack DEPENDS "${MITHNAH_INT_PACK}")
 foreach(_t test_int_app test_int_remote test_int_usb)
   mithnah_add_unit_test(${_t} TIMEOUT 240 LIBRARIES mithnah_app_integration mithnah_app_onboarding mithnah_app_pairing mithnah_app_slideshow
     mithnah_app_settings mithnah_app_tracker)
-  if(_t STREQUAL "test_int_usb" OR _t STREQUAL "test_int_remote")
-    target_sources(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/update/update_test_support.cpp")   # signed test packages (test key A)
-  endif()
+  target_sources(${_t} PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/update/update_test_support.cpp")   # signed test packages (test key A)
   add_dependencies(${_t} mithnah_int_pack)
   set_tests_properties(${_t} PROPERTIES RESOURCE_LOCK mithnah_phone_ports)   # test_int_remote binds 3100-3109; run_installed's wall listens there
   target_include_directories(${_t} PRIVATE "${PROJECT_SOURCE_DIR}")

@@ -280,8 +280,13 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         }
         return in;
     };
-    // never while the operator is being asked something (a USB question, the firewall prompt)
-    d.mayExit = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_; };
+    // Ruling 141 (CR-2 B2): never while the operator is at the wall in anything: an overlay or dialog of any kind (settings, PIN pad, time
+    // confirmation, quit dialog, library, pairing, help, a USB question), the slideshow, or the firewall prompt. Arming and the weekly
+    // restart simply wait for the next quiet moment in the same window.
+    d.mayExit = [this, h] {
+        return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_ && h->overlays().count() == 0 &&
+               !h->state.slideshow().active();
+    };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());

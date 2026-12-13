@@ -41,7 +41,7 @@ struct IntegrationOptions {
     remote::RemoteOptions remote;                   ///< tests: a free port, fixed addresses
     QString installInfo;                            ///< empty: installInfoPath()
     std::function<void(const std::string&)> setCrashLog;   ///< empty: shell::platform::setCrashLogFile
-    /// --test-hooks (ruling 128; main.cpp, command line only): the current pairing code goes to <data>/pairing-code.txt (ruling 116), and a
+    /// --test-hooks (ruling 128; main.cpp, command line only): the current pairing code and the server address go to <data>/test-pairing.json (ruling 116), and a
     /// missing install record counts as "firewall rule present" (ruling 120). Nothing else may read it (test_int_firewall checks the sources).
     bool testHooks = false;
     /// The elevated firewall step of ruling 130 (blocking; run off the UI thread). Empty: firewall_step.h addFirewallRuleNow.

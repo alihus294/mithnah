@@ -5,6 +5,9 @@
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
+#include "integration/update_controller.h"
+#include "update/staging.h"
+#include "../update/update_test_support.h"
 #include "integration/strings_ar.h"
 #include "settings/settings_overlay.h"
 #include "wall/wall_strings.h"
@@ -26,6 +29,62 @@ private slots:
         copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/data"), full_.path() + QStringLiteral("/data"));
         copyTree(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), full_.path() + QStringLiteral("/tz"));
         QVERIFY(QFile::copy(QStringLiteral(MITHNAH_INT_PACK), full_.filePath(QStringLiteral("content.pack"))));
+    }
+
+    /// Ruling 141 (CR-2 B2): the weekly restart and the arming wait while anything is open at the wall; with nothing open the same
+    /// quiet moment goes ahead.
+    void noRestartWhileTheOperatorIsAtTheWall_data() {
+        QTest::addColumn<QString>("screen");
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("nothing open: weekly restart") << QString() << false;
+        QTest::newRow("nothing open: staged update") << QString() << true;
+        for (const char* id : {shell::ids::kSettings, shell::ids::kLibrary, shell::ids::kPairing, shell::ids::kTracker, shell::ids::kQuit}) {
+            QTest::newRow(qPrintable(QStringLiteral("%1: weekly restart").arg(QLatin1String(id)))) << QString::fromLatin1(id) << false;
+            QTest::newRow(qPrintable(QStringLiteral("%1: staged update").arg(QLatin1String(id)))) << QString::fromLatin1(id) << true;
+        }
+    }
+    void noRestartWhileTheOperatorIsAtTheWall() {
+        QFETCH(QString, screen);
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        seedConfig(data.path());
+        if (staged) {
+            const QByteArray exe("new mithnah.exe");
+            const QString mup = install.filePath(QStringLiteral("p.mup"));
+            update::test::writePackage(mup, update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)}),
+                                       {{QStringLiteral("app/mithnah.exe"), exe}});
+            update::VerifyContext ctx;
+            ctx.trusted = update::test::trustA();
+            ctx.installed = currentVersion();
+            QVERIFY(QDir().mkpath(install.filePath(QStringLiteral("update"))));
+            QVERIFY(update::stagePackage(mup, ctx, install.filePath(QStringLiteral("update"))).ok());
+        }
+        App::Options o = App::defaults();
+        o.now = kNow + 52200000;   // 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
+        o.integration.update.installRoot = install.path();
+        o.integration.update.trusted = update::test::trustA();
+        o.integration.update.monotonicMs = [staged] { return staged ? std::int64_t(1000) : std::int64_t(8) * 86400000; };   // the run's own uptime
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (!screen.isEmpty()) {
+            if (screen == QLatin1String(shell::ids::kQuit)) a.win().requestQuit();
+            else QVERIFY(a.win().overlays()->open(screen));
+            QVERIFY(a.win().overlays()->isOpen(screen));
+        }
+        a.integration->updates()->tick();
+        const int code = staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart;
+        if (screen.isEmpty()) {
+            QCOMPARE(a.exits, std::vector<int>{code});
+            return;
+        }
+        QCOMPARE(a.exits, std::vector<int>());
+        QVERIFY(!QFile::exists(install.filePath(QStringLiteral("update/armed"))));
+        // closed again, the same window goes ahead at the next tick
+        a.win().overlays()->closeTop();
+        QTRY_COMPARE(a.win().overlays()->count(), 0);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{code});
     }
 
     /// Ruling 110: the restore marker shows on the wall at the start and is looked at again whenever the settings close.
