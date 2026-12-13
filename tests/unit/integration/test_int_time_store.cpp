@@ -15,6 +15,7 @@ using Op = MemoryFileOps::Op;
 
 namespace {
 const QString kPath = QStringLiteral("/data/time.json");
+const QString kLastGood = kPath + QStringLiteral(".last-good");
 constexpr std::int64_t kT0 = 1797000000000LL;
 constexpr common::UtcMs kBuild{1796000000000LL};
 
@@ -100,6 +101,62 @@ private slots:
         r.fs.injectFailure(Op::Create, QString(), storage::kErrNoSpace, 1);
         QVERIFY(!store.setCorrectionMs(600000).ok());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
+    }
+
+    // Ruling 77: last-good can be neither read nor replaced, or only not replaced. Corrections and stamps are saved, also after restarts.
+    void aStuckLastGoodStopsNoSave() {
+        for (const bool unreadable : {true, false}) {
+            Rig r;
+            r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":0}");
+            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796800000000,\"correctionMs\":5000}");
+            if (unreadable) r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
+            r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 100000);
+            for (int start = 1; start <= 3; ++start) {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                QCOMPARE(store.correctionMs(), std::int64_t(60000) * (start - 1));
+                r.fs.resetCounters();
+                QVERIFY(store.setCorrectionMs(60000 * start).ok());
+                int waited = 0;
+                for (const int ms : r.fs.pauses()) waited += ms;
+                QVERIFY2(waited <= FileTimeStore::kMaxPauseMs, qPrintable(QString::number(waited)));
+                QVERIFY(store.setLastSeen(common::UtcMs{kT0 + start}).ok());
+                QVERIFY(store.flush().ok());
+                QVERIFY(!store.dirty());
+            }
+            FileTimeStore next(r.df, kPath);
+            QVERIFY(next.load().ok());
+            QCOMPARE(next.lastSeen()->ms, kT0 + 3);
+        }
+    }
+
+    // The main file is damaged or gone as well, and last-good, unreadable, may hold a correction: the hourly stamp never writes over it, a
+    // correction confirmed at the wall does.
+    void anUnreadableLastGoodBesideADamagedMain() {
+        for (const bool missing : {true, false}) {
+            Rig r;
+            if (!missing) r.fs.putDurable(kPath, "garbage");
+            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":600000}");
+            r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(!store.load().ok());
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0}).ok());
+            QVERIFY(!store.flush().ok());
+            QVERIFY(store.loadPending());
+            {
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+                QVERIFY(!store.setCorrectionMs(7000).ok());   // refused: everything as before
+                QCOMPARE(store.correctionMs(), std::int64_t(0));
+                QVERIFY(store.loadPending());
+            }
+            QVERIFY(store.setCorrectionMs(7000).ok());
+            QVERIFY(!store.loadPending());
+            r.fs.clearFailures();
+            FileTimeStore next(r.df, kPath);
+            QVERIFY(next.load().ok());
+            QCOMPARE(next.correctionMs(), std::int64_t(7000));
+            QCOMPARE(next.lastSeen()->ms, kT0);
+        }
     }
 
     void damagedFilesMeanNothingKnown_data() {

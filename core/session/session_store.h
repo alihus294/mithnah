@@ -9,6 +9,11 @@
 // time as they are (also before resume() has looked at them), and no page turn ever drops it. The first write of a run therefore reads
 // the file first; while that read fails for a passing reason (a lock) nothing is written, so the notice cannot get lost.
 //
+// A stuck last-good copy never stops a save (phase 7 ruling 77, as in ConfigStore): it is passed over, logged (event=session.last_good)
+// and tried again by the next save. When the main file is missing or damaged and last-good cannot be read, nobody knows whether a notice was
+// pending: the save goes ahead with the notice ON, unless this run knows better. A needless warning is gone as soon as the operator opens the
+// settings; a lost one hides wrong prayer times.
+//
 // Writes are throttled to one per kSessionWriteIntervalMs: record() writes at once when the last write is at least that old,
 // otherwise it keeps the newest state pending; the app calls flushIfDue() from a timer (msUntilFlushDue() says when) and flush()
 // on a clean exit, so the last page turn inside a throttle window is never lost. Time comes only from the injected Clock.
@@ -36,6 +41,8 @@ inline constexpr int kSessionSchema = 1;
 inline constexpr std::int64_t kSessionWriteIntervalMs = 2000;
 inline constexpr std::int64_t kResumeMaxAgeMs = 30LL * 60 * 1000;
 inline constexpr int kDeckIdMaxChars = 200;
+/// The retry pauses of one save in total (it runs on the UI thread).
+inline constexpr int kMaxSessionPauseMs = 250;
 
 struct ResumePoint {
     QString deckId;
@@ -90,6 +97,9 @@ private:
     common::Status writeNow();
     /// Takes over what the file holds and this run has not replaced yet. Fails only for a reason that may pass.
     common::Status readSaved();
+    /// The last readSaved() failed only because of last-good: the main file is missing or damaged.
+    bool onlyLastGoodUnread_ = false;
+    QString lastGoodIssue_;  ///< as last logged
 
     storage::DurableFiles& files_;
     QString path_;

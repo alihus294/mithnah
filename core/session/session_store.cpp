@@ -74,8 +74,14 @@ common::Status SessionStore::readSaved() {
     if (savedRead_) return common::Status();
     storage::ReadOptions once;
     once.retry = storage::RetryPolicy::noWait();
+    QString mainIssue;
+    once.mainIssue = &mainIssue;
     const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SessionStore::judge, once);
-    if (!r.ok() && r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt) return r.error();
+    onlyLastGoodUnread_ = false;
+    if (!r.ok() && r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt) {
+        onlyLastGoodUnread_ = mainIssue == QLatin1String(storage::kErrNotFound) || mainIssue == QLatin1String(storage::kErrCorrupt);
+        return r.error();
+    }
     savedRead_ = true;
     const std::optional<Parsed> p = r.ok() && !r.value().readOnly ? parse(r.value().bytes, nullptr) : std::nullopt;
     if (!p) return common::Status();
@@ -102,7 +108,9 @@ common::Status SessionStore::setRestoreNotice(bool pending) {
 
 common::Status SessionStore::writeNow() {
     const std::int64_t now = clock_.nowUtc().ms;
-    if (const common::Status s = readSaved(); !s.ok()) {
+    if (const common::Status s = readSaved(); !s.ok() && onlyLastGoodUnread_) {
+        if (!restoreNotice_) restoreNotice_ = true;  // file comment
+    } else if (!s.ok()) {
         lastWriteUtcMs_ = now;
         qCWarning(lcSession).noquote().nospace() << "event=session.write result=postponed reason=" << s.error().code.c_str();
         return s;
@@ -115,9 +123,19 @@ common::Status SessionStore::writeNow() {
     if (restoreNotice_.value_or(false)) o.insert(QStringLiteral("restoreNotice"), true);
     // The attempt counts for the throttle even when it fails, so a failing disk is not hammered on every page turn.
     lastWriteUtcMs_ = now;
-    const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &SessionStore::judge);
+    storage::PauseBudget budget{kMaxSessionPauseMs};
+    storage::RetryPolicy retry;
+    retry.budget = &budget;
+    QString issue;
+    const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &SessionStore::judge, retry,
+                                                 storage::StuckLastGood::Skip, &issue);
+    if (issue != lastGoodIssue_ && (s.ok() || !issue.isEmpty())) {
+        lastGoodIssue_ = issue;
+        qCWarning(lcSession).noquote().nospace() << "event=session.last_good result=" << (issue.isEmpty() ? "ok" : "stuck") << " code=" << issue;
+    }
     if (s.ok()) {
         pending_ = false;
+        savedRead_ = true;  // this run owns the file now, also when last-good was never read
     } else {
         qCWarning(lcSession).noquote().nospace() << "event=session.write result=failed reason=" << s.error().code.c_str();
     }

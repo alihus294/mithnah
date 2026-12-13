@@ -75,9 +75,15 @@ common::Status FileTimeStore::load() {
     storage::PauseBudget budget{kMaxPauseMs};
     storage::ReadOptions options;
     options.retry = within(budget);
+    QString mainIssue;
+    options.mainIssue = &mainIssue;
+    onlyLastGoodUnread_ = false;
     const auto r = files_.readDurable(path_, &FileTimeStore::judge, options);
     if (!r.ok()) {
-        if (r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt) return r.error();
+        if (r.error().code != storage::kErrNotFound && r.error().code != storage::kErrCorrupt) {
+            onlyLastGoodUnread_ = mainIssue == QLatin1String(storage::kErrNotFound) || mainIssue == QLatin1String(storage::kErrCorrupt);
+            return r.error();
+        }
         if (r.error().code == storage::kErrCorrupt) qCWarning(lcTime) << "event=time_store.load result=corrupt";
         loadPending_ = false;
         return {};
@@ -105,7 +111,13 @@ common::Status FileTimeStore::write() {
     o.insert(QStringLiteral("lastSeenUtcMs"), lastSeen_ ? QJsonValue(static_cast<double>(lastSeen_->ms)) : QJsonValue(QJsonValue::Null));
     o.insert(QStringLiteral("correctionMs"), static_cast<double>(correctionMs_));
     storage::PauseBudget budget{kMaxPauseMs};
-    const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &FileTimeStore::judge, within(budget));
+    QString issue;
+    const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &FileTimeStore::judge, within(budget),
+                                                 storage::StuckLastGood::Skip, &issue);
+    if (issue != lastGoodIssue_ && (s.ok() || !issue.isEmpty())) {
+        lastGoodIssue_ = issue;
+        qCWarning(lcTime).noquote().nospace() << "event=time_store.last_good result=" << (issue.isEmpty() ? "ok" : "stuck") << " code=" << issue;
+    }
     if (s.ok()) dirty_ = false;
     else qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=failed reason=" << s.error().code.c_str();
     return s;
@@ -126,12 +138,18 @@ common::Status FileTimeStore::setLastSeen(common::UtcMs t) {
 
 common::Status FileTimeStore::setCorrectionMs(std::int64_t ms) {
     if (loadPending_) {
-        if (const common::Status s = load(); !s.ok()) return s;   // before taking `ms`: a late load would overwrite it
+        // before taking `ms`: a late load would overwrite it
+        if (const common::Status s = load(); !s.ok() && !onlyLastGoodUnread_) return s;
     }
     const std::int64_t before = correctionMs_;
+    const bool pendingBefore = loadPending_;
+    loadPending_ = false;  // `ms` takes the place of whatever an unreadable last-good holds
     correctionMs_ = ms;
     const common::Status s = write();
-    if (!s.ok()) correctionMs_ = before;
+    if (!s.ok()) {
+        correctionMs_ = before;
+        loadPending_ = pendingBefore;
+    }
     return s;
 }
 

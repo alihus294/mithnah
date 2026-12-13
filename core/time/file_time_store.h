@@ -11,6 +11,10 @@
 // load() never blocks the app: missing or damaged file = nothing known; written by a newer app = used as "nothing known" and never
 // replaced; unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
 // correction cannot be lost to an antivirus lock.
+//
+// A stuck last-good copy never stops a save (phase 7 ruling 77, as in ConfigStore): it is passed over, logged (event=time_store.last_good)
+// and tried again by the next save. When the main file is missing or damaged and last-good cannot be read, last-good may hold a confirmed
+// correction: stamps wait for it (loadPending() stays true), a correction confirmed now replaces it and is written at once.
 #pragma once
 
 #include <QByteArray>
@@ -49,6 +53,8 @@ private:
     std::optional<common::UtcMs> lastSeen_;
     std::int64_t correctionMs_ = 0;
     bool loadPending_ = true;
+    bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged
+    QString lastGoodIssue_;            ///< as last logged
     bool readOnly_ = false;
     bool dirty_ = false;
 };
