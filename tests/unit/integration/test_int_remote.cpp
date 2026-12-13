@@ -836,6 +836,35 @@ private slots:
         QVERIFY(second.schemaErrors.isEmpty());
     }
 
+    /// CR-2d: when the wall cannot show the question (another place-confirm holds its place), the overlay is not kept (the manager deletes
+    /// it) and the phone hears "failed" (busy) at once; nothing is pending, nothing saved, and the other prompt is left alone.
+    void aQuestionTheWallCannotShowFailsAtOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto* other = new place_confirm::ConfirmOverlay(a.rt->host(), place_confirm::Card(), place_confirm::DefaultFocus::No);
+        QCOMPARE(ov.open(other), static_cast<shell::Overlay*>(other));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const config::Location from = a.rt->config().config().location;
+        const auto confirmWidgets = [] {   // every live ConfirmOverlay, parented or not
+            int n = 0;
+            for (QWidget* w : QApplication::allWidgets()) n += qobject_cast<place_confirm::ConfirmOverlay*>(w) ? 1 : 0;
+            return n;
+        };
+        const int before = confirmWidgets();
+        QCOMPARE(phone.ask(QStringLiteral("location.setCoords"), {{"lat", from.lat + 0.01}, {"lng", from.lng}, {"source", "manual"}}), QStringLiteral("ack"));
+        QTRY_COMPARE(phone.last(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("failed"));
+        QCOMPARE(phone.last(QStringLiteral("location.decided")).value(QStringLiteral("code")).toString(), QStringLiteral("busy"));
+        QVERIFY(!a.integration->phone()->server().locationProposal());
+        QCOMPARE(placeConfirm(a), other);
+        QTRY_COMPARE(confirmWidgets(), before);   // the refused one is gone (no leak)
+        QCOMPARE(a.rt->config().config().location.lat, from.lat);
+        QVERIFY(phone.schemaErrors.isEmpty());
+    }
+
     /// Ruling 202 with 146: while the prompt is up nothing at the wall closes for idle time, not even the panel under it; a newer proposal
     /// replaces the card (focus back on «لا»); when the server ends it (here: the phone is removed) the prompt goes without a decline.
     void noIdleCloseWhileAPhoneLocationIsAsked() {

@@ -725,6 +725,7 @@ void RemoteServer::closeDevice(const QString& deviceId, const char* reason) {
 void RemoteServer::onDeviceRemoved(const QString& deviceId) {
     if (pendingLocation_ && pendingLocation_->deviceId == deviceId) endLocationProposal(nullptr);   // nobody left to answer it for
     locationQuietUntil_.remove(deviceId);
+    locationChain_.remove(deviceId);
     if (deviceId == forgetting_) return;  // cmdDeviceForget sends its ack first, then closes them (same turn)
     closeDevice(deviceId, "revoked");
 }
@@ -798,7 +799,11 @@ void RemoteServer::endLocationProposal(const char* outcome, const char* code) {
     pendingLocation_.reset();
     if (outcome != nullptr) {
         const QByteArray o(outcome);
-        if (o == "declined" || o == "expired") locationQuietUntil_.insert(deviceId, now() + options_.limits.locationQuietMs);
+        if (o == "declined") locationQuietUntil_.insert(deviceId, now() + options_.limits.locationQuietMs);
+        if (o == "expired") {   // the whole chain: phones taking turns cannot bring the question straight back (CR-2d)
+            locationChain_.insert(deviceId);
+            for (const QString& d : qAsConst(locationChain_)) locationQuietUntil_.insert(d, now() + options_.limits.locationQuietMs);
+        }
         QJsonObject p;
         p.insert(QStringLiteral("outcome"), QLatin1String(outcome));
         if (code != nullptr) p.insert(QStringLiteral("code"), QLatin1String(code));
@@ -809,6 +814,7 @@ void RemoteServer::endLocationProposal(const char* outcome, const char* code) {
         }
         qCInfo(lcRemote).noquote().nospace() << "event=location.decided device=" << deviceId << " outcome=" << outcome;
     }
+    if (outcome == nullptr || QByteArray(outcome) != "replaced") locationChain_.clear();
     emit locationProposalChanged();
 }
 
@@ -836,6 +842,11 @@ common::Result<bool> RemoteServer::confirmLocationProposal(quint64 id) {
 void RemoteServer::declineLocationProposal(quint64 id) {
     if (!pendingLocation_ || pendingLocation_->id != id) return;
     endLocationProposal("declined");
+}
+
+void RemoteServer::failLocationProposal(quint64 id) {
+    if (!pendingLocation_ || pendingLocation_->id != id) return;
+    endLocationProposal("failed", codeName(ErrorCode::Busy));
 }
 
 void RemoteServer::tick() {

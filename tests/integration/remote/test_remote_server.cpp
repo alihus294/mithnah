@@ -680,7 +680,13 @@ private slots:
         w->advance(60000 - elapsed);
         QVERIFY(!w->server().locationProposal());
         const Paired& last = holder == p.deviceId ? p : other;
+        const Paired& earlier = holder == p.deviceId ? other : p;
         QCOMPARE(outcome(last.phone->ask(QStringLiteral("location.setCoords"), point(98))), QStringLiteral("suppressed"));
+        // CR-2d: every phone of the chain is quiet, not only the last one, so the other cannot bring the question straight back
+        QCOMPARE(outcome(earlier.phone->ask(QStringLiteral("location.setCoords"), point(97))), QStringLiteral("suppressed"));
+        QVERIFY(!w->server().locationProposal());
+        w->advance(60000);
+        QCOMPARE(outcome(earlier.phone->ask(QStringLiteral("location.setCoords"), point(96))), QStringLiteral("wall_confirm"));
         QVERIFY(p.phone->schemaErrors.isEmpty());
         QVERIFY(other.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);

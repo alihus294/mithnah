@@ -224,7 +224,14 @@ void PhoneRemote::showLocationProposal() {
     });
     connect(overlay, &place_confirm::ConfirmOverlay::declined, this, [this] { server_->declineLocationProposal(confirmId_); });
     confirm_ = overlay;
-    if (!h.overlays().open(overlay)) confirm_.clear();
+    // The manager owns the overlay from here and deletes it itself when it does not take it (refused, or another place-confirm is already
+    // up): then nobody can answer at the wall, so the phone hears "failed" (busy) at once instead of waiting 60 s.
+    if (h.overlays().open(overlay) != overlay) {
+        confirm_.clear();
+        const quint64 id = confirmId_;
+        confirmId_ = 0;
+        server_->failLocationProposal(id);
+    }
 }
 
 void PhoneRemote::tellAboutEviction(const QString& deviceName) {

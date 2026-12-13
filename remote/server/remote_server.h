@@ -127,6 +127,8 @@ public:
     /// proposing phone is told (`location.decided`).
     common::Result<bool> confirmLocationProposal(quint64 id);
     void declineLocationProposal(quint64 id);
+    /// The wall could not show the question (another prompt held its place): the proposing phone hears `failed` with `busy`, nothing changes.
+    void failLocationProposal(quint64 id);
 
     // --- state ---------------------------------------------------------------------------------------------------------------------------------
     /// Rebuilds the dashboard and, when it differs from the last one, gives it a revision and pushes it.
@@ -344,6 +346,7 @@ private:
     std::optional<PendingLocation> pendingLocation_;
     quint64 nextLocationId_ = 1;
     QHash<QString, qint64> locationQuietUntil_;   ///< device -> monotonic ms until which its coordinates are `suppressed`
+    QSet<QString> locationChain_;                 ///< every device that proposed since the pending chain began (all go quiet at its expiry)
     QTimer locationProposalTimer_;
     int clockChanges_ = 0;             ///< part of the dashboard fingerprint: a confirmed time must reach the phones
 };

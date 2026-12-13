@@ -428,6 +428,8 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     // by one phone or several taking turns, keeps a question on the wall; at that deadline the device holding it is quiet as after a decline.
     std::optional<qint64> keptSince;
     if (pendingLocation_) keptSince = pendingLocation_->receivedMs;
+    else locationChain_.clear();
+    locationChain_.insert(c.deviceId);
     if (pendingLocation_) endLocationProposal("replaced");
     PendingLocation p;
     p.id = nextLocationId_++;
