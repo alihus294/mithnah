@@ -1,0 +1,15 @@
+{
+  "_what": "THE one source of the Windows firewall rule of the phone remote (PHASE7-RULINGS-1 ruling 8, PHASE7-RULINGS-2 ruling 130). Edit only this file, then run: python3 packaging/nsis/gen_firewall.py. It writes firewall.nsh (read by mithnah.nsi) and firewall_rule.h (read by the app); tools/ci/test/test_nsis_firewall.py fails when either differs from what this file produces, when mithnah.nsi spells a netsh/cmd command itself, or when a line gets too long for NSIS (1024 characters, cut silently).",
+  "rule_name": "Mithnah remote (local network)",
+  "description": "Mithnah phone remote on the local network only",
+  "programs": ["app\\mithnah.exe", "app.old\\mithnah.exe"],
+  "templates": {
+    "_placeholders": "{SYSDIR} = the Windows system folder (NSIS $SYSDIR; the app: GetSystemDirectoryW), no trailing backslash. {INSTDIR} = the install folder (the one holding launcher.exe and app\\), no trailing backslash. {PROGRAMS}, {RULE}, {DESC}, {COUNTFILE} are filled in by the generator; a header or .nsh never contains them.",
+    "add_line": "for %p in ({PROGRAMS}) do (\"{SYSDIR}\\netsh.exe\" advfirewall firewall delete rule name=\"{RULE}\" program=%p >nul 2>&1 & \"{SYSDIR}\\netsh.exe\" advfirewall firewall add rule name=\"{RULE}\" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description=\"{DESC}\")",
+    "delete_line": "for %p in ({PROGRAMS}) do \"{SYSDIR}\\netsh.exe\" advfirewall firewall delete rule name=\"{RULE}\" program=%p >nul 2>&1",
+    "confirm_args": "/c \"\"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\find.exe\" /c \"{RULE}\" | \"{SYSDIR}\\findstr.exe\" /r \"^[2-9] ^[1-9][0-9]\"\"",
+    "count_args": "/c \"\"{SYSDIR}\\netsh.exe\" advfirewall firewall show rule name=\"{RULE}\" verbose | \"{SYSDIR}\\find.exe\" /c \"{RULE}\" >\"{COUNTFILE}\"\""
+  },
+  "nsis_countfile": "$TEMP\\mithnah-fw-count.txt",
+  "nsis_max_strlen": 1024
+}

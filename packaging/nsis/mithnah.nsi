@@ -57,7 +57,8 @@ Unicode true
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Mithnah"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
-!define FW_RULE "Mithnah remote (local network)"
+; FW_RULE and the netsh/cmd command lines of the firewall step: ONE source, packaging/nsis/firewall.json (the app reads it too, ruling 130)
+!include "firewall.nsh"
 ; Written into the install folder before anything else is touched; its presence is what makes a non-empty folder "ours" on the next run.
 !define MARKER ".mithnah-install"
 
@@ -227,7 +228,7 @@ Function AddFirewallRule
   ; characters with the default install folder (the single-rule version was ~510). This form is ~540 with the default folder and ~840 with a
   ; 200-character one (tools/ci/test/test_nsis_firewall.py expands it and fails above 1000). cmd strips the outer pair of quotes (/c "..."), %p keeps
   ; the quotes of its set item, so program=%p is program="<path>". In command-line mode cmd leaves an unmatched %p as it is.
-  StrCpy $0 'for %p in ("$INSTDIR\app\mithnah.exe" "$INSTDIR\app.old\mithnah.exe") do ("$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program=%p >nul 2>&1 & "$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow enable=yes profile=any protocol=TCP remoteip=LocalSubnet program=%p description="Mithnah phone remote on the local network only")'
+  StrCpy $0 '${FW_ADD_LINE}'
   StrCpy $0 '"$0"'
   StrLen $FwCmdLen $0
   Call RunElevatedCmd
@@ -252,13 +253,13 @@ Function ConfirmFirewallRules
   ; came back as 0 - nsExec runs IsTextUnicode over the captured bytes, and a very short "2" + CRLF can be taken for UTF-16, so no output of a child may be parsed):
   ; find /c counts the lines of netsh's listing that hold our (ASCII, never localized) rule name = how many rules exist, findstr succeeds (exit 0) only
   ; when that number starts with 2-9 or has two digits (2, 3 ... 9, 10 ...), i.e. at least two rules. The exit code of a pipeline is the last command's.
-  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}" | "$SYSDIR\findstr.exe" /r "^[2-9] ^[1-9][0-9]""'
+  StrCpy $0 '"$SYSDIR\cmd.exe" ${FW_CONFIRM_ARGS}'
   nsExec::Exec '$0'
   Pop $1
   StrCpy $FwShowExit $1
   ; Diagnostics ONLY (never decides): the same count written to a file and read back with FileRead (no pipe capture involved), for install-info.ini.
   Delete "$TEMP\mithnah-fw-count.txt"
-  StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}" >"$TEMP\mithnah-fw-count.txt""'
+  StrCpy $0 '"$SYSDIR\cmd.exe" ${FW_COUNT_ARGS}'
   nsExec::Exec '$0'
   Pop $2
   StrCpy $FwShowCount "-"
@@ -438,7 +439,7 @@ SectionEnd
 
 Function un.RemoveFirewallRule
   ; both rules (app\ and app.old\) in one elevated command line, same loop form as AddFirewallRule (string length: see there)
-  StrCpy $0 'for %p in ("$INSTDIR\app\mithnah.exe" "$INSTDIR\app.old\mithnah.exe") do "$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FW_RULE}" program=%p >nul 2>&1'
+  StrCpy $0 '${FW_DELETE_LINE}'
   StrCpy $0 '"$0"'
   Call un.RunElevatedCmd
 FunctionEnd
