@@ -445,6 +445,7 @@ QVector<Row> SettingsModel::rows(Tab tab) const {
                 r.kind = RowKind::Clock;
                 r.label = clockDateText(clock_->wall);
                 r.value = clockTimeText(clock_->wall);
+                r.compact = clock_->warnings != 0;
                 out.push_back(r);
                 if (clock_->warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) {
                     info(QStringLiteral("time.warn"), QString(), QString(), str(Str::TimeWarnOld));

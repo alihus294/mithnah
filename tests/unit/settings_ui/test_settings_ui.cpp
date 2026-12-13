@@ -1576,6 +1576,8 @@ private slots:
             const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
             QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
             QVERIFY2(!s->rowRect(QStringLiteral("time.fix2")).isEmpty(), "the second step exists from the start: nothing is hidden behind a button");
+            QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix2")).topLeft()),
+                     qPrintable(QStringLiteral("%1x%2: step 2 does not even start on screen before any scrolling").arg(size.width()).arg(size.height())));
             QCOMPARE(no.top(), yes.top());                 // one line
             QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
             QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");

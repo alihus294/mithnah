@@ -24,6 +24,8 @@ constexpr int kStepFlushMs = 400;
 // stacked marks), so that the question, the yes button and the steps to fix the Windows clock all fit under it at 1280x720.
 constexpr int kClockDateBox = 54;
 constexpr int kClockTimeBox = 120;
+constexpr int kClockDateBoxCompact = 44;   // with a warning the clock is smaller: the question, both buttons and both steps must fit at 1280x720
+constexpr int kClockTimeBoxCompact = 72;
 
 Str tabLabel(Tab t) {
     switch (t) {
@@ -533,7 +535,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     const int pad = look.px(8);
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
-        case RowKind::Clock: return look.px(kClockDateBox) + look.px(kClockTimeBox) + pad * 3;
+        case RowKind::Clock: return look.px(row.compact ? kClockDateBoxCompact : kClockDateBox) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) + pad * 3;
         case RowKind::Info:
             if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
             return labelP + pad * 2;
@@ -643,7 +645,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     for (int i = 0; i < kTabCount; ++i) {
         const bool sel = static_cast<int>(tab_) == i;
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(sel ? look.pal.accentBright : look.pal.hairline, sel ? 3 : 1));
+        // the selected tab is told by its fill; the gold border is the focus mark and belongs to the focused row alone (ruling 207's idea)
+        p.setPen(QPen(look.pal.hairline, 1));
         p.setBrush(sel ? look.pal.primaryDeep : look.pal.bgSurface);
         p.drawRoundedRect(l.tabs[i].adjusted(3, 0, -3, 0), look.m.px(theme::radius::kMd), look.m.px(theme::radius::kMd));
         kit::drawLine(&p, l.tabs[i], str(tabLabel(static_cast<Tab>(i))), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
@@ -667,9 +670,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         }
         if (row.kind == RowKind::Clock) {
             // the date and the time of this PC, large enough to read from a few steps away
-            const int dateH = look.px(kClockDateBox);
+            const int dateH = look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);
             kit::drawLine(&p, QRect(r.left(), r.top() + pad, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
-            kit::drawLine(&p, QRect(r.left(), r.top() + pad * 2 + dateH, r.width(), r.height() - dateH - pad * 3), row.value, kit::style(look, 88, look.pal.accentBright, Qt::AlignHCenter));
+            kit::drawLine(&p, QRect(r.left(), r.top() + pad * 2 + dateH, r.width(), r.height() - dateH - pad * 3), row.value, kit::style(look, row.compact ? 58 : 88, look.pal.accentBright, Qt::AlignHCenter));
             continue;
         }
         if (row.kind == RowKind::Info) {

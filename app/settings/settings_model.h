@@ -46,6 +46,7 @@ struct Row {
     int step = 0, min = 0, max = 0;  ///< Stepper
     bool enabled = true;
     bool danger = false;
+    bool compact = false;   ///< a Clock row drawn smaller, so a warning screen keeps its questions and steps on screen (ruling 206)
     bool half = false;   ///< an Action that shares its line with the next half row (two buttons side by side; the first at the right)
     bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };
