@@ -748,7 +748,7 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONUTF8: '1'
-      ACCEPTANCE_REQUIRE_ALL: '0'
+      ACCEPTANCE_REQUIRE_ALL: '1'   # ruling 159: a stage that waits or is not run is not done (ruling 140)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -860,7 +860,7 @@ jobs:
 
   e2e-app:
     # Playwright (the real phone page) against the REAL app binary on Linux (the SHIPPED build, ruling 135; on Xvfb: the pairing screen is opened by a click). Needs the app's test switch (7-INT commit 3): until then the runner prints
-    # WAITS FOR COMMIT 3 as a warning and a summary line and exits 3, which this step turns into a visible warning, not a pass and not a failure.
+    # WAITS FOR COMMIT 3 and exits 3: since ruling 159 that fails the job.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -898,8 +898,7 @@ jobs:
           app="$(find build -name mithnah -type f -perm -u+x | head -1)"
           rc=0
           xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/acceptance/e2e-app/run_e2e_app.py --app "$app" --out out-e2e-app || rc=$?
-          if [ "$rc" = 3 ]; then exit 0; fi   # waiting: already shown as a warning and a summary line by the runner
-          exit "$rc"
+          exit "$rc"   # ruling 159: rc 3 (waiting for the app's test switch) fails the job too; a row that waits is not done
       - name: Upload e2e-app evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
