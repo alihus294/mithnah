@@ -172,3 +172,5 @@ Bring me Step 0 failures if any, CR-1's result before wave 2 merges on top, and 
 ### Carried into 7-INT commit 3 (from rulings 104-105, U1 commit 9a11b5e)
 - app/integration/phone_dashboard.cpp:194 uses `wall::timeWarningFor(bits)` (app/wall/wall_state.h): ClockDate → "clock_behind", ZoneOffset → "tz_mismatch", None → "none" (NoTimeSource is never returned for time bits).
 - A test that the app never reports healthy without a time source (ruling 105).
+- Ruling 112: the phone dashboard does not list the four removed toggles; a test against the page's settings list.
+- CR-1d: the app's back-off at kMaxDiscards = 3 discards in a row is a required test of commit 3.

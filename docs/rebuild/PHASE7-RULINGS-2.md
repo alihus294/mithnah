@@ -260,3 +260,26 @@ I ruled from your summary; I did not open `wave2d-F7-A.md`.
      - The warning text tells the operator to reinstall or call support, since nothing in settings can fix it.
 
 106. **Accepted:** deleting every `time.json*` looks like a first run. It needs deliberate deletion.
+
+# Rulings 107–114
+
+I ruled from your summary; I did not open `wave2-U2.md` or `CR-1d.md`.
+
+107. **(1) Help order: yes.** F-keys first, then the screen that is open, then the other screens as short collapsed sections. Goldens of the full real page at 1280×720 and 1366×768. Owner: U1.
+
+108. **(2) Yes, no PBKDF2 on the UI thread anywhere.**
+     - F7-A splits core: `makePinHash(pin)` runs on a worker; `commitPin(hash)` and clear run on the UI thread, with the same stale-ticket rule as ruling 67.
+     - U2 uses it for set, change and clear; U1 for the pairing gate, which must stop calling the synchronous `attempt()`.
+     - A hygiene check then fails the build if `app/` calls `attempt()` or hashes a PIN outside the worker helper.
+
+109. **(3) Yes.** Core's `isLegacyExport` accepts a string `schemaVersion` (F7-A); U2 removes its workaround. This is ruling 18 done in the right place.
+
+110. **(4) Accepted without a journal, with your notice.** A marker file is written before the first write and removed after the last; if it is found at start, the wall says "restore incomplete, run it again". The backup file stays untouched. Owner: U2.
+
+111. **(5) One style: the word «إغلاق» on every screen.** Owner: U2 for library and tracker. The native file dialog stays; a second picker of our own is more to go wrong, and VIS looks at it in the Windows screenshots.
+
+112. **(6) The phone dashboard must not list the four removed toggles** (7-INT commit 3, with a test against the page's settings list). `replaceAll` clearing the undo list is accepted: undo across a full restore would be misleading.
+
+113. **(7) Accepted.** The trailer names the model that did the work; no history rewrite.
+
+114. **Order:** F7-A's part (108, 109) is one small increment now; U1 and U2 follow it in whichever slots are free. All of it lands before CR-2 and R-3. The back-off at three discards stays a required test of 7-INT commit 3, as CR-1d notes.
