@@ -553,6 +553,12 @@ private slots:
     void everyTextHasItsGlyphs() {
         for (const QString& s : strings::all()) QCOMPARE(text::layoutText(s, text::uiStyle(30), 2000).stats().missing, 0);
     }
+    /// Ruling 155: one name for the PIN on every screen, «الرقم السري».
+    void thePinHasOneName() {
+        for (const QString& s : strings::all()) QVERIFY2(!s.contains(QString::fromUtf8("\xd8\xb1\xd9\x85\xd8\xb2")), qPrintable(s));   // «رمز»
+        const QString pin = QString::fromUtf8("\xd8\xa7\xd9\x84\xd8\xb1\xd9\x82\xd9\x85 \xd8\xa7\xd9\x84\xd8\xb3\xd8\xb1\xd9\x8a");   // «الرقم السري»
+        for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
+    }
 
     void theOldAppsSettingsAreOnTheFirstFrame() {
         QTemporaryDir data;

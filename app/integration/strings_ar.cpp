@@ -10,10 +10,10 @@ QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات ا
 QString usbKeys() { return QStringLiteral("اضغط Enter للموافقة، أو Esc للإلغاء"); }
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
 QString usbUpdateBody() { return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا."); }
-QString usbResetTitle() { return QStringLiteral("إعادة تعيين رمز الإعدادات"); }
-QString usbResetBody() { return QStringLiteral("على الفلاش ملف إعادة تعيين الرمز. سيُلغى رمز الإعدادات وتبقى الجوالات المقترنة."); }
-QString resetDoneTitle() { return QStringLiteral("أُلغي رمز الإعدادات"); }
-QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رمز، ويمكن تعيين رمز جديد منها. أخرج الفلاش."); }
+QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }
+QString usbResetBody() { return QStringLiteral("على الفلاش ملف إعادة تعيين الرقم السري. سيُلغى الرقم السري وتبقى الجوالات المقترنة."); }
+QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
+QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رقم سري، ويمكن تعيين رقم سري جديد منها. أخرج الفلاش."); }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
 QString usbStagedHint() { return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن."); }
 
