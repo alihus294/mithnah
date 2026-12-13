@@ -7,8 +7,12 @@
 // The overlay decides nothing about the config: it emits accepted() or declined() once and closes itself (closeRequested()). Esc declines. The owner
 // (the remote handler) connects the two signals, opens it with OverlayManager::open(overlay), replaces the card with setCard() when a newer proposal
 // arrives, and calls resolve() before it closes the overlay for another reason (expired, replaced), so that no declined() is emitted for that.
+// A click on «نعم» in the first second after a card was shown or replaced is ignored (CR-2): a tap aimed at the card that was there before must not keep
+// the one that replaced it, which the person has not seen. The keyboard needs no such guard (a deliberate Left/Right comes first for a phone's proposal).
 // It is never idle-closed (idleCloseAfterMs() = 0): the owner's 60 s timer ends it.
 #pragma once
+
+#include <QElapsedTimer>
 
 #include "place_confirm/place_card.h"
 #include "shell/feature_host.h"
@@ -31,6 +35,8 @@ public:
     /// 0 = «نعم» (right), 1 = «لا» (left): the button an Enter would press.
     int button() const { return button_; }
     bool decided() const { return decided_; }
+    /// How long after a card appears a click on «نعم» is ignored.
+    static constexpr int kClickGuardMs = 1000;
 
     /// A newer proposal replaces the one on screen: new card, focus back to the default.
     void setCard(const Card& card, DefaultFocus focus);
@@ -66,6 +72,7 @@ private:
     Card card_;
     int button_ = 0;
     bool decided_ = false;
+    QElapsedTimer shownFor_;   // since the card on screen was set
     shell::KeyMap keys_;
 };
 

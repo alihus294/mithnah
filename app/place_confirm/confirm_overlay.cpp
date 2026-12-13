@@ -16,6 +16,7 @@ ConfirmOverlay::ConfirmOverlay(shell::FeatureHost& host, const Card& card, Defau
     : shell::Overlay(QString::fromLatin1(ids::kPlaceConfirm), shell::level::kModal, parent), host_(host), card_(card) {
     setFocusPolicy(Qt::StrongFocus);
     button_ = focus == DefaultFocus::Yes ? 0 : 1;
+    shownFor_.start();
     keys_.add({Qt::Key_Left, Qt::Key_Right}, QStringLiteral("switch"), str(Str::KeySwitch));
     keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("activate"), str(Str::KeyChoose));
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
@@ -25,6 +26,7 @@ void ConfirmOverlay::setCard(const Card& card, DefaultFocus focus) {
     card_ = card;
     button_ = focus == DefaultFocus::Yes ? 0 : 1;
     decided_ = false;
+    shownFor_.restart();
     update();
 }
 
@@ -104,12 +106,16 @@ void ConfirmOverlay::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     for (int i = 0; i < 2; ++i) {
         if (!l.buttons[i].contains(e->pos())) continue;
+        if (i == 0 && shownFor_.elapsed() < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
         button_ = i;
         activate();
         return;
     }
 }
 
-void ConfirmOverlay::showEvent(QShowEvent*) { setFocus(Qt::OtherFocusReason); }
+void ConfirmOverlay::showEvent(QShowEvent*) {
+    shownFor_.restart();   // the guard counts from the moment the card is on screen
+    setFocus(Qt::OtherFocusReason);
+}
 
 }  // namespace mithnah::place_confirm

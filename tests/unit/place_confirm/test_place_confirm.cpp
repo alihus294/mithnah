@@ -158,6 +158,31 @@ private slots:
         QCOMPARE(no3.count(), 0);
         QCOMPARE(o3->idleCloseAfterMs(), 0);
     }
+
+    void aClickOnYesRightAfterACardAppearsOrIsReplacedIsIgnored() {
+        testutil::ShellFixture f;
+        f.start();
+        auto* o = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::Yes);
+        QSignalSpy yes(o, &ConfirmOverlay::accepted), no(o, &ConfirmOverlay::declined);
+        QVERIFY(f.ov().open(o));
+        const QPoint yesButton(o->width() * 3 / 4, o->height() - 50);   // the right button: «نعم»
+        const QPoint noButton(o->width() / 4, o->height() - 50);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, yesButton);
+        QCOMPARE(yes.count(), 0);                                       // just shown: ignored
+        QTest::qWait(ConfirmOverlay::kClickGuardMs + 150);
+        o->setCard(najafCard(), DefaultFocus::Yes);                     // a newer proposal replaces the card ...
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, yesButton);  // ... and a tap meant for the old one lands on it
+        QCOMPARE(yes.count(), 0);
+        QCOMPARE(o->decided(), false);
+        QTest::mouseClick(o, Qt::LeftButton, Qt::NoModifier, noButton);   // «لا» is never delayed
+        QCOMPARE(no.count(), 1);
+        auto* o2 = new ConfirmOverlay(f.rt->host(), najafCard(), DefaultFocus::Yes);
+        QSignalSpy yes2(o2, &ConfirmOverlay::accepted);
+        QVERIFY(f.ov().open(o2));
+        QTest::qWait(ConfirmOverlay::kClickGuardMs + 150);
+        QTest::mouseClick(o2, Qt::LeftButton, Qt::NoModifier, yesButton);   // a deliberate click after the guard works
+        QCOMPARE(yes2.count(), 1);
+    }
 };
 
 QTEST_MAIN(TestPlaceConfirm)
