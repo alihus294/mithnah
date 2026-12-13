@@ -56,7 +56,7 @@ struct Sources {
 
 /// "١٫٨" below 10 km, "٣٢" above: Arabic-Indic digits.
 QString kmText(double km);
-/// «قرب: النجف الأشرف، ١٫٨ كم»; a city with no Arabic name keeps its Latin letters in order.
+/// «قرب: {الاسم}، ١٫٨ كم»; a city with no Arabic name keeps its Latin letters in order.
 QString nearLineText(const geo::NearPlace& near);
 
 /// Builds the card. `config` supplies the madhab, adjustments, maghrib delay, clock format and (when the point names no zone) the zone.
