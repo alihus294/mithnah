@@ -122,6 +122,42 @@ private slots:
         QVERIFY2(accepted >= 11, qPrintable(QString::number(accepted)));
     }
 
+    // Ruling 109: an export of an old build that wrote schemaVersion as a string is the old app's, read as Number(v) || 0 like stage 1 does.
+    void aStringSchemaVersionIsTheOldAppsToo() {
+        const auto cities = legacy_import::CityIndex::fromJson(readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
+        const legacy_import::MappingContext ctx{cities.value(), {QStringLiteral("sistani")}};
+        const QString dir = QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy/prayer-config/");
+        const QByteArray real = readFile(dir + QStringLiteral("schema-string.input.json"));
+        QJsonObject o = QJsonDocument::fromJson(real).object();
+        QCOMPARE(o.value(QStringLiteral("schemaVersion")), QJsonValue(QStringLiteral("2")));
+        QVERIFY(legacy_import::isLegacyExport(o));
+        const auto r = legacy_import::importLegacyExport(real, ctx, config::defaultConfig());
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        QCOMPARE(r.value().config.mosqueName, QStringLiteral("مئذنة"));
+        // the same file as a number gives the same settings
+        QJsonObject asNumber = o;
+        asNumber.insert(QStringLiteral("schemaVersion"), 2);
+        const QByteArray numberBytes = QJsonDocument(asNumber).toJson();
+        QVERIFY(legacy_import::importLegacyExport(numberBytes, ctx, config::defaultConfig()).value().config == r.value().config);
+
+        struct Case { QJsonValue version; bool legacy; };
+        const QVector<Case> cases = {
+            {QStringLiteral("1"), true}, {QStringLiteral("0"), true}, {QStringLiteral(" 2 "), true}, {QStringLiteral("2.0"), true},
+            {QStringLiteral(""), true},      // Number("") = 0
+            {QStringLiteral("abc"), true},   // NaN || 0 = 0, as the old app and stage 1 read it
+            {QStringLiteral("3"), false}, {QStringLiteral("2.5"), false}, {QStringLiteral("-1"), false}, {QStringLiteral("Infinity"), false},
+            {1, true}, {3, false},
+            {true, false}, {QJsonValue::Null, false}, {QJsonArray{1}, false}, {QJsonObject{}, false},  // never written by the old app
+        };
+        for (const Case& c : cases) {
+            o.insert(QStringLiteral("schemaVersion"), c.version);
+            const QByteArray what = QJsonDocument(QJsonObject{{QStringLiteral("v"), c.version}}).toJson(QJsonDocument::Compact);
+            QVERIFY2(legacy_import::isLegacyExport(o) == c.legacy, what.constData());
+            // the gate and stage 1 never disagree the dangerous way: what the gate lets through, stage 1 reads
+            if (c.legacy) QVERIFY2(legacy_import::importLegacyExport(QJsonDocument(o).toJson(), ctx, config::defaultConfig()).ok(), what.constData());
+        }
+    }
+
     void otherFilesAreNotOldExports() {
         const auto cities = legacy_import::CityIndex::fromJson(readFile(QStringLiteral(MITHNAH_CONTENT_DIR "/data/cities.json")));
         const legacy_import::MappingContext ctx{cities.value(), {QStringLiteral("sistani")}};

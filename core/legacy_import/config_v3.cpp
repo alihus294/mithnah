@@ -2,6 +2,9 @@
 
 #include <QJsonDocument>
 
+#include <cmath>
+
+#include "legacy_import/detail/js_value.h"
 #include "legacy_import/errors.h"
 
 namespace mithnah::legacy_import {
@@ -23,7 +26,13 @@ common::Result<config::Config> toConfigV3(const MappedConfig& mapped) {
 bool isLegacyExport(const QJsonObject& json) {
     if (json.contains(QLatin1String("format"))) return false;
     const QJsonValue version = json.value(QLatin1String("schemaVersion"));
-    if (!version.isUndefined() && !(version.isDouble() && version.toDouble() >= 0 && version.toDouble() <= 2)) return false;
+    if (!version.isUndefined()) {
+        // The old app wrote a number, and older builds a string ("1"); it read both as Number(v) || 0 (phase 7 ruling 109), as stage 1 does.
+        if (!version.isDouble() && !version.isString()) return false;
+        double v = detail::jsNumber(version);
+        if (std::isnan(v)) v = 0;
+        if (!(v >= 0 && v <= 2)) return false;
+    }
     const QJsonObject location = json.value(QLatin1String("location")).toObject();
     return location.value(QLatin1String("lat")).isDouble() && location.value(QLatin1String("lng")).isDouble() &&
            json.value(QLatin1String("method")).isString();

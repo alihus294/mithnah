@@ -21,7 +21,8 @@ common::Result<config::Config> toConfigV3(const MappedConfig& mapped);
 
 /// True when `json` is a settings file of the old app: its "export settings" wrote a plain copy of prayer-config.json. That file has no
 /// marker of its own, so this asks for what every one of them has and nothing else does: no "format", a schemaVersion of at most 2 (or
-/// none), a location with two numbers and a method id. Anything else must not reach the legacy mapping, which turns every unknown
+/// none; a number or a string, read as the old app read it: Number(v) || 0, so "1" and "2" pass and "3" does not), a location with
+/// two numbers and a method id. Anything else must not reach the legacy mapping, which turns every unknown
 /// object into a complete set of defaults.
 bool isLegacyExport(const QJsonObject& json);
 
