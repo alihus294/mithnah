@@ -148,17 +148,22 @@ void Connection::onDeadline() {
 
 void Connection::onPing() {
     if (closing_ || ws_ == nullptr) return;
-    silentIntervals_ = heard_ ? 0 : silentIntervals_ + 1;
+    // Answering is not enough while our bytes wait: a phone that sends pongs but never reads would keep its place for ever, as long as
+    // the queue stays below the limit.
+    const bool takes = tookBytes_ || queuedBytes() == 0;
+    silentIntervals_ = heard_ && takes ? 0 : silentIntervals_ + 1;
     if (silentIntervals_ >= 2) {
         abortNow();
         return;
     }
     heard_ = false;
+    tookBytes_ = false;
     ws_->ping();
     checkQueue();
 }
 
 void Connection::onBytesWritten() {
+    tookBytes_ = true;
     if (closing_ || phase_ != Phase::Authed) return;
     if (canPush()) host_.connectionWritable(id_);
 }

@@ -2,6 +2,7 @@
 protocol). Usage: raw_suite.py <remote-testhost>. Exit code 0 = every check passed, the server exited cleanly, no sanitizer report."""
 import itertools
 import json
+import os
 import socket
 import sys
 import time
@@ -188,7 +189,12 @@ def messages(h):
 
 
 def nonreaders(h):
-    """Runs with the real timers: the 15 s ping timer cannot be what drops them within a few seconds."""
+    """Runs with the real timers: the 15 s ping timer cannot be what drops them within a few seconds.
+
+    Windows may take longer. There the server sometimes stops hearing from the socket of a phone that floods it (CI 49044593459: 2.6 MB
+    were accepted into the buffers of Windows, the server's memory stood still, the event loop went on). It has read little then, so the
+    byte limit has nothing to act on, and the phone goes with the ping timer: the third tick, 45 s, is the promise there."""
+    patience = 50 if os.name == "nt" else 3
     # An authenticated phone that only sends pings and never reads: the answers are made inside QWebSocket, so only the byte limit stops it.
     base = h.cmd("status")["connections"]
     for name, data in (("pings", frame(9, "x" * 125) * 200), ("commands", frame(1, msg("library.browse", {"kind": "dua", "offset": 0, "limit": 60})))):
@@ -208,7 +214,11 @@ def nonreaders(h):
                     h.cmd("clock.advance", ms=200)
         except OSError:
             pass
-        check("non-reader (%s) is dropped" % name, wait_until(lambda: h.cmd("status")["connections"] == base, 3) and time.time() - start < 15, "after %d bytes, %.1f s" % (sent, time.time() - start))
+        sending = time.time() - start
+        gone = wait_until(lambda: h.cmd("status")["connections"] == base, patience)
+        took = time.time() - start
+        check("non-reader (%s) is dropped" % name, gone and (took < 15 or os.name == "nt"), "after %d bytes, %.1f s" % (sent, took))
+        print("          non-reader (%s): sent for %.1f s, gone after %.1f s%s" % (name, sending, took, "" if took < 15 else ", by the PING TIMER, not the byte limit"))
         grown = peak - (rss or 0)
         if h.sanitized:  # freed memory stays in ASan's quarantine, so its RSS says nothing about the queue
             print("          non-reader (%s): %d KiB sent; memory not judged in a sanitizer build" % (name, sent // 1024))
@@ -226,6 +236,25 @@ def slow(h):
     start = time.time()
     check("silent phone is dropped", wait_until(lambda: h.cmd("status")["connections"] == base, 6))
     check("but not at once", time.time() - start > 0.7, "%.2f s" % (time.time() - start))
+    w.close()
+    h.cmd("device.revokeAll")
+
+    # A phone that answers (pongs) but never reads what waits for it, and stays below the byte limit.
+    _, _, token = first = h.pair(new_ip())
+    first[0].close()
+    w = h.ws(new_ip(), rcvbuf=4096, timeout=3)
+    w.text(msg("auth.resume", {"deviceToken": token}))
+    check("pong-only phone authenticated", wait_until(lambda: h.cmd("status")["connections"] == base + 1))
+    start = time.time()
+    try:
+        w.send(frame(9, "x" * 125) * 3500)
+        while time.time() - start < 8:
+            w.send(frame(10, "x"))
+            time.sleep(0.05)
+    except OSError:
+        pass
+    check("a phone that answers but never reads is dropped", time.time() - start < 6 and wait_until(lambda: h.cmd("status")["connections"] == base, 3),
+          "still there after %.1f s" % (time.time() - start))
     w.close()
     h.cmd("device.revokeAll")
 

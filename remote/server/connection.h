@@ -117,6 +117,7 @@ private:
     bool closing_ = false;
     bool gone_ = false;
     bool heard_ = true;  ///< a message or a pong since the last ping tick
+    bool tookBytes_ = false;  ///< the socket passed some of our bytes on since the last ping tick
     int silentIntervals_ = 0;
 };
 
