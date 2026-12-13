@@ -616,3 +616,5 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 197. **(1) Accepted: the cap is dropped for `places`.** The tiles scroll, ordered by GeoNames population with the profile's default place first; typing in the search box filters the tiles by the folded Arabic name, so an operator can also just type his village's first letters. Ruling 189's "fits without scrolling" now applies only to the shortcut list of other cities.
 
 198. **(2) Yes: the 500 m rule warns, it never drops.** Two entries closer than 500 m fail the gate unless both carry an explicit "distinct" mark in the profile; الحليلة and الشقيق go back in with that mark, and the owner's confirmation of the 38 names (plus these two) covers whether each is a real separate village.
+
+199. (a): the fit rule is dropped entirely; the gate keeps only the id, name, zone and ordering checks (region's own entries first), everything scrolls and the search filters, and the one thing that must be visible without scrolling at 1280×720 is the first row of village tiles with the profile's default place in it plus the search box, which U1's golden shows.
