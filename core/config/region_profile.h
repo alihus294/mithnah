@@ -24,7 +24,7 @@ struct RegionProfile {
     QString calendar;  ///< "jafari" | "umm-al-qura" | "islamic-civil"
 
     /// The places offered by name (rulings 187/189/191: onboarding's village tiles and the settings location row), in order. The first
-    /// `placeOwnCount` are the region's own (within `radiusKm` of the region's point; they fit on the screen without scrolling); the
+    /// `placeOwnCount` are the region's own (within `radiusKm` of the region's point), the profile's default place first; the
     /// rest are other places worth a shortcut. Empty when the profile lists none.
     struct Place {
         int cityId = 0;          ///< row of content/data/cities.json, 0 when the place is not one

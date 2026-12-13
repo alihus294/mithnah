@@ -37,10 +37,6 @@ const QString kTzDir = QStringLiteral(MITHNAH_CONTENT_DIR "/tz");
 
 // Two places closer than this are one place listed twice (rulings 191, 198), unless both carry "distinct": true.
 constexpr double kMinPlaceGapKm = 0.5;
-// Rows the onboarding list shows without scrolling at 1280x720; the other-city shortcuts (the entries after ownCount) must fit in it
-// (rulings 189, 197). PLACEHOLDER: set to the 12 other cities najaf keeps from today's list; U1's onboarding test is to pin the real
-// number (location_overlay.cpp: list height / (linePitch(40) + px(22))), which core cannot compute.
-constexpr int kVisibleShortcutRows = 12;
 
 /// Great-circle distance, the same formula and radius as the bundled-data nearest search (legacy_import/city_index.cpp, geo/).
 double haversineKm(double lat1, double lng1, double lat2, double lng2) {
@@ -277,10 +273,6 @@ QStringList checkProfile(const QByteArray& bytes, const QString& stem) {
             || list.isEmpty() || !isNumber(own) || own.toDouble() != std::floor(own.toDouble()) || own.toInt() < 0
             || own.toInt() > list.size()) {
             bad << QStringLiteral("places: needs a non-empty list and ownCount 0..its length");
-        } else if (list.size() - own.toInt() > kVisibleShortcutRows) {
-            bad << QStringLiteral("places: %1 other-city shortcuts do not fit the %2 rows shown without scrolling at 1280x720")
-                       .arg(list.size() - own.toInt())
-                       .arg(kVisibleShortcutRows);
         } else if (!isNumber(radius) || radius.toDouble() <= 0) {
             bad << QStringLiteral("places: radiusKm (a positive number) is required with places");
         } else {
@@ -506,11 +498,6 @@ private slots:
             QJsonObject near = entry(25.36737, 49.58764, "قريبة");
             near.insert(QStringLiteral("distinct"), true);
             QTest::newRow("only one of a close pair marked distinct") << bytesOf(withPlaces(1, {hufuf, near})) << "ahsa" << "places";
-        }
-        {
-            QJsonArray many{hufuf};
-            for (int i = 0; i <= kVisibleShortcutRows; ++i) many.append(entry(30.0 + i, 40.0, "مدينة"));
-            QTest::newRow("other-city shortcuts past the screen") << bytesOf(withPlaces(1, many)) << "ahsa" << "places";
         }
         QTest::newRow("cityId not in the data") << bytesOf(withPlaces(1, {hufuf, entry(25.5, 49.6, "مكان", 1)})) << "ahsa" << "places";
         QTest::newRow("cityId with other coordinates") << bytesOf(withPlaces(1, {entry(25.37, 49.58764, "الهفوف", 109571)})) << "ahsa" << "places";
