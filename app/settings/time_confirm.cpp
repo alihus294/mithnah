@@ -10,6 +10,14 @@
 
 namespace mithnah::settings {
 
+namespace {
+// Key help of this panel only (shown by help while the panel is open); the settings string table has no row for it.
+const QString& moveHint() {
+    static const QString s = QString::fromUtf8("التنقل بين «نعم» و«لا»");
+    return s;
+}
+}  // namespace
+
 TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeController* theme,
                                    std::function<QString(const common::CivilDateTime&)> format, QWidget* parent)
     : shell::Overlay(QString::fromLatin1(dialog_ids::kTimeConfirm), shell::level::kCritical - 1, parent),
@@ -26,7 +34,9 @@ TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeCon
             }
         });
     }
-    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("apply"), str(Str::TimeApply));
+    // ruling 166: the keys answer the FOCUSED button, which is «لا» when the panel opens, so Enter / Space on a fresh panel never apply
+    keys_.add({Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Tab, Qt::Key_Backtab}, QStringLiteral("move"), moveHint());
+    keys_.add({Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}, QStringLiteral("answer"), str(Str::KeyActivate));
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
 }
 
@@ -42,7 +52,13 @@ common::Status TimeConfirmPanel::apply() {
 void TimeConfirmPanel::decline() { emit closeRequested(); }
 
 bool TimeConfirmPanel::onAction(const QString& action) {
-    if (action == QLatin1String("apply")) apply();
+    if (action == QLatin1String("move")) {
+        applyFocused_ = !applyFocused_;
+        update();
+    } else if (action == QLatin1String("answer")) {
+        if (applyFocused_) apply();
+        else decline();
+    }
     return true;  // modal: swallow everything else
 }
 
@@ -94,8 +110,8 @@ void TimeConfirmPanel::paintEvent(QPaintEvent*) {
     kit::drawBlock(&p, l.body.translated(o), str(Str::TimeText).arg(info_.deviceName), st(theme::type::kBody, look.pal.textSecondary));
     kit::drawBlock(&p, l.now.translated(o), str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall), st(theme::type::kBody, look.pal.textPrimary));
     kit::drawBlock(&p, l.proposed.translated(o), str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall), st(theme::type::kBody, look.pal.accentBright));
-    kit::drawButton(&p, look, l.decline.translated(o), str(Str::TimeDecline), kit::ButtonKind::Normal, false);
-    kit::drawButton(&p, look, l.apply.translated(o), str(Str::TimeApply), kit::ButtonKind::Primary, true);
+    kit::drawButton(&p, look, l.decline.translated(o), str(Str::TimeDecline), kit::ButtonKind::Normal, !applyFocused_);
+    kit::drawButton(&p, look, l.apply.translated(o), str(Str::TimeApply), kit::ButtonKind::Primary, applyFocused_);
 }
 
 void TimeConfirmPanel::mousePressEvent(QMouseEvent* e) {

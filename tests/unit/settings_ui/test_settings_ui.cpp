@@ -1022,9 +1022,52 @@ private slots:
         auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
         QVERIFY2(p, "a proposal opens the confirmation panel");
         QCOMPARE(fake.confirmed, 0);  // nothing changes by itself
+        QVERIFY2(!p->applyFocused(), "opens on «لا»");
+        f.key(Qt::Key_Left);   // a deliberate move onto «نعم», then the answer
+        QVERIFY(p->applyFocused());
+        QCOMPARE(fake.confirmed, 0);
         f.key(Qt::Key_Return);
         QCOMPARE(fake.confirmed, 7);
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+    }
+
+    /// Ruling 166 (like 151): a stray Enter or Space on a freshly opened panel never changes the clock; it answers «لا».
+    void timeConfirmEnterOrSpaceOnAFreshPanelNeverApplies() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            TimeProposalInfo info;
+            info.id = 9;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            QVERIFY(!p->applyFocused());
+            f.key(key);
+            QCOMPARE(fake.confirmed, 0);
+            QCOMPARE(fake.declined, 9);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        }
+    }
+
+    void timeConfirmMovingThereAndBackLeavesTheSafeAnswerFocused() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 11;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.key(Qt::Key_Right);
+        QVERIFY(p->applyFocused());
+        f.key(Qt::Key_Tab);
+        QVERIFY(!p->applyFocused());
+        f.key(Qt::Key_Space);
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 11);
     }
 
     void timeConfirmEscDeclinesAndAnExpiredProposalClosesThePanel() {

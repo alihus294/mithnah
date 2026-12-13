@@ -1,7 +1,8 @@
 // The time-confirmation panel (protocol README 4.3, core/time TimeSource): a paired phone proposed a correction of the wall's time. It
-// changes nothing by itself. This panel shows the current and the proposed time and waits for a key press AT THE WALL: Enter / Space
-// applies it, Esc or the "no" button declines (and starts the 10 minute quiet window in core). If the proposal expires or is answered
-// elsewhere the backend says so and the panel closes itself.
+// changes nothing by itself. This panel shows the current and the proposed time and waits for a deliberate answer AT THE WALL (ruling 166).
+// It opens with the focus on «لا» (the safe answer): Enter / Space answer the focused button, so on a fresh panel they decline and never
+// apply. Applying takes a move first (an arrow, Tab) onto «نعم» and then Enter / Space; Esc or a click on «لا» declines (and starts the
+// 10 minute quiet window in core). If the proposal expires or is answered elsewhere the backend says so and the panel closes itself.
 #pragma once
 
 #include <QPointer>
@@ -27,6 +28,8 @@ public:
     /// Applies the correction (Enter). The error of the backend is returned and shown by the owner through the catalogue.
     common::Status apply();
     void decline();
+    /// The answer the keyboard will give now: false on a fresh panel (ruling 166).
+    bool applyFocused() const { return applyFocused_; }
     /// Called with the result of apply() (the feature shows the error or the success toast).
     std::function<void(const common::Status&)> onApplied;
 
@@ -51,6 +54,7 @@ private:
     TimeProposalInfo info_;
     shell::KeyMap keys_;
     bool answered_ = false;
+    bool applyFocused_ = false;   // opens on «لا»
 };
 
 }  // namespace mithnah::settings
