@@ -1,0 +1,325 @@
+{
+  "schema": "mithnah-coordinate-text-vectors/1",
+  "note": "Shared vectors of the coordinate-text parser (phase 7 ruling 192): the wall's core/geo/coordinate_text.cpp (tests/unit/geo/test_geo_coordinate_text.cpp) and the phone page's JavaScript parser must give these answers. A vector has lat/lng (compared within tolerance) or error (the exact code). Plus code centres: worked out exactly with fractions; their codes come from an independent encoder (Open Location Code reference algorithm).",
+  "tolerance": 1e-09,
+  "vectors": [
+    {
+      "input": "25.36467, 49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "plain pair, comma and space"
+    },
+    {
+      "input": "25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "25.36467 49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "space only"
+    },
+    {
+      "input": "25.36467;49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "  25.36467 ,  49.58764  ",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "٢٥٫٣٦٤٦٧، ٤٩٫٥٨٧٦٤",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Arabic-Indic digits, Arabic decimal and comma"
+    },
+    {
+      "input": "۲۵.۳۶۴۶۷, ۴۹.۵۸۷۶۴",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Extended Arabic-Indic digits"
+    },
+    {
+      "input": "‏25.36467, 49.58764‏",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "bidi marks around"
+    },
+    {
+      "input": "-33.8688, 151.2093",
+      "lat": -33.8688,
+      "lng": 151.2093,
+      "note": "negative latitude"
+    },
+    {
+      "input": "25.36467° N, 49.58764° E",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "degrees with hemispheres"
+    },
+    {
+      "input": "25.36467N 49.58764E",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "49.58764E 25.36467N",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "hemispheres decide the order"
+    },
+    {
+      "input": "33.8688 S, 151.2093 E",
+      "lat": -33.8688,
+      "lng": 151.2093
+    },
+    {
+      "input": "40.7128 N, 74.0060 W",
+      "lat": 40.7128,
+      "lng": -74.006
+    },
+    {
+      "input": "25°21'52.8\"N 49°35'15.5\"E",
+      "lat": 25.3646666666667,
+      "lng": 49.5876388888889,
+      "note": "degrees minutes seconds (Google)"
+    },
+    {
+      "input": "25° 21' 52.8\" N, 49° 35' 15.5\" E",
+      "lat": 25.3646666666667,
+      "lng": 49.5876388888889
+    },
+    {
+      "input": "geo:25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "geo: link"
+    },
+    {
+      "input": "geo:25.36467,49.58764;u=12",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "geo:25.36467,49.58764,20",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "with altitude"
+    },
+    {
+      "input": "geo:0,0?q=25.36467,49.58764(Mosque)",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Android share: the query holds the point"
+    },
+    {
+      "input": "geo:25.36467,49.58764?z=17",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "https://www.google.com/maps?q=25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Google q="
+    },
+    {
+      "input": "https://maps.google.com/?q=25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "https://www.google.com/maps/search/?api=1&query=25.36467%2C49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Google api=1 query, percent-encoded comma"
+    },
+    {
+      "input": "https://www.google.com/maps/@25.36467,49.58764,17z",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Google view centre"
+    },
+    {
+      "input": "https://www.google.com/maps/place/Al+Hofuf/@25.3836,49.5863,13z/data=!3m1!4b1!4m6!3m5!1s0x3e37968c:0x1!8m2!3d25.36467!4d49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Google exact pin wins over the view centre"
+    },
+    {
+      "input": "https://www.google.com/maps/search/25.36467,+49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Google search path"
+    },
+    {
+      "input": "https://www.google.com/maps/place/25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "google.com/maps?q=25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "no scheme"
+    },
+    {
+      "input": "https://maps.apple.com/?ll=25.36467,49.58764&q=Dropped%20Pin",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Apple ll (q is a label)"
+    },
+    {
+      "input": "https://maps.apple.com/place?coordinate=25.36467,49.58764&name=Marked%20Location",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "Apple coordinate="
+    },
+    {
+      "input": "https://maps.apple.com/?q=25.36467,49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764
+    },
+    {
+      "input": "https://www.openstreetmap.org/?mlat=25.36467&mlon=49.58764#map=17/25.36467/49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "OSM marker"
+    },
+    {
+      "input": "https://www.openstreetmap.org/#map=17/25.36467/49.58764",
+      "lat": 25.36467,
+      "lng": 49.58764,
+      "note": "OSM view"
+    },
+    {
+      "input": "7HQF9H7Q+V3",
+      "lat": 25.3646875,
+      "lng": 49.5876875,
+      "note": "full plus code (10 digits)"
+    },
+    {
+      "input": "7hqf9h7q+v3",
+      "lat": 25.3646875,
+      "lng": 49.5876875,
+      "note": "lower case"
+    },
+    {
+      "input": "7HQF9H7Q+V36",
+      "lat": 25.3646625,
+      "lng": 49.587640625,
+      "note": "11 digits (grid)"
+    },
+    {
+      "input": "7HQF9H7Q+V36V",
+      "lat": 25.3646725,
+      "lng": 49.58763671875,
+      "note": "12 digits"
+    },
+    {
+      "input": "7HQF9H7Q+V3 Al Hufuf",
+      "lat": 25.3646875,
+      "lng": 49.5876875,
+      "note": "full code with a place name after it"
+    },
+    {
+      "input": "8FVC2222+22",
+      "lat": 47.0000625,
+      "lng": 8.0000625,
+      "note": "Open Location Code reference example"
+    },
+    {
+      "input": "7HQF0000+",
+      "lat": 25.5,
+      "lng": 49.5,
+      "note": "padded code"
+    },
+    {
+      "input": "",
+      "error": "geo.empty"
+    },
+    {
+      "input": "   ",
+      "error": "geo.empty"
+    },
+    {
+      "input": "https://maps.app.goo.gl/AbCdEf123",
+      "error": "geo.short_link",
+      "note": "Google short link"
+    },
+    {
+      "input": "https://goo.gl/maps/AbCdEf",
+      "error": "geo.short_link"
+    },
+    {
+      "input": "maps.app.goo.gl/AbCdEf",
+      "error": "geo.short_link",
+      "note": "no scheme"
+    },
+    {
+      "input": "https://osm.org/go/xyz12",
+      "error": "geo.short_link",
+      "note": "OSM short link"
+    },
+    {
+      "input": "https://maps.apple/p/AbCdEf",
+      "error": "geo.short_link",
+      "note": "Apple short link"
+    },
+    {
+      "input": "https://bit.ly/3abcdef",
+      "error": "geo.short_link"
+    },
+    {
+      "input": "9H7Q+V3",
+      "error": "geo.short_plus_code",
+      "note": "short plus code"
+    },
+    {
+      "input": "9H7Q+V3 Al Hufuf",
+      "error": "geo.short_plus_code",
+      "note": "short plus code with a locality"
+    },
+    {
+      "input": "https://www.google.com/maps/place/Al+Hofuf",
+      "error": "geo.no_coordinates",
+      "note": "a link with a place name only"
+    },
+    {
+      "input": "Al Hufuf",
+      "error": "geo.no_coordinates"
+    },
+    {
+      "input": "25.36467",
+      "error": "geo.no_coordinates",
+      "note": "one number"
+    },
+    {
+      "input": "25.36467, 49.58764, 12",
+      "error": "geo.no_coordinates",
+      "note": "three numbers"
+    },
+    {
+      "input": "geo:Al%20Hufuf",
+      "error": "geo.no_coordinates"
+    },
+    {
+      "input": "95.0, 49.58764",
+      "error": "geo.out_of_range",
+      "note": "latitude above 90"
+    },
+    {
+      "input": "25.36467, 190.5",
+      "error": "geo.out_of_range",
+      "note": "longitude above 180"
+    },
+    {
+      "input": "25.36467E 49.58764E",
+      "error": "geo.no_coordinates",
+      "note": "two longitudes"
+    }
+  ]
+}

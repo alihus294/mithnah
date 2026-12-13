@@ -7,7 +7,7 @@
 //
 // Support numbers are written on each row of the table (messages_ar.cpp), never computed from a position, so they stay stable for ever and the same number
 // always means the same code in a support call. They are 4 digits, unique (tested), allocated by area:
-//   1xxx storage            2xxx time, zones, TZif, POSIX TZ     3xxx Hijri calendar     4xxx prayer times and regions
+//   1xxx storage            2xxx time, zones, TZif, POSIX TZ     3xxx Hijri calendar     4xxx prayer times, regions and a pasted position (geo, 42xx)
 //   5xxx events, auto-content    6xxx config (3A)    7xxx security, session (3B)    8xxx legacy import, content, slideshow, tracker
 //   9xxx logging, diagnostics, updates, and 9000 = a code the catalogue does not know (describe() never fails)
 // Titles and hints contain no digits (the digit script is a presentation decision), no developer terms, and pass common::isWallText.

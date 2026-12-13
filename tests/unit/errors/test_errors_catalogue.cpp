@@ -325,7 +325,8 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
             {QStringLiteral("regions"), 4}, {QStringLiteral("events"), 5}, {QStringLiteral("autocontent"), 5}, {QStringLiteral("config"), 6},
             {QStringLiteral("security"), 7}, {QStringLiteral("session"), 7}, {QStringLiteral("legacy_import"), 8}, {QStringLiteral("content"), 8},
             {QStringLiteral("log"), 9}, {QStringLiteral("diagnostics"), 9},
-            {QStringLiteral("slideshow"), 8}, {QStringLiteral("tracker"), 8}, {QStringLiteral("update"), 9}};
+            {QStringLiteral("slideshow"), 8}, {QStringLiteral("tracker"), 8}, {QStringLiteral("update"), 9},
+            {QStringLiteral("geo"), 4}};
         for (const errors::Entry& e : errors::allEntries()) {
             if (e.code == "unknown") { QCOMPARE(e.supportNumber, 9000); continue; }
             const QString area = QString::fromStdString(e.code).section(QLatin1Char('.'), 0, 0);
@@ -403,6 +404,11 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"regions.box", 4104},
         {"regions.priority", 4105},
         {"regions.fallback", 4106},
+        {"geo.empty", 4201},
+        {"geo.short_link", 4202},
+        {"geo.short_plus_code", 4203},
+        {"geo.no_coordinates", 4204},
+        {"geo.out_of_range", 4205},
         {"events.json_invalid", 5001},
         {"events.read_failed", 5002},
         {"events.field_invalid", 5003},

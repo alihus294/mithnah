@@ -101,6 +101,17 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("قد يكون الموقع في منطقة تغيب فيها علامات الفجر أو العشاء. اختر طريقة حساب مناسبة من الإعدادات."));
     add("prayer.out_of_order", 4006, QStringLiteral("مواقيت الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
         QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات، أو تواصل مع الدعم."));
+    // ---- 42xx a pasted position (core/geo, phase 7 ruling 192): said plainly so the helper knows what to copy instead ----
+    add("geo.empty", 4201, QStringLiteral("لم يُلصق شيء"),
+        QStringLiteral("في تطبيق الخرائط بالهاتف اضغط مطوّلاً على موقع المسجد، وانسخ الإحداثيات، ثم ألصقها هنا."));
+    add("geo.short_link", 4202, QStringLiteral("هذا رابط مختصر لا يُفتح بدون إنترنت"),
+        QStringLiteral("في تطبيق الخرائط اضغط مطوّلاً على موقع المسجد، وانسخ الإحداثيات نفسها بدل الرابط."));
+    add("geo.short_plus_code", 4203, QStringLiteral("هذا رمز موقع مختصر ينقصه أوله"),
+        QStringLiteral("انسخ الرمز كاملاً: ثمانية أحرف قبل علامة الزائد، أو انسخ الإحداثيات بدلاً منه."));
+    add("geo.no_coordinates", 4204, QStringLiteral("لا توجد إحداثيات فيما أُلصق"),
+        QStringLiteral("انسخ الإحداثيات أو رابط الموقع من تطبيق الخرائط، أو اختر القرية من القائمة."));
+    add("geo.out_of_range", 4205, QStringLiteral("الإحداثيات خارج حدود الأرض"),
+        QStringLiteral("قد يكون النسخ ناقصاً أو فيه رقم زائد. انسخ الإحداثيات من جديد."));
     const QString regionsTitle = QStringLiteral("ملف المناطق وطرق الحساب تالف");
     const Row regions[] = {{"regions.json", 4100},   {"regions.schema", 4101},   {"regions.regions", 4102}, {"regions.method", 4103},
                            {"regions.box", 4104},    {"regions.priority", 4105}, {"regions.fallback", 4106}};
