@@ -47,6 +47,7 @@ public:
     std::uint64_t freeSpace = 1ull << 40;         // what freeBytes() answers; kFreeUnknown: an error
     static constexpr std::uint64_t kFreeUnknown = ~0ull;
     std::set<std::string> failOps;  // the same for whole descriptions, several at once
+    std::set<std::string> failPrefixes;  // the same as failPrefix, several at once
 
     void revive() {
         dead = false;
@@ -217,6 +218,8 @@ private:
         if (index == faultAt) *f = fault;
         if (!failPrefix.empty() && what.compare(0, failPrefix.size(), failPrefix) == 0) *f = Fault::FailOnce;
         if (failOps.count(what)) *f = Fault::FailOnce;
+        for (const std::string& p : failPrefixes)
+            if (what.compare(0, p.size(), p) == 0) *f = Fault::FailOnce;
         return true;
     }
     common::Status fail() { return common::Status::failure("fake.dead", "process is dead"); }

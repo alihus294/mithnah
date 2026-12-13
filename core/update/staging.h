@@ -34,6 +34,10 @@ constexpr const char* kStagingTmpDir = "staging.tmp";
 constexpr const char* kStagingDescriptor = "staging.txt";
 constexpr const char* kStagedFilesDir = "files";
 constexpr const char* kBadVersionsFile = "bad-versions.txt";
+constexpr const char* kLastResultFile = "last-result.txt";
+/// ApplyResult::reason of a build that a power cut ended. From this many in a row on (count >= 3) the app stops arming that version by itself.
+constexpr const char* kReasonBuildInterrupted = "build_interrupted";
+constexpr int kMaxInterruptedBuilds = 3;
 
 struct StagedUpdate {
     Version version;
@@ -56,8 +60,26 @@ common::Result<void> clearStaging(const QString& updateDir);
 /// staging.txt bytes for a manifest.
 QByteArray renderStagingDescriptor(const Manifest& manifest);
 
-/// update\bad-versions.txt as the launcher writes it; missing file, unknown header or unparsable lines give no versions (the launcher
-/// itself still refuses a bad version at apply time). Feed into VerifyContext::badVersions.
+/// update\bad-versions.txt, read by the launcher's own rule: every line that is an N.N.N version counts, whatever else is in the file. A file
+/// that is missing or cannot be read gives none (the launcher itself still refuses a bad version, and applies nothing while it cannot read the
+/// list). Feed into VerifyContext::badVersions.
 std::vector<Version> readBadVersions(const QString& updateDir);
+
+/// update\last-result.txt: how the last apply ended (launcher/README.md section 7 has every value and what the app does about it).
+struct ApplyResult {
+    enum class Kind {
+        Confirmed,     ///< `version` runs and was healthy
+        RolledBack,    ///< `version` failed its trial: the previous one is back, `version` is in bad-versions.txt
+        Rejected,      ///< `version` was refused, its staged files are gone
+        BaseMismatch,  ///< the delta does not fit the installed files; staged files gone, `version` is NOT bad: take its full package
+        Postponed,     ///< still staged; reason build_interrupted: the power went during the build, `count` times in a row
+    };
+    Kind kind = Kind::Rejected;
+    QString version;  ///< as written; "unknown" if staging.txt could not be parsed
+    QString reason;   ///< "-" when confirmed
+    int count = 0;
+};
+/// Nothing if there is no such file, or it is not one (an unknown format, a kind this version does not know).
+std::optional<ApplyResult> readApplyResult(const QString& updateDir);
 
 }  // namespace mithnah::update

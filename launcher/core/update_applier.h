@@ -33,15 +33,22 @@ public:
     Result<LaunchMode> prepareLaunch();
 
     /// The new version reported healthy: record "confirmed", clear the journal, drop the snapshot. The only step that runs while the
-    /// app is running, so it never touches staging/ (the app may already be writing the next update there).
+    /// app is running, so it never touches staging/ (the app may already be writing the next update there). After an error: call it again
+    /// later. The version counts as confirmed meanwhile, also for a later launcher unless not even a rename worked.
     Status confirm();
     /// The trial failed (`reason`, a README section 7 code): restore app.old/ and the data snapshot, mark the version bad.
     Status rollback(const std::string& reason);
 
-    /// After a failed prepareLaunch() or rollback(): app/ is gone, or still the version that failed its trial, and app.old/ could not take
-    /// its place. app.old/ is complete in that state (the invariant above), so the caller starts the app from there rather than leave the
-    /// wall dark; the next prepareLaunch() finishes the renames.
+    /// After a failed prepareLaunch() or rollback(): app/ is gone, or it is a version that failed its trial or whose trial start cannot be
+    /// recorded (or it may be: app/ or the journal cannot be read), and app.old/ could not take its place. app.old/ is complete in that state
+    /// (the invariant above), so the caller starts the app from there rather than leave the wall dark; the next prepareLaunch() goes on.
     bool mustStartOldTree();
+    /// Right before app.old/ is started in place: if the new version ran in a trial that is still open, its changes to the data folder are
+    /// undone first, once. Best effort.
+    void giveOldTreeItsData();
+    /// After a failed prepareLaunch(): the previous version is back at app/ with its data, and only a record of the rollback (README section 7)
+    /// could not be written. Waiting gains the wall nothing.
+    bool onlyRecordsLeft() const { return onlyRecordsLeft_; }
     /// app/ is gone and app.old/ is there (one way to get to mustStartOldTree()).
     bool onlyOldTreeLeft();
 
@@ -59,6 +66,9 @@ public:
     std::string journalPath() const { return root_ + "/update/journal.txt"; }
     std::string snapshot() const { return root_ + "/update/snapshot"; }
     std::string snapshotTmp() const { return root_ + "/update/snapshot.tmp"; }
+    std::string snapshotRestored() const { return root_ + "/update/snapshot.restored"; }    ///< snapshot/, after a failed trial was undone
+    std::string snapshotReturned() const { return root_ + "/update/snapshot.returned"; }    ///< snapshot/, after a failed trial was undone
+    std::string snapshotConfirmed() const { return root_ + "/update/snapshot.confirmed"; }  ///< snapshot/, after the healthy signal
     std::string badVersionsPath() const { return root_ + "/update/bad-versions.txt"; }
     std::string lastResultPath() const { return root_ + "/update/last-result.txt"; }
     std::string armedPath() const { return root_ + "/update/armed"; }
@@ -69,12 +79,28 @@ private:
     Result<LaunchMode> runTrialStart(Journal j);
     Status runRollback(Journal j);
     Status putOldTreeBack();
-    Result<LaunchMode> reject(const std::string& version, const std::string& reason);
+    void undoSwap();
+    Status findSource(const TreeManifest& m, const ManifestEntry& e, std::string* source);
+    bool baseIsUsable(const TreeManifest& m);
+    Status buildNewTree(const TreeManifest& m);
+    Error buildFailed(Journal j, const Error& error);
+    LaunchMode buildWasCut(Journal j);
+    Result<LaunchMode> reject(const std::string& version, const std::string& reason, const std::string& result = "rejected");
+    Result<LaunchMode> rejectBase(const std::string& version);
+    Result<LaunchMode> finishConfirm(const std::string& version);
+    Result<Journal> openTrial();
+    bool listedBad(const std::string& version);
+    bool confirmedAlready(const std::string& version);
+    bool failedAlready(const std::string& version);
+    bool oldTreeIsComplete();
+    bool knownToHaveFailed(const Result<std::string>& current);
+    bool trialMayBeOpen(const Result<std::string>& current);
+    Status copySnapshotBack();
     Result<LaunchMode> repairWithoutJournal();
     void cleanLeftovers();
     Result<LaunchMode> rejectBad(const std::string& version, const std::string& reason);
     LaunchMode postpone(const std::string& version, const std::string& why);
-    bool foreignJournal(const Journal& j);
+    Result<bool> foreignJournal(const Journal& j);
     bool armedFor(const std::string& version, std::string* marker);
     bool roomToBuild(const TreeManifest& m);
     void disarm();
@@ -88,7 +114,7 @@ private:
     Status takeSnapshot();
     Status verifyTree(const std::string& dir, const TreeManifest& m);
     Result<TreeManifest> readTree(const std::string& dir);
-    std::string treeVersion(const std::string& dir);
+    Result<std::string> treeVersion(const std::string& dir);
     std::string parentOf(const std::string& path) const;
     void log(const std::string& line) const;
 
@@ -97,9 +123,15 @@ private:
     std::string dataDir_;
     std::function<void(const std::string&)> log_;
     std::function<ArmClock()> clock_;
-    // Set while a failed trial could not be recorded (the journal cannot be written, e.g. the disk is full): the version and why.
-    std::string failedVersion_;
-    std::string failedReason_;
+    // What this launcher knows and the disk may not (the journal cannot be written or read, e.g. the disk is full).
+    std::string failedVersion_;     // failed its trial ...
+    std::string failedReason_;      // ... and why
+    std::string confirmedVersion_;  // healthy, but the journal could not be deleted
+    std::string dataBackFor_;       // the snapshot of this version's trial was copied back; never again
+    std::string buildMarker_;       // the arming whose build this launcher began: an open build of any other was cut
+    Journal trial_;                 // the last trial start (phase trial), or nothing (phase build)
+    bool onlyRecordsLeft_ = false;
+    enum class OldTree { NotChecked, Complete, Damaged } oldTreeChecked_ = OldTree::NotChecked;
 };
 
 }  // namespace mithnah::launcher

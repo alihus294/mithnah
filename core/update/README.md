@@ -10,7 +10,7 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 | `manifest.h` | the signed manifest (format 1): complete target tree, `full`/`delta`, `source` package/base |
 | `path_rules.h` | which relative paths a package may name (`..`, absolute, `C:`, UNC, `\`, ADS `:`, devices, 8.3 aliases, length, `.mithnah-tree`) |
 | `crypto.h` | Ed25519 check (RFC 8032, Monocypher `crypto_ed25519_check`), trusted keys (two slots), SHA-512 |
-| `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads `bad-versions.txt` |
+| `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads the launcher's `bad-versions.txt` and `last-result.txt` (`readApplyResult`) |
 | `arming.h` | writes `update\armed`, the app's permission for the launcher to apply the staged update now (`launcher/README.md` section 3b) |
 | `quiet_time.h` | when a staged update may be applied (activity, prayer margins, 02:00-03:30, startup/operator, 48 h grace) |
 | `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
@@ -75,10 +75,20 @@ WinINet client as well on Windows).
 - `choosePackage` prefers a delta. If its staging fails with `update.wrong_base`, call it again with `DeltaPolicy::FullOnly`.
 - Stage only after the app has given its healthy signal: until then the launcher may still be using or deleting `update\staging\`
   (`launcher/README.md` sections 1 and 3).
-- `bad-versions.txt` also lists packages whose files did not match, and packages that failed to build in three separately armed attempts. So
-  arm a staged update at most once per quiet window: an app that re-arms right after a failed try uses the three attempts up in one night.
-- An update can stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), or an unreadable
-  `bad-versions.txt`. Try again at the next quiet window. Read `last-result.txt` after a start and delete it.
+- Read `last-result.txt` (`readApplyResult(updateDir)`) after a start, act on it, then delete it. The values and what to do are the table in
+  `launcher/README.md` section 7. Two of them need code:
+  - `BaseMismatch`: the launcher threw the delta away because it does not fit the installed files. The version is **not** bad: call `choosePackage` with
+    `DeltaPolicy::FullOnly`, stage and arm the full package of the same version. Remember "full only" for that version until it is confirmed, or the next
+    check stages the same delta again.
+  - `Postponed` with reason `kReasonBuildInterrupted`: the power went while the launcher was building; the update is still staged. Arm it again at the next
+    quiet moment. From `count >= kMaxInterruptedBuilds` (3 in a row) stop arming this version by itself and show "needs attention" in the settings; arm only
+    when the operator asks for it or a USB package is put in. Keep that decision with the version in the app's own state: the file is deleted after
+    reading, and the launcher writes it again only after another cut.
+- `bad-versions.txt` lists versions that failed their trial, whose package content was wrong, or that failed to build in three separately armed attempts
+  (ordinary errors, not power cuts). So arm a staged update at most once per quiet window: an app that re-arms right after a failed try uses the three
+  attempts up in one night.
+- An update can also stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), an unreadable
+  `bad-versions.txt` or `app\.mithnah-tree`, or an ordinary build error. Try again at the next quiet window.
 - `VerifyContext::installedAppDir` is the running app's own folder (`applicationDirPath()`): during a blocked rollback that is `app.old\`.
 - `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).

@@ -103,13 +103,48 @@ std::vector<Version> readBadVersions(const QString& updateDir) {
     std::vector<Version> out;
     QFile f(QDir(updateDir).filePath(QLatin1String(kBadVersionsFile)));
     if (f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly)) return out;
-    const QList<QByteArray> lines = f.readAll().split('\n');
-    if (lines.isEmpty() || lines.at(0).trimmed() != "mithnah-bad-versions 1") return out;
-    for (int i = 1; i < lines.size(); ++i) {
+    for (const QByteArray& line : f.readAll().split('\n')) {
         Version v;
-        if (parseVersion(lines.at(i).trimmed().toStdString(), &v)) out.push_back(v);
+        if (parseVersion(line.trimmed().toStdString(), &v)) out.push_back(v);
     }
     return out;
+}
+
+std::optional<ApplyResult> readApplyResult(const QString& updateDir) {
+    QFile f(QDir(updateDir).filePath(QLatin1String(kLastResultFile)));
+    if (!f.open(QIODevice::ReadOnly)) return std::nullopt;
+    QList<QByteArray> lines = f.read(4096).split('\n');
+    for (QByteArray& line : lines) line = line.trimmed();
+    if (!lines.isEmpty() && lines.last().isEmpty()) lines.removeLast();
+    auto value = [&lines](int i, const char* key) {
+        const QByteArray prefix = QByteArray(key) + ' ';
+        return lines.at(i).startsWith(prefix) ? QString::fromLatin1(lines.at(i).mid(prefix.size())) : QString();
+    };
+    if (lines.size() < 4 || lines.size() > 5 || lines.at(0) != "mithnah-update-result 1") return std::nullopt;
+    static const struct {
+        const char* name;
+        ApplyResult::Kind kind;
+    } kKinds[] = {{"confirmed", ApplyResult::Kind::Confirmed},
+                  {"rolled-back", ApplyResult::Kind::RolledBack},
+                  {"rejected", ApplyResult::Kind::Rejected},
+                  {"base-mismatch", ApplyResult::Kind::BaseMismatch},
+                  {"postponed", ApplyResult::Kind::Postponed}};
+    ApplyResult r;
+    r.version = value(2, "version");
+    r.reason = value(3, "reason");
+    if (r.version.isEmpty() || r.reason.isEmpty()) return std::nullopt;
+    if (lines.size() == 5) {
+        bool ok = false;
+        r.count = value(4, "count").toInt(&ok);
+        if (!ok || r.count < 0) return std::nullopt;
+    }
+    const QString kind = value(1, "result");
+    for (const auto& k : kKinds) {
+        if (kind != QLatin1String(k.name)) continue;
+        r.kind = k.kind;
+        return r;
+    }
+    return std::nullopt;
 }
 
 }  // namespace mithnah::update

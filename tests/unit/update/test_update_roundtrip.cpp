@@ -189,6 +189,80 @@ private slots:
         QCOMPARE(QDir(up).entryList(QDir::Files).size(), 0);  // no temp file left
     }
 
+    // What the launcher writes into last-result.txt is what readApplyResult() reads, value for value.
+    void applyResultAgreesWithTheLauncher() {
+        using Kind = ApplyResult::Kind;
+        const QString up = tmp_.filePath("result");
+        const struct {
+            launcher::LastResult written;
+            Kind kind;
+        } rows[] = {{{"confirmed", "1.1.0", "-"}, Kind::Confirmed},
+                    {{"rolled-back", "1.1.0", launcher::kErrTrialUnrecorded}, Kind::RolledBack},
+                    {{"rejected", "unknown", launcher::kErrMalformed}, Kind::Rejected},
+                    {{"base-mismatch", "1.1.0", launcher::kErrBaseMismatch}, Kind::BaseMismatch},
+                    {{"postponed", "1.1.0", launcher::kBuildInterrupted, 3}, Kind::Postponed}};
+        for (const auto& row : rows) {
+            writeTreeFile(up, "last-result.txt", QByteArray::fromStdString(launcher::serializeLastResult(row.written)));
+            const auto read = readApplyResult(up);
+            QVERIFY2(read.has_value(), row.written.result.c_str());
+            QCOMPARE(int(read->kind), int(row.kind));
+            QCOMPARE(read->version.toStdString(), row.written.version);
+            QCOMPARE(read->reason.toStdString(), row.written.reason);
+            QCOMPARE(read->count, row.written.count);
+        }
+        QCOMPARE(std::string(kReasonBuildInterrupted), std::string(launcher::kBuildInterrupted));
+    }
+
+    // The two readers of bad-versions.txt agree on damaged lists as well.
+    void badListAgreesWithTheLauncher() {
+        const QString up = tmp_.filePath("badlist");
+        for (const QByteArray& text : {QByteArray("mithnah-bad-versions 1\n1.1.0\n1.3.0\n"), QByteArray("mithnah-bad-versions 1\r\n\r\n1.1.0\r\n"),
+                                       QByteArray("damaged\n1.1.0\ngarbage\n 1.2.0 \n"), QByteArray("\0\0\n1.1.0\n\0", 10), QByteArray("1.1\nunknown\n"),
+                                       QByteArray()}) {
+            writeTreeFile(up, "bad-versions.txt", text);
+            std::vector<std::string> here;
+            for (const Version& v : readBadVersions(up)) here.push_back(versionToString(v));
+            QCOMPARE(here, launcher::parseBadVersions(text.toStdString()));
+        }
+    }
+
+    // Ruling 50, end to end: the installed Qt5Core.dll was damaged after the delta was staged. The launcher refuses the delta but not the version;
+    // the full package is then staged and applied, and it repairs the file.
+    void damagedInstallTakesTheFullPackage() {
+        const QString delta = tmp_.filePath("repair-delta.mup"), full = tmp_.filePath("repair-full.mup"), up = tmp_.filePath("repair");
+        QVERIFY(py({kTools + "mkupdate.py", "delta", "--app-dir", v2_, "--base-dir", v1_, "--base-version", "1.0.0", "--version", "1.1.0",
+                    "--out", delta, "--key", kKeyA}));
+        QVERIFY(py({kTools + "mkupdate.py", "full", "--app-dir", v2_, "--version", "1.1.0", "--out", full, "--key", kKeyA}));
+        VerifyContext ctx;
+        ctx.trusted = trustA();
+        ctx.installed = Version{1, 0, 0};
+        ctx.installedAppDir = v1_;
+        auto s = stagePackage(delta, ctx, up);
+        QVERIFY(s.ok());
+        launcher::test::FakeFileSystem fs;
+        loadTree(fs, v1_, "/R/app");
+        fs.files["/R/app/Qt5Core.dll"] = "bad sector";
+        auto launch = [&] {
+            (void)fs.removeTree("/R/update/staging");
+            loadTree(fs, s.value().dir, "/R/update/staging");
+            if (!armStagedUpdate(up, common::FakeClock(common::UtcMs{kNowMs}), kUptimeMs).ok()) return false;
+            fs.files["/R/update/armed"] = readAll(up + "/armed").toStdString();
+            launcher::UpdateApplier applier(fs, "/R", "/D", {}, [] { return launcher::ArmClock{kNowMs + 2000, kUptimeMs + 2000}; });
+            const auto mode = applier.prepareLaunch();
+            return mode.ok() && mode.value() == launcher::LaunchMode::Trial && applier.confirm().ok();
+        };
+        QVERIFY(!launch());
+        writeTreeFile(up, "last-result.txt", QByteArray::fromStdString(fs.files["/R/update/last-result.txt"]));
+        auto result = readApplyResult(up);
+        QVERIFY(result.has_value());
+        QCOMPARE(int(result->kind), int(ApplyResult::Kind::BaseMismatch));
+        QVERIFY(!fs.files.count("/R/update/bad-versions.txt"));
+        s = stagePackage(full, ctx, up);
+        QVERIFY(s.ok());
+        QVERIFY(launch());
+        QCOMPARE(QByteArray::fromStdString(fs.files["/R/app/Qt5Core.dll"]), QByteArray(300000, 'q'));
+    }
+
     void pathRulesAreASubsetOfTheLaunchers() {
         const QStringList accepted{"mithnah.exe", "platforms/qwindows.dll", QStringLiteral("content/أدعية كميل.json"), "a.b.c", "COM10.txt",
                                    "console.dll", "~x", QString(100, QChar(0x0639))};  // 100 Arabic letters = 200 UTF-8 bytes

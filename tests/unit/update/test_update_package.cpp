@@ -405,8 +405,25 @@ private slots:
         VerifyContext c = ctxFor("1.0.0");
         c.badVersions = bad;
         QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kBadVersion));
-        writeTreeFile(root.path(), "bad-versions.txt", "something else\n1.1.0\n");
+        // A damaged list still protects (ruling 48): the header does not matter, a version line does.
+        writeTreeFile(root.path(), "bad-versions.txt", QByteArray("\0\0 else\r\n\r\n 1.1.0 \r\n\x01\n1.3.0", 27));
+        QCOMPARE(readBadVersions(root.path()).size(), size_t(2));
+        writeTreeFile(root.path(), "bad-versions.txt", "something else\n1.1\n");
         QVERIFY(readBadVersions(root.path()).empty());
+    }
+
+    void applyResultRefusals() {
+        QTemporaryDir root;
+        QVERIFY(!readApplyResult(root.path()).has_value());
+        const QByteArray good = "mithnah-update-result 1\nresult rejected\nversion 1.1.0\nreason build.io\n";
+        writeTreeFile(root.path(), "last-result.txt", good);
+        QVERIFY(readApplyResult(root.path()).has_value());
+        for (const QByteArray& bad : {QByteArray(), QByteArray("x"), good + "count x\n", good + "count -1\n", good + "count 1\ncount 1\n",
+                                      good.left(60), QByteArray(good).replace("result 1", "result 2"), QByteArray(good).replace("rejected", "exploded"),
+                                      QByteArray(good).replace("version 1.1.0", "version ")}) {
+            writeTreeFile(root.path(), "last-result.txt", bad);
+            QVERIFY2(!readApplyResult(root.path()).has_value(), bad.constData());
+        }
     }
 
     // launcher/README.md section 7: "6B must not stage a version listed in bad-versions.txt", also when the caller forgot to pass it.

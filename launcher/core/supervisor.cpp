@@ -25,6 +25,7 @@ int Supervisor::run() {
     // until a step succeeds, for the same reason.
     std::int64_t darkSince = -1;
     bool oldInPlace = false;
+    std::int64_t recordsSince = -1;  // the old version is back, only records are missing (applier_.onlyRecordsLeft()): since when
     // The app asked for the update (75) but no trial came of it: see RunEnd::ApplyUpdate.
     bool applyAsked = false;
     bool applyWasFruitless = false;
@@ -47,17 +48,26 @@ int Supervisor::run() {
                 oldInPlace = true;
                 tree = AppTree::OldInPlace;
                 log("event=prepare.gave_up action=start_old_in_place");
+                applier_.giveOldTreeItsData();
             } else {
-                if (++prepareFailures < config_.prepareTries) {
-                    if (!host_.sleepUntil(host_.nowMs() + backoffFor(prepareFailures - 1))) return 0;
+                std::int64_t wait = ++prepareFailures < config_.prepareTries ? backoffFor(prepareFailures - 1) : -1;
+                if (wait >= 0 && applier_.onlyRecordsLeft()) {
+                    if (recordsSince < 0) recordsSince = prepareStart;
+                    wait = std::min(wait, recordsSince + config_.recordsWaitMs - host_.nowMs());
+                    if (wait <= 0) wait = -1;
+                }
+                if (wait >= 0) {
+                    if (!host_.sleepUntil(host_.nowMs() + wait)) return 0;
                     continue;
                 }
+                prepareFailures = config_.prepareTries;
                 // Still blocked: the wall must not stay dark. app/ is complete whenever it exists (startApp() fails if it does not),
                 // so start it as it is; a later start resumes the step.
                 log("event=prepare.gave_up action=start_current");
             }
         } else {
             prepareFailures = 0;
+            recordsSince = -1;
             darkSince = -1;
             oldInPlace = false;
         }
@@ -138,6 +148,12 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
     std::int64_t graceFrom = start, trialFrom = start, lastBeat = start;
     int trialRestarts = 0;     // in this run
     int silentOversleeps = 0;  // since the last heartbeat
+    std::int64_t confirmAt = -1;  // the confirmation could not be recorded: try again then
+    auto confirm = [&] {
+        Status s = applier_.confirm();
+        log(s ? std::string("event=trial.confirmed") : "event=confirm.failed code=" + s.error().code);
+        confirmAt = s ? -1 : host_.nowMs() + config_.confirmRetryMs;
+    };
     auto failed = [&](const std::string& why) {
         result.end = RunEnd::Crash;
         result.reason = (trial && !healthy) ? "trial." + why : why;
@@ -156,16 +172,13 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
             seenBeat = true;
             lastBeat = now;
             silentOversleeps = 0;
+            if (confirmAt >= 0 && now >= confirmAt) confirm();
             break;
         case HostEvent::Healthy:
             if (!healthy) {
                 healthy = true;
                 ui_.hideSplash();
-                if (trial) {
-                    // A failed confirm leaves the journal in trial: the next start counts another attempt (logged, not fatal now).
-                    if (Status s = applier_.confirm(); !s) log("event=confirm.failed code=" + s.error().code);
-                    else log("event=trial.confirmed");
-                }
+                if (trial) confirm();
             }
             break;
         case HostEvent::Exited:

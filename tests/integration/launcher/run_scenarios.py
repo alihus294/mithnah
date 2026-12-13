@@ -6,7 +6,8 @@ install folder. Runs natively on Windows (ctest on the Windows CI runner) or und
 
 Scenarios: normal run + argument forwarding + exit code, crash restart with backoff, hang kill + restart, single instance, full update
 confirmed, update rolled back (config snapshot restored, version marked bad), delta update, stop request, splash timing hook, staged but
-not armed, older version staged, rollback blocked at either rename (the old version runs from app.old\\).
+not armed, older version staged, rollback blocked at either rename (the old version runs from app.old\\),
+a trial with an unwritable journal, an unreadable tree file, a build cut by a power failure, a delta whose base does not match.
 
 An update is applied the way the real app does it: the running version finds update\\staging, writes update\\armed and exits 75.
 """
@@ -323,6 +324,79 @@ def main():
         check(rc == 0 and "tree=app " in runs(root)[-1] and tree_ok(app, v1) and not os.path.exists(old) and
               not os.path.exists(failed) and not os.path.exists(os.path.join(root, "update", "journal.txt")),
               name + " the next start finishes the rollback")
+
+    # 14, 15. an open trial whose journal cannot be written (14: PHASE7-RULINGS ruling 56), and one whose app\\.mithnah-tree cannot be read
+    #     (15: ruling 57). The block is a folder in the place of the file. 2.0.0 is not started, the old version runs from app.old\\ after about
+    #     10 s with its own settings, nobody is blamed; when the block is gone the trial goes on (and 2.0.0 fails it).
+    for name in ("s14", "s15"):
+        root = fresh_install(name + "-trial-blocked", v1, "1.0.0")
+        app, old = (os.path.join(root, d) for d in ("app", "app.old"))
+        os.rename(app, old)
+        write_tree(app, version_files("2.0.0", mode="crash"), "2.0.0")
+        os.makedirs(os.path.join(root, "update", "snapshot"))
+        shutil.copy(os.path.join(root, "data", "config.json"), os.path.join(root, "update", "snapshot", "config.json"))
+        with open(os.path.join(root, "data", "config.json"), "w") as f:
+            f.write('{"migrated by": "2.0.0"}')
+        journal = os.path.join(root, "update", "journal.txt")
+        with open(journal, "wb") as f:
+            f.write(b"mithnah-journal 1\nphase trial\nversion 2.0.0\nprevious 1.0.0\nattempts 1\nreason -\n")
+        treefile, kept = os.path.join(app, ".mithnah-tree"), None
+        if name == "s14":
+            os.makedirs(os.path.join(journal + ".launcher-tmp", "x"))
+        else:
+            with open(treefile, "rb") as f:
+                kept = f.read()
+            os.remove(treefile)
+            os.mkdir(treefile)
+        rc, secs = run_launcher(root, [], timeout=90)
+        r = runs(root)
+        check(rc == 0 and len(r) == 1 and "version=1.0.0" in r[0] and "tree=app.old" in r[0], "%s old version ran from app.old\\ (rc=%s, %s)" % (name, rc, r))
+        check(secs < 45, "%s within seconds (%.1fs in all)" % (name, secs))
+        check(not read(os.path.join(root, "update", "bad-versions.txt")) and "phase trial" in read(journal), name + " the trial is still open, nothing marked bad")
+        check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', name + " the old version had its own settings")
+        if name == "s14":
+            shutil.rmtree(journal + ".launcher-tmp")
+        else:
+            os.rmdir(treefile)
+            with open(treefile, "wb") as f:
+                f.write(kept)
+        rc, _ = run_launcher(root, [])
+        r = runs(root)[1:]
+        check(rc == 0 and len(r) == 2 and "version=2.0.0" in r[0] and "version=1.0.0" in r[1] and "tree=app " in r[1] and tree_ok(app, v1),
+              "%s then the trial goes on, fails and is rolled back: %s" % (name, r))
+        check("2.0.0" in read(os.path.join(root, "update", "bad-versions.txt")) and not os.path.exists(journal), name + " finished")
+
+    # 16. the power went while app.new\\ was being built (ruling 59): the app starts at once, the update stays staged, the arming is used up
+    root = fresh_install("s16-cut-build", version_files("1.0.0", run_ms="800", arm="0"), "1.0.0")
+    stage(root, v2, "2.0.0")
+    marker = "%d %d" % (int(time.time() * 1000) - 60000, 1000)
+    with open(os.path.join(root, "update", "journal.txt"), "w", newline="\n") as f:
+        f.write("mithnah-journal 1\nphase build\nversion 2.0.0\nprevious 1.0.0\nattempts 1\nreason -\nmarker %s\n" % marker)
+    with open(os.path.join(root, "update", "armed"), "w", newline="\n") as f:
+        f.write("mithnah-armed 1\nversion 2.0.0\nutc_ms %s\nuptime_ms %s\n" % tuple(marker.split()))
+    write_tree(os.path.join(root, "app.new"), {"res/data.bin": b"torn"}, "2.0.0")
+    rc, secs = run_launcher(root, [])
+    check(rc == 0 and [l.split()[1] for l in runs(root)] == ["version=1.0.0"], "s16 the app started, nothing was built (%.1fs)" % secs)
+    check(read(os.path.join(root, "update", "last-result.txt")) ==
+          "mithnah-update-result 1\nresult postponed\nversion 2.0.0\nreason build_interrupted\ncount 1\n", "s16 last-result postponed, count 1")
+    check(os.path.exists(os.path.join(root, "update", "staging", "staging.txt")) and not os.path.exists(os.path.join(root, "update", "armed")) and
+          not os.path.exists(os.path.join(root, "app.new")) and not read(os.path.join(root, "update", "bad-versions.txt")),
+          "s16 still staged, marker and app.new\\ gone, not marked bad")
+    write_tree(os.path.join(root, "app"), version_files("1.0.0", run_ms="800"), "1.0.0")  # now it arms
+    rc, _ = run_launcher(root, [])
+    check(rc == 0 and tree_ok(os.path.join(root, "app"), v2) and tree_version(os.path.join(root, "app")) == "2.0.0", "s16 the next arming applies it")
+
+    # 17. a delta made for other installed files (ruling 50): discarded, not marked bad; the full package of the same version then goes through
+    root = fresh_install("s17-base", v1, "1.0.0")
+    stage(root, v2, "2.0.0", base_files={"res/data.bin": v2["res/data.bin"]}, base="1.0.0")
+    rc, _ = run_launcher(root, [])
+    check(rc == 0 and read(os.path.join(root, "update", "last-result.txt")) ==
+          "mithnah-update-result 1\nresult base-mismatch\nversion 2.0.0\nreason staging.base_mismatch\n", "s17 last-result base-mismatch")
+    check(tree_ok(os.path.join(root, "app"), v1) and not read(os.path.join(root, "update", "bad-versions.txt")) and
+          not os.path.exists(os.path.join(root, "update", "staging")), "s17 delta discarded, 2.0.0 not marked bad")
+    stage(root, v2, "2.0.0")
+    rc, _ = run_launcher(root, [])
+    check(rc == 0 and tree_ok(os.path.join(root, "app"), v2), "s17 the full package is applied")
 
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")

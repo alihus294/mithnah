@@ -17,6 +17,8 @@ using common::Status;
 // Error codes ("area.reason"); last-result.txt carries some of them as the reason.
 inline constexpr const char kErrMalformed[] = "staging.malformed";
 inline constexpr const char kErrHashMismatch[] = "staging.hash_mismatch";
+inline constexpr const char kErrBaseMismatch[] = "staging.base_mismatch";
+inline constexpr const char kErrIncomplete[] = "staging.incomplete";
 inline constexpr const char kErrBadVersion[] = "staging.bad_version";
 inline constexpr const char kErrSameVersion[] = "staging.same_version";
 inline constexpr const char kErrNotNewer[] = "staging.not_newer";
@@ -24,6 +26,8 @@ inline constexpr const char kErrBuildIo[] = "build.io";
 inline constexpr const char kErrIo[] = "launcher.io";
 inline constexpr const char kErrJournal[] = "journal.malformed";
 inline constexpr const char kErrNoRollbackSource[] = "rollback.no_source";
+inline constexpr const char kErrTrialUnrecorded[] = "trial.unrecorded";
+inline constexpr const char kBuildInterrupted[] = "build_interrupted";
 
 struct ManifestEntry {
     std::string sha512;  ///< 128 lowercase hex
@@ -82,8 +86,11 @@ struct Journal {
     std::string version;
     std::string previous = "unknown";
     int attempts = 0;
-    std::string reason = "-";  ///< rollback reason (README section 7 codes)
+    /// rollback: why (README section 7 codes). build: how the attempt of `marker` ended: "-" = it did not (it is running, or was cut),
+    /// build.io = with an error, build_interrupted = it was cut and that is dealt with.
+    std::string reason = "-";
     std::string marker;        ///< build: the armed marker (markerId()) that `attempts` was last counted for; "" = none
+    int interrupted = 0;       ///< build: how many builds of this version in a row were cut (README section 3)
     bool restored = false;     ///< rollback: the data folder is back as it was; never restored a second time
 };
 
@@ -91,14 +98,16 @@ Result<Journal> parseJournal(const std::string& text);
 std::string serializeJournal(const Journal& j);
 const char* phaseName(Phase p);
 
-/// bad-versions.txt. Text that is not such a list reads as an empty one. (A file that cannot be READ is another matter: README section 7.)
+/// bad-versions.txt: every line that is an N.N.N version counts, whatever else is in the file (a damaged header, blank lines, garbage), each
+/// version once. So a rewrite keeps the valid lines and drops only the garbage. (A file that cannot be READ is another matter: README section 7.)
 std::vector<std::string> parseBadVersions(const std::string& text);
 std::string serializeBadVersions(const std::vector<std::string>& versions);
 
 struct LastResult {
-    std::string result;  ///< confirmed | rolled-back | rejected
+    std::string result;  ///< confirmed | rolled-back | rejected | base-mismatch | postponed
     std::string version;
     std::string reason;
+    int count = 0;  ///< postponed, build_interrupted: how many times in a row; 0 = no such line
 };
 std::string serializeLastResult(const LastResult& r);
 Result<LastResult> parseLastResult(const std::string& text);

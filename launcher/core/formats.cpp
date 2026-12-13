@@ -1,5 +1,6 @@
 #include "launcher/core/formats.h"
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <set>
@@ -228,7 +229,7 @@ const char* phaseName(Phase p) {
 
 Result<Journal> parseJournal(const std::string& text) {
     std::vector<std::string> lines;
-    if (!splitLines(text, &lines) || lines.size() < 6 || lines.size() > 8 || lines[0] != "mithnah-journal 1")
+    if (!splitLines(text, &lines) || lines.size() < 6 || lines.size() > 9 || lines[0] != "mithnah-journal 1")
         return Error{kErrJournal, "bad journal header or line count"};
     Journal j;
     std::string phase, attempts;
@@ -254,6 +255,12 @@ Result<Journal> parseJournal(const std::string& text) {
             return Error{kErrJournal, "bad marker"};
         ++i;
     }
+    std::string interrupted;
+    if (i < lines.size() && keyValue(lines[i], "interrupted", &interrupted)) {
+        if (!allDigits(interrupted) || interrupted.size() > 6) return Error{kErrJournal, "bad interrupted count"};
+        j.interrupted = std::stoi(interrupted);
+        ++i;
+    }
     if (i < lines.size() && lines[i] == "restored yes") {
         j.restored = true;
         ++i;
@@ -265,14 +272,23 @@ Result<Journal> parseJournal(const std::string& text) {
 std::string serializeJournal(const Journal& j) {
     return std::string("mithnah-journal 1\nphase ") + phaseName(j.phase) + "\nversion " + j.version + "\nprevious " + j.previous +
            "\nattempts " + std::to_string(j.attempts) +
-           "\nreason " + j.reason + "\n" + (j.marker.empty() ? "" : "marker " + j.marker + "\n") + (j.restored ? "restored yes\n" : "");
+           "\nreason " + j.reason + "\n" + (j.marker.empty() ? "" : "marker " + j.marker + "\n") +
+           (j.interrupted > 0 ? "interrupted " + std::to_string(j.interrupted) + "\n" : "") + (j.restored ? "restored yes\n" : "");
 }
 
 std::vector<std::string> parseBadVersions(const std::string& text) {
-    std::vector<std::string> lines, out;
-    if (!splitLines(text, &lines) || lines.empty() || lines[0] != "mithnah-bad-versions 1") return out;
-    for (std::size_t i = 1; i < lines.size(); ++i)
-        if (isValidVersion(lines[i])) out.push_back(lines[i]);
+    std::vector<std::string> out;
+    for (std::size_t pos = 0; pos < text.size();) {
+        std::size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        std::size_t from = pos, to = nl;
+        auto blank = [&text](std::size_t i) { return text[i] == ' ' || text[i] == '\t' || text[i] == '\r'; };
+        while (from < to && blank(from)) ++from;
+        while (to > from && blank(to - 1)) --to;
+        const std::string line = text.substr(from, to - from);
+        if (isOrderedVersion(line) && std::find(out.begin(), out.end(), line) == out.end()) out.push_back(line);
+        pos = nl + 1;
+    }
     return out;
 }
 
@@ -283,16 +299,22 @@ std::string serializeBadVersions(const std::vector<std::string>& versions) {
 }
 
 std::string serializeLastResult(const LastResult& r) {
-    return "mithnah-update-result 1\nresult " + r.result + "\nversion " + r.version + "\nreason " + r.reason + "\n";
+    return "mithnah-update-result 1\nresult " + r.result + "\nversion " + r.version + "\nreason " + r.reason + "\n" +
+           (r.count > 0 ? "count " + std::to_string(r.count) + "\n" : "");
 }
 
 Result<LastResult> parseLastResult(const std::string& text) {
     std::vector<std::string> lines;
     LastResult r;
-    if (!splitLines(text, &lines) || lines.size() != 4 || lines[0] != "mithnah-update-result 1" ||
+    std::string count;
+    if (!splitLines(text, &lines) || lines.size() < 4 || lines.size() > 5 || lines[0] != "mithnah-update-result 1" ||
         !keyValue(lines[1], "result", &r.result) || !keyValue(lines[2], "version", &r.version) ||
         !keyValue(lines[3], "reason", &r.reason))
         return Error{kErrMalformed, "bad last-result"};
+    if (lines.size() == 5) {
+        if (!keyValue(lines[4], "count", &count) || !allDigits(count) || count.size() > 6) return Error{kErrMalformed, "bad last-result count"};
+        r.count = std::stoi(count);
+    }
     return r;
 }
 

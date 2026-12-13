@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
+#include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -233,6 +236,77 @@ private:
     bool crashes_ = false, healthy_ = false;
 };
 
+// One session of the PC (power on to power off) for the chains of lasting faults. The old versions are healthy, beat, and once per session
+// arm what is staged and exit 75. 1.1.0 is healthy, or it crashes after 0.3 s; either way it first migrates the settings. While a healthy
+// version runs, the operator saves something. A start needs a complete exe; a power cut (fs.dead) ends the session at once.
+class SessionHost : public Host {
+public:
+    SessionHost(FakeFileSystem& fs, bool newIsHealthy, std::int64_t lengthMs) : fs_(fs), newIsHealthy_(newIsHealthy), end_(clock + lengthMs) {}
+    std::int64_t clock = 1000000;
+    std::int64_t lit = 0, firstLit = -1;
+    int newStarts = 0;
+    bool newCrashed = false;
+    std::string saved;                    // what the operator saved last, "" = nothing in this session
+    std::string seen;                     // the settings the first healthy version found
+    std::function<void()> onNewVersion;   // right after 1.1.0 was started for the first time
+
+    std::int64_t nowMs() override { return clock; }
+    mithnah::common::Status startApp(AppTree tree) override {
+        const std::string dir = kRoot + (tree == AppTree::Current ? "/app" : "/app.old");
+        if (fs_.dead || !fs_.files.count(dir + "/mithnah.exe")) return mithnah::common::Status::failure("fake.start", "no exe");
+        isNew_ = fs_.files[dir + "/mithnah.exe"] == "exe-1.1";
+        healthySent_ = false;
+        started_ = clock;
+        if (isNew_) {
+            fs_.files[kData + "/config.json"] = "migrated:" + fs_.files[kData + "/config.json"];
+            if (newStarts++ == 0 && onNewVersion) onNewVersion();
+        }
+        return mithnah::common::Status::success();
+    }
+    HostWait waitApp(std::int64_t) override {
+        if (fs_.dead || clock >= end_) return {HostEvent::Exited, 0};
+        if (isNew_ && !newIsHealthy_) {
+            clock += 300;
+            newCrashed = true;
+            return {HostEvent::Exited, 9};
+        }
+        const std::int64_t step = healthySent_ ? 5000 : 1000;
+        clock += step;
+        lit += step;
+        if (!healthySent_) {
+            healthySent_ = true;
+            if (firstLit < 0) {
+                firstLit = clock;
+                seen = fs_.files[kData + "/config.json"];
+            }
+            return {HostEvent::Healthy, 0};
+        }
+        static int serial = 0;
+        saved = "saved" + std::to_string(++serial);
+        fs_.files[kData + "/config.json"] = saved;
+        if (!armed_ && clock - started_ >= 60000 && fs_.files.count(kRoot + "/update/staging/staging.txt")) {
+            armed_ = true;
+            const std::int64_t ago = 1000 + serial % 500000;  // never the same marker twice, and never too old
+            fs_.files[kRoot + "/update/armed"] = test::armedText("1.1.0", ago, ago);
+            return {HostEvent::Exited, kExitApplyUpdate};
+        }
+        return {HostEvent::Heartbeat, 0};
+    }
+    void requestQuit() override {}
+    void killApp() override {}
+    bool sleepUntil(std::int64_t until) override {
+        clock = std::max(clock, until);
+        return !fs_.dead && clock < end_;
+    }
+    void releaseTree() override {}
+
+private:
+    FakeFileSystem& fs_;
+    bool newIsHealthy_;
+    std::int64_t end_, started_ = 0;
+    bool isNew_ = false, healthySent_ = false, armed_ = false;
+};
+
 class FakeUi : public Ui {
 public:
     int shows = 0, hides = 0;
@@ -285,6 +359,8 @@ Step exitAt(std::int64_t at, int code) { return {at, HostEvent::Exited, code}; }
 
 class TestLauncherSupervisor : public QObject {
     Q_OBJECT
+
+    int goodListed_ = 0;
 
 private slots:
     void quitEndsTheLauncher() {
@@ -612,7 +688,7 @@ private slots:
         fs.failOps.clear();
         Result<LaunchMode> m = UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
         QVERIFY(m.ok());
-        if (m.value() == LaunchMode::Trial) return;  // the failure was never recorded: 1.1.0 gets its second trial
+        QCOMPARE(int(m.value()), int(LaunchMode::Normal));  // also when the journal could not be written: 1.1.0 gets no second trial
         QCOMPARE(appVersion(fs), std::string("1.0.0"));
         QVERIFY(!fs.exists(kRoot + "/update/journal.txt") && !fs.exists(kRoot + "/app.old") && !fs.exists(kRoot + "/app.failed"));
     }
@@ -634,6 +710,303 @@ private slots:
         QCOMPARE(appVersion(fs), std::string("1.0.0"));
         QCOMPARE(fs.files[kData + "/config.json"], std::string("cfg"));
         QVERIFY(!a.mustStartOldTree());
+    }
+
+    // Ruling 56, CR-1b's probe: 1.1.0 crashes in its trial, the journal (or everything in update/) cannot be written, and the PC is restarted
+    // with that fault still there. Before the fix: lit 0 of 600 s.
+    void litAfterARestartWithAnUnwritableJournal_data() {
+        QTest::addColumn<QStringList>("prefix");
+        QTest::addColumn<bool>("provable");
+        QTest::newRow("journal") << QStringList{"write /inst/update/journal.txt"} << true;
+        QTest::newRow("every write") << QStringList{"write /inst/update"} << true;
+        QTest::newRow("every write and rename in update/") << QStringList{"write /inst/update", "mv /inst/update"} << false;
+    }
+    void litAfterARestartWithAnUnwritableJournal() {
+        QFETCH(QStringList, prefix);
+        QFETCH(bool, provable);
+        FakeFileSystem fs = install(true);
+        FakeUi ui;
+        {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, false, 600000);
+            h.onNewVersion = [&] { for (const QString& p : prefix) fs.failPrefixes.insert(p.toStdString()); };
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            QCOMPARE(h.newStarts, 1);
+            QVERIFY2(h.lit >= 585000, qPrintable(QStringLiteral("lit %1 of 600 s").arg(h.lit / 1000)));
+        }
+        for (int restart = 0; restart < 2; ++restart) {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, false, 600000);
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            qInfo("after the restart: lit %d of 600 s", int(h.lit / 1000));
+            QVERIFY2(h.lit >= 585000, qPrintable(QStringLiteral("lit %1 of 600 s after a restart").arg(h.lit / 1000)));
+            QCOMPARE(h.newStarts, 0);
+        }
+        fs.failPrefixes.clear();
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        SessionHost h(fs, false, 600000);
+        QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+        QCOMPARE(h.newStarts, provable ? 0 : 1);  // nothing at all could be written down: the trial goes on, once
+        QVERIFY(h.lit >= 585000);
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
+    }
+
+    // The same faults and a good 1.1.0: whatever is blocked from its first start on, it stays or comes back, and is never marked bad.
+    void goodVersionSurvivesAnUnwritableJournal() {
+        for (bool renames : {false, true}) {
+            FakeFileSystem fs = install(true);
+            FakeUi ui;
+            for (int session = 0; session < 4; ++session) {
+                UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+                SessionHost h(fs, true, 600000);
+                if (session == 0)
+                    h.onNewVersion = [&] {
+                        fs.failPrefixes = {"write /inst/update", "rm /inst/update/journal.txt"};
+                        if (renames) fs.failPrefixes.insert("mv /inst/update");
+                    };
+                if (session == 3) fs.failPrefixes.clear();
+                QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+                QVERIFY2(h.lit >= 585000, qPrintable(QStringLiteral("session %1: lit %2 of 600 s").arg(session).arg(h.lit / 1000)));
+            }
+            QCOMPARE(appVersion(fs), std::string("1.1.0"));
+            QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+            QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+        }
+    }
+
+    // A confirmation that is blocked for a moment is finished while the app runs; the app is not disturbed and nothing is tried again.
+    void blockedConfirmationIsRetriedWhileTheAppRuns() {
+        FakeFileSystem fs = install(true);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        fs.failOps = {"rm " + kRoot + "/update/journal.txt"};
+        h.runs.push_back(Run{{beat(1000), healthy(2000), beat(10000), beat(50000), beat(63000), beat(70000), beat(124000), exitAt(125000, 0)}});
+        int tries = 0;
+        Supervisor s(a, h, ui, config(), [&](const std::string& l) {
+            if (l.find("event=confirm.failed") == 0 && ++tries == 2) fs.failOps.clear();
+        });
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(tries, 2);
+        QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+        QVERIFY(!fs.exists(kRoot + "/update/snapshot.confirmed"));
+        QCOMPARE(appVersion(fs), std::string("1.1.0"));
+    }
+
+    // Ruling 49: the old version is back and only a record is missing: at most 2 s of waiting at each start of the launcher, none at the later
+    // starts of the app; and the rollback stays open.
+    void missingRecordDelaysAStartByTwoSecondsAtMost_data() {
+        QTest::addColumn<QString>("blocked");
+        QTest::newRow("bad list cannot be read") << "";
+        QTest::newRow("bad list cannot be written") << "write /inst/update/bad-versions.txt";
+        QTest::newRow("last-result cannot be written") << "write /inst/update/last-result.txt";
+        QTest::newRow("journal cannot be deleted") << "rm /inst/update/journal.txt";
+    }
+    void missingRecordDelaysAStartByTwoSecondsAtMost() {
+        QFETCH(QString, blocked);
+        FakeFileSystem fs = install(true);
+        fs.files[kRoot + "/update/bad-versions.txt"] = serializeBadVersions({"1.0.5"});
+        {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QVERIFY(a.prepareLaunch().ok());
+            if (blocked.isEmpty()) fs.unreadable.insert(kRoot + "/update/bad-versions.txt");
+            else fs.failOps.insert(blocked.toStdString());
+            (void)a.rollback("trial.crash");
+        }
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+        for (int launcher = 0; launcher < 2; ++launcher) {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            FakeHost h;
+            FakeUi ui;
+            h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 76)}});
+            h.runs.push_back(Run{{beat(100), healthy(200), exitAt(1000, 0)}});
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            QCOMPARE(h.startTimes.size(), std::size_t(2));
+            QVERIFY2(h.startTimes[0] - 1000000 <= 2000, qPrintable(QStringLiteral("dark for %1 ms").arg(h.startTimes[0] - 1000000)));
+            QCOMPARE(h.startTimes[1] - h.startTimes[0], std::int64_t(1000));
+            QVERIFY(fs.exists(kRoot + "/update/journal.txt"));
+        }
+        fs.unreadable.clear();
+        fs.failOps.clear();
+        QVERIFY(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), (std::vector<std::string>{"1.0.5", "1.1.0"}));
+        QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+    }
+
+    // Ruling 57 at the wall: app/.mithnah-tree cannot be read, in any phase, with a 1.1.0 that crashes: lit within seconds.
+    void unreadableTreeFileKeepsTheWallLit_data() {
+        QTest::addColumn<int>("phase");
+        QTest::addColumn<bool>("oldTree");
+        QTest::newRow("armed update") << int(Phase::Build) << true;
+        QTest::newRow("trial") << int(Phase::Trial) << true;
+        QTest::newRow("rollback") << int(Phase::Rollback) << true;
+        QTest::newRow("leftover rollback, fresh install, no app.old/") << int(Phase::Rollback) << false;
+    }
+    void unreadableTreeFileKeepsTheWallLit() {
+        QFETCH(int, phase);
+        QFETCH(bool, oldTree);
+        FakeFileSystem fs = install(Phase(phase) == Phase::Build);
+        if (Phase(phase) != Phase::Build) {
+            Journal j;
+            j.phase = Phase(phase);
+            j.version = "1.1.0";
+            j.previous = "1.0.0";
+            j.attempts = 1;
+            fs.files[kRoot + "/update/journal.txt"] = serializeJournal(j);
+            if (oldTree) {
+                putTree(fs, kRoot + "/app.old", "1.0.0", "exe-1.0");
+                putTree(fs, kRoot + "/app", "1.1.0", "exe-1.1");
+            }
+        }
+        fs.unreadable.insert(kRoot + "/app/.mithnah-tree");
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        SessionHost h(fs, false, 600000);
+        FakeUi ui;
+        QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+        QVERIFY2(h.firstLit >= 0 && h.firstLit - 1000000 <= 12000, qPrintable(QStringLiteral("lit after %1 ms").arg(h.firstLit - 1000000)));
+        QCOMPARE(h.newStarts, 0);
+        QVERIFY(h.lit >= 570000);
+    }
+
+    // The journal or the tree file cannot be read after 1.1.0 was cut in its first trial window: the old version runs in place with ITS settings,
+    // and what the operator saves there is neither overwritten when the trial goes on nor when it then fails.
+    void savesSurviveAnUnreadableFileInATrial_data() {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<bool>("rollback");
+        QTest::newRow("journal") << "/update/journal.txt" << false;
+        QTest::newRow("tree file") << "/app/.mithnah-tree" << false;
+        QTest::newRow("journal, cut in the rollback before the settings were back") << "/update/journal.txt" << true;
+        QTest::newRow("tree file, cut in the rollback before the settings were back") << "/app/.mithnah-tree" << true;
+    }
+    void savesSurviveAnUnreadableFileInATrial() {
+        QFETCH(QString, file);
+        QFETCH(bool, rollback);
+        FakeFileSystem fs = install(true);
+        fs.files[kData + "/config.json"] = "original";
+        {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QVERIFY(a.prepareLaunch().ok());
+            fs.files[kData + "/config.json"] = "migrated:original";
+            fs.afterOp = [&](const std::string& op) { fs.dead = op == "write " + kRoot + "/update/journal.txt"; };
+            if (rollback) QVERIFY(!a.rollback("trial.crash").ok());
+            fs.afterOp = nullptr;
+            fs.revive();
+        }
+        fs.unreadable.insert(kRoot + file.toStdString());
+        std::string saved;
+        for (int session = 0; session < 3; ++session) {
+            if (session == 2) fs.unreadable.clear();
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, false, 600000);
+            FakeUi ui;
+            QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+            QVERIFY(h.lit >= 585000);
+            QCOMPARE(h.newStarts, session == 2 && !rollback ? 1 : 0);
+            QCOMPARE(h.seen, session == 0 ? std::string("original") : saved);
+            saved = h.saved;
+        }
+        QCOMPARE(appVersion(fs), std::string("1.0.0"));
+    }
+
+    // Chains of LASTING faults at the level of the wall: 2 to 5 sessions of the PC, each with up to four things blocked or unreadable for as long
+    // as it lasts (from its start, or from the first start of 1.1.0 on), and some ended by a power cut at a random operation. In every session
+    // the wall must be lit but for a few tries; a version seen to fail never runs again once one record of that could be made; what the operator
+    // saved is there at the end. Then the faults are gone and everything settles: a good 1.1.0 is in place, a bad one is listed.
+    void randomChainsOfLastingFaults() {
+        const std::vector<std::string> blockable = {
+            "write /inst/update/journal.txt", "rm /inst/update/journal.txt", "write /inst/update/bad-versions.txt",
+            "write /inst/update/last-result.txt", "rm /inst/update/staging", "rm /inst/update/armed", "rm /inst/app.failed", "rm /inst/app.new",
+            "rm /inst/app.old", "mv /inst/app /inst/app.old", "mv /inst/app.new /inst/app", "mv /inst/app /inst/app.failed",
+            "mv /inst/app /inst/app.new", "mv /inst/app.old /inst/app", "mv /inst/update/snapshot ", "mv /inst/update/snapshot.tmp",
+            "cp /inst/update/staging", "cp /data", "cpr "};
+        const std::vector<std::string> readable = {"/update/journal.txt", "/update/bad-versions.txt", "/app/.mithnah-tree", "/app.old/.mithnah-tree",
+                                                   "/update/staging/staging.txt", "/app/mithnah.exe", "/update/last-result.txt"};
+        std::mt19937 g(20261213);
+        auto below = [&g](unsigned n) { return static_cast<unsigned>(g() % n); };
+        std::vector<std::string> broken;
+        std::int64_t worstDark = 0;
+        int sessions = 0, lost = 0, lostUnexplained = 0, secondTrials = 0;
+        const int kRuns = 6000;
+        for (int run = 0; run < kRuns; ++run) {
+            const bool good = below(2);
+            FakeFileSystem fs = install(true);
+            std::string context = "run " + std::to_string(run) + (good ? " good" : " bad");
+            auto note = [&](const std::string& what) { if (broken.size() < 20) broken.push_back(context + ": " + what); };
+            std::string latest = "cfg";
+            bool restoreBlocked = false, recordedFailure = false, wasTried = false;
+            const int faulty = 2 + static_cast<int>(below(4));
+            for (int session = 0; session < faulty + 4; ++session) {
+                fs.revive();
+                fs.failPrefixes.clear();
+                fs.unreadable.clear();
+                fs.ops = 0;
+                context += " |";
+                std::set<std::string> block, unread;
+                bool cut = false;
+                const bool late = below(2);
+                if (session < faulty) {
+                    for (unsigned n = below(5); n > 0; --n) {
+                        if (below(3)) block.insert(blockable[below(static_cast<unsigned>(blockable.size()))]);
+                        else unread.insert(kRoot + readable[below(static_cast<unsigned>(readable.size()))]);
+                    }
+                    cut = below(3) == 0;
+                    if (cut) {
+                        fs.faultAt = static_cast<int>(below(45));
+                        fs.fault = FakeFileSystem::Fault(1 + below(3));
+                        context += " cut" + std::to_string(int(fs.fault)) + "@" + std::to_string(fs.faultAt);
+                    }
+                    for (const std::string& b : block) context += " [" + b + "]";
+                    for (const std::string& u : unread) context += " {" + u + "}";
+                    if (late) context += " late";
+                }
+                auto apply = [&] {
+                    fs.failPrefixes = block;
+                    fs.unreadable = unread;
+                };
+                UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+                SessionHost h(fs, good, 600000);
+                if (late) h.onNewVersion = apply;
+                else apply();
+                FakeUi ui;
+                (void)Supervisor(a, h, ui, config()).run();
+                ++sessions;
+                for (const std::string& b : block) restoreBlocked = restoreBlocked || b == "cpr " || b == "mv /inst/update/snapshot ";
+                if (!fs.dead) {
+                    const std::int64_t dark = 600000 - h.lit;
+                    worstDark = std::max(worstDark, dark);
+                    if (dark > 45000) note("dark for " + std::to_string(dark / 1000) + " s");
+                }
+                wasTried = wasTried || h.newStarts > 0;
+                if (recordedFailure && h.newStarts > 0) note("a version known to have failed was started again");
+                if (!good && h.newStarts > 1) note("started twice in one session");
+                if (h.newCrashed) {
+                    Result<Journal> j = parseJournal(fs.files.count(kRoot + "/update/journal.txt") ? fs.files[kRoot + "/update/journal.txt"] : "");
+                    const std::string list = fs.files.count(kRoot + "/update/bad-versions.txt") ? fs.files[kRoot + "/update/bad-versions.txt"] : "";
+                    recordedFailure = (j && j.value().phase == Phase::Rollback) || list.find("1.1.0\n") != std::string::npos ||
+                                      fs.exists(kRoot + "/update/snapshot.restored");
+                    if (!recordedFailure) ++secondTrials;
+                }
+                if (h.firstLit >= 0 && h.seen.find(latest) == std::string::npos) {
+                    ++lost;
+                    if (!restoreBlocked) {
+                        ++lostUnexplained;
+                        note("the operator had saved " + latest + ", the wall shows " + h.seen);
+                    }
+                }
+                if (!h.saved.empty()) latest = h.saved;
+            }
+            if (fs.exists(kRoot + "/update/journal.txt") || fs.exists(kRoot + "/update/staging")) note("did not settle");
+            const std::vector<std::string> bad =
+                parseBadVersions(fs.files.count(kRoot + "/update/bad-versions.txt") ? fs.files[kRoot + "/update/bad-versions.txt"] : "");
+            if (!good && (appVersion(fs) != "1.0.0")) note("ends on " + appVersion(fs));
+            if (!good && wasTried && bad != std::vector<std::string>{"1.1.0"}) note("the failed version is not listed");
+            if (good && !bad.empty()) ++goodListed_;  // by the rules: three armed builds failed, or three trial starts were cut short
+        }
+        qInfo("lasting faults: %d runs, %d sessions, longest dark time %d s, settings lost %d times (%d without a blocked restore), %d second trials, "
+              "%d good versions listed", kRuns, sessions, int(worstDark / 1000), lost, lostUnexplained, secondTrials, goodListed_);
+        for (const std::string& b : broken) qInfo("broken chain: %s", b.c_str());
+        QVERIFY2(broken.empty(), broken.empty() ? "" : broken.front().c_str());
     }
 
     // The other way to lose app/: the second rename of a swap fails and so does its undo.

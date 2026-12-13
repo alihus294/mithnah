@@ -155,10 +155,15 @@ private slots:
         back = parseJournal(serializeJournal(j));
         QVERIFY(back.ok() && back.value().restored);
         QCOMPARE(back.value().marker, j.marker);
+        j.interrupted = 3;
+        back = parseJournal(serializeJournal(j));
+        QVERIFY(back.ok() && back.value().restored && back.value().marker == j.marker);
+        QCOMPARE(back.value().interrupted, 3);
         const std::string plain = "mithnah-journal 1\nphase rollback\nversion 1\nprevious unknown\nattempts 0\nreason -\n";
         QVERIFY(parseJournal(plain).ok());
         for (const char* tail : {"restored no\n", "restored yes\nrestored yes\n", "restored yes\nmarker 1 2\n", "marker 1\n", "marker 1 2 3\n",
-                                 "marker x 2\n", "marker 1 2\nmarker 1 2\n", "other 1\n", "marker 1 2\nrestored yes\nother 1\n"})
+                                 "interrupted x\n", "interrupted -1\n", "interrupted 9999999\n", "interrupted 1\nmarker 1 2\n",
+                                 "restored yes\ninterrupted 1\n", "marker x 2\n", "marker 1 2\nmarker 1 2\n", "other 1\n", "marker 1 2\nrestored yes\nother 1\n"})
             QVERIFY2(!parseJournal(plain + tail).ok(), tail);
         for (const char* bad : {"", "mithnah-journal 2\nphase build\nversion 1\nprevious unknown\nattempts 0\nreason -\n",
                                 "mithnah-journal 1\nphase swim\nversion 1\nprevious unknown\nattempts 0\nreason -\n",
@@ -173,11 +178,24 @@ private slots:
         QCOMPARE(parseBadVersions(serializeBadVersions({"1.0.1", "1.2.0"})), (std::vector<std::string>{"1.0.1", "1.2.0"}));
         QVERIFY(parseBadVersions("garbage").empty());
         QVERIFY(parseBadVersions("").empty());
+        // Every line that is a version counts, each once; nothing else does (ruling 48).
+        const std::vector<std::string> both{"1.0.1", "1.2.0"};
+        for (const char* text : {"mithnah-bad-versions 1\n1.0.1\ngarbage\n1.2.0\n", "mithnah-bad-versions 1\n\n1.0.1\n\n\n1.2.0",
+                                 "mithnah-bad-versions 1\r\n1.0.1\r\n\r\n1.2.0\r\n", "\x01\x02\n1.0.1\n 1.2.0\t\n1.0.1\n1.0\n1.0.1.2\nunknown\n",
+                                 "1.0.1\n1.2.0", "mithnah-bad-versions 1\n1.0.1\nx\ry\n1.2.0\n"})
+            QVERIFY2(parseBadVersions(text) == both, text);
+        QCOMPARE(parseBadVersions(std::string("\0\0\n1.0.1\n\0\n1.2.0\n\0\0", 18)), both);
         LastResult r{"rolled-back", "1.1.0", "trial.crash"};
         Result<LastResult> back = parseLastResult(serializeLastResult(r));
         QVERIFY(back.ok());
         QCOMPARE(back.value().reason, r.reason);
+        QCOMPARE(back.value().count, 0);
         QVERIFY(!parseLastResult("mithnah-update-result 1\nresult x\n").ok());
+        const std::string cut = serializeLastResult({"postponed", "1.1.0", kBuildInterrupted, 2});
+        QCOMPARE(cut, std::string("mithnah-update-result 1\nresult postponed\nversion 1.1.0\nreason build_interrupted\ncount 2\n"));
+        QCOMPARE(parseLastResult(cut).value().count, 2);
+        for (const char* tail : {"count 2\n", "count x\n", "other 2\n"}) QVERIFY2(!parseLastResult(cut + tail).ok(), tail);
+        QVERIFY(!parseLastResult("mithnah-update-result 1\nresult postponed\nversion 1.1.0\nreason x\ncount -2\n").ok());
     }
 };
 
