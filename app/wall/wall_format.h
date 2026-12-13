@@ -54,7 +54,7 @@ QPoint burnInDrift(common::UtcMs utc);
 
 /// True while the wall still shows the factory location. Provenance, not a name: a location the operator chose or imported has a
 /// locationSource (config), a factory location has none, and only then do the coordinates decide (a legacy config without a source but
-/// with its own coordinates is a real location). The old test compared the name with 'النجف' and so warned every real Najaf mosque forever.
+/// with its own coordinates is a real location). The old test compared the name with one Arabic spelling and so warned every real mosque of that place forever.
 bool isDefaultLocation(const config::Config& config);
 
 }  // namespace mithnah::wall

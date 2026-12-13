@@ -3,6 +3,7 @@
 #include <QTest>
 
 #include "common/clock.h"
+#include "config/region_profile.h"
 #include "shell_fixture.h"
 #include "time/time_source.h"
 #include "time/zone.h"
@@ -35,18 +36,20 @@ private slots:
 
     void theSharedTimeSourceIsTheOneTheWallDrives() {
         const common::FakeClock clock(common::UtcMs{1790000000000LL});
-        auto riyadh = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Riyadh"));
+        // a zone that is NOT the build's default, so "the wall applied the configured zone" can be seen (the default comes from the region profile)
+        const QString other = config::buildRegion().zone == QLatin1String("Asia/Riyadh") ? QStringLiteral("Asia/Baghdad") : QStringLiteral("Asia/Riyadh");
+        auto riyadh = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), other);
         QVERIFY(riyadh.ok());
         time::MemoryTimeStore store;
         time::TimeSource shared(clock, std::move(riyadh.value()), common::UtcMs{1767225600000LL}, store);
-        QCOMPARE(QString::fromStdString(shared.zone().name()), QStringLiteral("Asia/Riyadh"));
+        QCOMPARE(QString::fromStdString(shared.zone().name()), other);
         g_shared = &shared;
         ShellFixture f;
         f.start({{"wall", &wallWithTheSharedTime}});
         QVERIFY(f.win().findChild<wall::WallWidget*>());
-        // the wall applied the configured zone (Asia/Baghdad by default) to the shared source instead of making one of its own
+        // the wall applied the configured zone (the region profile's) to the shared source instead of making one of its own
         QCOMPARE(QString::fromStdString(shared.zone().name()), f.rt->host().config.config().zone);
-        QVERIFY(shared.zone().name() != "Asia/Riyadh");
+        QVERIFY(QString::fromStdString(shared.zone().name()) != other);
     }
 
     void withoutAnythingSetTheWallStillMakesItsOwn() {
