@@ -82,8 +82,9 @@ void submitFlow(PinFlow& flow, const QString& pin) {
     QTRY_VERIFY_WITH_TIMEOUT(answered, 20000);
 }
 void submitDialog(PinFlowDialog* d, const QString& pin) {
+    QPointer<PinFlowDialog> guard(d);   // the last step closes the dialog, which is deleted while the test waits
     d->submit(pin);
-    QTRY_VERIFY_WITH_TIMEOUT(!d->panel()->checking(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(guard.isNull() || !guard->panel()->checking(), 20000);
 }
 
 QString writeFileAt(const QString& path, const QByteArray& bytes) {
