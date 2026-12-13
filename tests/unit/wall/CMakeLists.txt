@@ -24,3 +24,6 @@ add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/wall" "${CMAKE_CURRENT_BINA
 mithnah_add_unit_test(test_wall_prayer_order LIBRARIES mithnah_app_wall)
 set_property(TEST test_wall_prayer_order APPEND PROPERTY ENVIRONMENT
   "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/unit/app_shell/lsan.supp:print_suppressions=0:fast_unwind_on_malloc=0")
+
+# ruling 125: the prayer instants app/integration reads are the wall's own (prayer_instants.h)
+mithnah_add_unit_test(test_wall_prayer_instants LIBRARIES mithnah_app_wall)

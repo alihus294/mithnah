@@ -6,6 +6,7 @@
 #include "hijri/maghrib_pivot.h"
 #include "prayer/prayer_service.h"
 #include "time/time_source.h"
+#include "wall/prayer_instants.h"
 #include "wall/wall_format.h"
 #include "wall/wall_strings.h"
 
@@ -47,23 +48,6 @@ const char* nextKey(prayer::NextPrayerName n) {
     return "fajr";
 }
 
-prayer::DayRequest requestFor(const config::Config& c, const common::CivilDate& date) {
-    prayer::DayRequest r;
-    r.latitude = c.location.lat;
-    r.longitude = c.location.lng;
-    r.date = date;
-    r.method = c.method.toStdString();
-    r.madhab = c.madhab == QLatin1String("Hanafi") ? prayer::adhan::Madhab::Hanafi : prayer::adhan::Madhab::Shafi;
-    r.adjustments.fajr = c.adjustmentsMinutes[0];
-    r.adjustments.sunrise = c.adjustmentsMinutes[1];
-    r.adjustments.dhuhr = c.adjustmentsMinutes[2];
-    r.adjustments.asr = c.adjustmentsMinutes[3];
-    r.adjustments.maghrib = c.adjustmentsMinutes[4];
-    r.adjustments.isha = c.adjustmentsMinutes[5];
-    r.maghribDelayMinutes = c.maghribDelayMinutes;
-    return r;
-}
-
 }  // namespace
 
 WallComputation computeWall(const WallContext& ctx, const Moment& now) {
@@ -89,9 +73,6 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.announcementHideSeconds = cfg.announcementAutoHideSeconds;
 
     // ---- prayer times (the civil date of the mosque's wall clock) ----
-    const prayer::RegionTable emptyRegions;
-    const bool auto_ = cfg.method == QLatin1String("Auto");
-    const prayer::RegionTable& regions = data.regions ? *data.regions : emptyRegions;
     auto local = [&](UtcMs t) {
         return ctx.zone ? ctx.zone->wallAt(t) : common::utcFieldsFromUtcMs(common::plusMs(t, static_cast<std::int64_t>(now.offsetSeconds) * common::kMsPerSecond));
     };
@@ -100,23 +81,14 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         return timeOfDayText(f.hour, f.minute, s.twelveHour);
     };
 
-    std::optional<prayer::PrayerDay> todayDay;
-    if (auto_ && !data.regions) {
-        s.prayers = PrayerAvailability::NoData;
-    } else {
-        const prayer::DayRequest req = requestFor(cfg, now.wall.date);
-        auto r = prayer::calculateDay(req, regions);
-        if (r.ok()) {
-            todayDay = r.value();
-        } else {
-            s.prayers = prayer::isUnavailableAtLocation(r.error()) ? PrayerAvailability::UnavailableHere : PrayerAvailability::NoData;
-        }
-    }
+    // one code path with prayer_instants.h (ruling 125): the phone page and the wall read the same instants
+    const PrayerDayResult todayRes = prayerDayFor(cfg, data, now.wall.date);
+    const std::optional<prayer::PrayerDay>& todayDay = todayRes.day;
+    if (!todayDay) s.prayers = todayRes.availability;
 
     std::optional<prayer::PrayerDay> yesterdayDay;
     if (todayDay) {
-        auto y = prayer::calculateDay(requestFor(cfg, common::addDays(now.wall.date, -1)), regions);
-        if (y.ok()) yesterdayDay = y.value();
+        yesterdayDay = prayerDayFor(cfg, data, common::addDays(now.wall.date, -1)).day;
         out.schedule = tracker::scheduleFromDays(yesterdayDay, todayDay);
         out.maghribToday = todayDay->maghrib;
 
@@ -136,8 +108,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
 
         std::optional<prayer::NextPrayer> next = prayer::nextPrayerWithinDay(d, now.utc);
         if (!next) {
-            auto t = prayer::calculateDay(requestFor(cfg, common::addDays(now.wall.date, 1)), regions);
-            if (t.ok()) next = prayer::NextPrayer{prayer::NextPrayerName::Fajr, t.value().fajr, true};
+            const auto t = prayerDayFor(cfg, data, common::addDays(now.wall.date, 1)).day;
+            if (t) next = prayer::NextPrayer{prayer::NextPrayerName::Fajr, t->fajr, true};
         }
         if (next) {
             s.hasNext = true;
