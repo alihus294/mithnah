@@ -174,6 +174,7 @@ void RemoteServer::authedText(ConnectionId id, const QString& text) {
         if (reply.ok) send(id, reply.type, reply.payload, frame.id);
         else sendError(id, reply.code, frame.id, reply.extras);
     }
+    if (reply.ok) emit commandApplied(QString::fromLatin1(entry->type));
     --holdPushes_;
     if (holdPushes_ == 0) flushPushes();
 }

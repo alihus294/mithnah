@@ -727,7 +727,8 @@ private slots:
         QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));
         const int pushes = phone.received(QStringLiteral("state.dashboard"));
 
-        press(a, Qt::Key_Return);   // a person at the wall
+        press(a, Qt::Key_Tab);      // a person at the wall moves onto «نعم» (ruling 166: the panel opens on «لا»)
+        press(a, Qt::Key_Return);
         QVERIFY(!backend->current());
         QVERIFY(a.wall().state().clockTime != before);   // no waiting for the next minute
         {   // what a power cut would leave behind
@@ -863,6 +864,46 @@ private slots:
         QCOMPARE(next.rt->config().health(), config::ConfigHealth::Normal);
         QTRY_VERIFY(next.win().overlays()->isOpen(screen));
         QTRY_VERIFY(next.notice());
+    }
+
+    /// Ruling 146: a phone turning the pages of the open slideshow is input (a lecture driven from the phone is not cut at 3 hours); a
+    /// phone changing the announcement is not (it does not keep a forgotten settings panel open).
+    void onlyTheSlideshowAndTrackerCommandsAreInput() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(phoneOf(a));
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const QString slideshow = QString::fromLatin1(shell::ids::kSlideshow);
+        QJsonObject page;
+        QCOMPARE(phone.ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 5}}, &page), QStringLiteral("library.result"));
+        const QJsonObject deck = page.value(QStringLiteral("items")).toArray().first().toObject();
+        QCOMPARE(phone.ask(QStringLiteral("library.open"), {{"kind", deck.value(QStringLiteral("kind"))}, {"id", deck.value(QStringLiteral("id"))}}), QStringLiteral("ack"));
+        QTRY_VERIFY(ov.isOpen(slideshow));
+        const qint64 wallContent = ov.idlePolicy().wallContentMs;
+        for (int i = 0; i < 3; ++i) {   // nine hours of a programme, a page every 2 h 59 m, nobody at the wall
+            *clock += wallContent - 60000;
+            QCOMPARE(phone.ask(i % 2 ? QStringLiteral("slideshow.prev") : QStringLiteral("slideshow.next")), QStringLiteral("ack"));
+            *clock += 120000;   // past 3 h since the last page, without the page turn
+            ov.idleCheck();
+            QVERIFY2(ov.isOpen(slideshow), qPrintable(QString::number(i)));
+        }
+        *clock += wallContent;   // the phone stopped: 3 h later it closes
+        ov.idleCheck();
+        QTRY_VERIFY(!ov.isOpen(slideshow));
+        // a settings panel left open is not kept by a phone's announcement edit
+        const QString settingsId = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(ov.open(settingsId));
+        *clock += ov.idlePolicy().panelMs - 60000;
+        QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "x"}}), QStringLiteral("ack"));
+        *clock += 120000;
+        ov.idleCheck();
+        QTRY_VERIFY(!ov.isOpen(settingsId));
     }
 
     // --- part 9: what a phone can never reach ---------------------------------------------------------------------------------------------

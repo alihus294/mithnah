@@ -136,6 +136,8 @@ signals:
     void deviceEvicted(const QString& deviceId, const QString& deviceName);
     /// Show, replace or (when timeProposal() is empty) hide the panel.
     void timeProposalChanged();
+    /// A phone command was carried out (its direct reply was a success). `type` is the protocol type, e.g. "slideshow.next".
+    void commandApplied(const QString& type);
 
 private:
     // ConnectionHost

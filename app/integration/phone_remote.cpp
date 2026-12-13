@@ -109,6 +109,11 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
     pairing_ = new PhonePairing(*server_, this);
     time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);
     connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
+    // Ruling 146: a phone driving the open slideshow or tracker (a lecture from the phone) is input for the idle close; no other phone
+    // command is, so a phone never keeps a forgotten panel open on the wall.
+    connect(server_.get(), &remote::RemoteServer::commandApplied, this, [this](const QString& type) {
+        if (type.startsWith(QLatin1String("slideshow.")) || type.startsWith(QLatin1String("tracker."))) d_.host->overlays().noteActivity();
+    });
     if (controller_) {
         // What the phone shows of the wall. Not the clock and the countdown: the phone runs its own from serverTimeUtcMs.
         connect(controller_, &wall::WallController::changed, this, [this](unsigned groups) {

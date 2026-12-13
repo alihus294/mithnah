@@ -86,7 +86,7 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     host_ = h;
     shell::MainWindow* window = &host.window;
     // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs or a USB question is open (the
-    // operator is answering something). Phone commands do not count as input here: a phone must not keep a forgotten panel on the wall.
+    // operator is answering something). Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only).
     host.overlays().setIdleBlocker([d = detached_] {
         QMutexLocker lock(&d->m);
         return d->owner && (d->owner->asking_ || d->owner->askingFirewall_);
