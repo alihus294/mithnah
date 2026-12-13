@@ -166,6 +166,25 @@ Check 'font_hinting_is_none' ($startup -ne $null -and $startup.hinting -eq 'none
 # CPU time is read three independent ways: a single counter read 0 over a 60 s window in CI runs 48833115468 and 48836764922 although the
 # app painted ~22 times per second (the throttled run, which uses GetProcessById, measured 0.68%). The gate uses the largest delta, and a
 # window with no CPU time in ANY reading fails 'idle_cpu_measurement_is_live' instead of passing as 0%.
+# CI run 49039723796 (slow disk): all three time readings were 0 s over the whole window. Windows charges process CPU time by clock TICK (~15.6 ms), so an app that
+# wakes up often for microseconds is never "caught" by the tick, and all three readings above share that source. QueryProcessCycleTime counts the cycles the
+# process really executed (exact, not tick-sampled): a live process always moves it, a frozen one does not. It proves liveness; the percentage stays the time-based one
+# (the cycle rate of a virtual CPU is not known reliably, so cycles are not converted into a percentage and cannot be used to hide a high reading).
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ProcCycles {
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryProcessCycleTime(IntPtr h, out ulong cycles);
+  // PROCESS_QUERY_LIMITED_INFORMATION = 0x1000. Returns -1 when the process cannot be opened or queried.
+  public static double Read(int pid) {
+    IntPtr h = OpenProcess(0x1000, false, pid);
+    if (h == IntPtr.Zero) return -1;
+    try { ulong c; return QueryProcessCycleTime(h, out c) ? (double)c : -1; } finally { CloseHandle(h); }
+  }
+}
+'@
 function Get-CpuReadings([int]$ProcId) {
   $o = [ordered]@{}
   try { $o.dotnet_fresh_s = [Diagnostics.Process]::GetProcessById($ProcId).TotalProcessorTime.TotalSeconds } catch { $o.dotnet_fresh_s = $null }
@@ -173,7 +192,8 @@ function Get-CpuReadings([int]$ProcId) {
   try { $w = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcId" -ErrorAction Stop; $o.cim_s = ([double]$w.KernelModeTime + [double]$w.UserModeTime) / 1e7 } catch { $o.cim_s = $null }
   return $o
 }
-$cpuA = Get-CpuReadings $p.Id; $t0 = Get-Date
+function Get-Cycles([int]$ProcId) { $c = [ProcCycles]::Read($ProcId); if ($c -lt 0) { return $null } else { return $c } }
+$cpuA = Get-CpuReadings $p.Id; $cycA = Get-Cycles $p.Id; $t0 = Get-Date
 $pws = @()
 $end = $t0.AddSeconds($IdleSeconds)
 while ((Get-Date) -lt $end) {
@@ -182,13 +202,14 @@ while ((Get-Date) -lt $end) {
   Start-Sleep -Seconds 5
   $p.Refresh()
 }
-$cpuB = Get-CpuReadings $p.Id; $t1 = Get-Date
+$cpuB = Get-CpuReadings $p.Id; $cycB = Get-Cycles $p.Id; $t1 = Get-Date
 $p.Refresh()
 $winS = ($t1 - $t0).TotalSeconds
 $cpuDeltas = [ordered]@{}
 foreach ($k in $cpuA.Keys) { if ($cpuA[$k] -ne $null -and $cpuB[$k] -ne $null) { $cpuDeltas[$k] = [math]::Round($cpuB[$k] - $cpuA[$k], 4) } }
 $cpuMaxS = if ($cpuDeltas.Count) { ($cpuDeltas.Values | Measure-Object -Maximum).Maximum } else { 0 }
 $cpuPct = [math]::Round(($cpuMaxS / $winS) * 100, 3)
+$cycDelta = if ($cycA -ne $null -and $cycB -ne $null) { $cycB - $cycA } else { $null }
 $pwsMax = if ($pws.Count) { ($pws | Measure-Object -Maximum).Maximum } else { $null }
 $pwsAvg = if ($pws.Count) { [math]::Round(($pws | Measure-Object -Average).Average, 2) } else { $null }
 $aliveAtEnd = -not $p.HasExited
@@ -196,10 +217,11 @@ Check 'idle_window_process_alive_throughout' ($aliveAtEnd -and $pws.Count -ge ($
 $ws64 = [math]::Round($p.WorkingSet64 / 1MB, 2); $pm64 = [math]::Round($p.PrivateMemorySize64 / 1MB, 2)
 Check 'private_working_set_mb_max' ($pwsMax -ne $null -and $pwsMax -le $T.private_ws_mb_max) $pwsMax $T.private_ws_mb_max
 Check 'idle_cpu_percent_of_one_core' ($cpuPct -le $T.idle_cpu_pct_max) $cpuPct $T.idle_cpu_pct_max
-Check 'idle_cpu_measurement_is_live' ($cpuMaxS -gt 0) (($cpuDeltas.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)s" }) -join ' ') '> 0 s in some reading (a frozen counter must not pass as 0%)'
+# live = some time reading moved, OR the process executed at least 1e6 cycles (0.3 ms at 3 GHz; an app that paints ~22 times a second executes 1e9 in a minute, a frozen one 0)
+Check 'idle_cpu_measurement_is_live' (($cpuMaxS -gt 0) -or ($cycDelta -ne $null -and $cycDelta -ge 1e6)) ((($cpuDeltas.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)s" }) -join ' ') + " cycles=$cycDelta") '> 0 s in some time reading, or >= 1e6 cycles (QueryProcessCycleTime); a frozen app has neither'
 Check 'screenshot_written' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 10000) $(if (Test-Path $shot) { (Get-Item $shot).Length } else { 0 }) '>10000 bytes'
 if (-not $p.WaitForExit(($runFor + 30) * 1000)) { $p.Kill(); Check 'clean_exit' $false 'timeout' 0 } else { Check 'clean_exit' ($p.ExitCode -eq 0) $p.ExitCode 0 }
-$R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct; idle_cpu_readings_start = $cpuA; idle_cpu_readings_end = $cpuB; idle_cpu_deltas_s = $cpuDeltas
+$R.w5 = [ordered]@{ window = '1920x1080 frameless'; sample_seconds = [math]::Round(($t1 - $t0).TotalSeconds, 1); idle_cpu_percent_of_one_core = $cpuPct; idle_cpu_readings_start = $cpuA; idle_cpu_readings_end = $cpuB; idle_cpu_deltas_s = $cpuDeltas; idle_cycles_start = $cycA; idle_cycles_end = $cycB; idle_cycles_delta = $cycDelta
   private_working_set_mb_samples = $pws; private_working_set_mb_max = $pwsMax; private_working_set_mb_avg = $pwsAvg
   working_set64_mb_at_end = $ws64; private_bytes_mb_at_end = $pm64
   cold_first_paint_ms_outside = $coldFirstPaintMs; startup_cold_start = $startup; exit_stats = (Get-KvFile "$tickIdle.exit"); tick_stats = (Get-TickStats $tickIdle) }
