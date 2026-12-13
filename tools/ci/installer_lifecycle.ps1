@@ -65,6 +65,8 @@ function Get-RuleBlocks([string]$Text) {
   $parts = [regex]::Split($Text, '(?im)^.*' + [regex]::Escape($rule) + '.*$')
   return @($parts | Select-Object -Skip 1)
 }
+# Removes every rule of that name (the runner is an elevated admin; a rule that does not exist is not an error)
+function Remove-FirewallRules { $null = (& "$env:SystemRoot\System32\netsh.exe" advfirewall firewall delete rule name="$rule" 2>&1 | Out-String) }
 function Get-RuleCount([string]$Text) { return ([regex]::Matches($Text, [regex]::Escape($rule))).Count }
 # Printed whenever the firewall outcome is not what an elevated runner must give: what the installer recorded, what netsh really holds, and the
 # elevated command of the installer run by hand here (same text as AddFirewallRule in packaging/nsis/mithnah.nsi) with its exit code and output.
@@ -169,15 +171,32 @@ $rc = Invoke-Setup $Installer '/S /FIREWALL'
 Check "upgrade over the existing install: exit code 0 (rc=$rc)" ($rc -eq 0)
 Assert-Installed 'upgrade'
 Assert-Rule 'upgrade'
-# 3b: a silent install WITHOUT /FIREWALL must not touch the firewall and must say so
+# 3b: a silent install WITHOUT /FIREWALL must not touch the firewall, and install-info.ini must say what is TRUE: the rules of the earlier run are still
+# there, so "ok" (the installer looks at the rules; it never copies the old value of the ini), and a stale "ok" must not survive their removal.
 Plant-Leftovers
 $before = Get-RuleCount (Get-FirewallRules)
 Check "silent install without /FIREWALL: the two rules of the earlier run are there to be left alone (got $before; 0 would make the next check vacuous)" ($before -eq 2 -or -not $RequireFirewall)
 $rc = Invoke-Setup $Installer '/S'
 Check "silent install without /FIREWALL: exit code 0 (rc=$rc)" ($rc -eq 0)
-Check "silent install without /FIREWALL: install-info.ini firewall=skipped (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
+$want = if ($before -eq 2) { 'ok' } else { 'skipped' }
+Check "silent install without /FIREWALL, both rules exist: install-info.ini firewall=$want (the rules are confirmed by looking, got '$(Get-InstallInfo $inst 'firewall')', rules counted $(Get-InstallInfo $inst 'firewall_rule_count'))" ((Get-InstallInfo $inst 'firewall') -eq $want)
 Check 'silent install without /FIREWALL: the existing rule is left as it was' ((Get-RuleCount (Get-FirewallRules)) -eq $before)
 Assert-Installed 'upgrade-no-firewall'
+# 3b2: the rules are gone (a user or a firewall reset removed them) while install-info.ini still says ok: a plain /S must NOT keep that value
+$null = Remove-FirewallRules
+$left = Get-RuleCount (Get-FirewallRules)
+Check "both firewall rules removed by hand (left: $left; otherwise the next check proves nothing)" ($left -eq 0)
+Check "install-info.ini still holds the old value before the install (got '$(Get-InstallInfo $inst 'firewall')')" ((Get-InstallInfo $inst 'firewall') -eq $want)
+Plant-Leftovers
+$rc = Invoke-Setup $Installer '/S'
+Check "silent install without /FIREWALL and without rules: exit code 0 (rc=$rc)" ($rc -eq 0)
+Check "silent install without /FIREWALL and without rules: install-info.ini firewall=skipped (got '$(Get-InstallInfo $inst 'firewall')', rules counted $(Get-InstallInfo $inst 'firewall_rule_count'))" ((Get-InstallInfo $inst 'firewall') -eq 'skipped')
+Check 'silent install without /FIREWALL and without rules: no rule was added' ((Get-RuleCount (Get-FirewallRules)) -eq 0)
+Assert-Installed 'upgrade-no-firewall-no-rules'
+# the next steps expect the rules of /S /FIREWALL to exist (the uninstall checks need them): put them back the supported way
+$rc = Invoke-Setup $Installer '/S /FIREWALL'
+Check "silent install with /FIREWALL again: exit code 0 (rc=$rc)" ($rc -eq 0)
+Assert-Rule 'reinstall-with-firewall'
 
 # ---- 3c ------------------------------------------------------------------------------------------------------------------------------
 # Ruling 51: a leftover of an interrupted update that cannot be deleted (a file in it is held open) stops the install after 5 s of retries with exit code 4;

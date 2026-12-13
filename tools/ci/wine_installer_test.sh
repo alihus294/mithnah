@@ -15,7 +15,7 @@
 #   2  second install over the same version (idempotent), stale files planted again and removed again
 #   3  upgrade while the launcher and app are RUNNING: both are stopped, the install completes
 #   3c a leftover that cannot be removed (app.old, app.failed, app.new, update): exit code 4 after ~5 s, app\ untouched (ruling 51); then it succeeds
-#   4b a plain /S keeps an earlier firewall=ok; any other earlier value becomes skipped
+#   4b a plain /S decides firewall= by looking at the rules, never by copying the ini (same answer whatever the earlier value was)
 #   4  /S /FIREWALL: the install still succeeds and install-info.ini records an outcome (Wine has no real firewall: the outcome value is
 #      reported, not judged; the rule itself is asserted on the Windows runner, see tools/ci/installer_lifecycle.ps1)
 #   5  uninstall (silent): files, Run value, shortcut, uninstall key gone; %APPDATA%\Mithnah survives byte for byte
@@ -254,7 +254,7 @@ run_installer /in/new.exe /S; rc=$?
 t1=$(date +%s.%N)
 check "new installer over the old install: rc=0 (rc=$rc, $(python3 -c "print('%.1f' % ($t1-$t0))") s)" test $rc -eq 0
 assert_installed "upgrade" "$NEWVER"
-check "upgrade: install-info.ini firewall=skipped (silent without /FIREWALL)" test "$(inifw "$INST")" = skipped
+check "upgrade: install-info.ini firewall is ok or skipped (silent without /FIREWALL; decided by looking at the rules)" bash -c "case '$(inifw "$INST")' in ok|skipped) true;; *) false;; esac"
 check "upgrade: old Squirrel Run value removed"  test "$(regcount "$RUNKEY" 'com\.squirrel\.Mithnah\.Mithnah')" = 0
 
 # ---- 2. same version again ----------------------------------------------------------------------------------------------------------
@@ -306,14 +306,22 @@ check "/S /FIREWALL: outcome recorded in install-info.ini (value: '$fw')" bash -
 echo "INFO  firewall outcome under Wine: $fw (Wine has no Windows Firewall; this is a report, not a gate)"
 assert_installed "after-firewall" "$NEWVER"
 
-# ---- 4b. a plain upgrade must not forget a firewall rule an earlier run added ------------------------------------------------------------
+# ---- 4b. a plain upgrade says what the rules are NOW; it does not copy the earlier value of install-info.ini ---------------------------------
+# Wine has no Windows Firewall (its netsh/find/findstr are stubs), so what the check finds is not the point: the value must be ok or skipped, a check must have
+# run (firewall_show_exit written), and the answer must be the SAME whatever the ini said before. The real rules (present: ok, removed by hand: skipped,
+# even with an old "ok" in the ini) are asserted on the Windows runner (installer_lifecycle.ps1 3b/3b2).
 printf '[install]\r\nversion=0.0.1\r\nfirewall=ok\r\n' > "$INST/install-info.ini"
 run_installer /in/new.exe /S; rc=$?
-check "plain /S over an install whose rule was added earlier: rc=0 (rc=$rc)" test $rc -eq 0
-check "plain /S keeps firewall=ok (got '$(inifw "$INST")')" test "$(inifw "$INST")" = ok
+check "plain /S over an install whose ini says ok: rc=0 (rc=$rc)" test $rc -eq 0
+fw_a="$(inifw "$INST")"
+check "plain /S over firewall=ok: the value is ok or skipped (got '$fw_a')" bash -c "case '$fw_a' in ok|skipped) true;; *) false;; esac"
+check "plain /S over firewall=ok: the rules were looked at (firewall_show_exit written)" bash -c "tr -d '\r' < '$INST/install-info.ini' | grep -q '^firewall_show_exit=[0-9-]'"
 printf '[install]\r\nversion=0.0.1\r\nfirewall=unconfirmed\r\n' > "$INST/install-info.ini"
 run_installer /in/new.exe /S; rc=$?
-check "plain /S over firewall=unconfirmed records skipped (got '$(inifw "$INST")')" test "$(inifw "$INST")" = skipped
+check "plain /S over firewall=unconfirmed: the same answer as over ok (got '$(inifw "$INST")', was '$fw_a')" test "$(inifw "$INST")" = "$fw_a"
+printf '[install]\r\nversion=0.0.1\r\nfirewall=declined\r\n' > "$INST/install-info.ini"
+run_installer /in/new.exe /S; rc=$?
+check "plain /S over firewall=declined: the same answer too (got '$(inifw "$INST")', was '$fw_a')" test "$(inifw "$INST")" = "$fw_a"
 run_installer /in/new.exe /S /FIREWALL; rc=$?   # leave the state as the next sections expect it
 
 # ---- 5. uninstall -------------------------------------------------------------------------------------------------------------------

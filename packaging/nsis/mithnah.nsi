@@ -23,6 +23,10 @@
 ;     upgrade never duplicates it. Declining the prompt (or any failure) never fails the install: the outcome is written to
 ;     $INSTDIR\install-info.ini ([install] firewall=ok|declined|unconfirmed|skipped) where the app can read it for the pairing screen.
 ;     An interactive install asks first (Arabic, Yes/No); a silent install adds the rule only with /FIREWALL.
+;     The value always comes from LOOKING at the rules (netsh show rule, no elevation), never from the earlier value in the ini:
+;       added and both rules confirmed = ok;  added but not confirmed = unconfirmed;
+;       not added (no /FIREWALL, "No") or the prompt declined: both rules already there (an earlier install) = ok, else skipped / declined.
+;     So a plain /S over an install whose rules still exist says ok (the pairing screen shows no hint), and over one whose rules are gone says skipped.
 ;   * A custom folder (/D=<folder>) is accepted only when it does not exist, is empty, or already is ours: it holds our marker file
 ;     (.mithnah-install, written first thing by this installer) or the registry says we installed there, or it has the shape of an earlier
 ;     install of ours (launcher.exe + app\mithnah.exe + uninstall.exe). Any other non-empty folder is refused BEFORE anything is stopped,
@@ -231,7 +235,19 @@ Function AddFirewallRule
     StrCpy $Tmp "declined"
     Return
   ${EndIf}
-  ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest ("unconfirmed").
+  Call ConfirmFirewallRules
+  ${If} $FwShowExit == 0
+    StrCpy $Tmp "ok"
+  ${Else}
+    StrCpy $Tmp "unconfirmed"
+  ${EndIf}
+FunctionEnd
+
+; Looks at the rules that exist NOW (nothing is added or changed). Out: $FwShowExit = 0 when both rules (app\ and app.old\) exist, else not 0; the
+; diagnostics $FwShowCount. install-info.ini is never the source of this: a rule a user or a firewall reset removed since the earlier install must not be
+; reported as "ok" (the pairing screen shows its hint from that value).
+Function ConfirmFirewallRules
+  ; Reading the rules needs no elevation on current Windows; if the read itself is refused the outcome stays honest (not 0).
   ; The DECISION is an exit code and nothing else (CI run 49031354625: the same pipeline printed "2" by hand, but the text that nsExec::ExecToStack captured
   ; came back as 0 - nsExec runs IsTextUnicode over the captured bytes, and a very short "2" + CRLF can be taken for UTF-16, so no output of a child may be parsed):
   ; find /c counts the lines of netsh's listing that hold our (ASCII, never localized) rule name = how many rules exist, findstr succeeds (exit 0) only
@@ -240,11 +256,6 @@ Function AddFirewallRule
   nsExec::Exec '$0'
   Pop $1
   StrCpy $FwShowExit $1
-  ${If} $1 == 0
-    StrCpy $Tmp "ok"
-  ${Else}
-    StrCpy $Tmp "unconfirmed"
-  ${EndIf}
   ; Diagnostics ONLY (never decides): the same count written to a file and read back with FileRead (no pipe capture involved), for install-info.ini.
   Delete "$TEMP\mithnah-fw-count.txt"
   StrCpy $0 '"$SYSDIR\cmd.exe" /c ""$SYSDIR\netsh.exe" advfirewall firewall show rule name="${FW_RULE}" verbose | "$SYSDIR\find.exe" /c "${FW_RULE}" >"$TEMP\mithnah-fw-count.txt""'
@@ -346,12 +357,13 @@ Section "Install"
     Call AddFirewallRule
   ${EndIf}
   fw_done:
-  ; A run that did not (successfully) touch the firewall must not forget a rule an earlier run added: the rule is still there (it is only ever
-  ; deleted+added in one elevated command, so a declined prompt leaves the old rule alone), and the uninstaller and the pairing screen read this.
+  ; A run that did not (successfully) add the rules (no /FIREWALL, "No", or a declined UAC prompt) says what is TRUE now, by looking at the rules, not by
+  ; copying the earlier value of the ini: both rules still there (an earlier install added them; a declined prompt leaves them alone) = "ok", so the
+  ; pairing screen shows no hint and the uninstaller removes them; no rules = "skipped" (nothing asked) or "declined" (the prompt was refused).
   ${If} $Tmp == "skipped"
   ${OrIf} $Tmp == "declined"
-    ReadINIStr $2 "$INSTDIR\install-info.ini" "install" "firewall"
-    ${If} $2 == "ok"
+    Call ConfirmFirewallRules
+    ${If} $FwShowExit == 0
       StrCpy $Tmp "ok"
     ${EndIf}
   ${EndIf}

@@ -81,7 +81,7 @@ class NsisFirewall(unittest.TestCase):
     def test_both_rules_are_confirmed_by_an_exit_code_not_by_text(self):
         # CI run 49031354625: nsExec::ExecToStack lost the very short output "2" + CRLF (IsTextUnicode), the count came back 0. No child output is parsed:
         # find /c | findstr decides with its exit code, and the installer takes only nsExec's return value.
-        body = function_body(self.text, "AddFirewallRule")
+        body = function_body(self.text, "ConfirmFirewallRules")
         code = self.code_lines(body)
         decide = [l for l in code if "findstr.exe" in l]
         self.assertEqual(len(decide), 1, "exactly one deciding command line")
@@ -91,11 +91,23 @@ class NsisFirewall(unittest.TestCase):
         nxt = code[code.index(line) + 1:]
         self.assertTrue(nxt[0].strip().startswith("nsExec::Exec "), "the deciding line runs through nsExec::Exec (no captured output)")
         self.assertEqual(nxt[1].strip(), "Pop $1")
-        self.assertRegex("\n".join(nxt[2:6]), r'\$1 == 0\s+StrCpy \$Tmp "ok"')
+        self.assertEqual(nxt[2].strip(), "StrCpy $FwShowExit $1")
+        # AddFirewallRule confirms after adding and decides on that exit code alone
+        add = "\n".join(self.code_lines(function_body(self.text, "AddFirewallRule")))
+        self.assertRegex(add, r'Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"\s+\$\{Else\}\s+StrCpy \$Tmp "unconfirmed"')
         # the findstr patterns accept 2 or more rules (2..9, 10 and up) and nothing else
         pats = re.search(r'findstr\.exe" /r "([^"]+)"', line).group(1).split(" ")
         for n, want in ((0, False), (1, False), (2, True), (3, True), (9, True), (10, True), (12, True), (100, True)):
             self.assertEqual(any(re.match(p, str(n)) for p in pats), want, "count %d" % n)
+
+    def test_a_run_that_added_nothing_looks_at_the_rules_and_never_copies_the_ini(self):
+        # A plain /S (or a declined prompt) over an install must report what is true NOW: the rules are looked at again; the earlier "ok" of install-info.ini
+        # is not the source (the rules could be gone). Only the uninstaller reads that value, to decide whether to offer removing the rules.
+        install_part = self.text.split('Section "Uninstall"')[0]
+        self.assertNotEqual(install_part, self.text, "the uninstall section was found")
+        code = "\n".join(self.code_lines(install_part))
+        self.assertIsNone(re.search(r'ReadINIStr[^\n]*"firewall"', code), "the installer must not read firewall= from install-info.ini")
+        self.assertRegex(code, r'\$\{If\} \$Tmp == "skipped"\s+\$\{OrIf\} \$Tmp == "declined"\s+Call ConfirmFirewallRules\s+\$\{If\} \$FwShowExit == 0\s+StrCpy \$Tmp "ok"')
 
     def test_no_installer_logic_parses_captured_command_output(self):
         # the same trap for EVERY nsExec in the installer: ExecToStack/ExecToLog output must not be read (only taskkill's exit code is ignored)
@@ -107,7 +119,7 @@ class NsisFirewall(unittest.TestCase):
         # NSIS truncates a longer string silently; the four-commands-spelled-out form was ~1030 characters even with the default folder.
         default = "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Mithnah"
         long_one = "C:\\" + "x" * 232 + "\\Mithnah"   # about the longest folder that still holds app.old\\mithnah.exe within MAX_PATH
-        for fn in ("AddFirewallRule", "un.RemoveFirewallRule"):
+        for fn in ("AddFirewallRule", "ConfirmFirewallRules", "un.RemoveFirewallRule"):
             body = function_body(self.text, fn)
             for instdir in (default, long_one):
                 lengths, param = expanded_lengths(self.text, body, instdir)
