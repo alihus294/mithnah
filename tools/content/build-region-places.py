@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Fill a region profile's own places (content/profiles/<id>.json, "places") from a GeoNames country file (phase 7 rulings 191, 195.1).
 
-    python3 -I tools/content/build-region-places.py --geonames SA.txt --zip SA.zip --profile content/profiles/ahsa.json \
+    python3 -I tools/content/build-region-places.py --profile content/profiles/ahsa.json \
         --box 24.9 25.8 49.3 50.0 --names tools/content/region-places-names.json
+
+The pinned zip is committed at tools/content/geonames/SA.zip (CC BY 4.0, 1.2 MB; GeoNames replaces the file at that URL daily, so the list
+stays rebuildable from this copy). --zip names another copy (checked against the same pin); --geonames, when given, must be its SA.txt.
 
 What it does
   1. Refuses to run unless the SHA-256 of the zip is the pinned one (PINS below) and SA.txt is the file inside it.
@@ -17,8 +20,9 @@ What it does
   6. Writes the result as the profile's first places.ownCount entries; entries after them (other shortcuts) are kept as they are.
      placesSource records the file, its URL and hash, the licence and the date.
 
-Deterministic: the same inputs give the same bytes. The download itself is not done here (the owner approved it; the zip is not
-committed); the pin makes a different file fail loudly.
+Deterministic: the same inputs give the same bytes. The download itself is not done here (the owner approved it); the pin makes a
+different file fail loudly. The zip is a source for this tool only: it is never staged into the app (tools/ci/stage.ps1 copies named
+folders, none of them under tools/).
 """
 import argparse
 import hashlib
@@ -28,6 +32,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+DEFAULT_ZIP = "tools/content/geonames/SA.zip"   # relative to the repository root
 PINS = {
     # zip name: (url, sha256, retrieved)
     "SA.zip": ("https://download.geonames.org/export/dump/SA.zip",
@@ -69,8 +74,8 @@ def one_line_entries(profile, places):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--geonames", required=True, help="the country file (e.g. SA.txt) extracted from --zip")
-    ap.add_argument("--zip", required=True, help="the downloaded zip (e.g. SA.zip), checked against PINS")
+    ap.add_argument("--geonames", default=None, help="the country file (e.g. SA.txt) extracted from --zip; default: read from the zip")
+    ap.add_argument("--zip", default=str(REPO / DEFAULT_ZIP), help="the GeoNames zip (default: the committed copy), checked against PINS")
     ap.add_argument("--profile", required=True)
     ap.add_argument("--box", nargs=4, type=float, required=True, metavar=("LAT_MIN", "LAT_MAX", "LNG_MIN", "LNG_MAX"))
     ap.add_argument("--names", required=True,
@@ -84,10 +89,11 @@ def main(argv=None):
     got = sha256(a.zip)
     if got != pin:
         sys.exit(f"build-region-places: {zname} SHA-256 {got} is not the pinned {pin}")
-    inner = Path(a.geonames).name
+    inner = Path(a.geonames).name if a.geonames else Path(zname).stem + ".txt"
     with zipfile.ZipFile(a.zip) as z:
-        if z.read(inner) != Path(a.geonames).read_bytes():
-            sys.exit(f"build-region-places: {a.geonames} is not the {inner} inside {zname}")
+        raw = z.read(inner)
+    if a.geonames and raw != Path(a.geonames).read_bytes():
+        sys.exit(f"build-region-places: {a.geonames} is not the {inner} inside {zname}")
 
     profile = json.loads(Path(a.profile).read_text(encoding="utf-8"))
     names = json.loads(Path(a.names).read_text(encoding="utf-8"))
@@ -101,7 +107,7 @@ def main(argv=None):
     lat_min, lat_max, lng_min, lng_max = a.box
 
     found = []
-    for line in Path(a.geonames).read_text(encoding="utf-8").splitlines():
+    for line in raw.decode("utf-8").splitlines():
         f = line.split("\t")
         if len(f) < 19 or f[6] != "P":
             continue

@@ -41,3 +41,4 @@ CMakeLists.txt               text eol=lf
 *.woff2                      binary
 *.exe                        binary
 *.dll                        binary
+/tools/content/geonames/*.zip  binary
