@@ -85,16 +85,28 @@ std::int64_t utcMs() {
 
 std::int64_t uptimeMs() { return static_cast<std::int64_t>(GetTickCount64()); }
 
+namespace {
+typedef VOID(WINAPI* PreciseTimeFn)(LPFILETIME);
+}  // namespace
+
 std::int64_t msSinceProcessStart() {
     FILETIME created, exited, kernel, user, now;
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return -1;
-    GetSystemTimeAsFileTime(&now);
+    // The creation time of a process is taken from a precise clock on current Windows, while GetSystemTimeAsFileTime is the coarse one (it lags
+    // up to one timer tick, 15.6 ms, behind): read at the first statement of wWinMain it can be BEHIND the creation time, which used to give -1
+    // and a missing main_entry_ms line (CI 49087838707, s9 and a warm run of the start gate). So: the precise clock where the system has it
+    // (Windows 8+; the floor is Windows 7, hence the lookup), and a small lag of the coarse clock counts as 0 ms, never as "unknown".
+    static PreciseTimeFn precise =
+        reinterpret_cast<PreciseTimeFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetSystemTimePreciseAsFileTime")));
+    if (precise) precise(&now);
+    else GetSystemTimeAsFileTime(&now);
     ULARGE_INTEGER a, b;
     a.LowPart = created.dwLowDateTime;
     a.HighPart = created.dwHighDateTime;
     b.LowPart = now.dwLowDateTime;
     b.HighPart = now.dwHighDateTime;
-    return b.QuadPart >= a.QuadPart ? static_cast<std::int64_t>((b.QuadPart - a.QuadPart) / 10000) : -1;
+    if (b.QuadPart >= a.QuadPart) return static_cast<std::int64_t>((b.QuadPart - a.QuadPart) / 10000);
+    return a.QuadPart - b.QuadPart <= 1000000ULL ? 0 : -1;   // up to 100 ms behind: clock granularity; further: the PC clock was set back
 }
 
 void Log::open(const std::wstring& path) { path_ = path; }
