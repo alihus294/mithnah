@@ -1115,6 +1115,62 @@ private slots:
         QVERIFY2(again->isLocked(), "no grant survives a close");
     }
 
+    // ---- ruling 146: the idle close ---------------------------------------------------------------------------------------------------
+
+    void anIdleSettingsScreenClosesWithoutLosingASetting() {
+        SettingsFixture f;
+        f.startSettings();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s->model()->setText(QStringLiteral("mosqueName"), QStringLiteral("مسجد الاختبار")).ok());   // saved at once, as every change is
+        now = 9 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(f.ov().isOpen(QStringLiteral("settings")));
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الاختبار"));
+    }
+
+    void anIdleCloseWhileTheGateChecksTheLateGrantLandsOnNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        QPointer<SettingsOverlay> s = f.openSettings();
+        s->submitGatePin(QStringLiteral("2468"));   // the check is on the worker ...
+        QVERIFY(s->gatePanel()->checking());
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();   // ... and the screen is idle-closed under it
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        QTest::qWait(1500);   // the worker's answer comes back to nothing
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        SettingsOverlay* again = f.openSettings();
+        QVERIFY2(again->isLocked(), "no grant survives an idle close");
+    }
+
+    void anIdleCloseDiscardsAnUnfinishedPinEntryAndALateWorkerResultChangesNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->activateRow(QStringLiteral("pin.set"));
+        auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+        QVERIFY(d);
+        submitDialog(d, QStringLiteral("2468"));   // the first entry is done, the second is not
+        d->submit(QStringLiteral("2468"));         // and now the worker is writing the PIN ...
+        QVERIFY(d->panel()->checking());
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();   // ... when the dialog and the screen under it are idle-closed
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        QTest::qWait(2500);
+        QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);   // a PIN nobody confirmed is not kept
+    }
+
     void aWrongPinAfterCheckingSaysHowManyAttemptsAreLeft() {
         SettingsFixture f;
         f.startSettings();

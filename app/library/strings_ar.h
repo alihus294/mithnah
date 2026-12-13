@@ -39,6 +39,7 @@ QString fieldSource();                 // المصدر (اختياري)
 QString fieldBody();                   // النص
 QString save();
 QString bodyCounter(int used, int max);// ١٢٣ / ٢٠٬٠٠٠
+QString notSavedYet();                 // لم يُحفظ بعد (the editor holds typed text that is not saved; ruling 146)
 QString importDone(int added, int skipped, int rejected);
 QString exportDone();
 // the key table (help screen and the live key map; one source for both)

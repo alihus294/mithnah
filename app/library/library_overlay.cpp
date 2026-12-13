@@ -648,6 +648,8 @@ bool LibraryOverlay::eventFilter(QObject* w, QEvent* ev) {
     return shell::Overlay::eventFilter(w, ev);
 }
 
+bool LibraryOverlay::idleCloseBlocked() const { return ui_.overlays && ui_.overlays->isOpen(QStringLiteral("library.editor")); }
+
 bool LibraryOverlay::requestClose() {
     // Only an Esc key press clears the search first (the second Esc closes). F4 / F3, the close button, and opening a deck always close the screen:
     // a deck opened from a search result must not leave the library on top of the slideshow.

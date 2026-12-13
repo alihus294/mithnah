@@ -48,6 +48,9 @@ public:
     bool handleKey(QKeyEvent* event) override;
     bool onAction(const QString& action) override;
     bool requestClose() override;
+    /// Ruling 146: not while the editor of an own item is open over this screen (its save function belongs to this screen, and an editor with typed
+    /// text is never idle-closed): the screen goes with it, in the same check once the editor is closed.
+    bool idleCloseBlocked() const override;
     void aboutToOpen() override;
     void aboutToClose() override;
     ~LibraryOverlay() override;

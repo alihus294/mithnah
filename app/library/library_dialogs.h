@@ -70,6 +70,10 @@ public:
     /// The line under the body: the live counter text, or the reason the item cannot be saved yet.
     QString statusLine() const;
     bool canSave() const;
+    /// True while a field holds text that differs from what the item had when the editor opened (an empty new item has none). Ruling 146.
+    bool hasUnsavedText() const;
+    /// An unsaved dua is worth more than one night's update: the idle close leaves this editor alone while it holds typed text.
+    bool idleCloseBlocked() const override { return hasUnsavedText(); }
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -92,7 +96,8 @@ private:
     QPushButton* saveBtn_;
     QPushButton* cancelBtn_;
     QString error_;
-    QRect titleLabel_, sourceLabel_, bodyLabel_, counter_, heading_, card_;
+    QString initialTitle_, initialSource_, initialBody_;   ///< what the fields held when the editor opened
+    QRect titleLabel_, sourceLabel_, bodyLabel_, counter_, unsaved_, heading_, card_;
 };
 
 }  // namespace mithnah::library

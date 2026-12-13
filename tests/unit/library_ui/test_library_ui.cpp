@@ -421,6 +421,65 @@ private slots:
     }
 
     // --- the operator's own items -----------------------------------------------------------------------------------------------------------
+    // --- ruling 146: the idle close ---------------------------------------------------------------------------------------------------------
+    void theEditorWithTypedTextIsNotIdleClosedAndSaysSoOneWithoutTextIs() {
+        startWall();
+        openLib();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        QVERIFY(!ed->hasUnsavedText());
+        ed->titleEdit()->setText(QStringLiteral("نصف مكتوب"));
+        QVERIFY(ed->hasUnsavedText());
+        QVERIFY(ed->idleCloseBlocked());
+        QVERIFY(library::strings::notSavedYet().size() < 20);
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().find(QStringLiteral("library.editor")), "typed text keeps the editor open");
+        QVERIFY2(lib(), "and the screen under it, whose save function the editor calls");
+        now = 3 * 60 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().find(QStringLiteral("library.editor")), "all night");
+        QVERIFY(svc().custom().items(content::CustomTab::Duas).isEmpty());   // and nothing was saved behind the operator's back
+        // the text is deleted again: nothing is at stake, the next check closes it, and the library under it
+        ed->titleEdit()->clear();
+        QVERIFY(!ed->idleCloseBlocked());
+        now += 61 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(!lib());
+    }
+    void editingAnExistingItemCountsOnlyChangedTextAsUnsaved() {
+        startWall();
+        QVERIFY(svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("نص")).ok());
+        openLib();
+        f.key(Qt::Key_F2);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        QVERIFY2(!ed->hasUnsavedText(), "the pre-filled fields are not typed text");
+        ed->bodyEdit()->setPlainText(QStringLiteral("نص جديد"));
+        QVERIFY(ed->hasUnsavedText());
+        ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+        QVERIFY(!ed->hasUnsavedText());
+    }
+    void anIdleLibraryClosesAfterTenMinutesAndKeepsItsPrefs() {
+        startWall();
+        openLib();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        QVERIFY(svc().toggleFavourite(svc().rows(0, QString()).first()).ok());   // saved at once, as every change is
+        const QStringList favs = svc().prefs().favourites;
+        now = 9 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(lib());
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().find(QString::fromLatin1(shell::ids::kLibrary)));
+        QCOMPARE(svc().prefs().favourites, favs);
+    }
+
     void customAddEditDeleteThroughTheScreen() {
         startWall();
         openLib();

@@ -326,6 +326,22 @@ private slots:
         QVERIFY2(!r.intersects(ov()->modeRect()), "the mode button and the close button do not overlap");
     }
 
+    void theTrackerClosesAfterThreeHoursWithoutInputAndNotBefore() {   // ruling 146
+        startWall();
+        st().trackerSetRakahs(4);
+        openTracker();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        click(ov()->nextRect());   // input at 0
+        now = 2 * 60 * 60 * 1000 + 59 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(ov());
+        now = 3 * 60 * 60 * 1000 + 1000;
+        f.ov().idleCheck();
+        QVERIFY(!ov());
+        QVERIFY(!snap().open);   // back on the wall, the state agrees
+    }
+
     void buttonsAreCommands() {
         startWall();
         st().trackerSetRakahs(4);

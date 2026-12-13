@@ -138,11 +138,15 @@ CustomEditorOverlay::CustomEditorOverlay(theme::ThemeController* theme, int tab,
         source_->setText(existing->source);
         body_->setPlainText(existing->body);
     }
+    initialTitle_ = title_->text();
+    initialSource_ = source_->text();
+    initialBody_ = body_->toPlainText();
     for (QWidget* w : {static_cast<QWidget*>(title_), static_cast<QWidget*>(source_), static_cast<QWidget*>(body_)}) {
         w->setLayoutDirection(Qt::RightToLeft);
         w->installEventFilter(this);
     }
     connect(title_, &QLineEdit::textChanged, this, [this] { refresh(); });
+    connect(source_, &QLineEdit::textChanged, this, [this] { refresh(); });
     connect(body_, &QPlainTextEdit::textChanged, this, [this] { refresh(); });
     connect(saveBtn_, &QPushButton::clicked, this, [this] { submit(); });
     connect(cancelBtn_, &QPushButton::clicked, this, [this] { emit closeRequested(); });
@@ -176,6 +180,10 @@ void CustomEditorOverlay::showEvent(QShowEvent*) {
 
 bool CustomEditorOverlay::canSave() const {
     return !title_->text().trimmed().isEmpty() && !body_->toPlainText().trimmed().isEmpty() && body_->toPlainText().size() <= content::kBodyMax;
+}
+
+bool CustomEditorOverlay::hasUnsavedText() const {
+    return title_->text() != initialTitle_ || source_->text() != initialSource_ || body_->toPlainText() != initialBody_;
 }
 
 QString CustomEditorOverlay::statusLine() const {
@@ -252,7 +260,10 @@ void CustomEditorOverlay::relayout() {
     const int bodyH = std::max(static_cast<int>(m.px(100)), bottom - counterH - y - gap);
     body_->setGeometry(x, y, inner, bodyH);
     y += bodyH;
-    counter_ = QRect(x, y, inner, counterH);
+    // the plain "not saved yet" line sits at the left end of the counter's row (the counter is right-aligned and short)
+    const int unsavedW = std::min(inner / 3, static_cast<int>(m.px(280)));
+    unsaved_ = QRect(x, y, unsavedW, counterH);
+    counter_ = QRect(x + unsavedW + gap, y, inner - unsavedW - gap, counterH);
     const int bw = static_cast<int>(m.px(260));
     saveBtn_->setGeometry(x + inner - bw, bottom, bw, btnH);                 // RTL: the main button at the start (right)
     cancelBtn_->setGeometry(x + inner - 2 * bw - gap, bottom, bw, btnH);
@@ -284,6 +295,12 @@ void CustomEditorOverlay::paintEvent(QPaintEvent*) {
     label(bodyLabel_, strings::fieldBody(), pal.textSecondary, theme::type::kSmall);
     const bool warn = !error_.isEmpty() || body_->toPlainText().size() >= kBodyWarnAt;
     label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
+    if (hasUnsavedText()) {
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.accentBright);
+        st.align = Qt::AlignLeft;
+        const text::LaidText t = text::layoutText(strings::notSavedYet(), st, unsaved_.width(), 1);
+        t.paint(&p, QPointF(unsaved_.left(), unsaved_.top() + (unsaved_.height() - t.height()) / 2));
+    }
 }
 
 }  // namespace mithnah::library

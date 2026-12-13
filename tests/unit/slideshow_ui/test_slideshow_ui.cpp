@@ -112,6 +112,22 @@ private slots:
         QVERIFY(slideshow::readingGeometry(QSize(1920, 1080), 1.25, 2.0).pixelSize > slideshow::readingGeometry(QSize(1920, 1080), 1.25, 1.0).pixelSize);
     }
 
+    void theSlideshowClosesAfterThreeHoursWithoutInputAndNotBefore() {   // ruling 146
+        startWall();
+        QVERIFY(st().openDeck(makeDeck(QStringLiteral("a"), 5)).applied());
+        QVERIFY(ov());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.key(Qt::Key_Left);   // input at 0
+        now = 2 * 60 * 60 * 1000 + 59 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(ov());
+        now = 3 * 60 * 60 * 1000 + 1000;
+        f.ov().idleCheck();
+        QVERIFY(!ov());
+        QVERIFY(!st().slideshow().active());   // back on the wall, the state agrees
+    }
+
     void fontScaleClampsAndStepsLikeTheOldRange() {
         using namespace slideshow;
         QCOMPARE(clampFontScale(0.1), 0.7);
