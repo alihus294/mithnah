@@ -2165,6 +2165,8 @@ private slots:
         QVERIFY(!restoreIncompleteNotice().isEmpty());
         QVERIFY(restoreIncompleteNotice().size() < 70);
         QVERIFY(restoreIncompleteNotice().contains(QStringLiteral("الإعدادات")));
+        QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("(F3)")), "names the key that opens the settings");
+        QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("سيزول")), "says when the warning goes away");
         QCOMPARE(restoreMarkerPath(QStringLiteral("/d")), QStringLiteral("/d/restore-incomplete.marker"));
     }
 };
