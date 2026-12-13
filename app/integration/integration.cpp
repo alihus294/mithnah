@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QMetaObject>
+#include <QMutexLocker>
 #include <QSaveFile>
 #include <QThread>
 #include <QThreadPool>
@@ -44,7 +45,7 @@ Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(
 }
 
 Integration::~Integration() {
-    std::lock_guard<std::mutex> lock(detached_->m);
+    QMutexLocker lock(&detached_->m);
     detached_->owner = nullptr;   // a detached job still running answers into nothing (ruling 144)
 }
 
@@ -193,12 +194,23 @@ void Integration::writePairingCode() {
 // Ruling 144: work that may block for minutes (the consent prompt, netsh) runs on a thread nobody joins. Its answer is posted to this object
 // only while it exists: the destructor clears the owner under the same lock, and Qt drops what was already posted with the object.
 void Integration::runDetached(std::function<bool()> work, std::function<void(bool)> done) {
-    std::shared_ptr<Detached> d = detached_;
-    QThread* t = QThread::create([d, work = std::move(work), done = std::move(done)] {
-        const bool r = work();
-        std::lock_guard<std::mutex> lock(d->m);
-        if (d->owner) QMetaObject::invokeMethod(d->owner, [done, r] { done(r); }, Qt::QueuedConnection);
-    });
+    // a QThread of our own, not QThread::create (it needs std::future, which MinGW's win32 thread model lacks)
+    class Job final : public QThread {
+    public:
+        Job(std::shared_ptr<Detached> d, std::function<bool()> work, std::function<void(bool)> done)
+            : d_(std::move(d)), work_(std::move(work)), done_(std::move(done)) {}
+
+    private:
+        void run() override {
+            const bool r = work_();
+            QMutexLocker lock(&d_->m);
+            if (d_->owner) QMetaObject::invokeMethod(d_->owner, [done = done_, r] { done(r); }, Qt::QueuedConnection);
+        }
+        std::shared_ptr<Detached> d_;
+        std::function<bool()> work_;
+        std::function<void(bool)> done_;
+    };
+    auto* t = new Job(detached_, std::move(work), std::move(done));
     QObject::connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();
 }

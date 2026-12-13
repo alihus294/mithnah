@@ -7,6 +7,7 @@
 // Commit 3 adds its parts here: window().quitNow(75 / 76) for update and restart.
 #pragma once
 
+#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -14,7 +15,6 @@
 
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 
 #include "integration/config_guard.h"
@@ -141,7 +141,7 @@ private:
     QStringList contentProblems_;
     struct Detached {
         explicit Detached(Integration* o) : owner(o) {}
-        std::mutex m;
+        QMutex m;   // not std::mutex: MinGW's win32 thread model has none
         Integration* owner;
     };
     std::shared_ptr<Detached> detached_ = std::make_shared<Detached>(this);
