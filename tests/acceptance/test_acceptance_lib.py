@@ -17,7 +17,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
-from lib import hooks, install_info, pairing_ui, phone, report, seed  # noqa: E402
+from lib import hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
 
 
 class FakeWall(threading.Thread):
@@ -457,6 +457,25 @@ class PairingUi(unittest.TestCase):
                 got = pairing_ui.open_pairing((0, 0, 1024, 576), click, pf, lambda: None, wait_s=0.01, press=lambda n: None)
             self.assertEqual(got, (7, 4))
             self.assertEqual(len(clicks), 2)
+
+
+class WaitForDisplay(unittest.TestCase):
+    def test_returns_once_the_display_answers(self):
+        answers = iter([1, 1, 0])
+        with mock.patch.object(osx.time, "sleep", lambda s: None):
+            self.assertTrue(osx.wait_for_display(timeout=30, runner=lambda: next(answers)))
+
+    def test_gives_up_after_the_timeout(self):
+        calls = []
+        with mock.patch.object(osx.time, "sleep", lambda s: None), mock.patch.object(osx.time, "monotonic", side_effect=[0, 1, 2, 100, 100]):
+            self.assertFalse(osx.wait_for_display(timeout=5, runner=lambda: calls.append(1) or 1))
+        self.assertGreaterEqual(len(calls), 2)
+
+    def test_a_missing_xdotool_is_not_a_crash(self):
+        def boom():
+            raise FileNotFoundError("xdotool")
+        with mock.patch.object(osx.time, "sleep", lambda s: None), mock.patch.object(osx.time, "monotonic", side_effect=[0, 100]):
+            self.assertFalse(osx.wait_for_display(timeout=5, runner=boom))
 
 
 if __name__ == "__main__":

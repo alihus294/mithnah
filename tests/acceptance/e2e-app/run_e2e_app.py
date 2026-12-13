@@ -57,6 +57,10 @@ def main():
     if not env.get("DISPLAY"):
         print("no DISPLAY: run this under xvfb-run (the pairing screen is opened with xdotool)")
         return 1
+    from lib import osx
+    if not osx.wait_for_display():
+        print("the X display %s did not come up within 60 s" % env["DISPLAY"])
+        return 1
     proc = subprocess.Popen([a.app, "--data-dir", data, "--size", "1024x576"] + caps.test_args(), env=env, stdout=open(os.path.join(a.out, "app.log"), "w"),
                             stderr=subprocess.STDOUT)
     try:

@@ -217,6 +217,23 @@ def x11_click(x, y):
     return True
 
 
+def wait_for_display(timeout=60.0, runner=None):
+    """Blocks until the X display in $DISPLAY accepts a connection (xdotool getdisplaygeometry exits 0). xvfb-run only sleeps a fixed 3 s before it
+    starts its command; on a busy runner Xvfb is not up by then and the app dies with 'qt.qpa.xcb: could not connect to display' (CI run
+    49168510916, ruling 221). Returns True when the display answered, False after `timeout` seconds."""
+    run = runner or (lambda: subprocess.run(["xdotool", "getdisplaygeometry"], capture_output=True, text=True).returncode)
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            if run() == 0:
+                return True
+        except OSError:
+            pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.5)
+
+
 def x11_window_ids(pid):
     r = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], capture_output=True, text=True)
     return r.stdout.split()
