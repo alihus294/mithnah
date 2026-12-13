@@ -16,9 +16,17 @@ for tz in UTC Asia/Baghdad America/New_York; do
   esac
 done
 # CTEST_TZ_ZONES limits the run to some of the three (CI runs the slow sanitizer suite as one job per zone).
+# CTEST_UTC_ONLY=<regex of test names> (ruling 124): those tests run in the UTC pass only and are left out of every other zone's pass. The sanitizer jobs set
+# it for the two heavy 7-INT tests (test_int_config_guard, test_int_remote): ASan in UTC only; the Release job (no ASan) runs them in all three zones.
 for tz in ${CTEST_TZ_ZONES:-UTC Asia/Baghdad America/New_York}; do
   echo "=== ctest under TZ=$tz ==="
-  if ! TZ="$tz" MITHNAH_REQUIRE_TZ=1 ctest --test-dir "$build" --output-on-failure "$@"; then
+  exclude=""
+  if [ -n "${CTEST_UTC_ONLY:-}" ] && [ "$tz" != "UTC" ]; then
+    exclude="-E ^(${CTEST_UTC_ONLY})\$"
+    echo "ctest-tz: not run in this zone (UTC only here): $CTEST_UTC_ONLY"
+  fi
+  # shellcheck disable=SC2086
+  if ! TZ="$tz" MITHNAH_REQUIRE_TZ=1 ctest --test-dir "$build" --output-on-failure $exclude "$@"; then
     echo "=== FAILED under TZ=$tz ===" >&2
     fail=1
   fi
