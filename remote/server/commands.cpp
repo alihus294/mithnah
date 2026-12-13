@@ -362,7 +362,7 @@ RemoteServer::Reply RemoteServer::cmdSearchCities(const Command& c) {
     return r;
 }
 
-RemoteServer::Reply RemoteServer::moveLocation(const Command& c, double lat, double lng, const QString& name, const QString& zone, const char* field) {
+RemoteServer::Reply RemoteServer::farCheck(const Command& c, double lat, double lng) const {
     const config::Location& from = deps_.config.config().location;
     const double km = distanceKm(from.lat, from.lng, lat, lng);
     if (km > kFarKm && !c.payload.value(QStringLiteral("confirmFar")).toBool(false)) {
@@ -370,7 +370,11 @@ RemoteServer::Reply RemoteServer::moveLocation(const Command& c, double lat, dou
         x.distanceKm = std::round(km * 10) / 10;
         return refusal(ErrorCode::ConfirmRequired, x);
     }
-    return changeConfig(field, [&](config::Config& config) {
+    return Reply();
+}
+
+std::function<void(config::Config&)> RemoteServer::locationEdit(double lat, double lng, const QString& name, const QString& zone) const {
+    return [=](config::Config& config) {
         config.location.lat = lat;
         config.location.lng = lng;
         config.location.name = name;
@@ -378,7 +382,21 @@ RemoteServer::Reply RemoteServer::moveLocation(const Command& c, double lat, dou
         config.locationSource = QStringLiteral("phone");
         config.locationAccuracyMeters.reset();
         config.locationFixedAt.reset();
-    });
+    };
+}
+
+QString RemoteServer::deviceName(const QString& deviceId) const {
+    const QVector<security::DeviceInfo> devices = deps_.secrets.devices();
+    for (const security::DeviceInfo& d : devices) {
+        if (d.id == deviceId) return d.name;
+    }
+    return QString();
+}
+
+RemoteServer::Reply RemoteServer::moveLocation(const Command& c, double lat, double lng, const QString& name, const QString& zone, const char* field) {
+    const Reply far = farCheck(c, lat, lng);
+    if (!far.ok) return far;
+    return changeConfig(field, locationEdit(lat, lng, name, zone));
 }
 
 RemoteServer::Reply RemoteServer::cmdSetCity(const Command& c) {
@@ -387,15 +405,40 @@ RemoteServer::Reply RemoteServer::cmdSetCity(const Command& c) {
     return moveLocation(c, city->lat, city->lng, city->displayName(), city->zone, "cityId");
 }
 
+// Typed coordinates are never saved by the phone alone (phase 7 rulings 193, 200-202, README 4.4): after the 50 km question they wait for a key
+// press at the wall, which shows the nearest named place and the day's five times. The reply says so; the result comes as location.decided.
 RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     const double lat = c.payload.value(QStringLiteral("lat")).toDouble();
     const double lng = c.payload.value(QStringLiteral("lng")).toDouble();
     // README 4.1: the time zone comes from the nearest bundled city, whatever its distance (open item 6 of the README).
     const std::optional<City> nearest = deps_.cities.nearest(lat, lng);
     if (!nearest) return refusal(ErrorCode::Internal);
+    const Reply far = farCheck(c, lat, lng);
+    if (!far.ok) return far;
+    Reply r;
+    const auto quiet = locationQuietUntil_.constFind(c.deviceId);
+    if (quiet != locationQuietUntil_.constEnd() && now() < *quiet) {
+        r.payload.insert(QStringLiteral("outcome"), QStringLiteral("suppressed"));
+        return r;
+    }
+    locationQuietUntil_.remove(c.deviceId);
     QString name = c.payload.value(QStringLiteral("nameAr")).toString().trimmed();
     if (name.isEmpty() && distanceKm(lat, lng, nearest->lat, nearest->lng) <= kFarKm) name = nearest->displayName();
-    return moveLocation(c, lat, lng, name, nearest->zone, "lat");
+    if (pendingLocation_) endLocationProposal("replaced");
+    PendingLocation p;
+    p.id = nextLocationId_++;
+    p.deviceId = c.deviceId;
+    p.deviceName = deviceName(c.deviceId);
+    p.lat = lat;
+    p.lng = lng;
+    p.name = name;
+    p.zone = nearest->zone;
+    p.receivedMs = now();
+    pendingLocation_ = p;
+    locationProposalTimer_.start(options_.limits.locationConfirmMs);
+    emit locationProposalChanged();
+    r.payload.insert(QStringLiteral("outcome"), QStringLiteral("wall_confirm"));
+    return r;
 }
 
 // --- time.sync (README 4.3): a proposal, never a change ---------------------------------------------------------------------------------------------
@@ -415,10 +458,7 @@ RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
         PendingTime p;
         p.id = proposal.id;
         p.deviceId = c.deviceId;
-        const QVector<security::DeviceInfo> devices = deps_.secrets.devices();
-        for (const security::DeviceInfo& d : devices) {
-            if (d.id == c.deviceId) p.deviceName = d.name;
-        }
+        p.deviceName = deviceName(c.deviceId);
         p.phoneUtc = phone;
         p.offsetMs = proposal.deltaMs;
         p.receivedMs = now();

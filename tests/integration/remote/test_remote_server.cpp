@@ -535,8 +535,122 @@ private slots:
         QCOMPARE(payloadOf(p.phone->ask(QStringLiteral("state.get"))).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("cityId")].toInt(), karbala);
         w->advance(10000);
         QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), {{"cityId", 1}})), QStringLiteral("not_found"));
-        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCoords"), {{"lat", 35.6892}, {"lng", 51.389}, {"source", "manual"}, {"confirmFar", true}})), QStringLiteral("ack"));
+        const QJsonObject coords = p.phone->ask(QStringLiteral("location.setCoords"), {{"lat", 35.6892}, {"lng", 51.389}, {"source", "manual"}, {"confirmFar", true}});
+        QCOMPARE(codeOf(coords), QStringLiteral("ack"));
+        QCOMPARE(payloadOf(coords).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));   // README 4.4: the wall asks first
+        QVERIFY(w->server().confirmLocationProposal(w->server().locationProposal()->id).value());
         QCOMPARE(w->config().config().zone, QStringLiteral("Asia/Tehran"));
+        OK_OUTGOING(w);
+    }
+
+    /// Phase 7 rulings 193 and 200-202 (README 4.4): typed coordinates wait for a key press at the wall; the phone hears "wall_confirm" and
+    /// then the outcome; a newer one replaces it; a decline or expiry quiets that device (and only it) for 60 s.
+    void coordinatesWaitForTheWall() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف المؤذن"));
+        const Paired other = pair(w);
+        const config::Config before = w->config().config();
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto near = [&](double dLat) {   // a point 1-2 km from the mosque: no 50 km question
+            return QJsonObject{{"lat", before.location.lat + dLat}, {"lng", before.location.lng}, {"source", "manual"}, {"nameAr", "مسجد الحي"}};
+        };
+        int proposals = 0;
+        connect(&w->server(), &RemoteServer::locationProposalChanged, this, [&] { ++proposals; });
+
+        const QJsonObject asked = p.phone->ask(QStringLiteral("location.setCoords"), near(0.01));
+        QCOMPARE(codeOf(asked), QStringLiteral("ack"));
+        QCOMPARE(outcome(asked), QStringLiteral("wall_confirm"));
+        QVERIFY(!payloadOf(asked).contains(QStringLiteral("rev")));
+        QCOMPARE(proposals, 1);
+        const auto view = w->server().locationProposal();
+        QVERIFY(view);
+        QCOMPARE(view->deviceId, p.deviceId);
+        QCOMPARE(view->deviceName, QStringLiteral("هاتف المؤذن"));
+        QCOMPARE(view->nameAr, QStringLiteral("مسجد الحي"));
+        QCOMPARE(view->lat, before.location.lat + 0.01);
+        QVERIFY(!view->zone.isEmpty());
+        QVERIFY2(view->expiresInMs > 55000 && view->expiresInMs <= 60000, qPrintable(QString::number(view->expiresInMs)));
+        w->advance(30000);
+        QCOMPARE(w->config().config().location.lat, before.location.lat);   // nothing saved by the phone alone
+        QCOMPARE(w->config().config().locationSource, before.locationSource);
+        QVERIFY(w->server().locationProposal()->expiresInMs <= 30000);
+
+        // The key press: saved as the phone's, the phone hears "confirmed" and then the new dashboard; the other phone hears no outcome.
+        p.phone->inbox.clear();
+        const auto kept = w->server().confirmLocationProposal(view->id);
+        QVERIFY(kept.ok() && kept.value());
+        QVERIFY(!w->server().locationProposal());
+        QCOMPARE(w->config().config().location.lat, before.location.lat + 0.01);
+        QCOMPARE(w->config().config().location.name, QStringLiteral("مسجد الحي"));
+        QCOMPARE(w->config().config().locationSource, QStringLiteral("phone"));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("confirmed"));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("state.dashboard")).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("lat")].toDouble(),
+                 before.location.lat + 0.01);
+        QCOMPARE(p.phone->types().first(), QStringLiteral("location.decided"));
+        const auto again = w->server().confirmLocationProposal(view->id);   // a second press after it ended changes nothing
+        QVERIFY(again.ok() && !again.value());
+
+        // A newer proposal, from any device, replaces the pending one; the first device hears "replaced".
+        w->advance(10000);
+        p.phone->inbox.clear();
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), near(0.02))), QStringLiteral("wall_confirm"));
+        const quint64 first = w->server().locationProposal()->id;
+        QCOMPARE(outcome(other.phone->ask(QStringLiteral("location.setCoords"), near(0.015))), QStringLiteral("wall_confirm"));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("replaced"));
+        QCOMPARE(w->server().locationProposal()->deviceId, other.deviceId);
+        QVERIFY(!w->server().confirmLocationProposal(first).value());   // the replaced one cannot be kept
+        w->server().declineLocationProposal(first);
+        QVERIFY(w->server().locationProposal());
+
+        // A decline: nothing saved, "declined", and that device is quiet for 60 s; the other device is not.
+        const double savedLat = w->config().config().location.lat;
+        w->server().declineLocationProposal(w->server().locationProposal()->id);
+        QVERIFY(!w->server().locationProposal());
+        QCOMPARE(other.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("declined"));
+        QCOMPARE(w->config().config().location.lat, savedLat);
+        w->advance(10000);
+        const QJsonObject quiet = other.phone->ask(QStringLiteral("location.setCoords"), near(0.03));
+        QCOMPARE(codeOf(quiet), QStringLiteral("ack"));
+        QCOMPARE(outcome(quiet), QStringLiteral("suppressed"));
+        QVERIFY(!w->server().locationProposal());
+        p.phone->inbox.clear();
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), near(0.03))), QStringLiteral("wall_confirm"));
+
+        // Sixty seconds unanswered: "expired", nothing saved, and that device quiet for 60 s more.
+        w->advance(60000);
+        QVERIFY(!w->server().locationProposal());
+        QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("expired"));
+        QCOMPARE(w->config().config().location.lat, savedLat);
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), near(0.03))), QStringLiteral("suppressed"));
+        w->advance(60000);
+        QCOMPARE(outcome(other.phone->ask(QStringLiteral("location.setCoords"), near(0.03))), QStringLiteral("wall_confirm"));
+
+        // A device removed at the wall takes its pending prompt with it.
+        QVERIFY(w->secrets().revokeDevice(other.deviceId).ok());
+        QVERIFY(!w->server().locationProposal());
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        QVERIFY(other.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// The operator said yes but the settings file is locked: "failed" with busy, nothing saved, the prompt is over.
+    void aKeptPointThatCannotBeSaved() {
+        GatedFileOps disk;
+        Wall w(RemoteLimits(), &disk);
+        const Paired p = pair(w);
+        const config::Location from = w->config().config().location;
+        QCOMPARE(payloadOf(p.phone->ask(QStringLiteral("location.setCoords"), {{"lat", from.lat + 0.01}, {"lng", from.lng}, {"source", "manual"}})).value(QStringLiteral("outcome")).toString(),
+                 QStringLiteral("wall_confirm"));
+        disk.target = QStringLiteral("/config.json");
+        disk.failWith = storage::kErrTransient;
+        const auto kept = w->server().confirmLocationProposal(w->server().locationProposal()->id);
+        QVERIFY(!kept.ok());
+        QCOMPARE(QString::fromStdString(kept.error().code), QString::fromLatin1(storage::kErrTransient));
+        QVERIFY(!w->server().locationProposal());
+        const QJsonObject d = p.phone->waitFor(QStringLiteral("location.decided"));
+        QCOMPARE(d.value(QStringLiteral("outcome")).toString(), QStringLiteral("failed"));
+        QCOMPARE(d.value(QStringLiteral("code")).toString(), QStringLiteral("busy"));
+        QCOMPARE(w->config().config().location.lat, from.lat);
         OK_OUTGOING(w);
     }
 

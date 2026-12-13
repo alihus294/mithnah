@@ -1,0 +1,18 @@
+{
+  "description": "There is no outcome that saves without the wall: 'applied' is not one.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.decided",
+    "id": "s-location-decided",
+    "payload": {
+      "outcome": "applied"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/outcome"
+    }
+  ]
+}

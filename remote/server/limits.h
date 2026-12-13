@@ -45,6 +45,10 @@ struct RemoteLimits {
     qint64 codeTripBlockMs = 60 * 1000;
     // 4.3 time.sync
     int timeConfirmMs = 60 * 1000;
+    // 4.4 location.setCoords (phase 7 ruling 193): the wall's confirmation prompt goes away unanswered after this long
+    int locationConfirmMs = 60 * 1000;
+    /// After a decline or an expiry, that device's next coordinates are answered `suppressed` for this long (ruling 202).
+    qint64 locationQuietMs = 60 * 1000;
     // S10
     int addressPollMs = 8000;
     int portAttempts = 10;

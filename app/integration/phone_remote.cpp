@@ -3,7 +3,9 @@
 #include <QSet>
 
 #include "integration/strings_ar.h"
+#include "onboarding/hub.h"
 #include "settings/hub.h"
+#include "shell/error_presenter.h"
 #include "shell/toast_host.h"
 
 #ifdef Q_OS_WIN
@@ -111,6 +113,7 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
     pairing_ = new PhonePairing(*server_, this);
     time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);
     connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
+    connect(server_.get(), &remote::RemoteServer::locationProposalChanged, this, &PhoneRemote::showLocationProposal);
     // Ruling 146: a phone driving the open slideshow or tracker (a lecture from the phone) is input for the idle close; no other phone
     // command is, so a phone never keeps a forgotten panel open on the wall. Only while that screen is the top one: noteActivity() counts
     // for every overlay, and a settings panel or PIN pad left open over the slideshow must still close.
@@ -172,6 +175,57 @@ std::optional<remote::HijriMonth> PhoneRemote::currentHijriMonth() const {
 bool PhoneRemote::restarting() const { return d_.restarting && d_.restarting(); }
 
 bool PhoneRemote::acceptsRemoteChanges() const { return !d_.host->overlays().isOpen(QString::fromLatin1(shell::ids::kOnboarding)); }
+
+// Phase 7 rulings 193 and 200-202: coordinates from a phone are kept only by a key press at the wall. The card says the nearest named place
+// (bundled cities and the build's profile places) and today's five times for the point; the focus starts on «لا» (ruling 166). The overlay is
+// never idle-closed itself, and while it is open nothing under it is either (integration.cpp, the idle blocker); it ends with the server's 60 s.
+void PhoneRemote::showLocationProposal() {
+    shell::FeatureHost& h = *d_.host;
+    const std::optional<remote::LocationProposalView> p = server_->locationProposal();
+    if (!p) {
+        if (confirm_) {
+            confirm_->resolve();   // answered here (the signal handlers below), expired or gone: no declined() for it
+            h.overlays().close(QString::fromLatin1(place_confirm::ids::kPlaceConfirm));
+        }
+        confirm_.clear();
+        confirmId_ = 0;
+        return;
+    }
+    if (confirm_ && confirmId_ == p->id) return;
+    place_confirm::PointInput point;
+    point.name = p->nameAr.isEmpty() ? strings::phoneLocationName() : p->nameAr;
+    point.lat = p->lat;
+    point.lng = p->lng;
+    point.zone = p->zone;
+    point.showNear = true;
+    place_confirm::Sources sources;
+    if (auto* hub = h.window.findChild<onboarding::OnboardingHub*>()) {
+        sources.cities = hub->cityIndex();
+        sources.regions = hub->regions();
+    }
+    const place_confirm::Card card = place_confirm::buildCard(point, sources, h.config.config(), d_.time->read().utc);
+    confirmId_ = p->id;
+    if (confirm_) {
+        confirm_->setCard(card, place_confirm::DefaultFocus::No);   // a newer proposal replaced the one on screen
+        return;
+    }
+    auto* overlay = new place_confirm::ConfirmOverlay(h, card, place_confirm::DefaultFocus::No);
+    connect(overlay, &place_confirm::ConfirmOverlay::accepted, this, [this] {
+        const common::Result<bool> kept = server_->confirmLocationProposal(confirmId_);
+        if (!kept.ok()) {
+            d_.host->errors().show(kept.error());
+        } else if (kept.value()) {
+            shell::ToastSpec t;
+            t.key = QStringLiteral("phone.location.saved");
+            t.title = strings::phoneLocationSaved();
+            t.durationMs = 5000;
+            d_.host->toasts().post(t);
+        }
+    });
+    connect(overlay, &place_confirm::ConfirmOverlay::declined, this, [this] { server_->declineLocationProposal(confirmId_); });
+    confirm_ = overlay;
+    if (!h.overlays().open(overlay)) confirm_.clear();
+}
 
 void PhoneRemote::tellAboutEviction(const QString& deviceName) {
     shell::ToastSpec t;

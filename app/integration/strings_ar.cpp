@@ -17,9 +17,12 @@ QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات �
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
 QString usbStagedHint() { return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن."); }
 
+QString phoneLocationName() { return QStringLiteral("موقع من الجوال"); }
+QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
+
 QStringList all() {
     return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbKeys(), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
-            usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint()};
+            usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 
 }  // namespace mithnah::integration::strings

@@ -1,0 +1,13 @@
+{
+  "description": "The operator said yes but the settings file is busy: nothing changed, the phone may send it again.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.decided",
+    "id": "s-location-decided",
+    "payload": {
+      "outcome": "failed",
+      "code": "busy"
+    }
+  }
+}

@@ -8,7 +8,8 @@
 
 namespace mithnah::testhost {
 
-Control::Control(FakeWall& wall, QVector<QHostAddress>& addresses, QObject* parent) : QObject(parent), wall_(wall), addresses_(addresses), server_(this) {
+Control::Control(FakeWall& wall, QVector<QHostAddress>& addresses, LockableFileOps* disk, QObject* parent)
+    : QObject(parent), wall_(wall), addresses_(addresses), disk_(disk), server_(this) {
     connect(&server_, &QTcpServer::newConnection, this, [this] {
         while (QTcpSocket* socket = server_.nextPendingConnection()) {
             connect(socket, &QTcpSocket::readyRead, this, [this, socket] { serve(socket); });
@@ -82,6 +83,32 @@ QJsonObject Control::run(const QJsonObject& q) {
         ok = wall_.secrets().revokeDevice(q.value(QStringLiteral("id")).toString()).ok();
     } else if (cmd == QLatin1String("device.revokeAll")) {
         for (const security::DeviceInfo& d : wall_.secrets().devices()) ok = wall_.secrets().revokeDevice(d.id).ok() && ok;
+    } else if (cmd == QLatin1String("wall") && q.value(QStringLiteral("do")).toString() == QLatin1String("locationDecide")) {
+        const auto pending = server.locationProposal();
+        const QString outcome = q.value(QStringLiteral("outcome")).toString(QStringLiteral("confirmed"));
+        ok = pending.has_value();
+        if (!pending) {
+            error = QStringLiteral("no pending location");
+        } else if (outcome == QLatin1String("confirmed") || outcome == QLatin1String("failed")) {
+            const bool lock = outcome == QLatin1String("failed");
+            if (lock && disk_ == nullptr) {
+                ok = false;
+                error = QStringLiteral("no lockable disk");
+            } else {
+                if (lock) disk_->locked = true;
+                const common::Result<bool> kept = server.confirmLocationProposal(pending->id);
+                if (lock) disk_->locked = false;
+                ok = lock ? !kept.ok() : (kept.ok() && kept.value());
+            }
+        } else if (outcome == QLatin1String("declined")) {
+            server.declineLocationProposal(pending->id);
+        } else if (outcome == QLatin1String("expired")) {
+            wall_.advance(pending->expiresInMs);   // the 60 s pass without a key press (moves the wall clock like clock.advance)
+            ok = !server.locationProposal().has_value();
+        } else {
+            ok = false;
+            error = QStringLiteral("unknown outcome");
+        }
     } else if (cmd == QLatin1String("wall")) {
         appstate::AppState& s = wall_.state();
         const QString what = q.value(QStringLiteral("do")).toString();

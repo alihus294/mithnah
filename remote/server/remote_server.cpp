@@ -56,6 +56,8 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     connect(&pairingTimer_, &QTimer::timeout, this, &RemoteServer::runPairingTick);
     timeProposalTimer_.setSingleShot(true);
     connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireTimeProposal);
+    locationProposalTimer_.setSingleShot(true);
+    connect(&locationProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireLocationProposal);
     // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
     connect(&deps_.state, &appstate::AppState::changed, this, [this](int topic, qint64) { onTopicChanged(topic); }, Qt::DirectConnection);
     connect(&deps_.secrets, &DeviceStore::deviceRemoved, this, &RemoteServer::onDeviceRemoved, Qt::DirectConnection);
@@ -187,6 +189,7 @@ void RemoteServer::stop() {
         deps_.time.discardProposal();
         endTimeProposal();
     }
+    if (pendingLocation_) endLocationProposal(nullptr);   // the phones are about to hear session.closing
     closeListeners();
     lastUrl_.clear();
     const QList<ConnectionId> ids = connections_.keys();
@@ -720,6 +723,8 @@ void RemoteServer::closeDevice(const QString& deviceId, const char* reason) {
 }
 
 void RemoteServer::onDeviceRemoved(const QString& deviceId) {
+    if (pendingLocation_ && pendingLocation_->deviceId == deviceId) endLocationProposal(nullptr);   // nobody left to answer it for
+    locationQuietUntil_.remove(deviceId);
     if (deviceId == forgetting_) return;  // cmdDeviceForget sends its ack first, then closes them (same turn)
     closeDevice(deviceId, "revoked");
 }
@@ -770,9 +775,73 @@ void RemoteServer::declineTimeProposal(quint64 id) {
     expireTimeProposal();
 }
 
+// --- location confirmation (README 4.4, phase 7 rulings 193 and 200-202) ----------------------------------------------------------------------
+
+std::optional<LocationProposalView> RemoteServer::locationProposal() const {
+    if (!pendingLocation_) return std::nullopt;
+    LocationProposalView v;
+    v.id = pendingLocation_->id;
+    v.deviceId = pendingLocation_->deviceId;
+    v.deviceName = pendingLocation_->deviceName;
+    v.lat = pendingLocation_->lat;
+    v.lng = pendingLocation_->lng;
+    v.nameAr = pendingLocation_->name;
+    v.zone = pendingLocation_->zone;
+    v.expiresInMs = qMax<qint64>(0, options_.limits.locationConfirmMs - (now() - pendingLocation_->receivedMs));
+    return v;
+}
+
+void RemoteServer::endLocationProposal(const char* outcome, const char* code) {
+    if (!pendingLocation_) return;
+    const QString deviceId = pendingLocation_->deviceId;
+    locationProposalTimer_.stop();
+    pendingLocation_.reset();
+    if (outcome != nullptr) {
+        const QByteArray o(outcome);
+        if (o == "declined" || o == "expired") locationQuietUntil_.insert(deviceId, now() + options_.limits.locationQuietMs);
+        QJsonObject p;
+        p.insert(QStringLiteral("outcome"), QLatin1String(outcome));
+        if (code != nullptr) p.insert(QStringLiteral("code"), QLatin1String(code));
+        const QList<ConnectionId> ids = connections_.keys();
+        for (const ConnectionId id : ids) {
+            const Connection* c = find(id);
+            if (c != nullptr && c->phase() == Connection::Phase::Authed && c->deviceId() == deviceId) send(id, "location.decided", p, QString());
+        }
+        qCInfo(lcRemote).noquote().nospace() << "event=location.decided device=" << deviceId << " outcome=" << outcome;
+    }
+    emit locationProposalChanged();
+}
+
+void RemoteServer::expireLocationProposal() { endLocationProposal("expired"); }
+
+common::Result<bool> RemoteServer::confirmLocationProposal(quint64 id) {
+    if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
+    if (!pendingLocation_ || pendingLocation_->id != id) return false;
+    const PendingLocation p = *pendingLocation_;
+    ++holdPushes_;   // the outcome first, then the dashboard it caused (as a direct reply goes before its pushes, S14)
+    const common::Result<config::ConfigChange> changed = deps_.config.update(locationEdit(p.lat, p.lng, p.name, p.zone), config::Origin::Phone);
+    if (changed.ok()) {
+        endLocationProposal("confirmed");
+    } else {
+        const std::string& e = changed.error().code;
+        const bool later = e == storage::kErrTransient || e == config::kErrUnavailable || e == config::kErrReadOnly || e == config::kErrNotLoaded;
+        endLocationProposal("failed", codeName(later ? ErrorCode::Busy : ErrorCode::Internal));
+    }
+    --holdPushes_;
+    if (holdPushes_ == 0) flushPushes();
+    if (!changed.ok()) return changed.error();
+    return true;
+}
+
+void RemoteServer::declineLocationProposal(quint64 id) {
+    if (!pendingLocation_ || pendingLocation_->id != id) return;
+    endLocationProposal("declined");
+}
+
 void RemoteServer::tick() {
     runPairingTick();
     if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
 }
 
 }  // namespace mithnah::remote

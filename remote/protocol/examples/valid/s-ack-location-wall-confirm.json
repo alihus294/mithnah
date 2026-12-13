@@ -1,0 +1,13 @@
+{
+  "description": "Typed coordinates wait for the wall: it shows the nearest named place and today's five times; location.decided follows (README 4.4).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "ack",
+    "id": "s-ack-location",
+    "re": "c-location-setcoords",
+    "payload": {
+      "outcome": "wall_confirm"
+    }
+  }
+}

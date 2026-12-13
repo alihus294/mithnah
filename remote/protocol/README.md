@@ -206,7 +206,7 @@ Close codes: 1000 normal; 1001 server shutdown (after `session.closing {reason:"
 | `hijri.correction.set` | `delta` -1/0/+1, `forMonth {year, month}` | Correction for the current Hijri month only; it expires at month end [D]. `forMonth.year` is 1356..1500, the years with month data (Phase 3 ruling 10; outside them the calendar is the civil arithmetic, which takes no correction). If `forMonth` is not the current base month: `conflict` | `ack` |
 | `location.searchCities` | `query`, `limit` ≤ 20 | Search the bundled offline city database [D] | `location.cities` |
 | `location.setCity` | `cityId`, `confirmFar?` | Set location and time zone from the city. Farther than 50 km from the current location without `confirmFar:true` gives `confirm_required` with `distanceKm`. It asks, never blocks [D] | `ack` |
-| `location.setCoords` | `lat`, `lng`, `source` (always `manual`), `nameAr?`, `confirmFar?` | Coordinates typed by the operator. As above. The time zone comes from the nearest bundled city (open item 6). There is no GPS source: browser geolocation needs a secure context and the page is plain HTTP (verdict) | `ack` |
+| `location.setCoords` | `lat`, `lng`, `source` (always `manual`), `nameAr?`, `confirmFar?` | Coordinates typed by the operator. The 50 km question as above. The time zone comes from the nearest bundled city (open item 6). **Never saved by the phone alone**: the wall asks first (section 4.4, phase 7 rulings 193 and 200-202). There is no GPS source: browser geolocation needs a secure context and the page is plain HTTP (verdict) | `ack {outcome:"wall_confirm"}` then `location.decided`, or `ack {outcome:"suppressed"}` |
 | `time.sync` | `phoneUtcMs` | Proposes the phone's clock to the wall. **Never applies by itself** [R12]; section 4.3 | `time.synced`, or `error` `time_too_early` |
 | `device.forget` | `{}` | Logout: delete this phone's own device record | `ack`, then `session.closing {forgotten}` and close 4403 |
 
@@ -220,7 +220,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 |---|---|---|
 | `auth.paired` | Reply to a successful `auth.pair` | `deviceId`, `deviceName`, `deviceToken` (the only time it is sent), `epoch` |
 | `auth.ok` | Reply to a successful `auth.resume` | `deviceId`, `deviceName`, `epoch` |
-| `ack` | Command accepted and applied | `rev?`: the revision of the change it caused (section 2) |
+| `ack` | Command accepted and applied; for `location.setCoords`, accepted and waiting at the wall | `rev?`: the revision of the change it caused (section 2). `outcome?` only on the reply to `location.setCoords`: `wall_confirm` or `suppressed` (section 4.4) |
 | `error` | Any refusal; `re` when it answers a request | `code` (section 6), `messageAr` (friendly Arabic, shown as-is), optional `retryAfterSec`, `attemptsLeft`, `distanceKm`, `currentRev`, `field`, `reason` |
 | `state.snapshot` | After auth; reply to `state.get` | `epoch`, `rev`, `dashboard`, `slideshow`, `tracker` |
 | `state.dashboard` | Prayer, Hijri, location, announcement, config or clock-warning change; the minute tick when the next prayer changes | `epoch`, `rev`, `dashboard` |
@@ -229,6 +229,7 @@ Commands that need state: slideshow navigation, blank and close with no open dec
 | `library.result` | Reply to browse or search | `offset`, `total`, `items` ≤ 60 (`kind`, `id`, `titleAr`, `subtitleAr?`, `review`) |
 | `location.cities` | Reply to `location.searchCities` | `items` ≤ 20 |
 | `time.synced` | Reply to `time.sync` | `offsetMs` (phone minus wall), `outcome`: `ignored` (\|offset\| < 2 min), `wall_confirm` (the wall now asks) or `suppressed` (a proposal was declined in the last 10 min; section 4.3). There is no `applied` |
+| `location.decided` | Unprompted (no `re`), to the connections of the device whose `location.setCoords` was waiting, when the wall's prompt ends | `outcome`: `confirmed` (saved; a `state.dashboard` follows), `declined`, `expired` (60 s), `replaced` (a newer `location.setCoords`), `failed` with `code` (`busy` or `internal`: the operator said yes but it could not be saved) |
 | `session.closing` | Just before the server closes an authenticated socket | `reason`: `revoked` (removed on the wall, or evicted by the pairing of a ninth device), `forgotten` (after `device.forget`), `server_shutdown`, `replaced`, `evicted` (section 3.3) |
 
 `dashboard` carries prayer times as `{utcMs, local:"HH:MM"}`, with `local` in the mosque's time zone. The phone therefore needs no time-zone data, and it formats 12/24 h itself from `clockFormat`. `serverTimeUtcMs` lets the phone run its countdown against the wall's clock and not its own. The pairing code and the settings PIN are never part of any push. The old `connection.pin` leak is gone: the schema rejects it, as `examples/invalid/server-snapshot-pin-leak.json` shows.
@@ -248,6 +249,20 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
    - **No nagging:** for **10 min [P]** after a proposal is declined or times out, every `time.sync` whose difference is 2 minutes or more is answered `time.synced {offsetMs, outcome:"suppressed"}`, from any device, and the panel is not shown. (`core/time` returns `ProposalOutcome::Suppressed`; `remote/protocol/time_sync_reply.h` maps every core outcome to its reply, Phase 3 ruling 6. A proposal left unanswered for 60 s counts as timed out from receipt + 60 s even if the app never reports the timeout; confirming the clock at the wall ends the window.) Together with the 1 per 10 s rate limit (7.2), a stolen device token cannot keep the panel on the wall. The operator can still set the time from the wall's own settings during that window.
    - The panel never takes focus from the settings PIN prompt or an open dialog; it waits behind them.
 5. The phone learns the result from the next `state.dashboard` push (changed `clockWarning` and `serverTimeUtcMs`). It is not sent a separate reply when the operator presses a key.
+
+### 4.4 `location.setCoords`: the wall confirms (phase 7 rulings 193, 200-202; timers [P])
+
+Typed or pasted coordinates are checked by a name the operator can read before anything is saved, so a typo or a paste that lands in another country is caught at the wall.
+
+1. After the schema and the 50 km question (`confirm_required`, section 4.1), the reply is `ack {outcome:"wall_confirm"}` and nothing is saved yet.
+2. The wall shows «قرب: {الاسم}، {المسافة} كم», the nearest named place from the bundled city table and the build's region profile (`core/geo` `nearestPlace`), and the day's five prayer times for the point. The prompt opens with the focus on «لا» (ruling 166): Enter or Space on a fresh prompt never saves.
+3. **Keep** only by a key press at the wall. The point is then saved through ConfigStore as the phone's (`locationSource: "phone"`), the proposing device gets `location.decided {outcome:"confirmed"}` and a `state.dashboard` push follows. If it cannot be saved: `location.decided {outcome:"failed", code}` and nothing changes.
+4. **Decline**: «لا», Esc, or **60 s** without an answer: `location.decided {outcome:"declined"}` or `{outcome:"expired"}`. Nothing changes.
+5. **At most one pending.** A newer `location.setCoords`, from any device, replaces it: the earlier device gets `location.decided {outcome:"replaced"}`.
+6. **No nagging (ruling 202):** for **60 s** after a decline or an expiry, that device's next `location.setCoords` is answered `ack {outcome:"suppressed"}`; nothing is shown or saved. Other devices are not affected.
+7. While the prompt is up the wall does not close it or anything under it for idle time, and it does not restart for an update (phase 7 ruling 146). A device removed at the wall takes its pending prompt with it; a server stop ends it without a reply (the phones get `session.closing`).
+
+`location.setCity` is not asked at the wall: a city is chosen by its name already.
 
 ## 5. Phone-allowed vs wall-only
 
@@ -336,6 +351,7 @@ The phone can **propose** a time; only a person at the wall can **apply** it.
 | Idle (for eviction) | No client message for 60 s; pings and pongs do not count | [P] |
 | SERVED HTTP response | Written within 10 s of the head, else aborted; queued bytes capped at the resource size (largest embedded resource ≤ 512 KiB); `Connection: close` | [P] |
 | `time.sync` wall confirmation | Panel times out after 60 s; re-prompt for a similar time suppressed for 10 min after a decline | [R12] rule, [P] numbers |
+| `location.setCoords` wall confirmation | Prompt times out after 60 s; that device's coordinates answered `suppressed` for 60 s after a decline or expiry | phase 7 rulings 193, 202 |
 | Auth timeout | 5 s | [0c] |
 | Ping | every 15 s; dropped after two intervals without any frame or pong | [0c] |
 | Outbound queue per connection | 512 KiB of `bytesToWrite()` (S6), at least four worst-case messages | [D] rule, [P] number |

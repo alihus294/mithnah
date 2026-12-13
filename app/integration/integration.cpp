@@ -23,6 +23,7 @@
 #include "launcher/client/heartbeat_client.h"
 #include "library/library_service.h"
 #include "pairing/backend.h"
+#include "place_confirm/confirm_overlay.h"
 #include "settings/hub.h"
 #include "settings/settings_overlay.h"
 #include "shell/platform.h"
@@ -87,7 +88,9 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     shell::MainWindow* window = &host.window;
     // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs or a USB question is open (the
     // operator is answering something). Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only).
-    host.overlays().setIdleBlocker([d = detached_] {
+    // The same for the wall's confirmation of a location a phone sent (rulings 193, 202): it counts like a consent prompt for its 60 s.
+    host.overlays().setIdleBlocker([d = detached_, ov = &host.overlays()] {
+        if (ov->isOpen(QString::fromLatin1(place_confirm::ids::kPlaceConfirm))) return true;
         QMutexLocker lock(&d->m);
         return d->owner && (d->owner->asking_ || d->owner->askingFirewall_);
     });

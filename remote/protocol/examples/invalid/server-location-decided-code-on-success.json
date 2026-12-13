@@ -1,0 +1,19 @@
+{
+  "description": "A code only goes with failed.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.decided",
+    "id": "s-location-decided",
+    "payload": {
+      "outcome": "declined",
+      "code": "busy"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "false schema",
+      "instancePath": "/payload/code"
+    }
+  ]
+}

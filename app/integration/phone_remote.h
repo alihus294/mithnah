@@ -1,7 +1,9 @@
 // The phone remote inside the installed app (7-INT commit 2): owns the RemoteServer, gives it the wall's own objects and gives the screens
 // their backends.
 //   server -> app   AppState, SecretsStore, ConfigStore, the library index, the shared TimeSource; the rest through WallBridge (below)
-//   app -> screens  pairing::PairingBackend (pairing screen), settings::TimeProposalBackend (time panel), connectedDevices (settings)
+//   app -> screens  pairing::PairingBackend (pairing screen), settings::TimeProposalBackend (time panel), connectedDevices (settings),
+//                   place_confirm::ConfirmOverlay for coordinates a phone sent (phase 7 rulings 193, 200-202: «قرب: …» and today's five
+//                   times, focus on «لا»; the server keeps the 60 s expiry and the per-device quiet period, this only shows and answers)
 //
 // What a phone can reach is remote/server's dispatch table and nothing else. This class adds no path: there is no function here that takes
 // anything from a phone except through RemoteDeps, and RemoteDeps has the PIN store only because the paired devices live in the same file
@@ -23,6 +25,7 @@
 #include "integration/device_store_adapter.h"
 #include "integration/phone_dashboard.h"
 #include "pairing/backend.h"
+#include "place_confirm/confirm_overlay.h"
 #include "remote/server/remote_server.h"
 #include "settings/backends.h"
 #include "shell/feature_host.h"
@@ -90,6 +93,8 @@ private:
     /// False when the wall is already gone.
     bool inputs(DashboardInputs* in) const;
     void tellAboutEviction(const QString& deviceName);
+    /// Opens, replaces or closes the confirmation of the location a phone sent, after the server's locationProposal().
+    void showLocationProposal();
 
     Deps d_;
     QPointer<wall::WallController> controller_;
@@ -98,6 +103,8 @@ private:
     std::unique_ptr<remote::RemoteServer> server_;
     PhonePairing* pairing_ = nullptr;
     PhoneTime* time_ = nullptr;
+    QPointer<place_confirm::ConfirmOverlay> confirm_;
+    quint64 confirmId_ = 0;   ///< the proposal on screen
 };
 
 /// The OS clock as the wall shows it: the shared time source with its confirmed correction, as a Clock for code that takes one.

@@ -22,6 +22,10 @@ QString resetDoneTitle();
 QString resetDoneHint();
 QString usbStagedTitle();
 QString usbStagedHint();
+/// The location a phone proposed (phase 7 ruling 193): the card's heading when the phone gave no name and no city is within 50 km, and the
+/// toast after the operator kept it at the wall.
+QString phoneLocationName();
+QString phoneLocationSaved();
 
 QStringList all();
 

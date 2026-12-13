@@ -1,0 +1,19 @@
+{
+  "description": "An ack outcome is wall_confirm or suppressed only.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "ack",
+    "id": "s-ack-location",
+    "re": "c-location-setcoords",
+    "payload": {
+      "outcome": "saved"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "enum",
+      "instancePath": "/payload/outcome"
+    }
+  ]
+}

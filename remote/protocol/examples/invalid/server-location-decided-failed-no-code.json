@@ -1,0 +1,18 @@
+{
+  "description": "A failure without its reason.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.decided",
+    "id": "s-location-decided",
+    "payload": {
+      "outcome": "failed"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "required",
+      "instancePath": "/payload"
+    }
+  ]
+}

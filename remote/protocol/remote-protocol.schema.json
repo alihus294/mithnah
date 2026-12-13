@@ -1251,6 +1251,13 @@
       "properties": {
         "rev": {
           "$ref": "#/$defs/Rev"
+        },
+        "outcome": {
+          "enum": [
+            "wall_confirm",
+            "suppressed"
+          ],
+          "description": "Only on the reply to location.setCoords (README 4.4, phase 7 rulings 193 and 200-202). wall_confirm: nothing is saved yet; the wall shows the nearest named place and the day's five times and waits for a key press at the wall, and location.decided follows. suppressed: this device's last proposal was declined or expired less than 60 s ago, so nothing is shown and nothing is saved. Absent on every other ack."
         }
       },
       "required": []
@@ -1603,6 +1610,56 @@
         }
       ]
     },
+    "ServerPayload.location.decided": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sent unprompted (no re) to the connections of the device whose location.setCoords is pending, when the wall's prompt ends (README 4.4).",
+      "properties": {
+        "outcome": {
+          "enum": [
+            "confirmed",
+            "declined",
+            "expired",
+            "replaced",
+            "failed"
+          ],
+          "description": "confirmed: saved (a state.dashboard with the new location follows). declined: the operator said no at the wall. expired: unanswered for 60 s. replaced: a newer location.setCoords took its place. failed: the operator said yes but the wall could not save it (see code)."
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": true
+            }
+          },
+          "else": {
+            "properties": {
+              "code": false
+            }
+          }
+        }
+      ]
+    },
     "ServerPayload.session.closing": {
       "type": "object",
       "additionalProperties": false,
@@ -1665,6 +1722,7 @@
         "library.result",
         "location.cities",
         "time.synced",
+        "location.decided",
         "session.closing"
       ]
     },
@@ -2422,6 +2480,25 @@
             "properties": {
               "payload": {
                 "$ref": "#/$defs/ServerPayload.time.synced"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location.decided"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/ServerPayload.location.decided"
               }
             }
           }

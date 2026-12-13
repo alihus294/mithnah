@@ -37,7 +37,9 @@ int main(int argc, char** argv) {
 
     QVector<QHostAddress> addresses;
     for (const QString& a : args.values(address)) addresses.append(QHostAddress(a));
+    mithnah::testhost::LockableFileOps disk;   // wall {do: locationDecide, outcome: failed} locks config.json for one save
     mithnah::testhost::WallOptions options;
+    options.fileOps = &disk;
     options.dataDir = args.value(data);
     options.packPath = args.value(pack);
     options.contentDir = QStringLiteral(MITHNAH_CONTENT_DIR);
@@ -56,7 +58,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "remote-testhost: %s\n", qPrintable(error));
         return 1;
     }
-    mithnah::testhost::Control door(*wall, addresses);
+    mithnah::testhost::Control door(*wall, addresses, &disk);
     if (!door.listen(static_cast<quint16>(args.value(control).toUInt()))) {
         std::fprintf(stderr, "remote-testhost: control port in use\n");
         return 1;

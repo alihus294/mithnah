@@ -1,0 +1,13 @@
+{
+  "description": "This device's last coordinates were declined less than 60 s ago: nothing is shown or saved (ruling 202).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "ack",
+    "id": "s-ack-location",
+    "re": "c-location-setcoords",
+    "payload": {
+      "outcome": "suppressed"
+    }
+  }
+}

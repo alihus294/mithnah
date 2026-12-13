@@ -77,6 +77,18 @@ struct TimeProposalView {
     qint64 expiresInMs = 0;
 };
 
+/// The location-confirmation prompt (README 4.4, phase 7 ruling 193): typed coordinates from a phone wait for a key press at the wall.
+struct LocationProposalView {
+    quint64 id = 0;
+    QString deviceId;
+    QString deviceName;
+    double lat = 0;
+    double lng = 0;
+    QString nameAr;   ///< what will be saved as the location's name (the phone's, or the nearest city's within 50 km, or empty)
+    QString zone;     ///< the time zone that will be saved (the nearest bundled city's)
+    qint64 expiresInMs = 0;
+};
+
 class RemoteServer final : public QObject, private ConnectionHost {
     Q_OBJECT
 public:
@@ -108,6 +120,14 @@ public:
     common::Status confirmTimeProposal(quint64 id);
     void declineTimeProposal(quint64 id);
 
+    // --- location-confirmation prompt (README 4.4) -------------------------------------------------------------------------------------------
+    std::optional<LocationProposalView> locationProposal() const;
+    /// The key press at the wall that keeps the point: true when it was saved, false when nothing with this id is pending any more (it
+    /// expired or was replaced; nothing changes). Errors: those of ConfigStore::update. Saved or failed, the prompt is over and the
+    /// proposing phone is told (`location.decided`).
+    common::Result<bool> confirmLocationProposal(quint64 id);
+    void declineLocationProposal(quint64 id);
+
     // --- state ---------------------------------------------------------------------------------------------------------------------------------
     /// Rebuilds the dashboard and, when it differs from the last one, gives it a revision and pushes it.
     void refreshDashboard();
@@ -138,6 +158,8 @@ signals:
     void timeProposalChanged();
     /// A phone command was carried out (its direct reply was a success). `type` is the protocol type, e.g. "slideshow.next".
     void commandApplied(const QString& type);
+    /// Show, replace or (when locationProposal() is empty) hide the location prompt.
+    void locationProposalChanged();
 
 private:
     // ConnectionHost
@@ -238,6 +260,10 @@ private:
     static Reply ofResult(const appstate::CommandResult& r);
     Reply changeConfig(const char* field, const std::function<void(config::Config&)>& edit);
     Reply moveLocation(const Command& c, double lat, double lng, const QString& name, const QString& zone, const char* field);
+    /// The 50 km question of README 4.1: a refusal while the point is far and the phone has not said confirmFar, else ok.
+    Reply farCheck(const Command& c, double lat, double lng) const;
+    std::function<void(config::Config&)> locationEdit(double lat, double lng, const QString& name, const QString& zone) const;
+    QString deviceName(const QString& deviceId) const;
 
     Reply cmdStateGet(const Command& c);
     Reply cmdSlideNext(const Command& c);
@@ -266,6 +292,9 @@ private:
 
     void endTimeProposal();
     void expireTimeProposal();
+    /// Ends the pending location (if any) and tells the device that sent it: `outcome` is a README 4.4 value; `code` an ErrorCode name.
+    void endLocationProposal(const char* outcome, const char* code = nullptr);
+    void expireLocationProposal();
     qint64 now() const { return options_.monotonicMs(); }
 
     RemoteDeps deps_;
@@ -302,6 +331,20 @@ private:
     };
     std::optional<PendingTime> pendingTime_;
     QTimer timeProposalTimer_;
+    struct PendingLocation {
+        quint64 id = 0;
+        QString deviceId;
+        QString deviceName;
+        double lat = 0;
+        double lng = 0;
+        QString name;
+        QString zone;
+        qint64 receivedMs = 0;
+    };
+    std::optional<PendingLocation> pendingLocation_;
+    quint64 nextLocationId_ = 1;
+    QHash<QString, qint64> locationQuietUntil_;   ///< device -> monotonic ms until which its coordinates are `suppressed`
+    QTimer locationProposalTimer_;
     int clockChanges_ = 0;             ///< part of the dashboard fingerprint: a confirmed time must reach the phones
 };
 

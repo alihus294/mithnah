@@ -14,6 +14,7 @@
 #include "integration/strings_ar.h"
 #include "settings/settings_overlay.h"
 #include "settings/time_confirm.h"
+#include "place_confirm/confirm_overlay.h"
 #include "library/library_service.h"
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
@@ -86,6 +87,9 @@ private slots:
             lib->ensureLoaded();
             const auto rows = lib->rows(0, QString());
             if (rows.isEmpty() || !lib->open(rows.first()).ok()) return false;
+        } else if (screen == QLatin1String(place_confirm::ids::kPlaceConfirm)) {
+            // the wall's question about a location a phone sent (rulings 193, 202); test_int_remote opens it from a real phone
+            a.win().overlays()->open(new place_confirm::ConfirmOverlay(a.rt->host(), place_confirm::Card(), place_confirm::DefaultFocus::No));
         } else if (!a.win().overlays()->open(screen)) {
             return false;
         }
@@ -106,7 +110,7 @@ private slots:
         QTest::newRow("nothing open: weekly restart") << QString() << false;
         QTest::newRow("nothing open: staged update") << QString() << true;
         addScreenRows({shell::ids::kSettings, shell::ids::kLibrary, shell::ids::kPairing, shell::ids::kTracker, shell::ids::kQuit, shell::ids::kSlideshow,
-                       settings::dialog_ids::kTimeConfirm});
+                       settings::dialog_ids::kTimeConfirm, place_confirm::ids::kPlaceConfirm});
     }
     void noRestartWhileTheOperatorIsAtTheWall() {
         QFETCH(QString, screen);

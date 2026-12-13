@@ -1,0 +1,12 @@
+{
+  "description": "The operator kept the point at the wall; a state.dashboard with the new location follows. Unprompted, so no re.",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "location.decided",
+    "id": "s-location-decided",
+    "payload": {
+      "outcome": "confirmed"
+    }
+  }
+}

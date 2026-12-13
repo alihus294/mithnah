@@ -18,6 +18,8 @@
 #include "integration/read_only_file_ops.h"
 #include "integration/strings_ar.h"
 #include "pairing/pairing_overlay.h"
+#include "config/region_profile.h"
+#include "place_confirm/confirm_overlay.h"
 #include "phone_client.h"
 #include "prayer/prayer_service.h"
 #include "remote/server/address_watch.h"
@@ -72,6 +74,10 @@ QJsonObject times(const QJsonObject& dashboard) { return dashboard.value(QString
 
 /// The dashboard of this app at its clock's instant, without a socket.
 QJsonObject dashboardNow(App& a) { return a.integration->phone()->server().dashboard(); }
+
+place_confirm::ConfirmOverlay* placeConfirm(App& a) {
+    return qobject_cast<place_confirm::ConfirmOverlay*>(a.win().overlays()->find(QString::fromLatin1(place_confirm::ids::kPlaceConfirm)));
+}
 
 QStringList schemaProblems(const QJsonObject& dashboard) {
     const QJsonObject message{{"v", 1}, {"type", "state.dashboard"}, {"id", "s1"}, {"payload", QJsonObject{{"epoch", "0123456789abcdef"}, {"rev", 1}, {"dashboard", dashboard}}}};
@@ -755,6 +761,118 @@ private slots:
         QCOMPARE(a.integration->timeSource()->read().correctionMs, std::int64_t(0));
         QVERIFY(!settingsHub(a)->timeProposals()->confirm(id).ok());
         QCOMPARE(a.integration->timeSource()->read().correctionMs, std::int64_t(0));
+    }
+
+    // --- part 3b: coordinates from a phone (phase 7 rulings 193, 200-202) -------------------------------------------------------------------
+
+    /// Nothing is saved until a key press at the wall. The wall shows «قرب: …» from the profile's own places (a village that is no row of the
+    /// city table) and from the city table, and today's five times; the focus starts on «لا», so Enter on a fresh prompt declines (ruling 166).
+    void phoneCoordinatesWaitForTheWall() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone, QStringLiteral("جوال المؤذن")), QStringLiteral("auth.paired"));
+        const config::Config before = a.rt->config().config();
+
+        // a profile place that the city table does not have, 300 m off
+        const config::RegionProfile::Place* village = nullptr;
+        for (const auto& p : config::buildRegion().places) {
+            if (p.cityId == 0) { village = &p; break; }
+        }
+        if (config::buildRegion().id == QLatin1String("ahsa")) QVERIFY(village);   // Al-Ahsa is mostly villages (ruling 196)
+        if (village) {
+            QJsonObject reply;
+            QCOMPARE(phone.ask(QStringLiteral("location.setCoords"), {{"lat", village->lat + 0.0027}, {"lng", village->lng}, {"source", "manual"}, {"confirmFar", true}}, &reply),
+                     QStringLiteral("ack"));
+            QCOMPARE(reply.value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+            QTRY_VERIFY(placeConfirm(a));
+            place_confirm::ConfirmOverlay* prompt = placeConfirm(a);
+            QCOMPARE(a.win().overlays()->top(), static_cast<shell::Overlay*>(prompt));
+            QVERIFY(prompt->card().near);
+            QVERIFY(prompt->card().near->fromProfile);
+            QCOMPARE(prompt->card().near->nameAr, village->nameAr);
+            QVERIFY2(prompt->card().nearLine.contains(village->nameAr), qPrintable(prompt->card().nearLine));
+            QCOMPARE(prompt->card().times.size(), 5);
+            QCOMPARE(prompt->button(), 1);   // «لا»
+            QCOMPARE(a.rt->config().config().location.lat, before.location.lat);
+
+            press(a, Qt::Key_Return);   // someone who did not read it
+            QTRY_VERIFY(!placeConfirm(a));
+            QVERIFY(!a.integration->phone()->server().locationProposal());
+            QTRY_COMPARE(phone.last(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("declined"));
+            QCOMPARE(a.rt->config().config().location.lat, before.location.lat);
+            QCOMPARE(a.rt->config().config().locationSource, before.locationSource);
+            QCOMPARE(phone.ask(QStringLiteral("location.setCoords"), {{"lat", village->lat}, {"lng", village->lng}, {"source", "manual"}, {"confirmFar", true}}, &reply),
+                     QStringLiteral("ack"));
+            QCOMPARE(reply.value(QStringLiteral("outcome")).toString(), QStringLiteral("suppressed"));   // ruling 202: that phone waits 60 s
+            QVERIFY(!placeConfirm(a));
+        }
+
+        // A point far from the profile (Tehran): the name near it comes from the city table. A deliberate move onto «نعم», then Enter, keeps it.
+        Phone second(localUrl(a));
+        QCOMPARE(pair(a, second, QStringLiteral("جوال الخادم")), QStringLiteral("auth.paired"));
+        QJsonObject reply;
+        QCOMPARE(second.ask(QStringLiteral("location.setCoords"), {{"lat", 35.70}, {"lng", 51.40}, {"source", "manual"}, {"confirmFar", true}}, &reply), QStringLiteral("ack"));
+        QCOMPARE(reply.value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+        QTRY_VERIFY(placeConfirm(a));
+        QVERIFY(placeConfirm(a)->card().near);
+        QVERIFY(!placeConfirm(a)->card().near->fromProfile);
+        QVERIFY(placeConfirm(a)->card().near->distanceKm < 20);
+        QCOMPARE(placeConfirm(a)->card().times.size(), 5);
+        press(a, Qt::Key_Left);
+        QCOMPARE(placeConfirm(a)->button(), 0);
+        press(a, Qt::Key_Return);
+        QTRY_VERIFY(!placeConfirm(a));
+        QCOMPARE(a.rt->config().config().location.lat, 35.70);
+        QCOMPARE(a.rt->config().config().zone, QStringLiteral("Asia/Tehran"));
+        QCOMPARE(a.rt->config().config().locationSource, QStringLiteral("phone"));
+        QTRY_COMPARE(second.last(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("confirmed"));
+        QTRY_COMPARE(second.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), 35.70);
+        QTRY_VERIFY(a.win().toasts()->isShowing());
+        QCOMPARE(a.win().toasts()->current()->title, strings::phoneLocationSaved());
+        QVERIFY(phone.schemaErrors.isEmpty());
+        QVERIFY(second.schemaErrors.isEmpty());
+    }
+
+    /// Ruling 202 with 146: while the prompt is up nothing at the wall closes for idle time, not even the panel under it; a newer proposal
+    /// replaces the card (focus back on «لا»); when the server ends it (here: the phone is removed) the prompt goes without a decline.
+    void noIdleCloseWhileAPhoneLocationIsAsked() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        const QString deviceId = a.rt->secrets().devices().first().id;
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        const config::Location from = a.rt->config().config().location;
+        QCOMPARE(phone.ask(QStringLiteral("location.setCoords"), {{"lat", from.lat + 0.01}, {"lng", from.lng}, {"source", "manual"}}), QStringLiteral("ack"));
+        QTRY_VERIFY(placeConfirm(a));
+        for (int i = 0; i < 3; ++i) {
+            *clock += ov.idlePolicy().wallContentMs + ov.idlePolicy().retryMs;
+            ov.idleCheck();
+            QVERIFY(placeConfirm(a));
+            QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
+        }
+        press(a, Qt::Key_Left);
+        QCOMPARE(placeConfirm(a)->button(), 0);
+        a.clock.advanceMs(2000);
+        QCOMPARE(phone.ask(QStringLiteral("location.setCoords"), {{"lat", from.lat + 0.02}, {"lng", from.lng}, {"source", "manual"}}), QStringLiteral("ack"));
+        QTRY_COMPARE(a.integration->phone()->server().locationProposal()->lat, from.lat + 0.02);
+        QTRY_COMPARE(placeConfirm(a)->button(), 1);   // the newer card starts on «لا» again
+        QTRY_COMPARE(phone.last(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("replaced"));
+
+        QVERIFY(a.rt->secrets().revokeDevice(deviceId).ok());
+        QTRY_VERIFY(!placeConfirm(a));
+        QCOMPARE(a.rt->config().config().location.lat, from.lat);
+        *clock += ov.idlePolicy().panelMs + ov.idlePolicy().retryMs;
+        ov.idleCheck();
+        QTRY_COMPARE(ov.count(), 0);   // without the prompt the idle close goes ahead
     }
 
     // --- part 4: today's dua --------------------------------------------------------------------------------------------------------------
