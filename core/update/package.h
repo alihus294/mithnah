@@ -26,6 +26,7 @@
 
 #include "common/result.h"
 #include "mithnah/version.h"
+#include "storage/file_ops.h"
 #include "update/crypto.h"
 #include "update/manifest.h"
 
@@ -57,8 +58,9 @@ struct VerifiedPackage {
 common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx);
 
 /// Full verification while writing each payload file to `filesDir`/<path> (directories created as needed; `filesDir` must exist and
-/// should be empty). On failure the files written so far stay in `filesDir`; the caller (staging.h) discards the directory.
-common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir);
+/// should be empty). Each file is flushed to the disk before it is closed; the folders are the caller's business. On failure the files written so far stay in `filesDir`; the caller (staging.h) discards the directory.
+common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir,
+                                                 storage::FileOps& files = storage::platformFileOps());
 
 /// Streamed size + SHA-512 of a file on disk (used for delta base files and by staging).
 struct FileDigest {

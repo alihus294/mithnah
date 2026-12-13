@@ -398,6 +398,48 @@ def main():
     rc, _ = run_launcher(root, [])
     check(rc == 0 and tree_ok(os.path.join(root, "app"), v2), "s17 the full package is applied")
 
+    # 18, 19. the journal of an open trial is gone (18) or zeroed (19) after a power cut (ruling 100): the crashing 2.0.0 gets one more start and is
+    #     rolled back, instead of crashing for ever beside a complete app.old\\
+    for name in ("s18", "s19"):
+        root = fresh_install(name + "-journal-lost", v1, "1.0.0")
+        app, old = (os.path.join(root, d) for d in ("app", "app.old"))
+        os.rename(app, old)
+        write_tree(app, version_files("2.0.0", mode="crash"), "2.0.0")
+        snap = os.path.join(root, "update", "snapshot")
+        os.makedirs(snap)
+        shutil.copy(os.path.join(root, "data", "config.json"), os.path.join(snap, "config.json"))
+        with open(os.path.join(snap, ".mithnah-trial"), "wb") as f:
+            f.write(b"2.0.0")
+        with open(os.path.join(root, "data", "config.json"), "w") as f:
+            f.write('{"migrated by": "2.0.0"}')
+        journal = os.path.join(root, "update", "journal.txt")
+        if name == "s19":
+            with open(journal, "wb") as f:
+                f.write(b"\0" * 90)
+        rc, secs = run_launcher(root, [])
+        r = runs(root)
+        check(rc == 0 and len(r) == 2 and "version=2.0.0" in r[0] and "version=1.0.0" in r[1] and tree_ok(app, v1),
+              "%s one more trial start, then rolled back (%.1fs): %s" % (name, secs, r))
+        check("2.0.0" in read(os.path.join(root, "update", "bad-versions.txt")) and not os.path.exists(journal) and
+              read(os.path.join(root, "data", "config.json")) == '{"original": true}' and not os.path.exists(os.path.join(root, "data", ".mithnah-trial")),
+              name + " listed, settings back, nothing left open")
+
+    # 20. a staged file was zeroed by a power cut (ruling 99): thrown away and counted, not marked bad; the same version staged again is applied
+    root = fresh_install("s20-staged-zeros", v1, "1.0.0")
+    for count in (1, 2):
+        stage(root, v2, "2.0.0")
+        payload = os.path.join(root, "update", "staging", "files", "res", "data.bin")
+        size = os.path.getsize(payload)
+        with open(payload, "wb") as f:
+            f.write(b"\0" * size)
+        rc, _ = run_launcher(root, [])
+        check(rc == 0 and tree_ok(os.path.join(root, "app"), v1) and read(os.path.join(root, "update", "last-result.txt")) ==
+              "mithnah-update-result 1\nresult rejected\nversion 2.0.0\nreason staging.hash_mismatch\ncount %d\n" % count, "s20 thrown away, count %d" % count)
+    check(not read(os.path.join(root, "update", "bad-versions.txt")), "s20 not marked bad")
+    stage(root, v2, "2.0.0")
+    rc, _ = run_launcher(root, [])
+    check(rc == 0 and tree_ok(os.path.join(root, "app"), v2) and not os.path.exists(os.path.join(root, "update", "discards.txt")), "s20 staged again and applied")
+
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")
     timing = os.path.join(root, "splash-timing.txt")

@@ -71,6 +71,7 @@ public:
     std::string snapshotConfirmed() const { return root_ + "/update/snapshot.confirmed"; }  ///< snapshot/, after the healthy signal
     std::string badVersionsPath() const { return root_ + "/update/bad-versions.txt"; }
     std::string lastResultPath() const { return root_ + "/update/last-result.txt"; }
+    std::string discardsPath() const { return root_ + "/update/discards.txt"; }
     std::string armedPath() const { return root_ + "/update/armed"; }
 
 private:
@@ -85,20 +86,28 @@ private:
     Status buildNewTree(const TreeManifest& m);
     Error buildFailed(Journal j, const Error& error);
     LaunchMode buildWasCut(Journal j);
-    Result<LaunchMode> reject(const std::string& version, const std::string& reason, const std::string& result = "rejected");
+    Result<LaunchMode> reject(const std::string& version, const std::string& reason, int goes = 0,
+                              const std::string& result = "rejected");
+    Result<LastResult> lastDiscard();
+    void endDiscards(const std::string& next);
     Result<LaunchMode> rejectBase(const std::string& version);
-    Result<LaunchMode> finishConfirm(const std::string& version);
+    Result<LaunchMode> finishConfirm(const Journal& trial);
     Result<Journal> openTrial();
     bool listedBad(const std::string& version);
-    bool confirmedAlready(const std::string& version);
+    bool confirmedAlready(const Journal& trial);
+    bool snapshotSaysConfirmed(const std::string& version);
+    Status closeConfirmed(Journal trial);
     bool failedAlready(const std::string& version);
     bool oldTreeIsComplete();
-    bool knownToHaveFailed(const Result<std::string>& current);
     bool trialMayBeOpen(const Result<std::string>& current);
+    bool renameSnapshot(const std::string& name);
+    void listFailureOnRecord();
+    bool snapshotIsOf(const std::string& dir, const std::string& version);
+    Journal journalFromFolders(const std::string& current);
+    Result<LaunchMode> resumeWithoutJournal(const Result<std::string>& current);
     Status copySnapshotBack();
     Result<LaunchMode> repairWithoutJournal();
     void cleanLeftovers();
-    Result<LaunchMode> rejectBad(const std::string& version, const std::string& reason);
     LaunchMode postpone(const std::string& version, const std::string& why);
     Result<bool> foreignJournal(const Journal& j);
     bool armedFor(const std::string& version, std::string* marker);
@@ -111,7 +120,7 @@ private:
     bool alreadyConfirmed(const std::string& version);
 
     Status writeJournal(const Journal& j);
-    Status takeSnapshot();
+    Status takeSnapshot(const std::string& version);
     Status verifyTree(const std::string& dir, const TreeManifest& m);
     Result<TreeManifest> readTree(const std::string& dir);
     Result<std::string> treeVersion(const std::string& dir);
@@ -131,6 +140,7 @@ private:
     std::string buildMarker_;       // the arming whose build this launcher began: an open build of any other was cut
     Journal trial_;                 // the last trial start (phase trial), or nothing (phase build)
     bool onlyRecordsLeft_ = false;
+    bool failureUnlisted_ = false;  // snapshot.restored/ names a version that could not be added to bad-versions.txt yet
     enum class OldTree { NotChecked, Complete, Damaged } oldTreeChecked_ = OldTree::NotChecked;
 };
 

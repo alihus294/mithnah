@@ -199,6 +199,7 @@ private slots:
         } rows[] = {{{"confirmed", "1.1.0", "-"}, Kind::Confirmed},
                     {{"rolled-back", "1.1.0", launcher::kErrTrialUnrecorded}, Kind::RolledBack},
                     {{"rejected", "unknown", launcher::kErrMalformed}, Kind::Rejected},
+                    {{"rejected", "1.1.0", launcher::kErrHashMismatch, 2}, Kind::Rejected},
                     {{"base-mismatch", "1.1.0", launcher::kErrBaseMismatch}, Kind::BaseMismatch},
                     {{"postponed", "1.1.0", launcher::kBuildInterrupted, 3}, Kind::Postponed}};
         for (const auto& row : rows) {

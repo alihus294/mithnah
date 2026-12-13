@@ -424,11 +424,11 @@ private slots:
         QCOMPARE(int(m.value()), int(LaunchMode::Normal));
         const bool unparsed = mutation == "header" || mutation == "traversal" || mutation == "dircase";
         QCOMPARE(fs.files[kRoot + "/update/last-result.txt"],
-                 serializeLastResult({reason == kErrBaseMismatch ? "base-mismatch" : "rejected", unparsed ? "unknown" : mutation == "unordered" ? "1.1.x" : "1.1.0", reason.toStdString()}));
-        // Only a package whose own content does not match its manifest is marked bad at once (rulings 50, 58). Not for a wrong base, nor for a
-        // file that the disk lost; and a text that cannot be parsed names no version to mark.
+                 serializeLastResult({reason == kErrBaseMismatch ? "base-mismatch" : "rejected", unparsed ? "unknown" : mutation == "unordered" ? "1.1.x" : "1.1.0", reason.toStdString(),
+                                      unparsed || mutation.startsWith("hash") || mutation == "full-missing" ? 1 : 0}));
+        // Nothing found in staging/ bars a version (ruling 99): the app checked it before, so what is wrong now is damage done since.
         const std::string badList = fs.files.count(kRoot + "/update/bad-versions.txt") ? fs.files[kRoot + "/update/bad-versions.txt"] : "";
-        QCOMPARE(badList, mutation == "bad" || mutation.startsWith("hash") ? serializeBadVersions({"1.1.0"}) : std::string());
+        QCOMPARE(badList, mutation == "bad" ? serializeBadVersions({"1.1.0"}) : std::string());
         QVERIFY(!fs.exists(kRoot + "/update/armed"));
         QVERIFY(!fs.exists(st));
         QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
@@ -455,7 +455,7 @@ private slots:
     }
 
     // A persistent I/O error while building. An attempt is one arming by the app, however often the launcher tries within it: after three
-    // separate ones the version is marked bad, refused, and app/ stays as it was.
+    // separate ones the package is thrown away and app/ stays as it was. Not barred (ruling 99); the count tells the app to stop.
     void persistentBuildErrorIsRefusedAfterThreeArmings() {
         Checker c;
         c.context = "build-io";
@@ -483,14 +483,14 @@ private slots:
         QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         QVERIFY(fs.files[kRoot + "/update/last-result.txt"].find("reason build.io") != std::string::npos);
         QVERIFY(!fs.exists(kRoot + "/app.new"));
-        // It would fail again every night: never staged (6B reads the list) nor built again.
-        QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
+        QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo, 3}));
+        QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
+        // When the operator asks for it once more and the disk is well again, it is applied.
         fs.failPrefix.clear();
         putStaging(fs, kV2, StagingKind::Full);
         fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
-        QCOMPARE(int(start().value()), int(LaunchMode::Normal));
-        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
-        QVERIFY(fs.files[kRoot + "/update/last-result.txt"].find("reason staging.bad_version") != std::string::npos);
+        QCOMPARE(int(start().value()), int(LaunchMode::Trial));
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.1.0"));
         QVERIFY2(c.failures.empty(), c.failures.empty() ? "" : c.failures.front().c_str());
     }
 
@@ -616,7 +616,8 @@ private slots:
             }
             arm(fs);
             QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Normal));
-            QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo}));
+            QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo, 3}));
+            QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));
             QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
         }
     }
@@ -1109,7 +1110,7 @@ private slots:
         fs.unreadable.clear();
         fs.files[kRoot + "/update/armed"] = test::armedText("1.1.0");
         QCOMPARE(int(start().value()), int(spent ? LaunchMode::Normal : LaunchMode::Trial));
-        QCOMPARE(parseBadVersions(fs.files[list]), spent ? (std::vector<std::string>{"1.0.5", "1.1.0"}) : std::vector<std::string>{"1.0.5"});
+        QCOMPARE(parseBadVersions(fs.files[list]), std::vector<std::string>{"1.0.5"});  // three failed builds bar nothing either
     }
 
     // N5, ruling 49 in a rollback: the old version is back at once and the caller need not wait, but the rollback stays open until the failed version could be added to the list.
@@ -1656,7 +1657,7 @@ private slots:
         }
         QCOMPARE(errors, UpdateApplier::kMaxSwapAttempts);
         QVERIFY(settled(fs));
-        QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo}));
+        QCOMPARE(fs.files[kRoot + "/update/last-result.txt"], serializeLastResult({"rejected", "1.1.0", kErrBuildIo, 1}));
         QVERIFY(!fs.files.count(kRoot + "/update/bad-versions.txt"));  // not the version's fault: it may be staged again
     }
 
@@ -1673,7 +1674,7 @@ private slots:
         QCOMPARE(fs.files[kRoot + "/update/staging/staging.txt"], std::string("the next update"));
     }
 
-    // A power cut inside confirm() starts the trial again; if that start fails, the rollback must still have the whole snapshot.
+    // A power cut inside confirm(), before the commit point (snapshot/ renamed), starts the trial again; if that start fails, the rollback must still have the whole snapshot.
     void cutInsideConfirmKeepsTheSnapshot() {
         for (int k = 0; k < 8; ++k) {
             for (Fault f : {Fault::CutBefore, Fault::CutAfter, Fault::Torn}) {
@@ -1685,16 +1686,233 @@ private slots:
                 fs.faultAt = fs.ops + k;
                 fs.fault = f;
                 (void)a.confirm();
-                if (!fs.files.count(kRoot + "/update/journal.txt")) continue;  // confirmed
+                const bool confirmed = !fs.files.count(kRoot + "/update/journal.txt") || !fs.exists(kRoot + "/update/snapshot");
                 fs.revive();
                 UpdateApplier b(fs, kRoot, kData, {}, test::armNow);
                 Result<LaunchMode> m = b.prepareLaunch();
                 QVERIFY(m.ok());
+                if (confirmed) {
+                    QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+                    QVERIFY(settled(fs));
+                    continue;
+                }
                 QCOMPARE(int(m.value()), int(LaunchMode::Trial));
                 QVERIFY(b.rollback("trial.crash").ok());
                 QVERIFY2(fs.files[kData + "/config.json"] == "cfg-original",
                          qPrintable(QStringLiteral("%1@%2: config not restored").arg(QLatin1String(faultName(f))).arg(k)));
             }
+        }
+    }
+
+    // Rulings 89, 99, 102: packages of one version that were damaged after staging are counted in a row, whatever the damage, also when the app
+    // deletes last-result.txt. Another version or a healthy one ends the series; a build that a power cut ended has its own.
+    void discardsAreCountedInARow() {
+        const std::string result = kRoot + "/update/last-result.txt", exe = kRoot + "/update/staging/files/mithnah.exe";
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        auto discard = [&](const std::string& version, bool gone) {
+            putStaging(fs, Version{version, kV2.files}, StagingKind::Full);
+            if (gone) fs.files.erase(exe);
+            else fs.files[exe] = std::string(fs.files[exe].size(), '\0');
+            arm(fs, version);
+            fs.files.erase(result);
+            const Result<LaunchMode> m = UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+            return m.ok() && m.value() == LaunchMode::Normal && !fs.exists(kRoot + "/update/staging") && !fs.exists(kRoot + "/update/journal.txt") &&
+                   !fs.exists(kRoot + "/update/bad-versions.txt");
+        };
+        auto said = [&](const char* version, const char* reason, int count) {
+            return fs.files[result] == std::string("mithnah-update-result 1\nresult rejected\nversion ") + version + "\nreason " + reason + "\ncount " +
+                                           std::to_string(count) + "\n";
+        };
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 1));
+        QVERIFY(discard("1.1.0", true) && said("1.1.0", "staging.incomplete", 2));
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 3));
+        QVERIFY(discard("1.2.0", true) && said("1.2.0", "staging.incomplete", 1));
+        QVERIFY(discard("1.1.0", true) && said("1.1.0", "staging.incomplete", 1));
+        // A cut build in between counts for itself only.
+        putStaging(fs, kV2, StagingKind::Full);
+        arm(fs);
+        fs.ops = 0;
+        fs.faultAt = 8;
+        fs.fault = Fault::CutBefore;
+        (void)UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch();
+        QVERIFY(fs.dead);
+        fs.revive();
+        QVERIFY(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        QCOMPARE(fs.files[result], serializeLastResult({"postponed", "1.1.0", kBuildInterrupted, 1}));
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 2));
+        // Another version is being applied, and then the old one again: a new series.
+        putStaging(fs, Version{"1.2.0", kV2.files}, StagingKind::Full);
+        arm(fs, "1.2.0");
+        fs.failPrefix = "cp ";
+        QVERIFY(!UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().ok());
+        fs.failPrefix.clear();
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 1));
+        // The count cannot be written: that holds nothing up.
+        fs.failOps = {"write " + kRoot + "/update/discards.txt"};
+        QVERIFY(discard("1.1.0", false) && said("1.1.0", "staging.hash_mismatch", 2));
+        fs.failOps.clear();
+        // Healthy: nothing is left of it.
+        putStaging(fs, kV2, StagingKind::Full);
+        arm(fs);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+        QVERIFY(fs.exists(kRoot + "/update/discards.txt"));
+        QVERIFY(a.confirm().ok());
+        QVERIFY(!fs.exists(kRoot + "/update/discards.txt"));
+    }
+
+    // Ruling 100: the journal is missing or damaged after any operation of the update, as far as the power cut that did it let the launcher
+    // get. Whatever the new version does, the old one's settings and a lit wall come out of it, and a good version is never barred.
+    void lostJournalAtEveryStep_data() {
+        QTest::addColumn<QString>("journal");
+        QTest::addColumn<int>("outcome");
+        for (const char* j : {"gone", "zeroed", "garbage"})
+            for (Outcome o : {Outcome::Healthy, Outcome::FailsTrial})
+                QTest::newRow(qPrintable(QStringLiteral("%1, %2").arg(QLatin1String(j), QLatin1String(o == Outcome::Healthy ? "good" : "bad")))) << j << int(o);
+    }
+    void lostJournalAtEveryStep() {
+        QFETCH(QString, journal);
+        QFETCH(int, outcome);
+        const std::string path = kRoot + "/update/journal.txt";
+        const bool good = Outcome(outcome) == Outcome::Healthy;
+        FakeFileSystem probe;
+        putInstall(probe, StagingKind::Full);
+        boot(probe, Outcome(outcome));
+        int trialsAgain = 0;
+        for (int k = 0; k <= probe.ops; ++k) {
+            FakeFileSystem fs;
+            putInstall(fs, StagingKind::Full);
+            fs.faultAt = k;
+            fs.fault = Fault::CutBefore;
+            boot(fs, Outcome(outcome));
+            fs.revive();
+            const std::string where = "cut before " + (k < probe.ops ? probe.opLog[static_cast<std::size_t>(k)] : std::string("nothing"));
+            const std::string before = fs.files.count(path) ? fs.files[path] : "";
+            const bool confirmed = good && (fs.exists(kRoot + "/update/snapshot.confirmed") || fs.exists(kRoot + "/update/last-result.txt"));  // the notice will do
+            if (journal == "gone") fs.files.erase(path);
+            else fs.files[path] = journal == "zeroed" ? std::string(before.empty() ? 90 : before.size(), '\0') : "mithnah-journal 1\nphase tr";
+            const bool onTrial = versionAt(fs, kRoot + "/app") == "1.1.0";
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            const Result<LaunchMode> m = a.prepareLaunch();
+            QVERIFY2(m.ok(), where.c_str());
+            if (onTrial && good && !confirmed) QVERIFY2(m.value() == LaunchMode::Trial, where.c_str());
+            if (confirmed) QVERIFY2(m.value() == LaunchMode::Normal && versionAt(fs, kRoot + "/app") == "1.1.0", where.c_str());
+            if (m.value() == LaunchMode::Trial) {
+                ++trialsAgain;
+                if (good) QVERIFY(a.confirm().ok());
+                else QVERIFY(a.rollback("trial.crash").ok());
+            }
+            recover(fs, Outcome(outcome));
+            if (!good) QVERIFY2(versionAt(fs, kRoot + "/app") == "1.0.0" && fs.files[kData + "/config.json"] == "cfg-original", where.c_str());
+            else QVERIFY2(!fs.exists(kRoot + "/update/bad-versions.txt"), where.c_str());
+            QVERIFY2(settled(fs), where.c_str());
+        }
+        QVERIFY(trialsAgain > 2);
+    }
+
+    // The healthy side of ruling 100: what a confirmed version leaves behind when it cannot be deleted never looks like an open trial, at any
+    // number of starts, with the journal gone or damaged again. (Rename and deletion blocked: the journal itself says "confirmed".)
+    void confirmedVersionIsNeverPutOnTrialAgain_data() {
+        QTest::addColumn<QStringList>("blocked");
+        const QString rename = "mv /inst/update/snapshot ", snapshot = "rm /inst/update/snapshot", journal = "rm /inst/update/journal.txt",
+                      write = "write /inst/update/journal.txt";
+        QTest::newRow("snapshot and all its names cannot be deleted") << QStringList{snapshot};
+        QTest::newRow("nor renamed") << QStringList{snapshot, rename};
+        QTest::newRow("journal cannot be deleted, snapshot not renamed") << QStringList{journal, rename};
+        QTest::newRow("journal cannot be deleted nor written") << QStringList{journal, write};
+        QTest::newRow("snapshot not renamed, journal cannot be written") << QStringList{write, rename};
+    }
+    void confirmedVersionIsNeverPutOnTrialAgain() {
+        QFETCH(QStringList, blocked);
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QVERIFY(a.prepareLaunch().ok());
+            for (const QString& b : blocked) fs.failPrefixes.insert(b.toStdString());
+            (void)a.confirm();
+        }
+        fs.files.erase(kRoot + "/update/last-result.txt");
+        fs.files[kData + "/config.json"] = "saved by the operator";
+        for (int start = 0; start < 8; ++start) {
+            if (start == 6) fs.failPrefixes.clear();
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            const Result<LaunchMode> m = a.prepareLaunch();
+            QVERIFY(m.ok());
+            QCOMPARE(int(m.value()), int(LaunchMode::Normal));
+            QVERIFY(!a.mustStartOldTree());
+        }
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.1.0"));
+        QCOMPARE(fs.files[kData + "/config.json"], std::string("saved by the operator"));
+        QVERIFY(!fs.exists(kRoot + "/update/bad-versions.txt"));
+        QVERIFY(settled(fs));
+        for (const char* left : {"", ".returned", ".restored", ".confirmed"}) QVERIFY(!fs.exists(kRoot + "/update/snapshot" + left));
+    }
+
+    // Ruling 101: a snapshot of an earlier trial that cannot be deleted says nothing about the next version, good or bad, journal there or not.
+    void staleSnapshotNamesSayNothingAboutTheNextVersion_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("good");
+        QTest::addColumn<bool>("journalLost");
+        for (const char* name : {"snapshot.restored", "snapshot.confirmed", "snapshot.returned"})
+            for (bool good : {true, false})
+                for (bool lost : {true, false})
+                    QTest::newRow(qPrintable(QStringLiteral("%1, %2%3").arg(QLatin1String(name), QLatin1String(good ? "good" : "bad"), QLatin1String(lost ? ", journal lost" : ""))))
+                        << name << good << lost;
+    }
+    void staleSnapshotNamesSayNothingAboutTheNextVersion() {
+        QFETCH(QString, name);
+        QFETCH(bool, good);
+        QFETCH(bool, journalLost);
+        const std::string stale = kRoot + "/update/" + name.toStdString();
+        FakeFileSystem fs;
+        putInstall(fs, StagingKind::Full);
+        fs.files[stale + "/config.json"] = "ancient";
+        fs.files[stale + "/.mithnah-trial"] = "0.9.5";
+        fs.failPrefixes = {"rm " + stale};
+        {
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+            if (!journalLost) {
+                fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+                QVERIFY(good ? a.confirm().ok() : a.rollback("trial.crash").ok());
+            }
+        }
+        if (journalLost) {
+            fs.files.erase(kRoot + "/update/journal.txt");
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QCOMPARE(int(a.prepareLaunch().value()), int(LaunchMode::Trial));
+            fs.files[kData + "/config.json"] = "cfg-migrated-by-1.1.0";
+            QVERIFY(good ? a.confirm().ok() : a.rollback("trial.crash").ok());
+        }
+        for (int start = 0; start < 3; ++start) QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Normal));
+        QCOMPARE(versionAt(fs, kRoot + "/app"), std::string(good ? "1.1.0" : "1.0.0"));
+        QCOMPARE(fs.files[kData + "/config.json"], std::string(good ? "cfg-migrated-by-1.1.0" : "cfg-original"));
+        const std::vector<std::string> bad = parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]);
+        QCOMPARE(std::count(bad.begin(), bad.end(), "1.1.0"), good ? 0 : 1);
+        QVERIFY(settled(fs));
+    }
+
+    // The list could not be written in a rollback, so the rollback stayed open; then its journal is lost. snapshot.restored/ still says who failed.
+    void failureIsListedAlthoughTheRollbackJournalIsLost() {
+        for (bool zeroed : {false, true}) {
+            FakeFileSystem fs;
+            putInstall(fs, StagingKind::Full);
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            QVERIFY(a.prepareLaunch().ok());
+            fs.failPrefixes = {"write " + kRoot + "/update/bad-versions.txt"};
+            QVERIFY(!a.rollback("trial.crash").ok());
+            QCOMPARE(versionAt(fs, kRoot + "/app"), std::string("1.0.0"));
+            if (zeroed) fs.files[kRoot + "/update/journal.txt"] = std::string(90, '\0');
+            else fs.files.erase(kRoot + "/update/journal.txt");
+            for (int start = 0; start < 3; ++start)  // still not: it waits, the wall does not
+                QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Normal));
+            QVERIFY(!fs.exists(kRoot + "/update/journal.txt"));
+            fs.failPrefixes.clear();
+            QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Normal));
+            QCOMPARE(parseBadVersions(fs.files[kRoot + "/update/bad-versions.txt"]), std::vector<std::string>{"1.1.0"});
+            QVERIFY(settled(fs) && !fs.exists(kRoot + "/update/snapshot.restored"));
         }
     }
 

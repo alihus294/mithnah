@@ -26,7 +26,7 @@ set(_update_sources
 if(WIN32)
   list(APPEND _update_sources wininet_http_client.cpp)
 endif()
-mithnah_add_core_module(update SOURCES ${_update_sources} LIBRARIES mithnah_prayer monocypher miniz)
+mithnah_add_core_module(update SOURCES ${_update_sources} LIBRARIES mithnah_prayer mithnah_storage monocypher miniz)
 target_include_directories(mithnah_update PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # Version parsing/comparison come from the version unit (core/src/version.cpp, part of mithnah_core). mithnah_core links every module,
 # so this is a static-library cycle; CMake supports cycles between STATIC libraries and repeats them on the link line.

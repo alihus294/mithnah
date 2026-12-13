@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QThread>
 
+#include <algorithm>
+
 #include "update/update_errors.h"
 
 namespace mithnah::update {
@@ -38,6 +40,34 @@ QByteArray renderStagingDescriptor(const Manifest& m) {
     return out;
 }
 
+namespace {
+
+/// The folders under staging.tmp\ and staging.tmp\ itself, inner ones first: the names of the files in them reach the disk.
+common::Status syncFolders(const QString& tmp, const Manifest& m, storage::FileOps& files) {
+    QStringList dirs{tmp + QLatin1Char('/') + QLatin1String(kStagedFilesDir), tmp};
+    for (const ManifestFile& f : m.files) {
+        if (f.source != FileSource::Package) continue;
+        for (int slash = f.path.lastIndexOf(QLatin1Char('/')); slash > 0; slash = f.path.lastIndexOf(QLatin1Char('/'), slash - 1))
+            dirs << dirs.first() + QLatin1Char('/') + f.path.left(slash);
+    }
+    dirs.removeDuplicates();
+    std::sort(dirs.begin(), dirs.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
+    for (const QString& d : dirs)
+        if (common::Status s = files.syncDir(d); !s) return s;
+    return common::Status::success();
+}
+
+common::Status writeDescriptor(const QString& path, const QByteArray& text, storage::FileOps& files) {
+    auto f = files.createTruncate(path);
+    if (!f) return f.error();
+    common::Status s = f.value()->write(text);
+    if (s) s = f.value()->flush();
+    if (s) s = f.value()->close();
+    return s;
+}
+
+}  // namespace
+
 common::Result<void> clearStaging(const QString& updateDir) {
     const QDir dir(updateDir);
     if (!removeDir(dir.filePath(QLatin1String(kStagingTmpDir)))) return io("cannot remove staging.tmp");
@@ -45,7 +75,7 @@ common::Result<void> clearStaging(const QString& updateDir) {
     return {};
 }
 
-common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir) {
+common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir, storage::FileOps& files) {
     if (!QDir().mkpath(updateDir)) return io("cannot create update directory");
     const QDir dir(updateDir);
     const QString tmp = dir.filePath(QLatin1String(kStagingTmpDir));
@@ -57,20 +87,19 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
     // README section 7: never stage a version in bad-versions.txt. Read here too, so it holds even if the caller forgot.
     VerifyContext full = ctx;
     for (const Version& v : readBadVersions(updateDir)) full.badVersions.push_back(v);
-    auto verified = verifyAndExtract(mupPath, full, filesDir);
+    auto verified = verifyAndExtract(mupPath, full, filesDir, files);
     if (!verified) {
         removeDir(tmp);
         return verified.error();
     }
     const Manifest& m = verified.value().manifest;
-    {
-        QFile f(tmp + QLatin1Char('/') + QLatin1String(kStagingDescriptor));
-        const QByteArray text = renderStagingDescriptor(m);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly) || f.write(text) != text.size() || !f.flush()) {
-            f.close();
-            removeDir(tmp);
-            return io("cannot write staging.txt");
-        }
+    // Everything is on the disk before staging\ exists under its name (ruling 99). Otherwise a power cut soon afterwards can leave a staging\ that
+    // looks complete and holds zeros.
+    common::Status durable = writeDescriptor(tmp + QLatin1Char('/') + QLatin1String(kStagingDescriptor), renderStagingDescriptor(m), files);
+    if (durable) durable = syncFolders(tmp, m, files);
+    if (!durable) {
+        removeDir(tmp);
+        return io("cannot write staging.tmp to the disk: " + durable.error().message);
     }
     // README section 3: delete staging\ first, then rename staging.tmp\ onto it.
     if (!withRetry([&] { return removeDir(finalDir); })) {
@@ -81,6 +110,7 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
         removeDir(tmp);
         return io("cannot rename staging.tmp to staging");
     }
+    (void)files.syncDir(dir.absolutePath());  // if the rename does not survive a power cut, nothing is staged: the app stages again
     return StagedUpdate{m.version, QFileInfo(finalDir).absoluteFilePath()};
 }
 

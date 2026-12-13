@@ -28,6 +28,7 @@ inline constexpr const char kErrJournal[] = "journal.malformed";
 inline constexpr const char kErrNoRollbackSource[] = "rollback.no_source";
 inline constexpr const char kErrTrialUnrecorded[] = "trial.unrecorded";
 inline constexpr const char kBuildInterrupted[] = "build_interrupted";
+inline constexpr const char kConfirmed[] = "confirmed";  // reason of a trial journal: the version was healthy
 
 struct ManifestEntry {
     std::string sha512;  ///< 128 lowercase hex
@@ -87,7 +88,7 @@ struct Journal {
     std::string previous = "unknown";
     int attempts = 0;
     /// rollback: why (README section 7 codes). build: how the attempt of `marker` ended: "-" = it did not (it is running, or was cut),
-    /// build.io = with an error, build_interrupted = it was cut and that is dealt with.
+    /// build.io = with an error, build_interrupted = it was cut and that is dealt with. trial: "confirmed" = it was healthy.
     std::string reason = "-";
     std::string marker;        ///< build: the armed marker (markerId()) that `attempts` was last counted for; "" = none
     int interrupted = 0;       ///< build: how many builds of this version in a row were cut (README section 3)
@@ -107,7 +108,7 @@ struct LastResult {
     std::string result;  ///< confirmed | rolled-back | rejected | base-mismatch | postponed
     std::string version;
     std::string reason;
-    int count = 0;  ///< postponed, build_interrupted: how many times in a row; 0 = no such line
+    int count = 0;  ///< how many times in a row: postponed the builds that were cut, rejected the packages thrown away; 0 = no such line
 };
 std::string serializeLastResult(const LastResult& r);
 Result<LastResult> parseLastResult(const std::string& text);

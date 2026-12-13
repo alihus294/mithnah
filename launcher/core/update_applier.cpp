@@ -9,6 +9,7 @@ namespace mithnah::launcher {
 namespace {
 constexpr const char kTreeFile[] = ".mithnah-tree";
 constexpr const char kUnknown[] = "unknown";
+constexpr const char kTrialFile[] = ".mithnah-trial";  // in a snapshot: the version whose trial it was taken for
 }  // namespace
 
 UpdateApplier::UpdateApplier(FileSystem& fs, std::string root, std::string dataDir, std::function<void(const std::string&)> log,
@@ -68,11 +69,29 @@ Status UpdateApplier::verifyTree(const std::string& dir, const TreeManifest& m) 
     return Status::success();
 }
 
-Status UpdateApplier::takeSnapshot() {
-    // What these two say (below) is about an earlier trial.
-    for (const std::string& p : {snapshotRestored(), snapshotConfirmed()})
-        if (fs_.exists(p))
-            if (Status s = fs_.removeTree(p); !s) return s;
+// Was this snapshot (whatever it is called now) taken for the trial of `version`? One that cannot be deleted must say nothing about the next
+// version. Without its trial file it is a partly deleted leftover. If that file cannot be read, it counts: too careful is the safe side.
+bool UpdateApplier::snapshotIsOf(const std::string& dir, const std::string& version) {
+    const std::string path = dir + "/" + kTrialFile;
+    if (!fs_.exists(path)) return false;
+    const Result<std::string> text = fs_.readFile(path);
+    return !text || text.value() == version || !isValidVersion(text.value());
+}
+
+// snapshot/ -> one of its other names, in place of what an earlier trial may have left there.
+bool UpdateApplier::renameSnapshot(const std::string& name) {
+    return (!fs_.exists(name) || fs_.removeTree(name)) && fs_.rename(snapshot(), name);
+}
+
+Status UpdateApplier::takeSnapshot(const std::string& version) {
+    // What these two say (below) is about an earlier trial. If it was one of another version, they may stay.
+    for (const std::string& p : {snapshotRestored(), snapshotConfirmed()}) {
+        if (!fs_.exists(p)) continue;
+        if (Status s = fs_.removeTree(p); !s) {
+            log("event=cleanup.failed path=" + p);
+            if (snapshotIsOf(p, version)) return s;
+        }
+    }
     if (Status s = fs_.removeTree(snapshotTmp()); !s) return s;
     if (Status s = fs_.makeDirectories(snapshotTmp()); !s) return s;
     if (fs_.isDirectory(dataDir_)) {
@@ -81,6 +100,7 @@ Status UpdateApplier::takeSnapshot() {
         for (const std::string& f : files.value())
             if (Status s = fs_.copyFile(dataDir_ + "/" + f, snapshotTmp() + "/" + f); !s) return s;
     }
+    if (Status s = fs_.writeFileAtomic(snapshotTmp() + "/" + kTrialFile, version); !s) return s;
     if (Status s = fs_.removeTree(snapshot()); !s) return s;
     if (Status s = fs_.rename(snapshotTmp(), snapshot()); !s) return s;
     dataBackFor_.clear();
@@ -91,11 +111,14 @@ Status UpdateApplier::takeSnapshot() {
 
 // Leftovers that are never needed when there is no journal (a cut after the journal was deleted, or before the first one was written).
 // Best effort: every step that reuses one of these names deletes it first, so a leftover that cannot be deleted now is harmless and
-// must not keep the app from starting. app.new/ last: "a snapshot but no app.new/" is what trialMayBeOpen() looks for.
+// must not keep the app from starting. app.new/ after the snapshots: "a snapshot but no app.new/" is what trialMayBeOpen() looks for.
+// snapshot.confirmed/ last, and only if the two that look like an open trial are gone: until then it is what says that the trial was won.
 void UpdateApplier::cleanLeftovers() {
-    for (const std::string& p : {snapshot(), snapshotTmp(), snapshotReturned(), snapshotRestored(), snapshotConfirmed(), appFailed(), appNew()})
-        if (fs_.exists(p))
-            if (Status s = fs_.removeTree(p); !s) log("event=cleanup.failed path=" + p);
+    for (const std::string& p : {snapshot(), snapshotTmp(), snapshotReturned(), snapshotRestored(), appFailed(), appNew(), snapshotConfirmed()}) {
+        if (p == snapshotRestored() && failureUnlisted_) continue;
+        if (!fs_.exists(p) || (p == snapshotConfirmed() && (fs_.exists(snapshot()) || fs_.exists(snapshotReturned())))) continue;
+        if (Status s = fs_.removeTree(p); !s) log("event=cleanup.failed path=" + p);
+    }
 }
 
 // README section 3b: may the staged `version` be applied now? Logs why not. `marker`: which arming it was.
@@ -170,26 +193,54 @@ bool UpdateApplier::listedBad(const std::string& version) {
     return bad && std::find(bad.value().begin(), bad.value().end(), version) != bad.value().end();
 }
 
-bool UpdateApplier::confirmedAlready(const std::string& version) { return confirmedVersion_ == version || fs_.exists(snapshotConfirmed()); }
+// Was the version on trial healthy, although its journal is still there? See confirm() for who wrote that down where.
+bool UpdateApplier::confirmedAlready(const Journal& trial) {
+    return trial.reason == kConfirmed || (!confirmedVersion_.empty() && confirmedVersion_ == trial.version) ||
+           snapshotIsOf(snapshotConfirmed(), trial.version);
+}
 
 // Did the version on trial fail, although the journal still says "trial"? See rollback() for who wrote that down where.
 bool UpdateApplier::failedAlready(const std::string& version) {
-    return (!failedVersion_.empty() && failedVersion_ == version) || fs_.exists(snapshotRestored()) || listedBad(version);
+    return (!failedVersion_.empty() && failedVersion_ == version) || snapshotIsOf(snapshotRestored(), version) || listedBad(version);
 }
 
-// The same without a journal to go by, for the version at app/.
-bool UpdateApplier::knownToHaveFailed(const Result<std::string>& current) {
-    return current && current.value() != kUnknown && (fs_.exists(snapshotRestored()) || listedBad(current.value()));
-}
-
-// The journal is there but cannot be read: is app/ (`current`) a version whose trial is not over? The swap leaves exactly this picture: a
-// snapshot, no app.new/, and a version at app/ that is newer than the one in app.old/.
+// There is no journal, or none of any use: is app/ (`current`) a version whose trial is not over? The swap leaves exactly this picture: a
+// snapshot taken for the version at app/, which is newer than the one in app.old/, and no app.new/. confirm() leaves none of it.
 bool UpdateApplier::trialMayBeOpen(const Result<std::string>& current) {
-    if (!confirmedVersion_.empty() || fs_.exists(snapshotConfirmed())) return false;
-    if (fs_.exists(snapshotRestored()) || (current && listedBad(current.value()))) return true;
-    if ((!fs_.isDirectory(snapshot()) && !fs_.exists(snapshotReturned())) || fs_.exists(appNew())) return false;
+    if (!fs_.exists(appOld()) || (current && current.value() == kUnknown)) return false;
+    auto isOf = [&](const std::string& dir) { return current ? snapshotIsOf(dir, current.value()) : fs_.exists(dir); };
+    if (!confirmedVersion_.empty() || isOf(snapshotConfirmed())) return false;
+    if (current ? failedAlready(current.value()) : fs_.exists(snapshotRestored())) return true;
+    if ((!isOf(snapshot()) && !isOf(snapshotReturned())) || fs_.exists(appNew())) return false;
+    if (current && alreadyConfirmed(current.value())) return false;  // confirm() could write nothing but the notice
     const Result<std::string> old = treeVersion(appOld());
     return !current || !old || isNewerVersion(current.value(), old.value());
+}
+
+// The journal of a rollback was lost after the trees were back, and with it the only note that the failed version is still to be listed, except
+// for snapshot.restored/. It goes once the version is on the list.
+void UpdateApplier::listFailureOnRecord() {
+    failureUnlisted_ = false;
+    if (!fs_.exists(snapshotRestored())) return;
+    const Result<std::string> version = fs_.readFile(snapshotRestored() + "/" + kTrialFile);
+    if (!version || !isValidVersion(version.value())) return;
+    failureUnlisted_ = !markBad(version.value());
+    if (failureUnlisted_) log("event=bad_versions.failed version=" + version.value());
+}
+
+// The journal of that trial, as far as the folders can tell. At least one start was made: the swap ends with it.
+Journal UpdateApplier::journalFromFolders(const std::string& current) {
+    Journal j;
+    j.phase = Phase::Trial;
+    j.version = current;
+    if (const Result<std::string> old = treeVersion(appOld())) j.previous = old.value();
+    j.attempts = 1;
+    if (failedAlready(current)) {
+        j.phase = Phase::Rollback;
+        j.reason = failedVersion_ == current ? failedReason_ : kErrTrialUnrecorded;
+        j.restored = !snapshotIsOf(snapshot(), current) || fs_.exists(appNew());
+    }
+    return j;
 }
 
 // app/ cannot say which version it is, so it may also be a fresh install and app.old/ what its installer could not delete. Reads the whole
@@ -215,15 +266,14 @@ bool UpdateApplier::mustStartOldTree() {
     if (current) oldTreeChecked_ = OldTree::NotChecked;
     if (!failedVersion_.empty()) return !current || current.value() == failedVersion_ || current.value() == kUnknown;
     auto appIs = [&](const std::string& v) { return current ? current.value() == v || current.value() == kUnknown : oldTreeIsComplete(); };
-    Result<std::string> text = fs_.readFile(journalPath());
-    if (!text) return fs_.exists(journalPath()) && trialMayBeOpen(current);
-    Result<Journal> j = parseJournal(text.value());
-    if (!j) return knownToHaveFailed(current);
+    const Result<std::string> text = fs_.readFile(journalPath());
+    const Result<Journal> j = text ? parseJournal(text.value()) : Result<Journal>(text.error());
+    if (!j) return trialMayBeOpen(current);  // missing, damaged or unreadable
     const std::string& version = j.value().version;
     switch (j.value().phase) {
     case Phase::Build: return false;
     case Phase::Swap: return !fs_.exists(appNew()) && appIs(version);  // swapped in, but its first trial could not be recorded
-    case Phase::Trial: return appIs(version) && !confirmedAlready(version);
+    case Phase::Trial: return appIs(version) && !confirmedAlready(j.value());
     case Phase::Rollback: return appIs(version);
     }
     return false;
@@ -250,24 +300,41 @@ bool UpdateApplier::alreadyConfirmed(const std::string& version) {
     return r && r.value().result == "confirmed" && r.value().version == version;
 }
 
-Result<LaunchMode> UpdateApplier::reject(const std::string& version, const std::string& reason, const std::string& result) {
+// `goes`: how many failed goes at this version it stands for, for the app's back-off; 0 = a refusal that says nothing about the next try.
+Result<LaunchMode> UpdateApplier::reject(const std::string& version, const std::string& reason, int goes, const std::string& result) {
     log("event=update.rejected version=" + version + " result=" + result + " reason=" + reason);
     cleanLeftovers();  // first: on a full disk this frees the room last-result.txt needs
     disarm();
     if (Status s = fs_.removeTree(staging()); !s) return s.error();
-    if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult({result, version, reason})); !s) return s.error();
+    LastResult notice{result, version, reason};
+    if (goes > 0) {
+        const Result<LastResult> before = lastDiscard();
+        notice.count = goes + (before && before.value().version == version ? before.value().count : 0);
+        if (Status s = fs_.writeFileAtomic(discardsPath(), serializeLastResult(notice)); !s) log("event=discards.failed code=" + s.error().code);
+    }
+    if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult(notice)); !s) return s.error();
     if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
     return LaunchMode::Normal;
 }
 
-Result<LaunchMode> UpdateApplier::rejectBad(const std::string& version, const std::string& reason) {
-    if (Status s = markBad(version); !s) return s.error();
-    return reject(version, reason);
+// The last discarded package, with how many of this version there were in a row. The launcher's own copy: the app deletes last-result.txt.
+Result<LastResult> UpdateApplier::lastDiscard() {
+    Result<std::string> text = fs_.readFile(discardsPath());
+    if (!text) return text.error();
+    return parseLastResult(text.value());
+}
+
+// The series is over: the version was healthy, or (`next`) another one is being applied. Best effort, it only counts for the app's back-off.
+void UpdateApplier::endDiscards(const std::string& next) {
+    if (!fs_.exists(discardsPath())) return;
+    const Result<LastResult> last = lastDiscard();
+    if (last && last.value().version == next) return;
+    if (Status s = fs_.removeTree(discardsPath()); !s) log("event=cleanup.failed path=" + discardsPath());
 }
 
 // The installed files are not the ones the delta was made for: this package cannot be used here, but the version is fine. The app takes the
 // full package instead, which replaces the damaged files as well.
-Result<LaunchMode> UpdateApplier::rejectBase(const std::string& version) { return reject(version, kErrBaseMismatch, "base-mismatch"); }
+Result<LaunchMode> UpdateApplier::rejectBase(const std::string& version) { return reject(version, kErrBaseMismatch, 0, "base-mismatch"); }
 
 Result<LaunchMode> UpdateApplier::prepareLaunch() {
     onlyRecordsLeft_ = false;
@@ -277,18 +344,12 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         Result<Journal> j = parseJournal(text.value());
         if (!j) {
             log("event=journal.unreadable action=repair");
-            const Result<std::string> current = treeVersion(app());
-            if (!fs_.exists(appOld()) || !knownToHaveFailed(current)) return repairWithoutJournal();
-            // app/ is a version that is known to have failed: the rollback was not through when the journal was damaged.
-            Journal r;
-            r.phase = Phase::Rollback;
-            r.version = current.value();
-            r.reason = kErrTrialUnrecorded;
-            r.restored = !fs_.isDirectory(snapshot());
-            if (const Result<std::string> old = treeVersion(appOld())) r.previous = old.value();
-            if (Status s = writeJournal(r); !s) return s.error();
-            if (Status s = runRollback(r); !s) return s.error();
-            return LaunchMode::Normal;
+            listFailureOnRecord();
+            if (fs_.exists(app())) {
+                const Result<std::string> current = treeVersion(app());
+                if (trialMayBeOpen(current)) return resumeWithoutJournal(current);
+            }
+            return repairWithoutJournal();
         }
         const Phase phase = j.value().phase;
         if (phase == Phase::Trial || phase == Phase::Rollback) {
@@ -296,6 +357,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
             if (!foreign) return foreign.error();  // nothing is touched before it is known whose journal this is
             if (foreign.value()) {
                 log(std::string("event=journal.foreign phase=") + phaseName(phase) + " version=" + j.value().version);
+                listFailureOnRecord();
                 return repairWithoutJournal();
             }
         }
@@ -304,7 +366,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         case Phase::Swap: return runSwap(j.value(), false);
         case Phase::Trial: {
             const std::string& version = j.value().version;
-            if (confirmedAlready(version)) return finishConfirm(version);
+            if (confirmedAlready(j.value())) return finishConfirm(j.value());
             // It was seen to fail, but that could not be written into the journal: go on with the rollback instead of trying it again.
             if (failedAlready(version)) {
                 if (Status s = rollback(failedVersion_ == version ? failedReason_ : kErrTrialUnrecorded); !s) return s.error();
@@ -318,7 +380,12 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         }
         }
     }
+    listFailureOnRecord();
     if (!fs_.exists(app())) return repairWithoutJournal();
+    if (fs_.exists(snapshot()) || fs_.exists(snapshotReturned()) || fs_.exists(snapshotRestored())) {  // no update is open: there should be none
+        const Result<std::string> current = treeVersion(app());
+        if (trialMayBeOpen(current)) return resumeWithoutJournal(current);
+    }
     cleanLeftovers();
     if (fs_.exists(staging() + "/staging.txt")) {
         Journal j;
@@ -329,6 +396,18 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
     if (fs_.exists(staging()))  // a staging folder without its descriptor is not an update: drop it
         if (Status s = fs_.removeTree(staging()); !s) log("event=cleanup.failed path=" + staging());
     disarm();
+    return LaunchMode::Normal;
+}
+
+// The journal was lost during a trial or a rollback. Both go on as if it were there: a healthy version loses nothing but another start, and one
+// that crashes is rolled back instead of being started again and again beside a complete app.old/.
+Result<LaunchMode> UpdateApplier::resumeWithoutJournal(const Result<std::string>& current) {
+    if (!current) return current.error();
+    const Journal j = journalFromFolders(current.value());
+    log(std::string("event=journal.lost action=resume phase=") + phaseName(j.phase) + " version=" + j.version);
+    if (j.phase == Phase::Trial) return runTrialStart(j);
+    if (Status s = writeJournal(j); !s) return s.error();
+    if (Status s = runRollback(j); !s) return s.error();
     return LaunchMode::Normal;
 }
 
@@ -352,8 +431,8 @@ Result<LaunchMode> UpdateApplier::repairWithoutJournal() {
 }
 
 // Where the bytes of `e` come from: staging/files/ (the package's own content) or app/ (a delta leaves unchanged files out). The error says
-// whose fault it is that there is no source: kErrHashMismatch the package's (its own content is not what it signed for), kErrBaseMismatch the
-// installed files', kErrIncomplete the disk's (a full package lost a file after it was staged), anything else nobody's.
+// what went wrong: kErrHashMismatch a staged file is not what it was when the app checked and staged it, kErrIncomplete a full package lost one
+// since (both the disk's fault, not the package's), kErrBaseMismatch the installed files do not fit, anything else says nothing about them.
 Status UpdateApplier::findSource(const TreeManifest& m, const ManifestEntry& e, std::string* source) {
     const std::string staged = staging() + "/files/" + e.path;
     Status readable = Status::success();
@@ -400,7 +479,7 @@ Status UpdateApplier::buildNewTree(const TreeManifest& m) {
     TreeManifest tree = m;
     tree.base.clear();
     if (Status s = fs_.writeFileAtomic(appNew() + "/" + kTreeFile, serializeTree(tree)); !s) return s;
-    return takeSnapshot();
+    return takeSnapshot(m.version);
 }
 
 // The attempt ended with an ordinary error. Saying so in the journal is what tells it from a power cut at the next start of the launcher.
@@ -438,7 +517,7 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
         return text.error();
     }
     Result<TreeManifest> parsed = parseManifest(text.value(), ManifestKind::Staging);
-    if (!parsed) return reject(j.version, kErrMalformed);
+    if (!parsed) return reject(j.version, kErrMalformed, 1);
     const TreeManifest& m = parsed.value();
     if (!fs_.exists(app())) return Error{kErrNoRollbackSource, "app/ missing in build phase"};
     cleanLeftovers();  // of a build that was cut or failed; it starts over
@@ -457,7 +536,7 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
     // Three armings were spent. While the third is still valid it gets its quick retries like the first two.
     if (j.attempts >= kMaxBuildAttempts && !sameArming) {
         if (!m.base.empty() && !baseIsUsable(m)) return rejectBase(m.version);
-        return rejectBad(m.version, kErrBuildIo);
+        return reject(m.version, kErrBuildIo, j.attempts);
     }
     if (std::find(bad.value().begin(), bad.value().end(), m.version) != bad.value().end()) return reject(m.version, kErrBadVersion);
     const Result<std::string> current = treeVersion(app());
@@ -489,11 +568,13 @@ Result<LaunchMode> UpdateApplier::runBuild(Journal j) {
     j.reason = "-";  // until it ends
     buildMarker_ = marker;
     if (Status s = writeJournal(j); !s) return s.error();
+    endDiscards(m.version);
 
     if (Status s = buildNewTree(m); !s) {
-        if (s.error().code == kErrHashMismatch) return rejectBad(m.version, kErrHashMismatch);
         if (s.error().code == kErrBaseMismatch) return rejectBase(m.version);
-        if (s.error().code == kErrIncomplete) return reject(m.version, kErrIncomplete);  // the package is fine: the app stages it again
+        // The package was right when it was staged: the app stages it again.
+        for (const char* damaged : {kErrHashMismatch, kErrIncomplete})
+            if (s.error().code == damaged) return reject(m.version, damaged, 1);
         return buildFailed(j, s.error());
     }
     Journal swap = j;
@@ -510,7 +591,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
         // A cut (or a blocked rename) between the two renames. Undo the first one: that always gives a startable app/, and whether the
         // swap may go on now is decided below like for any other start.
         if (Status s = fs_.rename(appOld(), app()); !s) return s.error();
-        if (!fs_.exists(appNew())) return reject(j.version, kErrBuildIo);  // something outside the launcher deleted app.new/
+        if (!fs_.exists(appNew())) return reject(j.version, kErrBuildIo, 1);  // something outside the launcher deleted app.new/
     }
     if (fs_.exists(appNew())) {
         if (!appNewJustVerified && fs_.exists(app())) {
@@ -523,7 +604,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
                 return postpone(j.version, "app_tree_unreadable");
             }
             if (!isNewerVersion(j.version, current.value())) return reject(j.version, kErrNotNewer);
-            if (j.attempts >= kMaxSwapAttempts) return reject(j.version, kErrBuildIo);
+            if (j.attempts >= kMaxSwapAttempts) return reject(j.version, kErrBuildIo, 1);
             if (stagedVersion() != j.version) {
                 // The app withdrew the update or staged another one meanwhile: app.new/ is obsolete, start over with what is there.
                 log("event=swap.obsolete version=" + j.version);
@@ -538,7 +619,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
             if (!armedFor(j.version, &marker)) return postpone(j.version, "not_armed");
             j.attempts += 1;
             if (Status s = writeJournal(j); !s) return s.error();
-            if (Status s = takeSnapshot(); !s) return s.error();
+            if (Status s = takeSnapshot(j.version); !s) return s.error();
         }
         bool valid = appNewJustVerified;
         if (!valid) {
@@ -601,7 +682,7 @@ Result<LaunchMode> UpdateApplier::runTrialStart(Journal j) {
     }
     // The old version ran since the last try (giveOldTreeItsData()): a rollback must bring back what the operator saved then.
     if (dataBackFor_ == j.version || !fs_.isDirectory(snapshot()))
-        if (Status s = takeSnapshot(); !s) return s.error();
+        if (Status s = takeSnapshot(j.version); !s) return s.error();
     j.attempts += 1;
     if (Status s = writeJournal(j); !s) return s.error();
     trial_ = j;
@@ -618,15 +699,17 @@ Status UpdateApplier::copySnapshotBack() {
     if (!files.value().empty())
         if (Status s = fs_.makeDirectories(dataDir_); !s) return s;
     for (const std::string& f : files.value())
-        if (Status s = fs_.copyFileReplace(snapshot() + "/" + f, dataDir_ + "/" + f); !s) return s;
+        if (f != kTrialFile)
+            if (Status s = fs_.copyFileReplace(snapshot() + "/" + f, dataDir_ + "/" + f); !s) return s;
     return Status::success();
 }
 
 void UpdateApplier::giveOldTreeItsData() {
-    if (!fs_.isDirectory(snapshot())) return;
+    // app.new/ is there: the swap never got through, so the new version did not run, and the old one may have run and saved since the snapshot.
+    if (!fs_.isDirectory(snapshot()) || fs_.exists(appNew())) return;
     Result<std::string> text = fs_.readFile(journalPath());
     Result<Journal> j = text ? parseJournal(text.value()) : Result<Journal>(text.error());
-    // Only a trial that is neither lost nor won, or a rollback that did not get as far as the data. A journal that cannot be read:
+    // Only a trial that is neither lost nor won, or a rollback that did not get as far as the data. No usable journal:
     // mustStartOldTree() took the folders for an open trial, and so does this.
     const bool swappedOnly = j && j.value().phase == Phase::Swap && !fs_.exists(appNew());  // its trial has not begun: nothing to undo
     const bool lost = j && j.value().phase == Phase::Rollback && !j.value().restored;
@@ -643,7 +726,7 @@ void UpdateApplier::giveOldTreeItsData() {
     dataBackFor_ = version;
     // For a launcher that starts later: no snapshot/ means take a new one before the trial goes on (what the old version saves from now on).
     const std::string done = lost || failedAlready(dataBackFor_) ? snapshotRestored() : snapshotReturned();
-    if (fs_.removeTree(done)) (void)fs_.rename(snapshot(), done);
+    (void)renameSnapshot(done);
 }
 
 // The trial that confirm() and rollback() speak of. The journal says it; if its text is of no use just now, this launcher remembers.
@@ -666,28 +749,48 @@ Status UpdateApplier::confirm() {
         if (!fs_.writeFileAtomic(lastResultPath(), notice))
             if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log("event=last_result.failed code=" + s.error().code);
     }
-    // Deleting the journal is the commit point. The snapshot goes after it: until then a cut means another trial, which may need it.
-    if (Status s = fs_.removeTree(journalPath()); !s) {
-        // The other way to say it, one atomic step that needs no room: the snapshot will not be needed any more.
-        confirmedVersion_ = version;
-        if (fs_.isDirectory(snapshot()) && !fs_.exists(snapshotConfirmed())) (void)fs_.rename(snapshot(), snapshotConfirmed());
-        return s;
+    return closeConfirmed(j.value());
+}
+
+// Is snapshot/ called snapshot.confirmed/, now if not before?
+bool UpdateApplier::snapshotSaysConfirmed(const std::string& version) {
+    if (snapshotIsOf(snapshotConfirmed(), version)) return true;
+    return snapshotIsOf(snapshot(), version) && renameSnapshot(snapshotConfirmed());
+}
+
+// The version of `trial` is known to be healthy: that is put on disk, the commit point, and then everything that is left of the trial goes. Two
+// ways to say it: snapshot/ gets another name (one atomic step that needs no room), or the journal says it. Until then a cut means another
+// trial, which may need the snapshot. The journal goes last: without it, a snapshot that cannot be deleted would look like an open trial
+// (trialMayBeOpen()) at every later start, unless it is called snapshot.confirmed/.
+Status UpdateApplier::closeConfirmed(Journal trial) {
+    confirmedVersion_ = trial.version;
+    if (!snapshotSaysConfirmed(trial.version)) {
+        if (trial.reason != kConfirmed) {
+            trial.reason = kConfirmed;
+            // Neither way works: a deleted journal is the best there is. The snapshot usually goes with it, and if not, the trial is repeated.
+            if (!writeJournal(trial))
+                if (Status s = fs_.removeTree(journalPath()); !s) return s;
+        }
+        for (const std::string& p : {snapshot(), snapshotReturned()})
+            if (fs_.exists(p))
+                if (Status s = fs_.removeTree(p); !s) return s;
     }
+    if (Status s = fs_.removeTree(journalPath()); !s) return s;
     confirmedVersion_.clear();
     trial_ = Journal();
+    endDiscards("");
     cleanLeftovers();
     return Status::success();
 }
 
 // The version was confirmed, but its journal is still there. It runs as any other version; a journal that still cannot be deleted only
 // keeps the next update waiting.
-Result<LaunchMode> UpdateApplier::finishConfirm(const std::string& version) {
-    if (Status s = fs_.removeTree(journalPath()); !s) {
-        log("event=confirm.unfinished version=" + version + " code=" + s.error().code);
+Result<LaunchMode> UpdateApplier::finishConfirm(const Journal& trial) {
+    if (Status s = closeConfirmed(trial); !s) {
+        log("event=confirm.unfinished version=" + trial.version + " code=" + s.error().code);
         disarm();
         return LaunchMode::Normal;
     }
-    confirmedVersion_.clear();
     return prepareLaunch();  // now without a journal
 }
 
@@ -726,7 +829,7 @@ Status UpdateApplier::restoreSnapshot(Journal* j) {
     Status recorded = writeJournal(*j);
     // Said a second time, in one atomic step, for the day the journal cannot be written or is damaged: no snapshot/, nothing to restore. The
     // rollback still waits for its record, because the renames that follow rely on it (foreignJournal()).
-    if (fs_.isDirectory(snapshot()) && fs_.removeTree(snapshotRestored())) (void)fs_.rename(snapshot(), snapshotRestored());
+    if (fs_.isDirectory(snapshot())) (void)renameSnapshot(snapshotRestored());
     return recorded;
 }
 

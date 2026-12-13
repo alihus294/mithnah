@@ -1019,14 +1019,15 @@ private slots:
             "write /inst/update/last-result.txt", "rm /inst/update/staging", "rm /inst/update/armed", "rm /inst/app.failed", "rm /inst/app.new",
             "rm /inst/app.old", "mv /inst/app /inst/app.old", "mv /inst/app.new /inst/app", "mv /inst/app /inst/app.failed",
             "mv /inst/app /inst/app.new", "mv /inst/app.old /inst/app", "mv /inst/update/snapshot ", "mv /inst/update/snapshot.tmp",
-            "cp /inst/update/staging", "cp /data", "cpr "};
+            "cp /inst/update/staging", "cp /data", "cpr ", "rm /inst/update/snapshot", "rm /inst/update/snapshot.restored",
+            "rm /inst/update/snapshot.confirmed", "rm /inst/update/snapshot.returned", "write /inst/update/discards.txt"};
         const std::vector<std::string> readable = {"/update/journal.txt", "/update/bad-versions.txt", "/app/.mithnah-tree", "/app.old/.mithnah-tree",
                                                    "/update/staging/staging.txt", "/app/mithnah.exe", "/update/last-result.txt"};
         std::mt19937 g(20261213);
         auto below = [&g](unsigned n) { return static_cast<unsigned>(g() % n); };
         std::vector<std::string> broken;
         std::int64_t worstDark = 0;
-        int sessions = 0, lost = 0, lostUnexplained = 0, secondTrials = 0;
+        int sessions = 0, lost = 0, lostUnexplained = 0, secondTrials = 0, journalsLost = 0, stagedZeroed = 0;
         const int kRuns = 6000;
         for (int run = 0; run < kRuns; ++run) {
             const bool good = below(2);
@@ -1059,6 +1060,24 @@ private slots:
                     for (const std::string& b : block) context += " [" + b + "]";
                     for (const std::string& u : unread) context += " {" + u + "}";
                     if (late) context += " late";
+                }
+                // What a power cut may have done to the files meanwhile: the journal is gone or zeroed, a staged file is zeroed.
+                if (session > 0 && session < faulty) {
+                    const std::string journal = kRoot + "/update/journal.txt", staged = kRoot + "/update/staging/files/mithnah.exe";
+                    if (fs.files.count(journal) && below(4) == 0) {
+                        const bool gone = below(2);
+                        context += gone ? " journal-gone" : " journal-zeroed";
+                        if (gone) fs.files.erase(journal);
+                        else fs.files[journal] = std::string(fs.files[journal].size(), '\0');
+                        ++journalsLost;
+                        // Known to have failed only if one of the other two records says so.
+                        recordedFailure = recordedFailure && (fs.exists(kRoot + "/update/bad-versions.txt") || fs.exists(kRoot + "/update/snapshot.restored"));
+                    }
+                    if (fs.files.count(staged) && below(6) == 0) {
+                        context += " staged-zeroed";
+                        fs.files[staged] = std::string(fs.files[staged].size(), '\0');
+                        ++stagedZeroed;
+                    }
                 }
                 auto apply = [&] {
                     fs.failPrefixes = block;
@@ -1105,17 +1124,77 @@ private slots:
             if (!good && (appVersion(fs) != "1.0.0")) note("ends on " + appVersion(fs));
             if (!good && wasTried && bad != std::vector<std::string>{"1.1.0"}) note("the failed version is not listed");
             if (good && !bad.empty()) {
-                // Only by the rules: three armed builds failed, or three recorded trial starts ended before "healthy". Never for a record.
+                // Only by the rule: three recorded trial starts ended before "healthy". Never for a build, a package or a record.
                 ++goodListed_[why];
-                if (why != kErrBuildIo && why != "trial.attempts") note("a good version is listed because of " + why);
+                if (why != "trial.attempts") note("a good version is listed because of " + why);
             }
         }
         std::string listed;
         for (const auto& g : goodListed_) listed += g.first + " " + std::to_string(g.second) + "; ";
         qInfo("lasting faults: %d runs, %d sessions, longest dark time %d s, settings lost %d times (%d without a blocked restore), %d second trials, "
-              "good versions listed: %s", kRuns, sessions, int(worstDark / 1000), lost, lostUnexplained, secondTrials, listed.c_str());
+              "%d journals lost, %d staged files zeroed, good versions listed: %s", kRuns, sessions, int(worstDark / 1000), lost, lostUnexplained, secondTrials,
+              journalsLost, stagedZeroed, listed.empty() ? "none" : listed.c_str());
         for (const std::string& b : broken) qInfo("broken chain: %s", b.c_str());
         QVERIFY2(broken.empty(), broken.empty() ? "" : broken.front().c_str());
+    }
+
+    // Ruling 100, the reviewer's probe: the journal is gone or zeroed after the first trial start. A version that crashes is rolled back at its
+    // next crash instead of being restarted for ever beside a complete app.old/; a good one is confirmed. Nor does it stay dark when the journal
+    // cannot be written again.
+    void lostTrialJournalNeverDarkensTheWall_data() {
+        QTest::addColumn<bool>("zeroed");
+        QTest::addColumn<bool>("good");
+        QTest::addColumn<bool>("locked");
+        for (bool zeroed : {false, true})
+            for (bool good : {false, true})
+                for (bool locked : {false, true})
+                    QTest::newRow(qPrintable(QStringLiteral("%1, %2%3").arg(QLatin1String(zeroed ? "zeroed" : "gone"), QLatin1String(good ? "good" : "bad"),
+                                                                          QLatin1String(locked ? ", not writable" : "")))) << zeroed << good << locked;
+    }
+    void lostTrialJournalNeverDarkensTheWall() {
+        QFETCH(bool, zeroed);
+        QFETCH(bool, good);
+        QFETCH(bool, locked);
+        const std::string journal = kRoot + "/update/journal.txt";
+        FakeFileSystem fs = install(true);
+        QCOMPARE(int(UpdateApplier(fs, kRoot, kData, {}, test::armNow).prepareLaunch().value()), int(LaunchMode::Trial));
+        if (zeroed) fs.files[journal] = std::string(fs.files[journal].size(), '\0');
+        else fs.files.erase(journal);
+        if (locked) fs.failPrefixes = {"write " + journal};
+        std::string latest = "cfg";
+        for (int session = 0; session < 4; ++session) {
+            if (session == 2) fs.failPrefixes.clear();
+            fs.revive();
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, good, 600000);
+            FakeUi ui;
+            (void)Supervisor(a, h, ui, config()).run();
+            QVERIFY2(h.lit >= 585000, qPrintable(QStringLiteral("session %1: lit %2 s of 600").arg(session).arg(h.lit / 1000)));
+            QVERIFY2(h.seen.find(latest) != std::string::npos, h.seen.c_str());
+            if (locked && session < 2) QCOMPARE(h.newStarts, 0);
+            latest = h.saved;
+        }
+        QCOMPARE(appVersion(fs), std::string(good ? "1.1.0" : "1.0.0"));
+        QCOMPARE(fs.exists(kRoot + "/update/bad-versions.txt"), !good);
+        QVERIFY(!fs.exists(journal));
+    }
+
+    // Ruling 101: swap and undo blocked, the old version runs from app.old/ and the operator saves; after a restart the journal cannot be read.
+    // app.new/ is still there, so the new version never ran: the snapshot is older than what the operator saved and stays where it is.
+    void nothingIsRestoredWhileTheSwapIsOpen() {
+        FakeFileSystem fs = install(true);
+        fs.failPrefixes = {"mv /inst/app.new /inst/app", "mv /inst/app.old /inst/app"};
+        std::string saved;
+        for (int session = 0; session < 3; ++session) {
+            if (session == 1) fs.unreadable.insert(kRoot + "/update/journal.txt");
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            SessionHost h(fs, true, 600000);
+            FakeUi ui;
+            (void)Supervisor(a, h, ui, config()).run();
+            QVERIFY(h.lit >= 585000);
+            if (session) QCOMPARE(h.seen, saved);
+            saved = h.saved;
+        }
     }
 
     // The other way to lose app/: the second rename of a swap fails and so does its undo.

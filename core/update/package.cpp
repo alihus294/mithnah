@@ -7,6 +7,9 @@
 #include <QHash>
 #include <QSet>
 
+#include <memory>
+#include <utility>
+
 #include "update/path_rules.h"
 #include "update/update_errors.h"
 #include "update/zip_reader.h"
@@ -16,7 +19,7 @@ namespace {
 
 bool cancelled(const std::atomic<bool>* cancel) { return cancel && cancel->load(); }
 
-common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext& ctx, const QString* filesDir) {
+common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext& ctx, const QString* filesDir, storage::FileOps* files) {
     ZipReader zip;
     auto opened = zip.open(mupPath);
     if (!opened) return opened.error();
@@ -111,32 +114,27 @@ common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext&
         const ZipEntry& e = *payload.value(f.path);
         if (e.uncompressedSize != f.size) return common::Error{errors::kHashMismatch, "size differs: " + f.path.toStdString()};
         QCryptographicHash hash(QCryptographicHash::Sha512);
-        QFile out;
+        std::unique_ptr<storage::WritableFile> out;
         if (filesDir) {
             const QString target = *filesDir + QLatin1Char('/') + f.path;
             if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
                 return common::Error{errors::kIo, "cannot create directory for " + f.path.toStdString()};
             }
-            out.setFileName(target);
-            if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-                return common::Error{errors::kIo, "cannot create " + target.toStdString()};
-            }
+            if (files->exists(target)) return common::Error{errors::kIo, "already there: " + target.toStdString()};
+            auto created = files->createTruncate(target);
+            if (!created) return common::Error{errors::kIo, "cannot create " + target.toStdString() + ": " + created.error().message};
+            out = std::move(created.value());
         }
-        bool writeFailed = false;
+        common::Status written;
         auto streamed = zip.stream(e, [&](const char* p, size_t n) {
             if (cancelled(ctx.cancel)) return false;
             hash.addData(p, static_cast<int>(n));
-            if (out.isOpen() && out.write(p, static_cast<qint64>(n)) != static_cast<qint64>(n)) {
-                writeFailed = true;
-                return false;
-            }
-            return true;
+            if (out) written = out->write(QByteArray::fromRawData(p, static_cast<int>(n)));
+            return written.ok();
         });
-        if (out.isOpen()) {
-            if (!out.flush()) writeFailed = true;
-            out.close();
-        }
-        if (writeFailed) return common::Error{errors::kIo, "write failed: " + f.path.toStdString()};
+        if (out && streamed && written) written = out->flush();  // to the disk: staging\ is published by a rename, and that may reach it first
+        if (out && written) written = out->close();
+        if (!written) return common::Error{errors::kIo, "write failed: " + f.path.toStdString() + ": " + written.error().message};
         if (!streamed) return streamed.error();
         if (!equalDigests(hash.result(), f.sha512)) return common::Error{errors::kHashMismatch, "SHA-512 differs: " + f.path.toStdString()};
     }
@@ -151,10 +149,10 @@ common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext&
 
 }  // namespace
 
-common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx) { return run(mupPath, ctx, nullptr); }
+common::Result<VerifiedPackage> verifyPackage(const QString& mupPath, const VerifyContext& ctx) { return run(mupPath, ctx, nullptr, nullptr); }
 
-common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir) {
-    return run(mupPath, ctx, &filesDir);
+common::Result<VerifiedPackage> verifyAndExtract(const QString& mupPath, const VerifyContext& ctx, const QString& filesDir, storage::FileOps& files) {
+    return run(mupPath, ctx, &filesDir, &files);
 }
 
 common::Result<FileDigest> digestFile(const QString& path, const std::atomic<bool>* cancel) {

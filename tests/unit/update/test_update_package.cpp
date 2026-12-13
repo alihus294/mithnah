@@ -35,6 +35,58 @@ std::string codeOf(const common::Result<VerifiedPackage>& r) { return r.ok() ? s
 
 }  // namespace
 
+namespace {
+/// The real file system; writes down what was flushed, and what staging\ looked like at that moment. One step may fail.
+class RecordingOps final : public storage::FileOps {
+public:
+    explicit RecordingOps(const QString& updateDir) : update_(updateDir) {}
+    QStringList log;       // "flush <path>", "sync <dir>", relative to the update folder
+    QString failAt;        // this entry fails
+    bool afterPublishing = false;  // something other than the update folder itself was flushed when staging\ was already there
+
+    common::Status step(const QString& what, const QString& path) {
+        const QString rel = QDir(update_).relativeFilePath(path);
+        log << what + QLatin1Char(' ') + rel;
+        if (rel != QLatin1String(".") && QFile::exists(update_ + QStringLiteral("/staging"))) afterPublishing = true;
+        return log.last() == failAt ? common::Status::failure(storage::kErrIo, "test") : common::Status::success();
+    }
+    common::Result<QByteArray> readAll(const QString& p) override { return real_.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        auto f = real_.createTruncate(p);
+        if (!f) return f.error();
+        return std::unique_ptr<storage::WritableFile>(new File(this, p, std::move(f.value())));
+    }
+    common::Status replace(const QString& a, const QString& b) override { return real_.replace(a, b); }
+    common::Status syncDir(const QString& d) override {
+        if (common::Status s = step(QStringLiteral("sync"), d); !s) return s;
+        return real_.syncDir(d);
+    }
+    common::Status remove(const QString& p) override { return real_.remove(p); }
+    bool exists(const QString& p) override { return real_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real_.listFiles(d); }
+    void pause(int) override {}
+
+private:
+    class File final : public storage::WritableFile {
+    public:
+        File(RecordingOps* ops, const QString& path, std::unique_ptr<storage::WritableFile> real) : ops_(ops), path_(path), real_(std::move(real)) {}
+        common::Status write(const QByteArray& b) override { return real_->write(b); }
+        common::Status flush() override {
+            if (common::Status s = ops_->step(QStringLiteral("flush"), path_); !s) return s;
+            return real_->flush();
+        }
+        common::Status close() override { return real_->close(); }
+
+    private:
+        RecordingOps* ops_;
+        QString path_;
+        std::unique_ptr<storage::WritableFile> real_;
+    };
+    storage::FileOps& real_ = storage::platformFileOps();
+    QString update_;
+};
+}  // namespace
+
 class TestUpdatePackage : public QObject {
     Q_OBJECT
 
@@ -351,6 +403,40 @@ private slots:
         QCOMPARE(staged.value()->version, (Version{1, 1, 0}));
     }
 
+    // Ruling 99: a power cut right after staging must not leave a staging\ full of zeros. Every file, then every folder, is flushed to the disk
+    // before the rename publishes it; the rename itself afterwards. A flush that fails publishes nothing and keeps what was staged before.
+    void everythingIsOnTheDiskBeforeStagingIsPublished() {
+        const QString p = path("durable.mup");
+        writePackage(p, manifestObject("1.1.0", QJsonArray{fileEntry("a/b/c.dll", kDll), fileEntry("mithnah.exe", kExe)}),
+                     {{"a/b/c.dll", kDll}, {"mithnah.exe", kExe}});
+        const QStringList want{"flush staging.tmp/files/a/b/c.dll", "flush staging.tmp/files/mithnah.exe", "flush staging.tmp/staging.txt",
+                               "sync staging.tmp/files/a/b", "sync staging.tmp/files/a", "sync staging.tmp/files", "sync staging.tmp", "sync ."};
+        {
+            QTemporaryDir root;
+            const QString update = root.filePath("update");
+            RecordingOps ops(update);
+            auto r = stagePackage(p, ctxFor("1.0.0"), update, ops);
+            QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+            QCOMPARE(ops.log, want);
+            QVERIFY(!ops.afterPublishing);
+            QCOMPARE(readAll(update + "/staging/files/a/b/c.dll"), kDll);
+        }
+        for (const QString& step : want) {
+            QTemporaryDir root;
+            const QString update = root.filePath("update");
+            writeTreeFile(update, "staging/staging.txt", "the one before");
+            RecordingOps ops(update);
+            ops.failAt = step;
+            auto r = stagePackage(p, ctxFor("1.0.0"), update, ops);
+            QVERIFY(ops.log.contains(step));
+            QVERIFY(!QFile::exists(update + "/staging.tmp"));
+            QCOMPARE(r.ok(), step == "sync .");  // published already: whether the rename survives a cut decides nothing
+            if (r.ok()) continue;
+            QCOMPARE(r.error().code, std::string(errors::kIo));
+            QCOMPARE(readAll(update + "/staging/staging.txt"), QByteArray("the one before"));
+        }
+    }
+
     void stagesDeltaDescriptor() {
         QTemporaryDir root;
         QTemporaryDir app;
@@ -381,6 +467,10 @@ private slots:
         QCOMPARE(r.error().code, std::string(errors::kHashMismatch));
         QVERIFY(!QFile::exists(update + "/staging.tmp"));  // the bad bytes never reach staging\ ...
         QCOMPARE(readAll(update + "/staging/staging.txt"), before);  // ... and the verified 1.1.0 stays staged
+        QVERIFY(!QFile::exists(update + "/bad-versions.txt"));  // a bad download, not a bad version (ruling 99): the next package of 1.2.0 is welcome
+        writePackage(p, manifestObject("1.2.0", QJsonArray{fileEntry("mithnah.exe", kExe), fileEntry("lib/qt.dll", kDll)}),
+                     {{"mithnah.exe", kExe}, {"lib/qt.dll", kDll}});
+        QVERIFY(stagePackage(p, ctxFor("1.0.0"), update).ok());
         QVERIFY(clearStaging(update).ok());
         auto staged = readStaged(update);
         QVERIFY(staged.ok() && !staged.value().has_value());

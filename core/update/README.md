@@ -1,7 +1,7 @@
 # core/update (work order 6B)
 
 Update packages for Mithnah: the `.mup` format, Ed25519 verification, full and file-level delta, staging for the launcher, quiet-time
-policy, USB scan, signed online feed and resumable download. QtCore only (plus vendored Monocypher and miniz). Design source:
+policy, USB scan, signed online feed and resumable download. QtCore only (plus vendored Monocypher and miniz, and `core/storage`'s `FileOps` for flushing). Design source:
 `docs/rebuild/spec/DIRECTOR-VERDICT.md` "Updates"; ruling 14 in `docs/rebuild/PHASE4-6-ORDERS.md`; launcher contract `launcher/README.md`.
 
 | File | What |
@@ -46,8 +46,17 @@ R\update\staging\staging.txt    mithnah-staging 1 / version V / [base B] / file 
 R\update\staging\files\<path>   payload files; a path absent here is taken from app\<path> by the launcher
 R\update\bad-versions.txt       written by the launcher; read with readBadVersions() into VerifyContext::badVersions
 ```
-Replacement order: fill and verify `staging.tmp\`, delete `staging\`, rename `staging.tmp\` -> `staging\`. A failed staging leaves a
-previously staged update untouched. `tests/unit/update/test_update_roundtrip.cpp` applies staged full and delta packages with the
+Replacement order: fill and verify `staging.tmp\`, flush it to the disk, delete `staging\`, rename `staging.tmp\` -> `staging\`, flush the update folder. A
+failed staging leaves a previously staged update untouched.
+
+**On the disk before it is published** (ruling 99). Each payload file and `staging.txt` is flushed before it is closed, then every folder, inner ones first
+(`storage::FileOps`: `FlushFileBuffers` / `fsync`). Without that, a power cut soon after staging can leave a `staging\` that looks complete and holds
+zeros. A flush that fails is `update.io`, and nothing is published. On Windows the folder flush is best effort (phase 4-6 ruling 5); if the names are lost
+anyway, the launcher finds a file missing or zeroed, throws the package away and counts it.
+Cost: one flush for each payload file, one for `staging.txt`, one for each folder. An estimate, not a measurement: 10 to 50 ms each on an old hard disk, so a
+full package of about 400 files takes 4 to 20 s longer, and a delta of a few files under a second; on an SSD it is hardly noticed. The time is spent inside `stagePackage`, which
+belongs on the update worker thread and nowhere else: a hard disk that is busy flushing must not hold up the UI thread's event loop. `cancel` is looked
+at between blocks of data, so a flush that has begun is finished first. `tests/unit/update/test_update_roundtrip.cpp` applies staged full and delta packages with the
 launcher's real `UpdateApplier` (over 6A's in-memory file system) and compares the result with the new tree byte for byte.
 
 Staging alone changes nothing. At a quiet moment (`quiet_time.h`) the app calls `armStagedUpdate(updateDir, common::systemClock(),
@@ -76,7 +85,7 @@ WinINet client as well on Windows).
 - Stage only after the app has given its healthy signal: until then the launcher may still be using or deleting `update\staging\`
   (`launcher/README.md` sections 1 and 3).
 - Read `last-result.txt` (`readApplyResult(updateDir)`) after a start, act on it, then delete it. The values and what to do are the table in
-  `launcher/README.md` section 7. Two of them need code:
+  `launcher/README.md` section 7. Three of them need code:
   - `BaseMismatch`: the launcher threw the delta away because it does not fit the installed files. The version is **not** bad: call `choosePackage` with
     `DeltaPolicy::FullOnly`, stage and arm the full package of the same version. Remember "full only" for that version until it is confirmed, or the next
     check stages the same delta again.
@@ -84,15 +93,24 @@ WinINet client as well on Windows).
     quiet moment. From `count >= kMaxInterruptedBuilds` (3 in a row) stop arming this version by itself and show "needs attention" in the settings; arm only
     when the operator asks for it or a USB package is put in. Keep that decision with the version in the app's own state: the file is deleted after
     reading, and the launcher writes it again only after another cut.
-- `bad-versions.txt` lists versions that failed their trial, whose package content was wrong, or that failed to build in three separately armed attempts
-  (ordinary errors, not power cuts). So arm a staged update at most once per quiet window: an app that re-arms right after a failed try uses the three
-  attempts up in one night.
+  - `Rejected` with `count > 0`: the launcher threw a package away that was damaged after staging, or that could not be built or swapped in. The version is
+    **not** bad: stage it again. From `count >= kMaxDiscards` (3) on stop staging this version by itself, show "needs attention", and go on only when the
+    operator asks or a USB package is put in. `Rejected` with `count == 0`: staging it again is of no use.
+  - The two counts are two series: `kind` tells them apart (`Postponed` = builds cut, still staged, stop arming; `Rejected` = packages thrown away, stop
+    staging). Neither resets the other, so keep them apart in the app's state too.
+- A package that fails its own signed manifest (`update.hash_mismatch`, or any other error of `stagePackage`) is a bad download, not a bad version:
+  `stagePackage` has removed its work folder and written nothing to `bad-versions.txt`. **7-INT**: delete the `.mup`, and count it in the app's own state
+  for the same back-off (3 in a row for one version; another version or a confirmed one resets it). The launcher never sees these, so its `count` does not
+  hold them.
+- `bad-versions.txt` lists versions that failed their trial, nothing else. Arm a staged update at most once per quiet window: an app that re-arms right
+  after a failed build uses its three attempts up in one night.
 - An update can also stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), an unreadable
   `bad-versions.txt` or `app\.mithnah-tree`, or an ordinary build error. Try again at the next quiet window.
 - `staging\` gone and no `last-result.txt`: the launcher refused the update but could not write the file (full disk). Check `bad-versions.txt`; a
   version that is not listed may be staged again.
 - `VerifyContext::installedAppDir` is the running app's own folder (`applicationDirPath()`): during a blocked rollback that is `app.old\`.
-- `stagePackage` blocks (hashing, up to 750 ms of pauses per retried directory step): worker thread only.
+- `stagePackage` blocks (hashing, flushing every file to the disk, up to 750 ms of pauses per retried directory step): worker thread only, never the UI
+  thread (cost: "Staging layout").
 - `latest.json` pins the bytes of the signed `.mup`: sign packages first, then build the feed (`tools/update/README.md`).
 - `removableDriveRoots()` lists `DRIVE_REMOVABLE` only; large USB disks that Windows reports as fixed are not scanned.
 
