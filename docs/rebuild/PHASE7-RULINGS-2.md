@@ -412,3 +412,5 @@ Sequence: 7-INT does B1, B2 and 142–144 as one increment; CR-2 continued re-ch
      - VIS uses the screenshots from CI 49072175694's artefact plus the unopened goldens. If the idle-close work changes any screen, VIS is continued for those images only.
 
 149. **Still open before FINAL:** P's acceptance script fixes pushed with 7-INT's ruling 135 switches, then one run where the USB, feed-delta, rollback and both soak rows pass instead of waiting (ruling 140).
+
+150. All three confirmed as is: reading the test key from the `--test-update-pub` file in the acceptance build only is stricter than what I ordered (no test key in either binary), real-millisecond timers staying real under the accelerated clock is accepted with the stage timeouts allowing for it, and the testhost reaching `secrets_store.h` through the app's adapter is fine since it is test code never linked into the app; to keep that last point true in future, P adds CR-2's ninja-deps check on the server library's objects to CI as a gate.
