@@ -1,0 +1,157 @@
+# Mithnah soak runs (wave 4, ruling 115; PHASE7-ORDERS.md "Done" table). MANUAL: nothing here runs on an ordinary push.
+#   soak A: the real app on Linux, offscreen, 2 simulated years on an accelerated clock (tests/soak/soak_a.py): memory flat
+#   soak B: the INSTALLED product on Windows for 5 real hours with scripted phone commands and a slideshow (tests/soak/soak_b.py):
+#           working set +5 MB at most after the first 30 minutes, GDI/USER handles flat, 0 restarts
+# Both need the test switches of 7-INT commit 3 for their phone part / clock; without them the step prints WAITS FOR COMMIT 3 and the job FAILS
+# (soak A) or reports the measured part and the missing part (soak B). Neither pretends to pass.
+#
+# HOW TO START ONE. workflow_dispatch works only for workflows on the DEFAULT branch, so on the `rebuild` branch it is started by a push: add a request
+# file tests/soak/request-<anything>.txt (see tests/soak/README.md for its lines) and push. Both jobs read the file; delete the file afterwards.
+#   which=a|b|both   hours=5   run=<ci run id whose mithnah-installer artifact soak B installs; default: the latest successful ci run of this branch>
+name: soak
+
+on:
+  push:
+    branches: [rebuild]
+    paths:
+      - 'tests/soak/request-*.txt'
+  workflow_dispatch:
+    inputs:
+      which:
+        description: 'a, b or both'
+        default: 'both'
+      hours:
+        description: 'soak B length in hours (the Done row is 5)'
+        default: '5'
+      run:
+        description: 'ci run id of the installer for soak B (empty = latest successful on this branch)'
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: '5.15.2'
+  AQT_VERSION: '==3.3.0'
+
+jobs:
+  request:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      which: ${{ steps.r.outputs.which }}
+      hours: ${{ steps.r.outputs.hours }}
+      run: ${{ steps.r.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - id: r
+        env:
+          IN_WHICH: ${{ github.event.inputs.which }}
+          IN_HOURS: ${{ github.event.inputs.hours }}
+          IN_RUN: ${{ github.event.inputs.run }}
+        run: |
+          which="${IN_WHICH:-}"; hours="${IN_HOURS:-}"; run="${IN_RUN:-}"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            f="$(ls tests/soak/request-*.txt 2>/dev/null | head -1)"
+            [ -n "$f" ] || { echo "no request file"; exit 1; }
+            echo "request file: $f"; cat "$f"
+            which="$(sed -n 's/^which=//p' "$f" | head -1)"; hours="$(sed -n 's/^hours=//p' "$f" | head -1)"; run="$(sed -n 's/^run=//p' "$f" | head -1)"
+          fi
+          which="${which:-both}"; hours="${hours:-5}"
+          case "$which" in a|b|both) ;; *) echo "which must be a, b or both"; exit 1;; esac
+          # hours and run are digits (and one dot) only, checked before anything uses them; one job is limited to 345 minutes
+          case "$hours" in ''|*[!0-9.]*) echo "hours must be a number"; exit 1;; esac
+          case "$run" in *[!0-9]*) echo "run must be a number"; exit 1;; esac
+          python3 -c "import sys; h=float(sys.argv[1]); assert 0.1 <= h <= 5.5, h" "$hours" || { echo "hours must be between 0.1 and 5.5"; exit 1; }
+          { echo "which=$which"; echo "hours=$hours"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+
+  soak-a:
+    needs: request
+    if: ${{ needs.request.outputs.which != 'b' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-x11-0 libxkbcommon0 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libxcb1 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libx11-xcb1 libglib2.0-0 fonts-dejavu-core
+      - name: Install Qt 5.15.2 gcc_64
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: true
+          setup-python: false
+      - name: Build the app (Release)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build --target mithnah -j 4
+      - name: 'Soak A - 2 simulated years offscreen, memory flat (tests/soak/soak_a.py; WAITS FOR COMMIT 3 = exit 3 = this step fails, nothing was proven)'
+        run: |
+          app="$(find build -name mithnah -type f -perm -u+x | head -1)"
+          python3 tests/soak/soak_a.py --app "$app" --out out-soak/a --years 2
+      - name: Upload soak A evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: soak-a
+          path: out-soak/a/
+          if-no-files-found: warn
+
+  soak-b:
+    needs: request
+    if: ${{ needs.request.outputs.which != 'a' }}
+    runs-on: windows-2022
+    # 5 hours of the run itself + install, download and the report; the hosted-runner job limit is 6 hours
+    timeout-minutes: 345
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: The installer of a ci run (the given run id, or the latest successful one of this branch)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.request.outputs.run }}
+        run: |
+          id="$RUN_ID"
+          [ -n "$id" ] || id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch rebuild --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+          [ -n "$id" ] || { echo "no successful ci run with an installer artifact"; exit 1; }
+          echo "installer from ci run $id"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" -n mithnah-installer -D inst
+          ls -l inst
+          echo "### Soak B" >> "$GITHUB_STEP_SUMMARY"; echo "installer of ci run $id" >> "$GITHUB_STEP_SUMMARY"
+      - name: 'Soak B - the installed product for the requested hours (tests/soak/soak_b.py)'
+        shell: powershell
+        env:
+          SOAK_HOURS: ${{ needs.request.outputs.hours }}
+        run: |
+          python tests/soak/soak_b.py --installer inst\Mithnah-setup.exe --out out-soak\b --hours $env:SOAK_HOURS
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Stop and uninstall whatever is left
+        if: always()
+        shell: powershell
+        run: |
+          Get-Process -Name launcher, mithnah -ErrorAction SilentlyContinue | Stop-Process -Force
+          $u = Join-Path $env:LOCALAPPDATA 'Programs\Mithnah\uninstall.exe'
+          if (Test-Path $u) { Start-Process -FilePath $u -ArgumentList '/S' -Wait }
+      - name: Upload soak B evidence (soak-b.csv is written once a minute, so a cut-off run still has its curve)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: soak-b
+          path: out-soak/b/
+          if-no-files-found: warn
