@@ -9,7 +9,8 @@ upstream https://github.com/silnrsi/font-scheherazade/releases/download/v4.500/S
 asset SHA-256 49c789c2...dbd9; the TTF itself must hash to FONT_SHA256 below) and checks that every code point of every
 VISIBLE deck (not hidden in the file, not auto-hidden by autohide.py) has a glyph. Checked text = every string field of
 the deck that is displayed: title, subtitle, occasion, source, and every slide field (ar, heading, subtitle, latin).
-Also checked, in a second section, the Arabic names of content/data/cities.json (shown by the UI when present).
+Also checked, in a second section, the Arabic names of content/data/cities.json (shown by the UI when present) and, in a third, the country
+names of content/data/countries-ar.json.
 
 Exempt, listed separately, never counted as missing: line breaks and other control characters (layout, not drawn) and
 default-ignorable format characters (Cf: ZWJ, ZWNJ, LRM, RLM, ...) that shape the neighbours but have no glyph of their
@@ -38,6 +39,7 @@ import deckio as D
 FONT_SHA256 = "794bac8dc9e83d1d620bc471ea694f5f31d0965ce8006490a79dfc51a2d283b3"
 DEFAULT_FONT = D.REPO / "spikes" / "arabic" / "fonts" / "ScheherazadeNew-Regular.ttf"
 CITIES = D.REPO / "content" / "data" / "cities.json"
+COUNTRIES = D.REPO / "content" / "data" / "countries-ar.json"
 DRAWN_CF = set(range(0x0600, 0x0606)) | {0x06DD, 0x08E2}
 
 
@@ -180,6 +182,7 @@ def main(argv=None):
     ap.add_argument("--decks", default=str(D.DECKS_DIR))
     ap.add_argument("--font", default=str(DEFAULT_FONT))
     ap.add_argument("--cities", default=str(CITIES), help="cities.json (Arabic names also checked); '' to skip")
+    ap.add_argument("--countries", default=str(COUNTRIES), help="countries-ar.json (Arabic country names also checked); '' to skip")
     ap.add_argument("--hidden", action="store_true", help="also report the hidden decks (informational, never fails)")
     ap.add_argument("--engine", choices=("auto", "fonttools", "builtin"), default="auto")
     ap.add_argument("--report", help="write a TSV with every code point, its count and its status")
@@ -238,6 +241,20 @@ def main(argv=None):
         for cp in sorted(cm):
             print("  MISSING %s  x%d  in %d names (e.g. geoname id %s)" % (describe(cp), cc[cp], len(cw[cp]), sorted(cw[cp], key=str)[0]))
         ok = ok and not cm
+
+    if a.countries:
+        kj = json.loads(Path(a.countries).read_text(encoding="utf-8"))
+        kc = collections.Counter()
+        kw = collections.defaultdict(set)
+        for code, name in kj["names"].items():
+            for ch in name:
+                kc[ord(ch)] += 1
+                kw[ord(ch)].add(code)
+        km, _ = check(kc, kw, have)
+        print("country Arabic names: %d distinct code points, missing %d" % (len(kc), len(km)))
+        for cp in sorted(km):
+            print("  MISSING %s  x%d  in %d names (e.g. %s)" % (describe(cp), kc[cp], len(kw[cp]), sorted(kw[cp])[0]))
+        ok = ok and not km
 
     if a.report:
         rows = []

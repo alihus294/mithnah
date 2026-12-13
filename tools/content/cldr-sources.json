@@ -1,0 +1,24 @@
+{
+ "schema": "mithnah-cldr-sources/1",
+ "note": "Unicode CLDR 46.0 data, fetched from the official unicode-org repositories at tagged releases. The pinned SHA-256 values identify the exact files content/data/countries-ar.json was built from; build-countries.py refuses other bytes.",
+ "retrieved": "2026-12-13",
+ "licence": {
+  "name": "Unicode License V3 (SPDX Unicode-3.0)",
+  "url": "https://raw.githubusercontent.com/unicode-org/cldr/release-46/LICENSE",
+  "sha256": "743308f92225393665b0722b73418b4d4061fd2163e8e9c38b3368904acf19d6",
+  "copy": "tools/content/cldr/LICENSE (verbatim; packaging/licenses/manifest.json should list it so the notice ships with the data)",
+  "attribution": "Country names: Unicode CLDR 46 (https://cldr.unicode.org), Unicode License V3. Copyright (c) 2004-2024 Unicode, Inc."
+ },
+ "files": {
+  "territories.json": {
+   "url": "https://raw.githubusercontent.com/unicode-org/cldr-json/46.0.0/cldr-json/cldr-localenames-full/main/ar/territories.json",
+   "sha256": "c2b8d53d8a92fb4862c128389a3a8eae697e9c22df690e783c47edf24bd07593",
+   "bytes": 12587
+  },
+  "LICENSE": {
+   "url": "https://raw.githubusercontent.com/unicode-org/cldr/release-46/LICENSE",
+   "sha256": "743308f92225393665b0722b73418b4d4061fd2163e8e9c38b3368904acf19d6",
+   "bytes": 2033
+  }
+ }
+}
