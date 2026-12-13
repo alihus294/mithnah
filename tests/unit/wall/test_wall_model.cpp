@@ -164,8 +164,37 @@ private slots:
         QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningOsOffsetDisagrees)).state.timeWarning, TimeWarning::ZoneOffset);
         QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeBuild)).state.timeWarning, TimeWarning::ClockDate);
         QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningBeforeLastSeen)).state.timeWarning, TimeWarning::ClockDate);
+        // both at once: the clock question wins (ruling 104)
         QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), time::kTimeWarningOsOffsetDisagrees | time::kTimeWarningBeforeBuild)).state.timeWarning,
-                 TimeWarning::ZoneOffset);
+                 TimeWarning::ClockDate);
+    }
+
+    /// Ruling 104: THE order of the time warnings (wall::timeWarningFor, which the phone page's clockWarning calls too). The correction that
+    /// was lost (raised together with BeforeLastSeen), the date older than a shown one and the date older than the build all come before
+    /// the zone mismatch, in every combination.
+    void theClockQuestionComesBeforeTheZoneWarning() {
+        namespace T = mithnah::time;
+        QCOMPARE(timeWarningFor(T::kTimeWarningNone), TimeWarning::None);
+        QCOMPARE(timeWarningFor(T::kTimeWarningOsOffsetDisagrees), TimeWarning::ZoneOffset);
+        const unsigned clockBits[] = {T::kTimeWarningBeforeBuild, T::kTimeWarningBeforeLastSeen, T::kTimeWarningCorrectionUnconfirmed,
+                                      T::kTimeWarningBeforeLastSeen | T::kTimeWarningCorrectionUnconfirmed, T::kTimeWarningBeforeBuild | T::kTimeWarningBeforeLastSeen};
+        for (const unsigned bits : clockBits) {
+            QCOMPARE(timeWarningFor(bits), TimeWarning::ClockDate);
+            QCOMPARE(timeWarningFor(bits | T::kTimeWarningOsOffsetDisagrees), TimeWarning::ClockDate);   // the zone warning never hides it
+        }
+        // and the wall shows what the function says
+        const WallContext ctx = contextFor(najafConfig());
+        const unsigned both = T::kTimeWarningOsOffsetDisagrees | T::kTimeWarningBeforeLastSeen | T::kTimeWarningCorrectionUnconfirmed;
+        QCOMPARE(computeWall(ctx, momentAt(baghdadUtc(2027, 3, 15, 10, 0), both)).state.timeWarning, TimeWarning::ClockDate);
+    }
+
+    /// Ruling 105: no time source is a state of its own, whatever the time bits say.
+    void noTimeSourceIsItsOwnWarning() {
+        const WallContext ctx = contextFor(najafConfig());
+        Moment m = momentAt(baghdadUtc(2027, 3, 15, 10, 0));
+        QCOMPARE(computeWall(ctx, m).state.timeWarning, TimeWarning::None);
+        m.noTimeSource = true;
+        QCOMPARE(computeWall(ctx, m).state.timeWarning, TimeWarning::NoTimeSource);
     }
 
     void polarLatitudeShowsTheFriendlyStateNotAFault() {

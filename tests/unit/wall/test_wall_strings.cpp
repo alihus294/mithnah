@@ -54,6 +54,8 @@ private slots:
         QVERIFY(clock.contains(QLatin1String("F3")));
         QVERIFY(clock.contains(wall::strings::timeTabName()));
         QVERIFY(wall::strings::restoreWarning().contains(QLatin1String("F3")));
+        QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
+        QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));
         QVERIFY(wall::strings::all().contains(wall::strings::restoreWarning()));
     }
 

@@ -27,7 +27,16 @@ enum class PrayerAvailability {
     NoData,            ///< the region or zone data could not be read, or the config cannot be calculated
 };
 
-enum class TimeWarning { None, ZoneOffset, ClockDate };
+/// What the clock row of the wall asks about, most important first (ruling 104): a wrong date or a lost correction (ClockDate) says more about the
+/// prayer times than a zone mismatch does, so it wins when both are raised. NoTimeSource is the broken install of ruling 105.
+enum class TimeWarning { None, ZoneOffset, ClockDate, NoTimeSource };
+
+/// The ONE place that orders the time warnings: from the bits of time::TimeReading::warnings to the single warning shown. Anything that shows a
+/// clock warning (the wall, the phone page's clockWarning) calls this instead of testing the bits in its own order:
+///   kTimeWarningCorrectionUnconfirmed | kTimeWarningBeforeLastSeen | kTimeWarningBeforeBuild  ->  ClockDate
+///   kTimeWarningOsOffsetDisagrees                                                              ->  ZoneOffset
+/// (NoTimeSource has no bit: it is the controller's own state when no time source could be made.)
+TimeWarning timeWarningFor(unsigned timeWarningBits);
 
 struct EventLine {
     bool today = false;      ///< today's event (kind label + title) or the upcoming one (label, days, title, meta)

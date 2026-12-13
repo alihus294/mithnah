@@ -45,6 +45,7 @@ QString timeZoneWarning() {
 QString clockDateWarning() {
     return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة. راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
+QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت البرنامج أو اتصل بالدعم"); }
 QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع"); }
 QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة"); }
 QString salawat() { return QStringLiteral("اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّد"); }
@@ -69,7 +70,7 @@ QStringList all() {
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
         << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning()
-        << timeZoneWarning() << clockDateWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
+        << timeZoneWarning() << clockDateWarning() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);
     out << text::toArabicIndic(QStringLiteral("0123456789:"));

@@ -35,6 +35,17 @@ QString rectKey(const QRectF& r) {
     return QStringLiteral("%1,%2,%3,%4").arg(r.x(), 0, 'f', 1).arg(r.y(), 0, 'f', 1).arg(r.width(), 0, 'f', 1).arg(r.height(), 0, 'f', 1);
 }
 
+
+QString timeWarningText(TimeWarning w) {
+    switch (w) {
+        case TimeWarning::ZoneOffset: return strings::timeZoneWarning();
+        case TimeWarning::NoTimeSource: return strings::noTimeSourceWarning();
+        case TimeWarning::ClockDate:
+        case TimeWarning::None: break;
+    }
+    return strings::clockDateWarning();
+}
+
 }  // namespace
 
 struct WallPainter::Run {
@@ -221,7 +232,7 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
     if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) warningLine(p, L.restoreWarning, strings::restoreWarning(), pal.dangerText, true, pal);
     if (!L.defaultWarning.isEmpty() && clip.intersects(L.defaultWarning)) warningLine(p, L.defaultWarning, strings::defaultLocationWarning(), pal.accentBright, false, pal);
     if (!L.timeWarning.isEmpty() && clip.intersects(L.timeWarning))
-        warningLine(p, L.timeWarning, s.timeWarning == TimeWarning::ZoneOffset ? strings::timeZoneWarning() : strings::clockDateWarning(), pal.dangerText, true, pal);
+        warningLine(p, L.timeWarning, timeWarningText(s.timeWarning), pal.dangerText, true, pal);
 }
 
 void WallPainter::paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {

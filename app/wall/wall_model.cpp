@@ -82,8 +82,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.locationName = cfg.location.name;
     s.defaultLocation = isDefaultLocation(cfg);
     s.restoreWarning = ctx.restoreWarning;
-    if (now.warnings & time::kTimeWarningOsOffsetDisagrees) s.timeWarning = TimeWarning::ZoneOffset;
-    else if (now.warnings & (time::kTimeWarningBeforeBuild | time::kTimeWarningBeforeLastSeen)) s.timeWarning = TimeWarning::ClockDate;
+    s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
     s.gregorian = gregorianText(now.wall.date);
     s.bannerEnabled = cfg.features.announcementBanner;
     s.announcement = cfg.announcementText;

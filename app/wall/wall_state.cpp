@@ -1,6 +1,15 @@
 #include "wall/wall_state.h"
 
+#include "time/time_source.h"
+
 namespace mithnah::wall {
+
+TimeWarning timeWarningFor(unsigned bits) {
+    // the order of this table IS the rule (ruling 104)
+    if (bits & (time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen | time::kTimeWarningBeforeBuild)) return TimeWarning::ClockDate;
+    if (bits & time::kTimeWarningOsOffsetDisagrees) return TimeWarning::ZoneOffset;
+    return TimeWarning::None;
+}
 
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;

@@ -259,7 +259,7 @@ private slots:
         QCOMPARE(c->state().timeWarning, TimeWarning::ClockDate);
     }
 
-    void withoutZoneDataTheOsClockIsUsedAndNothingWarns() {
+    void withoutZoneDataTheOsClockIsUsedAndTheWallSaysSo() {
         Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
         WallControllerOptions o;
         o.clock = &rig.clock;
@@ -270,7 +270,7 @@ private slots:
         WallController c(std::move(o));
         c.start();
         QCOMPARE(c.state().clockTime, QStringLiteral("١٠:٠٠"));   // the OS offset's fields
-        QCOMPARE(c.state().timeWarning, TimeWarning::None);
+        QCOMPARE(c.state().timeWarning, TimeWarning::NoTimeSource);   // ruling 105: never silently: the broken install is said on the wall
         QVERIFY(c.context().zone == nullptr);
         QVERIFY(c.armedDelayMs() >= 1);
     }

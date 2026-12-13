@@ -62,6 +62,7 @@ Moment WallController::moment() {
         m.utc = r.utc;
         m.wall = r.wall;
         m.offsetSeconds = r.osOffsetSeconds;
+        m.noTimeSource = true;   // Windows' own time, no zone rules, no checks: said on the wall (ruling 105)
         ctx_.zone = nullptr;
     }
     return m;

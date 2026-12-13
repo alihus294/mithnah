@@ -36,6 +36,7 @@ struct Moment {
     common::CivilDateTime wall;     ///< the mosque's local date and time (what the clock shows)
     int offsetSeconds = 0;          ///< wall - utc, for formatting prayer instants when there is no zone
     unsigned warnings = 0;          ///< time::TimeWarning bits
+    bool noTimeSource = false;      ///< no time source could be made (the bundled zone data did not load): the wall says so (ruling 105)
 };
 
 struct WallComputation {
