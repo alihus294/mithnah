@@ -357,6 +357,29 @@ private slots:
         QVERIFY2(str(Str::FirewallButton).size() <= 30, "the button's label fits one line");
     }
 
+    /// Ruling 146: the pairing screen closes itself when idle (and takes the open pairing with it), but not while Windows' consent prompt is up.
+    void anIdlePairingScreenClosesItselfExceptWhileWaitingForWindows() {
+        PairingFixture f;
+        f.startPairing();
+        f.backend.st = lanState();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o);
+        f.ph->setFirewallStatus(FirewallStatus::Missing);
+        f.ph->requestFirewallRule();   // Asking: the consent prompt is open
+        QVERIFY(o->idleCloseBlocked());
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)), "never during Windows' prompt");
+        f.ph->setFirewallStatus(FirewallStatus::Ok);   // answered
+        QVERIFY(!o->idleCloseBlocked());
+        now += 61 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+        QVERIFY2(f.backend.closes >= 1, "the pairing secrets are forgotten with the screen");
+    }
+
     void aRequestOutsideTheMissingStatusDoesNothing() {
         PairingFixture f;
         f.startPairing();

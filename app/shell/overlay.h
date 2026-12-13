@@ -70,6 +70,14 @@ public:
     /// The manager calls these around the overlay's life on screen.
     virtual void aboutToOpen() {}
     virtual void aboutToClose() {}
+    /// Idle close (ruling 146): how long without a key or mouse input before the manager closes this overlay through requestClose().
+    /// -1 = the default of its kind (OverlayManager::IdlePolicy: panels, dialogs and help 10 minutes; slideshow and tracker 3 hours; the floating
+    /// menu and onboarding never); 0 = never; > 0 = that many ms.
+    virtual qint64 idleCloseAfterMs() const { return -1; }
+    /// The hook "do not idle-close me now": return true while the screen holds work that closing would lose (U2: the custom-content editor with
+    /// unsaved typed text) or while something outside the manager's sight is running for it (a Windows consent prompt). The manager asks again
+    /// a minute later; the overlay stays as it is. Cheap and side-effect free: it is called from a timer.
+    virtual bool idleCloseBlocked() const { return false; }
 
 signals:
     /// The overlay wants to be closed (its own close button): the manager closes it through requestClose().

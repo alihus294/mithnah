@@ -481,6 +481,186 @@ private slots:
         QTest::qWait(200);
         QVERIFY2(!w->idle(), "a held watch (a focused field) never idles");
     }
+
+    // ---- idle close (ruling 146): the overlay manager closes what nobody touches, with a fake clock so the tests take no time ----------------
+
+    void aPanelClosesAfterTenMinutesWithoutInput_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<int>("level");
+        QTest::addColumn<bool>("modal");
+        QTest::newRow("settings") << QStringLiteral("settings") << int(level::kSettings) << false;
+        QTest::newRow("library") << QStringLiteral("library") << int(level::kLibrary) << false;
+        QTest::newRow("favourites") << QStringLiteral("favourites") << int(level::kLibrary) << false;
+        QTest::newRow("pairing") << QStringLiteral("pairing") << 97 << false;
+        QTest::newRow("help") << QStringLiteral("help") << int(level::kHelp) << false;
+        QTest::newRow("time panel") << QStringLiteral("time-panel") << int(level::kSettings) << false;
+        QTest::newRow("a dialog (PIN pad, confirmation)") << QStringLiteral("some-dialog") << int(level::kModal) << true;
+    }
+    void aPanelClosesAfterTenMinutesWithoutInput() {
+        QFETCH(QString, id);
+        QFETCH(int, level);
+        QFETCH(bool, modal);
+        ShellFixture f;
+        f.start();
+        qint64 now = 1000;
+        f.ov().setIdleClock([&] { return now; });
+        QSignalSpy idleClosed(&f.ov(), &OverlayManager::idleClosed);
+        f.ov().open(new Panel(id, level, &f.win(), modal));
+        QVERIFY(f.ov().isOpen(id));
+        now += 10 * 60 * 1000 - 1;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(id), "nine minutes fifty-nine seconds is not idle yet");
+        now += 1;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(id));
+        QCOMPARE(f.ov().count(), 0);   // the quiet moment an update or the weekly restart waits for
+        QCOMPARE(idleClosed.size(), 1);
+        QCOMPARE(idleClosed.first().first().toString(), id);
+    }
+
+    void theQuitDialogClosesAndAnUnfinishedPinIsDiscarded() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Pin);
+        f.typeAscii(QStringLiteral("24"));
+        QCOMPARE(q->pad()->pin(), QStringLiteral("24"));
+        now = 10 * 60 * 1000 - 1000;
+        f.key(Qt::Key_Backspace);   // a key at 9:59 restarts the ten minutes
+        f.key('2');
+        now += 9 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(ids::kQuit)), "a key press at 9:59 moved the deadline");
+        now += 61 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(ids::kQuit)));
+        QVERIFY(f.exits.empty());   // closing the dialog never quits
+        f.win().close();            // a new dialog starts with an empty pad: nothing of the half-typed PIN survived
+        auto* again = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(again && again != q);
+        QCOMPARE(again->pad()->pin(), QString());
+    }
+
+    void theSlideshowAndTheTrackerWaitThreeHoursAndReturnToTheWall() {
+        for (const char* id : {ids::kSlideshow, ids::kTracker}) {
+            ShellFixture f;
+            f.start();
+            qint64 now = 0;
+            f.ov().setIdleClock([&] { return now; });
+            f.ov().open(new Panel(QString::fromLatin1(id), QString::fromLatin1(id) == QLatin1String(ids::kTracker) ? level::kTracker : level::kSlideshow, &f.win()));
+            now = 3 * 3600 * 1000 - 1000;
+            f.ov().idleCheck();
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(id)), id);   // a panel would be long gone; wall content stays
+            f.ov().noteActivity();                                   // a page turn (a phone command, a key)
+            now += 3 * 3600 * 1000 - 1;
+            f.ov().idleCheck();
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(id)), id);
+            now += 1;
+            f.ov().idleCheck();
+            QVERIFY2(!f.ov().isOpen(QString::fromLatin1(id)), id);
+            QCOMPARE(f.ov().count(), 0);   // back on the prayer wall
+        }
+    }
+
+    void aPanelOverASlideshowClosesFirstAndTheSlideshowKeepsItsLongerTime() {
+        ShellFixture f;
+        f.start();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.ov().open(new Panel(QString::fromLatin1(ids::kSlideshow), level::kSlideshow, &f.win(), /*modal=*/true));   // modal: no exclusive group
+        f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
+        now = 10 * 60 * 1000;
+        f.ov().idleCheck();
+        QCOMPARE(f.ov().openIds(), QStringList{QString::fromLatin1(ids::kSlideshow)});
+    }
+
+    void mouseAndKeyInputRestartTheClockAndTheMenuAndOnboardingNeverIdleOut() {
+        ShellFixture f;
+        f.start();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
+        f.ov().open(new Panel(QString::fromLatin1(ids::kOnboarding), level::kOnboarding, &f.win(), /*modal=*/true));
+        f.ov().open(new Panel(QString::fromLatin1(ids::kMenu), level::kMenu, &f.win(), /*modal=*/true));   // last: the window closes the menu when another opens
+        now = 9 * 60 * 1000;
+        QTest::mouseClick(f.win().windowHandle(), Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        now = 18 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(QStringLiteral("settings")), "a click at nine minutes moved the deadline");
+        now = 19 * 60 * 1000 + 1;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(ids::kMenu)));
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(ids::kOnboarding)));
+        now = 100 * 3600 * 1000;
+        f.ov().idleCheck();
+        QCOMPARE(f.ov().count(), 2);
+    }
+
+    void aScreenCanSayNotNowAndTheManagerAsksAgainAMinuteLater() {
+        class Busy : public Panel {
+        public:
+            using Panel::Panel;
+            bool idleCloseBlocked() const override { return busy; }
+            bool busy = true;
+        };
+        ShellFixture f;
+        f.start();
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        auto* p = new Busy(QStringLiteral("settings"), level::kSettings, &f.win());
+        f.ov().open(p);
+        now = 10 * 60 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(QStringLiteral("settings")), "unsaved typed text: never closed");
+        now += 3 * 3600 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(f.ov().isOpen(QStringLiteral("settings")));
+        p->busy = false;   // saved or discarded
+        now += 30 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(f.ov().isOpen(QStringLiteral("settings")), "asked again only a minute after the last refusal");
+        now += 31 * 1000;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
+    }
+
+    void aGlobalBlockerAndARefusingOverlayDelayTheCloseButNeverLoseIt() {
+        ShellFixture f;
+        f.start();
+        qint64 now = 0;
+        bool consent = true;
+        f.ov().setIdleClock([&] { return now; });
+        f.ov().setIdleBlocker([&] { return consent; });   // a running Windows consent prompt or a USB question
+        f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
+        f.ov().open(new Panel(QStringLiteral("dialog"), level::kModal, &f.win(), /*modal=*/true, /*refuseClose=*/true));
+        now = 11 * 60 * 1000;
+        f.ov().idleCheck();
+        QCOMPARE(f.ov().count(), 2);   // the prompt is running
+        consent = false;
+        now += 61 * 1000;
+        f.ov().idleCheck();
+        QVERIFY2(!f.ov().isOpen(QStringLiteral("settings")), "settings closes once the prompt is over");
+        QVERIFY2(f.ov().isOpen(QStringLiteral("dialog")), "a dialog that refuses to close stays");
+    }
+
+    void theRealTimerClosesAnIdlePanelOnItsOwn() {
+        ShellFixture f;
+        f.start();
+        OverlayManager::IdlePolicy pol;
+        pol.panelMs = 80;
+        pol.retryMs = 40;
+        f.ov().setIdlePolicy(pol);
+        QSignalSpy idleClosed(&f.ov(), &OverlayManager::idleClosed);
+        f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
+        QTRY_COMPARE_WITH_TIMEOUT(idleClosed.size(), 1, 3000);
+        QCOMPARE(f.ov().count(), 0);
+    }
 };
 
 QTEST_MAIN(TestAppOverlays)

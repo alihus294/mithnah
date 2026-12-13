@@ -1,12 +1,107 @@
 #include "shell/overlay_manager.h"
 
 #include <QApplication>
+#include <QEvent>
 
 #include <algorithm>
 
 namespace mithnah::shell {
 
-OverlayManager::OverlayManager(QWidget* host, QObject* parent) : QObject(parent), host_(host) {}
+OverlayManager::OverlayManager(QWidget* host, QObject* parent) : QObject(parent), host_(host) {
+    steady_.start();
+    lastInputMs_ = nowMs();
+    idleTimer_.setSingleShot(true);
+    idleTimer_.setTimerType(Qt::CoarseTimer);
+    connect(&idleTimer_, &QTimer::timeout, this, [this] { idleCheck(); });
+    qApp->installEventFilter(this);   // one filter, a time stamp per input event: no timer work per event
+}
+
+// ---- idle close (ruling 146) ----
+
+qint64 OverlayManager::nowMs() const { return clock_ ? clock_() : steady_.elapsed(); }
+
+void OverlayManager::setIdlePolicy(const IdlePolicy& policy) {
+    policy_ = policy;
+    scheduleIdle();
+}
+void OverlayManager::setIdleClock(std::function<qint64()> nowMs) {
+    clock_ = std::move(nowMs);
+    lastInputMs_ = this->nowMs();
+}
+void OverlayManager::setIdleBlocker(std::function<bool()> blocked) { blocker_ = std::move(blocked); }
+void OverlayManager::noteActivity() { lastInputMs_ = nowMs(); }
+
+bool OverlayManager::eventFilter(QObject*, QEvent* event) {
+    switch (event->type()) {
+        case QEvent::MouseMove: case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::MouseButtonDblClick: case QEvent::Wheel:
+        case QEvent::KeyPress: case QEvent::KeyRelease: case QEvent::TouchBegin: case QEvent::TouchUpdate: case QEvent::TabletMove: case QEvent::TabletPress:
+            lastInputMs_ = nowMs();
+            break;
+        default: break;
+    }
+    return false;
+}
+
+qint64 OverlayManager::idleTimeoutFor(const Overlay* o) const {
+    if (!o) return 0;
+    const qint64 own = o->idleCloseAfterMs();
+    if (own >= 0) return own;
+    const QString id = o->overlayId();
+    if (id == QLatin1String(ids::kMenu) || id == QLatin1String(ids::kOnboarding)) return 0;   // the menu fades by itself; the first-run flow is not a panel
+    if (id == QLatin1String(ids::kSlideshow) || id == QLatin1String(ids::kTracker)) return policy_.wallContentMs;
+    return policy_.panelMs;
+}
+
+qint64 OverlayManager::deadlineOf(const Entry& e) const {
+    const qint64 t = idleTimeoutFor(e.overlay.data());
+    if (t <= 0) return -1;
+    return std::max(std::max(lastInputMs_, e.openedAtMs) + t, e.retryAtMs);
+}
+
+void OverlayManager::scheduleIdle() {
+    qint64 next = -1;
+    for (const Entry& e : stack_) {
+        if (!e.overlay) continue;
+        const qint64 d = deadlineOf(e);
+        if (d >= 0 && (next < 0 || d < next)) next = d;
+    }
+    if (next < 0) {
+        idleTimer_.stop();
+        return;
+    }
+    const qint64 wait = std::clamp<qint64>(next - nowMs(), 1, 2000000000);
+    idleTimer_.start(static_cast<int>(wait));
+}
+
+void OverlayManager::idleCheck() {
+    const qint64 now = nowMs();
+    std::vector<QPointer<Overlay>> due;   // top first: a dialog goes before the panel it sits on
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+        if (!it->overlay) continue;
+        const qint64 d = deadlineOf(*it);
+        if (d >= 0 && now >= d) due.push_back(it->overlay);
+    }
+    const bool globallyBlocked = !due.empty() && blocker_ && blocker_();
+    for (const QPointer<Overlay>& o : due) {
+        if (!o) continue;
+        const QString id = o->overlayId();
+        auto retryLater = [&] {
+            auto it = findEntry(id);
+            if (it != stack_.end()) it->retryAtMs = now + std::min<qint64>(policy_.retryMs, std::max<qint64>(1, idleTimeoutFor(o.data())));
+        };
+        if (globallyBlocked || o->idleCloseBlocked()) {
+            retryLater();
+            continue;
+        }
+        if (!o->requestClose()) {   // a refusal (an unsaved question, say) is asked again later
+            retryLater();
+            continue;
+        }
+        if (isOpen(id)) remove(o.data());
+        emit idleClosed(id);
+    }
+    scheduleIdle();
+}
 
 void OverlayManager::registerFactory(const QString& id, Factory factory) { factories_[id] = std::move(factory); }
 
@@ -72,11 +167,12 @@ Overlay* OverlayManager::open(Overlay* overlay) {
     overlay->setParent(host_);
     overlay->setGeometry(host_->rect());
     connect(overlay, &Overlay::closeRequested, this, [this, id = overlay->overlayId()] { close(id); });
-    stack_.push_back({overlay, nextSeq_++});
+    stack_.push_back({overlay, nextSeq_++, nowMs(), 0});
     overlay->aboutToOpen();
     sortAndRaise();
     overlay->show();
     giveFocusToTop();
+    scheduleIdle();
     emit opened(overlay->overlayId());
     return overlay;
 }
@@ -116,6 +212,7 @@ void OverlayManager::remove(Overlay* overlay) {
     overlay->disconnect(this);
     overlay->deleteLater();
     giveFocusToTop();
+    scheduleIdle();
     emit closed(id);
 }
 

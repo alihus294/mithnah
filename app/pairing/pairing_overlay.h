@@ -58,6 +58,8 @@ public:
     /// it is shown) must leave no pairing open behind it with nothing on screen.
     void aboutToOpen() override;
     void aboutToClose() override;
+    /// Ruling 146: never idle-closed while Windows' consent prompt for the firewall rule is open (status Asking): that answer is on its way.
+    bool idleCloseBlocked() const override { return hub_ && hub_->firewallStatus() == FirewallStatus::Asking; }
 
 protected:
     void paintEvent(QPaintEvent*) override;
