@@ -11,6 +11,8 @@
 //   1. read <p>; Intact and different from <p>.last-good -> write <p>.last-good.tmp, flush, close, replace onto <p>.last-good, syncDir
 //      Corrupt -> copy aside (fail if the copy cannot be written), last-good untouched; KeepUntouched -> fail kErrReadOnly,
 //      nothing written; missing -> skip. When main is not Intact and <p>.last-good is KeepUntouched -> fail kErrReadOnly too.
+//      A last-good that cannot be refreshed, or cannot be read beside a missing or corrupt main, fails the save unless the caller says
+//      otherwise (StuckLastGood).
 //   2. write <p>.tmp, flush, close, replace onto <p>, syncDir
 // A power cut at any point leaves <p> as the complete old or the complete new bytes (tests/unit/storage proves it step by step).
 // On success the new bytes are durable. Transient OS errors are retried with backoff (RetryPolicy).
@@ -95,10 +97,17 @@ struct ReadOptions {
     QString* mainIssue = nullptr;
 };
 
-/// writeDurable: what to do about a last-good copy that exists but cannot be read.
-enum class UnreadableLastGood {
-    Refuse,  ///< it may be the newest intact copy: no write over a missing or corrupt main; next to an intact main it is replaced
-    Leave,   ///< the caller has given up on it (phase 7 ruling 13): main is written, last-good stays as it is while it cannot be read
+/// writeDurable: what a save does about a last-good copy it cannot bring up to date (cannot be read, or cannot be replaced).
+enum class StuckLastGood {
+    /// The save fails. For a store whose safety rests on last-good holding the current state (secrets.json), and whenever the caller
+    /// has not read the file: beside a missing or corrupt main, last-good may be the newest intact copy.
+    Refuse,
+    /// Phase 7 ruling 60: main is written all the same and `lastGoodIssue` says why last-good was passed over. Every save tries it again.
+    /// Only for a caller that holds the newest state in memory. Main itself stays atomic (old or new bytes), but until last-good can be
+    /// replaced there is no up-to-date second copy here: the caller keeps one elsewhere, or tells the operator.
+    Skip,
+    /// Skip, and a last-good that cannot be read is not replaced either: the caller has given up on it for this run (ruling 13).
+    Leave,
 };
 
 enum class Copy { Main, LastGood };
@@ -131,10 +140,14 @@ public:
     /// Replaces `path` with `bytes` durably (see the file comment). `bytes` must be judged Intact by `validator`
     /// (kErrInvalidPayload otherwise). Errors: kErrReadOnly, kErrInvalidPayload, kErrTransient, kErrNoSpace, kErrIo, kErrNotFound
     /// (the directory does not exist), or the main file's own read error (ruling 4: an unreadable main is never replaced).
-    /// `retry` overrides the object's RetryPolicy for this call.
+    /// `retry` overrides the object's RetryPolicy for this call. `lastGoodIssue`: receives why last-good was passed over (an error code;
+    /// empty when it is up to date); left alone when the call ends before it looks at last-good.
     common::Status writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator = Validator(),
                                 const std::optional<RetryPolicy>& retry = std::nullopt,
-                                UnreadableLastGood unreadableLastGood = UnreadableLastGood::Refuse);
+                                StuckLastGood stuckLastGood = StuckLastGood::Refuse, QString* lastGoodIssue = nullptr);
+    /// Why the last-good copy of `path` cannot be read now (an error code); empty when it can be, or when there is none. One read.
+    /// Whether it could be replaced is only known after a save.
+    QString lastGoodProblem(const QString& path);
 
     static QString tempPath(const QString& path) { return path + QStringLiteral(".tmp"); }
     static QString lastGoodPath(const QString& path) { return path + QStringLiteral(".last-good"); }
@@ -150,6 +163,8 @@ private:
     common::Result<QByteArray> readWithRetry(const QString& path, const RetryPolicy& policy);
     common::Status writeFileWithRetry(const QString& path, const QByteArray& bytes, const RetryPolicy& policy);
     common::Status putAtomically(const QString& tmp, const QString& target, const QByteArray& bytes, const RetryPolicy& policy);
+    /// Makes last-good hold `mainBytes`, the intact main that is about to be replaced.
+    common::Status refreshLastGood(const QString& path, const QByteArray& mainBytes, const RetryPolicy& policy, StuckLastGood stuck);
     /// The aside path (existing copy with the same bytes, or a new one); empty when kMaxCorruptAsides copies exist; error when
     /// the copy could not be written.
     common::Result<QString> copyAside(const QString& path, const QByteArray& corruptBytes, const RetryPolicy& policy);

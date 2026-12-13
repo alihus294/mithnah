@@ -104,7 +104,8 @@ public:
     /// Reads the file. Missing -> empty store. Corrupt with no good copy -> empty store (the damaged file is copied aside) and the
     /// storage error is returned for a notice; saving is allowed. Transient or other read errors -> the error, and every change is
     /// refused (kErrNotLoaded) until a later load() succeeds, in practice the next start (phase 7 ruling 13: there is no giving up
-    /// here, the mosque's own texts exist nowhere else). A file from a newer app version loads read-only.
+    /// here, the mosque's own texts exist nowhere else). A file from a newer app version loads read-only. Both copies missing is an empty
+    /// store: unlike the config there is no daily backup of this file, so nothing could be restored.
     common::Status load();
 
     const QVector<CustomItem>& items(CustomTab tab) const { return tabs_[static_cast<int>(tab)]; }
@@ -112,6 +113,10 @@ public:
     bool readOnly() const { return readOnly_ || unreadable_; }
     /// The last load() found the file or its last-good copy but could not read it: the tabs are empty although texts may exist.
     bool unreadable() const { return unreadable_; }
+    /// Why the second copy (custom-content.json.last-good) is not up to date (a storage error code), for the diagnostics screen; empty when
+    /// all is well. A save does not fail for it (phase 7 ruling 60, as in ConfigStore) and tries it again every time. Until then the file
+    /// itself, still replaced atomically, is the only current copy: if it is damaged later, changes since then are lost.
+    QString lastGoodIssue() const { return lastGoodIssue_; }
 
     /// Adds a normalised, valid item at the top of the tab. Empty id -> newCustomId().
     common::Result<CustomItem> add(CustomTab tab, CustomItem item);
@@ -138,6 +143,7 @@ private:
     bool loaded_ = false;
     bool readOnly_ = false;
     bool unreadable_ = false;
+    QString lastGoodIssue_;
 };
 
 }  // namespace mithnah::content

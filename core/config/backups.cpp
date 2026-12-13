@@ -73,7 +73,9 @@ common::Status ConfigBackups::write(const QString& path, const QJsonObject& conf
     w.insert(QStringLiteral("reason"), QString::fromLatin1(reason));
     w.insert(QStringLiteral("day"), dayText(day));
     w.insert(QStringLiteral("config"), config);
-    return files_.writeDurable(path, QJsonDocument(w).toJson(QJsonDocument::Indented), &ConfigBackups::judge, retry);
+    // Skip: a slot whose own last-good is stuck must not stop the daily backups. What the slot held was read before it was chosen.
+    return files_.writeDurable(path, QJsonDocument(w).toJson(QJsonDocument::Indented), &ConfigBackups::judge, retry,
+                               storage::StuckLastGood::Skip);
 }
 
 common::Result<BackupRead> ConfigBackups::read(const QString& path, const storage::RetryPolicy& retry) {
@@ -89,6 +91,7 @@ common::Result<BackupRead> ConfigBackups::read(const QString& path, const storag
 
 bool ConfigBackups::hasDaily(const common::CivilDate& day, const storage::RetryPolicy& retry) {
     for (int k = 0; k < kDailyBackups; ++k) {
+        if (leftAlone_.contains(k)) continue;
         const auto b = read(dailyPath(k), retry);
         if (b && b.value().day == day) return true;
     }
@@ -100,8 +103,9 @@ common::Result<int> ConfigBackups::chooseDailySlot(const common::CivilDate& day,
     std::optional<int> future;
     std::optional<int> oldest;
     common::CivilDate oldestDay;
-    common::Error unreadable;
+    common::Error unreadable{storage::kErrIo, "every daily slot is left alone"};
     for (int k = 0; k < kDailyBackups; ++k) {
+        if (leftAlone_.contains(k)) continue;
         const auto b = read(dailyPath(k), retry);
         if (!b) {
             if (!saysNothingUsable(b.error())) unreadable = b.error();  // it may hold a good backup: not ours to overwrite
@@ -143,10 +147,13 @@ BackupScan ConfigBackups::scanDaily(int minVersion, int maxVersion, const storag
         if (!b) {
             if (!saysNothingUsable(b.error())) {
                 out.unreadable = true;
+                out.unreadableSlots.append(k);
                 out.errorCode = QString::fromStdString(b.error().code);
             }
+            if (b.error().code != storage::kErrNotFound) out.found = true;
             continue;
         }
+        out.found = true;
         const auto v = schemaVersionOf(b.value().config);
         if (!v || *v < minVersion || *v > maxVersion) continue;
         if (!out.newest || out.newest->day < b.value().day) out.newest = b.value();

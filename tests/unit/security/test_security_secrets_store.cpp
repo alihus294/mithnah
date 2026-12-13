@@ -509,6 +509,46 @@ private slots:
         }
     }
 
+    // Ruling 61 checked here: secrets.json gone, last-good there: the PIN and the phones are still there. (Both gone: missingFileMeansNoPin.)
+    void missingMainUsesLastGood() {
+        Rig rig;
+        PairedDevice phone;
+        {
+            auto s = rig.store();
+            QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+            phone = s->addDevice(QStringLiteral("هاتف")).value();
+        }
+        QVERIFY(rig.fs->remove(kPath).ok());
+        auto s = rig.store();
+        QCOMPARE(s->pinState(), PinState::Set);
+        QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        QVERIFY(s->resumeDevice(phone.token).ok());
+    }
+
+    // Ruling 60 stops here: a save that cannot refresh last-good fails. Otherwise the revoked phone, or the old PIN, would be back as soon
+    // as main is damaged.
+    void stuckLastGoodFailsTheSave() {
+        for (const bool unreadable : {true, false}) {
+            Rig rig;
+            auto s = rig.store();
+            QVERIFY(s->setPin(QStringLiteral("4321"), QString()).granted());
+            const PairedDevice phone = s->addDevice(QStringLiteral("هاتف")).value();
+            const QString lastGood = kPath + QStringLiteral(".last-good");
+            if (unreadable) rig.fs->injectFailure(Op::ReadAll, lastGood, storage::kErrIo, 1000000);
+            rig.fs->injectFailure(Op::Replace, lastGood, storage::kErrIo, 1000000);
+            const QByteArray before = rig.fs->readAll(kPath).value();
+            QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+            const common::Status revoked = s->revokeDevice(phone.info.id);
+            QVERIFY2(!revoked.ok(), "saved although last-good still holds the phone");
+            QCOMPARE(revoked.error().code, std::string(kErrStorage));
+            QCOMPARE(s->setPin(QStringLiteral("8642"), QStringLiteral("4321")).outcome, PinOutcome::StorageError);
+            QCOMPARE(s->authorize(QStringLiteral("1111")).outcome, PinOutcome::StorageError);
+            QCOMPARE(rig.fs->readAll(kPath).value(), before);
+            rig.fs->clearFailures();
+            QVERIFY(s->authorize(QStringLiteral("4321")).granted());
+        }
+    }
+
     // The realistic Windows lock: reads work, the rename onto secrets.json fails (antivirus handle without FILE_SHARE_DELETE).
     void gateCallsReturnWithin50msWhenOnlyTheReplaceIsLocked() {
         Rig rig;

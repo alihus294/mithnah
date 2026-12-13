@@ -17,6 +17,12 @@
 // pair or resume, and nothing is written. A corrupt or newer file stays Unavailable until the forgotten-PIN reset (USB marker +
 // wall confirmation, a later phase) replaces it.
 //
+// Phase 7 rulings 60 and 61 stop at this file, on purpose:
+//   - A last-good that cannot be refreshed FAILS the save here (storage::StuckLastGood::Refuse), where the settings go on without it. An old
+//     last-good would bring back an old PIN, a revoked phone or a shorter attempt log as soon as the main file is damaged.
+//   - There is no daily backup, for the same reason. Both copies missing is therefore the same as never used: no PIN, no phones. Whoever
+//     can delete both files is at the unlocked PC, where the USB reset is open to them too.
+//
 // Ruling 7 (no gate call blocks the UI thread > 50 ms): every read and write here is ONE try with no pause
 // (storage::RetryPolicy::noWait()). A locked or unreadable secrets.json (transient or I/O error) makes the store Retryable: every
 // call fails closed at once with code storage.transient ("busy, try again shortly"); each later call tries one read again, and

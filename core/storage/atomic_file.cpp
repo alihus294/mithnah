@@ -174,20 +174,34 @@ common::Result<DurableRead> DurableFiles::readDurable(const QString& path, const
     return mainError;  // kErrNotFound: neither copy exists
 }
 
+common::Status DurableFiles::refreshLastGood(const QString& path, const QByteArray& mainBytes, const RetryPolicy& policy,
+                                             StuckLastGood stuck) {
+    const common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), policy);
+    if (lastGood && lastGood.value() == mainBytes) return common::Status();
+    const bool unreadable = !lastGood && lastGood.error().code != kErrNotFound;
+    if (unreadable && stuck == StuckLastGood::Leave) return lastGood.error();
+    // Skip: the pauses for this file were spent on reading it.
+    const RetryPolicy replacePolicy = unreadable && stuck == StuckLastGood::Skip ? RetryPolicy::noWait() : policy;
+    return putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), mainBytes, replacePolicy);
+}
+
+QString DurableFiles::lastGoodProblem(const QString& path) {
+    QMutexLocker guard(lockFor(path));
+    const common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), RetryPolicy::noWait());
+    return lastGood || lastGood.error().code == kErrNotFound ? QString() : QString::fromStdString(lastGood.error().code);
+}
+
 common::Status DurableFiles::writeDurable(const QString& path, const QByteArray& bytes, const Validator& validator,
-                                          const std::optional<RetryPolicy>& retryOverride, UnreadableLastGood unreadableLastGood) {
-    const auto leave = [unreadableLastGood](const common::Result<QByteArray>& lastGood) {
-        return !lastGood && lastGood.error().code != kErrNotFound && unreadableLastGood == UnreadableLastGood::Leave;
-    };
+                                          const std::optional<RetryPolicy>& retryOverride, StuckLastGood stuckLastGood,
+                                          QString* lastGoodIssue) {
     if (judge(validator, bytes) != Verdict::Intact)
         return common::Status::failure(kErrInvalidPayload, "refusing to write bytes the store's own check rejects: " +
                                                                path.toStdString());
     const RetryPolicy policy = sanitized(retryOverride);
-    // A copy the caller has given up on is not worth the pauses of a save: they are for the main file.
-    const RetryPolicy lastGoodPolicy = unreadableLastGood == UnreadableLastGood::Leave ? RetryPolicy::noWait() : policy;
     QMutexLocker guard(lockFor(path));
 
     common::Result<QByteArray> main = readWithRetry(path, policy);
+    bool mainIntact = false;
     if (main) {
         switch (judge(validator, main.value())) {
             case Verdict::KeepUntouched:
@@ -198,33 +212,43 @@ common::Status DurableFiles::writeDurable(const QString& path, const QByteArray&
                 if (!aside) return aside.error();
                 break;
             }
-            case Verdict::Intact: {
+            case Verdict::Intact:
                 // Same bytes: nothing to write; sync the directory in case an earlier save failed after its rename.
                 if (main.value() == bytes) return retry(policy, [&] { return ops_.syncDir(dirOf(path)); });
-                common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), lastGoodPolicy);
-                if (!leave(lastGood) && (!lastGood || lastGood.value() != main.value())) {
-                    common::Status s = putAtomically(tempPath(lastGoodPath(path)), lastGoodPath(path), main.value(), policy);
-                    if (!s) return s;
-                }
+                mainIntact = true;
                 break;
-            }
         }
     } else if (main.error().code != kErrNotFound) {
         // Ruling 4: a main file that exists but cannot be read (held by another process, out of memory or handles, device not
         // ready, bad sector ...) may hold newer data than anything we have. It is never replaced; the caller retries later.
         return main.error();
     }
-    // Here main is missing (first write) or proven corrupt (and kept aside).
 
-    if (!main || judge(validator, main.value()) != Verdict::Intact) {
-        // The main file is not the copy readers get: last-good is. If THAT copy is keep-untouched (a newer version's file), a
-        // save would make the next write's last-good refresh overwrite it: refuse, exactly as for a keep-untouched main.
+    // The pauses of last-good: a copy that may be passed over gets at most half of what is left of a shared budget, so that main keeps
+    // its own retries; one the caller has given up on gets none.
+    RetryPolicy lastGoodPolicy = stuckLastGood == StuckLastGood::Leave ? RetryPolicy::noWait() : policy;
+    PauseBudget share;
+    const bool shared = stuckLastGood == StuckLastGood::Skip && policy.budget;
+    if (shared) {
+        share.remainingMs = policy.budget->remainingMs / 2;
+        policy.budget->remainingMs -= share.remainingMs;
+        lastGoodPolicy.budget = &share;
+    }
+    common::Status lastGoodStatus;
+    if (mainIntact) {
+        lastGoodStatus = refreshLastGood(path, main.value(), lastGoodPolicy, stuckLastGood);
+    } else {
+        // Main is missing (first write) or proven corrupt (and kept aside): the copy readers get is last-good. If THAT copy is
+        // keep-untouched (a newer version's file), a save would make the next write's last-good refresh overwrite it: refuse, exactly
+        // as for a keep-untouched main. If it exists and cannot be read it may be such a copy, or the only intact one.
         common::Result<QByteArray> lastGood = readWithRetry(lastGoodPath(path), lastGoodPolicy);
-        // It exists and cannot be read: it may be such a copy, or the only intact one. Refuse, the caller tries again later.
-        if (!lastGood && lastGood.error().code != kErrNotFound && !leave(lastGood)) return lastGood.error();
+        if (!lastGood && lastGood.error().code != kErrNotFound) lastGoodStatus = lastGood.error();
         if (lastGood && judge(validator, lastGood.value()) == Verdict::KeepUntouched)
             return common::Status::failure(kErrReadOnly, "last-good copy is marked keep-untouched: " + path.toStdString());
     }
+    if (shared) policy.budget->remainingMs += share.remainingMs;
+    if (!lastGoodStatus && stuckLastGood == StuckLastGood::Refuse) return lastGoodStatus;
+    if (lastGoodIssue) *lastGoodIssue = lastGoodStatus ? QString() : QString::fromStdString(lastGoodStatus.error().code);
 
     return putAtomically(tempPath(path), path, bytes, policy);
 }

@@ -371,16 +371,111 @@ private slots:
                 QCOMPARE(df.readDurable(kPath, jsonCheck, options).error().code, std::string(code));
                 QCOMPARE(mainIssue, QString::fromLatin1(mainMissing ? kErrNotFound : kErrCorrupt));
                 QVERIFY(!df.writeDurable(kPath, doc("a"), jsonCheck).ok());
-                QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
-                QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("a"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("b"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
                 fs.clearFailures();
                 QCOMPARE(fileOf(fs, kPath), doc("b"));
                 QCOMPARE(fileOf(fs, kLastGood), doc("newest"));
                 // Readable again: the normal rotation.
-                QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, UnreadableLastGood::Leave).ok());
+                QVERIFY(df.writeDurable(kPath, doc("c"), jsonCheck, std::nullopt, StuckLastGood::Leave).ok());
                 QCOMPARE(fileOf(fs, kLastGood), doc("b"));
             }
         }
+    }
+
+    // Phase 7 ruling 60: a last-good that cannot be brought up to date. Skip writes main all the same and says why; Refuse does not.
+    void stuckLastGoodIsSkippedOnlyWhenAsked_data() {
+        QTest::addColumn<QByteArray>("main");      // empty: missing
+        QTest::addColumn<QByteArray>("lastGood");  // empty: missing
+        QTest::addColumn<bool>("unreadable");
+        const QByteArray old = doc("old");
+        QTest::newRow("neither readable nor replaceable") << doc("main") << old << true;
+        QTest::newRow("readable, not replaceable") << doc("main") << old << false;
+        QTest::newRow("cannot be created") << doc("main") << QByteArray() << false;
+        QTest::newRow("unreadable beside a torn main") << kTorn << old << true;
+        QTest::newRow("unreadable beside a missing main") << QByteArray() << old << true;
+    }
+    void stuckLastGoodIsSkippedOnlyWhenAsked() {
+        QFETCH(QByteArray, main);
+        QFETCH(QByteArray, lastGood);
+        QFETCH(bool, unreadable);
+        for (const char* code : {kErrIo, kErrTransient}) {
+            for (const StuckLastGood mode : {StuckLastGood::Refuse, StuckLastGood::Skip, StuckLastGood::Leave}) {
+                MemoryFileOps fs;
+                if (!main.isEmpty()) fs.putDurable(kPath, main);
+                if (!lastGood.isEmpty()) fs.putDurable(kLastGood, lastGood);
+                if (unreadable) fs.injectFailure(Op::ReadAll, kLastGood, code, 100000);
+                fs.injectFailure(Op::Replace, kLastGood, code, 100000);
+                DurableFiles df(fs);
+                QString issue = QStringLiteral("untouched");
+                const common::Status s = df.writeDurable(kPath, doc("new"), jsonCheck, std::nullopt, mode, &issue);
+                const QString problem = df.lastGoodProblem(kPath);
+                QCOMPARE(problem, unreadable ? QString::fromLatin1(code) : QString());
+                fs.clearFailures();
+                QCOMPARE(fileOf(fs, kLastGood), lastGood.isEmpty() ? QByteArrayLiteral("<missing>") : lastGood);
+                if (mode == StuckLastGood::Refuse) {
+                    QVERIFY(!s.ok());
+                    QCOMPARE(s.error().code, std::string(code));
+                    QCOMPARE(fileOf(fs, kPath), main.isEmpty() ? QByteArrayLiteral("<missing>") : main);
+                    continue;
+                }
+                QVERIFY(s.ok());
+                QCOMPARE(issue, QString::fromLatin1(code));
+                QCOMPARE(fileOf(fs, kPath), doc("new"));
+                // It works again: the next save brings it up to date and the report is withdrawn.
+                QVERIFY(df.writeDurable(kPath, doc("newer"), jsonCheck, std::nullopt, mode, &issue).ok());
+                QCOMPARE(issue, QString());
+                QCOMPARE(fileOf(fs, kLastGood), doc("new"));
+            }
+        }
+    }
+
+    // An unreadable last-good that CAN be replaced is replaced (Skip), so a damaged copy heals with the next save.
+    void skipStillReplacesAnUnreadableLastGood() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.putDurable(kLastGood, doc("old"));
+        fs.injectFailure(Op::ReadAll, kLastGood, kErrIo, 1);
+        DurableFiles df(fs);
+        QString issue;
+        QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck, std::nullopt, StuckLastGood::Skip, &issue).ok());
+        QCOMPARE(issue, QString());
+        QCOMPARE(fileOf(fs, kLastGood), doc("main"));
+    }
+
+    // What Skip does not change: a main that cannot be read, and files of a newer version, are never written over.
+    void skipNeverOverridesTheOtherRefusals() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.injectFailure(Op::ReadAll, kPath, kErrIo, 1);
+        DurableFiles df(fs);
+        QString issue = QStringLiteral("untouched");
+        QCOMPARE(df.writeDurable(kPath, doc("new"), jsonCheck, std::nullopt, StuckLastGood::Skip, &issue).error().code, std::string(kErrIo));
+        QCOMPARE(issue, QStringLiteral("untouched"));
+        const QByteArray future = QByteArrayLiteral("{\"future\":true}");
+        fs.putDurable(kLastGood, future);
+        QVERIFY(fs.remove(kPath).ok());
+        QCOMPARE(df.writeDurable(kPath, doc("new"), jsonCheck, std::nullopt, StuckLastGood::Skip).error().code, std::string(kErrReadOnly));
+        QCOMPARE(fileOf(fs, kLastGood), future);
+    }
+
+    // A locked last-good does not eat the pauses main needs.
+    void stuckLastGoodLeavesMainItsRetries() {
+        MemoryFileOps fs;
+        fs.putDurable(kPath, doc("main"));
+        fs.putDurable(kLastGood, doc("old"));
+        fs.injectFailure(Op::ReadAll, kLastGood, kErrTransient, 100000);
+        fs.injectFailure(Op::Replace, kLastGood, kErrTransient, 100000);
+        fs.injectFailure(Op::Replace, kPath, kErrTransient, 1);
+        DurableFiles df(fs);
+        PauseBudget budget{250};
+        RetryPolicy policy;
+        policy.budget = &budget;
+        QVERIFY(df.writeDurable(kPath, doc("new"), jsonCheck, policy, StuckLastGood::Skip).ok());
+        int total = 0;
+        for (int ms : fs.pauses()) total += ms;
+        QVERIFY2(total <= 250, qPrintable(QString::number(total)));
+        QCOMPARE(budget.remainingMs, 250 - total);
     }
 
     // Phase 7: several calls can share one budget of pauses.

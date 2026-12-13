@@ -143,6 +143,30 @@ private slots:
         report("update", run(setup, op, [](MemoryFileOps& d, bool ok) { return checkOldOrNew(d, ok, oldConfig(), false, 0); }));
     }
 
+    // Ruling 60: the same change while last-good can be neither read nor replaced. Skipping it must not cost main its atomicity. The second
+    // half of the operation is the next start. After the reboot the old last-good can be read again: it must never win over main.
+    void updateWithAStuckLastGood() {
+        const Setup setup = [](MemoryFileOps& fs) {
+            fs.putDurable(kConfig, bytesOf(oldConfig()));
+            fs.putDurable(kConfig + QStringLiteral(".last-good"), bytesOf(namedConfig(QStringLiteral("أقدم"))));
+            Rig warm(fs, dayClock(0));
+            warm.store.load();
+            fs.injectFailure(MemoryFileOps::Op::ReadAll, kConfig + QStringLiteral(".last-good"), storage::kErrIo, 1000000);
+            fs.injectFailure(MemoryFileOps::Op::Replace, kConfig + QStringLiteral(".last-good"), storage::kErrIo, 1000000);
+        };
+        const Operation op = [](MemoryFileOps& fs) {
+            {
+                Rig rig(fs, dayClock(0));
+                rig.store.load();
+                if (!rig.store.update([](Config& c) { c = newConfig(); }).ok()) return false;
+            }
+            Rig again(fs, dayClock(0));
+            again.store.load();
+            return again.store.config() == newConfig() && !again.store.lastGoodIssue().isEmpty();
+        };
+        report("stuck-last-good", run(setup, op, [](MemoryFileOps& d, bool ok) { return checkOldOrNew(d, ok, oldConfig(), false, 0); }));
+    }
+
     // First change of a new day: load writes the daily backup, then the change is saved.
     void updateOnANewDay() {
         const Setup setup = [](MemoryFileOps& fs) {

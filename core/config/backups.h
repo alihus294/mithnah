@@ -9,12 +9,14 @@
 // "config":{...}}, written through DurableFiles (atomic, last-good kept).
 //
 // Phase 7 (N2): a slot whose file exists but cannot be read now is "unreadable", never "absent" or "damaged": it is not written over, and
-// scanDaily() reports it, because it may hold the newest backup.
+// scanDaily() reports it, because it may hold the newest backup. leaveAlone() keeps such slots untouched for the rest of a run even when
+// they can be read again (ruling 45).
 #pragma once
 
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
+#include <QVector>
 
 #include <functional>
 #include <optional>
@@ -41,6 +43,8 @@ struct BackupScan {
     std::optional<BackupRead> newest;  ///< the newest readable daily backup of a usable schema version
     bool unreadable = false;           ///< at least one backup exists and cannot be read now; it may be newer than `newest`
     QString errorCode;                 ///< why (storage code), when `unreadable`
+    QVector<int> unreadableSlots;      ///< which, when `unreadable`
+    bool found = false;                ///< at least one slot holds a file, whatever its state: this folder has been in use (ruling 61)
 };
 
 /// `retry` of every call: the caller's backoff; a save passes one with a PauseBudget so the backups share its 250 ms.
@@ -62,6 +66,9 @@ public:
     /// Reads every daily slot; `newest` is limited to backups whose config schemaVersion lies in [minVersion, maxVersion].
     BackupScan scanDaily(int minVersion, int maxVersion, const storage::RetryPolicy& retry = storage::RetryPolicy());
 
+    /// These daily slots are neither written nor counted as a backup of their day until the next call.
+    void leaveAlone(const QVector<int>& dailySlots) { leftAlone_ = dailySlots; }
+
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
@@ -75,6 +82,7 @@ private:
     storage::DurableFiles& files_;
     QString dir_;
     EnsureDir ensureDir_;
+    QVector<int> leftAlone_;
 };
 
 }  // namespace mithnah::config

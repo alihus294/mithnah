@@ -379,6 +379,51 @@ private slots:
         }
     }
 
+    // Phase 7 ruling 60, as in ConfigStore: a last-good that cannot be refreshed is reported and does not stop a save, after restarts too.
+    void stuckLastGoodNeverStopsASave() {
+        for (const bool unreadable : {true, false}) {
+            for (const char* errorCode : {storage::kErrTransient, storage::kErrIo}) {
+                Fixture f;
+                QVERIFY(f.store->load().ok());
+                QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:a"))).ok());
+                QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:b"))).ok());
+                QCOMPARE(f.store->lastGoodIssue(), QString());
+                const QString lastGood = kPath + QStringLiteral(".last-good");
+                if (unreadable) f.fs.injectFailure(Op::ReadAll, lastGood, errorCode, 100000);
+                f.fs.injectFailure(Op::Replace, lastGood, errorCode, 100000);
+                for (int start = 0; start < 2; ++start) {
+                    CustomStore again(*f.files, kPath);
+                    QVERIFY(again.load().ok());
+                    QCOMPARE(again.lastGoodIssue(), unreadable ? QString::fromLatin1(errorCode) : QString());
+                    QVERIFY(again.add(CustomTab::Duas, item(QStringLiteral("custom:c%1").arg(start))).ok());
+                    QCOMPARE(again.lastGoodIssue(), QString::fromLatin1(errorCode));
+                    QVERIFY(!again.readOnly());
+                }
+                f.fs.clearFailures();
+                CustomStore after(*f.files, kPath);
+                QVERIFY(after.load().ok());
+                QCOMPARE(after.items(CustomTab::Duas).size(), 4);
+                QVERIFY(after.remove(CustomTab::Duas, QStringLiteral("custom:a")).ok());
+                QCOMPARE(after.lastGoodIssue(), QString());
+            }
+        }
+    }
+
+    // The main file is gone, last-good is there: the texts come back. Both gone: nothing to restore from, an empty store.
+    void missingMainUsesLastGood() {
+        Fixture f;
+        QVERIFY(f.store->load().ok());
+        QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:a"))).ok());
+        QVERIFY(f.store->add(CustomTab::Duas, item(QStringLiteral("custom:b"))).ok());
+        QVERIFY(f.fs.remove(kPath).ok());
+        CustomStore again(*f.files, kPath);
+        QVERIFY(again.load().ok());
+        QCOMPARE(again.items(CustomTab::Duas).last().id, QStringLiteral("custom:a"));
+        QVERIFY(f.fs.remove(kPath + QStringLiteral(".last-good")).ok());
+        QVERIFY(again.load().ok());
+        QVERIFY(again.items(CustomTab::Duas).isEmpty() && !again.readOnly());
+    }
+
     // Power cut after every step of an add: after reboot the store holds the complete old or the complete new list.
     void powerCutDuringAdd() {
         int states = 0;

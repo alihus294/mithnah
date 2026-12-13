@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QLoggingCategory>
 #include <QSet>
 #include <QUuid>
 
@@ -17,6 +18,8 @@ namespace {
 
 const QString kStoreFormat = QStringLiteral("mithnah.custom-content-store");
 constexpr int kStoreSchema = 1;
+
+Q_LOGGING_CATEGORY(lcCustom, "mithnah.content")
 
 common::Error err(const char* code, const std::string& message) { return common::Error{code, message}; }
 
@@ -187,6 +190,7 @@ common::Status CustomStore::load() {
     readOnly_ = false;
     unreadable_ = false;
     for (QVector<CustomItem>& t : tabs_) t.clear();
+    lastGoodIssue_ = files_.lastGoodProblem(path_);
     common::Result<storage::DurableRead> r = files_.readDurable(path_, &CustomStore::judge);
     if (!r) {
         const std::string& code = r.error().code;
@@ -215,7 +219,10 @@ common::Status CustomStore::writable() const {
 }
 
 common::Status CustomStore::save(const std::array<QVector<CustomItem>, 3>& next) {
-    common::Status s = files_.writeDurable(path_, serialize(next), &CustomStore::judge);
+    // Skip is safe: nothing is saved unless load() read the file (writable()), so memory is the newest there is.
+    common::Status s = files_.writeDurable(path_, serialize(next), &CustomStore::judge, std::nullopt, storage::StuckLastGood::Skip,
+                                           &lastGoodIssue_);
+    if (!lastGoodIssue_.isEmpty()) qCWarning(lcCustom) << "event=custom.last_good result=stuck code=" << lastGoodIssue_;
     if (!s) return s;
     tabs_ = next;
     return common::Status::success();
