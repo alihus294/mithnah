@@ -33,10 +33,18 @@ def http(h):
 
     def status(name, raw, want):
         got, body = h.http(raw if isinstance(raw, bytes) else raw.encode("latin-1"), new_ip())
-        check("http " + name, got in (want if isinstance(want, tuple) else (want,)), "got %s" % got)
+        check("http " + name, got in (want if isinstance(want, tuple) else (want,)), "got %s, %s" % (got, h.http_end))
         return body
 
     body = status("index", get + "\r\n", 200)
+
+    # Every page whole, and none cut off by the server's close (CI 49048328870: some answers of 0 bytes on Windows).
+    cut = []
+    for i in range(400):
+        got, page = h.http((get + "\r\n").encode(), new_ip() if i % 20 == 0 else "127.1.0.1")
+        if got != 200 or page != body:
+            cut.append("page %d: %s, %s" % (i, got, h.http_end))
+    check("400 pages, each one whole (%d bytes)" % len(body), not cut and body.lower().rstrip().endswith(b"</html>"), "%d cut: %s" % (len(cut), cut[:5]))
     check("csp", b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://127.0.0.1:%d; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n" % h.port in body)
     check("no bare ws: in csp", body.split(b"\r\n\r\n")[0].count(b"ws:") == 1)  # the one above, with its address
     head = status("head", get.replace("GET", "HEAD") + "\r\n", 200)
@@ -307,7 +315,7 @@ def main():
             for group in groups:
                 start = time.time()
                 group(h)
-                check("alive after " + group.__name__, h.p.poll() is None and h.http(("GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % h.port).encode(), new_ip())[0] == 200)
+                check("alive after " + group.__name__, h.p.poll() is None and h.http(("GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % h.port).encode(), new_ip())[0] == 200, h.http_end)
                 print("%-10s %.1f s" % (group.__name__, time.time() - start), flush=True)
                 h.cmd("pairing.close")
         except (OSError, TypeError, AssertionError) as e:  # TypeError: an answer was None because the connection had ended

@@ -29,9 +29,10 @@ Connection::Connection(ConnectionId id, QTcpSocket* socket, ConnectionHost& host
     connect(socket, &QTcpSocket::disconnected, this, &Connection::onDisconnected);
     deadline_.start(limits.headTimeoutMs);
     // Data or a disconnect may have arrived before the signals were connected; look once from the event loop, when the server has
-    // finished registering this connection.
+    // finished registering this connection. Only if nothing has happened yet: where the request was read before this turn (Windows), the
+    // answer is on its way and the socket is closing, which must not be taken for a phone that left.
     QTimer::singleShot(0, this, [this] {
-        if (closing_) return;
+        if (closing_ || phase_ != Phase::Head) return;
         if (socket_ == nullptr || socket_->state() != QAbstractSocket::ConnectedState) onDisconnected();
         else if (socket_->bytesAvailable() > 0) onHeadReadable();
     });

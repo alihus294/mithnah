@@ -109,18 +109,19 @@ class Host:
         return ("GET %s HTTP/1.1\r\n" % path + "".join("%s: %s\r\n" % kv for kv in h.items() if kv[1] is not None) + "\r\n").encode()
 
     def http(self, raw, ip="127.0.0.1", timeout=10):
-        """(status, bytes) for raw request bytes; status None when the server just closed."""
+        """(status, bytes) for raw request bytes; status None when the server just closed. `http_end`: how the last request ended."""
         s = self.tcp(ip, timeout)
+        out = b""
         try:
             s.sendall(raw)
-            out = b""
             while True:
                 c = s.recv(65536)
                 if not c:
+                    self.http_end = "closed after %d bytes" % len(out)
                     break
                 out += c
-        except (ConnectionError, socket.timeout):
-            pass
+        except (ConnectionError, socket.timeout) as e:
+            self.http_end = "%r after %d bytes" % (e, len(out))
         finally:
             s.close()
         first = out.split(b"\r\n", 1)[0].split(b" ")

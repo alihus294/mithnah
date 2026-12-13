@@ -1,6 +1,7 @@
 # Tests of the phone remote server (work order 5A). Added by remote/server/CMakeLists.txt when MITHNAH_BUILD_TESTS is on.
 mithnah_add_unit_test(test_remote_protocol LIBRARIES mithnah_remote_server)
 mithnah_add_unit_test(test_remote_units LIBRARIES mithnah_remote_server)
+mithnah_add_unit_test(test_remote_connection LIBRARIES mithnah_remote_server)
 mithnah_add_unit_test(test_remote_server LIBRARIES mithnah_remote_testkit TIMEOUT 240)
 
 # Raw sockets against the testhost executable: broken HTTP, broken frames, slow clients, floods (README S15). Python, standard library only.
