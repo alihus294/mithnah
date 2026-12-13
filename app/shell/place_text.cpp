@@ -33,7 +33,7 @@ QString zoneLine(const QString& zoneId, const QString& tzDir, common::UtcMs now)
 
 QString coordinatesText(double lat, double lng) {
     auto one = [](double v) { return text::toArabicIndic(QString::number(v, 'f', 4)).replace(QLatin1Char('.'), QChar(0x066B)); };
-    return one(lat) + QStringLiteral("، ") + one(lng);
+    return QStringLiteral("العرض ") + one(lat) + QStringLiteral("، الطول ") + one(lng);
 }
 
 QString countryNameAr(const QString& isoCode) {

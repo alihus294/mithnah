@@ -61,9 +61,9 @@ private slots:
 
     void coordinatesUseArabicDigitsAndTheArabicComma() {
         const QString s = place::coordinatesText(32.0256, 44.3269);
-        QCOMPARE(s, QStringLiteral("٣٢٫٠٢٥٦، ٤٤٫٣٢٦٩"));
+        QCOMPARE(s, QStringLiteral("العرض ٣٢٫٠٢٥٦، الطول ٤٤٫٣٢٦٩"));
         QVERIFY(!s.contains(QLatin1Char(',')));   // the comma between the two numbers is the Arabic one
-        QCOMPARE(place::coordinatesText(-33.8688, -70.5), QStringLiteral("-٣٣٫٨٦٨٨، -٧٠٫٥٠٠٠"));
+        QCOMPARE(place::coordinatesText(-33.8688, -70.5), QStringLiteral("العرض -٣٣٫٨٦٨٨، الطول -٧٠٫٥٠٠٠"));
     }
 };
 
