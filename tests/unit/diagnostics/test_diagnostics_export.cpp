@@ -135,6 +135,9 @@ private slots:
         QVERIFY(sys.contains("os_offset_seconds=10800"));
         QVERIFY(sys.contains("log_files=2"));
         QVERIFY(slurp(res.folder + QStringLiteral("/README.txt")).contains("Give it to support"));
+        // ruling 155: the PIN has one name for the operator
+        QVERIFY(QString::fromUtf8(slurp(res.folder + QStringLiteral("/README.txt"))).contains(QStringLiteral("الرقم السري")));
+        QVERIFY(!QString::fromUtf8(slurp(res.folder + QStringLiteral("/README.txt"))).contains(QStringLiteral("الرمز السري")));
     }
 
     void secondExportInTheSameSecondGetsASuffix() {
