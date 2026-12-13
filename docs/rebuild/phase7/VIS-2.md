@@ -24,3 +24,11 @@ Not checked:
 - The scrolled-off parts of the settings and help screens.
 - Contrast ratios (measured numerically).
 - The live app and the code's focus logic beyond confirm_overlay.cpp line 18 and the golden test.
+
+ACCEPTED. All three returned items are fixed at 15e967d.
+
+- `help-full-settings-open-1280x720-middle.png`: Enter and the space bar now each have their own cap, and nothing wraps. There is no label next to the space-bar cap, which is a cosmetic gap and not worth returning for.
+- `settings-time-warning.png`: both fix steps are visible at 1280x720. The scrollbar is shown, and the gold mark is only on the focused «لا، غير صحيحين».
+- `settings-advanced.png`: the gold mark is only on the focused first row. The selected tab is teal only.
+
+Nothing else was checked.
