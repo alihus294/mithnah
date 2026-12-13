@@ -593,20 +593,30 @@ private slots:
         QCOMPARE(o->error(), str(Str::ErrLat));   // a plain mistyped number keeps the old message
     }
 
-    // The profile gate (tests/unit/config/test_config_profiles.cpp, kVisibleShortcutRows) is told how many rows the screen shows without scrolling.
-    // This pins what the screen really does at 1280x720, so a change of layout shows up here and the gate's constant is set from a measurement.
-    void theScreenShowsTheRowsTheProfileGateIsTold() {
+    // Ruling 199: whatever the profile lists, at 1280x720 the search box and the first row of the village tiles (which holds the profile's
+    // default place) are seen without scrolling. A profile without places shows the first row of the city list instead.
+    void theSearchBoxAndTheFirstRowOfTilesAreVisibleAt1280x720() {
         OnboardingFixture f;
         f.keepTiles = true;
         f.startAll();
         LocationOverlay* o = f.firstRun();
         QCOMPARE(f.win().size(), QSize(1280, 720));
+        QCOMPARE(o->stage(), Stage::Search);
+        QVERIFY(o->queryEdit()->isVisible());
+        QVERIFY(o->rect().contains(o->queryEdit()->geometry()));
+        QVERIFY(o->visibleRows() >= 1);
+        QVERIFY(!o->items().isEmpty());
         if (o->tiles()) {
-            QCOMPARE(o->tileColumns(), 5);
-            QCOMPARE(o->visibleRows(), 2);   // 10 tiles without scrolling
+            const config::RegionProfile& r = config::buildRegion();
+            const int cols = o->tileColumns();
+            QVERIFY(cols >= 2);
+            int at = -1;
+            for (int i = 0; i < o->items().size(); ++i)
+                if (o->items()[i].cityId == r.cityId) { at = i; break; }
+            QVERIFY2(at >= 0, "the profile's default place is among the tiles");
+            QVERIFY2(at < cols * o->visibleRows(), "the default place is in the rows seen without scrolling");
+            QVERIFY2(at < cols, "the default place is in the first row");
         }
-        o->showOtherCities();
-        QCOMPARE(o->visibleRows(), 2);      // the 16 shortcut cities: two rows (each row is a line of 40 px text plus its padding)
     }
 
     void manualCoordinatesValidateThenWriteOnce() {
