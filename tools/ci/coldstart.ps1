@@ -52,7 +52,11 @@
                 printed; it fails only when the MEDIAN of the per-pair differences (launcher - control; the lower middle value for an even count, as everywhere in this script) exceeds -SplashMedianAlarmMs (1000 ms). The 300 ms
                 per-pair limit of ruling 3 is withdrawn. A control that is missing or never painted still fails (no differential, no alarm). The ABSOLUTE cold
                 splash figures (launcher and control) are REPORTED, not gated.
- Splash states: pass | fail | cold_not_achieved | not_measured (| not_set for the size cap).
+ RULING 72 (noisy runners) for BOTH cold differentials (gate_phase and gate_splash): a runner is NOISY when the control's cold median entry-to-first-paint is above
+ -NoisyControlMs (1000 ms; exactly 1000 is quiet). Quiet: a median over the limit fails (unchanged). Noisy: it fails only when the launcher is also slower in at least
+ -NoisySlowerPairs (8) of the 10 pairs; otherwise the state is "inconclusive": a ::warning::, all pairs printed, exit 0, and "conclusive": false in coldstart.json (the
+ final SHA needs a conclusive pass: state "pass", which on a noisy runner means a median at or below the limit). Warm limits, size and imports stay absolute.
+ Splash states: pass | fail | inconclusive | cold_not_achieved | not_measured (| not_set for the size cap).
    not_measured   no splash window was seen at all (a warning; -RequireSplash turns it into a fail), or for gate_phase the launcher wrote no phases.
    fail           a launcher or control run never painted; the control is missing (-ControlExe absent); a limit is exceeded. Over-limit fails WITHOUT purge
                   proof (a launch that was not cold cannot be slower than a true cold one).
@@ -81,6 +85,8 @@ param(
   [int]$SplashMedianAlarmMs = 1000,
   [int]$PhaseGateMs = 100,
   [int]$WarmSplashGateMs = 100,
+  [int]$NoisyControlMs = 1000,
+  [int]$NoisySlowerPairs = 8,
   [int64]$LauncherSizeBaselineBytes = 460800,
   [double]$LauncherSizeGrowth = 1.25,
   [int]$SplashRuns = 10,
@@ -226,6 +232,21 @@ function Get-LauncherGate($Static, [int64]$Baseline, [double]$Growth, $Allow, [b
     imports = @($Static.imports); delay_imports = @($Static.delay_imports); imports_beyond_allowlist = $bad; allowlist = $allowed }
 }
 
+# Ruling 72: a NOISY runner is one where the control program itself (the smallest possible program) takes more than $NoisyControlMs ms cold, wWinMain entry to first
+# paint (its splash_painted_ms - main_entry_ms; when the control wrote no phases, process start to first paint). There the two cold differentials (the phase gate
+# of ruling 55 and the alarm of ruling 40) fail only when the median is over the limit AND the launcher is slower in at least $NoisySlowerPairs of the pairs;
+# a median over the limit with fewer slower pairs is "inconclusive" (a warning, all pairs printed, exit 0, state "inconclusive" in coldstart.json).
+function Get-NoisyRunner($Splash) {
+  $cs = @(); $abs = @()
+  foreach ($pr in @($Splash.pairs)) {
+    if ($pr -and $pr.control) {
+      $sp = Get-PhaseSpan $pr.control; if ($null -ne $sp) { $cs += $sp }
+      if ($null -ne $pr.control.first_paint_ms_outside) { $abs += [int]$pr.control.first_paint_ms_outside }
+    }
+  }
+  if ($cs.Count) { $m = Get-Median $cs; $basis = 'entry to first paint' } else { $m = Get-Median $abs; $basis = 'process start to first paint' }
+  return [ordered]@{ noisy = ($null -ne $m -and $m -gt $NoisyControlMs); control_cold_median_ms = $m; basis = $basis; floor_ms = $NoisyControlMs; min_slower_pairs = $NoisySlowerPairs }
+}
 # Ruling 40: the differential is an alarm. 10 cold pairs (launcher, control), every pair listed; fails only when the MEDIAN difference exceeds Limit.
 function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   $metric = ('alarm: median over the cold pairs of (launcher splash - control splash) <= {0} ms; every pair printed; absolute figures reported, not gated' -f $Limit)
@@ -258,6 +279,8 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   $why = @($why | Where-Object { $_ })
   $controlMeasured = [bool]$Splash.control_measured
   $medDelta = Get-Median $deltas
+  $noisy = Get-NoisyRunner $Splash
+  $slowerPairs = @($deltas | Where-Object { $_ -gt 0 }).Count
   $reason = $null
   if (-not $controlMeasured) {
     $state = 'fail'
@@ -266,7 +289,12 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   elseif ($ctlUnpainted.Count) { $state = 'fail'; $reason = ('the control never painted in pair(s) {0}: the differential cannot be computed, so this is not a pass' -f ($ctlUnpainted -join ', ')) }
   elseif ($launcherUnpainted.Count) { $state = 'fail'; $reason = ('the launcher splash never painted in pair(s) {0}' -f ($launcherUnpainted -join ', ')) }
   elseif ($null -eq $medDelta) { $state = 'fail'; $reason = 'no pair gave a difference' }
-  elseif ($medDelta -gt $Limit) { $state = 'fail'; $reason = ('the median difference launcher - control is {0} ms over {1} pairs, above the alarm limit {2} ms' -f $medDelta, $deltas.Count, $Limit) }
+  elseif ($medDelta -gt $Limit -and (-not $noisy.noisy -or $slowerPairs -ge $NoisySlowerPairs)) {
+    $state = 'fail'; $reason = ('the median difference launcher - control is {0} ms over {1} pairs, above the alarm limit {2} ms{3}' -f $medDelta, $deltas.Count, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slowerPairs, $deltas.Count, $NoisySlowerPairs) } else { '' }))
+  }
+  elseif ($medDelta -gt $Limit) {
+    $state = 'inconclusive'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the median difference is {3} ms, above the alarm limit {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so this proves nothing either way' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDelta, $Limit, $slowerPairs, $deltas.Count, $NoisySlowerPairs)
+  }
   elseif ($why.Count) { $state = 'cold_not_achieved' }
   else { $state = 'pass' }
   $maxDelta = $null; if ($deltas.Count) { $maxDelta = ($deltas | Measure-Object -Maximum).Maximum }
@@ -275,7 +303,8 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $Require; metric = $metric; reason = $reason
     control_measured = $controlMeasured; pairs = $detail; pair_count = $deltas.Count; median_delta_ms = $medDelta; max_delta_ms = $maxDelta
     launcher_cold_median_ms = (Get-Median $lms); launcher_cold_max_ms = $lmax; control_cold_median_ms = (Get-Median $cms); control_cold_max_ms = $cmax
-    pairs_with_different_methods = $mismatch
+    pairs_with_different_methods = $mismatch; noisy_runner = $noisy.noisy; control_cold_median_for_noise_ms = $noisy.control_cold_median_ms; slower_pairs = $slowerPairs
+    conclusive = ($state -eq 'pass' -or $state -eq 'fail')
     purge_proven = ($why.Count -eq 0); not_proven_because = $why }
 }
 
@@ -319,7 +348,7 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
   $pairs = @($Splash.pairs | Where-Object { $_ -ne $null })
   $warm = @(@($Splash.warm_controls) | Where-Object { $_ -ne $null })
   $diffs = @(); $lSpan = @(); $cSpan = @(); $toWindowL = @(); $toPaintL = @(); $toWindowC = @(); $toPaintC = @()
-  $missL = @(); $missC = @(); $coldRuns = @(); $ctlRuns = @()
+  $missL = @(); $missC = @(); $coldRuns = @(); $ctlRuns = @(); $pairDetail = @()
   foreach ($pr in $pairs) {
     $l = $pr.launcher; $c = $pr.control
     if ($l) { $coldRuns += $l }
@@ -328,10 +357,12 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
     if ($null -ne $ls) { $lSpan += $ls; if ($null -ne $l.window_created_ms) { $toWindowL += ([int]$l.window_created_ms - [int]$l.main_entry_ms); $toPaintL += ([int]$l.splash_painted_ms - [int]$l.window_created_ms) } } else { $missL += $pr.index }
     if ($null -ne $cs) { $cSpan += $cs; if ($null -ne $c.window_created_ms) { $toWindowC += ([int]$c.window_created_ms - [int]$c.main_entry_ms); $toPaintC += ([int]$c.splash_painted_ms - [int]$c.window_created_ms) } } else { $missC += $pr.index }
     if ($null -ne $ls -and $null -ne $cs) { $diffs += ($ls - $cs) }
+    $pairDetail += [ordered]@{ index = $pr.index; order = $pr.order; launcher_ms = $ls; control_ms = $cs; delta_ms = $(if ($null -ne $ls -and $null -ne $cs) { $ls - $cs } else { $null }) }
   }
   $warmSpan = @(); $missW = @()
   foreach ($r in $warm) { $ph = Get-PhaseSpan $r; if ($null -ne $ph) { $warmSpan += $ph } else { $missW += $r.tag } }
   $expected = $pairs.Count
+  $noisy = Get-NoisyRunner $Splash
   $complete = $diffs.Count
   $got = ('{0} of {1} cold pairs complete (launcher keys missing in pair(s) [{2}], control keys missing in pair(s) [{3}]); warm runs without keys [{4}]' -f $complete, $expected, ($missL -join ', '), ($missC -join ', '), ($missW -join ', '))
   if ($complete -eq 0 -and $warmSpan.Count -eq 0) {
@@ -342,19 +373,26 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
   $why = @(Get-PurgeProblems $coldRuns 'launcher') + @(Get-PurgeProblems $ctlRuns 'control')
   $why = @($why | Where-Object { $_ })
   $medDiff = Get-Median $diffs
+  $slower = @($diffs | Where-Object { $_ -gt 0 }).Count
   $wmax = $null; if ($warmSpan.Count) { $wmax = ($warmSpan | Measure-Object -Maximum).Maximum }
   $reason = $null
   if ($complete -lt $expected -or $missW.Count) {
     $state = 'fail'; $reason = ('phase keys missing: ' + $got + ' - the launcher and the control write them on every run')
   }
-  elseif ($medDiff -gt $Limit) { $state = 'fail'; $reason = ('the cold median of (launcher - control) from wWinMain entry to the first paint is {0} ms over {1} pairs, above {2} ms' -f $medDiff, $complete, $Limit) }
   elseif ($wmax -gt $Limit) { $state = 'fail'; $reason = ('the slowest warm launcher run takes {0} ms from wWinMain entry to the first paint, above {1} ms (runs: {2})' -f $wmax, $Limit, ($warmSpan -join ', ')) }
+  elseif ($medDiff -gt $Limit -and (-not $noisy.noisy -or $slower -ge $NoisySlowerPairs)) {
+    $state = 'fail'; $reason = ('the cold median of (launcher - control) from wWinMain entry to the first paint is {0} ms over {1} pairs, above {2} ms{3}' -f $medDiff, $complete, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slower, $complete, $NoisySlowerPairs) } else { '' }))
+  }
+  elseif ($medDiff -gt $Limit) {
+    $state = 'inconclusive'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the cold median of (launcher - control) is {3} ms, above {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so the cold phase gate proves nothing either way; it does not count as the conclusive pass' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDiff, $Limit, $slower, $complete, $NoisySlowerPairs)
+  }
   elseif ($why.Count) { $state = 'cold_not_achieved' }
   else { $state = 'pass' }
   $lmax = $null; if ($lSpan.Count) { $lmax = ($lSpan | Measure-Object -Maximum).Maximum }
   $cmax = $null; if ($cSpan.Count) { $cmax = ($cSpan | Measure-Object -Maximum).Maximum }
   $dmax = $null; if ($diffs.Count) { $dmax = ($diffs | Measure-Object -Maximum).Maximum }
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $RequirePhases; metric = $metric; reason = $reason
+    noisy_runner = $noisy.noisy; control_cold_median_for_noise_ms = $noisy.control_cold_median_ms; slower_pairs = $slower; conclusive = ($state -eq 'pass' -or $state -eq 'fail'); pairs = $pairDetail
     cold_pairs_complete = $complete; cold_pairs_measured = $expected; cold_median_diff_ms = $medDiff; cold_max_diff_ms = $dmax
     launcher_cold_median_ms = (Get-Median $lSpan); launcher_cold_max_ms = $lmax; control_cold_median_ms = (Get-Median $cSpan); control_cold_max_ms = $cmax
     warm_max_ms = $wmax; warm_median_ms = (Get-Median $warmSpan); warm_runs_ms = $warmSpan
@@ -410,6 +448,10 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
       if ($gs.reason -and $gs.Contains('control_measured')) { Write-Host ("SPLASH ALARM: FAIL - {0}" -f $gs.reason) }
       else { Write-Host ("SPLASH ALARM: FAIL - {0} (-RequireSplash is set)" -f $gs.reason) }
     }
+    'inconclusive' {
+      Write-Host ("SPLASH ALARM: INCONCLUSIVE - {0}" -f $gs.reason)
+      Write-Host "::warning title=splash alarm::inconclusive on a noisy runner (not a failure, and not a conclusive pass): see the pairs above"
+    }
     'cold_not_achieved' {
       Write-Host ("SPLASH ALARM: COLD NOT ACHIEVED - median difference {0} ms is within {1} ms, but the file-cache purge was NOT proven for the splash runs (not a pass, not a fail)" -f $gs.median_delta_ms, $gs.limit_ms)
       foreach ($w in @($gs.not_proven_because)) { Write-Host ("  splash: {0}" -f $w) }
@@ -431,11 +473,19 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
   if ($gp.Contains('launcher_cold_max_ms')) {
     Write-Host ("PHASES (reported, not gated): entry to first paint, cold launcher median {0} / max {1} ms, cold control median {2} / max {3} ms; launcher entry to window {4} ms, window to paint {5} ms (control {6} / {7} ms)" -f $gp.launcher_cold_median_ms, $gp.launcher_cold_max_ms, $gp.control_cold_median_ms, $gp.control_cold_max_ms, $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms)
   }
+  if ($gp.Contains('pairs')) {
+    Write-Host ("PHASE PAIRS (entry to first paint, launcher - control; runner {0}: control cold median {1} ms; launcher slower in {2} of {3} pairs):" -f $(if ($gp.noisy_runner) { 'NOISY' } else { 'quiet' }), $gp.control_cold_median_for_noise_ms, $gp.slower_pairs, @($gp.pairs).Count)
+    foreach ($d in @($gp.pairs)) { Write-Host ("  pair {0} ({1}): launcher {2} ms, control {3} ms, difference {4} ms" -f $d.index, $d.order, $d.launcher_ms, $d.control_ms, $d.delta_ms) }
+  }
   switch ($gp.state) {
     'pass' { Write-Host ("PHASE GATE: PASS - cold median (launcher - control) entry to first paint = {0} ms over {1} pairs (limit {2} ms; slowest pair {3} ms); warm launcher slowest run {4} ms (limit {2} ms); purge proven" -f $gp.cold_median_diff_ms, $gp.cold_pairs_complete, $gp.limit_ms, $gp.cold_max_diff_ms, $gp.warm_max_ms) }
     'fail' {
       Write-Host ("PHASE GATE: FAIL - {0}{1}" -f $gp.reason, $(if ($gp.require -and $gp.reason -match 'no main_entry|no splash|wrote no') { ' (-RequireLauncherPhases is set)' } else { '' }))
       if ($gp.Contains('launcher_cold_max_ms')) { Write-Host ("  per-phase split for the director (ruling 41): launcher entry to window {0} ms, window to paint {1} ms; control {2} / {3} ms (medians over the cold pairs)" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms) }
+    }
+    'inconclusive' {
+      Write-Host ("PHASE GATE: INCONCLUSIVE - {0}" -f $gp.reason)
+      Write-Host "::warning title=phase gate::inconclusive on a noisy runner (not a failure, and not the conclusive pass the final SHA needs): see the pairs above"
     }
     'cold_not_achieved' {
       Write-Host ("PHASE GATE: COLD NOT ACHIEVED - cold median difference {0} ms and warm slowest {1} ms are within {2} ms, but the purge was NOT proven (not a pass, not a fail)" -f $gp.cold_median_diff_ms, $gp.warm_max_ms, $gp.limit_ms)

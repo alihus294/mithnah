@@ -79,6 +79,16 @@ function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$Tim
   if ((Has 'phase-both-slow') -and $cold) { $phase = 350 }
   if ((Has 'phase-majority') -and $cold -and -not $ctl -and $i -le 6) { $phase = 250 }
   if ((Has 'phase-slow-warm') -and -not $cold -and -not $ctl) { $phase = 350 }
+  # noisy runners (ruling 72): nz<C>s<K> = the control takes C ms entry to paint cold; the launcher is 150 ms slower than it in pairs 1..K and 50 ms faster in the rest.
+  # sp<K> = the launcher's process-start-to-paint is 1700 ms slower than the control's in pairs 1..K and equal to it in the rest (the ruling-40 alarm).
+  foreach ($t in $script:Tokens) {
+    if ($cold -and $t -match '^nz(\d+)s(\d+)$') {
+      $c = [int]$Matches[1]; $k = [int]$Matches[2]
+      $phase = $c; $ms = $ms + $c
+      if (-not $ctl) { $d = if ($i -le $k) { 150 } else { -50 }; $phase = $c + $d; $ms = $ms + $d }
+    }
+    if ($cold -and -not $ctl -and $t -match '^sp(\d+)$') { if ($i -le [int]$Matches[1]) { $ms = $ms + 1500 } else { $ms = $ms - 200 } }
+  }
   $entry = $ms - $phase; $window = $ms - 20
   if (-not $ctl -and ((Has 'phases-none') -or ((Has 'phases-partial') -and ($i % 2 -eq 0)))) { $entry = $null; $window = $null }
   if (-not $ctl -and (Has 'splash-none')) { $ms = $null; $entry = $null; $window = $null }

@@ -189,6 +189,37 @@ Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'control keys missing in pair\(
 $r = Measure-Scenario 'ctl-phases-none' $false $true
 Assert ($r.json.gate_phase.state -eq 'fail' -and $r.gateExit -eq 1) 'with -RequireLauncherPhases: fail too'
 
+Write-Host "noisy runner (ruling 72): the control takes 1500 ms entry to paint cold; 7 of 10 pairs slower -> inconclusive, 8 -> fail"
+$r = Measure-Scenario 'nz1500s7'
+Assert ($r.json.gate_phase.noisy_runner -eq $true -and $r.json.gate_phase.cold_median_diff_ms -eq 150 -and $r.json.gate_phase.slower_pairs -eq 7) 'noisy runner, median 150 ms, 7 slower pairs'
+Assert ($r.json.gate_phase.state -eq 'inconclusive' -and $r.json.gate_phase.conclusive -eq $false -and $r.json.gate_phase.pass -eq $false) 'state = inconclusive, conclusive = false, not a pass'
+Assert ($r.gateExit -eq 0 -and $r.gateLog -match 'PHASE GATE: INCONCLUSIVE' -and $r.gateLog -match '::warning title=phase gate::inconclusive' -and $r.gateLog -notmatch 'PHASE GATE: (PASS|FAIL)') '-Gate exits 0 with a warning, never PASS'
+Assert ((@([regex]::Matches($r.gateLog, '  pair \d+ \((launcher|control)-first\): launcher \d+ ms, control \d+ ms, difference -?\d+ ms')).Count) -eq 20) 'all 10 pairs are printed for the splash alarm AND all 10 for the phase gate'
+$r = Measure-Scenario 'nz1500s8'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.json.gate_phase.slower_pairs -eq 8 -and $r.json.gate_phase.cold_median_diff_ms -eq 150) '8 slower pairs: fail'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'noisy runner: the launcher is slower in 8 of 10 pairs') '-Gate exits 1 and says why'
+$r = Measure-Scenario 'nz1500s0'
+Assert ($r.json.gate_phase.state -eq 'pass' -and $r.json.gate_phase.conclusive -eq $true -and $r.json.gate_phase.cold_median_diff_ms -eq -50) 'noisy runner, median -50: a conclusive pass (noisy branch with median <= 100)'
+Write-Host "the edge at 1000 ms: control exactly 1000 is a QUIET runner (7 slower pairs still fail), 1001 is noisy (inconclusive)"
+$r = Measure-Scenario 'nz1000s7'
+Assert ($r.json.gate_phase.noisy_runner -eq $false -and $r.json.gate_phase.state -eq 'fail') 'control 1000 ms: quiet, median 150 -> fail with only 7 slower pairs'
+$r = Measure-Scenario 'nz1001s7'
+Assert ($r.json.gate_phase.noisy_runner -eq $true -and $r.json.gate_phase.state -eq 'inconclusive') 'control 1001 ms: noisy, 7 slower pairs -> inconclusive'
+Write-Host "noisy runner and the warm limit: absolute on every runner"
+$r = Measure-Scenario 'nz1500s0,phase-slow-warm'
+Assert ($r.json.gate_phase.state -eq 'fail' -and $r.gateExit -eq 1) 'a slow warm run fails on a noisy runner too'
+
+Write-Host "ruling 40 alarm on a noisy runner (needs 8 of 10 slower pairs to fail)"
+$r = Measure-Scenario 'nz1500s0,sp6'
+Assert ($r.json.gate_splash.median_delta_ms -ge 1000 -and $r.json.gate_splash.slower_pairs -eq 6 -and $r.json.gate_splash.state -eq 'inconclusive' -and $r.json.gate_splash.conclusive -eq $false) 'median over 1000 ms, 6 slower pairs: inconclusive'
+Assert ($r.gateLog -match 'SPLASH ALARM: INCONCLUSIVE' -and $r.gateLog -match '::warning title=splash alarm::inconclusive' -and $r.gateExit -eq 0) 'warning, exit 0'
+$r = Measure-Scenario 'nz1500s0,sp8'
+Assert ($r.json.gate_splash.state -eq 'fail' -and $r.json.gate_splash.slower_pairs -eq 8) '8 slower pairs: fail'
+$r = Measure-Scenario 'sp8'
+Assert ($r.json.gate_splash.state -eq 'fail' -and $r.json.gate_splash.noisy_runner -eq $false) 'quiet runner: the median alone fails (unchanged)'
+$r = Measure-Scenario 'sp6'
+Assert ($r.json.gate_splash.state -eq 'fail') 'quiet runner, 6 slower pairs: the median alone fails (unchanged)'
+
 Write-Host "scenario warmsplash-slow / warmsplash-onerun (warm launcher splash: the SLOWEST run must be <= 100 ms)"
 $r = Measure-Scenario 'warmsplash-slow'
 Assert ($r.json.gate_splash_warm.state -eq 'fail' -and $r.json.gate_splash_warm.warm_max_ms -eq 150 -and $r.gateExit -eq 1 -and $r.gateLog -match 'WARM SPLASH GATE: FAIL') 'all warm runs 150 ms: fail'
