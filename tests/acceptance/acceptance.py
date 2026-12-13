@@ -877,6 +877,10 @@ def step_screens(ctx, st):
 
     # 3. the overlays, by their keys, 1280x720, the window's own pixels
     VK = {"help": 0x70, "settings": 0x72, "library": 0x73, "tracker": 0x74}
+    # The no-firewall stage (before this one in the same job) leaves the installer's own record, firewall=skipped: with it the pairing screen opens but the
+    # app starts no phone server and writes no pairing file (CI 49101500530: the screen was on the wall, the file never came). Ruling 136: a run that
+    # needs the server writes firewall=ok, like the installer does when its step succeeds.
+    install_info.set_firewall(ctx.inst, "ok")
 
     def run_wall(data, label):
         proc = start_launcher(ctx, ctx.inst, data, SHOT_SIZE + ctx.caps.test_args())

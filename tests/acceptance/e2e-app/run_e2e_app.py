@@ -49,6 +49,11 @@ def main():
     data = tempfile.mkdtemp(prefix="e2e-app-")
     seed.write(data)
     env = dict(os.environ)
+    # A build tree has no <folder of the exe>/content (only the staged tree does): without zone rules the app has no time source, and the phone server
+    # (which needs one) never starts, so no pairing file is ever written even though the screen opens (CI 49101500530). The source tree's content/
+    # holds the same data/ and tz/ the stage copies.
+    env.setdefault("MITHNAH_CONTENT_DIR", os.path.abspath(os.path.join(HERE, "..", "..", "..", "content")))
+    print("content dir for the app: %s" % env["MITHNAH_CONTENT_DIR"])
     if not env.get("DISPLAY"):
         print("no DISPLAY: run this under xvfb-run (the pairing screen is opened with xdotool)")
         return 1
@@ -58,6 +63,9 @@ def main():
         pf = caps.pairing_file(data)
         if not pairing_ui.open_pairing_x11(proc.pid, pf):
             print("the pairing screen could not be opened with xdotool (app alive: %s)" % (proc.poll() is None))
+            shot = shutil.which("import")          # ImageMagick: what the virtual screen shows (a screen the keys never reached, a screen that opened without the file)
+            if shot:
+                subprocess.run([shot, "-window", "root", os.path.join(a.out, "screen-at-failure.png")], env=env, timeout=30)
             try:
                 with open(os.path.join(a.out, "app.log"), encoding="utf-8", errors="replace") as f:
                     print("app.log (tail):\n" + "".join(f.readlines()[-30:]))
