@@ -9,3 +9,4 @@ mithnah_add_unit_test(test_security_secrets_store_two_step SOURCES test_security
 target_compile_definitions(test_security_secrets_store_two_step PRIVATE MITHNAH_TWO_STEP_PIN_CHECK)
 mithnah_add_unit_test(test_security_pin_check)
 mithnah_add_unit_test(test_security_no_leak TIMEOUT 120)
+mithnah_add_unit_test(test_security_pin_worker TIMEOUT 120)   # ruling 108: the app's PIN work on a worker thread

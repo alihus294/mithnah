@@ -47,6 +47,16 @@
 //   TryAgain whatever `matched` says: nothing is granted, counted or written. So does a second finish of the same job.
 //   The USB PIN reset has to end in load(), which is what makes a running check stale.
 //
+// Setting, changing and clearing the PIN off the UI thread too (phase 7 ruling 108), the same way and with the same rules:
+//   main    PinChangeStart s = store.beginSetPin(newPin);     or beginClearPin(). s.immediate: the answer (bad format, locked, busy ...)
+//   worker  bool ok = s.job->current && pinMatches(currentPin, *s.job->current);   only when a PIN is set
+//           Result<PinHash> h = makePinHash(newPin, s.job->salt, s.job->iterations); set and change only; salt drawn by begin
+//   main    PinResult r = store.commitPin(*s.job, ok, h);      or commitClearPin(*s.job, ok)
+// The current PIN is counted like a check, in commit only. A commit whose job is stale (the list above; also a PIN that was set or
+// removed since begin) answers TryAgain: nothing is counted, nothing is changed. Begin and commit share the one place with
+// beginPinCheck (Busy). setPin() and clearPin() are these halves in one call, without taking the place. PinWorker (pin_worker.h) runs
+// the middle step for the app.
+//
 // Main thread only (CONVENTIONS section 6). Signals carry no secret.
 #pragma once
 
@@ -110,6 +120,21 @@ struct PinCheckStart {
     std::optional<PinCheckJob> job;
 };
 
+/// A PIN change in progress (beginSetPin / beginClearPin). Give the worker copies of the fields, never the ticket.
+struct PinChangeJob {
+    std::optional<PinHash> current;     ///< the PIN set at begin: the current PIN is checked against it; empty when none is set
+    bool clear = false;                 ///< beginClearPin: no new hash
+    QByteArray salt;                    ///< for the new hash (set and change)
+    int iterations = 0;
+    std::shared_ptr<const int> ticket;  ///< as PinCheckJob::ticket
+};
+
+/// Exactly one of the two is set.
+struct PinChangeStart {
+    std::optional<PinResult> immediate;
+    std::optional<PinChangeJob> job;
+};
+
 struct SecretsOptions {
     int pinIterations = kPinIterations;  ///< for new hashes; tests lower it
 };
@@ -141,6 +166,16 @@ public:
     PinCheckStart beginPinCheck();
     /// The second half: `matched` is what pinMatches(pin, job.hash) said. Counts, clears and saves as authorize() does.
     PinResult finishPinCheck(const PinCheckJob& job, bool matched);
+    /// setPin() without PBKDF2 on this thread (ruling 108; see the file comment). BadFormat for `newPin`, Locked, Busy and Unavailable
+    /// come at once and count nothing.
+    PinChangeStart beginSetPin(const QString& newPin);
+    /// clearPin() the same way; NotSet when no PIN is set.
+    PinChangeStart beginClearPin();
+    /// The second half of beginSetPin: `currentMatched` and `newHash` as the worker found them. Counts the current PIN as setPin() does,
+    /// then saves the new hash. TryAgain for a stale job; kErrInternal for a hash that was not made from the job's salt.
+    PinResult commitPin(const PinChangeJob& job, bool currentMatched, const common::Result<PinHash>& newHash);
+    /// The second half of beginClearPin.
+    PinResult commitClearPin(const PinChangeJob& job, bool currentMatched);
     /// A job kept longer than this no longer keeps others out (PBKDF2 at kPinIterations on a throttled PC takes about 1 s).
     static constexpr std::int64_t kPinCheckMaxMs = 60000;
     /// Why the store is Unavailable, as of the last read (no new read, no attempt): storage.transient (busy, retried), kErrReadOnly (written
@@ -206,6 +241,12 @@ private:
     std::optional<PinResult> admit(std::int64_t now);
     /// After the PIN was looked at: clears or counts, and saves.
     PinResult settle(bool matched, std::int64_t now);
+    /// Begin of a change: the checks before any PIN is looked at, and the job. `takePlace`: the async way (one at a time, ticket).
+    PinChangeStart prepareChange(bool clear, const QString& newPin, bool takePlace);
+    /// End of a change, after the ticket was checked: counts the current PIN and saves the new state.
+    PinResult completeChange(const PinChangeJob& job, bool currentMatched, const common::Result<PinHash>* newHash);
+    /// The one place of checks and changes is taken (Busy), see the file comment.
+    bool placeTaken(std::int64_t now) const;
 
     storage::DurableFiles& files_;
     QString path_;

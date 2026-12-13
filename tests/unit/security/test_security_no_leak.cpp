@@ -153,6 +153,21 @@ private slots:
                 QVERIFY(store.finishPinCheck(*a.job, pinMatches(pins[3], a.job->hash)).granted());
                 outputs << QString::fromStdString(store.unavailableCode());
             }
+            {  // a change and a clear in two halves (ruling 108): wrong current, busy, stale, granted
+                PinChangeStart c = store.beginSetPin(pins[0]);
+                QVERIFY(c.job.has_value());
+                outputs << describe(*store.beginClearPin().immediate);
+                const common::Result<PinHash> h = makePinHash(pins[0], c.job->salt, c.job->iterations);
+                outputs << describe(store.commitPin(*c.job, pinMatches(pins[1], *c.job->current), h));
+                outputs << describe(store.commitPin(*c.job, true, h));
+                c = store.beginSetPin(pins[0]);
+                QVERIFY(store.commitPin(*c.job, pinMatches(pins[3], *c.job->current), makePinHash(pins[0], c.job->salt, c.job->iterations)).granted());
+                harvestPinMaterial();
+                c = store.beginClearPin();
+                outputs << describe(store.commitClearPin(*c.job, pinMatches(pins[0], *c.job->current)));
+                outputs << describe(store.setPin(pins[3], QString()));
+                harvestPinMaterial();
+            }
 
             for (int i = 0; i < 3; ++i) {
                 auto p = store.addDevice(QStringLiteral("هاتف %1").arg(i));
@@ -213,7 +228,7 @@ private slots:
             secrets << encodings(raw);
             secrets << encodings(deviceTokenHash(raw));
         }
-        QVERIFY(pinMaterial.size() == 6);
+        QVERIFY(pinMaterial.size() == 10);  // five PINs stored, two of them through the halves of ruling 108
         QCOMPARE(tokens.size(), 3 + kMaxDevices + 1);
 
         // Files that are not secrets.json (or its own temp/last-good/aside copies).

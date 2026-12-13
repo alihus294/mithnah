@@ -35,7 +35,8 @@ constexpr std::int64_t kT0 = 1767225600000LL;  // 2026-01-01T00:00Z
 constexpr int kTestIterations = 50;              // keeps the ASan run fast; the count itself is tested in test_security_pin
 
 #ifdef MITHNAH_TWO_STEP_PIN_CHECK
-/// The same tests with every authorize() done the way the app does it off the UI thread: begin, pinMatches() on a copy, finish.
+/// The same tests with every authorize(), setPin() and clearPin() done the way the app does it off the UI thread (rulings 67 and 108):
+/// begin, the PBKDF2 work on copies, then finish or commit.
 class Store final : public SecretsStore {
 public:
     using SecretsStore::SecretsStore;
@@ -44,6 +45,18 @@ public:
         if (start.immediate) return *start.immediate;
         const PinHash copy = start.job->hash;
         return finishPinCheck(*start.job, pinMatches(pin, copy));
+    }
+    PinResult setPin(const QString& newPin, const QString& currentPin) {
+        const PinChangeStart start = beginSetPin(newPin);
+        if (start.immediate) return *start.immediate;
+        const PinChangeJob& job = *start.job;
+        const bool matched = job.current && pinMatches(currentPin, *job.current);
+        return commitPin(job, matched, makePinHash(newPin, job.salt, job.iterations));
+    }
+    PinResult clearPin(const QString& currentPin) {
+        const PinChangeStart start = beginClearPin();
+        if (start.immediate) return *start.immediate;
+        return commitClearPin(*start.job, pinMatches(currentPin, *start.job->current));
     }
 };
 #else

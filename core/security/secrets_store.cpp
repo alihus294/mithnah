@@ -337,6 +337,12 @@ PinResult SecretsStore::attempt(const QString& pin) {
     return settle(pinMatches(pin, *model_.pin), now);
 }
 
+bool SecretsStore::placeTaken(std::int64_t now) const {
+    const std::int64_t age = now - checkStartedAtMs_;
+    // A negative age is a clock set back: it must not keep the place taken until the clock has caught up.
+    return !runningCheck_.expired() && age >= 0 && age < kPinCheckMaxMs;
+}
+
 PinCheckStart SecretsStore::beginPinCheck() {
     PinCheckStart out;
     if (!ensureLoaded()) {
@@ -348,9 +354,7 @@ PinCheckStart SecretsStore::beginPinCheck() {
         return out;
     }
     const std::int64_t now = nowMs(clock_);
-    const std::int64_t age = now - checkStartedAtMs_;
-    // A negative age is a clock set back: it must not keep the place taken until the clock has caught up.
-    if (!runningCheck_.expired() && age >= 0 && age < kPinCheckMaxMs) {
+    if (placeTaken(now)) {
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.check result=busy";
         out.immediate = outcome(PinOutcome::Busy, kErrPinCheckBusy);
         return out;
@@ -439,40 +443,122 @@ PinResult SecretsStore::authorize(const QString& pin) {
 }
 
 PinResult SecretsStore::setPin(const QString& newPin, const QString& currentPin) {
-    if (!ensureLoaded()) return unavailable();
-    if (!isValidPinFormat(newPin)) return outcome(PinOutcome::BadFormat, kErrPinFormat);
-    const bool hadPin = model_.pin.has_value();
-    if (hadPin) {
-        const PinResult gate = attempt(currentPin);
+    const PinChangeStart s = prepareChange(false, newPin, false);
+    if (s.immediate) return *s.immediate;
+    const bool matched = s.job->current && pinMatches(currentPin, *s.job->current);
+    const common::Result<PinHash> h = makePinHash(newPin, s.job->salt, s.job->iterations);
+    return completeChange(*s.job, matched, &h);
+}
+
+PinResult SecretsStore::clearPin(const QString& currentPin) {
+    const PinChangeStart s = prepareChange(true, QString(), false);
+    if (s.immediate) return *s.immediate;
+    return completeChange(*s.job, pinMatches(currentPin, *s.job->current), nullptr);
+}
+
+PinChangeStart SecretsStore::beginSetPin(const QString& newPin) { return prepareChange(false, newPin, true); }
+
+PinChangeStart SecretsStore::beginClearPin() { return prepareChange(true, QString(), true); }
+
+PinChangeStart SecretsStore::prepareChange(bool clear, const QString& newPin, bool takePlace) {
+    PinChangeStart out;
+    if (!ensureLoaded()) {
+        out.immediate = unavailable();
+        return out;
+    }
+    if (clear && !model_.pin) {
+        out.immediate = outcome(PinOutcome::NotSet, kErrPinNotSet);
+        return out;
+    }
+    if (!clear && !isValidPinFormat(newPin)) {
+        out.immediate = outcome(PinOutcome::BadFormat, kErrPinFormat);
+        return out;
+    }
+    const std::int64_t now = nowMs(clock_);
+    if (takePlace && placeTaken(now)) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.change result=busy";
+        out.immediate = outcome(PinOutcome::Busy, kErrPinCheckBusy);
+        return out;
+    }
+    if (model_.pin) {
+        out.immediate = admit(now);  // a lockout costs no PBKDF2
+        if (out.immediate) return out;
+    }
+    PinChangeJob job;
+    job.current = model_.pin;
+    job.clear = clear;
+    if (!clear) {
+        job.salt = random_.bytes(kPinSaltBytes);
+        job.iterations = options_.pinIterations;
+    }
+    if (takePlace) {
+        job.ticket = std::make_shared<const int>(0);
+        runningCheck_ = job.ticket;
+        checkStartedAtMs_ = now;
+    }
+    out.job = std::move(job);
+    return out;
+}
+
+PinResult SecretsStore::commitPin(const PinChangeJob& job, bool currentMatched, const common::Result<PinHash>& newHash) {
+    if (job.clear) return outcome(PinOutcome::StorageError, kErrInternal);
+    if (!job.ticket || runningCheck_.lock() != job.ticket) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.change result=stale";
+        return outcome(PinOutcome::TryAgain, kErrPinCheckStale);
+    }
+    runningCheck_.reset();
+    return completeChange(job, currentMatched, &newHash);
+}
+
+PinResult SecretsStore::commitClearPin(const PinChangeJob& job, bool currentMatched) {
+    if (!job.ticket || runningCheck_.lock() != job.ticket) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.change result=stale";
+        return outcome(PinOutcome::TryAgain, kErrPinCheckStale);
+    }
+    runningCheck_.reset();
+    return completeChange(job, currentMatched, nullptr);
+}
+
+PinResult SecretsStore::completeChange(const PinChangeJob& job, bool currentMatched, const common::Result<PinHash>* newHash) {
+    const auto tryAgain = [] {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.change result=stale";
+        return outcome(PinOutcome::TryAgain, kErrPinCheckStale);
+    };
+    // A PIN set, changed or removed since begin needs no check here: each of them ends the ticket (runningCheck_.reset(), load()).
+    if (!job.clear) {
+        // Before anything is counted, as setPin() always did: a new PIN of the wrong format costs no attempt. A set job given to
+        // commitClearPin has no hash and is refused here too.
+        if (!newHash) return outcome(PinOutcome::StorageError, kErrInternal);
+        if (!newHash->ok() && newHash->error().code == kErrPinFormat) return outcome(PinOutcome::BadFormat, kErrPinFormat);
+        if (!newHash->ok() || newHash->value().salt != job.salt || newHash->value().iterations != job.iterations ||
+            !isWellFormed(newHash->value())) {
+            return outcome(PinOutcome::StorageError, kErrInternal);
+        }
+    }
+    PinResult gate = granted();
+    if (job.current) {
+        // Once more, as in finishPinCheck: another check may have left a failure that is not on the disk, or the clock went back.
+        const std::int64_t now = nowMs(clock_);
+        if (const std::optional<PinResult> denied = admit(now)) return denied->outcome == PinOutcome::Locked ? tryAgain() : *denied;
+        gate = settle(currentMatched, now);
         if (!gate.granted()) return gate;
     }
-    common::Result<PinHash> h = makePinHash(newPin, random_, options_.pinIterations);
-    if (!h.ok()) return outcome(PinOutcome::StorageError, kErrInternal);
+    const bool hadPin = model_.pin.has_value();
     Model next = model_;
-    next.pin = h.value();
+    if (job.clear) next.pin.reset();
+    else next.pin = newHash->value();
     next.attempts.failuresUtcMs.clear();
     const common::Status saved = saveRotated(next);
     if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
     runningCheck_.reset();  // it compares with the old PIN
+    if (job.clear) {
+        qCInfo(lcSecurity).noquote().nospace() << "event=pin.clear result=ok";
+        emit pinStateChanged(false);
+        return gate;
+    }
     qCInfo(lcSecurity).noquote().nospace() << "event=pin.set result=ok changed=" << hadPin;
     if (!hadPin) emit pinStateChanged(true);
     return granted();
-}
-
-PinResult SecretsStore::clearPin(const QString& currentPin) {
-    if (!ensureLoaded()) return unavailable();
-    if (!model_.pin) return outcome(PinOutcome::NotSet, kErrPinNotSet);
-    const PinResult gate = attempt(currentPin);
-    if (!gate.granted()) return gate;
-    Model next = model_;
-    next.pin.reset();
-    next.attempts.failuresUtcMs.clear();
-    const common::Status saved = saveRotated(next);
-    if (!saved.ok()) return outcome(PinOutcome::StorageError, saved.error().code.c_str());
-    runningCheck_.reset();
-    qCInfo(lcSecurity).noquote().nospace() << "event=pin.clear result=ok";
-    emit pinStateChanged(false);
-    return gate;
 }
 
 // --- devices --------------------------------------------------------------------------------------------------------------------

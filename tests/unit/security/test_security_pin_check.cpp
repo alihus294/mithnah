@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSignalSpy>
 #include <QThread>
 
 #include <functional>
@@ -53,6 +54,17 @@ struct Rig {
         if (!s.job || s.immediate) qFatal("beginPinCheck gave no job");
         return *s.job;
     }
+    PinChangeJob beginSet(const QString& newPin) {
+        PinChangeStart s = store->beginSetPin(newPin);
+        if (!s.job || s.immediate) qFatal("beginSetPin gave no job");
+        return *s.job;
+    }
+    PinChangeJob beginClear() {
+        PinChangeStart s = store->beginClearPin();
+        if (!s.job || s.immediate) qFatal("beginClearPin gave no job");
+        return *s.job;
+    }
+    QByteArray beginSalt() { return rnd.bytes(kPinSaltBytes); }
     QByteArray disk() { return fs.exists(kPath) ? fs.readAll(kPath).value() : QByteArray(); }
     int failures() { return QJsonDocument::fromJson(disk()).object().value(QStringLiteral("pinFailuresUtcMs")).toArray().size(); }
 };
@@ -135,6 +147,194 @@ private slots:
         r.clock.advanceMs(kPinFailureWindowMs);
         QVERIFY(r.store->finishPinCheck(r.begin(), true).granted());
         QCOMPARE(r.failures(), 0);
+    }
+
+    // --- ruling 108: set, change and clear in two halves ---------------------------------------------------------------------------
+
+    void changeRightWrongAndClear() {
+        Rig r;
+        const QString next = QStringLiteral("8642");
+        PinChangeJob job = r.beginSet(next);
+        QVERIFY(job.current && pinMatches(kPin, *job.current));
+        QCOMPARE(job.iterations, 50);
+        QCOMPARE(r.failures(), 0);  // begin counts nothing
+        const PinResult wrong = r.store->commitPin(job, false, makePinHash(next, job.salt, job.iterations));
+        QCOMPARE(wrong.outcome, PinOutcome::Wrong);
+        QCOMPARE(r.failures(), 1);
+        QVERIFY(r.store->authorize(kPin).granted());  // the PIN stays
+        job = r.beginSet(next);
+        QVERIFY(r.store->commitPin(job, true, makePinHash(next, job.salt, job.iterations)).granted());
+        QCOMPARE(r.store->authorize(kPin).outcome, PinOutcome::Wrong);
+        QVERIFY(r.store->authorize(next).granted());
+        QCOMPARE(r.store->commitPin(job, true, makePinHash(next, job.salt, job.iterations)).outcome, PinOutcome::TryAgain);  // once only
+
+        job = r.beginClear();
+        QVERIFY(job.clear && job.salt.isEmpty());
+        QCOMPARE(r.store->commitClearPin(job, false).outcome, PinOutcome::Wrong);
+        QCOMPARE(r.store->pinState(), PinState::Set);
+        job = r.beginClear();
+        QSignalSpy cleared(r.store.get(), &SecretsStore::pinStateChanged);
+        QVERIFY(r.store->commitClearPin(job, true).granted());
+        QCOMPARE(r.store->pinState(), PinState::NotSet);
+        QCOMPARE(cleared.count(), 1);
+        QCOMPARE(r.failures(), 0);
+
+        // the first PIN: nothing to check, `currentMatched` does not matter
+        job = r.beginSet(kPin);
+        QVERIFY(!job.current);
+        QSignalSpy set(r.store.get(), &SecretsStore::pinStateChanged);
+        QVERIFY(r.store->commitPin(job, false, makePinHash(kPin, job.salt, job.iterations)).granted());
+        QCOMPARE(set.count(), 1);
+        QVERIFY(r.store->authorize(kPin).granted());
+    }
+
+    void changeStaleCommitsNothing_data() { staleCheckGrantsAndCountsNothing_data(); }
+    void changeStaleCommitsNothing() {
+        QFETCH(int, cause);
+        QFETCH(bool, matched);
+        for (const bool clear : {false, true}) {
+            Rig r;
+            const QString next = QStringLiteral("8642");
+            const PinChangeJob job = clear ? r.beginClear() : r.beginSet(next);
+            staleCauses().at(cause).happen(r);
+            if (QTest::currentTestFailed()) return;
+            const QByteArray before = r.disk();
+            r.fs.resetCounters();
+            const PinResult result = clear ? r.store->commitClearPin(job, matched)
+                                           : r.store->commitPin(job, matched, makePinHash(next, job.salt, job.iterations));
+            QCOMPARE(result.outcome, PinOutcome::TryAgain);
+            QCOMPARE(result.code, std::string(kErrPinCheckStale));
+            QVERIFY(!wrote(r.fs));
+            QCOMPARE(r.disk(), before);
+            QCOMPARE(r.store->pinState(), staleCauses().at(cause).after);
+        }
+    }
+
+    // Set while no PIN was there, and a PIN came meanwhile: the new one must not go over it unasked.
+    void firstSetIsStaleWhenAPinAppeared() {
+        Rig r;
+        QVERIFY(r.store->clearPin(kPin).granted());
+        const PinChangeJob job = r.beginSet(QStringLiteral("8642"));
+        QVERIFY(r.store->setPin(QStringLiteral("1357"), QString()).granted());
+        QCOMPARE(r.store->commitPin(job, false, makePinHash(QStringLiteral("8642"), job.salt, job.iterations)).outcome, PinOutcome::TryAgain);
+        QVERIFY(r.store->authorize(QStringLiteral("1357")).granted());
+    }
+
+    void changeAnswersWithoutAJob() {
+        Rig r;
+        r.fs.resetCounters();
+        PinChangeStart s = r.store->beginSetPin(QStringLiteral("12"));
+        QVERIFY(!s.job);
+        QCOMPARE(s.immediate->outcome, PinOutcome::BadFormat);
+        s = r.store->beginSetPin(QStringLiteral("١٢٣٤"));  // Arabic-Indic digits
+        QCOMPARE(s.immediate->outcome, PinOutcome::BadFormat);
+        QVERIFY(r.fs.log().isEmpty());
+        QCOMPARE(r.failures(), 0);
+        for (int i = 0; i < kPinMaxFailures; ++i) QCOMPARE(r.store->authorize(kOther).outcome, PinOutcome::Wrong);
+        for (const bool clear : {false, true}) {
+            s = clear ? r.store->beginClearPin() : r.store->beginSetPin(QStringLiteral("8642"));
+            QVERIFY(!s.job);  // a lockout costs no PBKDF2
+            QCOMPARE(s.immediate->outcome, PinOutcome::Locked);
+        }
+        QCOMPARE(r.failures(), kPinMaxFailures);
+        r.clock.advanceMs(kPinFailureWindowMs);
+        QVERIFY(r.store->clearPin(kPin).granted());
+        s = r.store->beginClearPin();
+        QCOMPARE(s.immediate->outcome, PinOutcome::NotSet);
+        r.fs.putDurable(kPath, QByteArray("{\"schema\":2}"));
+        r.start();
+        s = r.store->beginSetPin(QStringLiteral("8642"));
+        QCOMPARE(s.immediate->outcome, PinOutcome::Unavailable);
+    }
+
+    // A hash that was not made for this job is refused before anything is counted or changed; a new PIN of the wrong format costs no attempt.
+    void onlyTheJobsOwnHashIsTaken() {
+        Rig r;
+        const QString next = QStringLiteral("8642");
+        PinChangeJob job = r.beginSet(next);
+        const QByteArray before = r.disk();
+        QByteArray otherSalt = job.salt;
+        otherSalt[0] = char(otherSalt[0] ^ 1);
+        QCOMPARE(r.store->commitPin(job, false, makePinHash(next, otherSalt, job.iterations)).code, std::string(kErrInternal));
+        job = r.beginSet(next);
+        QCOMPARE(r.store->commitPin(job, true, makePinHash(next, job.salt, job.iterations + 1)).code, std::string(kErrInternal));
+        job = r.beginSet(next);
+        QCOMPARE(r.store->commitPin(job, true, common::Error{kErrInternal, "no hash"}).code, std::string(kErrInternal));
+        job = r.beginSet(next);
+        const PinResult format = r.store->commitPin(job, false, makePinHash(QStringLiteral("12"), job.salt, job.iterations));
+        QCOMPARE(format.outcome, PinOutcome::BadFormat);
+        QCOMPARE(r.disk(), before);
+        QCOMPARE(r.failures(), 0);
+        // a set job is no clear job and the other way round
+        job = r.beginSet(next);
+        QCOMPARE(r.store->commitClearPin(job, true).code, std::string(kErrInternal));
+        job = r.beginClear();
+        QCOMPARE(r.store->commitPin(job, true, makePinHash(next, r.beginSalt(), 50)).code, std::string(kErrInternal));
+        QCOMPARE(r.disk(), before);
+        QVERIFY(r.store->authorize(kPin).granted());
+    }
+
+    // Checks and changes share the one place; the synchronous calls do not take it, and a change made by them ends the running one.
+    void oneCheckOrChangeAtATime() {
+        Rig r;
+        const PinCheckJob check = r.begin();
+        QCOMPARE(r.store->beginSetPin(QStringLiteral("8642")).immediate->outcome, PinOutcome::Busy);
+        QCOMPARE(r.store->beginClearPin().immediate->outcome, PinOutcome::Busy);
+        QVERIFY(r.store->finishPinCheck(check, true).granted());
+        const PinChangeJob change = r.beginClear();
+        QCOMPARE(r.store->beginPinCheck().immediate->outcome, PinOutcome::Busy);
+        QCOMPARE(r.store->beginSetPin(QStringLiteral("8642")).immediate->outcome, PinOutcome::Busy);
+        QVERIFY(r.store->setPin(QStringLiteral("8642"), kPin).granted());
+        QCOMPARE(r.store->commitClearPin(change, true).outcome, PinOutcome::TryAgain);
+        QCOMPARE(r.store->pinState(), PinState::Set);
+        {  // a dropped job frees the place at once
+            const PinChangeStart dropped = r.store->beginSetPin(kPin);
+            QVERIFY(dropped.job.has_value());
+        }
+        QVERIFY(r.begin().ticket);
+    }
+
+    // As in finishPinCheck: what happened between begin and commit is looked at again before the current PIN is counted.
+    void commitLooksAtTheLogAgain() {
+        {  // another check left a failure that is not on the disk: nothing is checked before it is saved
+            Rig r;
+            const PinChangeJob job = r.beginClear();
+            r.fs.injectFailure(Op::Create, QString(), storage::kErrNoSpace, 1000000);
+            QCOMPARE(r.store->authorize(kOther).outcome, PinOutcome::StorageError);
+            const PinResult denied = r.store->commitClearPin(job, true);
+            QCOMPARE(denied.outcome, PinOutcome::StorageError);
+            r.fs.clearFailures();
+            QCOMPARE(r.store->pinState(), PinState::Set);
+        }
+        {  // the clock went back and brought a lockout back: not a guess, not counted, nothing changed
+            Rig r;
+            for (int i = 0; i < kPinMaxFailures; ++i) QCOMPARE(r.store->authorize(kOther).outcome, PinOutcome::Wrong);
+            r.clock.advanceMs(kPinFailureWindowMs);
+            const QString next = QStringLiteral("8642");
+            const PinChangeJob job = r.beginSet(next);
+            r.clock.advanceMs(-kPinFailureWindowMs);
+            QCOMPARE(r.store->commitPin(job, true, makePinHash(next, job.salt, job.iterations)).outcome, PinOutcome::TryAgain);
+            QCOMPARE(r.failures(), kPinMaxFailures);
+            r.clock.advanceMs(kPinFailureWindowMs);
+            QVERIFY(r.store->authorize(kPin).granted());
+        }
+    }
+
+    void changeOnAWorkerThread() {
+        Rig r;
+        const QString next = QStringLiteral("8642");
+        const PinChangeJob job = r.beginSet(next);
+        bool matched = false;
+        common::Result<PinHash> hash = common::Error{kErrInternal, "not yet"};
+        std::unique_ptr<QThread> worker(QThread::create([current = *job.current, salt = job.salt, iterations = job.iterations, next, &matched, &hash] {
+            matched = pinMatches(kPin, current);
+            hash = makePinHash(next, salt, iterations);
+        }));
+        worker->start();
+        for (int i = 0; i < 20; ++i) (void)r.store->addDevice(QStringLiteral("هاتف"));
+        QVERIFY(worker->wait(30000));
+        QVERIFY(r.store->commitPin(job, matched, hash).granted());
+        QVERIFY(r.store->authorize(next).granted());
     }
 
     void answersWithoutAJob() {

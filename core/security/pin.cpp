@@ -22,10 +22,18 @@ common::Result<PinHash> makePinHash(const QString& pin, RandomSource& random, in
     if (iterations < kPinMinIterations || iterations > kPinMaxIterations) {
         return common::Error{kErrInternal, "PIN iteration count out of bounds"};
     }
+    return makePinHash(pin, random.bytes(kPinSaltBytes), iterations);
+}
+
+common::Result<PinHash> makePinHash(const QString& pin, const QByteArray& salt, int iterations) {
+    if (!isValidPinFormat(pin)) return common::Error{kErrPinFormat, "PIN must be 4-8 ASCII digits"};
+    if (iterations < kPinMinIterations || iterations > kPinMaxIterations) {
+        return common::Error{kErrInternal, "PIN iteration count out of bounds"};
+    }
+    if (salt.size() != kPinSaltBytes) return common::Error{kErrInternal, "random source returned too few bytes"};
     PinHash h;
     h.iterations = iterations;
-    h.salt = random.bytes(kPinSaltBytes);
-    if (h.salt.size() != kPinSaltBytes) return common::Error{kErrInternal, "random source returned too few bytes"};
+    h.salt = salt;
     h.hash = pbkdf2HmacSha256(pin.toUtf8(), h.salt, iterations, kPinHashBytes);
     return h;
 }

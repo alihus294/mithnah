@@ -34,6 +34,9 @@ bool isValidPinFormat(const QString& pin);
 
 /// A fresh hash with a new random salt. Error kErrPinFormat for a bad PIN, kErrInternal for an iteration count out of bounds.
 common::Result<PinHash> makePinHash(const QString& pin, RandomSource& random, int iterations = kPinIterations);
+/// The same with a given salt (kPinSaltBytes, else kErrInternal). Touches nothing but its arguments: the worker half of a PIN change
+/// (SecretsStore::beginSetPin, phase 7 ruling 108) runs it on copies.
+common::Result<PinHash> makePinHash(const QString& pin, const QByteArray& salt, int iterations);
 
 /// True only when `pin` has a valid format and its PBKDF2 equals `stored.hash` (constant-time compare). A malformed stored
 /// record (bounds above) is never a match: fail closed. Touches nothing but its arguments: a worker thread may run it on copies
