@@ -39,6 +39,48 @@ private slots:
             QVERIFY(!addFirewallRuleNow(c));
         }
     }
+    /// Ruling 161: a rule counts only for this install's own programs; a rule of the same name for another folder does not.
+    void onlyThisInstallsProgramsCount_data() {
+        QTest::addColumn<QString>("inst");
+        QTest::addColumn<QStringList>("programs");
+        QTest::addColumn<bool>("ok");
+        const QString inst = QStringLiteral("C:\\Users\\imam\\AppData\\Local\\Mithnah");
+        const QString arabic = QStringLiteral("C:\\Users\\") + QString::fromUtf8("\xd8\xb9\xd8\xa8\xd8\xaf \xd8\xa7\xd9\x84\xd9\x84\xd9\x87") +
+                               QStringLiteral("\\AppData\\Local\\Mithnah");
+        auto both = [](const QString& i) { return QStringList{i + QStringLiteral("\\app\\mithnah.exe"), i + QStringLiteral("\\app.old\\mithnah.exe")}; };
+        QTest::newRow("this install") << inst << both(inst) << true;
+        QTest::newRow("another folder (another user, an old /D=)") << inst << both(QStringLiteral("C:\\Users\\other\\AppData\\Local\\Mithnah")) << false;
+        QTest::newRow("both installs") << inst << (both(QStringLiteral("D:\\Old\\Mithnah")) + both(inst)) << true;
+        QTest::newRow("only app\\, not app.old\\") << inst << QStringList{inst + QStringLiteral("\\app\\mithnah.exe")} << false;
+        QTest::newRow("a folder that only ends like ours") << inst << both(QStringLiteral("X:\\x") + inst.mid(2)) << false;
+        QTest::newRow("a longer folder") << inst << both(inst + QStringLiteral("2")) << false;
+        QTest::newRow("case differs") << inst << both(inst.toUpper()) << true;
+        QTest::newRow("forward slashes, spaces around") << inst
+                                                         << QStringList{QStringLiteral(" C:/Users/imam/AppData/Local/Mithnah/app/mithnah.exe "),
+                                                                        QStringLiteral("c:\\users\\imam\\appdata\\local\\mithnah\\APP.OLD\\MITHNAH.EXE")} << true;
+        QTest::newRow("spaces in the folder") << QStringLiteral("C:\\Program Files (x86)\\Mithnah") << both(QStringLiteral("C:\\Program Files (x86)\\Mithnah")) << true;
+        QTest::newRow("spaces: the folder without them") << QStringLiteral("C:\\Program Files (x86)\\Mithnah") << both(QStringLiteral("C:\\ProgramFiles(x86)\\Mithnah")) << false;
+        QTest::newRow("Arabic user name") << arabic << both(arabic) << true;
+        QTest::newRow("Arabic user name, another user") << arabic << both(QStringLiteral("C:\\Users\\") + QString::fromUtf8("\xd8\xb9\xd8\xa8\xd8\xaf") + QStringLiteral("\\AppData\\Local\\Mithnah")) << false;
+        QTest::newRow("Arabic user name read through a code page") << arabic << both(QStringLiteral("C:\\Users\\??? ????\\AppData\\Local\\Mithnah")) << false;
+        QTest::newRow("trailing backslash on the install folder") << inst + QStringLiteral("\\") << both(inst) << true;
+        QTest::newRow("no rule") << inst << QStringList() << false;
+        QTest::newRow("a rule for any program (empty path)") << inst << QStringList{QString(), QString()} << false;
+        QTest::newRow("no install folder") << QString() << both(QString()) << false;
+    }
+    void onlyThisInstallsProgramsCount() {
+        QFETCH(QString, inst);
+        QFETCH(QStringList, programs);
+        QFETCH(bool, ok);
+        QCOMPARE(firewallProgramsCoverInstall(programs, inst), ok);
+    }
+    /// Off Windows there is no firewall to read: never "present".
+    void noFirewallOffWindows() {
+#ifndef Q_OS_WIN
+        QVERIFY(!firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName)));
+        QVERIFY(!firewallRulePresentNow(QStringLiteral("C:\\Mithnah")));
+#endif
+    }
     void theRecordIsRewrittenKeepingTheRest() {
         QTemporaryDir d;
         const QString f = d.filePath(QStringLiteral("install-info.ini"));

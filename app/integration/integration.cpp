@@ -234,7 +234,7 @@ void Integration::watchFirewall(shell::FeatureHost& host) {
     QPointer<pairing::PairingHub> guard(hub);
     // a rule made in an earlier run whose answer never came back (the app quit during the prompt, ruling 144): the real state first
     std::function<bool()> present = options_.firewallRulePresent;
-    if (!present) present = [] { return firewallRulePresentNow(firewallCommands(systemDir(), installDirOfThisApp())); };
+    if (!present) present = [] { return firewallRulePresentNow(installDirOfThisApp()); };
     runDetached(present, [this, guard](bool yes) {
         if (yes && !firewallOk_) firewallRuleMade(guard);
     });

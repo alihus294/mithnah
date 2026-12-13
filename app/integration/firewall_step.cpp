@@ -2,7 +2,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QProcess>
 #include <QSaveFile>
 
 #include "integration/environment.h"
@@ -11,6 +10,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <objbase.h>
+#include <oleauto.h>
 #include <shellapi.h>
 #endif
 
@@ -31,7 +31,87 @@ QString noTrailingSlash(QString p) {
     return p;
 }
 
+#ifdef Q_OS_WIN
+/// One IDispatch property read or method call by name (late binding: no netfw.h, only ole32/oleaut32). `out` is VariantClear'ed by the caller.
+bool dispCall(IDispatch* obj, const wchar_t* name, WORD flags, VARIANT* args, UINT nargs, VARIANT* out) {
+    if (!obj) return false;
+    DISPID id = 0;
+    LPOLESTR n = const_cast<LPOLESTR>(name);
+    if (FAILED(obj->GetIDsOfNames(IID_NULL, &n, 1, LOCALE_USER_DEFAULT, &id))) return false;
+    DISPPARAMS params = {args, nullptr, nargs, 0};
+    VariantInit(out);
+    return SUCCEEDED(obj->Invoke(id, IID_NULL, LOCALE_USER_DEFAULT, flags, &params, out, nullptr, nullptr));
+}
+QString variantString(const VARIANT& v) {
+    if (v.vt != VT_BSTR || !v.bstrVal) return QString();
+    return QString::fromWCharArray(v.bstrVal, static_cast<int>(SysStringLen(v.bstrVal)));
+}
+struct ComPtrRelease {
+    IUnknown* p;
+    ~ComPtrRelease() { if (p) p->Release(); }
+};
+struct VariantGuard {
+    VARIANT v;
+    VariantGuard() { VariantInit(&v); }
+    ~VariantGuard() { VariantClear(&v); }
+};
+#endif
+
+QString pathKey(const QString& p) { return p.trimmed().replace(QLatin1Char('/'), QLatin1Char('\\')); }   // Windows paths on any build
+
 }  // namespace
+
+bool firewallProgramsCoverInstall(const QStringList& programs, const QString& installDir) {
+    const QString inst = noTrailingSlash(installDir);
+    if (inst.isEmpty()) return false;
+    for (const char* rel : firewall::kProgramsRelative) {
+        const QString want = inst + QLatin1Char('\\') + QString::fromUtf8(rel);
+        bool found = false;
+        for (const QString& p : programs)
+            if (QString::compare(pathKey(p), want, Qt::CaseInsensitive) == 0) found = true;
+        if (!found) return false;
+    }
+    return true;
+}
+
+std::optional<QStringList> firewallRuleProgramsNow(const QString& ruleName) {
+#ifdef Q_OS_WIN
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    struct ComGuard {
+        bool on;
+        ~ComGuard() { if (on) CoUninitialize(); }
+    } comGuard{SUCCEEDED(com)};
+    CLSID clsid;
+    if (FAILED(CLSIDFromProgID(L"HNetCfg.FwPolicy2", &clsid))) return std::nullopt;
+    IDispatch* policy = nullptr;
+    if (FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_IDispatch, reinterpret_cast<void**>(&policy))) || !policy) return std::nullopt;
+    ComPtrRelease policyGuard{policy};
+    VariantGuard rules;
+    if (!dispCall(policy, L"Rules", DISPATCH_PROPERTYGET, nullptr, 0, &rules.v) || rules.v.vt != VT_DISPATCH || !rules.v.pdispVal) return std::nullopt;
+    VariantGuard enumVar;
+    if (!dispCall(rules.v.pdispVal, L"_NewEnum", DISPATCH_PROPERTYGET, nullptr, 0, &enumVar.v)) return std::nullopt;
+    IUnknown* unk = enumVar.v.vt == VT_UNKNOWN ? enumVar.v.punkVal : enumVar.v.vt == VT_DISPATCH ? enumVar.v.pdispVal : nullptr;
+    if (!unk) return std::nullopt;
+    IEnumVARIANT* it = nullptr;
+    if (FAILED(unk->QueryInterface(IID_IEnumVARIANT, reinterpret_cast<void**>(&it))) || !it) return std::nullopt;
+    ComPtrRelease itGuard{it};
+    QStringList programs;
+    for (;;) {
+        VariantGuard item;
+        ULONG got = 0;
+        if (it->Next(1, &item.v, &got) != S_OK || got != 1) break;
+        if (item.v.vt != VT_DISPATCH || !item.v.pdispVal) continue;
+        VariantGuard name, app;
+        if (!dispCall(item.v.pdispVal, L"Name", DISPATCH_PROPERTYGET, nullptr, 0, &name.v)) continue;
+        if (QString::compare(variantString(name.v), ruleName, Qt::CaseInsensitive) != 0) continue;
+        if (dispCall(item.v.pdispVal, L"ApplicationName", DISPATCH_PROPERTYGET, nullptr, 0, &app.v)) programs << variantString(app.v);
+    }
+    return programs;
+#else
+    Q_UNUSED(ruleName)
+    return std::nullopt;
+#endif
+}
 
 FirewallCommands firewallCommands(const QString& systemDir, const QString& installDir) {
     const QString sys = noTrailingSlash(systemDir);
@@ -84,30 +164,16 @@ bool addFirewallRuleNow(const FirewallCommands& c) {
     CloseHandle(info.hProcess);
     if (!got || code != 0) return false;
     // confirmed by looking at the rules, unelevated, as the installer does
-    return firewallRulePresentNow(c);
+    return firewallRulePresentNow(installDirOfThisApp());
 #else
     Q_UNUSED(c)
     return false;
 #endif
 }
 
-bool firewallRulePresentNow(const FirewallCommands& c) {
-#ifdef Q_OS_WIN
-    if (c.program.isEmpty()) return false;
-    QProcess p;
-    p.setProgram(c.program);
-    p.setNativeArguments(c.confirmArgs);
-    p.start();
-    if (!p.waitForFinished(30000)) {
-        p.kill();
-        p.waitForFinished(1000);
-        return false;
-    }
-    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
-#else
-    Q_UNUSED(c)
-    return false;
-#endif
+bool firewallRulePresentNow(const QString& installDir) {
+    const std::optional<QStringList> programs = firewallRuleProgramsNow(QString::fromUtf8(firewall::kRuleName));
+    return programs && firewallProgramsCoverInstall(*programs, installDir);
 }
 
 bool recordFirewallOk(const QString& installInfoFile) {

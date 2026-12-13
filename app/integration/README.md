@@ -76,6 +76,11 @@ logo copy and the exports of the settings screen (all need the operator).
 - Ruling 144: the consent prompt and the start-up rule check run on a thread nobody joins; quitting during the prompt does not wait for it,
   and its late answer goes nowhere. When the record does not say `ok`, the start asks the real rule state (the unelevated confirmation)
   before trusting the record, so a rule made in a run that quit during the prompt is found.
+- Ruling 161: the confirmation reads the rules in-process through the firewall's COM object (`HNetCfg.FwPolicy2`, late-bound through
+  `IDispatch`, ole32/oleaut32 only, no elevation): Unicode, so an Arabic Windows user name in the install path compares right on any UI
+  language. A rule counts only when its program equals this install's `app\mithnah.exe`, and the `app.old\` one must be there too
+  (case-insensitive). A rule of the same name for another folder does not count. The installer keeps its own netsh check
+  (`kConfirmArgs`), which the app does not run.
 
 ## The phone and the PIN (rulings 142, 143)
 

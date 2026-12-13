@@ -13,7 +13,7 @@ target_include_directories(mithnah_app_integration PRIVATE "${PROJECT_SOURCE_DIR
 set(MITHNAH_UPDATE_FEED_URL "" CACHE STRING "https URL of the signed latest.json; empty = no online update check")
 target_compile_definitions(mithnah_app_integration PRIVATE "MITHNAH_UPDATE_FEED_URL=\"${MITHNAH_UPDATE_FEED_URL}\"")
 if(WIN32)
-  target_link_libraries(mithnah_app_integration PRIVATE shell32 ole32)   # ShellExecuteExW "runas" of cmd.exe for the firewall rule (ruling 130)
+  target_link_libraries(mithnah_app_integration PRIVATE shell32 ole32 oleaut32)   # ShellExecuteExW "runas" of cmd.exe for the firewall rule (ruling 130); the rules read through COM (161)
 endif()
 
 # Ruling 135: MITHNAH_ACCEPTANCE_BUILD (top-level CMakeLists.txt) adds the four test switches and the loopback feed; off, the exe holds
