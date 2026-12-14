@@ -720,3 +720,5 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - If the diff touches anything else, Z carries everything, soaks included.
 
 227. **The unintended acceptance rerun stays in the record as it happened:** the table lists Y's first-attempt pass, the rerun's failure and its proven cause; nobody chooses between them.
+
+228. **Third acceptance attempt on Y approved (unlocks soak B; not acceptance evidence).** Only the acceptance job reruns on Y, after 02:50 UTC (after Fajr's window), ending before Dhuhr's. It goes in the record as the third attempt with its start time in Riyadh time beside the two earlier ones (first attempt about 03:40 Riyadh, pass; second 04:58–05:13 Riyadh, usb-full fail). If it passes, soak B starts on Y; that supports the time-of-day cause but does not replace the log proof of ruling 224. If it fails again outside the window, the explanation is wrong: stop, no soak B on Y, the stage log goes to the director, and soak B runs on Z.
