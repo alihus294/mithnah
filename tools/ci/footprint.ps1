@@ -48,6 +48,8 @@ $R.environment.screen = "{0}x{1}" -f [System.Windows.Forms.SystemInformation]::P
 # ---- helpers ---------------------------------------------------------------------------------------------
 # Job Object helper (hard CPU cap, one core, memory limit), shared with tools/ci/coldstart.ps1
 . (Join-Path $PSScriptRoot 'jobrun.ps1')
+# the contention run's length from the clock, and the verdict for a run that saw no minute rollover (rulings 223-224)
+. (Join-Path $PSScriptRoot 'contention_plan.ps1')
 
 function Get-TickStats([string]$Csv, [int]$WarmupTicks = 0) {
   # WarmupTicks: ticks 1..N are startup transient (first paint / font warm-up, plus the cap catching up under the job
@@ -274,7 +276,12 @@ if (-not $SkipThrottle) {
   # Gates: no crash (clean exit), minute rollover <= 2 s late while the hog runs, lateness back under 250 ms after the hog is gone.
   if ($HogSeconds -gt 0) {
     $tickHog = Join-Path $OutDir 'tick-throttled-hog.csv'
-    $appFor = $HogSeconds + $RecoverSeconds
+    # the hog (and the app with it) runs until a minute boundary has passed under contention, bounded at 150 s in all (contention_plan.ps1)
+    $plan = Get-ContentionPlan -NowMs (Get-NowMs) -MinHogSeconds $HogSeconds -RecoverSeconds $RecoverSeconds
+    if (-not $plan.Ok) { throw "contention plan: $($plan.HogSeconds + $RecoverSeconds) s do not fit the $($plan.MaxSeconds) s bound (hog $HogSeconds s + recovery $RecoverSeconds s)" }
+    $HogSeconds = $plan.HogSeconds
+    $appFor = $plan.AppSeconds
+    Write-Host ("contention: hog {0} s, app {1} s, first minute rollover expected {2} s after the start" -f $HogSeconds, $appFor, $plan.RolloverInSeconds)
     $args3 = "--size 1920x1080 --tick-log `"$tickHog`" --exit-after $appFor"
     $null = [JobRun]::StartInJob($exe, $args3, 1, $rate, 512MB, $appDir)
     $hogStartMs = Get-NowMs
@@ -296,9 +303,10 @@ if (-not $SkipThrottle) {
     $afterMax = if ($after.Count) { ($after | ForEach-Object { [double]$_.late_ms } | Measure-Object -Maximum).Maximum } else { $null }
     $over250 = @($duringLate | Where-Object { $_ -gt $T.tick_late_ms_max }).Count
     Check 'contention_no_crash' ($hcode -eq 0 -and $rows.Count -gt 0) "exit=$hcode ticks=$($rows.Count)" 'exit 0 and ticks logged'
-    Check 'contention_minute_rollover_late_ms' ($rolloverMax -ne $null -and $rolloverMax -le $T.contention_rollover_late_ms_max) "$rolloverMax (rollovers seen: $($rollover.Count))" $T.contention_rollover_late_ms_max
+    $rv = Get-RolloverVerdict -Count $rollover.Count -MaxLateMs $rolloverMax -LimitMs $T.contention_rollover_late_ms_max
+    Check 'contention_minute_rollover_late_ms' $rv.Pass $rv.Value $T.contention_rollover_late_ms_max
     Check 'contention_recovery_tick_max_late_ms' ($afterMax -ne $null -and $after.Count -ge 10 -and $afterMax -lt $T.tick_late_ms_max) "$afterMax (ticks after hog+grace: $($after.Count))" $T.tick_late_ms_max
-    $R.w6.contention = [ordered]@{ hog_seconds = $HogSeconds; recover_seconds = $RecoverSeconds; exit_code = $hcode
+    $R.w6.contention = [ordered]@{ hog_seconds = $HogSeconds; recover_seconds = $RecoverSeconds; rollover_expected_after_s = $plan.RolloverInSeconds; exit_code = $hcode
       ticks_total = $rows.Count; ticks_during_hog = $during.Count; ticks_during_hog_over_250ms = $over250
       during_hog_max_late_ms = $(if ($duringLate.Count) { ($duringLate | Measure-Object -Maximum).Maximum } else { $null })
       during_hog_mean_late_ms = $(if ($duringLate.Count) { [math]::Round(($duringLate | Measure-Object -Average).Average, 1) } else { $null })
