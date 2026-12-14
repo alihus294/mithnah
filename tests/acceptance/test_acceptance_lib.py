@@ -17,7 +17,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
-from lib import hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
+from lib import hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
 
 
 class FakeWall(threading.Thread):
@@ -270,6 +270,63 @@ class SeedState(unittest.TestCase):
             self.assertEqual(set(sec["pin"]), {"kdf", "iterations", "salt", "hash"})       # exactly the keys core/security/secrets_store.cpp accepts
             self.assertEqual(len(base64.b64decode(sec["pin"]["salt"])), 16)
             self.assertEqual(base64.b64decode(sec["pin"]["hash"]), hashlib.pbkdf2_hmac("sha256", b"2468", base64.b64decode(sec["pin"]["salt"]), 120000, 32))
+
+
+class SimTime(unittest.TestCase):
+    """lib/simtime.py: the time of day the update stages show the app (rulings 223-225)."""
+    LNG = 50.0115      # the seeded city
+
+    def utc_ms(self, y, mo, d, h=0, mi=0):
+        import datetime
+        return int(datetime.datetime(y, mo, d, h, mi, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+    def test_the_seed_city_is_the_one_the_estimate_is_pinned_for(self):
+        self.assertEqual(seed.config()["location"]["lng"], self.LNG)
+
+    def test_dhuhr_estimate_is_within_three_minutes_of_the_apps_own(self):
+        import datetime
+        # Dhuhr (minutes after 00:00 UTC) computed by the app's core/prayer for the seeded city, method Auto (probe in the ruling-224 report), all seasons
+        app = {(2026, 12, 14): 515, (2027, 2, 11): 534, (2027, 3, 15): 529, (2027, 5, 15): 516, (2027, 7, 27): 527, (2027, 9, 15): 515, (2027, 11, 3): 504}
+        for (y, m, d), minute in app.items():
+            est = simtime.dhuhr_utc_minute(datetime.date(y, m, d), self.LNG)
+            self.assertLessEqual(abs(est - minute), 3, (y, m, d, est, minute))
+
+    def test_equation_of_time_has_the_known_extremes(self):
+        self.assertAlmostEqual(simtime.equation_of_time_min(307), 16.4, delta=1.0)    # 3 November
+        self.assertAlmostEqual(simtime.equation_of_time_min(42), -14.2, delta=1.0)    # 11 February
+
+    def test_inside_target_is_dhuhr_plus_three_and_at_most_a_day_ahead(self):
+        for now in (self.utc_ms(2026, 12, 14, 0, 0), self.utc_ms(2026, 12, 14, 8, 40), self.utc_ms(2026, 12, 14, 23, 59), self.utc_ms(2027, 7, 1, 12, 0)):
+            target = simtime.inside_window_target(now, self.LNG)
+            self.assertGreaterEqual(target, now)
+            self.assertLess(target - now, simtime.DAY_MS)
+            import datetime
+            day = datetime.datetime.fromtimestamp(target / 1000.0, tz=datetime.timezone.utc)
+            minute = day.hour * 60 + day.minute
+            self.assertEqual(minute, simtime.inside_window_minute(day.date(), self.LNG))
+            self.assertTrue(8 * 60 + 20 <= minute <= 8 * 60 + 60, minute)         # 08:24..08:54 UTC is Dhuhr in the seeded city; +3
+
+    def test_safe_target_is_five_utc_and_forward(self):
+        now = self.utc_ms(2026, 12, 14, 5, 0)
+        self.assertEqual(simtime.safe_target(now), now)                          # exactly now counts: no shift at all
+        self.assertEqual(simtime.safe_target(now + 1), now + simtime.DAY_MS)     # a millisecond late: tomorrow 05:00
+        self.assertEqual(simtime.safe_target(self.utc_ms(2026, 12, 14, 1, 58)), self.utc_ms(2026, 12, 14, 5, 0))
+
+    def test_store_for_is_forward_only_and_confirmed_in_the_past(self):
+        now = self.utc_ms(2026, 12, 14, 1, 58)
+        target = simtime.safe_target(now)
+        last_seen, corr = simtime.store_for(now, target)
+        self.assertEqual(corr, target - now)
+        self.assertEqual(last_seen, target - 60000)
+        with self.assertRaises(ValueError):
+            simtime.store_for(now, now - 1)                    # backwards would show the clock warning
+        with self.assertRaises(ValueError):
+            simtime.store_for(now, now + simtime.DAY_MS)       # a day or more is not what the policy needs
+        with tempfile.TemporaryDirectory() as d:
+            seed.write_time_store(d, last_seen, corr)
+            doc = json.load(open(os.path.join(d, "time.json")))
+            self.assertEqual((doc["lastSeenUtcMs"], doc["correctionMs"]), (last_seen, corr))
+            self.assertNotIn("unconfirmed", doc)
 
 
 class Seed(unittest.TestCase):

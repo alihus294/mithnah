@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
-from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed  # noqa: E402
+from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
 
 SIZE = ["--size", "1920x1080"]
 SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
@@ -750,7 +750,64 @@ def _throwaway_key(ctx):
     return d
 
 
+USB_HOLD_S = 120          # how long the postponed case watches an update that must NOT be applied
+USB_STAGE_WAIT_S = 300    # how long the app may take to answer the USB question and stage the package
+
+
+def _wall_time_at(data, now_ms, target_ms):
+    """The wall of this run thinks it is `target_ms` (UTC, forward of now by less than a day): a confirmed time store with that correction (lib/simtime.py)."""
+    last_seen, correction = simtime.store_for(now_ms, target_ms)
+    seed.write_time_store(data, last_seen, correction)
+
+
+def _utc_text(ms):
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ms / 1000.0))
+
+
+def _usb_postponed(ctx, st, extra, inst):
+    """Ruling 224: the same package, the same USB stick, but the wall's time is INSIDE a prayer window (Dhuhr + 3 minutes). The operator's confirmation stages the
+    package and the app must NOT apply it: no arming marker at any moment, no result file, the old version still installed, the launcher still running.
+    The positive control comes first: the package really was staged (without it 'not applied' would also be true of an app that never saw the stick)."""
+    data = os.path.join(ctx.work, "usb-window-data")
+    shutil.rmtree(data, ignore_errors=True)
+    seed.write(data)
+    now_ms = int(time.time() * 1000)
+    target = simtime.inside_window_target(now_ms, seed.config()["location"]["lng"])
+    _wall_time_at(data, now_ms, target)
+    st.note("postponed case: the wall's time set to %s (real time %s), Dhuhr + 3 minutes of the seeded city" % (_utc_text(target), _utc_text(now_ms)))
+    old = osx.installed_version(inst)
+    upd = os.path.join(inst, "update")
+    armed = os.path.join(upd, "armed")
+    result = os.path.join(upd, "last-result.txt")
+    seen = {"armed": False}
+
+    def watch():
+        if os.path.exists(armed):
+            seen["armed"] = True
+        return os.path.isdir(os.path.join(upd, "staging"))
+
+    shutil.rmtree(os.path.join(upd, "staging"), ignore_errors=True)      # the positive control must see THIS run's staging, not one the copy carried
+    proc = start_launcher(ctx, inst, data, SIZE + extra)
+    try:
+        staged = poll(watch, USB_STAGE_WAIT_S, 0.25)
+        st.check(staged, "inside a prayer window: the app took the USB package and staged it (positive control: update\\staging exists)")
+        end = time.monotonic() + USB_HOLD_S
+        while time.monotonic() < end and not seen["armed"] and proc.poll() is None:
+            watch()
+            time.sleep(0.25)
+        st.check(not seen["armed"], "inside a prayer window: the app never armed the update (update\\armed did not appear in %d s)" % USB_HOLD_S)
+        st.check("result confirmed" not in s.read(result) and osx.installed_version(inst) == old,
+                 "inside a prayer window: the update is postponed, not applied (installed %s, last-result %r)" % (osx.installed_version(inst), s.read(result)[:80]))
+        st.check(proc.poll() is None and os.path.isdir(os.path.join(upd, "staging")),
+                 "inside a prayer window: the launcher still runs the wall and the update is still staged")
+    finally:
+        stop_launcher(ctx, proc)
+
+
 def step_usb_full(ctx, st):
+    """Two runs of the same USB package, each on its own copy of the installed tree. The first starts INSIDE a prayer window (the quiet-time policy postpones,
+    for every trigger); the second starts at 08:00 Riyadh time, outside every window, and the update is applied. The wall's time is set with the time store
+    (lib/simtime.py): the real clock of a runner is inside a window about 3.3 hours of every day (CI run 49179349352)."""
     if not _update_prereq(ctx, st, "usb_dir"):
         return
     key = _throwaway_key(ctx)
@@ -761,10 +818,21 @@ def step_usb_full(ctx, st):
         os.makedirs(usb)
         subprocess.run([sys.executable, os.path.join(REPO, "tools", "update", "mkupdate.py"), "full", "--app-dir", tree, "--version", ctx.version_new,
                         "--out", os.path.join(usb, "mithnah-%s-full.mup" % ctx.version_new), "--key", os.path.join(key, "acc.key")], check=True)
+        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("usb_dir", usb))
+        window_inst = os.path.join(ctx.work, "inst-usb-window")       # a copy of the stage's tree, taken before anything ran on it
+        shutil.rmtree(window_inst, ignore_errors=True)
+        shutil.copytree(ctx.inst, window_inst)
+        try:
+            _usb_postponed(ctx, st, extra, window_inst)
+        finally:
+            shutil.rmtree(window_inst, ignore_errors=True)
         data = os.path.join(ctx.work, "usb-data")
         shutil.rmtree(data, ignore_errors=True)
         seed.write(data)
-        extra = ctx.caps.test_args(("update_pub", os.path.join(key, "acc.pub")), ("usb_dir", usb))
+        now_ms = int(time.time() * 1000)
+        target = simtime.safe_target(now_ms)
+        _wall_time_at(data, now_ms, target)
+        st.note("applied case: the wall's time set to %s (real time %s), 08:00 in Riyadh, outside every prayer window" % (_utc_text(target), _utc_text(now_ms)))
         _update_run(ctx, st, "USB full package", extra, ctx.version_new, data)
     finally:
         shutil.rmtree(key, ignore_errors=True)
