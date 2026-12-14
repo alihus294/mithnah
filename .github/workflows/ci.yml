@@ -1052,6 +1052,13 @@ jobs:
         run: |
           cmake -S . -B build-th -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-th --target remote-testhost -j 4
+      - name: An idle phone against the real remote-testhost (a draining phone stays, a silent one is dropped; must run, never skip; ruling 249)
+        run: |
+          bin="$(find "$PWD/build-th" -name remote-testhost -type f -perm -u+x | head -1)"
+          [ -n "$bin" ] || { echo "::error::remote-testhost was not built"; exit 1; }
+          MITHNAH_TESTHOST="$bin" python3 -m unittest -v tests/acceptance/test_phone_idle.py 2>&1 | tee phone-idle.log
+          [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+          if grep -q "skipped" phone-idle.log; then echo "::error::the idle-phone test skipped"; exit 1; fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: '20'
