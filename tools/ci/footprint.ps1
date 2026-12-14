@@ -296,10 +296,11 @@ if (-not $SkipThrottle) {
     $hogEndMs = $hogStartMs + ($HogSeconds + 5) * 1000
     $rows = @(); if (Test-Path $tickHog) { $rows = @(Import-Csv $tickHog) }
     $during = @($rows | Where-Object { [long]$_.expected_ms -lt $hogEndMs })
-    $rollover = @($during | Where-Object { ([long]$_.expected_ms / 1000) % 60 -eq 0 })
+    # a minute rollover = the first tick at or after a minute boundary (the tick log has no row for a second the app was too late for: contention_plan.ps1)
+    $rollover = @(Get-RolloverObservations -Rows $rows -UntilMs $hogEndMs)
     $after = @($rows | Where-Object { [long]$_.expected_ms -ge ($hogEndMs + $T.contention_recovery_grace_s * 1000) })
     $duringLate = @($during | ForEach-Object { [double]$_.late_ms })
-    $rolloverMax = if ($rollover.Count) { ($rollover | ForEach-Object { [double]$_.late_ms } | Measure-Object -Maximum).Maximum } else { $null }
+    $rolloverMax = if ($rollover.Count) { ($rollover | ForEach-Object { [double]$_.LateMs } | Measure-Object -Maximum).Maximum } else { $null }
     $afterMax = if ($after.Count) { ($after | ForEach-Object { [double]$_.late_ms } | Measure-Object -Maximum).Maximum } else { $null }
     $over250 = @($duringLate | Where-Object { $_ -gt $T.tick_late_ms_max }).Count
     Check 'contention_no_crash' ($hcode -eq 0 -and $rows.Count -gt 0) "exit=$hcode ticks=$($rows.Count)" 'exit 0 and ticks logged'

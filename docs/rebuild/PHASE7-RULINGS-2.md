@@ -748,3 +748,45 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - Each RETURNED review file is paired with the later file that accepted it.
 
 233. **`FINAL-TABLE.md` is committed under `docs/`** before FINAL starts.
+
+## Rulings 234–243 (owner's village names; free release plan)
+
+234. **Village names land as one commit N, pushed after soak B has downloaded its installer.** The owner's list (2026-12-14) is the authority:
+     - التويثير، جليجلة، بني معن، الطريبيل، السباط، الشهارين، القرين، القارة، المنيزلة، محاسن، المركز، المراح، الجبيل، الفضول، البطالية، الحليلة، الشقيق, all confirmed;
+     - بني عوض، الرقيقة، المحترقة omitted;
+     - the old spellings stay searchable through `_alt`.
+
+235. **N is the release SHA.** It needs:
+     - full green `ci`, acceptance, wine and e2e on N;
+     - no soaks and no code reviews again (ruling 212);
+     - the goldens that show village tiles regenerated in the container, in the same commit.
+
+     Rulings 87 and 140 are re-read from N's acceptance run. Ruling 72: Z's conclusive cold pass stands for N, because only content data changed; N's cold result is recorded. `FINAL-TABLE.md` names Z, N and the soak SHAs, with the diff stats.
+
+236. **Review:** R-3 continued reads the diff (the script lines, the names file, the regenerated `ahsa.json`) and opens the regenerated tile goldens. VIS is not needed.
+
+237. **The contention check failed twice the same way after its fix**, so a rerun does not settle it. P finds why the planned window saw no rollover and fixes the measurement in N's push (`tools/ci`). If the cause is in the app's timer under contention, the director decides before any change (Phase 0: rollover at most 2 s late).
+
+238. **Feed on GitHub Releases: approved.**
+     - The assets must be publicly downloadable; if the source must stay private, a separate public releases-only repository holds them.
+     - The feed URL is the configure-time value of ruling 129, supplied to `release.yml` as a repository variable; `ci` builds keep it empty.
+     - Resume support and redirects are proven by the rehearsal (ruling 242).
+     - Online update on Windows 7 stays "unproven"; USB is the path there.
+
+239. **Signing key: generated locally, never in GitHub.**
+     - Two keys, A and B, are generated with the project's tool on the owner's machine, and both public keys are built in.
+     - A's private key stays on the owner's machine, with one offline copy. B's private key goes to offline storage only, as the spare.
+     - Release flow: CI makes a draft with unsigned packages, the owner signs locally with one command and attaches the signature, then publishes.
+     - The owner's explicit yes is needed. No repository secret is created.
+
+240. **No code-signing certificate now.** DOC tells installers to copy the installer to a stick, and explains the warning a browser download shows and how to pass it. SignPath stays an unchecked later option. Antivirus reaction to an unsigned installer goes on the risk page.
+
+241. **Owners:**
+     - P: the feed URL and public keys as `release.yml` variables, and the rehearsal job.
+     - DOC: a one-page key procedure and the installer note.
+     - Main session, with the owner's yes: key generation and repository visibility.
+     - R-3 continued reads P's and DOC's diffs.
+
+242. **Rehearsal, the gate before any mosque is told:** on the Windows runner, the published release build of 1.0.0 is installed. Then 1.0.1 (the first update, carrying ruling 231's list) is published the same way, and the wall updates itself from the real feed, checks the signature and reports healthy. Until then, 1.0.0 is for USB install only.
+
+243. **Order:** N and the contention fix; soak B; runner; FINAL on N. Part B comes after FINAL's verdict and before publishing; it changes no source, so the release SHA stays N.

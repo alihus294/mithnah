@@ -1,19 +1,16 @@
 {
-  "_note": "Arabic names PROPOSED by F7-A from the GeoNames transliteration, for places GeoNames names in no Arabic (phase 7 ruling 195.1). Each becomes \"proposed\": true in the profile until the owner confirms it. Key: geonameid. \"_alt\": extra spellings by geonameid. \"_distinct\": geonameids GeoNames puts within 500 m of another place that are nevertheless separate villages (ruling 198); each becomes \"distinct\": true.",
-  "101280": "الطويثير",
-  "105252": "الجليجلة",
+  "_note": "Arabic names PROPOSED by F7-A from the GeoNames transliteration, for places GeoNames names in no Arabic (phase 7 ruling 195.1). Each becomes \"proposed\": true in the profile until the owner confirms it. Key: geonameid. \"_alt\": extra spellings by geonameid. \"_distinct\": geonameids GeoNames puts within 500 m of another place that are nevertheless separate villages (ruling 198); each becomes \"distinct\": true. \"_confirmed\": geonameids whose proposed name the owner confirmed (2026-12-14). \"_omit\": places the owner left out (2026-12-14).",
+  "101280": "التويثير",
+  "105252": "جليجلة",
   "107629": "بني معن",
-  "107673": "بني عوض",
   "107925": "الطريبيل",
-  "108156": "السبط",
+  "108156": "السباط",
   "108197": "الشقيق",
   "108277": "الشهارين",
-  "108384": "الرقيقة",
   "108890": "القرين",
   "108957": "القارة",
   "109059": "المنيزلة",
-  "109077": "المحترقة",
-  "109085": "المحسن",
+  "109085": "محاسن",
   "109165": "المركز",
   "109172": "المراح",
   "109436": "الجبيل",
@@ -26,6 +23,19 @@
       "الاحساء",
       "Hofuf",
       "Al Hufuf"
+    ],
+    "101280": [
+      "الطويثير"
+    ],
+    "105252": [
+      "الجليجلة"
+    ],
+    "108156": [
+      "السبط"
+    ],
+    "109085": [
+      "المحسن",
+      "المحاسن"
     ]
   },
   "_distinct": [
@@ -33,5 +43,29 @@
     "108890",
     "109292",
     "109568"
+  ],
+  "_confirmed": [
+    "101280",
+    "105252",
+    "107629",
+    "107925",
+    "108156",
+    "108197",
+    "108277",
+    "108890",
+    "108957",
+    "109059",
+    "109085",
+    "109165",
+    "109172",
+    "109436",
+    "109568",
+    "109801",
+    "109915"
+  ],
+  "_omit": [
+    "107673",
+    "108384",
+    "109077"
   ]
 }

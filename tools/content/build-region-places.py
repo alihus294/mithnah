@@ -13,6 +13,7 @@ What it does
   3. Arabic name: the first alternate name in Arabic script (Arabic letters only, no Latin), as GeoNames gives it; otherwise the
      proposal in --names (a transliteration, marked "proposed": true for the owner to confirm); a place with neither is refused.
      Alternative spellings: the GeoNames name, its other Arabic names, and --names "_alt" (e.g. the region's name for its city).
+     --names "_confirmed" lists proposals the owner confirmed (no "proposed" mark); "_omit" lists places the owner left out.
   4. Two places closer than 500 m (ruling 198): nothing is dropped. Both are kept only when --names "_distinct" lists both (they are
      marked "distinct": true, which the profile gate accepts); otherwise the run fails and names the pair.
   5. Order (ruling 197): the region's point's own city first, then by GeoNames population (descending), then by distance from the
@@ -99,6 +100,8 @@ def main(argv=None):
     names = json.loads(Path(a.names).read_text(encoding="utf-8"))
     extra_alt = names.pop("_alt", {})  # {geonameid: [other spellings a search should find]}
     distinct = {int(x) for x in names.pop("_distinct", [])}  # geonameids confirmed as separate places though closer than 500 m
+    confirmed = {int(x) for x in names.pop("_confirmed", [])}  # proposed names the owner confirmed: no "proposed" mark
+    omitted = {int(x) for x in names.pop("_omit", [])}  # places the owner left out of the list (not offered on the screen)
     names = {k: v for k, v in names.items() if not k.startswith("_")}
     cities = json.loads((REPO / "content/data/cities.json").read_text(encoding="utf-8"))
     city_rows = {r[0]: r for r in cities["cities"]}
@@ -114,11 +117,13 @@ def main(argv=None):
         gid, name, lat, lng, pop = int(f[0]), f[1], float(f[4]), float(f[5]), int(f[14] or 0)
         if not (lat_min <= lat <= lat_max and lng_min <= lng <= lng_max) or km(p["lat"], p["lng"], lat, lng) > radius:
             continue
+        if gid in omitted:
+            continue
         arabic = [x for x in f[3].split(",") if x and arabic_only(x)]
         if arabic:
             ar, proposed = arabic[0], False
         elif str(gid) in names:
-            ar, proposed = names[str(gid)], True
+            ar, proposed = names[str(gid)], gid not in confirmed
         else:
             sys.exit(f"build-region-places: {gid} {name} has no Arabic name; add a proposal to {a.names}")
         alt = [name] + [x for x in arabic[1:] if x != ar] + [x for x in extra_alt.get(str(gid), []) if x != ar]

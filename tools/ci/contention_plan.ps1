@@ -24,3 +24,23 @@ function Get-RolloverVerdict {
   }
   [pscustomobject]@{ Pass = ([double]$MaxLateMs -le $LimitMs); Value = "$MaxLateMs (rollovers seen: $Count)" }
 }
+
+function Get-RolloverObservations {
+  # What the tick log says about each minute boundary inside [first tick, $UntilMs). The log is NOT one row per second: the probe (app/shell/run_probe.cpp)
+  # sets the next expected tick to the next whole second after the one that just fired, so a tick that fires 1 s or more late makes the second after it
+  # vanish from the log (CI run 49243716159, windows job 151496241336: expected 09:01:59 fired at 09:02:00.337, the next row is 09:02:01, there is no row
+  # "expected 09:02:00", and a gate that looked for that row saw 0 rollovers; about one second in five is missing under the hog). The rollover is therefore
+  # the FIRST tick that fired at or after the boundary, and its lateness is that tick's actual time minus the boundary: identical to late_ms for a row
+  # that was expected exactly on the boundary, and the honest (never smaller) number when the boundary second has no row.
+  param($Rows, [long]$UntilMs)
+  $out = @()
+  if (-not $Rows -or @($Rows).Count -lt 2) { return $out }
+  $act = @($Rows | ForEach-Object { [long]$_.actual_ms })
+  $b = ([math]::Floor($act[0] / 60000) + 1) * 60000          # the first boundary after the app's first tick
+  while ($b -lt $UntilMs -and $b -le $act[$act.Count - 1]) {
+    $i = 0; while ($act[$i] -lt $b) { $i++ }                 # exists: $b <= the last actual
+    $out += [pscustomobject]@{ BoundaryMs = [long]$b; TickActualMs = $act[$i]; LateMs = [double]($act[$i] - $b) }
+    $b += 60000
+  }
+  return $out
+}
