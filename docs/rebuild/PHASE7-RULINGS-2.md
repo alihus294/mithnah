@@ -700,3 +700,23 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - **`test_remote_flood` on linux-najaf:** rerun accepted for now. If it fails again on Y, CR-1's reviewer is continued on it.
 
 222. **Then:** the fix plus a fresh soak request is pushed as Y; `ci` and soak A run on Y; soak B is rerun once Y's `ci` is green; the runner fills the table from Y only; FINAL follows as in ruling 215.
+
+223. **Fix both tests (usb-full at real clock, footprint contention window); do not file them as follow-ups.** A gate that turns red for about 40 minutes around every prayer would block releases at random, because `release.yml` needs a green `ci` on its SHA. The cause is still inferred, so it is shown first.
+
+224. **P (builder, sonnet/high), in this order:**
+     - **Prove the cause:** quote the app's log from the failed usb-full stage (ci run 49179349352, acceptance rerun) showing the quiet-time postponement and its reason. If the log does not show that, stop and bring it to the director: it may be a product fault.
+     - **usb-full:** runs on a simulated time outside every prayer window, as feed-delta does, plus one case that starts inside a window and expects "postponed", never "applied".
+     - **Other real-clock stages:** the ten-minute stage, screens, mid-apply and the unarmed check are checked for the same exposure, with the result listed for each.
+     - **Footprint contention:** runs until one minute rollover has been seen, bounded at 150 s; "rollovers seen: 0" is a failure of the measurement, not a pass or a silent zero.
+     - R-3 continued reads the diff.
+
+225. **Product question P answers by reading, before the fix:** when an operator inserts a USB update during a prayer window and confirms it, does the wall tell him it will be applied after the prayer? If the message is missing, it goes to the director (a product change; it changes ruling 226).
+
+226. **Evidence: Z for everything that builds and runs the product in CI; the soaks may stay on Y (219b21d).** Amends rulings 212 and 219.
+     - Condition: `git diff Y..Z --stat` touches only `tests/acceptance/`, `tools/ci/`, `tests/soak/request-*.txt` and `docs/`. No product source, no CMake, no content.
+     - Then soak A's green run on Y stands, and soak B runs on Y now.
+     - Z needs a full green `ci`, acceptance, wine and e2e, with the three proofs of ruling 214 taken from Z.
+     - The runner's table names both SHAs and includes the diff stat as proof.
+     - If the diff touches anything else, Z carries everything, soaks included.
+
+227. **The unintended acceptance rerun stays in the record as it happened:** the table lists Y's first-attempt pass, the rerun's failure and its proven cause; nobody chooses between them.
