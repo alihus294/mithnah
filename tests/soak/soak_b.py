@@ -96,6 +96,9 @@ def main():
     a = ap.parse_args()
     if not osx.IS_WINDOWS:
         sys.exit("soak B runs on real Windows (the installed product)")
+    # The launcher hands --launcher-data-dir to the app unchanged and starts the app in the INSTALL folder: a relative path then names a different folder
+    # for the app than for this script (soak B on Y: the app ran in first-run onboarding in <install>\out-soak\b\data, nobody could pair).
+    a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
     inst = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Mithnah")
     rc = subprocess.run([os.path.abspath(a.installer), "/S"], timeout=300).returncode
@@ -105,6 +108,8 @@ def main():
     caps = hooks.Capabilities(os.path.join(inst, "app", "mithnah.exe"))
     install_info.set_firewall(inst, "ok")      # ruling 136: what the installer writes when its firewall step succeeded; the acceptance job's no-firewall run covers the other case
     data = os.path.join(a.out, "data")
+    if not os.path.isabs(data):
+        sys.exit("soak B: the data folder must be an absolute path (the launcher passes it to the app, which starts in the install folder): %r" % data)
     seed.write(data)
     proc = subprocess.Popen([os.path.join(inst, "launcher.exe"), "--launcher-data-dir=" + data, "--size", "1024x576"] + caps.test_args(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -142,8 +147,9 @@ def main():
                     for pid, _t, h in osx.visible_windows():
                         if pid in set(ri.wall_pids(inst)):
                             hwnd, rect = h, osx.client_rect(h)
-                    if not rect or not pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B)):
-                        raise RuntimeError("the pairing screen could not be opened")
+                    if not rect or not pairing_ui.open_pairing(rect, osx.click, pf, lambda: osx.press_key(hwnd, 0x1B),
+                                                                                press=lambda k: osx.press_named_key(hwnd, k), wait_s=15.0):
+                        raise RuntimeError("the pairing screen could not be opened (data folder %s)" % data)
                     info = json.load(open(pf, encoding="utf-8"))
                     cmdr = Commander(info.get("host", "127.0.0.1"), info["port"], info["code"])
                     osx.press_key(hwnd, 0x1B)       # the pairing screen is closed again: the wall shows its slideshow for the rest of the run
