@@ -111,14 +111,20 @@ class Phone:
         """Next JSON message from the wall (pings are answered, a close is recorded and raises)."""
         if timeout is not None:
             self.sock.settimeout(timeout)
+        end = None if timeout is None else time.monotonic() + timeout
         try:
             text = b""
             while True:
                 fin, op, data = decode_frame(self.sock)
-                if op == 0x9:
-                    self.sock.sendall(encode_frame(0xA, data))
-                    continue
-                if op == 0xA:
+                if op in (0x9, 0xA):
+                    if op == 0x9:
+                        self.sock.sendall(encode_frame(0xA, data))
+                    # the wait keeps its own end: pings that come faster than the timeout (the testhost's --fast pings every 0.5 s) must not hold it open for ever
+                    if end is not None:
+                        left = end - time.monotonic()
+                        if left <= 0:
+                            raise socket.timeout("timed out (pings answered meanwhile)")
+                        self.sock.settimeout(left)
                     continue
                 if op == 0x8:
                     self.closed = struct.unpack(">H", data[:2])[0] if len(data) >= 2 else 1005

@@ -173,5 +173,43 @@ class SoakBPhone(unittest.TestCase):
         self.assertFalse(self.verdict(self.run_cycles([120, 190], resumes=4), 250)[3][0])
 
 
+
+class RecvKeepsItsTimeout(unittest.TestCase):
+    """lib.phone.Phone.recv answers pings; pings that come faster than its timeout (the testhost's --fast: every 0.5 s) must not keep it waiting for
+    ever (the ci step of ruling 249 hung 44 minutes on that)."""
+
+    def test_fast_pings_do_not_hold_a_wait_open(self):
+        import sys
+        import threading
+        import time
+        sys.path.insert(0, HERE)
+        from lib import phone
+        a, b = socket.socketpair()
+        stop = threading.Event()
+
+        def pinger():
+            while not stop.is_set():
+                try:
+                    b.sendall(phone.encode_frame(0x9, b"x", mask=False))
+                except OSError:
+                    return
+                time.sleep(0.05)
+        threading.Thread(target=pinger, daemon=True).start()
+        ph = phone.Phone.__new__(phone.Phone)
+        ph.sock, ph.timeout, ph.pushes, ph.snapshot, ph.closed = a, 10.0, [], None, None
+        try:
+            t0 = time.monotonic()
+            with self.assertRaises(socket.timeout):
+                ph.recv(timeout=0.5)
+            self.assertLess(time.monotonic() - t0, 2.0)
+            t0 = time.monotonic()
+            ph.drain(0.5)                                     # the soak's idle reader: ends on time with pings all the way
+            self.assertLess(time.monotonic() - t0, 2.0)
+        finally:
+            stop.set()
+            a.close()
+            b.close()
+
+
 if __name__ == "__main__":
     unittest.main()

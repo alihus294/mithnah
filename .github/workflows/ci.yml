@@ -1053,6 +1053,7 @@ jobs:
           cmake -S . -B build-th -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build-th --target remote-testhost -j 4
       - name: An idle phone against the real remote-testhost (a draining phone stays, a silent one is dropped; must run, never skip; ruling 249)
+        timeout-minutes: 5
         run: |
           bin="$(find "$PWD/build-th" -name remote-testhost -type f -perm -u+x | head -1)"
           [ -n "$bin" ] || { echo "::error::remote-testhost was not built"; exit 1; }
