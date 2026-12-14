@@ -722,3 +722,29 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 227. **The unintended acceptance rerun stays in the record as it happened:** the table lists Y's first-attempt pass, the rerun's failure and its proven cause; nobody chooses between them.
 
 228. **Third acceptance attempt on Y approved (unlocks soak B; not acceptance evidence).** Only the acceptance job reruns on Y, after 02:50 UTC (after Fajr's window), ending before Dhuhr's. It goes in the record as the third attempt with its start time in Riyadh time beside the two earlier ones (first attempt about 03:40 Riyadh, pass; second 04:58–05:13 Riyadh, usb-full fail). If it passes, soak B starts on Y; that supports the time-of-day cause but does not replace the log proof of ruling 224. If it fails again outside the window, the explanation is wrong: stop, no soak B on Y, the stage log goes to the director, and soak B runs on Z.
+
+## Rulings 229–233 (soak B on Y, relative data dir)
+
+229. **Approved: the tests-only fix in `tests/soak/soak_b.py`, all three parts** (absolute `--out`, `press=` to `open_pairing`, fail early when the data path is not absolute or `<data>\time.json` is missing after 1 minute). P writes it, R-3 continued reads the diff.
+     - Soak B reruns on Z plus this fix through a new request file. Its diff from Z is inside ruling 226's paths, so Z stays the evidence SHA for everything else.
+     - Soak A stays on Y; it is green and no product source changed since. No rerun.
+     - The soak B row counts only if the log shows the phone paired and `phone_commands` above zero for the whole five hours. The earlier memory and handle numbers measured an onboarding screen and are struck from the table, with the reason.
+     - If the rerun fails again, the log goes to the director before any further fix.
+
+230. **Launcher: not touched now.** Only tests pass `--launcher-data-dir`; the shipped product never does. It goes in `RESIDUAL-RISKS.md` and on the first-update list as "a relative data dir is rejected with exit code 2".
+
+231. **First update:**
+     - (a) wiring `contention_plan.tests.ps1` into `ci.yml`;
+     - (b) the «بعد دقيقة تقريبًا» text, which becomes "after the prayer" inside a prayer window;
+     - (c) logging Wait decisions.
+
+     For (b), DOC adds one sentence to the USB page of the operator guide now: near prayer time the update waits until after the prayer, and the stick can stay or be removed. All three go on the owner handover page under "first update".
+
+232. **Order:** soak B green, then the runner completes `FINAL-TABLE.md`, then FINAL (critical-reviewer, opus/medium) per ruling 215. FINAL rules explicitly on each flagged item:
+     - e2e-testhost 52 skipped: acceptable only if each skipped spec is one the testhost cannot express and it passes against the mock or the real app. The table lists the count per reason.
+     - Wine phone skip: acceptable if phone pairing and commands pass on real Windows in acceptance. The Wine row is then worded "launcher and app for 10 minutes, phone not exercised".
+     - W3–W6: FINAL quotes the measured values. A gate that printed no value is "not shown".
+     - Ruling 87: the healthy line plus zero kills and zero restarts past 120 s is sufficient. FINAL confirms this from the supervisor code.
+     - Each RETURNED review file is paired with the later file that accepted it.
+
+233. **`FINAL-TABLE.md` is committed under `docs/`** before FINAL starts.
