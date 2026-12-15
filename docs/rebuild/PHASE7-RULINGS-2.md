@@ -816,7 +816,7 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
        - All three proofs hold; ruling 72 also passes at S on its own (-477 ms).
        - The gap list is closed apart from ruling 216's items.
        - The 12 findings are document corrections and do not move S.
-     - test_remote_flood: the three post-0769883 failures are all on Linux, with one signature (the non-readers never authenticated, pings 0). "Test cliff under load" is accepted as consistent, not proven. Hardening the test goes on the first-update list.
+     - test_remote_flood: the three post-0769883 failures are all on Linux, with one signature (the non-readers did not get in, `pings: 0`). "Test cliff under load" is accepted as consistent, not proven. Hardening the test goes on the first-update list.
      - City search measured 1078 ms (ruling 126 asked that more than 250 ms move off the UI thread). It is accepted for 1.0.0: once per run, on an operator action, inside the 2 s rollover allowance. "Load the city list off the UI thread" goes on the first-update list.
      - "Not shown" stays "not shown". Under Wine the launcher and app ran 10 minutes, with the phone, the splash and the healthy signal not observed. No document claims more about Windows 7 than that, plus the build rules and the import audit.
      - OWNER-HANDOVER lists what blocks publishing, in order:
