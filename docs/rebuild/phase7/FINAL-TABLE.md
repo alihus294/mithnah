@@ -571,7 +571,7 @@ Command `git diff --stat 959b489 a960827`, exit 0:
 
 The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.json` (`git diff --name-only 959b489 a960827 | grep -v "^docs/\|^tests/\|^tools/"` prints that one line).
 
-## R = be723fe (release 1.0.0), ci run 49478375145 (rulings 289-313)
+## R = be723fe (release 1.0.0), ci run 49478375145 (rulings 289-315)
 
 - CI run 49478375145: all jobs green, except e2e-testhost attempt 1 (job 152315466264), FAIL: `[chromium-mobile] tests/e2e/specs/reconnect.spec.mjs:4 "revoked on the wall"`. `#pair-status` showed «انتهت صلاحية الربط. اربط الهاتف من جديد.» instead of «أُلغي ربط هذا الهاتف»; `1 failed, 52 skipped, 73 passed`.
 - e2e-testhost attempt 2 (job 152353056374): PASS. acceptance: PASS. wine-ten-minutes: PASS.
