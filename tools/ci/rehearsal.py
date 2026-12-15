@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Rehearsal of the online update on the REAL feed (rulings 256-264): the helper of .github/workflows/rehearsal.yml. Standard library only.
+"""Rehearsal of the online update on the REAL feed (rulings 256-264, 271-277): the helper of .github/workflows/rehearsal.yml. Standard library only.
 
   rehearsal.py zone-check <profile.json>                       the runner's zone is the wall's zone (Windows "Arab Standard Time" = Asia/Riyadh, +03:00, no DST)
-  rehearsal.py plan --repo R --releases releases.json --latest TAG --done-ok N --done-failed N [--force] [--out DIR]
+  rehearsal.py marker-runs --repo-json F --latest TAG --artifacts F --artifacts F
+                                                               the run ids whose actions/runs/<id> must be saved for the marker decision (ruling 276)
+  rehearsal.py plan --repo R --releases releases.json --latest TAG --artifacts F --artifacts F --repo-json F --workflow-json F --runs-dir D [--force] --out DIR
                                                                what tonight's run does: rehearse | neutral | fail (outputs to $GITHUB_OUTPUT, plan.json); every neutral end
-                                                               writes $GITHUB_STEP_SUMMARY
+                                                               writes $GITHUB_STEP_SUMMARY; the trusted markers are counted here, from the saved API answers
   rehearsal.py install --plan DIR/plan.json --out DIR          download the PREVIOUS published installer from its real URL, check its hash, install it silently
   rehearsal.py seed --profile P --out DIR                      config.json (onboarding completed + the build's profile defaults) and install-info firewall=ok. Nothing else
   rehearsal.py prepare --plan P --feed-url U [--pubkey [LABEL=]HEX]... --out DIR
                                                                fetch + verify the real feed, one range request to the real asset URL (status, headers, redirect
-                                                               chain), put a true prefix of the package where the wall resumes it, and one probe of the next 16 bytes
+                                                               chain), put a true prefix of the package where the wall resumes it, and one probe in the
+                                                               wall's form (Range: bytes=<prefix>-) that reads 16 bytes and closes
   rehearsal.py run --plan P --out DIR                          start the installed launcher (NO flags), wait for staged / armed (02:00-03:30) / apply / healthy,
                                                                then judge the logs; exit 1 on any failed check
-  rehearsal.py finish --plan P --out DIR --job-status S        evidence.md to the step summary, outcome ok|failed for the artifact name
+  rehearsal.py finish --plan P --out DIR --job-status S [--wall-outcome O]
+                                                               evidence.md to the step summary, outcome ok|failed for the artifact name; a failure before the wall
+                                                               step is "failed before the wall, not a rehearsal" (ruling 271)
 
 Never a test switch: the wall is started by the installed launcher.exe with no arguments, in the data folder the shipped exe chooses by itself (%APPDATA%\\Mithnah).
 The only things written before the start are config.json (what an operator who finished the first run would have) and install-info.ini firewall=ok (what the
@@ -45,7 +50,11 @@ STAGE_WAIT_S = 20 * 60              # launch -> "result=staged"
 APPLY_WAIT_S = 15 * 60              # "armed" -> trial confirmed
 PREP_BUDGET_MIN = 30                # the timeouts of the steps between the plan and the wall: install 15 + seed 5 + prepare 10
 WALL_STEP_TIMEOUT_MIN = 240         # timeout-minutes of the wall step in rehearsal.yml (tested)
-SCHEDULE_UTC = (21, 30)             # cron '30 21 * * *' of rehearsal.yml
+RERUN_UNTIL = datetime.timedelta(days=85)       # no marker and ready longer ago: "needs attention", not rerun (ruling 272; a marker lives 90 days)
+LATE_RED_AFTER = datetime.timedelta(hours=72)   # "too late tonight" for a release without a marker ready longer ago: red (ruling 274)
+WORKFLOW_PATH = ".github/workflows/rehearsal.yml"
+TRUSTED_EVENTS = ("schedule", "workflow_dispatch")
+WALL_RAN = ("success", "failure", "cancelled")  # steps.wall.outcome when the wall step started (a timeout is "failure")
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -70,14 +79,6 @@ def parse_ts(text):
         return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
     except (ValueError, TypeError):
         return None
-
-
-def previous_night_slot(now_utc):
-    """The scheduled slot (21:30 UTC) before the one this run belongs to: the most recent slot at or before `now_utc`, minus one day."""
-    slot = now_utc.replace(hour=SCHEDULE_UTC[0], minute=SCHEDULE_UTC[1], second=0, microsecond=0)
-    if slot > now_utc:
-        slot -= datetime.timedelta(days=1)
-    return slot - datetime.timedelta(days=1)
 
 
 def ready_at(release, names):
@@ -110,9 +111,32 @@ def start_problem(local_minutes):
 
 
 def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None):
-    """Decide tonight's run. `releases`: the GitHub API list. Returns a dict with `action` (rehearse | neutral | fail) and `reason`; never raises.
-    `attention` is true on a neutral end that the owner must look at: no marker for a release that was ready before the previous night (never rerun silently:
-    a marker that expired after 90 days must not repeat a failed rehearsal), only when `now_utc` is given."""
+    """Decide tonight's run (rulings 271-274). `releases`: the GitHub API list; `done_ok`/`done_failed`: trusted markers (count_markers). Returns a dict with
+    `action` (rehearse | neutral | fail) and `reason`; never raises. `attention` marks a neutral end the owner must look at.
+
+    NIGHT x STATE -> outcome (colour of the run). "ready" = when the release could first be rehearsed (ready_at: publication and upload of the feed, its .sig
+    and the full package); "late" = the plan starts after 02:15 local ("too late tonight", start_problem). Every row has a test (test_rehearsal.NightTable).
+
+     #  marker   ready             start    force | end of the night                                                    colour  marker afterwards
+     1  ok       any               any      no    | neutral: already rehearsed (ok)                                     green   unchanged
+     2  failed   any               any      no    | neutral: already rehearsed (failed), never retried by itself        green   unchanged
+     3  ok|fail  any               in time  yes   | rehearse (then as rows 5-7)                                         -       -
+     4  ok|fail  any               late     yes   | neutral: too late tonight (a marker exists, so never red)           green   unchanged
+     5  none     <= 85 d           in time  any   | rehearse; the wall ran and passed                                   green   -ok
+     6  none     <= 85 d           in time  any   | rehearse; the wall ran and failed, was cancelled or timed out       red     -failed
+     7  none     <= 85 d           in time  any   | rehearse; failed BEFORE the wall (installer download, feed missing  red     none: logs as prewall-<tag>-<run_id>,
+                                                  | or not verifying, no 206): not a rehearsal                                  the next night tries again
+     8  none     <= 72 h           late     any   | neutral: too late tonight (one late night stays neutral)            green   none
+     9  none     > 72 h, <= 85 d   late     any   | fail: not rehearsed for N nights                                    red     none
+    10  none     > 85 d            any      no    | neutral: needs attention (warning + summary; start by hand, force)  green   none
+    11  none     > 85 d            in time  yes   | rehearse (then as rows 5-7)                                         -       -
+    12  none     > 85 d            late     yes   | fail: not rehearsed for N nights                                    red     none
+    13  -        -                 -        -     | the latest release lacks latest.json, .sig or the full package: fail red     none
+    14  -        -                 -        -     | no rebuild release, or no older installer of the rebuild: neutral   green   none
+
+    Boundaries: exactly 72 h is "<= 72 h", exactly 85 d is "<= 85 d". A start between 03:30 and 22:30 ("too early for tonight's window") is neutral in every row.
+    Without `now_utc`, or when no ready time is known, the age is unknown and rows 5-8 apply. A marker (ok or failed) exists only when the wall step started
+    (rehearsal.yml, ruling 271)."""
     p = {"action": "neutral", "reason": "", "tag": latest_tag or "", "version": "", "prev_tag": "", "prev_version": "", "installer_name": "", "installer_url": "",
          "installer_size": 0, "installer_digest": "", "sums_url": "", "marker": "", "attention": False}
     latest = next((r for r in releases if r.get("tag_name") == latest_tag and _published(r)), None)
@@ -131,7 +155,8 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
         p["action"] = "fail"
         p["reason"] = "release %s is published without %s: a device cannot update from it (ruling 253)" % (latest_tag, ", ".join(missing))
         return p
-    if (done_ok or done_failed) and not force:
+    marked = bool(done_ok or done_failed)
+    if marked and not force:
         p["reason"] = "%s was already rehearsed (%s): a failed rehearsal is never retried by itself, run it by hand with force" % (latest_tag, "ok" if done_ok else "failed")
         return p
     cands = []
@@ -149,23 +174,131 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
     prev = cands[-1][1]
     pv = prev["tag_name"][1:]
     inst = _assets(prev)["Mithnah-%s-setup.exe" % pv]
-    if now_utc is not None and not force and not (done_ok or done_failed):
+    ready = age = None
+    if now_utc is not None and not marked:
         ready = ready_at(latest, ("latest.json", "latest.json.sig", "Mithnah-%s-full.mup" % v))
-        if ready and ready < previous_night_slot(now_utc):
-            p["attention"] = True
-            p["reason"] = ("needs attention: %s has no rehearsal marker although it was ready on %s UTC, before the previous night's run (a marker lives 90 days: an expired "
-                           "one must not repeat a failed rehearsal). Not rerun by itself: start the workflow by hand with force when a rehearsal is wanted" %
-                           (latest_tag, ready.strftime("%Y-%m-%d %H:%M")))
-            return p
+        age = now_utc - ready if ready else None
+    if age is not None and age > RERUN_UNTIL and not force:
+        p["attention"] = True
+        p["reason"] = ("needs attention: %s has no rehearsal marker although it was ready on %s UTC, more than %d days ago (a marker lives 90 days: an expired "
+                       "one must not repeat a failed rehearsal). Not rerun by itself: start the workflow by hand with force when a rehearsal is wanted" %
+                       (latest_tag, ready.strftime("%Y-%m-%d %H:%M"), RERUN_UNTIL.days))
+        return p
     if local_minutes is not None:
         why = start_problem(local_minutes)
         if why:
             p["reason"] = why
+            if age is not None and age > LATE_RED_AFTER and "too late tonight" in why:
+                p["action"] = "fail"
+                p["reason"] = "%s not rehearsed for %d nights: no marker although it was ready on %s UTC, and tonight's run %s" % (
+                    latest_tag, age.days, ready.strftime("%Y-%m-%d %H:%M"), why)
             return p
     p.update(action="rehearse", reason="%s over %s" % (latest_tag, prev["tag_name"]), prev_tag=prev["tag_name"], prev_version=pv, installer_name=inst["name"],
              installer_url=inst.get("browser_download_url", ""), installer_size=int(inst.get("size") or 0), installer_digest=inst.get("digest") or "",
              sums_url=(_assets(prev).get("SHA256SUMS") or {}).get("browser_download_url", ""))
     return p
+
+
+# ---------------------------------------------------------------------------------------------------------------- the marker "already rehearsed" (ruling 276)
+
+def parse_pages(text):
+    """The output of `gh api --paginate .../actions/artifacts?...`: one JSON object per page, back to back (or one array of them with --slurp). Returns the
+    list of artifacts. Anything else (empty output, a page that is not an object with an `artifacts` list, trailing garbage) raises ValueError: an API answer
+    that cannot be read is never "no marker" (that would rerun a failed rehearsal)."""
+    dec, i, docs = json.JSONDecoder(), 0, []
+    text = text or ""
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        try:
+            doc, i = dec.raw_decode(text, i)
+        except json.JSONDecodeError as e:
+            raise ValueError("the artifact listing is not JSON: %s" % e)
+        docs.extend(doc if isinstance(doc, list) else [doc])
+    if not docs:
+        raise ValueError("the artifact listing is empty")
+    out = []
+    for d in docs:
+        if not isinstance(d, dict) or not isinstance(d.get("artifacts"), list):
+            raise ValueError("an artifact listing page has no artifacts list")
+        out.extend(d["artifacts"])
+    return out
+
+
+def _repo_facts(repo):
+    rid, branch = repo.get("id"), repo.get("default_branch")
+    if not isinstance(rid, int) or isinstance(rid, bool) or not isinstance(branch, str) or not branch:
+        raise ValueError("the repository answer has no usable id and default branch")
+    return rid, branch
+
+
+def _same(a, b):
+    return isinstance(a, str) and isinstance(b, str) and a.casefold() == b.casefold()
+
+
+def _expired(a, now_utc):
+    if a.get("expired") is not False:
+        return True
+    exp = parse_ts(a.get("expires_at")) if a.get("expires_at") else None
+    return exp is not None and exp <= now_utc
+
+
+def _candidates(page_texts, tag, repo, now_utc):
+    """[(kind, artifact)] that pass the artifact's own facts: the marker name (case-insensitive), not expired, and produced by a run whose repository and head
+    repository are this repository (compared by id)."""
+    if len(page_texts) != 2:
+        raise ValueError("both marker names (-ok and -failed) must be looked up")
+    rid, branch = _repo_facts(repo)
+    names = {("rehearsal-%s-ok" % tag).casefold(): "ok", ("rehearsal-%s-failed" % tag).casefold(): "failed"}
+    seen, out = set(), []
+    for text in page_texts:
+        for a in parse_pages(text):
+            if not isinstance(a, dict):
+                raise ValueError("an artifact entry is not an object")
+            kind = names.get(a.get("name").casefold()) if isinstance(a.get("name"), str) else None
+            wr = a.get("workflow_run") or {}
+            if kind is None or a.get("id") in seen or _expired(a, now_utc):
+                continue
+            if wr.get("head_repository_id") != rid or wr.get("repository_id") != rid or not _same(wr.get("head_branch"), branch):
+                continue
+            if not isinstance(wr.get("id"), int) or isinstance(wr.get("id"), bool):
+                continue
+            seen.add(a.get("id"))
+            out.append((kind, a))
+    return out
+
+
+def candidate_run_ids(page_texts, tag, repo, now_utc):
+    """The workflow run ids whose `actions/runs/<id>` the workflow must fetch (digits only, sorted, unique)."""
+    return sorted({a["workflow_run"]["id"] for _k, a in _candidates(page_texts, tag, repo, now_utc)})
+
+
+def trusted_run(run, run_id, repo, workflow):
+    """A marker counts only from THIS repository's rehearsal.yml (path and workflow id), on the default branch, started by the schedule or by a person with
+    write access (workflow_dispatch). A fork pull request run can upload an artifact of the same name; it is never counted."""
+    rid, branch = _repo_facts(repo)
+    path = run.get("path") if isinstance(run.get("path"), str) else ""
+    return (run.get("id") == run_id and run.get("event") in TRUSTED_EVENTS and _same(run.get("head_branch"), branch)
+            and path.split("@", 1)[0].casefold() == WORKFLOW_PATH.casefold() and run.get("workflow_id") == workflow.get("id")
+            and (run.get("repository") or {}).get("id") == rid and (run.get("head_repository") or {}).get("id") == rid)
+
+
+def count_markers(page_texts, runs, repo, workflow, tag, now_utc):
+    """(ok, failed): the trusted markers of `tag`. `page_texts`: the two saved listings (-ok, -failed); `runs`: {run id: actions/runs/<id> answer}; `repo`: the
+    repos/<R> answer; `workflow`: the actions/workflows/rehearsal.yml answer. A candidate whose run was not fetched, or an unreadable answer, raises."""
+    if not isinstance(workflow, dict) or not isinstance(workflow.get("id"), int) or not _same(str(workflow.get("path", "")).split("@", 1)[0], WORKFLOW_PATH):
+        raise ValueError("the workflow answer is not %s" % WORKFLOW_PATH)
+    ok = failed = 0
+    for kind, a in _candidates(page_texts, tag, repo, now_utc):
+        run_id = a["workflow_run"]["id"]
+        if run_id not in runs:
+            raise ValueError("the run %d of the candidate marker %s was not fetched" % (run_id, a.get("name")))
+        if trusted_run(runs[run_id], run_id, repo, workflow):
+            ok += kind == "ok"
+            failed += kind == "failed"
+    return ok, failed
 
 
 # ---------------------------------------------------------------------------------------------------------------- http with the redirect chain
@@ -193,8 +326,9 @@ def _pick(headers):
     return out
 
 
-def get(url, headers=None, dest=None, hops=None, max_redirects=6, timeout=120):
-    """GET following redirects by hand so every hop is recorded: (status, headers, body bytes or None when written to `dest`). Sends no credentials."""
+def get(url, headers=None, dest=None, hops=None, max_redirects=6, timeout=120, limit=None):
+    """GET following redirects by hand so every hop is recorded: (status, headers, body bytes or None when written to `dest`). Sends no credentials.
+    `limit`: read at most that many bytes of the body, then close the connection (the rest is never read)."""
     opener = urllib.request.build_opener(_NoRedirect)
     for _ in range(max_redirects + 1):
         req = urllib.request.Request(url, headers=dict({"User-Agent": "mithnah-rehearsal"}, **(headers or {})))
@@ -204,7 +338,8 @@ def get(url, headers=None, dest=None, hops=None, max_redirects=6, timeout=120):
         except urllib.error.HTTPError as e:
             status, hdrs, stream = e.code, e.headers, e
         if hops is not None:
-            hops.append({"url": redact(url), "status": status, "headers": _pick(hdrs)})
+            sent = {"Range": req.get_header("Range")} if req.get_header("Range") else {}
+            hops.append({"url": redact(url), "status": status, "sent": sent, "headers": _pick(hdrs)})
         if status in (301, 302, 303, 307, 308) and hdrs.get("Location"):
             url = urllib.parse.urljoin(url, hdrs["Location"])
             stream.close()
@@ -218,7 +353,7 @@ def get(url, headers=None, dest=None, hops=None, max_redirects=6, timeout=120):
                             break
                         f.write(chunk)
                 return status, hdrs, None
-            return status, hdrs, stream.read()
+            return status, hdrs, (stream.read() if limit is None else stream.read(limit))
         finally:
             stream.close()
     raise RuntimeError("more than %d redirects from %s" % (max_redirects, redact(url)))
@@ -236,7 +371,8 @@ def format_hops(hops):
     lines = []
     for i, h in enumerate(hops, 1):
         hd = "; ".join("%s: %s" % kv for kv in h["headers"].items())
-        lines.append("%d. %d %s%s" % (i, h["status"], h["url"], ("  [" + hd + "]") if hd else ""))
+        sent = "".join("  sent %s: %s" % kv for kv in (h.get("sent") or {}).items())
+        lines.append("%d. %d %s%s%s" % (i, h["status"], h["url"], sent, ("  [" + hd + "]") if hd else ""))
     return "\n".join(lines)
 
 
@@ -307,20 +443,22 @@ def write_prefix(url, size, part_path, hops):
 
 
 def probe_range(url, start, size, hops, length=16):
-    """The resume as the wall asks for it: Range: bytes=<start>-<start+length-1> on the real asset URL (the wall sends bytes=<offset>-, core/update/wininet_http_client.cpp:48).
-    Must answer 206 with the matching Content-Range and exactly those bytes. Returns the number of bytes got."""
-    end = min(start + length - 1, size - 1)
-    if start > end:
+    """The resume exactly as the wall asks for it: `Range: bytes=<start>-`, open-ended (core/update/wininet_http_client.cpp:48), on the real asset URL, with
+    <start> = the size of the placed prefix. Must answer 206 with `Content-Range: bytes <start>-<size-1>/<size>`. Only `length` bytes are read, then the
+    connection is closed (the rest of the package is never downloaded). Returns (the Range header as sent, the number of bytes read)."""
+    if not 0 <= start < size:
         raise ValueError("no byte left to probe at offset %d of %d" % (start, size))
-    status, hdrs, body = get(url, {"Range": "bytes=%d-%d" % (start, end)}, hops=hops)
+    rng = "bytes=%d-" % start
+    status, hdrs, body = get(url, {"Range": rng}, hops=hops, limit=length)
     cr = hdrs.get("Content-Range") or ""
     if status != 206:
-        raise ValueError("the resume probe bytes=%d-%d answered %d, not 206: the wall could not resume this download" % (start, end, status))
-    if not re.match(r"^bytes %d-%d/%d$" % (start, end, size), cr):
-        raise ValueError("Content-Range %r does not match bytes %d-%d/%d" % (cr, start, end, size))
-    if len(body) != end - start + 1:
-        raise ValueError("got %d bytes for a probe of %d" % (len(body), end - start + 1))
-    return len(body)
+        raise ValueError("the resume probe Range: %s answered %d, not 206: the wall could not resume this download" % (rng, status))
+    if cr != "bytes %d-%d/%d" % (start, size - 1, size):
+        raise ValueError("Content-Range %r does not match bytes %d-%d/%d" % (cr, start, size - 1, size))
+    want = min(length, size - start)
+    if len(body) != want:
+        raise ValueError("got %d bytes for a probe of %d" % (len(body), want))
+    return rng, len(body)
 
 
 # ---------------------------------------------------------------------------------------------------------------- seeding
@@ -468,10 +606,46 @@ def cmd_zone_check(args):
     return 1 if why else 0
 
 
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def cmd_marker_runs(args):
+    """Prints the run ids whose actions/runs/<id> the workflow must save for the marker decision, one per line."""
+    try:
+        ids = candidate_run_ids([_read(a) for a in args.artifacts or []], args.latest, _load(args.repo_json), datetime.datetime.now(datetime.timezone.utc))
+    except (OSError, ValueError) as e:
+        raise SystemExit("marker lookup: %s" % e)
+    print("\n".join(str(i) for i in ids))
+    return 0
+
+
+def markers_from_files(args, now_utc):
+    """(ok, failed) from the saved API answers; (0, 0) only when the latest tag is no vX.Y.Z (the plan is neutral then). Raises SystemExit on any doubt."""
+    if not semver(args.latest):
+        return 0, 0
+    if not args.artifacts or not args.repo_json or not args.workflow_json or not args.runs_dir:
+        raise SystemExit("marker lookup: the saved artifact listings, repository, workflow and runs are required for %s" % args.latest)
+    try:
+        texts = [_read(a) for a in args.artifacts]
+        repo = _load(args.repo_json)
+        runs = {}
+        for rid in candidate_run_ids(texts, args.latest, repo, now_utc):
+            path = os.path.join(args.runs_dir, "%d.json" % rid)
+            if os.path.isfile(path):
+                runs[rid] = _load(path)
+        return count_markers(texts, runs, repo, _load(args.workflow_json), args.latest, now_utc)
+    except (OSError, ValueError) as e:
+        raise SystemExit("marker lookup: %s" % e)
+
+
 def cmd_plan(args):
     now = datetime.datetime.now()
-    p = plan(_load(args.releases), args.latest, args.done_ok, args.done_failed, args.force, now.hour * 60 + now.minute, args.repo,
-             now_utc=datetime.datetime.now(datetime.timezone.utc))
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    ok, failed = markers_from_files(args, now_utc)
+    print("trusted markers of %s: ok %d, failed %d" % (args.latest or "-", ok, failed))
+    p = plan(_load(args.releases), args.latest, ok, failed, args.force, now.hour * 60 + now.minute, args.repo, now_utc=now_utc)
     out = _out(args)
     with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(p, f, indent=1)
@@ -562,7 +736,7 @@ def cmd_prepare(args):
     rhops = []
     n = write_prefix(pkg["url"], int(pkg["size"]), part, rhops)
     phops = []
-    got = probe_range(pkg["url"], n, int(pkg["size"]), phops)
+    sent_range, got = probe_range(pkg["url"], n, int(pkg["size"]), phops)
     with open(os.path.join(out, "feed.json"), "wb") as f:
         f.write(body)
     with open(os.path.join(out, "package.json"), "w", encoding="utf-8") as f:
@@ -570,7 +744,8 @@ def cmd_prepare(args):
     ev = ["feed %s: latest.json %d bytes, latest.json.sig 64 bytes; %s" % (redact(args.feed_url), len(body), verdict), format_hops(hops),
           "the app will take the %s package %s (%d bytes, sha512 %s...)" % (pkg["kind"], name, pkg["size"], pkg["sha512"][:16]),
           "range request bytes=0-%d to the real asset URL:" % (n - 1), format_hops(rhops), "placed %d of %d bytes as %s" % (n, pkg["size"], part),
-          "resume probe, the offset of the placed prefix (the wall sends bytes=%d-): Range: bytes=%d-%d answered with %d bytes:" % (n, n, n + got - 1, got), format_hops(phops)]
+          "resume probe in the wall's own form, at the size of the placed prefix: sent \"Range: %s\", answered 206 with Content-Range bytes %d-%d/%d; read %d bytes "
+          "and closed:" % (sent_range, n, int(pkg["size"]) - 1, int(pkg["size"]), got), format_hops(phops)]
     with open(os.path.join(out, "prepare.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(ev) + "\n")
     print("\n".join(ev))
@@ -651,6 +826,23 @@ class PartWatcher(threading.Thread):
         else:
             txt += "; it never shrank below the prefix: consistent with a resume from the offset (the exe logs no resume line, so this is the evidence there is)"
         return txt
+
+
+def resume_check(watcher, prefix):
+    """The resume as a check of the verdict (ruling 277): a .part that falls below the placed prefix means the download restarted from zero."""
+    return ("resume: the .part never shrank below the placed prefix of %d bytes" % prefix, not watcher.shrank(prefix), [watcher.summary(prefix)])
+
+
+def final_checks(evaluated, pkg_ok, pkg_line, watcher, prefix):
+    """Every check of the verdict, in the order of the evidence: the log checks, the package hash second, the resume last."""
+    checks = list(evaluated)
+    checks.insert(1, ("the package file in update\\downloads has the sha512 of the signed feed", pkg_ok, [pkg_line or "(not staged)"]))
+    checks.append(resume_check(watcher, prefix))
+    return checks
+
+
+def passed(checks, failure):
+    return all(c[1] for c in checks) and not failure
 
 
 def cmd_run(args):
@@ -737,18 +929,16 @@ def cmd_run(args):
         with open(os.path.join(out, "logs", "app.log"), "w", encoding="utf-8") as f:
             f.write(logs_text())
     after = sha(cfg_path) if os.path.isfile(cfg_path) else ""
-    checks = evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after)
-    checks.insert(1, ("the package file in update\\downloads has the sha512 of the signed feed", pkg_ok, [pkg_line or "(not staged)"]))
-    resume = watcher.summary(pk["prefix"])
-    write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, watcher.shrank(pk["prefix"]), cmdlines)
-    ok = all(c[1] for c in checks) and not failure
+    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after), pkg_ok, pkg_line, watcher, pk["prefix"])
+    write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"]), notes, started, staged_at, armed_at, cmdlines)
+    ok = passed(checks, failure)
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump({"pass": ok, "failure": failure, "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
     print(open(os.path.join(out, "evidence.md"), encoding="utf-8").read())
     return 0 if ok else 1
 
 
-def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, shrank=False, cmdlines=()):
+def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, cmdlines=()):
     L = ["# Rehearsal of the online update: %s" % p["reason"], "",
          "Started %s local (Arab Standard Time); staged %s; armed %s." % (started.strftime("%Y-%m-%d %H:%M:%S"), staged_at.strftime("%H:%M:%S") if staged_at else "never",
                                                                        armed_at.strftime("%H:%M:%S") if armed_at else "never")]
@@ -756,10 +946,10 @@ def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, a
         L += ["", "**FAILURE: %s**" % failure]
     for n, ok, lines in checks:
         L += ["", "## %s: %s" % ("PASS" if ok else "FAIL", n), "```"] + lines + ["```"]
-    if shrank:      # visible, but not a verdict of the job: the rest of the evidence still decides
-        L += ["", "**FAIL (resume): the .part file shrank below the placed prefix: the download restarted from zero instead of resuming at the offset.**"]
-    L += ["", "## Command lines of the running shipped exes (no switch is passed)", "```"] + (
-        ["%s (pid %s): %s" % c for c in cmdlines] or ["(not readable)"]) + ["```"]
+    if cmdlines:        # the claim "no switch is passed" is made only when the command lines were actually read
+        L += ["", "## Command lines of the running shipped exes (no switch is passed)", "```"] + ["%s (pid %s): %s" % c for c in cmdlines] + ["```"]
+    else:
+        L += ["", "## Command lines of the running shipped exes", "```", "(not readable) - nothing is claimed about the switches", "```"]
     L += ["", "## Resume (what is and is not shown)", "```", resume, "```",
           "Not shown: a mid-download cut (ruling 262), and the \"install now\" button on the real feed (ruling 263). The silent wait before 'armed' is known (1.0.2)."]
     for sec, name in (("Installer download and install", "install.txt"), ("Feed and range request", "prepare.txt")):
@@ -771,12 +961,30 @@ def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, a
         f.write("\n".join(L) + "\n")
 
 
+def finish_outcome(job_status, action, result_pass, wall_outcome):
+    """ok only for a run whose wall step ran, whose job succeeded and whose verdict passed; else failed (the marker name, when the wall ran)."""
+    return "ok" if job_status == "success" and action == "rehearse" and wall_outcome in WALL_RAN and result_pass is True else "failed"
+
+
 def cmd_finish(args):
     out = _out(args)
     p = _load(args.plan) if os.path.isfile(args.plan) else {"action": "neutral", "reason": "no plan"}
     res = os.path.join(out, "result.json")
-    ok = args.job_status == "success" and p.get("action") == "rehearse" and os.path.isfile(res) and _load(res).get("pass") is True
+    result_pass = _load(res).get("pass") if os.path.isfile(res) else None
+    outcome = finish_outcome(args.job_status, p.get("action"), result_pass, args.wall_outcome)
+    ok = outcome == "ok"
     ev = os.path.join(out, "evidence.md")
+    if p.get("action") == "rehearse" and args.wall_outcome not in WALL_RAN:       # ruling 271: not a rehearsal, no marker, the next night tries again
+        L = ["# Rehearsal of the online update %s: failed before the wall, not a rehearsal" % p.get("tag", ""), "",
+             "%s. The wall step did not start (outcome %r, job status %s): no marker is written and the next night tries again. The logs are the artifact "
+             "prewall-%s-%s." % (p.get("reason"), args.wall_outcome, args.job_status, p.get("tag", ""), os.environ.get("GITHUB_RUN_ID", "<run id>"))]
+        for sec, name in (("Installer download and install", "install.txt"), ("Feed and range request", "prepare.txt")):
+            t = read_text(os.path.join(out, name))
+            if t:
+                L += ["", "## " + sec, "```", t.rstrip(), "```"]
+        with open(ev, "w", encoding="utf-8") as f:
+            f.write("\n".join(L) + "\n")
+        print("::error title=failed before the wall::%s: not a rehearsal, the next night tries again" % p.get("tag", ""))
     if not os.path.isfile(ev):
         with open(ev, "w", encoding="utf-8") as f:
             f.write("# Rehearsal: %s\n\n%s - %s (job status %s)\n" % (p.get("tag", ""), p.get("action"), p.get("reason"), args.job_status))
@@ -784,7 +992,7 @@ def cmd_finish(args):
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(read_text(ev) + "\n")
-    _write_outputs({"outcome": "ok" if ok else "failed"})
+    _write_outputs({"outcome": outcome})
     print("outcome:", "ok" if ok else "failed")
     return 0
 
@@ -798,10 +1006,16 @@ def main(argv=None):
     pl.add_argument("--repo", default="")
     pl.add_argument("--releases", required=True)
     pl.add_argument("--latest", default="")
-    pl.add_argument("--done-ok", type=int, default=0)
-    pl.add_argument("--done-failed", type=int, default=0)
+    pl.add_argument("--artifacts", action="append", metavar="FILE", help="a saved `gh api --paginate actions/artifacts?name=...` (twice: -ok, -failed)")
+    pl.add_argument("--repo-json", help="the saved repos/<R> answer")
+    pl.add_argument("--workflow-json", help="the saved actions/workflows/rehearsal.yml answer")
+    pl.add_argument("--runs-dir", help="the saved actions/runs/<id> answers, as <id>.json")
     pl.add_argument("--force", action="store_true")
     pl.add_argument("--out", required=True)
+    mr = sub.add_parser("marker-runs")
+    mr.add_argument("--repo-json", required=True)
+    mr.add_argument("--latest", required=True)
+    mr.add_argument("--artifacts", action="append", metavar="FILE", required=True)
     for name in ("install", "run"):
         s = sub.add_parser(name)
         s.add_argument("--plan", required=True)
@@ -818,8 +1032,9 @@ def main(argv=None):
     fi.add_argument("--plan", required=True)
     fi.add_argument("--out", required=True)
     fi.add_argument("--job-status", required=True)
+    fi.add_argument("--wall-outcome", default="", help="steps.wall.outcome: success | failure | cancelled when the wall step started, else skipped or empty")
     args = ap.parse_args(argv)
-    return {"zone-check": cmd_zone_check, "plan": cmd_plan, "install": cmd_install, "seed": cmd_seed, "prepare": cmd_prepare, "run": cmd_run, "finish": cmd_finish}[args.cmd](args)
+    return {"zone-check": cmd_zone_check, "plan": cmd_plan, "marker-runs": cmd_marker_runs, "install": cmd_install, "seed": cmd_seed, "prepare": cmd_prepare, "run": cmd_run, "finish": cmd_finish}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,6 @@ import io
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -112,19 +110,19 @@ class Plan(unittest.TestCase):
         with mock.patch.object(rh, "STAGE_WAIT_S", 60 * 60):
             self.assertIn("too late tonight", rh.start_problem(2 * 60 + 15))
 
-    def test_no_marker_for_a_release_ready_before_the_previous_night_needs_attention_and_is_not_rerun(self):
-        old = [stamped(full("v1.0.1"), "2026-12-10T10:00:00Z"), full("v1.0.0")]
-        now = utc("2026-12-15 21:40:00")                                            # tonight's slot is 21:30, the previous night's was 12-14 21:30
-        p = rh.plan(old, "v1.0.1", now_utc=now)
-        self.assertEqual((p["action"], p["attention"]), ("neutral", True))
-        self.assertIn("needs attention", p["reason"])
+    def test_no_marker_is_rehearsed_up_to_85_days_and_needs_attention_after(self):
+        # ruling 272 (amends 268): a release ready a few days ago without a marker (a pre-wall failure, a late night) is rehearsed, not "needs attention"
+        now = utc("2026-12-15 21:40:00")
+        for ready, want in (("2026-12-10T10:00:00Z", "rehearse"), ("2026-12-14T21:00:00Z", "rehearse"), ("2026-09-21T21:40:00Z", "rehearse"),     # exactly 85 d
+                            ("2026-09-21T21:39:59Z", "neutral"), ("2026-06-01T00:00:00Z", "neutral")):
+            p = rh.plan([stamped(full("v1.0.1"), ready), full("v1.0.0")], "v1.0.1", now_utc=now)
+            self.assertEqual(p["action"], want, ready)
+            self.assertEqual(p["attention"], want == "neutral", ready)
+        old = [stamped(full("v1.0.1"), "2026-06-01T00:00:00Z"), full("v1.0.0")]
+        self.assertIn("needs attention", rh.plan(old, "v1.0.1", now_utc=now)["reason"])
         self.assertEqual(rh.plan(old, "v1.0.1", force=True, now_utc=now)["action"], "rehearse")          # by hand: yes
-        # published after the previous night's run: not yet seen by any run, rehearsed tonight
-        self.assertEqual(rh.plan([stamped(full("v1.0.1"), "2026-12-14T22:00:00Z"), full("v1.0.0")], "v1.0.1", now_utc=now)["action"], "rehearse")
-        self.assertEqual(rh.plan([stamped(full("v1.0.1"), "2026-12-14T21:00:00Z"), full("v1.0.0")], "v1.0.1", now_utc=now)["attention"], True)
-        # a delayed schedule (after midnight UTC) and a manual start by day belong to the same slot logic
-        self.assertEqual(rh.previous_night_slot(utc("2026-12-16 00:10:00")), utc("2026-12-14 21:30:00"))
-        self.assertEqual(rh.previous_night_slot(utc("2026-12-15 10:00:00")), utc("2026-12-13 21:30:00"))
+        self.assertFalse(hasattr(rh, "previous_night_slot"))
+        self.assertFalse(hasattr(rh, "SCHEDULE_UTC"))
         # a marker (ok or failed) means rehearsed: neutral, not "attention"
         for kw in ({"done_ok": 1}, {"done_failed": 1}):
             q = rh.plan(old, "v1.0.1", now_utc=now, **kw)
@@ -143,6 +141,224 @@ class Plan(unittest.TestCase):
 
     def test_no_latest_at_all(self):
         self.assertEqual(rh.plan([], "")["action"], "neutral")
+
+
+NOW = utc("2026-12-15 21:40:00")        # tonight's plan: 00:40 local
+IN_TIME, LATE, EARLY = 40, 2 * 60 + 40, 15 * 60
+
+
+def rels_ready(age, now=NOW):
+    return [stamped(full("v1.0.1"), (now - age).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.0")]
+
+
+H, D = datetime.timedelta(hours=1), datetime.timedelta(days=1)
+
+
+class NightTable(unittest.TestCase):
+    """One test per row of the night x state table in rehearsal.plan's docstring (the plan's part; rows 5-7 by the wall's outcome are in Nights)."""
+
+    def go(self, age, minutes, ok=0, failed=0, force=False):
+        return rh.plan(rels_ready(age), "v1.0.1", ok, failed, force, minutes, now_utc=NOW)
+
+    def test_row_1_marker_ok_is_neutral_whatever_the_age_and_time(self):
+        for age in (1 * H, 10 * D, 100 * D):
+            for m in (IN_TIME, LATE):
+                p = self.go(age, m, ok=1)
+                self.assertEqual((p["action"], p["attention"]), ("neutral", False), (age, m))
+                self.assertIn("already rehearsed (ok)", p["reason"])
+
+    def test_row_2_marker_failed_is_neutral_and_never_retried_by_itself(self):
+        for age in (1 * H, 10 * D, 100 * D):
+            for m in (IN_TIME, LATE):
+                p = self.go(age, m, failed=1)
+                self.assertEqual((p["action"], p["attention"]), ("neutral", False), (age, m))
+                self.assertIn("never retried", p["reason"])
+
+    def test_row_3_marker_and_force_in_time_rehearses(self):
+        for kw in ({"ok": 1}, {"failed": 1}):
+            for age in (1 * H, 100 * D):
+                self.assertEqual(self.go(age, IN_TIME, force=True, **kw)["action"], "rehearse")
+
+    def test_row_4_marker_and_force_late_is_neutral_never_red(self):
+        for kw in ({"ok": 1}, {"failed": 1}):
+            for age in (1 * H, 10 * D, 100 * D):
+                p = self.go(age, LATE, force=True, **kw)
+                self.assertEqual(p["action"], "neutral", (kw, age))
+                self.assertIn("too late tonight", p["reason"])
+
+    def test_rows_5_to_7_no_marker_up_to_85_days_in_time_rehearses(self):
+        for age in (1 * H, 72 * H, 73 * H, 10 * D, 85 * D):
+            for force in (False, True):
+                self.assertEqual(self.go(age, IN_TIME, force=force)["action"], "rehearse", (age, force))
+
+    def test_row_8_one_late_night_up_to_72_hours_is_neutral(self):
+        for age in (1 * H, 30 * H, 72 * H):                       # exactly 72 h is still "<= 72 h"
+            for force in (False, True):
+                p = self.go(age, LATE, force=force)
+                self.assertEqual((p["action"], p["attention"]), ("neutral", False), (age, force))
+                self.assertIn("too late tonight", p["reason"])
+
+    def test_row_9_late_after_72_hours_without_a_marker_is_red(self):
+        for age in (72 * H + datetime.timedelta(seconds=1), 4 * D, 85 * D):
+            for force in (False, True):
+                p = self.go(age, LATE, force=force)
+                self.assertEqual(p["action"], "fail", (age, force))
+                self.assertRegex(p["reason"], r"not rehearsed for \d+ nights")
+        self.assertIn("not rehearsed for 4 nights", self.go(4 * D + 2 * H, LATE)["reason"])
+        self.assertIn("not rehearsed for 3 nights", self.go(72 * H + datetime.timedelta(seconds=1), LATE)["reason"])
+
+    def test_row_10_over_85_days_without_force_needs_attention_and_stays_green(self):
+        for age in (85 * D + datetime.timedelta(seconds=1), 120 * D):
+            for m in (IN_TIME, LATE, EARLY):
+                p = self.go(age, m)
+                self.assertEqual((p["action"], p["attention"]), ("neutral", True), (age, m))
+                self.assertIn("needs attention", p["reason"])
+
+    def test_row_11_over_85_days_with_force_in_time_rehearses(self):
+        self.assertEqual(self.go(120 * D, IN_TIME, force=True)["action"], "rehearse")
+
+    def test_row_12_over_85_days_with_force_late_is_red(self):
+        p = self.go(120 * D, LATE, force=True)
+        self.assertEqual(p["action"], "fail")
+        self.assertIn("not rehearsed for 120 nights", p["reason"])
+
+    def test_row_13_a_release_without_its_feed_fails(self):
+        r = stamped(rel("v1.0.1", ("Mithnah-1.0.1-setup.exe", "Mithnah-1.0.1-full.mup", "latest.json")), "2026-12-15T10:00:00Z")
+        for m in (IN_TIME, LATE):
+            self.assertEqual(rh.plan([r, full("v1.0.0")], "v1.0.1", 0, 0, False, m, now_utc=NOW)["action"], "fail")
+
+    def test_row_14_nothing_to_update_from_is_neutral(self):
+        self.assertEqual(rh.plan([stamped(full("v1.0.0"), "2026-12-15T10:00:00Z")], "v1.0.0", 0, 0, False, IN_TIME, now_utc=NOW)["action"], "neutral")
+
+    def test_too_early_is_neutral_in_every_row(self):
+        for age in (1 * H, 10 * D):
+            for kw in ({}, {"ok": 1}, {"force": True}):
+                p = self.go(age, EARLY, **kw)
+                self.assertEqual(p["action"], "neutral", (age, kw))
+        self.assertIn("too early", self.go(10 * D, EARLY)["reason"])
+
+    def test_an_unknown_age_keeps_rows_5_to_8(self):
+        rels = [full("v1.0.1"), full("v1.0.0")]                           # no published_at, no created_at
+        self.assertEqual(rh.plan(rels, "v1.0.1", 0, 0, False, IN_TIME, now_utc=NOW)["action"], "rehearse")
+        self.assertEqual(rh.plan(rels, "v1.0.1", 0, 0, False, LATE, now_utc=NOW)["action"], "neutral")
+        self.assertEqual(rh.plan(rels_ready(10 * D), "v1.0.1", 0, 0, False, LATE)["action"], "neutral")            # no now_utc
+
+
+# ---------------------------------------------------------------------------------------------------------------- the marker lookup (ruling 276)
+
+REPO_ID = 1218633185
+REPO_JSON = {"id": REPO_ID, "default_branch": "main", "full_name": "o/r"}
+WF_JSON = {"id": 77, "path": ".github/workflows/rehearsal.yml"}
+
+
+def artifact(aid, name, run_id, head_repo=REPO_ID, branch="main", expired=False, expires="2027-03-01T00:00:00Z"):
+    return {"id": aid, "name": name, "expired": expired, "expires_at": expires,
+            "workflow_run": {"id": run_id, "repository_id": REPO_ID, "head_repository_id": head_repo, "head_branch": branch, "head_sha": "ab" * 20}}
+
+
+def run_obj(rid, event="schedule", branch="main", path=".github/workflows/rehearsal.yml", wf=77, head_repo=REPO_ID):
+    return {"id": rid, "event": event, "head_branch": branch, "path": path, "workflow_id": wf, "repository": {"id": REPO_ID}, "head_repository": {"id": head_repo}}
+
+
+def pages(*lists):
+    """What `gh api --paginate` prints: one JSON document per page, back to back."""
+    return "".join(json.dumps({"total_count": sum(len(l) for l in lists), "artifacts": l}) for l in lists)
+
+
+class MarkerFilter(unittest.TestCase):
+    def count(self, arts_ok, runs, arts_failed=(), tag="v1.0.1", now=NOW):
+        texts = [arts_ok if isinstance(arts_ok, str) else pages(list(arts_ok)), pages(list(arts_failed))]
+        return rh.count_markers(texts, {r["id"]: r for r in runs}, REPO_JSON, WF_JSON, tag, now)
+
+    def test_a_trusted_marker_counts(self):
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)]), (1, 0))
+        self.assertEqual(self.count([], [run_obj(11, event="workflow_dispatch")], [artifact(2, "rehearsal-v1.0.1-failed", 11)]), (0, 1))
+
+    def test_a_fork_head_repository_is_ignored(self):
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, head_repo=999)], [run_obj(10, head_repo=999)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, head_repo=999)]), (0, 0))       # the run says fork
+
+    def test_a_pull_request_event_is_ignored(self):
+        for ev in ("pull_request", "pull_request_target", "push", "workflow_run"):
+            self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, event=ev)]), (0, 0), ev)
+
+    def test_another_branch_is_ignored(self):
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, branch="feature")], [run_obj(10, branch="feature")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, branch="feature")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, branch="MAIN")], [run_obj(10, branch="Main")]), (1, 0))   # names: case-insensitive
+
+    def test_another_workflow_is_ignored(self):
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml", wf=5)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, wf=5)]), (0, 0))                             # same path, other id
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/rehearsal.yml@main")]), (1, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/x/rehearsal.yml")]), (0, 0))
+
+    def test_an_expired_artifact_is_ignored(self):
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, expired=True)], [run_obj(10)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, expires="2026-12-15T21:00:00Z")], [run_obj(10)]), (0, 0))
+
+    def test_a_match_only_on_the_second_page_counts(self):
+        noise = [artifact(100 + i, "rehearsal-v1.0.1-ok", 500, head_repo=999) for i in range(100)]
+        text = pages(noise, [artifact(1, "rehearsal-v1.0.1-ok", 10)])
+        self.assertEqual(rh.candidate_run_ids([text, pages([])], "v1.0.1", REPO_JSON, NOW), [10])
+        self.assertEqual(self.count(text, [run_obj(10)]), (1, 0))
+        slurped = json.dumps([json.loads(pages(noise)), json.loads(pages([artifact(1, "rehearsal-v1.0.1-ok", 10)]))])        # gh --paginate --slurp
+        self.assertEqual(self.count(slurped, [run_obj(10)]), (1, 0))
+
+    def test_names_are_compared_case_insensitively_and_other_names_are_ignored(self):
+        self.assertEqual(self.count([artifact(1, "Rehearsal-V1.0.1-OK", 10)], [run_obj(10)]), (1, 0))
+        for name in ("prewall-v1.0.1-4242", "rehearsal-v1.0.10-ok", "rehearsal-v1.0.1-ok-x", "rehearsal-v1.0.0-ok"):
+            self.assertEqual(self.count([artifact(1, name, 10)], [run_obj(10)]), (0, 0), name)
+
+    def test_only_candidates_need_a_run_and_a_missing_run_fails(self):
+        arts = [artifact(1, "rehearsal-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.1-ok", 11, head_repo=999), artifact(3, "rehearsal-v1.0.1-ok", 12, expired=True)]
+        self.assertEqual(rh.candidate_run_ids([pages(arts), pages([])], "v1.0.1", REPO_JSON, NOW), [10])
+        with self.assertRaises(ValueError):
+            self.count(arts, [])
+
+    def test_unreadable_api_output_fails_and_is_never_no_marker(self):
+        for bad in ("", "   ", "not json", '{"total_count": 0}', '{"artifacts": {}}', '[1, 2]', '{"artifacts": []} trailing'):
+            with self.assertRaises(ValueError, msg=bad):
+                rh.count_markers([bad, pages([])], {}, REPO_JSON, WF_JSON, "v1.0.1", NOW)
+        with self.assertRaises(ValueError):
+            rh.count_markers([pages([])], {}, REPO_JSON, WF_JSON, "v1.0.1", NOW)                               # both names must be looked up
+        for repo in ({}, {"id": "x", "default_branch": "main"}, {"id": REPO_ID, "default_branch": ""}):
+            with self.assertRaises(ValueError):
+                rh.count_markers([pages([]), pages([])], {}, repo, WF_JSON, "v1.0.1", NOW)
+        with self.assertRaises(ValueError):
+            rh.count_markers([pages([]), pages([])], {}, REPO_JSON, {"id": 77, "path": ".github/workflows/ci.yml"}, "v1.0.1", NOW)
+
+    def test_the_cli_writes_the_candidates_and_the_plan_decides_from_the_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            def w(name, obj):
+                p = os.path.join(d, name)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(obj if isinstance(obj, str) else json.dumps(obj))
+                return p
+            rels = w("releases.json", [full("v1.0.1"), full("v1.0.0")])
+            ok = w("a-ok.json", pages([artifact(1, "rehearsal-v1.0.1-ok", 10)]))
+            failed = w("a-failed.json", pages([]))
+            repo, wf = w("repo.json", REPO_JSON), w("workflow.json", WF_JSON)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--latest", "v1.0.1", "--artifacts", ok, "--artifacts", failed]), 0)
+            self.assertEqual(buf.getvalue().split(), ["10"])
+            args = ["plan", "--releases", rels, "--latest", "v1.0.1", "--repo-json", repo, "--workflow-json", wf, "--runs-dir", os.path.join(d, "runs"),
+                    "--artifacts", ok, "--artifacts", failed, "--out", d]
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit):                                                # the candidate's run was not saved
+                    rh.main(args)
+                w("runs/10.json", run_obj(10))
+                self.assertEqual(rh.main(args), 0)
+            with open(os.path.join(d, "plan.json"), encoding="utf-8") as f:
+                p = json.load(f)
+            self.assertEqual(p["action"], "neutral")
+            self.assertIn("already rehearsed (ok)", p["reason"])
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                rh.main(args[:args.index("--artifacts")] + ["--out", d])                           # a vX.Y.Z latest without the lookup is refused
 
 
 class Package(unittest.TestCase):
@@ -215,17 +431,25 @@ class Http(unittest.TestCase):
         self.assertNotIn("SECRET123", text)
         self.assertIn("<15 chars>", text)
 
-    def test_the_resume_probe_asks_for_16_bytes_at_the_prefix_size_and_records_the_answer(self):
+    def test_the_resume_probe_sends_the_walls_open_ended_range_and_records_the_answer(self):
         hops = []
-        n = len(Served.DATA) // 2
-        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", n, len(Served.DATA), hops), 16)
+        size = len(Served.DATA)
+        n = size // 2
+        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", n, size, hops), ("bytes=%d-" % n, 16))
+        self.assertEqual(self.srv.last_range, "bytes=%d-" % n)                                    # core/update/wininet_http_client.cpp:48 form, open-ended
         self.assertEqual([h["status"] for h in hops], [302, 206])
-        self.assertIn("content-range: bytes %d-%d/%d" % (n, n + 15, len(Served.DATA)), rh.format_hops(hops))
-        self.assertEqual(self.srv.last_range, "bytes=%d-%d" % (n, n + 15))
-        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", len(Served.DATA) - 4, len(Served.DATA), []), 4)          # clamped at the end
+        text = rh.format_hops(hops)
+        self.assertIn("content-range: bytes %d-%d/%d" % (n, size - 1, size), text)
+        self.assertIn("sent Range: bytes=%d-" % n, text)                                          # the header quoted as sent, on every hop
+        self.assertEqual(text.count("sent Range: bytes=%d-" % n), 2)
+        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", size - 4, size, []), ("bytes=%d-" % (size - 4), 4))          # 4 bytes left
+        with self.assertRaises(ValueError):
+            rh.probe_range(self.base + "/download/pkg.mup", size, size, [])
+        with self.assertRaises(ValueError):                                                     # the Content-Range must run to the end of the file
+            rh.probe_range(self.base + "/download/pkg.mup", n, size + 10, [])
         self.srv.ignore_range = True
         with self.assertRaises(ValueError):
-            rh.probe_range(self.base + "/download/pkg.mup", n, len(Served.DATA), [])
+            rh.probe_range(self.base + "/download/pkg.mup", n, size, [])
 
     def test_a_server_that_ignores_range_is_refused(self):
         self.srv.ignore_range = True
@@ -242,6 +466,57 @@ class Http(unittest.TestCase):
             status, _h, _b = rh.get(self.base + "/download/pkg.mup", dest=dest, hops=[])
             self.assertEqual(status, 200)
             self.assertEqual(rh.sha(dest), hashlib.sha256(Served.DATA).hexdigest())
+
+
+class Streaming(http.server.BaseHTTPRequestHandler):
+    """A server that would stream a 256 MiB package for an open-ended range; counts what it managed to send before the client closed."""
+    SIZE = 256 << 20
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.server.last_range = rng = self.headers.get("Range")
+        sent = 0
+        try:
+            a = int(re.match(r"bytes=(\d+)-$", rng).group(1))
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (a, self.SIZE - 1, self.SIZE))
+            self.send_header("Content-Length", str(self.SIZE - a))
+            self.end_headers()
+            chunk = b"\xab" * (64 << 10)
+            while sent < self.SIZE - a:
+                self.wfile.write(chunk[:self.SIZE - a - sent])
+                sent += min(len(chunk), self.SIZE - a - sent)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        finally:
+            self.server.sent = sent
+            self.server.done.set()
+
+
+class BoundedRead(unittest.TestCase):
+    def setUp(self):
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Streaming)
+        self.srv.handle_error = lambda *a: None
+        self.srv.done = threading.Event()
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.url = "http://127.0.0.1:%d/pkg.mup" % self.srv.server_address[1]
+
+    def test_the_probe_reads_16_bytes_and_closes_instead_of_reading_the_body(self):
+        n = 1000
+        self.assertEqual(rh.probe_range(self.url, n, Streaming.SIZE, []), ("bytes=%d-" % n, 16))
+        self.assertTrue(self.srv.done.wait(30))
+        self.assertEqual(self.srv.last_range, "bytes=%d-" % n)
+        self.assertLess(self.srv.sent, Streaming.SIZE // 8, "the client read far more than 16 bytes")
+
+    def test_get_honours_a_read_limit(self):
+        status, _h, body = rh.get(self.url, {"Range": "bytes=0-"}, limit=16)
+        self.assertEqual((status, body), (206, b"\xab" * 16))
+        self.assertTrue(self.srv.done.wait(30))
+        self.assertLess(self.srv.sent, Streaming.SIZE // 8)
 
 
 class FeedVerdict(unittest.TestCase):
@@ -348,23 +623,36 @@ class PartSummary(unittest.TestCase):
         self.assertFalse(self.watcher([(0.0, "a.part", 100), (0.4, "a.part", 160)]).shrank(100))
         self.assertTrue(self.watcher([(0.0, "a.part", 100), (0.4, "a.part", 0)]).shrank(100))
 
-    def evidence(self, shrank, cmdlines=()):
+    def evidence(self, checks=(("a check", True, ["line"]),), cmdlines=()):
         with tempfile.TemporaryDirectory() as d:
-            rh.write_evidence(d, {"reason": "v1.0.1 over v1.0.0"}, [("a check", True, ["line"])], "", "RESUME TEXT", ["n"], datetime.datetime(2026, 12, 20, 0, 40), None, None,
-                              shrank, cmdlines)
+            rh.write_evidence(d, {"reason": "v1.0.1 over v1.0.0"}, list(checks), "", "RESUME TEXT", ["n"], datetime.datetime(2026, 12, 20, 0, 40), None, None, cmdlines)
             with open(os.path.join(d, "evidence.md"), encoding="utf-8") as f:
                 return f.read()
 
-    def test_a_shrinking_part_is_a_visible_fail_line_in_the_evidence_but_not_a_failed_check(self):
-        text = self.evidence(True)
-        self.assertRegex(text, r"(?m)^\*\*FAIL \(resume\): the \.part file shrank")
-        self.assertNotIn("FAIL (resume)", self.evidence(False))
-        self.assertNotIn("FAIL:", text.replace("**FAIL (resume)", ""))                  # no check line is a FAIL: the job verdict is not changed by it
+    def checks(self, samples):
+        good = rh.evaluate(GOOD_LAUNCHER, GOOD_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1")
+        return rh.final_checks(good, True, "pkg line", self.watcher(samples), 100)
 
-    def test_the_command_lines_of_the_shipped_exes_are_quoted(self):
-        text = self.evidence(False, [("mithnah.exe", "123", "C:\\Users\\x\\app\\mithnah.exe"), ("launcher.exe", "99", "launcher.exe")])
+    def test_a_shrinking_part_is_a_failing_check_of_the_verdict(self):
+        ok = self.checks([(0.0, "a.part", 100), (0.4, "a.part", 160), (0.9, "a.part", -1)])
+        self.assertTrue(rh.passed(ok, ""))
+        bad = self.checks([(0.0, "a.part", 100), (0.4, "a.part", 0), (0.8, "a.part", 200)])
+        failed = [n for n, o, _ in bad if not o]
+        self.assertEqual(len(failed), 1)
+        self.assertIn("resume", failed[0])
+        self.assertFalse(rh.passed(bad, ""))
+        self.assertFalse(rh.passed(ok, "a failure"))
+        self.assertEqual(bad[1][0], "the package file in update\\downloads has the sha512 of the signed feed")
+        self.assertRegex(self.evidence(bad), r"(?m)^## FAIL: resume")
+        self.assertIn("SHRANK", self.evidence(bad))
+
+    def test_the_command_lines_of_the_shipped_exes_are_quoted_and_the_no_switch_heading_needs_them(self):
+        text = self.evidence(cmdlines=[("mithnah.exe", "123", "C:\\Users\\x\\app\\mithnah.exe"), ("launcher.exe", "99", "launcher.exe")])
         self.assertIn("mithnah.exe (pid 123): C:\\Users\\x\\app\\mithnah.exe", text)
-        self.assertIn("(not readable)", self.evidence(False))
+        self.assertIn("(no switch is passed)", text)
+        unread = self.evidence()
+        self.assertIn("(not readable)", unread)
+        self.assertNotIn("no switch is passed", unread)
 
     def test_command_lines_are_parsed_and_a_missing_powershell_is_tolerated(self):
         done = mock.Mock(stdout="mithnah.exe|123|C:\\a\\mithnah.exe\r\nlauncher.exe|9|launcher.exe -x|y\r\n\r\n".encode())
@@ -397,6 +685,24 @@ class Seed(unittest.TestCase):
         self.assertEqual(rh.config_from_profile(self.profile())["features"], defaults)
         for k in ("announcementBanner", "qiblaDisplay", "autoContentToday"):
             self.assertIs(defaults[k], False)
+
+    def test_the_seeded_keys_are_the_keys_the_app_writes(self):
+        # core/config/schema.cpp toJson writes the config with j.insert(key("...")): the seed carries exactly those keys, so the app's lenient parse corrects
+        # nothing and never rewrites config.json (the "config unchanged" check depends on it). locationSource is "city" (from the acceptance seed): an operator
+        # who finished onboarding picked a city, which is what the profile's place stands for; locationAccuracyMeters and locationFixedAt stay null with it.
+        with open(os.path.join(REPO, "core", "config", "schema.cpp"), encoding="utf-8") as f:
+            src = f.read()
+        written = re.findall(r'\bj\.insert\(key\("(\w+)"\)', src)
+        self.assertGreaterEqual(len(written), 25)
+        c = rh.config_from_profile(self.profile())
+        self.assertEqual(sorted(c), sorted(written))
+        loc = re.search(r'j\.insert\(key\("location"\), QJsonObject\{(.*?)\}\);', src).group(1)
+        self.assertEqual(sorted(c["location"]), sorted(re.findall(r'key\("(\w+)"\)', loc)))
+        upd = re.search(r'j\.insert\(key\("update"\), QJsonObject\{(.*?)\}\);', src).group(1)
+        self.assertEqual(sorted(c["update"]), sorted(re.findall(r'key\("(\w+)"\)', upd)))
+        with open(os.path.join(REPO, "core", "config", "schema.h"), encoding="utf-8") as f:
+            self.assertEqual(c["schemaVersion"], int(re.search(r"kSchemaVersion = (\d+);", f.read()).group(1)))
+        self.assertEqual(c["locationSource"], "city")
 
     def test_the_zone_must_be_the_runners(self):
         p = self.profile()
@@ -490,43 +796,57 @@ class Workflow(unittest.TestCase):
         up = self.step("Logs and evidence")
         self.assertTrue(up["if"].startswith("always()"))
         self.assertEqual(up["with"]["name"], "rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}")
-        self.assertIn("rehearsal-$latest-ok", self.step("Plan")["run"])
-        self.assertIn("rehearsal-$latest-failed", self.step("Plan")["run"])
+        self.assertIn("rehearsal-$latest-$s", self.step("Plan")["run"])
+        self.assertIn("for s in ok failed", self.step("Plan")["run"])
 
-    def test_the_marker_is_written_only_by_a_run_that_rehearsed(self):
+    def test_the_marker_is_written_only_when_the_wall_step_started(self):
         up = self.step("Logs and evidence")
         self.assertIn("steps.plan.outputs.action == 'rehearse'", up["if"])
+        self.assertIn("steps.wall.outcome != 'skipped'", up["if"])
         self.assertNotIn("!= 'neutral'", up["if"])                                  # a 'fail' plan (a release without its feed) leaves no marker
         fin = self.step("Evidence (step summary)")
         self.assertIn("!= 'neutral'", fin["if"])                                    # but it still writes the step summary
-        self.assertIn("steps.plan.outputs.action == 'fail'", self.step("A release published without its feed")["if"])
+        self.assertIn("steps.plan.outputs.action == 'fail'", self.step("A plan that fails the night")["if"])
 
-    def test_the_plan_counts_markers_only_from_this_repositorys_scheduled_or_dispatched_runs_on_the_default_branch(self):
-        run = self.step("Plan")["run"]
-        self.assertIn('gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch', run)
-        self.assertIn("actions/workflows/rehearsal.yml/runs?branch=$def&status=completed&per_page=100", run)
-        flt = re.search(r'--jq "(\.workflow_runs\[\].*?)"\)"', run).group(1)
-        self.assertIn('.event == \\"schedule\\" or .event == \\"workflow_dispatch\\"', flt)
-        self.assertIn('.head_repository.full_name == \\"$GITHUB_REPOSITORY\\"', flt)
-        self.assertIn('.head_branch == \\"$def\\"', flt)
-        self.assertIn("actions/runs/$id/artifacts?name=$1", run)
-        self.assertIn(".expired | not", run)
-        self.assertNotIn("actions/artifacts?name", run)                             # the repository-wide listing (spoofable by a fork run) is gone
-        self.assertLess(run.index("workflows/rehearsal.yml/runs"), run.index("actions/runs/$id/artifacts"))
+    def uploads(self, ctx):
+        """The upload-artifact steps that run with these step results, by the names they would upload (the YAML's own `if` and `name`, evaluated)."""
+        return [gh_expr_str(s["with"]["name"], ctx) for s in self.job["steps"] if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
 
-    @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
-    def test_the_run_filter_keeps_only_the_trusted_runs(self):
+    def test_the_marker_only_when_the_wall_ran_and_pre_wall_logs_under_another_name(self):
+        base = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.1", "github.run_id": "4242"}
+        for wall, outcome, want in (("success", "ok", ["rehearsal-v1.0.1-ok"]), ("failure", "failed", ["rehearsal-v1.0.1-failed"]),
+                                    ("cancelled", "failed", ["rehearsal-v1.0.1-failed"]), ("cancelled", "", ["rehearsal-v1.0.1-failed"]),     # finish did not run
+                                    ("skipped", "failed", ["prewall-v1.0.1-4242"]), ("", "failed", ["prewall-v1.0.1-4242"])):
+            self.assertEqual(self.uploads(dict(base, **{"steps.wall.outcome": wall, "steps.finish.outputs.outcome": outcome})), want, wall)
+        for action in ("neutral", "fail", ""):
+            self.assertEqual(self.uploads(dict(base, **{"steps.plan.outputs.action": action, "steps.wall.outcome": "skipped"})), [], action)
+        pre = self.step("Logs of a failure before the wall")
+        self.assertNotIn("rehearsal-", pre["with"]["name"])
+        self.assertIn("${{ github.run_id }}", pre["with"]["name"])
+        for s in self.job["steps"]:                                                 # no artifact name but the marker can start with "rehearsal-"
+            if "upload-artifact" in s.get("uses", "") and s is not self.step("Logs and evidence"):
+                self.assertFalse(s["with"]["name"].lower().startswith("rehearsal-"), s["name"])
+
+    def test_the_finish_step_gets_the_walls_outcome_through_env(self):
+        fin = self.step("Evidence (step summary)")
+        self.assertEqual(fin["env"]["WALL_OUTCOME"], "${{ steps.wall.outcome }}")
+        self.assertEqual(fin["env"]["JOB_STATUS"], "${{ job.status }}")
+        self.assertIn('--wall-outcome "$WALL_OUTCOME"', fin["run"])
+
+    def test_the_plan_looks_up_markers_by_name_with_pagination_and_lets_python_decide(self):
         run = self.step("Plan")["run"]
-        flt = re.search(r'--jq "(\.workflow_runs\[\].*?)"\)"', run).group(1).replace('\\"', '"').replace("$GITHUB_REPOSITORY", "o/r").replace("$def", "main")
-        runs = {"workflow_runs": [
-            {"id": 1, "event": "schedule", "head_branch": "main", "head_repository": {"full_name": "o/r"}},
-            {"id": 2, "event": "pull_request", "head_branch": "main", "head_repository": {"full_name": "fork/r"}},
-            {"id": 3, "event": "workflow_dispatch", "head_branch": "feature", "head_repository": {"full_name": "o/r"}},
-            {"id": 4, "event": "workflow_dispatch", "head_branch": "main", "head_repository": {"full_name": "fork/r"}},
-            {"id": 5, "event": "pull_request", "head_branch": "main", "head_repository": {"full_name": "o/r"}},
-            {"id": 6, "event": "workflow_dispatch", "head_branch": "main", "head_repository": {"full_name": "o/r"}}]}
-        got = subprocess.run(["jq", "-r", flt], input=json.dumps(runs).encode(), capture_output=True, check=True).stdout.decode().split()
-        self.assertEqual(got, ["1", "6"])
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY" > "$OUT/api/repo.json" || exit 1', run)
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rehearsal.yml" > "$OUT/api/workflow.json" || exit 1', run)
+        self.assertIn('gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rehearsal-$latest-$s&per_page=100" > "$OUT/api/artifacts-$s.json" || exit 1', run)
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1', run)
+        self.assertIn("rehearsal.py marker-runs", run)
+        self.assertIn("--runs-dir", run)
+        self.assertNotIn("--jq", run.replace("--jq .tag_name", ""))                 # no filtering in jq: Python decides (ruling 276)
+        self.assertNotIn("workflows/rehearsal.yml/runs", run)
+        self.assertLess(run.index("marker-runs"), run.index("actions/runs/$id"))
+        for line in run.splitlines():
+            if re.search(r"\bgh api\b", line) and "releases/latest" not in line and "api()" not in line:
+                self.assertIn("|| exit 1", line, line)
 
     def test_a_releases_latest_error_other_than_404_fails_the_job(self):
         run = self.step("Plan")["run"]
@@ -542,8 +862,93 @@ class Workflow(unittest.TestCase):
     def test_no_untrusted_text_is_interpolated_into_a_script(self):
         for s in self.job["steps"]:
             if "run" in s:
-                for m in re.findall(r"\$\{\{([^}]*)\}\}", s["run"]):
-                    self.assertIn(m.strip(), ("job.status",), "%s: ${{ %s }} in a run script" % (s["name"], m))
+                self.assertNotIn("${{", s["run"], s["name"])
+
+
+def _gh_py(expr, ctx):
+    """A GitHub Actions expression of the subset rehearsal.yml uses (always(), ==, !=, &&, ||, parentheses, 'strings', steps.* / github.*) as Python.
+    Safe to eval: the input is this repository's own rehearsal.yml, every context value is inserted by repr(), anything outside the subset raises, and
+    eval runs with no builtins."""
+    def tok(m):
+        t = m.group(0)
+        return {"always()": "True", "&&": " and ", "||": " or "}.get(t) or repr(ctx.get(t, ""))
+    py = re.sub(r"always\(\)|&&|\|\||(?:steps|github)\.[\w.]+", tok, expr)
+    if re.search(r"!(?!=)|\bcontains\b|\bfromJSON\b|\$\{\{", py):
+        raise ValueError("unsupported expression: %s" % expr)
+    return py
+
+
+def gh_if(expr, ctx):
+    return bool(eval(_gh_py(expr, ctx), {"__builtins__": {}}, {}))
+
+
+def gh_expr_str(text, ctx):
+    return re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(eval(_gh_py(m.group(1), ctx), {"__builtins__": {}}, {})), text)
+
+
+@unittest.skipIf(yaml is None, "PyYAML is not installed")
+class Nights(unittest.TestCase):
+    """Nights in a row, through the real pieces: the marker filter, plan(), finish's outcome and rehearsal.yml's own upload conditions and names."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, ".github", "workflows", "rehearsal.yml"), encoding="utf-8") as f:
+            cls.steps = yaml.safe_load(f)["jobs"]["rehearse"]["steps"]
+
+    def setUp(self):
+        self.artifacts, self.runs, self.run_id = [], {}, 5000
+
+    def night(self, now, minutes, rels, wall="success", force=False):
+        """One night. `wall`: success | failure | cancelled (the wall step ran) or skipped (a failure before the wall). Returns (plan, colour, uploads)."""
+        self.run_id += 1
+        texts = [pages([a for a in self.artifacts if a["name"].endswith("-ok")]), pages([a for a in self.artifacts if a["name"].endswith("-failed")])]
+        ok, failed = rh.count_markers(texts, self.runs, REPO_JSON, WF_JSON, "v1.0.1", now)
+        p = rh.plan(rels, "v1.0.1", ok, failed, force, minutes, now_utc=now)
+        ran = p["action"] == "rehearse"
+        wall_outcome = wall if ran else "skipped"
+        passed = ran and wall == "success"
+        ctx = {"steps.plan.outputs.action": p["action"], "steps.plan.outputs.tag": p["tag"], "github.run_id": str(self.run_id), "steps.wall.outcome": wall_outcome,
+               "steps.finish.outputs.outcome": rh.finish_outcome("success" if passed else "failure", p["action"], passed, wall_outcome)}
+        up = [gh_expr_str(s["with"]["name"], ctx) for s in self.steps if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
+        for i, name in enumerate(up):
+            self.artifacts.append(artifact(self.run_id * 10 + i, name, self.run_id))
+        self.runs[self.run_id] = run_obj(self.run_id, event="workflow_dispatch" if force else "schedule")
+        red = p["action"] == "fail" or (ran and wall != "success")
+        return p, "red" if red else "green", up
+
+    def test_a_late_night_then_a_rehearsal(self):
+        rels = rels_ready(2 * H)
+        p, colour, up = self.night(NOW, LATE, rels)
+        self.assertEqual((p["action"], colour, up), ("neutral", "green", []))
+        self.assertIn("too late tonight", p["reason"])
+        p, colour, up = self.night(NOW + D, IN_TIME, rels)
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+        p, colour, up = self.night(NOW + 2 * D, IN_TIME, rels)                         # rehearsed: not repeated
+        self.assertEqual((p["action"], colour, up), ("neutral", "green", []))
+
+    def test_a_pre_wall_failure_then_a_rehearsal(self):
+        rels = rels_ready(2 * H)
+        p, colour, up = self.night(NOW, IN_TIME, rels, wall="skipped")
+        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["prewall-v1.0.1-5001"]))
+        p, colour, up = self.night(NOW + D, IN_TIME, rels)                             # the prewall artifact is no marker: tried again
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+
+    def test_rows_5_6_7_by_the_walls_outcome(self):
+        for wall, colour, name in (("success", "green", "rehearsal-v1.0.1-ok"), ("failure", "red", "rehearsal-v1.0.1-failed"),
+                                   ("cancelled", "red", "rehearsal-v1.0.1-failed"), ("skipped", "red", "prewall-v1.0.1-5001")):
+            self.setUp()
+            p, got, up = self.night(NOW, IN_TIME, rels_ready(10 * D), wall=wall)
+            self.assertEqual((p["action"], got, up), ("rehearse", colour, [name]), wall)
+            p, got, up = self.night(NOW + D, IN_TIME, rels_ready(11 * D))
+            self.assertEqual(p["action"], "rehearse" if wall == "skipped" else "neutral", wall)        # a failed wall is never retried by itself
+
+    def test_late_nights_turn_red_after_72_hours_and_a_rehearsal_ends_it(self):
+        rels = rels_ready(2 * H)
+        colours = [self.night(NOW + i * D, LATE, rels)[1] for i in range(5)]
+        self.assertEqual(colours, ["green", "green", "green", "red", "red"])            # ready 2 h, 26 h, 50 h, 74 h, 98 h before the plan
+        p, colour, up = self.night(NOW + 5 * D, IN_TIME, rels)
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+        self.assertEqual(self.night(NOW + 6 * D, LATE, rels)[1], "green")             # marked: a late night is neutral again
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Rehearsal of the ONLINE update on the real feed (rulings 256-264).
+# Rehearsal of the ONLINE update on the real feed (rulings 256-264, 271-277).
 #
 # Every night at 00:30 Riyadh (21:30 UTC) it looks at the latest PUBLISHED release. When that release has not been rehearsed yet and an older published release of
 # the rebuild exists, it downloads that OLDER installer from its real URL, installs it silently, seeds only what an operator who finished the first run would have
@@ -9,11 +9,13 @@
 #
 # Never a test switch: tools/ci/rehearsal.py starts launcher.exe without flags. No write secret: GITHUB_TOKEN with read permissions only.
 # Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention),
-# written ONLY by a run that rehearsed (a release without its feed writes none, so the night after the owner attaches the feed it is rehearsed). The repository is
-# public, so a fork pull request could upload an artifact of that name: the Plan step counts markers only from runs of THIS repository's rehearsal.yml on the default
-# branch with the event schedule or workflow_dispatch. A failed run is therefore NEVER retried by itself (ruling 264): start it by hand with force when the cause is
-# fixed. A release without any marker that was ready before the previous night (or whose marker expired after 90 days) is not rerun silently: the summary says
-# "needs attention".
+# written ONLY when the wall step started (ruling 271; a cancelled or timed-out wall step writes -failed). A failure BEFORE the wall (installer download, feed
+# missing or not verifying, no 206) is not a rehearsal: the night is red, its logs go to prewall-<tag>-<run id> (a name no marker lookup matches) and the next
+# night tries again. The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
+# rehearsal.py counts a marker only from a run of THIS repository's rehearsal.yml on the default branch with the event schedule or workflow_dispatch (ruling 276).
+# A rehearsal that ran and failed is never retried by itself: start it by hand with force when the cause is fixed. No marker and ready more than 85 days ago
+# (e.g. an expired marker) is "needs attention" (green, with a warning), not a rerun; "too late tonight" for a release without a marker ready more than 72 h
+# ends red ("not rehearsed for N nights"). The full night x state table is the docstring of rehearsal.plan.
 # First meaningful run: 1.0.1 over 1.0.0. With no usable previous release (the v0.x releases are Electron) the job ends neutral (green, nothing done).
 name: rehearsal
 
@@ -23,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 'Rehearse the latest release again although a rehearsal of it already exists (start between 22:30 and 02:15 Riyadh time)'
+        description: 'Rehearse the latest release although a rehearsal of it already exists or it was ready more than 85 days ago (start between 22:30 and 02:15 Riyadh time)'
         type: boolean
         default: false
 
@@ -72,36 +74,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
         run: |
-          mkdir -p "$OUT"
+          mkdir -p "$OUT/api/runs"
           api() { gh api "repos/$GITHUB_REPOSITORY/$1" "${@:2}"; }
-          # The default branch of THIS repository. Any error fails the job (it is never read as "nothing to do").
-          def="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
-          case "$def" in ''|*[!A-Za-z0-9._/-]*) echo "::error title=default branch::unusable default branch '$def'"; exit 1;; esac
+          # THIS repository (its id and default branch) and THIS workflow (its id and path), for the marker decision. Any error fails the job.
+          gh api "repos/$GITHUB_REPOSITORY" > "$OUT/api/repo.json" || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rehearsal.yml" > "$OUT/api/workflow.json" || exit 1
           # The latest PUBLISHED release: 404 is "none yet" (neutral); every other error fails the job.
           latest=""
           if ! latest="$(api releases/latest --jq .tag_name 2>"$OUT/latest.err")"; then
             if grep -q 'HTTP 404' "$OUT/latest.err"; then latest=""; else cat "$OUT/latest.err"; echo "::error title=releases/latest::the latest release could not be read"; exit 1; fi
           fi
-          api "releases?per_page=100" > "$OUT/releases.json"
-          ok=0; failed=0
-          if [ -n "$latest" ]; then
-            # Markers count only from runs of THIS workflow of THIS repository on the default branch started by the schedule or by a person with write access
-            # (workflow_dispatch): an artifact of the same name from a fork pull request run is never counted.
-            runs="$(api "actions/workflows/rehearsal.yml/runs?branch=$def&status=completed&per_page=100" --jq ".workflow_runs[] | select((.event == \"schedule\" or .event == \"workflow_dispatch\") and .head_repository.full_name == \"$GITHUB_REPOSITORY\" and .head_branch == \"$def\") | .id")"
-            count() {
-              local n=0 id c
-              for id in $runs; do
-                # a failed listing fails the job: a command substitution does not inherit errexit, so the exit is explicit
-                c="$(api "actions/runs/$id/artifacts?name=$1" --jq '[.artifacts[] | select(.expired | not)] | length')" || exit 1
-                case "$c" in ''|*[!0-9]*) echo "::error title=markers::unreadable artifact count '$c'" >&2; exit 1;; esac
-                n=$((n + c))
-              done
-              echo "$n"
-            }
-            ok="$(count "rehearsal-$latest-ok")"; failed="$(count "rehearsal-$latest-failed")"
+          api "releases?per_page=100" > "$OUT/releases.json" || exit 1
+          markers=()
+          if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # The markers by name, every page (gh prints one JSON document per page). rehearsal.py decides which count (ruling 276): not expired, this
+            # repository by id, schedule or workflow_dispatch, the default branch, this workflow's path; names compared case-insensitively.
+            for s in ok failed; do
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rehearsal-$latest-$s&per_page=100" > "$OUT/api/artifacts-$s.json" || exit 1
+              markers+=(--artifacts "$OUT/api/artifacts-$s.json")
+            done
+            # One actions/runs/<id> per candidate (the event and the workflow path are only there). A command substitution does not inherit errexit: explicit exits.
+            ids="$(python tools/ci/rehearsal.py marker-runs --repo-json "$OUT/api/repo.json" --latest "$latest" "${markers[@]}")" || exit 1
+            for id in $ids; do
+              case "$id" in *[!0-9]*) echo "::error title=markers::unusable run id '$id'"; exit 1;; esac
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1
+            done
           fi
           extra=(); [ "$FORCE" = true ] && extra+=(--force)
-          python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --latest "$latest" --done-ok "$ok" --done-failed "$failed" "${extra[@]}" --out "$OUT"
+          python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --latest "$latest" "${markers[@]}" \
+            --repo-json "$OUT/api/repo.json" --workflow-json "$OUT/api/workflow.json" --runs-dir "$OUT/api/runs" "${extra[@]}" --out "$OUT"
 
       - name: Previous published installer - downloaded from its real URL, hash checked, installed silently (Mithnah-X-setup.exe /S)
         if: steps.plan.outputs.action == 'rehearse'
@@ -115,7 +116,7 @@ jobs:
         timeout-minutes: 5
         run: python tools/ci/rehearsal.py seed --profile "content/profiles/$PROFILE.json" --out "$OUT"
 
-      - name: The real feed, range requests to the real asset URL (a true prefix of the package as the .part file the wall resumes, and a 16-byte probe at its end)
+      - name: The real feed, range requests to the real asset URL (a true prefix of the package as the .part file the wall resumes, and a probe in the wall's form, bytes=<prefix>-, reading 16 bytes)
         if: steps.plan.outputs.action == 'rehearse'
         shell: bash
         timeout-minutes: 10
@@ -140,10 +141,13 @@ jobs:
         if: always() && steps.plan.outputs.action != 'neutral' && steps.plan.outputs.action != ''
         shell: bash
         timeout-minutes: 5
-        run: python tools/ci/rehearsal.py finish --plan "$OUT/plan.json" --out "$OUT" --job-status "${{ job.status }}"
+        env:
+          JOB_STATUS: ${{ job.status }}
+          WALL_OUTCOME: ${{ steps.wall.outcome }}
+        run: python tools/ci/rehearsal.py finish --plan "$OUT/plan.json" --out "$OUT" --job-status "$JOB_STATUS" --wall-outcome "$WALL_OUTCOME"
 
-      - name: Logs and evidence (the marker "already rehearsed"; a failure keeps every log; only a run that rehearsed leaves one)
-        if: always() && steps.plan.outputs.action == 'rehearse'
+      - name: Logs and evidence - the marker "already rehearsed" (only when the wall step started; a cancelled or timed-out wall writes -failed)
+        if: always() && steps.plan.outputs.action == 'rehearse' && steps.wall.outcome != 'skipped' && steps.wall.outcome != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}
@@ -153,12 +157,23 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-      - name: A release published without its feed is a failure (the step summary says why; no marker is written)
+      - name: Logs of a failure before the wall - not a rehearsal, no marker (a name no marker lookup matches); the next night tries again
+        if: always() && steps.plan.outputs.action == 'rehearse' && (steps.wall.outcome == 'skipped' || steps.wall.outcome == '')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}
+          path: |
+            rehearsal-out/
+            !rehearsal-out/Mithnah-*-setup.exe
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: A plan that fails the night (a release published without its feed, or a release not rehearsed for N nights) - the step summary says why; no marker
         if: always() && steps.plan.outputs.action == 'fail'
         shell: bash
         timeout-minutes: 1
         env:
           REASON: ${{ steps.plan.outputs.reason }}
         run: |
-          echo "::error title=release without feed::$REASON"
+          echo "::error title=rehearsal::$REASON"
           exit 1
