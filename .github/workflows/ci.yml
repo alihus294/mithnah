@@ -901,9 +901,16 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build -j 4
           if ($LASTEXITCODE) { exit 1 }
-          # the keys reached the generated header core/update/crypto.cpp reads (an empty header would run the default branch)
-          $h = Get-Content build/core/update/generated/update_trusted_keys_config.h -Raw
-          if (-not $h.Contains($env:KEYED_PUB_A) -or -not $h.Contains($env:KEYED_PUB_B)) { $h; throw 'the generated key header does not hold both public keys' }
+          # the keys reached the generated header core/update/crypto.cpp reads, each in its own slot (ruling 328: the #define lines, not a substring)
+          $hdr = 'build/core/update/generated/update_trusted_keys_config.h'
+          $lines = Get-Content $hdr
+          foreach ($slot in @(@('A', $env:KEYED_PUB_A), @('B', $env:KEYED_PUB_B))) {
+            $re = '^#define MITHNAH_UPDATE_PUBKEY_' + $slot[0] + '_HEX "([^"]*)"\s*$'
+            $m = @($lines | ForEach-Object { [regex]::Match($_, $re) } | Where-Object Success)
+            if ($m.Count -ne 1) { $lines; throw "$hdr has $($m.Count) #define lines for slot $($slot[0]), expected exactly 1" }
+            if ($m[0].Groups[1].Value -cne $slot[1]) { $lines; throw "$hdr slot $($slot[0]) is '$($m[0].Groups[1].Value)', expected '$($slot[1])'" }
+            "slot $($slot[0]) in $hdr`: '$($m[0].Groups[1].Value)'"
+          }
 
       - name: ctest - the full suite (as release.yml runs it)
         id: ctest

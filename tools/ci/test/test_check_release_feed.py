@@ -208,7 +208,7 @@ def ci_feed_problems(text):
             feed_env = env.get("FEED_URL")
             if feed_env is not None and not _RESERVED_FEED.fullmatch(str(feed_env)):
                 problems.append("job %s: FEED_URL is %r, not a literal on the reserved .invalid host" % (name, feed_env))
-            for value in re.findall(r"-D" + FEED_FLAG + r"=([^\s\"'`]*)", str(step.get("run") or "")):
+            for value in re.findall(r"-D\s*" + FEED_FLAG + r"=([^\s\"'`]*)", str(step.get("run") or "")):
                 if _RESERVED_FEED.fullmatch(value):
                     continue
                 if value in ("$env:FEED_URL", "$FEED_URL", "${FEED_URL}") and feed_env is not None:
@@ -280,6 +280,7 @@ class ReleaseWorkflow(unittest.TestCase):
             "repository variable in the flag": wf({}, "cmake -DMITHNAH_UPDATE_FEED_URL=${{ vars.MITHNAH_UPDATE_FEED_URL }}"),
             "host only looks reserved": wf({"FEED_URL": "https://feed.invalid.example.com/latest.json"}, flag),
             "flag fed from an unchecked variable": wf(ok, 'cmake "-DMITHNAH_UPDATE_FEED_URL=$env:OTHER"'),
+            "spaced flag fed from an unchecked variable": wf(ok, 'cmake -D MITHNAH_UPDATE_FEED_URL=$env:OTHER'),
         }
         for name, text in cases.items():
             with self.subTest(name):

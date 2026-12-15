@@ -174,6 +174,26 @@ jobs:
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'The generated key header holds exactly the keys given (ruling 327) - slot A = MITHNAH_UPDATE_PUBKEY_A, slot B = MITHNAH_UPDATE_PUBKEY_B or empty; both empty for an unkeyed release'
+        shell: pwsh
+        env:
+          KEY_A: ${{ vars.MITHNAH_UPDATE_PUBKEY_A }}
+          KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
+        run: |
+          # The #define lines core/update/crypto.cpp compiles (core/update/trusted_keys_config.h.in), matched whole, not as a substring.
+          $wantA = ''; $wantB = ''
+          if ($env:KEY_FLAGS) { $wantA = "$env:KEY_A"; $wantB = "$env:KEY_B" }   # KEY_FLAGS empty = the allowed unkeyed release: both slots must be ""
+          $hdr = 'build/core/update/generated/update_trusted_keys_config.h'
+          if (-not (Test-Path $hdr)) { throw "$hdr is missing" }
+          $lines = Get-Content $hdr
+          foreach ($slot in @(@('A', $wantA), @('B', $wantB))) {
+            $re = '^#define MITHNAH_UPDATE_PUBKEY_' + $slot[0] + '_HEX "([^"]*)"\s*$'
+            $m = @($lines | ForEach-Object { [regex]::Match($_, $re) } | Where-Object Success)
+            if ($m.Count -ne 1) { $lines; throw "$hdr has $($m.Count) #define lines for slot $($slot[0]), expected exactly 1" }
+            if ($m[0].Groups[1].Value -cne $slot[1]) { $lines; throw "$hdr slot $($slot[0]) is '$($m[0].Groups[1].Value)', expected '$($slot[1])'" }
+            "slot $($slot[0]) in $hdr`: '$($m[0].Groups[1].Value)'"
+          }
+
       - name: 'The profile of the notes is the profile that was built (ruling 186) - the build cache must say it'
         shell: bash
         run: python tools/ci/check_region_profile.py cache build/CMakeCache.txt "$REGION_PROFILE"
