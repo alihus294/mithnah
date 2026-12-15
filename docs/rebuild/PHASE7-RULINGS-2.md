@@ -894,3 +894,21 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - The first rehearsal is 1.0.1 against 1.0.0, the night after 1.0.1 is published.
      - P builds the workflow, and R-3 continued reads it with dd9fb60 and 65ffe08.
      - No "armed" by 03:30 is a failure to investigate, not a rerun.
+
+265. **Default branch:** the rehearsal workflow runs only from the default branch, which is `main` (the old Electron code). The recommendation to the owner is to make `rebuild` the default. That changes no history, keeps `main` and the `legacy-electron` tag, and is undone in one setting. A merge into `main` is not recommended. This is the owner's decision.
+266. **Stick split:** A and B never travel together.
+     - Key A: on the owner's machine plus stick 1.
+     - Key B: on stick 2 only, kept in a different place.
+     - Encryption is optional.
+     - Both keys lost or both exposed means a manual reinstall on every wall with new keys.
+     - The ruling 252 checklist is updated.
+267. **0daccbb:** the spoof-proof marker (only this repository's own rehearsal.yml runs on the default branch, by schedule or dispatch), the marker uploaded only after a real rehearsal, and the seed equal to the schema defaults, each with a test, are required before push.
+268. **0daccbb notes accepted:**
+     - latest start 02:15, with "too late tonight" ending neutral with a summary;
+     - a missing marker for an older release is "needs attention", not a silent rerun;
+     - API errors other than 404 fail the job;
+     - the runner image is pinned;
+     - a lone B is labelled B;
+     - a resume probe in the wall's own form, with a shrink shown as FAIL.
+269. **dd9fb60 and 65ffe08 notes accepted.** No machine-specific path appears in any document pushed to the public repository; the unpushed range is checked before the push.
+270. **Order:** P and DOC fix; R-3 re-reads; the owner decides the default branch and the feed variable. Nothing is pushed until R-3 accepts and the path check is clean.
