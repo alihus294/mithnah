@@ -3,12 +3,13 @@
 
   rehearsal.py zone-check <profile.json>                       the runner's zone is the wall's zone (Windows "Arab Standard Time" = Asia/Riyadh, +03:00, no DST)
   rehearsal.py plan --repo R --releases releases.json --latest TAG --done-ok N --done-failed N [--force] [--out DIR]
-                                                               what tonight's run does: rehearse | neutral | fail (outputs to $GITHUB_OUTPUT, plan.json)
+                                                               what tonight's run does: rehearse | neutral | fail (outputs to $GITHUB_OUTPUT, plan.json); every neutral end
+                                                               writes $GITHUB_STEP_SUMMARY
   rehearsal.py install --plan DIR/plan.json --out DIR          download the PREVIOUS published installer from its real URL, check its hash, install it silently
   rehearsal.py seed --profile P --out DIR                      config.json (onboarding completed + the build's profile defaults) and install-info firewall=ok. Nothing else
-  rehearsal.py prepare --plan P --feed-url U [--pubkey HEX]... --out DIR
+  rehearsal.py prepare --plan P --feed-url U [--pubkey [LABEL=]HEX]... --out DIR
                                                                fetch + verify the real feed, one range request to the real asset URL (status, headers, redirect
-                                                               chain), and put a true prefix of the package where the wall resumes it
+                                                               chain), put a true prefix of the package where the wall resumes it, and one probe of the next 16 bytes
   rehearsal.py run --plan P --out DIR                          start the installed launcher (NO flags), wait for staged / armed (02:00-03:30) / apply / healthy,
                                                                then judge the logs; exit 1 on any failed check
   rehearsal.py finish --plan P --out DIR --job-status S        evidence.md to the step summary, outcome ok|failed for the artifact name
@@ -38,10 +39,13 @@ sys.path.insert(0, os.path.join(REPO, "tools", "update"))
 WINDOW_START_MIN = 2 * 60           # core/update/quiet_time.h kWindowStartMinute
 WINDOW_END_MIN = 3 * 60 + 30        # kWindowEndMinute (exclusive)
 RIYADH_OFFSET_S = 3 * 3600
-START_FROM_MIN = 22 * 60 + 30       # a run that starts between 22:30 and 03:00 local can reach the window and still fit the 6 h limit
-START_UNTIL_MIN = 3 * 60
+START_FROM_MIN = 22 * 60 + 30       # a run that starts between 22:30 and 02:15 local can reach the window and finish (start_problem)
+START_UNTIL_MIN = 2 * 60 + 15       # 02:15 + prepare (30) + staging (20) = 03:05: still armed inside the window, with 25 minutes to spare
 STAGE_WAIT_S = 20 * 60              # launch -> "result=staged"
 APPLY_WAIT_S = 15 * 60              # "armed" -> trial confirmed
+PREP_BUDGET_MIN = 30                # the timeouts of the steps between the plan and the wall: install 15 + seed 5 + prepare 10
+WALL_STEP_TIMEOUT_MIN = 240         # timeout-minutes of the wall step in rehearsal.yml (tested)
+SCHEDULE_UTC = (21, 30)             # cron '30 21 * * *' of rehearsal.yml
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -60,10 +64,57 @@ def _published(rel):
     return not rel.get("draft") and not rel.get("prerelease")
 
 
-def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo=""):
-    """Decide tonight's run. `releases`: the GitHub API list. Returns a dict with `action` (rehearse | neutral | fail) and `reason`; never raises."""
+def parse_ts(text):
+    """An ISO-8601 time of the GitHub API ('2026-12-15T10:00:00Z') as an aware UTC datetime, or None."""
+    try:
+        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def previous_night_slot(now_utc):
+    """The scheduled slot (21:30 UTC) before the one this run belongs to: the most recent slot at or before `now_utc`, minus one day."""
+    slot = now_utc.replace(hour=SCHEDULE_UTC[0], minute=SCHEDULE_UTC[1], second=0, microsecond=0)
+    if slot > now_utc:
+        slot -= datetime.timedelta(days=1)
+    return slot - datetime.timedelta(days=1)
+
+
+def ready_at(release, names):
+    """When the release could first have been rehearsed: the latest of its publication and the upload of the files a device needs."""
+    times = [parse_ts(release.get("published_at"))]
+    assets = _assets(release)
+    for n in names:
+        times.append(parse_ts((assets.get(n) or {}).get("created_at")))
+    times = [t for t in times if t]
+    return max(times) if times else None
+
+
+def start_problem(local_minutes):
+    """None when a run that begins its plan at `local_minutes` (minutes since local midnight) can still arm inside 02:00-03:30 and be judged within the wall
+    step's timeout; else the reason. The wall step starts PREP_BUDGET_MIN after the plan, waits at most STAGE_WAIT for the staging, arms at 02:00 at the
+    earliest, and the apply takes at most APPLY_WAIT; all of it must fit inside WALL_STEP_TIMEOUT_MIN."""
+    m = local_minutes
+    if not (m >= START_FROM_MIN or m <= START_UNTIL_MIN):
+        late = m < 12 * 60
+        return "started at %02d:%02d local: %s (the latest start is %02d:%02d, the earliest %02d:%02d)" % (
+            divmod(m, 60) + (("too late tonight" if late else "too early for tonight's window"),) + divmod(START_UNTIL_MIN, 60) + divmod(START_FROM_MIN, 60))
+    t = m if m >= START_FROM_MIN else m + 24 * 60             # minutes since the local midnight that began the evening
+    begin = t + PREP_BUDGET_MIN                                 # the wall step starts
+    armed = max(24 * 60 + WINDOW_START_MIN, begin + STAGE_WAIT_S // 60)       # the latest the wall can arm: staging done, window open
+    if armed >= 24 * 60 + WINDOW_END_MIN:
+        return "started at %02d:%02d local: too late tonight, the wall could not arm before the window closes at 03:30" % divmod(m, 60)
+    if armed + APPLY_WAIT_S // 60 > begin + WALL_STEP_TIMEOUT_MIN:
+        return "started at %02d:%02d local: too late tonight, the wall step's %d min timeout would end before the apply is judged" % (divmod(m, 60) + (WALL_STEP_TIMEOUT_MIN,))
+    return None
+
+
+def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None):
+    """Decide tonight's run. `releases`: the GitHub API list. Returns a dict with `action` (rehearse | neutral | fail) and `reason`; never raises.
+    `attention` is true on a neutral end that the owner must look at: no marker for a release that was ready before the previous night (never rerun silently:
+    a marker that expired after 90 days must not repeat a failed rehearsal), only when `now_utc` is given."""
     p = {"action": "neutral", "reason": "", "tag": latest_tag or "", "version": "", "prev_tag": "", "prev_version": "", "installer_name": "", "installer_url": "",
-         "installer_size": 0, "installer_digest": "", "sums_url": "", "marker": ""}
+         "installer_size": 0, "installer_digest": "", "sums_url": "", "marker": "", "attention": False}
     latest = next((r for r in releases if r.get("tag_name") == latest_tag and _published(r)), None)
     if not latest or not semver(latest_tag):
         p["reason"] = "no published release with a vX.Y.Z tag"
@@ -98,9 +149,19 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
     prev = cands[-1][1]
     pv = prev["tag_name"][1:]
     inst = _assets(prev)["Mithnah-%s-setup.exe" % pv]
-    if local_minutes is not None and not (local_minutes >= START_FROM_MIN or local_minutes < START_UNTIL_MIN):
-        p["reason"] = "started at %02d:%02d local: the wall reaches 02:00-03:30 only from 22:30 to 03:00 and still fits the 6 h limit" % divmod(local_minutes, 60)
-        return p
+    if now_utc is not None and not force and not (done_ok or done_failed):
+        ready = ready_at(latest, ("latest.json", "latest.json.sig", "Mithnah-%s-full.mup" % v))
+        if ready and ready < previous_night_slot(now_utc):
+            p["attention"] = True
+            p["reason"] = ("needs attention: %s has no rehearsal marker although it was ready on %s UTC, before the previous night's run (a marker lives 90 days: an expired "
+                           "one must not repeat a failed rehearsal). Not rerun by itself: start the workflow by hand with force when a rehearsal is wanted" %
+                           (latest_tag, ready.strftime("%Y-%m-%d %H:%M")))
+            return p
+    if local_minutes is not None:
+        why = start_problem(local_minutes)
+        if why:
+            p["reason"] = why
+            return p
     p.update(action="rehearse", reason="%s over %s" % (latest_tag, prev["tag_name"]), prev_tag=prev["tag_name"], prev_version=pv, installer_name=inst["name"],
              installer_url=inst.get("browser_download_url", ""), installer_size=int(inst.get("size") or 0), installer_digest=inst.get("digest") or "",
              sums_url=(_assets(prev).get("SHA256SUMS") or {}).get("browser_download_url", ""))
@@ -198,15 +259,32 @@ def pick_package(feed, installed):
     return full, "%s-full.mup" % feed["version"]      # app/integration/update_controller.cpp:226 finalPath = <version>-<kind>.mup, partPath = finalPath + ".part"
 
 
+PUBKEY_ARG = re.compile(r"^(?:([A-Za-z0-9_-]{1,8})=)?([0-9a-fA-F]+)$")
+
+
+def _parse_key(item, i):
+    m = PUBKEY_ARG.match(item or "")
+    if not m:
+        raise ValueError("public key %d is not [LABEL=]HEX" % (i + 1))
+    return (m.group(1) or chr(ord("A") + i % 26), m.group(2))
+
+
+def parse_pubkeys(items):
+    """['A=hex', 'B=hex', 'hex'] -> [(label, hex)]: a key without a label is named by its position (A, B, C...); a lone key B keeps its label B."""
+    return [_parse_key(item, i) for i, item in enumerate(items or [])]
+
+
 def verify_feed(json_bytes, sig, pubkeys):
-    """Independent of the wall: the feed must verify under one of the production keys (empty list = not checked, reported as such)."""
-    if not pubkeys:
+    """Independent of the wall: the feed must verify under one of the production keys (empty list = not checked, reported as such). `pubkeys`: [LABEL=]hex strings or
+    (label, hex) pairs."""
+    keys = [k if isinstance(k, tuple) else _parse_key(k, i) for i, k in enumerate(pubkeys or [])]
+    if not keys:
         return "not checked (no public key given)"
     import ed25519
-    for i, k in enumerate(pubkeys):
+    for label, k in keys:
         if ed25519.verify(bytes.fromhex(k), json_bytes, sig):
-            return "verified with production key %s" % ("A", "B")[i % 2]
-    raise ValueError("the signature of latest.json verifies with none of the %d production keys given" % len(pubkeys))
+            return "verified with production key %s" % label
+    raise ValueError("the signature of latest.json verifies with none of the %d production keys given (%s)" % (len(keys), ", ".join(l for l, _ in keys)))
 
 
 def write_prefix(url, size, part_path, hops):
@@ -226,6 +304,23 @@ def write_prefix(url, size, part_path, hops):
     with open(part_path, "wb") as f:
         f.write(body)
     return n
+
+
+def probe_range(url, start, size, hops, length=16):
+    """The resume as the wall asks for it: Range: bytes=<start>-<start+length-1> on the real asset URL (the wall sends bytes=<offset>-, core/update/wininet_http_client.cpp:48).
+    Must answer 206 with the matching Content-Range and exactly those bytes. Returns the number of bytes got."""
+    end = min(start + length - 1, size - 1)
+    if start > end:
+        raise ValueError("no byte left to probe at offset %d of %d" % (start, size))
+    status, hdrs, body = get(url, {"Range": "bytes=%d-%d" % (start, end)}, hops=hops)
+    cr = hdrs.get("Content-Range") or ""
+    if status != 206:
+        raise ValueError("the resume probe bytes=%d-%d answered %d, not 206: the wall could not resume this download" % (start, end, status))
+    if not re.match(r"^bytes %d-%d/%d$" % (start, end, size), cr):
+        raise ValueError("Content-Range %r does not match bytes %d-%d/%d" % (cr, start, end, size))
+    if len(body) != end - start + 1:
+        raise ValueError("got %d bytes for a probe of %d" % (len(body), end - start + 1))
+    return len(body)
 
 
 # ---------------------------------------------------------------------------------------------------------------- seeding
@@ -252,6 +347,8 @@ def config_from_profile(profile):
     c["mosqueName"] = "مئذنة"      # kDefaultMosqueName (core/config/schema.cpp:23)
     c["clockFormat"] = "12"                                    # defaultConfigFor
     c["onboardingCompleted"] = True
+    # The acceptance seed switches three optional features ON for its screens; a fresh install has them OFF (core/config/schema.h struct Features): tested against schema.h.
+    c["features"] = dict(c["features"], announcementBanner=False, qiblaDisplay=False, autoContentToday=False)
     return c
 
 
@@ -352,6 +449,14 @@ def _write_outputs(d):
                 f.write("%s=%s\n" % (k, str(v).replace("\n", " ")))
 
 
+def write_summary(text):
+    """Appends to the job's step summary ($GITHUB_STEP_SUMMARY) when there is one."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text.rstrip("\n") + "\n\n")
+
+
 def _load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -365,12 +470,18 @@ def cmd_zone_check(args):
 
 def cmd_plan(args):
     now = datetime.datetime.now()
-    p = plan(_load(args.releases), args.latest, args.done_ok, args.done_failed, args.force, now.hour * 60 + now.minute, args.repo)
+    p = plan(_load(args.releases), args.latest, args.done_ok, args.done_failed, args.force, now.hour * 60 + now.minute, args.repo,
+             now_utc=datetime.datetime.now(datetime.timezone.utc))
     out = _out(args)
     with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(p, f, indent=1)
     print("plan: %s - %s" % (p["action"], p["reason"]))
-    _write_outputs({"action": p["action"], "tag": p["tag"], "reason": p["reason"], "prev_version": p["prev_version"], "version": p["version"]})
+    if p["action"] == "neutral":      # every neutral end says so in the step summary: nothing else runs after the plan
+        write_summary("## Rehearsal of the online update: %s\n\n%s\n\nLatest published release: %s. Nothing was installed or started." % (
+            "needs attention" if p["attention"] else "nothing to do tonight", p["reason"], p["tag"] or "none"))
+        if p["attention"]:
+            print("::warning title=rehearsal needs attention::%s" % p["reason"])
+    _write_outputs({"action": p["action"], "tag": p["tag"], "reason": p["reason"], "prev_version": p["prev_version"], "version": p["version"], "attention": str(p["attention"]).lower()})
     return 0
 
 
@@ -442,7 +553,7 @@ def cmd_prepare(args):
     status2, _h2, sig = get(args.feed_url + ".sig", hops=hops)
     if status != 200 or status2 != 200 or len(sig) != 64:
         raise SystemExit("feed fetch: latest.json %d, latest.json.sig %d (%d bytes)" % (status, status2, len(sig or b"")))
-    verdict = verify_feed(body, sig, args.pubkey or [])
+    verdict = verify_feed(body, sig, parse_pubkeys(args.pubkey))
     feed = json.loads(body.decode("utf-8"))
     if feed["version"] != p["version"]:
         raise SystemExit("the feed offers %s but the latest release is %s: the feed and the release disagree" % (feed["version"], p["version"]))
@@ -450,13 +561,16 @@ def cmd_prepare(args):
     part = os.path.join(inst, "update", "downloads", name + ".part")
     rhops = []
     n = write_prefix(pkg["url"], int(pkg["size"]), part, rhops)
+    phops = []
+    got = probe_range(pkg["url"], n, int(pkg["size"]), phops)
     with open(os.path.join(out, "feed.json"), "wb") as f:
         f.write(body)
     with open(os.path.join(out, "package.json"), "w", encoding="utf-8") as f:
         json.dump({"package": pkg, "name": name, "prefix": n}, f, indent=1)
     ev = ["feed %s: latest.json %d bytes, latest.json.sig 64 bytes; %s" % (redact(args.feed_url), len(body), verdict), format_hops(hops),
           "the app will take the %s package %s (%d bytes, sha512 %s...)" % (pkg["kind"], name, pkg["size"], pkg["sha512"][:16]),
-          "range request bytes=0-%d to the real asset URL:" % (n - 1), format_hops(rhops), "placed %d of %d bytes as %s" % (n, pkg["size"], part)]
+          "range request bytes=0-%d to the real asset URL:" % (n - 1), format_hops(rhops), "placed %d of %d bytes as %s" % (n, pkg["size"], part),
+          "resume probe, the offset of the placed prefix (the wall sends bytes=%d-): Range: bytes=%d-%d answered with %d bytes:" % (n, n, n + got - 1, got), format_hops(phops)]
     with open(os.path.join(out, "prepare.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(ev) + "\n")
     print("\n".join(ev))
@@ -474,6 +588,23 @@ def _stop_launcher(proc):
     except subprocess.TimeoutExpired:
         proc.kill()
         return None
+
+
+def command_lines(names=("launcher.exe", "mithnah.exe")):
+    """The live command lines of the running processes of the shipped exes (Windows, Win32_Process), as [(name, pid, command line)]: shows that no switch was passed.
+    Empty when they cannot be read (evidence only, never a verdict)."""
+    try:
+        ps = ("Get-CimInstance Win32_Process | Where-Object { %s } | ForEach-Object { '{0}|{1}|{2}' -f $_.Name, $_.ProcessId, $_.CommandLine }" %
+              " -or ".join("$_.Name -eq '%s'" % n for n in names))
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for line in r.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.strip().split("|", 2)
+        if len(parts) == 3:
+            out.append((parts[0], parts[1], parts[2]))
+    return out
 
 
 def next_deadline(now):
@@ -504,6 +635,10 @@ class PartWatcher(threading.Thread):
                 pass
             time.sleep(0.02)
 
+    def shrank(self, prefix):
+        """True when a sampled .part size fell below the placed prefix: the download restarted from zero instead of resuming."""
+        return any(0 <= s[2] < prefix for s in self.samples)
+
     def summary(self, prefix):
         part = [s for s in self.samples if s[2] >= 0]
         if not part:
@@ -511,7 +646,7 @@ class PartWatcher(threading.Thread):
         first, low, high = part[0][2], min(s[2] for s in part), max(s[2] for s in part)
         done = any(s[2] == -1 for s in self.samples)
         txt = "first .part size seen %d (placed %d), smallest %d, largest %d, %d changes, completed by rename: %s" % (first, prefix, low, high, len(part), done)
-        if low < prefix:
+        if self.shrank(prefix):
             txt += "; the file SHRANK below the prefix: the download restarted from zero (the offset was not used)"
         else:
             txt += "; it never shrank below the prefix: consistent with a resume from the offset (the exe logs no resume line, so this is the evidence there is)"
@@ -535,6 +670,7 @@ def cmd_run(args):
     proc = subprocess.Popen([os.path.join(inst, "launcher.exe")], cwd=inst, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)     # NO flags: the shipped launcher, as a user starts it
     notes, pkg_ok, pkg_line, failure = [], None, "", ""
     staged_at = armed_at = None
+    cmdlines = []
 
     def logs_text():
         names = sorted(n for n in os.listdir(logs) if n.endswith(".log") or ".log." in n) if os.path.isdir(logs) else []
@@ -567,6 +703,7 @@ def cmd_run(args):
             else:
                 pkg_line = "%s is not in update\\downloads any more" % pk["name"]
             watcher.stop_ev.set()
+            cmdlines = command_lines()
             print("staged at %s; the wall idles until its window (deadline for 'armed': %s)" % (staged_at.strftime("%H:%M:%S"), deadline.strftime("%Y-%m-%d %H:%M")), flush=True)
             next_note = time.monotonic()
             while datetime.datetime.now() < deadline and not failure:
@@ -603,7 +740,7 @@ def cmd_run(args):
     checks = evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after)
     checks.insert(1, ("the package file in update\\downloads has the sha512 of the signed feed", pkg_ok, [pkg_line or "(not staged)"]))
     resume = watcher.summary(pk["prefix"])
-    write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at)
+    write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, watcher.shrank(pk["prefix"]), cmdlines)
     ok = all(c[1] for c in checks) and not failure
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump({"pass": ok, "failure": failure, "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
@@ -611,7 +748,7 @@ def cmd_run(args):
     return 0 if ok else 1
 
 
-def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at):
+def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, shrank=False, cmdlines=()):
     L = ["# Rehearsal of the online update: %s" % p["reason"], "",
          "Started %s local (Arab Standard Time); staged %s; armed %s." % (started.strftime("%Y-%m-%d %H:%M:%S"), staged_at.strftime("%H:%M:%S") if staged_at else "never",
                                                                        armed_at.strftime("%H:%M:%S") if armed_at else "never")]
@@ -619,6 +756,10 @@ def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, a
         L += ["", "**FAILURE: %s**" % failure]
     for n, ok, lines in checks:
         L += ["", "## %s: %s" % ("PASS" if ok else "FAIL", n), "```"] + lines + ["```"]
+    if shrank:      # visible, but not a verdict of the job: the rest of the evidence still decides
+        L += ["", "**FAIL (resume): the .part file shrank below the placed prefix: the download restarted from zero instead of resuming at the offset.**"]
+    L += ["", "## Command lines of the running shipped exes (no switch is passed)", "```"] + (
+        ["%s (pid %s): %s" % c for c in cmdlines] or ["(not readable)"]) + ["```"]
     L += ["", "## Resume (what is and is not shown)", "```", resume, "```",
           "Not shown: a mid-download cut (ruling 262), and the \"install now\" button on the real feed (ruling 263). The silent wait before 'armed' is known (1.0.2)."]
     for sec, name in (("Installer download and install", "install.txt"), ("Feed and range request", "prepare.txt")):
@@ -671,7 +812,7 @@ def main(argv=None):
     pr = sub.add_parser("prepare")
     pr.add_argument("--plan", required=True)
     pr.add_argument("--feed-url", required=True)
-    pr.add_argument("--pubkey", action="append")
+    pr.add_argument("--pubkey", action="append", metavar="[LABEL=]HEX")
     pr.add_argument("--out", required=True)
     fi = sub.add_parser("finish")
     fi.add_argument("--plan", required=True)

@@ -8,9 +8,12 @@
 # The job quotes the log lines of the launcher and of the app for each step (evidence.md = the step summary = the artifact).
 #
 # Never a test switch: tools/ci/rehearsal.py starts launcher.exe without flags. No write secret: GITHUB_TOKEN with read permissions only.
-# Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention). A
-# failed run is therefore NEVER retried by itself (ruling 264): start it by hand with force when the cause is fixed. After 90 days the marker expires and the
-# release is rehearsed once more, which is harmless.
+# Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention),
+# written ONLY by a run that rehearsed (a release without its feed writes none, so the night after the owner attaches the feed it is rehearsed). The repository is
+# public, so a fork pull request could upload an artifact of that name: the Plan step counts markers only from runs of THIS repository's rehearsal.yml on the default
+# branch with the event schedule or workflow_dispatch. A failed run is therefore NEVER retried by itself (ruling 264): start it by hand with force when the cause is
+# fixed. A release without any marker that was ready before the previous night (or whose marker expired after 90 days) is not rerun silently: the summary says
+# "needs attention".
 # First meaningful run: 1.0.1 over 1.0.0. With no usable previous release (the v0.x releases are Electron) the job ends neutral (green, nothing done).
 name: rehearsal
 
@@ -20,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: 'Rehearse the latest release again although a rehearsal of it already exists (start between 22:30 and 03:00 Riyadh time)'
+        description: 'Rehearse the latest release again although a rehearsal of it already exists (start between 22:30 and 02:15 Riyadh time)'
         type: boolean
         default: false
 
@@ -39,7 +42,7 @@ env:
 
 jobs:
   rehearse:
-    runs-on: windows-latest
+    runs-on: windows-2022        # pinned, as release.yml
     timeout-minutes: 300         # 00:30 start (plus the scheduler's delay) + the window closing at 03:30 + the apply: far inside the 6 h limit
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -70,11 +73,31 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           mkdir -p "$OUT"
-          if ! latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null)"; then latest=""; fi
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$OUT/releases.json"
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1" "${@:2}"; }
+          # The default branch of THIS repository. Any error fails the job (it is never read as "nothing to do").
+          def="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          case "$def" in ''|*[!A-Za-z0-9._/-]*) echo "::error title=default branch::unusable default branch '$def'"; exit 1;; esac
+          # The latest PUBLISHED release: 404 is "none yet" (neutral); every other error fails the job.
+          latest=""
+          if ! latest="$(api releases/latest --jq .tag_name 2>"$OUT/latest.err")"; then
+            if grep -q 'HTTP 404' "$OUT/latest.err"; then latest=""; else cat "$OUT/latest.err"; echo "::error title=releases/latest::the latest release could not be read"; exit 1; fi
+          fi
+          api "releases?per_page=100" > "$OUT/releases.json"
           ok=0; failed=0
           if [ -n "$latest" ]; then
-            count() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq '[.artifacts[] | select(.expired | not)] | length'; }
+            # Markers count only from runs of THIS workflow of THIS repository on the default branch started by the schedule or by a person with write access
+            # (workflow_dispatch): an artifact of the same name from a fork pull request run is never counted.
+            runs="$(api "actions/workflows/rehearsal.yml/runs?branch=$def&status=completed&per_page=100" --jq ".workflow_runs[] | select((.event == \"schedule\" or .event == \"workflow_dispatch\") and .head_repository.full_name == \"$GITHUB_REPOSITORY\" and .head_branch == \"$def\") | .id")"
+            count() {
+              local n=0 id c
+              for id in $runs; do
+                # a failed listing fails the job: a command substitution does not inherit errexit, so the exit is explicit
+                c="$(api "actions/runs/$id/artifacts?name=$1" --jq '[.artifacts[] | select(.expired | not)] | length')" || exit 1
+                case "$c" in ''|*[!0-9]*) echo "::error title=markers::unreadable artifact count '$c'" >&2; exit 1;; esac
+                n=$((n + c))
+              done
+              echo "$n"
+            }
             ok="$(count "rehearsal-$latest-ok")"; failed="$(count "rehearsal-$latest-failed")"
           fi
           extra=(); [ "$FORCE" = true ] && extra+=(--force)
@@ -102,7 +125,7 @@ jobs:
           KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
         run: |
           url="${FEED_URL:-https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json}"
-          keys=(); [ -n "$KEY_A" ] && keys+=(--pubkey "$KEY_A"); [ -n "$KEY_B" ] && keys+=(--pubkey "$KEY_B")
+          keys=(); [ -n "$KEY_A" ] && keys+=(--pubkey "A=$KEY_A"); [ -n "$KEY_B" ] && keys+=(--pubkey "B=$KEY_B")
           python tools/ci/rehearsal.py prepare --plan "$OUT/plan.json" --feed-url "$url" "${keys[@]}" --out "$OUT"
 
       - name: The wall - installed launcher, no flags - finds, downloads, verifies, stages, arms in 02:00-03:30, applies, trial, healthy
@@ -119,8 +142,8 @@ jobs:
         timeout-minutes: 5
         run: python tools/ci/rehearsal.py finish --plan "$OUT/plan.json" --out "$OUT" --job-status "${{ job.status }}"
 
-      - name: Logs and evidence (the marker "already rehearsed"; a failure keeps every log)
-        if: always() && steps.plan.outputs.action != 'neutral' && steps.plan.outputs.action != ''
+      - name: Logs and evidence (the marker "already rehearsed"; a failure keeps every log; only a run that rehearsed leaves one)
+        if: always() && steps.plan.outputs.action == 'rehearse'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}

@@ -24,8 +24,10 @@ URL = "https://github.com/alihus294/mithnah/releases/latest/download/latest.json
 def feed(version="1.0.1", names=("Mithnah-1.0.1-full.mup",), tag="v1.0.1", kinds=None):
     pk = []
     for i, n in enumerate(names):
-        pk.append({"kind": (kinds or ["full", "delta"])[i], "url": "https://github.com/%s/releases/download/%s/%s" % (R, tag, n), "size": 1000,
-                   "sha512": hashlib.sha512(n.encode()).hexdigest()})
+        kind = (kinds or ["full", "delta"])[i]
+        pk.append({"kind": kind, "url": "https://github.com/%s/releases/download/%s/%s" % (R, tag, n), "size": 1000, "sha512": hashlib.sha512(n.encode()).hexdigest()})
+        if kind == "delta":
+            pk[-1]["baseVersion"] = "1.0.0"
     return {"format": 1, "product": "mithnah", "version": version, "packages": pk}
 
 
@@ -70,6 +72,79 @@ class FeedFile(unittest.TestCase):
         self.assertTrue(crf.check_feed({"packages": []}, R, "v1.0.1"))
         self.assertTrue(any("no full" in w for w in crf.check_feed(feed(kinds=["delta"]), R, "v1.0.1")))
         self.assertTrue(crf.check_feed(feed(), R, "latest"))
+
+    def test_every_package_file_name_carries_the_tags_version(self):
+        for name in ("Mithnah-1.0.0-full.mup", "Mithnah-1.0.10-full.mup", "Mithnah-11.0.1-full.mup", "Mithnah-full.mup"):
+            why = crf.check_feed(feed(names=(name,)), R, "v1.0.1")
+            self.assertTrue(any("does not carry the tag's version" in w for w in why), (name, why))
+        self.assertEqual(crf.check_feed(feed(names=("Mithnah-1.0.1-full.mup",)), R, "v1.0.1"), [])
+
+    def test_a_delta_must_name_its_base_version_and_a_full_must_not(self):
+        two = feed(names=("Mithnah-1.0.1-full.mup", "Mithnah-1.0.0-to-1.0.1-delta.mup"))
+        for bad in (None, "", "1.0", "x.y.z", "1.0.1", "1.0.2", 7):
+            f = json.loads(json.dumps(two))
+            if bad is None:
+                del f["packages"][1]["baseVersion"]
+            else:
+                f["packages"][1]["baseVersion"] = bad
+            self.assertTrue(any("baseVersion" in w for w in crf.check_feed(f, R, "v1.0.1")), bad)
+        f = json.loads(json.dumps(two))
+        f["packages"][0]["baseVersion"] = "1.0.0"
+        self.assertTrue(any("full package" in w and "baseVersion" in w for w in crf.check_feed(f, R, "v1.0.1")))
+
+    def test_a_package_that_is_not_an_object_gets_a_clear_message(self):
+        for junk in ("Mithnah-1.0.1-full.mup", 7, None, ["x"]):
+            f = feed()
+            f["packages"].append(junk)
+            why = crf.check_feed(f, R, "v1.0.1")          # must not raise
+            self.assertTrue(any("package #2 is not an object" in w for w in why), (junk, why))
+        only = {"version": "1.0.1", "packages": ["x"]}
+        self.assertTrue(any("not an object" in w for w in crf.check_feed(only, R, "v1.0.1")))
+        self.assertTrue(any("no full" in w for w in crf.check_feed(only, R, "v1.0.1")))
+
+    def write_files(self, d, names=("Mithnah-1.0.1-full.mup", "Mithnah-1.0.0-to-1.0.1-delta.mup")):
+        """Files whose size and sha512 are what the feed states; returns the feed."""
+        pk = []
+        for n in names:
+            body = (n * 40).encode()
+            with open(os.path.join(d, n), "wb") as f:
+                f.write(body)
+            pk.append({"kind": "delta" if "delta" in n else "full", "url": "https://github.com/%s/releases/download/v1.0.1/%s" % (R, n), "size": len(body),
+                       "sha512": hashlib.sha512(body).hexdigest()})
+            if "delta" in n:
+                pk[-1]["baseVersion"] = "1.0.0"
+        return {"format": 1, "product": "mithnah", "version": "1.0.1", "packages": pk}
+
+    def test_dir_compares_size_and_sha512_with_the_feed(self):
+        with tempfile.TemporaryDirectory() as d:
+            doc = self.write_files(d)
+            self.assertEqual(crf.check_dir(doc, R, "v1.0.1", d), [])
+            with open(os.path.join(d, "Mithnah-1.0.1-full.mup"), "ab") as f:
+                f.write(b"x")                                                             # size differs (and so does the hash)
+            why = crf.check_dir(doc, R, "v1.0.1", d)
+            self.assertTrue(any("bytes, the feed says" in w for w in why), why)
+            self.assertTrue(any("sha512" in w for w in why), why)
+            with open(os.path.join(d, "Mithnah-1.0.0-to-1.0.1-delta.mup"), "r+b") as f:
+                f.write(b"Z")                                                             # same size, other bytes
+            why = crf.check_dir(doc, R, "v1.0.1", d)
+            self.assertTrue(any("Mithnah-1.0.0-to-1.0.1-delta.mup has sha512" in w for w in why), why)
+            os.remove(os.path.join(d, "Mithnah-1.0.0-to-1.0.1-delta.mup"))
+            self.assertTrue(any("no such file" in w for w in crf.check_dir(doc, R, "v1.0.1", d)))
+
+    def test_the_command_line_with_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            doc = self.write_files(d)
+            p = os.path.join(d, "latest.json")
+            with open(p, "w") as f:
+                json.dump(doc, f)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--dir", d]), 0)
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--dir", d, "--assets", "Mithnah-1.0.1-full.mup,Mithnah-1.0.0-to-1.0.1-delta.mup"]), 0)
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--assets", "Mithnah-1.0.1-full.mup", "--dir", d]), 1)       # the delta is not attached
+                os.remove(os.path.join(d, "Mithnah-1.0.1-full.mup"))
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--dir", d]), 1)
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--dir"]), 2)
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--bogus", "1"]), 2)
 
     def test_the_command_line(self):
         with tempfile.TemporaryDirectory() as d:

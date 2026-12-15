@@ -1,11 +1,14 @@
 """Self-test of tools/ci/rehearsal.py and of .github/workflows/rehearsal.yml (rulings 259-264):  python3 -m unittest discover -s tools/ci/test"""
 import contextlib
+import datetime
 import hashlib
 import http.server
 import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -27,6 +30,17 @@ except ImportError:
 def rel(tag, assets=(), draft=False, pre=False):
     return {"tag_name": tag, "draft": draft, "prerelease": pre,
             "assets": [{"name": n, "browser_download_url": "https://github.com/o/r/releases/download/%s/%s" % (tag, n), "size": 1234, "digest": ""} for n in assets]}
+
+
+def stamped(r, published, assets_at=None):
+    r["published_at"] = published
+    for a in r["assets"]:
+        a["created_at"] = assets_at or published
+    return r
+
+
+def utc(text):
+    return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)
 
 
 def full(tag):
@@ -71,8 +85,61 @@ class Plan(unittest.TestCase):
 
     def test_the_start_time_must_reach_the_window_and_fit_the_limit(self):
         rels = [full("v1.0.1"), full("v1.0.0")]
-        for m, want in ((30, "rehearse"), (23 * 60, "rehearse"), (22 * 60 + 30, "rehearse"), (2 * 60 + 59, "rehearse"), (3 * 60, "neutral"), (10 * 60, "neutral"), (22 * 60 + 29, "neutral")):
+        for m, want in ((30, "rehearse"), (23 * 60, "rehearse"), (22 * 60 + 30, "rehearse"), (2 * 60 + 15, "rehearse"), (2 * 60 + 16, "neutral"), (2 * 60 + 59, "neutral"),
+                        (3 * 60, "neutral"), (10 * 60, "neutral"), (22 * 60 + 29, "neutral")):
             self.assertEqual(rh.plan(rels, "v1.0.1", local_minutes=m)["action"], want, m)
+
+    def test_a_start_too_late_ends_neutral_as_too_late_tonight(self):
+        rels = [full("v1.0.1"), full("v1.0.0")]
+        for m in (2 * 60 + 16, 3 * 60, 6 * 60):
+            p = rh.plan(rels, "v1.0.1", local_minutes=m)
+            self.assertEqual(p["action"], "neutral")
+            self.assertIn("too late tonight", p["reason"])
+            self.assertFalse(p["attention"])
+        self.assertIn("too early", rh.plan(rels, "v1.0.1", local_minutes=15 * 60)["reason"])
+
+    def test_the_latest_start_arms_inside_the_window_and_finishes_inside_the_wall_steps_timeout(self):
+        self.assertEqual(rh.START_UNTIL_MIN, 2 * 60 + 15)
+        for m in range(0, 24 * 60):
+            if m >= rh.START_FROM_MIN or m <= rh.START_UNTIL_MIN:
+                self.assertIsNone(rh.start_problem(m), m)
+        # the worst case of the latest start, by hand: prepare 30 + staging 20 minutes after 02:15 = 03:05, before the window closes at 03:30; apply 15 more
+        self.assertLess(rh.START_UNTIL_MIN + rh.PREP_BUDGET_MIN + rh.STAGE_WAIT_S // 60, rh.WINDOW_END_MIN)
+        # a wall step whose timeout is shorter than the wait for the window makes the early starts "too late to finish" (the check is not a fixed list)
+        with mock.patch.object(rh, "WALL_STEP_TIMEOUT_MIN", 60):
+            self.assertIn("timeout", rh.start_problem(22 * 60 + 30))
+            self.assertIn("timeout", rh.start_problem(0))
+        with mock.patch.object(rh, "STAGE_WAIT_S", 60 * 60):
+            self.assertIn("too late tonight", rh.start_problem(2 * 60 + 15))
+
+    def test_no_marker_for_a_release_ready_before_the_previous_night_needs_attention_and_is_not_rerun(self):
+        old = [stamped(full("v1.0.1"), "2026-12-10T10:00:00Z"), full("v1.0.0")]
+        now = utc("2026-12-15 21:40:00")                                            # tonight's slot is 21:30, the previous night's was 12-14 21:30
+        p = rh.plan(old, "v1.0.1", now_utc=now)
+        self.assertEqual((p["action"], p["attention"]), ("neutral", True))
+        self.assertIn("needs attention", p["reason"])
+        self.assertEqual(rh.plan(old, "v1.0.1", force=True, now_utc=now)["action"], "rehearse")          # by hand: yes
+        # published after the previous night's run: not yet seen by any run, rehearsed tonight
+        self.assertEqual(rh.plan([stamped(full("v1.0.1"), "2026-12-14T22:00:00Z"), full("v1.0.0")], "v1.0.1", now_utc=now)["action"], "rehearse")
+        self.assertEqual(rh.plan([stamped(full("v1.0.1"), "2026-12-14T21:00:00Z"), full("v1.0.0")], "v1.0.1", now_utc=now)["attention"], True)
+        # a delayed schedule (after midnight UTC) and a manual start by day belong to the same slot logic
+        self.assertEqual(rh.previous_night_slot(utc("2026-12-16 00:10:00")), utc("2026-12-14 21:30:00"))
+        self.assertEqual(rh.previous_night_slot(utc("2026-12-15 10:00:00")), utc("2026-12-13 21:30:00"))
+        # a marker (ok or failed) means rehearsed: neutral, not "attention"
+        for kw in ({"done_ok": 1}, {"done_failed": 1}):
+            q = rh.plan(old, "v1.0.1", now_utc=now, **kw)
+            self.assertEqual((q["action"], q["attention"]), ("neutral", False))
+
+    def test_a_release_whose_feed_was_attached_late_counts_from_the_upload(self):
+        late = stamped(full("v1.0.1"), "2026-12-01T10:00:00Z")
+        for a in late["assets"]:
+            if a["name"] in ("latest.json", "latest.json.sig"):
+                a["created_at"] = "2026-12-15T08:00:00Z"                              # the owner attached the feed this morning
+        self.assertEqual(rh.plan([late, full("v1.0.0")], "v1.0.1", now_utc=utc("2026-12-15 21:40:00"))["action"], "rehearse")
+
+    def test_a_missing_feed_is_a_fail_plan_whatever_the_age(self):
+        r = stamped(rel("v1.0.1", ("Mithnah-1.0.1-setup.exe", "Mithnah-1.0.1-full.mup")), "2026-11-01T10:00:00Z")
+        self.assertEqual(rh.plan([r, full("v1.0.0")], "v1.0.1", now_utc=utc("2026-12-15 21:40:00"))["action"], "fail")
 
     def test_no_latest_at_all(self):
         self.assertEqual(rh.plan([], "")["action"], "neutral")
@@ -105,6 +172,7 @@ class Served(http.server.BaseHTTPRequestHandler):
             return
         if self.path.startswith("/blob/pkg.mup"):
             rng = self.headers.get("Range")
+            self.server.last_range = rng
             if rng and not getattr(self.server, "ignore_range", False):
                 m = re.match(r"bytes=(\d+)-(\d+)?$", rng)
                 a = int(m.group(1))
@@ -147,6 +215,18 @@ class Http(unittest.TestCase):
         self.assertNotIn("SECRET123", text)
         self.assertIn("<15 chars>", text)
 
+    def test_the_resume_probe_asks_for_16_bytes_at_the_prefix_size_and_records_the_answer(self):
+        hops = []
+        n = len(Served.DATA) // 2
+        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", n, len(Served.DATA), hops), 16)
+        self.assertEqual([h["status"] for h in hops], [302, 206])
+        self.assertIn("content-range: bytes %d-%d/%d" % (n, n + 15, len(Served.DATA)), rh.format_hops(hops))
+        self.assertEqual(self.srv.last_range, "bytes=%d-%d" % (n, n + 15))
+        self.assertEqual(rh.probe_range(self.base + "/download/pkg.mup", len(Served.DATA) - 4, len(Served.DATA), []), 4)          # clamped at the end
+        self.srv.ignore_range = True
+        with self.assertRaises(ValueError):
+            rh.probe_range(self.base + "/download/pkg.mup", n, len(Served.DATA), [])
+
     def test_a_server_that_ignores_range_is_refused(self):
         self.srv.ignore_range = True
         with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
@@ -178,6 +258,19 @@ class FeedVerdict(unittest.TestCase):
         with self.assertRaises(ValueError):
             rh.verify_feed(data, sig, [("00" * 31) + "01"])
         self.assertIn("not checked", rh.verify_feed(data, sig, []))
+        self.assertIn("production key A", rh.verify_feed(data, sig, ["A=" + pub.hex()]))
+        self.assertIn("production key B", rh.verify_feed(data, sig, ["B=" + pub.hex()]))                          # a lone key B is B
+        self.assertIn("production key B", rh.verify_feed(data, sig, ["A=" + "00" * 31 + "01", "B=" + pub.hex()]))
+        self.assertIn("production key B", rh.verify_feed(data, sig, [("A", "00" * 31 + "01"), ("B", pub.hex())]))
+        self.assertIn("production key A", rh.verify_feed(data, sig, [pub.hex()]))                                  # unlabelled: by position
+        self.assertIn("production key B", rh.verify_feed(data, sig, ["00" * 31 + "01", pub.hex()]))
+
+    def test_the_key_arguments(self):
+        self.assertEqual(rh.parse_pubkeys(["A=ab", "B=cd"]), [("A", "ab"), ("B", "cd")])
+        self.assertEqual(rh.parse_pubkeys(["B=cd"]), [("B", "cd")])
+        self.assertEqual(rh.parse_pubkeys(None), [])
+        with self.assertRaises(ValueError):
+            rh.parse_pubkeys(["A=zz"])
 
 
 GOOD_LAUNCHER = """2026-12-20T00:36:01.100 event=launcher.start splash_painted_ms=40
@@ -252,6 +345,33 @@ class PartSummary(unittest.TestCase):
         bad = self.watcher([(0.0, "a.part", 100), (0.4, "a.part", 0), (0.8, "a.part", 200)]).summary(100)
         self.assertIn("SHRANK", bad)
         self.assertIn("no .part sample", self.watcher([]).summary(100))
+        self.assertFalse(self.watcher([(0.0, "a.part", 100), (0.4, "a.part", 160)]).shrank(100))
+        self.assertTrue(self.watcher([(0.0, "a.part", 100), (0.4, "a.part", 0)]).shrank(100))
+
+    def evidence(self, shrank, cmdlines=()):
+        with tempfile.TemporaryDirectory() as d:
+            rh.write_evidence(d, {"reason": "v1.0.1 over v1.0.0"}, [("a check", True, ["line"])], "", "RESUME TEXT", ["n"], datetime.datetime(2026, 12, 20, 0, 40), None, None,
+                              shrank, cmdlines)
+            with open(os.path.join(d, "evidence.md"), encoding="utf-8") as f:
+                return f.read()
+
+    def test_a_shrinking_part_is_a_visible_fail_line_in_the_evidence_but_not_a_failed_check(self):
+        text = self.evidence(True)
+        self.assertRegex(text, r"(?m)^\*\*FAIL \(resume\): the \.part file shrank")
+        self.assertNotIn("FAIL (resume)", self.evidence(False))
+        self.assertNotIn("FAIL:", text.replace("**FAIL (resume)", ""))                  # no check line is a FAIL: the job verdict is not changed by it
+
+    def test_the_command_lines_of_the_shipped_exes_are_quoted(self):
+        text = self.evidence(False, [("mithnah.exe", "123", "C:\\Users\\x\\app\\mithnah.exe"), ("launcher.exe", "99", "launcher.exe")])
+        self.assertIn("mithnah.exe (pid 123): C:\\Users\\x\\app\\mithnah.exe", text)
+        self.assertIn("(not readable)", self.evidence(False))
+
+    def test_command_lines_are_parsed_and_a_missing_powershell_is_tolerated(self):
+        done = mock.Mock(stdout="mithnah.exe|123|C:\\a\\mithnah.exe\r\nlauncher.exe|9|launcher.exe -x|y\r\n\r\n".encode())
+        with mock.patch.object(rh.subprocess, "run", return_value=done):
+            self.assertEqual(rh.command_lines(), [("mithnah.exe", "123", "C:\\a\\mithnah.exe"), ("launcher.exe", "9", "launcher.exe -x|y")])
+        with mock.patch.object(rh.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(rh.command_lines(), [])
 
 
 class Seed(unittest.TestCase):
@@ -267,6 +387,16 @@ class Seed(unittest.TestCase):
         self.assertEqual((c["location"]["lat"], c["location"]["lng"], c["location"]["name"]), (p["place"]["lat"], p["place"]["lng"], p["place"]["nameAr"]))
         self.assertEqual(c["clockFormat"], "12")
         self.assertTrue(c["update"]["auto"])
+
+    def test_the_optional_features_equal_the_defaults_of_schema_h(self):
+        with open(os.path.join(REPO, "core", "config", "schema.h"), encoding="utf-8") as f:
+            text = f.read()
+        body = re.search(r"struct Features \{(.*?)\n\};", text, re.S).group(1)
+        defaults = {m.group(1): m.group(2) == "true" for m in re.finditer(r"^\s*bool (\w+) = (true|false);", body, re.M)}
+        self.assertGreaterEqual(len(defaults), 8)
+        self.assertEqual(rh.config_from_profile(self.profile())["features"], defaults)
+        for k in ("announcementBanner", "qiblaDisplay", "autoContentToday"):
+            self.assertIs(defaults[k], False)
 
     def test_the_zone_must_be_the_runners(self):
         p = self.profile()
@@ -310,7 +440,9 @@ class Workflow(unittest.TestCase):
         on = self.doc.get("on", self.doc.get(True))
         self.assertEqual(on["schedule"], [{"cron": "30 21 * * *"}])      # 00:30 Riyadh
         self.assertIn("workflow_dispatch", on)
-        self.assertEqual(self.job["runs-on"], "windows-latest")
+        self.assertEqual(self.job["runs-on"], "windows-2022")      # pinned, as release.yml
+        with open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            self.assertEqual(yaml.safe_load(f)["jobs"]["release"]["runs-on"], self.job["runs-on"])
         self.assertEqual(self.doc["permissions"], {"contents": "read", "actions": "read"})      # no write secret
 
     def test_every_action_is_pinned_by_commit_sha(self):
@@ -327,6 +459,9 @@ class Workflow(unittest.TestCase):
                 total += s["timeout-minutes"]
         self.assertLessEqual(total, self.job["timeout-minutes"] + 60)
         self.assertLessEqual(self.step("The wall")["timeout-minutes"], 240)
+        self.assertEqual(self.step("The wall")["timeout-minutes"], rh.WALL_STEP_TIMEOUT_MIN)                 # the plan's "too late tonight" arithmetic uses it
+        prep = sum(self.step(n)["timeout-minutes"] for n in ("Previous published installer", "Seed what", "The real feed"))
+        self.assertEqual(prep, rh.PREP_BUDGET_MIN)
 
     def test_the_runner_is_set_to_the_walls_zone_and_nothing_moves_the_clock(self):
         z = self.step("The runner is in the wall's zone")["run"]
@@ -357,6 +492,52 @@ class Workflow(unittest.TestCase):
         self.assertEqual(up["with"]["name"], "rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}")
         self.assertIn("rehearsal-$latest-ok", self.step("Plan")["run"])
         self.assertIn("rehearsal-$latest-failed", self.step("Plan")["run"])
+
+    def test_the_marker_is_written_only_by_a_run_that_rehearsed(self):
+        up = self.step("Logs and evidence")
+        self.assertIn("steps.plan.outputs.action == 'rehearse'", up["if"])
+        self.assertNotIn("!= 'neutral'", up["if"])                                  # a 'fail' plan (a release without its feed) leaves no marker
+        fin = self.step("Evidence (step summary)")
+        self.assertIn("!= 'neutral'", fin["if"])                                    # but it still writes the step summary
+        self.assertIn("steps.plan.outputs.action == 'fail'", self.step("A release published without its feed")["if"])
+
+    def test_the_plan_counts_markers_only_from_this_repositorys_scheduled_or_dispatched_runs_on_the_default_branch(self):
+        run = self.step("Plan")["run"]
+        self.assertIn('gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch', run)
+        self.assertIn("actions/workflows/rehearsal.yml/runs?branch=$def&status=completed&per_page=100", run)
+        flt = re.search(r'--jq "(\.workflow_runs\[\].*?)"\)"', run).group(1)
+        self.assertIn('.event == \\"schedule\\" or .event == \\"workflow_dispatch\\"', flt)
+        self.assertIn('.head_repository.full_name == \\"$GITHUB_REPOSITORY\\"', flt)
+        self.assertIn('.head_branch == \\"$def\\"', flt)
+        self.assertIn("actions/runs/$id/artifacts?name=$1", run)
+        self.assertIn(".expired | not", run)
+        self.assertNotIn("actions/artifacts?name", run)                             # the repository-wide listing (spoofable by a fork run) is gone
+        self.assertLess(run.index("workflows/rehearsal.yml/runs"), run.index("actions/runs/$id/artifacts"))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+    def test_the_run_filter_keeps_only_the_trusted_runs(self):
+        run = self.step("Plan")["run"]
+        flt = re.search(r'--jq "(\.workflow_runs\[\].*?)"\)"', run).group(1).replace('\\"', '"').replace("$GITHUB_REPOSITORY", "o/r").replace("$def", "main")
+        runs = {"workflow_runs": [
+            {"id": 1, "event": "schedule", "head_branch": "main", "head_repository": {"full_name": "o/r"}},
+            {"id": 2, "event": "pull_request", "head_branch": "main", "head_repository": {"full_name": "fork/r"}},
+            {"id": 3, "event": "workflow_dispatch", "head_branch": "feature", "head_repository": {"full_name": "o/r"}},
+            {"id": 4, "event": "workflow_dispatch", "head_branch": "main", "head_repository": {"full_name": "fork/r"}},
+            {"id": 5, "event": "pull_request", "head_branch": "main", "head_repository": {"full_name": "o/r"}},
+            {"id": 6, "event": "workflow_dispatch", "head_branch": "main", "head_repository": {"full_name": "o/r"}}]}
+        got = subprocess.run(["jq", "-r", flt], input=json.dumps(runs).encode(), capture_output=True, check=True).stdout.decode().split()
+        self.assertEqual(got, ["1", "6"])
+
+    def test_a_releases_latest_error_other_than_404_fails_the_job(self):
+        run = self.step("Plan")["run"]
+        self.assertIn("HTTP 404", run)
+        self.assertNotIn('latest=""; fi\n          api', run)
+        self.assertRegex(run, r"HTTP 404.*?; then latest=\"\"; else .*?exit 1; fi")
+        self.assertNotIn("2>/dev/null", run)                                        # no error is thrown away
+
+    def test_the_summary_and_the_keys(self):
+        self.assertIn('"A=$KEY_A"', self.step("The real feed")["run"])
+        self.assertIn('"B=$KEY_B"', self.step("The real feed")["run"])
 
     def test_no_untrusted_text_is_interpolated_into_a_script(self):
         for s in self.job["steps"]:
