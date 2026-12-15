@@ -1,0 +1,141 @@
+# Rehearsal of the ONLINE update on the real feed (rulings 256-264).
+#
+# Every night at 00:30 Riyadh (21:30 UTC) it looks at the latest PUBLISHED release. When that release has not been rehearsed yet and an older published release of
+# the rebuild exists, it downloads that OLDER installer from its real URL, installs it silently, seeds only what an operator who finished the first run would have
+# (config.json, firewall=ok), puts a true prefix of the new package where the wall resumes it, starts the installed launcher.exe with NO arguments and waits.
+# The shipped wall finds the update on the real feed, downloads it, verifies it, stages it, arms only in its own quiet window (02:00-03:30 local, ruling 125; the runner
+# is set to the wall's real zone, so no clock is moved and no time file is written) and the launcher applies it, runs the trial and confirms it healthy.
+# The job quotes the log lines of the launcher and of the app for each step (evidence.md = the step summary = the artifact).
+#
+# Never a test switch: tools/ci/rehearsal.py starts launcher.exe without flags. No write secret: GITHUB_TOKEN with read permissions only.
+# Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention). A
+# failed run is therefore NEVER retried by itself (ruling 264): start it by hand with force when the cause is fixed. After 90 days the marker expires and the
+# release is rehearsed once more, which is harmless.
+# First meaningful run: 1.0.1 over 1.0.0. With no usable previous release (the v0.x releases are Electron) the job ends neutral (green, nothing done).
+name: rehearsal
+
+on:
+  schedule:
+    - cron: '30 21 * * *'      # 00:30 Arab Standard Time; the wall reaches 02:00 about 90 minutes after the start
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rehearse the latest release again although a rehearsal of it already exists (start between 22:30 and 03:00 Riyadh time)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rehearsal
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: '1'
+  OUT: rehearsal-out
+  PROFILE: ${{ vars.MITHNAH_REGION_PROFILE || 'ahsa' }}      # the profile of the release (ruling 186), the same default as release.yml
+
+jobs:
+  rehearse:
+    runs-on: windows-latest
+    timeout-minutes: 300         # 00:30 start (plus the scheduler's delay) + the window closing at 03:30 + the apply: far inside the 6 h limit
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: The runner is in the wall's zone (Windows "Arab Standard Time" = Asia/Riyadh, UTC+03:00, no DST) - no clock is changed
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          tzutil /s "Arab Standard Time"
+          if ($LASTEXITCODE) { throw "tzutil failed" }
+          Write-Host "zone now: $(tzutil /g)"
+          Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz"
+          python tools/ci/rehearsal.py zone-check "content/profiles/$env:PROFILE.json"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Plan - the latest published release against the markers (neutral when there is nothing to do)
+        id: plan
+        shell: bash
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          mkdir -p "$OUT"
+          if ! latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null)"; then latest=""; fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$OUT/releases.json"
+          ok=0; failed=0
+          if [ -n "$latest" ]; then
+            count() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq '[.artifacts[] | select(.expired | not)] | length'; }
+            ok="$(count "rehearsal-$latest-ok")"; failed="$(count "rehearsal-$latest-failed")"
+          fi
+          extra=(); [ "$FORCE" = true ] && extra+=(--force)
+          python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --latest "$latest" --done-ok "$ok" --done-failed "$failed" "${extra[@]}" --out "$OUT"
+
+      - name: Previous published installer - downloaded from its real URL, hash checked, installed silently (Mithnah-X-setup.exe /S)
+        if: steps.plan.outputs.action == 'rehearse'
+        shell: bash
+        timeout-minutes: 15
+        run: python tools/ci/rehearsal.py install --plan "$OUT/plan.json" --out "$OUT"
+
+      - name: Seed what an operator would have (config.json with the first run finished and the build's profile defaults; firewall=ok) - nothing else
+        if: steps.plan.outputs.action == 'rehearse'
+        shell: bash
+        timeout-minutes: 5
+        run: python tools/ci/rehearsal.py seed --profile "content/profiles/$PROFILE.json" --out "$OUT"
+
+      - name: The real feed, one range request to the real asset URL, a true prefix of the package as the .part file the wall resumes
+        if: steps.plan.outputs.action == 'rehearse'
+        shell: bash
+        timeout-minutes: 10
+        env:
+          FEED_URL: ${{ vars.MITHNAH_UPDATE_FEED_URL }}
+          KEY_A: ${{ vars.MITHNAH_UPDATE_PUBKEY_A }}
+          KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
+        run: |
+          url="${FEED_URL:-https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json}"
+          keys=(); [ -n "$KEY_A" ] && keys+=(--pubkey "$KEY_A"); [ -n "$KEY_B" ] && keys+=(--pubkey "$KEY_B")
+          python tools/ci/rehearsal.py prepare --plan "$OUT/plan.json" --feed-url "$url" "${keys[@]}" --out "$OUT"
+
+      - name: The wall - installed launcher, no flags - finds, downloads, verifies, stages, arms in 02:00-03:30, applies, trial, healthy
+        id: wall
+        if: steps.plan.outputs.action == 'rehearse'
+        shell: bash
+        timeout-minutes: 240
+        run: python tools/ci/rehearsal.py run --plan "$OUT/plan.json" --out "$OUT"
+
+      - name: Evidence (step summary) and the outcome that names the artifact
+        id: finish
+        if: always() && steps.plan.outputs.action != 'neutral' && steps.plan.outputs.action != ''
+        shell: bash
+        timeout-minutes: 5
+        run: python tools/ci/rehearsal.py finish --plan "$OUT/plan.json" --out "$OUT" --job-status "${{ job.status }}"
+
+      - name: Logs and evidence (the marker "already rehearsed"; a failure keeps every log)
+        if: always() && steps.plan.outputs.action != 'neutral' && steps.plan.outputs.action != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}
+          path: |
+            rehearsal-out/
+            !rehearsal-out/Mithnah-*-setup.exe
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: A release published without its feed is a failure (after the evidence is kept)
+        if: always() && steps.plan.outputs.action == 'fail'
+        shell: bash
+        timeout-minutes: 1
+        env:
+          REASON: ${{ steps.plan.outputs.reason }}
+        run: |
+          echo "::error title=release without feed::$REASON"
+          exit 1
