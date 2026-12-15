@@ -933,3 +933,40 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 287. **The prewall name carries `run_attempt`.** A `total_count` that differs from the number of artifacts read fails the job. It was verified live that every page repeats the same total.
 288. **These follow-ups land now, not in 1.0.1,** by the same critical-builder. The re-read is from be723fe; this is not a third fix round.
 289. **R = be723fe.** The follow-up is pushed only after every run of ruling 254 on be723fe has finished. 1.0.0 is signed and tagged at be723fe.
+
+290. **e2e-testhost failure on R (job 152315466264):** rerun once, plus a critical-reviewer reading of the cause. A green rerun alone does not make R count.
+291-293. **(b) must show the server's answers, that the socket was not authenticated at the revoke, and why.** R counts on a green rerun plus a proven test race. A second failure or an unexplained disconnect returns to the director.
+294. *(superseded by 302)*
+295. *(superseded by 301)*
+296. **R on hold:** the cause was unproven. (b) refuted the test race (the harness already waits for the authenticated state).
+297. **Diagnostic:** frame and close capture, at least 200 runs under --fast.
+298. **List of what each server close code does when its close frame is lost.**
+299. **R counts when:**
+     - the diagnostic shows B (session.closing{revoked} and 4403 sent, the page saw 1006 or an unclean close, no unrequested close);
+     - the ruling 298 list shows no bypass and no self-sustaining loop;
+     - acceptance and wine are green.
+300. **A, a loop or bypass, or no reproduction returns to the director.**
+301. **If B: the product fix is a 1.0.2 item:**
+     - (i) the page honours closingReason after a 1006;
+     - (ii) the server completes the close handshake before closing TCP.
+     Both are critical-builder work with a critical-reviewer.
+302. **The 1.0.1 test change:** the frame and close capture stays in the spec, and the spec waits for the debounced browse before the revoke. The strict wording assertion returns only after ruling 301.
+303. **The 4409 multi-tab loop does not block R.** It needs 3 or more tabs plus repeated frame loss. Ruling 299's second condition is amended to "no bypass, no self-sustaining loop", which is met.
+304. **The hold stays on the diagnostic alone.**
+305. **Ruling 301(i) is widened:** any already-received closingReason or authReplyErr is authoritative on 1006. Tests per reason, plus the 3-tab case.
+306. **Known issues on the risk page:**
+     - "a revoked phone may occasionally be told 'expired'";
+     - "several tabs of one phone may reconnect repeatedly for a short time; close the extra tabs".
+     Both are fixed in 1.0.2.
+307-310. **The diagnostic runs on rebuild as new test files only,** through a request-file workflow (diag-revoke.yml), reviewed and pushed after R's runs. Its capture moves into the regular spec in 1.0.1, and the diag files are deleted then.
+
+311. **Outcome (recorded by the coordinator under rulings 299/304).**
+     - The e2e-testhost rerun on be723fe passed (attempt 2, job 152353056374).
+     - acceptance and wine-ten-minutes passed.
+     - The diagnostic (run 49490450578 at c9d6fca) gave 499/500 passes and 1 failure (index 13).
+     - The critical-reviewer's verdict is **B PROVEN**:
+       - the server sent session.closing{revoked} and the close frame 88 02 11 33 (4403) on an authenticated, open socket (the server's own view: connected, 1 connection);
+       - 56 µs later the server's TCP reset ([R.]) instead of a FIN, because Qt 5.15.2 QWebSocket::close() closes the socket at once (qwebsocket_p.cpp:368) while the client's debounced library.browse frame (97 bytes, which arrived 1.35 ms earlier) was still unread, so Linux sent RST;
+       - the page reported 1006 / wasClean false, resumed, and got auth_failed ("expired").
+     - The 498 other captured closes ended in FIN. No unrequested close.
+     - **R = be723fe counts.** The fix is ruling 301(ii) (the server completes the close handshake) plus 305, in 1.0.2.
