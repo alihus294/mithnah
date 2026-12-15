@@ -62,7 +62,11 @@ Quoted lines (from `Z-windows.log`):
 - `WARM APP GATE: PASS - warm first paint median = 269 ms (limit 1000 ms)` (04:05:25Z)
 - `PASS: every shipped DLL is loaded, nothing loads from outside the tree.` (load trace, 03:56:49Z; preceded by `shipped DLLs: 10, loaded from the staged tree: 11, snapshots: 14, first paint at 0.6612173 s`)
 
-Not found: lines starting `W3`, `W4`, `W5`, `W6` (grep `W[3-6]` over `Z-windows.log` returns no PASS/FAIL line). This is recorded as found-not, not inferred.
+W3–W6 values from release S (`479fb40`), mapped per `docs/rebuild/PHASE0-ORDERS.md:10-13`. Sources: windows job 151869679017 and wine job 151905633745 (run 49350366376). Z's own logs carry no W3–W6 PASS/FAIL line; these values are from S.
+- W3 (PE audit, windows job 151869679017): `AUDIT PASS: 12 file(s), 0 failed` (staged); `AUDIT PASS: 14 file(s), 0 failed` (installed plus installer); `AUDIT PASS: 1 file(s)` (control).
+- W4 (Wine smoke, wine job 151905633745): `PASS  installed under Wine (win7): 13 entries in app\, install took 4 s`; `PASS  the app was started once (starts: 1)`; `PASS  0 kills and 0 restarts in launcher.log over 10 minutes`; `INFO  tick log: ... 'ticks': '606', 'max_late_ms': '9'`; `PASS  the app wrote its .startup file (first paint reached)`; `PASS  the app wrote its .exit file (a clean quit)`. WebSocket round trip: not shown. Screenshot: not shown.
+- W5 (real Windows run, windows job 151869679017): installer 12.173 MB (limit 20); `PASS  silent_install_s = 4.1 (limit 30)`; `PASS  installed_size_mb = 42.536 (limit 45)`; `PASS  private_working_set_mb_max = 27.62 (limit 80)`; `PASS  idle_cpu_percent_of_one_core = 0 (limit 2)` with `cycles=56986934`; `PASS  screenshot_written = 101882 (limit >10000 bytes)`; `PASS  silent_install_exit_code = 0 (limit 0)`. WebSocket round trip: not shown (the acceptance phone stage on real Windows shows one).
+- W6 (throttled run, windows job 151869679017): `PASS  throttle_calibration_busyloop_cpu_percent_of_one_core = 10.15 (limit <= 20 (cap is 10))`; `PASS  throttled_ticks_logged = 598 (limit 582)`; `PASS  throttled_tick_max_late_ms = 1 (limit 250)`; `PASS  throttled_first_paint_ms = 1305 (limit 5000)`; `PASS  contention_minute_rollover_late_ms = 267 (rollovers seen: 1) (limit 2000)`; `PASS  contention_recovery_tick_max_late_ms = 1 (ticks after hog+grace: 15) (limit 250)`; `RESULT: PASS  (22 checks, failed: )`.
 
 ### 2.3 Cold gate, one conclusive pass (ruling 72)
 
@@ -80,7 +84,7 @@ Ruling 72 text (for the reader, quoted from PHASE7-RULINGS-2 ruling 214(a)): "If
 
 Reruns under ruling 214(a), run 49204062773, same SHA Z = 959b489 (filled by the main session):
 - Attempt 2 (windows job rerun): `COLD APP GATE: PASS - uncapped cold first paint median = 4819 ms (limit 10000 ms)`; `PHASE GATE: INCONCLUSIVE - NOISY runner (the control takes a median 1347 ms entry to first paint,`
-- Attempt 3 (windows job rerun 151398975409): `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -97 ms over 10 pairs`; `WARM APP GATE: PASS - warm first paint median = 318 ms (limit 1000 ms)`; `WARM SPLASH GATE: PASS - slowest warm launcher splash 44 ms (limit 100 ms)`; `LAUNCHER STATIC GATE: PASS`; `RESULT: PASS  (22 checks, failed: )`.
+- Attempt 3 (windows job 151427317634, run attempt 3; the line at 06:42:14Z): `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -97 ms over 10 pairs`; `WARM APP GATE: PASS - warm first paint median = 318 ms (limit 1000 ms)`; `WARM SPLASH GATE: PASS - slowest warm launcher splash 44 ms (limit 100 ms)`; `LAUNCHER STATIC GATE: PASS`; `RESULT: PASS  (22 checks, failed: )`.
 - Dependent jobs acceptance, wine-ten-minutes, wine-installer reran green on each attempt; run conclusion: success.
 Ruling 72 is satisfied by attempt 3 (conclusive PASS within three reruns).
 
@@ -128,13 +132,21 @@ Ruling 213 row text: "the release exe has no test switch or key". The lines abov
 Run 49204062773 (Z).
 
 - Job `wine-installer` 151386683987, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151386683987. Quoted: `RESULT: PASS (wine installer lifecycle)` (04:08:04Z).
-- Job `wine-ten-minutes` 151386684059, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151386684059. Quoted: `=== ten-minutes -> PASS (602.2 s)` (04:16:59Z); `| Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy | pass | 5 checks |` (04:16:59Z); and `=== phone -> SKIP (602.2 s)` (04:16:59Z), with `SKIP  NOT RUN HERE: not driven here (--skip-phone: under Wine nobody clicks the pairing screen open; the Windows job runs it)` (04:16:59Z).
+- Row wording (ruling 251, release S): launcher and app for 10 minutes, phone not exercised; splash and healthy not observed under Wine. Source: S wine job 151905633745 (run 49350366376): `=== phone -> SKIP (602.3 s)`; `PASS  0 kills and 0 restarts in launcher.log over 10 minutes`; `=== ten-minutes -> PASS (602.3 s)`; `INFO  splash and healthy are only observable on real Windows`.
+- Job `wine-ten-minutes` 151386684059 (Z), success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151386684059. Quoted: `=== ten-minutes -> PASS (602.2 s)` (04:16:59Z); `| Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy | pass | 5 checks |` (04:16:59Z); and `=== phone -> SKIP (602.2 s)` (04:16:59Z), with `SKIP  NOT RUN HERE: not driven here (--skip-phone: under Wine nobody clicks the pairing screen open; the Windows job runs it)` (04:16:59Z).
 
 ### 2.8 Playwright against mock, testhost and the real app
 
 - Run 49204062773 (Z), job `e2e-mock` 151368065598, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151368065598. Quoted: `126 passed (3.1m)` (03:19:53Z).
 - Run 49204062773 (Z), job `e2e-app` 151368066048, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151368066048. Quoted: `1 passed (1.3s)` (03:18:35Z).
-- Run 49204062773 (Z), job `e2e-testhost` 151368066104, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151368066104. Quoted: `74 passed (2.1m)` (03:19:57Z); `52 skipped` (03:19:57Z, the same Playwright summary; see section 3 list).
+- Run 49204062773 (Z), job `e2e-testhost` 151368066104, success, URL https://github.com/alihus294/mithnah/actions/runs/49204062773/job/151368066104. Quoted: `74 passed (2.1m)` (03:19:57Z); `52 skipped` (03:19:57Z, the same Playwright summary).
+- S (release, run 49350366376), job `e2e-testhost` 151869679064: `52 skipped` / `74 passed (2.2m)` (18:22:44Z), that is 26 specs × 2 projects. Counts per skip reason, from the spec sources:
+  - 40 "needs mock-only controls" (`requireMock`, `tests/e2e/harness/fixtures.mjs:7-9`);
+  - 4 "reads the mock command log" (`specs/library.spec.mjs:66`, `:79`);
+  - 4 "reads the mock frame log" (`specs/pairing.spec.mjs:25`, `:48`);
+  - 2 "needs the mock to push hostile text" (`specs/page.spec.mjs:108`);
+  - 2 "covers the mock stand-in of the HTTP rules the page relies on" (`specs/page.spec.mjs:119`); the real server's HTTP rules have their own C++/raw tests, not matched case by case.
+  - All pass on e2e-mock job 151869679564 (S): `126 passed (3.3m)` (17:43:44Z).
 
 ### 2.9 Soak A and soak B
 
@@ -445,6 +457,15 @@ Command `git diff a960827 479fb40 -- .github/workflows/ci.yml`, verbatim (one hu
 
 The added step sits in the job that builds `remote-testhost`; in the S run that job's log is `e2e-testhost` (section S-5).
 
+### S-1b. Cold pass on S (ruling 214(a) on S)
+
+Windows job 151869679017 (S, run 49350366376), noisy runner (`control cold median 1663 ms`):
+- `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -477 ms over 10 pairs` (18:27:10Z)
+- `COLD APP GATE: PASS - uncapped cold first paint median = 6852 ms (limit 10000 ms)` (18:27:09Z)
+- `WARM APP GATE: PASS - warm first paint median = 242 ms (limit 1000 ms)` (18:27:09Z)
+- `WARM SPLASH GATE: PASS - slowest warm launcher splash 49 ms (limit 100 ms)` (18:27:10Z)
+- `LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only` (18:27:09Z)
+
 ### S-2. Old soak B numbers
 
 The earlier soak B line (section 2.9, run 49179349406, `running, filled later`) is struck and marked superseded above. That row never carried numbers. It is kept visible for the record.
@@ -504,7 +525,12 @@ Ruling 140:
   - `PASS  this run has the installer's own record: firewall=skipped (not ok)` (18:51:48Z)
   - `"### Acceptance: $fail failed, $waits waiting for commit 3, $skip not run ..."` (the summary template, 18:53:55Z)
   - Stage totals: `1 passed, 0 failed, 0 waiting for commit 3, 0 not run here` (18:28:05Z) and the same form at each stage; the last is `2 passed, 0 failed, 0 waiting for commit 3, 0 not run here` (18:53:55Z).
-- Only the acceptance job log of S was searched here.
+- Searched: all 15 S job logs (acceptance, asan ×3, content, e2e-app, e2e-mock, e2e-testhost, goldens, linux, najaf, pack-windows, windows, wine-ten-minutes, wine-installer).
+- `ACCEPTANCE_REQUIRE_ALL: 1` is in every acceptance env block (17 lines in the acceptance log).
+- Every stage total in the acceptance log reads `0 waiting for commit 3, 0 not run here` (8 of 8). The wine job reads `0 waiting for commit 3, 1 not run here`, the Wine phone stage (see 2.7).
+- No ctest skip or Not Run: windows 133/133; linux 132 in each of the three time zones; asan 132 (UTC), 130 (Baghdad), 130 (New York); najaf 129; goldens 9/9.
+- Remaining skip-type hits: the e2e-testhost `52 skipped` (see 2.8); the Wine phone `NOT RUN HERE` (see 2.7); `OK (skipped=2)` in acceptance (18:27:59Z) and in linux (17:40:36Z). Attributed to the two `test_phone_idle` tests, skipped without `MITHNAH_TESTHOST` (`tests/acceptance/test_phone_idle.py:21-22`); the log lines carry no test names, so this attribution is the coordinator's. Both ran OK in e2e-testhost.
+- `not_measured` and `cold_not_achieved` hits in the S linux and windows logs are the coldstart self-test lines (`ok` lines), not gate results.
 
 ### S-7. Names evidence (ruling 244)
 
@@ -516,16 +542,30 @@ Names evidence (ruling 244), as reported by the coordinator, who checked it on 4
 
 ### S-8. test_remote_flood failures in this phase (ruling 250)
 
-Asan, confirmed:
-- Run 49332704891 (7bc1cf4; run-level conclusion `cancelled`), job `linux-asan (UTC)` 151805944069, conclusion `failure`, URL https://github.com/alihus294/mithnah/actions/runs/49332704891/job/151805944069. Log lines (`/tmp/claude-1000/s/303728979244/scratchpad/flood/asan.log`):
-  - `6/132 Test   #6: test_remote_flood ......................***Failed   88.36 sec`
-  - `run 13  FAIL the flood did not get in: {'idle': 60, 'auth': 120, 'churn': 300, 'garbage': 120, 'pings': 0, 'served': 40, 'knocks': 1339} ...`
-  - `flood: 20 runs, 1 failed, exit code 0, 0 sanitizer lines, 88 s`
-  - Runs 1–12 and 14–20 each read `ok`.
+test_remote_flood failed three times after the event-loop fix 0769883, all on Linux, with one signature: the two non-reading clients never authenticated (pings 0), while the honest phone was answered (288–290 commands), the longest stall was ≤ 61 ms and the sanitizer printed nothing. Runs and jobs: linux 49118078366/151092858147 (ccd4d15); linux-najaf 49168510916 attempt 1/151253690514 (d26c7a4); linux-asan (UTC) 49332704891/151805944069 (7bc1cf4). The Windows failures in this phase were the event-loop defect before 0769883 and 'the page is not served' at 56c917b, fixed by 51313c7. Neither has this signature. FINAL accepts 'test cliff under load' as consistent with these logs, not proven, and puts hardening of the test on the first-update list (ruling 251).
 
-Windows, candidate found, not confirmed as the single failure:
-- Run 49052605218 (56c917b, push, 2026-12-13T01:43:39Z, conclusion `failure`), job `windows` 150884959635 (`/tmp/claude-1000/s/303728979244/scratchpad/flood/win-49052605218.log`). Lines: `run  1  FAIL the page is not served ...`, `run  2  FAIL the page is not served ...`, `flood: 2 runs, 2 failed, exit code 0, 0 sanitizer lines, 12 s`, `5/116 Test   #5: test_remote_flood ......................***Failed   11.83 sec`. Two runs out of two, with a different message from the asan one. It does not match "one run, single"; reported as found.
+Note on the earlier scan: it missed attempt-1 and cancelled runs (the scan read only the latest attempt of each job and did not list cancelled runs). Checked in this pass: `fin2/flood2/j151092858147.log` (ccd4d15: `phone answers 290`, `pings: 0`, `longestStallMs 31`, `flood: 2 runs, 1 failed, ... 0 sanitizer lines`); `fin2/flood2/j151253690514.log` (najaf attempt 1: `phone answers 289`, `pings: 0`, `longestStallMs 61`, same flood summary); `flood/asan.log` (asan UTC run 13: `phone answers 288`, `pings: 0`, `longestStallMs 19`, `flood: 20 runs, 1 failed, ... 0 sanitizer lines`).
+Wording check (not changed above, per instruction): the logs label the 288–290 figures `phone answers`, not `commands`; "the two non-reading clients never authenticated" is not a field the logs print (they show `pings: 0` and `did not get in`).
 
-linux-najaf: not found. A scan of every failed `windows`, `linux-najaf` and `linux-asan` job in the 28 failed `ci` runs of branch `rebuild` (the list from `gh run list --branch rebuild --workflow ci --limit 60`, `/tmp/claude-1000/s/303728979244/scratchpad/flood/scan.txt`, 51 job rows) found one flood failure, the Windows one above. The linux-najaf jobs in that list (see the scan file) contain no `test_remote_flood` failure. Run 49130588128 (95063d0) job 151132491044 failed on `test_int_remote`; run 49101500530 (a4d26b9) job 151040421419 shows the flood test passed.
+### Z..N diff stat (ruling 251 item 8)
 
-Marking for all three: explanation pending FINAL: test cliff under load vs first-update hardening item.
+Command `git diff --stat 959b489 a960827`, exit 0:
+
+```
+ content/profiles/ahsa.json                  |  39 ++-
+ docs/FOR-MOSQUE-OPERATORS.md                |   3 +
+ docs/rebuild/OWNER-HANDOVER.md              |  11 +
+ docs/rebuild/PHASE7-RULINGS-2.md            |  68 +++++
+ docs/rebuild/RESIDUAL-RISKS.md              |   9 +
+ docs/rebuild/phase7/FINAL-TABLE.md          | 404 ++++++++++++++++++++++++++++
+ tests/soak/{request-y.txt => request-z.txt} |   2 +-
+ tests/soak/soak_b.py                        |  10 +-
+ tools/ci/contention_plan.ps1                |  20 ++
+ tools/ci/footprint.ps1                      |   5 +-
+ tools/ci/test/contention_plan.tests.ps1     |  21 ++
+ tools/content/build-region-places.py        |   7 +-
+ tools/content/region-places-names.json      |  50 +++-
+ 13 files changed, 614 insertions(+), 35 deletions(-)
+```
+
+The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.json` (`git diff --name-only 959b489 a960827 | grep -v "^docs/\|^tests/\|^tools/"` prints that one line).
