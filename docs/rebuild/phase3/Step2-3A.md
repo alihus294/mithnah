@@ -93,9 +93,9 @@ Module `mithnah_config`, linking storage, prayer, hijri and time.
 - **`diff.h`:** leaf diff plus the Arabic label table. The old labels are verified byte for byte against `src/main/prayer-times/index.js` (24 compared).
 
 ### Files written
-- `/home/ali/work/mithnah/core/config/` (CMakeLists.txt; schema, diff, undo, migrations, backups and config_store, each as `.h` + `.cpp`).
-- `/home/ali/work/mithnah/tests/unit/config/` (CMakeLists.txt, `config_test_support.h`, `test_config_schema.cpp`, `test_config_store.cpp`, `test_config_undo.cpp`, `test_config_power_cut.cpp`).
-- Build trees are under `/home/ali/work/mithnah/out/3a/` (git-ignored) and can be deleted.
+- `./core/config/` (CMakeLists.txt; schema, diff, undo, migrations, backups and config_store, each as `.h` + `.cpp`).
+- `./tests/unit/config/` (CMakeLists.txt, `config_test_support.h`, `test_config_schema.cpp`, `test_config_store.cpp`, `test_config_undo.cpp`, `test_config_power_cut.cpp`).
+- Build trees are under `./out/3a/` (git-ignored) and can be deleted.
 
 ### Facts verified vs assumed
 **Verified by tests:**

@@ -85,7 +85,7 @@ Another worker's commit `72e88af` (3-0) sits between them. I committed only my o
 - A tampered hash gave "THESE PACKAGES DO NOT MATCH THE HASHES".
 - The content and pack-windows jobs install with this file. fontTools is used for the cross-check of the two cmap engines; the gate also works without it.
 
-## Files written (absolute paths under /home/ali/work/mithnah)
+## Files written (paths relative to the repository root)
 - `.github/workflows/ci.yml`
 - `app/CMakeLists.txt`
 - `tools/ci/coldstart.ps1`

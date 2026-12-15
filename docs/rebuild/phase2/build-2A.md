@@ -81,12 +81,12 @@ ASan+UBSan UTC|Baghdad|New_York: test_prayer_units Passed ~1.4 s, test_prayer_go
 - **core/prayer/README.md written.** It covers port notes, exactness rules, the API date contract and the service decisions.
 
 ## Files written (all new except the +5 lines appended to tests/golden/CMakeLists.txt)
-- /home/ali/work/mithnah/core/prayer/{CMakeLists.txt, README.md, astronomical.*, solar_time.*, adhan_port.*, methods.*, regions.*, qibla.*, prayer_service.*, detail/js_math.h}
-- /home/ali/work/mithnah/core/third_party/fdlibm/
+- ./core/prayer/{CMakeLists.txt, README.md, astronomical.*, solar_time.*, adhan_port.*, methods.*, regions.*, qibla.*, prayer_service.*, detail/js_math.h}
+- ./core/third_party/fdlibm/
   - 18 netlib .c files, fdlibm.h and readme: byte-identical to https://www.netlib.org/fdlibm/, SHA-256 list in README.md
   - CMakeLists.txt, README.md, fdlibm_api.h, mithnah_fdlibm_prefix.h
-- /home/ali/work/mithnah/tests/golden/{prayer_test.cpp, gzip_reader.cpp, gzip_reader.h, CMakeLists.txt (block appended)}
-- /home/ali/work/mithnah/tests/unit/prayer/{CMakeLists.txt, test_prayer_units.cpp, v8_math_probe/{record.mjs, compare.c, pow_variants.c, README.md}} (the probe is not built by ctest)
+- ./tests/golden/{prayer_test.cpp, gzip_reader.cpp, gzip_reader.h, CMakeLists.txt (block appended)}
+- ./tests/unit/prayer/{CMakeLists.txt, test_prayer_units.cpp, v8_math_probe/{record.mjs, compare.c, pow_variants.c, README.md}} (the probe is not built by ctest)
 
 ## Verified vs assumed
 **Verified (measured):**

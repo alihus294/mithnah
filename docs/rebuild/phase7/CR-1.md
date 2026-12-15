@@ -95,4 +95,4 @@ Pre-release or malformed candidate versions are refused. An installed pre-releas
 - Wave 1b code and the latest CI run (`ab5a999`, still in progress).
 - The freeze inside the real app: the server is not wired in yet, so that impact is inferred from the threading rule.
 
-Nothing in the repo was changed. Probes are in `/tmp/claude-1000/s/303728979244/scratchpad/cr1/`: `p/starve.py`, `p/hammer.c`, `p/slow.c`, `p/flood4.py`, and `src/tests/unit/*/test_zz_cr1*.cpp`.
+Nothing in the repo was changed. Probes are in `<scratchpad>/cr1/`: `p/starve.py`, `p/hammer.c`, `p/slow.c`, `p/flood4.py`, and `src/tests/unit/*/test_zz_cr1*.cpp`.

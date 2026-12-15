@@ -74,9 +74,9 @@ Three more ran on the final code:
 - The ASan run of `b18d57e` was red in 3D's `test_log_logger` (heap-use-after-free), not my code. 3D fixed it in `dad0936`, and it is green on `bba847f`.
 
 ### Files
-- Code: `/home/ali/work/mithnah/core/legacy_import/` (`errors.h`, `detail/js_value.{h,cpp}`, `legacy_config.{h,cpp}`, `city_index.{h,cpp}`, `config_mapping.{h,cpp}`, `config_v3.{h,cpp}`, `first_run.{h,cpp}`, `CMakeLists.txt`) and `/home/ali/work/mithnah/core/content/` (`custom_store.{h,cpp}`, `CMakeLists.txt`).
-- Fixtures: `/home/ali/work/mithnah/tests/fixtures/legacy/` (`gen-inputs.py`, `gen-custom.py`, `oracle.js`, `gen-old-views.sh`, `prayer-config/`, `custom/`).
-- Tests: `/home/ali/work/mithnah/tests/unit/legacy_import/` (js_value, golden, first_run, config_v3) and `/home/ali/work/mithnah/tests/unit/content/test_content_custom_store.cpp`.
+- Code: `./core/legacy_import/` (`errors.h`, `detail/js_value.{h,cpp}`, `legacy_config.{h,cpp}`, `city_index.{h,cpp}`, `config_mapping.{h,cpp}`, `config_v3.{h,cpp}`, `first_run.{h,cpp}`, `CMakeLists.txt`) and `./core/content/` (`custom_store.{h,cpp}`, `CMakeLists.txt`).
+- Fixtures: `./tests/fixtures/legacy/` (`gen-inputs.py`, `gen-custom.py`, `oracle.js`, `gen-old-views.sh`, `prayer-config/`, `custom/`).
+- Tests: `./tests/unit/legacy_import/` (js_value, golden, first_run, config_v3) and `./tests/unit/content/test_content_custom_store.cpp`.
 - Commits: `4425119`, `82ae006`, `b18d57e`, `bba847f`. Only my paths, not pushed.
 
 ### Verified vs assumed

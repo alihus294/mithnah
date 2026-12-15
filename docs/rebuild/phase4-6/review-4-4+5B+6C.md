@@ -89,4 +89,4 @@
 - Old-Safari CSP behaviour and real phones.
 
 ### Scratch locations (mine)
-- `/tmp/claude-1000/s/303728979244/scratchpad/rev3/`: build tree, logs `build44.log`, `pw-th.log`, `wine.log`, `wine2.log`, `winjob.log` (the red Windows job log).
+- `<scratchpad>/rev3/`: build tree, logs `build44.log`, `pw-th.log`, `wine.log`, `wine2.log`, `winjob.log` (the red Windows job log).

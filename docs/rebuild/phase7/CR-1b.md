@@ -66,4 +66,4 @@
 - The Qt source, which the writer cites. I tested behaviour only.
 - New phones pairing on Windows during an attack (ruling 47).
 
-The repo was not changed. Probes: `/tmp/claude-1000/s/303728979244/scratchpad/cr1b/src/tests/**/test_zz_b_*.cpp`; logs: `/tmp/claude-1000/s/303728979244/scratchpad/cr1b/*.log`.
+The repo was not changed. Probes: `<scratchpad>/cr1b/src/tests/**/test_zz_b_*.cpp`; logs: `<scratchpad>/cr1b/*.log`.

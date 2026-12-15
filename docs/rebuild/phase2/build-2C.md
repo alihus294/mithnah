@@ -51,26 +51,26 @@ Work order 2C is done and committed locally on `rebuild` in two commits. I did n
 
 ## Files written (all mine; committed with `git add <paths>`)
 
-- **Generator:** `/home/ali/work/mithnah/tools/golden/gen-hijri.mjs`. It produces the fixtures and the C++ table from the same ICU run; `--check` covers both.
+- **Generator:** `./tools/golden/gen-hijri.mjs`. It produces the fixtures and the C++ table from the same ICU run; `--check` covers both.
 - **Fixtures:**
-  - `/home/ali/work/mithnah/tests/golden/hijri-umalqura.json` and `/home/ali/work/mithnah/tests/golden/hijri-civil.json`: plain JSON, about 465 KB each, no gzip. They record Node v24.22.1, ICU 78.3 and Unicode 17.0.
-  - `/home/ali/work/mithnah/tests/golden/SHA256SUMS`: 2 lines added.
+  - `./tests/golden/hijri-umalqura.json` and `./tests/golden/hijri-civil.json`: plain JSON, about 465 KB each, no gzip. They record Node v24.22.1, ICU 78.3 and Unicode 17.0.
+  - `./tests/golden/SHA256SUMS`: 2 lines added.
 - **Golden test:**
-  - `/home/ali/work/mithnah/tests/golden/hijri_test.cpp`
-  - `/home/ali/work/mithnah/tests/golden/CMakeLists.txt`: my block appended after 2B's block (`# >>> 2C core/hijri ... # <<< 2C core/hijri`).
-- **core/hijri** (`/home/ali/work/mithnah/core/hijri/`):
+  - `./tests/golden/hijri_test.cpp`
+  - `./tests/golden/CMakeLists.txt`: my block appended after 2B's block (`# >>> 2C core/hijri ... # <<< 2C core/hijri`).
+- **core/hijri** (`./core/hijri/`):
   - `CMakeLists.txt`
   - `calendar_id.h/.cpp`: ids, legacy mapping, Arabic month names
   - `hijri_calendar.h/.cpp`
   - `maghrib_pivot.h/.cpp`
   - `umm_al_qura_table.inc`: generated
-- **core/events** (`/home/ali/work/mithnah/core/events/`):
+- **core/events** (`./core/events/`):
   - `CMakeLists.txt`: links `mithnah_hijri`
   - `events.h/.cpp`
   - `occasion.h/.cpp`: occasion theming and auto-content
 - **Unit tests:**
-  - `/home/ali/work/mithnah/tests/unit/hijri/{CMakeLists.txt,test_hijri_calendar.cpp}`
-  - `/home/ali/work/mithnah/tests/unit/events/{CMakeLists.txt,test_events.cpp}`
+  - `./tests/unit/hijri/{CMakeLists.txt,test_hijri_calendar.cpp}`
+  - `./tests/unit/events/{CMakeLists.txt,test_events.cpp}`
 
 ## How it behaves
 

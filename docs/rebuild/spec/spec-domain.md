@@ -411,4 +411,4 @@ Droppable or redesign:
 - Whether `shia-content`/`auto-content` depend on the `occasionOverride` and Hijri outputs.
 - Performance numbers.
 
-Key paths: /home/ali/work/mithnah/src/main/prayer-times/{calculator,cache,config,defaults,index,ipc,methods}.js; /home/ali/work/mithnah/src/main/hijri/{calendars,index,ipc}.js; /home/ali/work/mithnah/src/main/location/{cities,index,ipc,timezone-table}.js; /home/ali/work/mithnah/src/main/marja/{index,ipc}.js; /home/ali/work/mithnah/src/renderer/lib/format.js; /home/ali/work/mithnah/tests/{prayer-times.calculator,prayer-times.config,hijri,location,cities,marja,renderer.format}.test.js
+Key paths: ./src/main/prayer-times/{calculator,cache,config,defaults,index,ipc,methods}.js; ./src/main/hijri/{calendars,index,ipc}.js; ./src/main/location/{cities,index,ipc,timezone-table}.js; ./src/main/marja/{index,ipc}.js; ./src/renderer/lib/format.js; ./tests/{prayer-times.calculator,prayer-times.config,hijri,location,cities,marja,renderer.format}.test.js

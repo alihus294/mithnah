@@ -210,4 +210,4 @@ Phases 4, 5 and 6 run in parallel after 3. Runners execute the checks of record 
 - **Fonts:** reduced to three families chosen in Phase 0 (dua text, headings, UI); current vendor fonts total 3.3 MB.
 - **User data on existing installs:** `prayer-config.json` v2 is imported on first run (fields mapped, PIN hash dropped with a notice, global Hijri offset dropped with a notice); `mosque-logo.png` is copied; custom duas come in through the old export file, since browser storage is not readable from the new app.
 
-Spec files: `/home/ali/work/mithnah/.rebuild-spec/` (all six). Old method factories checked: `/home/ali/work/mithnah/src/main/prayer-times/methods.js`.
+Spec files: `./.rebuild-spec/` (all six). Old method factories checked: `./src/main/prayer-times/methods.js`.

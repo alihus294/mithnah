@@ -28,7 +28,7 @@ I found no blocking defects. My own rebuild of HEAD `53b0d75` passes 42/42 tests
 QINFO  : TestSecurityPbkdf2::timing120k() event=pbkdf2.timing iterations=120000 runs=3 mean_ms=232.0
 ```
 - The timing is 232 ms mean, x86-64 Release, in docker on this 12-core Ubuntu host. The 3B report gave 185–186 ms. Neither number is from the i686 target.
-- My first build attempt is invalid and should be ignored. The archive extracted only partly into a stale, unwritable scratch folder, so that build had only 19 tests. The valid run is in `/tmp/claude-1000/s/303728979244/scratchpad/revB3_1300657/` and its log is `/tmp/claude-1000/s/303728979244/scratchpad/revB3_1300657.log`.
+- My first build attempt is invalid and should be ignored. The archive extracted only partly into a stale, unwritable scratch folder, so that build had only 19 tests. The valid run is in `<scratchpad>/revB3_1300657/` and its log is `<scratchpad>/revB3_1300657.log`.
 
 **PBKDF2 vectors.** Python output matches the test file byte for byte:
 - `55ac046e…d3a19783` (passwd/salt/1/64)

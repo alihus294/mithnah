@@ -73,8 +73,8 @@
 ## Files written
 
 All committed and pushed to `rebuild`.
-- `/home/ali/work/mithnah/.github/workflows/spike-arabic.yml`
-- `/home/ali/work/mithnah/spikes/arabic/`
+- `./.github/workflows/spike-arabic.yml`
+- `./spikes/arabic/`
   - `select_strings.py`, `strings.json` (73 strings, deterministic)
   - `fonts/`: 3 TTFs, 3 `OFL-*.txt`, `SHA256SUMS`, `README.md` (upstream URLs and hashes)
   - `render/CMakeLists.txt`, `render/main.cpp`
@@ -82,7 +82,7 @@ All committed and pushed to `rebuild`.
   - `hb174/build.sh`, `hb174/hb174-shape.cc`
   - `hb15/fetch.py` (HarfBuzz 15.0.0 tarball, SHA-256 `968536e9…44df`)
   - `compare.py`, `common.py`, `line-box-policy.json`, `run-linux.sh`, `README.md`
-- Local outputs are in `/home/ali/work/mithnah/out/arabic/` (gitignored). `out/arabic/windows` is from run 48820365588.
+- Local outputs are in `./out/arabic/` (gitignored). `out/arabic/windows` is from run 48820365588.
 
 ## Facts verified (source) vs assumed
 

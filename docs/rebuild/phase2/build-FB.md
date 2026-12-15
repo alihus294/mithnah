@@ -83,7 +83,7 @@ Commit 0730012 is on local `rebuild`. I did not push (my rules forbid it), so no
 5. The size margin is thin (5.5 KB under the limit). A different zlib build, or any growth of the city list, could tip it over. If the limit must hold with more room, the options are dropping `name` for cities whose ar is present, or raising the 15000 population cut-off.
 6. The 25,378 cities with no Arabic name show English, per ruling 9.
 
-Files (all absolute under `/home/ali/work/mithnah/`):
+Files (all under the repository root):
 - New tools in `tools/content/`: `autohide.py`, `reviews.py`, `glyph_coverage.py`, `cityname.py`, `cities_size.py`.
 - Changed tools in `tools/content/`: `deckio.py`, `pack.py`, `validate.py`, `migrate.py`, `fold.py`, `build-cities.py`, `README.md`, `README-data.md`.
 - Data: `content/data/cities.json`, `content/review/pending-quran-text-review.tsv`, `content/review/nonarabic-letters-review.tsv`.

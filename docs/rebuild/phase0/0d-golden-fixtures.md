@@ -53,13 +53,13 @@ The generators use local noon.
 Generation takes about 16 s (prayer), 2 s (legacy) and 9 s (tz).
 
 ## Files written
-- `/home/ali/work/mithnah/tools/golden/package.json`: `"adhan": "4.4.3"`, exact.
-- `/home/ali/work/mithnah/tools/golden/package-lock.json`
-- `/home/ali/work/mithnah/tools/golden/gen-prayer.mjs`: also exports the shared helpers.
-- `/home/ali/work/mithnah/tools/golden/gen-legacy.mjs`
-- `/home/ali/work/mithnah/tools/golden/gen-tz.mjs`
-- `/home/ali/work/mithnah/tools/golden/README.md`
-- `/home/ali/work/mithnah/tests/golden/`:
+- `./tools/golden/package.json`: `"adhan": "4.4.3"`, exact.
+- `./tools/golden/package-lock.json`
+- `./tools/golden/gen-prayer.mjs`: also exports the shared helpers.
+- `./tools/golden/gen-legacy.mjs`
+- `./tools/golden/gen-tz.mjs`
+- `./tools/golden/README.md`
+- `./tests/golden/`:
   - `prayer-{15 methods}.json.gz`
   - `prayer-diagnostics.json`
   - `legacy-{calc,maghrib-delay,adjustments,polar,auto-region,next-prayer}.json`

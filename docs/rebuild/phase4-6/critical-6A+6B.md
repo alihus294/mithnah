@@ -95,9 +95,9 @@ control on time / 3 s late:    kills=1 spins=0       app=1.0.0 (rolled back)
 1. Fix B1 before release; I suggest I1 and I3 in the same round.
 2. Rule on I2 before Phase 7 wiring.
 3. Re-run Windows CI to prove `ecf7c0d`.
-4. **Possible damage to another agent's files.** The scratchpad turned out to be shared. Before I noticed, I ran `rm -rf` on `/tmp/claude-1000/s/303728979244/scratchpad/x` and wrote `run.sh`, `out.txt`, `e`, `win1.log` and `win2.log` there. I did not check whether `x` or those names already existed, so another agent may have lost files with those names.
+4. **Possible damage to another agent's files.** The scratchpad turned out to be shared. Before I noticed, I ran `rm -rf` on `<scratchpad>/x` and wrote `run.sh`, `out.txt`, `e`, `win1.log` and `win2.log` there. I did not check whether `x` or those names already existed, so another agent may have lost files with those names.
 
 ## Files written (none in the repo)
-All under `/tmp/claude-1000/s/303728979244/scratchpad/critB-6ab/`. The probes can be turned into regression tests:
+All under `<scratchpad>/critB-6ab/`. The probes can be turned into regression tests:
 - `src/tests/unit/launcher/test_zz_launcher_probe.cpp`
 - `src/tests/unit/update/test_zz_update_probe.cpp`

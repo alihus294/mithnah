@@ -10,7 +10,7 @@
 
 **Checks:** 16 of 16 mutants caught, the unmodified code passes. Full suite 118/118, ASan clean on 11 PIN and legacy tests. One mutant survived but cannot change behaviour (`PinWorker`'s id guard after `cancel()`).
 
-**Hygiene patch:** `/tmp/claude-1000/s/303728979244/scratchpad/f7a-hygiene-108.patch`. No ref, applies cleanly to `feae6a9`, self-test passes. It flags on today's HEAD:
+**Hygiene patch:** `<scratchpad>/f7a-hygiene-108.patch`. No ref, applies cleanly to `feae6a9`, self-test passes. It flags on today's HEAD:
 - `app/settings/pin_flow.cpp`: lines 61, 90, 113
 - `app/settings/pin_gate.cpp`: lines 88, 93
 - `app/shell/pin_check.cpp`: lines 50, 63, 110

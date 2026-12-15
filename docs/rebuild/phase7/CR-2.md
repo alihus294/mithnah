@@ -51,4 +51,4 @@
 - Power-cut fault injection on `resetPinFromUsb`; I reviewed it by reading only.
 - The full test suite: I built and ran only `test_int_update`.
 
-The probe source is at `/tmp/claude-1000/s/303728979244/scratchpad/crA/src/tests/unit/integration/test_int_update.cpp`.
+The probe source is at `<scratchpad>/crA/src/tests/unit/integration/test_int_update.cpp`.

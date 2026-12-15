@@ -17,7 +17,7 @@ Commit `deff229` on `rebuild` is local only and **not pushed**; the main session
 | Full ctest, Release, 3 time zones, built from `git archive HEAD` (deff229) | PASS. "100% tests passed, 0 tests failed out of 22" under UTC, Asia/Baghdad and America/New_York. |
 | Full ctest, ASan+UBSan Debug, 3 time zones | PASS for every test of mine. No sanitizer reports; `test_prayer_golden` took 146–150 s and `test_hijri_golden` 141–144 s (timeout 600 s). The one failure, `test_storage_durable`, belongs to the 3-0 order and came from a stale shared-tree state; it passes at deff229 in the Release run above. ASan was not re-run from the archive. |
 
-### Red-then-green evidence (all logs in `/tmp/claude-1000/s/303728979244/scratchpad/f2/`)
+### Red-then-green evidence (all logs in `<scratchpad>/f2/`)
 - **nm check, on true HEAD archives (`red-nm.log`).**
   - Release fails with "imports from the platform libm: fmod".
   - ASan Debug fails with floor, fmod, trunc and ceil.

@@ -66,23 +66,23 @@ The last three lines are built-in negative controls: three deliberately wrong wr
 - **Build discovery:** `core/CMakeLists.txt` now adds every `core/<dir>` that has a CMakeLists.txt, sorted and re-scanned when directories appear. Each must define `mithnah_<dir>` or configure stops with an error; `third_party/fdlibm` stays listed by name. CONVENTIONS §2b is updated.
 
 ### Files written (commits `72e88af`, `739f6fb`, `5649893`)
-- `/home/ali/work/mithnah/core/storage/file_ops.h`
-- `/home/ali/work/mithnah/core/storage/file_ops.cpp`
-- `/home/ali/work/mithnah/core/storage/atomic_file.h`
-- `/home/ali/work/mithnah/core/storage/atomic_file.cpp`
-- `/home/ali/work/mithnah/core/storage/posix_file_ops.cpp`
-- `/home/ali/work/mithnah/core/storage/win_file_ops.cpp`
-- `/home/ali/work/mithnah/core/storage/memory_file_ops.h`
-- `/home/ali/work/mithnah/core/storage/memory_file_ops.cpp`
-- `/home/ali/work/mithnah/core/storage/CMakeLists.txt`
-- `/home/ali/work/mithnah/tests/unit/storage/CMakeLists.txt`
-- `/home/ali/work/mithnah/tests/unit/storage/test_storage_power_cut.cpp`
-- `/home/ali/work/mithnah/tests/unit/storage/test_storage_durable.cpp`
-- `/home/ali/work/mithnah/tests/unit/storage/test_storage_platform.cpp` (real file system: Arabic directory name, 4 writer threads plus an unlocked reader)
-- `/home/ali/work/mithnah/core/CMakeLists.txt`
-- `/home/ali/work/mithnah/docs/rebuild/CONVENTIONS.md` (§2b only)
+- `./core/storage/file_ops.h`
+- `./core/storage/file_ops.cpp`
+- `./core/storage/atomic_file.h`
+- `./core/storage/atomic_file.cpp`
+- `./core/storage/posix_file_ops.cpp`
+- `./core/storage/win_file_ops.cpp`
+- `./core/storage/memory_file_ops.h`
+- `./core/storage/memory_file_ops.cpp`
+- `./core/storage/CMakeLists.txt`
+- `./tests/unit/storage/CMakeLists.txt`
+- `./tests/unit/storage/test_storage_power_cut.cpp`
+- `./tests/unit/storage/test_storage_durable.cpp`
+- `./tests/unit/storage/test_storage_platform.cpp` (real file system: Arabic directory name, 4 writer threads plus an unlocked reader)
+- `./core/CMakeLists.txt`
+- `./docs/rebuild/CONVENTIONS.md` (§2b only)
 
-The breakage script is in `/tmp/claude-1000/s/303728979244/scratchpad/mutate.py` and `/tmp/claude-1000/s/303728979244/scratchpad/mut.sh`; it is not committed.
+The breakage script is in `<scratchpad>/mutate.py` and `<scratchpad>/mut.sh`; it is not committed.
 
 ### Verified vs assumed
 **Verified on Linux:** everything in the Status table, the error-code mapping for both platforms (written as plain numbers, so the Windows table is tested on Linux too), and real POSIX error codes.

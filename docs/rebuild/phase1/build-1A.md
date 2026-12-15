@@ -79,21 +79,21 @@ Trust note: the hashes and the archives both come from download.qt.io. This catc
 
 ## Files written
 - Build and source:
-  - `/home/ali/work/mithnah/CMakeLists.txt`
-  - `/home/ali/work/mithnah/cmake/MithnahDefaults.cmake`
-  - `/home/ali/work/mithnah/core/` (`CMakeLists.txt`, `include/mithnah/version.h`, `src/version.cpp`, `src/version_config.h.in`)
-  - `/home/ali/work/mithnah/app/` (`CMakeLists.txt`, `main.cpp`)
-  - `/home/ali/work/mithnah/launcher/` (`CMakeLists.txt`, `main.cpp`)
-- Tests: `/home/ali/work/mithnah/tests/unit/` (`CMakeLists.txt`, `test_version.cpp`, `app_smoke.cmake`)
+  - `./CMakeLists.txt`
+  - `./cmake/MithnahDefaults.cmake`
+  - `./core/` (`CMakeLists.txt`, `include/mithnah/version.h`, `src/version.cpp`, `src/version_config.h.in`)
+  - `./app/` (`CMakeLists.txt`, `main.cpp`)
+  - `./launcher/` (`CMakeLists.txt`, `main.cpp`)
+- Tests: `./tests/unit/` (`CMakeLists.txt`, `test_version.cpp`, `app_smoke.cmake`)
 - Tools and packaging:
-  - `/home/ali/work/mithnah/tools/env/Dockerfile`
-  - `/home/ali/work/mithnah/tools/pe-audit/` (moved from `spikes/` with `git mv`; added `qt_provenance.py` and the pins file)
-  - `/home/ali/work/mithnah/tools/ci/footprint.ps1`
-  - `/home/ali/work/mithnah/packaging/nsis/mithnah.nsi`
+  - `./tools/env/Dockerfile`
+  - `./tools/pe-audit/` (moved from `spikes/` with `git mv`; added `qt_provenance.py` and the pins file)
+  - `./tools/ci/footprint.ps1`
+  - `./packaging/nsis/mithnah.nsi`
 - CI and docs:
-  - `/home/ali/work/mithnah/.github/workflows/ci.yml`
-  - `/home/ali/work/mithnah/docs/rebuild/CONVENTIONS.md`
-  - appended to `/home/ali/work/mithnah/docs/rebuild/phase0/0b-env-footprint.md`: the W6 contention result (32/53 over 250 ms, max 528 ms), the new criteria, and the first measurements
+  - `./.github/workflows/ci.yml`
+  - `./docs/rebuild/CONVENTIONS.md`
+  - appended to `./docs/rebuild/phase0/0b-env-footprint.md`: the W6 contention result (32/53 over 250 ms, max 528 ms), the new criteria, and the first measurements
 
 **Outside my file list (disclosed):**
 - `tools/ci/footprint.ps1` has no home in the order. I adapted `spikes/footprint/measure.ps1` to a new file and left the spike script untouched.

@@ -17,7 +17,7 @@
 - `73492b9`: part 5 (core/security, core/errors, their tests).
 - `3513571`: parts 1-4 (core/config, core/storage, `custom_store.*`, a comment in `secrets_store.h`, their tests).
 
-**App side** (`/home/ali/work/mithnah/core/security/secrets_store.h`, `pin.h`)
+**App side** (`./core/security/secrets_store.h`, `pin.h`)
 ```cpp
 struct PinCheckJob { PinHash hash; std::shared_ptr<const int> ticket; };
 struct PinCheckStart { std::optional<PinResult> immediate; std::optional<PinCheckJob> job; }; // exactly one set

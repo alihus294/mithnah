@@ -49,7 +49,7 @@ I ran the suite once, not in three time zones.
 - `2406e35`: item 1 alone
 - `6eface4`: items 2-5
 - `1349d10`: item 6
-- `e62a247`: READMEs (`/home/ali/work/mithnah/launcher/README.md`, `/home/ali/work/mithnah/core/update/README.md`)
+- `e62a247`: READMEs (`./launcher/README.md`, `./core/update/README.md`)
 
 **ci.yml:** `-RequireLauncherPhases` is on, but my edit was swept into the other writer's `a45ba90`. That is why it is not in my commits. I also replaced the two comment lines that said it was off.
 

@@ -38,7 +38,7 @@ An earlier ASan run failed in one zone because the fault-injection test hit QtTe
 
 ## Files and commits
 
-`629a091`: 31 files, all inside my list. New files: `/home/ali/work/mithnah/core/update/arming.h` and `arming.cpp`. No new `core/errors` code was needed; `staging.not_newer` is a launcher reason like its siblings, which are not in the catalogue either.
+`629a091`: 31 files, all inside my list. New files: `./core/update/arming.h` and `arming.cpp`. No new `core/errors` code was needed; `staging.not_newer` is a launcher reason like its siblings, which are not in the catalogue either.
 
 ## Interfaces for 7-INT
 

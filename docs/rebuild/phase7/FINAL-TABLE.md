@@ -1,6 +1,6 @@
 # Phase 7 final evidence table
 
-Scope: rulings 213–214 and 226–227 (`docs/rebuild/PHASE7-RULINGS-2.md`). This file quotes and lists; it makes no verdict. Every quoted line is copied from a job log saved under `/tmp/claude-1000/s/303728979244/scratchpad/final/` (fetched with `gh api repos/alihus294/mithnah/actions/jobs/<id>/logs`), or from the `gh` API output named in the section.
+Scope: rulings 213–214 and 226–227 (`docs/rebuild/PHASE7-RULINGS-2.md`). This file quotes and lists; it makes no verdict. Every quoted line is copied from a job log saved under `<scratchpad>/final/` (fetched with `gh api repos/alihus294/mithnah/actions/jobs/<id>/logs`), or from the `gh` API output named in the section.
 
 History (one line): X = d26c7a4 is superseded (rulings 219, 226).
 
@@ -265,7 +265,7 @@ Time note: the prompt states attempt 1 completed "about 00:40Z"; the API value i
 
 ## Step 7: Ruling 140 list, every hit in every Z job log
 
-Search pattern (case as written): `WAITS?\b`, `not_measured`, `cold_not_achieved`, `Not Run`, `[Ss]kipped`, `\bskip\b`, `not run here`. Each hit: job, log line number, quote. Generated from the 15 Z job logs (`/tmp/claude-1000/s/303728979244/scratchpad/final/Z-*.log`). Hit count per job is in the list.
+Search pattern (case as written): `WAITS?\b`, `not_measured`, `cold_not_achieved`, `Not Run`, `[Ss]kipped`, `\bskip\b`, `not run here`. Each hit: job, log line number, quote. Generated from the 15 Z job logs (`<scratchpad>/final/Z-*.log`). Hit count per job is in the list.
 
 
 - job `acceptance`, log line 294: `  PASS  install-info.ini firewall=skipped: this install has no firewall rule (got 'skipped')
@@ -489,7 +489,7 @@ Run 49366003357: conclusion `success`, head `479fb403a80917631bc6a051863fc3b8b45
 - Job `soak-b` 151925864623, success, URL https://github.com/alihus294/mithnah/actions/runs/49366003357/job/151925864623
 - Job `request` 151925759025, success. Job `soak-a` 151925868822, `skipped` (soak A is not part of this row).
 
-From `soak-b/soak-b.json` in the artifact (downloaded into `/tmp/claude-1000/s/303728979244/scratchpad/soakB-S`, read with `python3 -I`):
+From `soak-b/soak-b.json` in the artifact (downloaded into `<scratchpad>/soakB-S`, read with `python3 -I`):
 - Result: `problems` is `[]`, `notes` is `[]`, and every entry of `checks` has `ok: true`. Verdict PASS.
 - `samples` 301; `hours` 5.0; `app_starts` 1; `launcher_alive_at_end` true; `phone` `running`.
 - `ws_mb_growth` 0.47; `gdi_growth` 0.0; `user_growth` 0.5.

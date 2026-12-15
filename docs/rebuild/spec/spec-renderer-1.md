@@ -4,7 +4,7 @@ Scope read in full: `src/renderer/{index.html,main.jsx,App.jsx}`, `lib/{ipc,form
 
 Not read: `build-output/vendor/mithnah-design.css` (248 lines) is the real home of the colour and font tokens, so it is outside the stated scope. I only grepped it.
 
-All paths are relative to `/home/ali/work/mithnah/src/renderer` unless prefixed with `main/`.
+All paths are relative to `./src/renderer` unless prefixed with `main/`.
 
 ### Features & behavior
 

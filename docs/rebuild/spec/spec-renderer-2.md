@@ -1,6 +1,6 @@
 ## renderer-2 report: src/renderer/components (read-only; all 19 files read in full: SettingsOverlay, DuaPicker, SlideshowOverlay, OnboardingOverlay, PairingModal, HelpOverlay, UpdateSection, FirstRunTour, ImamListEditor, Dashboard, DashboardFeatures, PrayerTracker, Ornaments, FloatingMenu, UndoToast, HelpHint, ErrorBoundary, ErrorToast, UpdateBadge). I also read App.jsx, main.jsx, lib/{ipc,format,useModalActive,useFocusTrap,useIdleVisibility}.js, src/main/preload.js and the main-side handlers needed to verify defects.
 
-All paths below are under /home/ali/work/mithnah/src. "R" = renderer/components, "M" = main.
+All paths below are under ./src. "R" = renderer/components, "M" = main.
 
 ## Features & behavior
 

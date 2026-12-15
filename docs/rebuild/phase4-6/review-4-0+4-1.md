@@ -2,7 +2,7 @@
 
 I found no blocking defects. All the reported pass/fail claims reproduced when I re-ran them. Seven non-blocking findings follow; two of them are real defects in 4-0/4-1 code.
 
-I did this read-only: I edited, committed and pushed nothing. All builds went into the scratchpad directory (`/tmp/claude-1000/s/303728979244/scratchpad`, builds under `build/` and `asan2/`), with the source mounted `:ro`. Repo HEAD was `dd3dab2`; the code under review is `aad05a5`/`2f96979` (4-0) and `719281d` (4-1). Later phases have not changed the shell files except one test line.
+I did this read-only: I edited, committed and pushed nothing. All builds went into the scratchpad directory (`<scratchpad>`, builds under `build/` and `asan2/`), with the source mounted `:ro`. Repo HEAD was `dd3dab2`; the code under review is `aad05a5`/`2f96979` (4-0) and `719281d` (4-1). Later phases have not changed the shell files except one test line.
 
 ## Re-run results (run by me)
 

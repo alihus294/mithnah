@@ -44,7 +44,7 @@ I committed two commits locally on `rebuild` and did not push them, because my r
   - The table-vs-footer disagreement set for 2027–2037 is {Asia/Gaza, Asia/Hebron}, both in C++ and in an independent Python pass.
 
 ### What was built
-Everything is under `/home/ali/work/mithnah/core/time/` (target `mithnah_time`, namespace `mithnah::time`).
+Everything is under `./core/time/` (target `mithnah_time`, namespace `mithnah::time`).
 - **`tzif_reader.h/.cpp`: strict RFC 8536 v2+ parser.**
   - All lengths are computed in uint64 and checked against the remaining bytes before any allocation. The file size cap is 256 KiB.
   - It rejects: truncated files, bad magic or version, v1-only files, typecnt of 0 or above 256, charcnt of 0, isut/isstd counts other than 0 or typecnt, oversized counts, and leap records.
@@ -104,7 +104,7 @@ Everything is under `/home/ali/work/mithnah/core/time/` (target `mithnah_time`, 
 8. **To do before merge:** push both commits and run Windows CI. Check in particular the MinGW `-Werror` build and the 32-bit run of the fuzz test.
 
 ### Files
-- `/home/ali/work/mithnah/core/time/` (CMakeLists.txt, posix_tz.h/.cpp, tzif_reader.h/.cpp, zone.h/.cpp, time_source.h/.cpp)
-- `/home/ali/work/mithnah/tests/unit/time/` (CMakeLists.txt + 4 test files)
-- `/home/ali/work/mithnah/tests/golden/tz_test.cpp`
-- `/home/ali/work/mithnah/tests/golden/CMakeLists.txt` (2B block only)
+- `./core/time/` (CMakeLists.txt, posix_tz.h/.cpp, tzif_reader.h/.cpp, zone.h/.cpp, time_source.h/.cpp)
+- `./tests/unit/time/` (CMakeLists.txt + 4 test files)
+- `./tests/golden/tz_test.cpp`
+- `./tests/golden/CMakeLists.txt` (2B block only)

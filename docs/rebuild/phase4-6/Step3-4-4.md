@@ -10,7 +10,7 @@ Branch `rebuild`, 5 local commits, NOT pushed (I never ran push). `git status -s
 - Pairing (QR with `#p=<token>`, fallback 6-digit code, hotspot guidance, PIN gate, nothing secret on disk): PASS (test_pairing_ui, 17).
 - Help generated from the key map: PASS (test_help_ui, 12). There is no hand-written key row. A key bound later appears. The settings section is built from the overlay's own `keyMap()`. A real F3 then F1 shows help over settings with a settings section.
 - Goldens (19 PNGs at 1280x720: settings 7, onboarding 6, pairing 4, help 2): PASS on Linux. They also match under the ASan Debug build, so they are deterministic. I looked at the images and fixed layout problems they exposed.
-- Vendored Nayuki qrcodegen v1.8.0 (MIT): URL, tag, commit and SHA-256 are in `/home/ali/work/mithnah/app/third_party/qrcodegen/README.md`. The sources are unmodified.
+- Vendored Nayuki qrcodegen v1.8.0 (MIT): URL, tag, commit and SHA-256 are in `./app/third_party/qrcodegen/README.md`. The sources are unmodified.
 
 ### Evidence (real output)
 - Release, full tree: `ctest` gave 95 tests, 93 passed. This ran before the last small fixes, so it covers the earlier state of my files. The 2 failures are not mine:
@@ -23,7 +23,7 @@ Branch `rebuild`, 5 local commits, NOT pushed (I never ran push). `git status -s
 - `tools/ci/hygiene.sh`: "hygiene OK". Greps over my files for private Qt headers, `throw`/`try`/`catch`, `<filesystem>` and system-clock calls found nothing.
 - ASan found a real bug in my code, now fixed. `QLineEdit` ignores Enter, so `MainWindow` routed the same Enter a second time after the stage had changed. In onboarding, the Enter that picked a city also saved. I added `settings::kit::LineEdit`, which accepts Enter after handling it, and used it in onboarding and `TextDialog`. Tests: an onboarding assertion that nothing is saved yet after the first Enter, and a settings test that the top overlay is the settings screen after Enter in a text dialog.
 
-### Files written (all under /home/ali/work/mithnah)
+### Files written (all under the repository root)
 - `app/settings/**`, `app/onboarding/**`, `app/pairing/**`, `app/help/**`: new modules `mithnah_app_settings`, `_onboarding`, `_pairing`, `_help`, each with a `feature.{h,cpp}` that has `registerFeature_<dir>`.
 - `app/third_party/qrcodegen/**`.
 - `tests/unit/{settings_ui,onboarding_ui,pairing_ui,help_ui}/**`, including `settings_fixture.h`.

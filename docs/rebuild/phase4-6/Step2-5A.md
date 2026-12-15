@@ -54,8 +54,8 @@ I broke each guard in a scratch copy; the matching test failed. The unmodified c
 - The test client now waits for them, and the raw suite checks 8 pre-auth refusals plus revocation strictly on the wire.
 
 ## Files
-- `/home/ali/work/mithnah/remote/server/`: library `mithnah_remote_server`, plus `testhost/` (`remote-testhost`; control commands listed in `testhost/control.h`)
-- `/home/ali/work/mithnah/tests/integration/remote/`: 3 C++ tests, `raw_suite.py`, `flood_suite.py`, `wsraw.py`
+- `./remote/server/`: library `mithnah_remote_server`, plus `testhost/` (`remote-testhost`; control commands listed in `testhost/control.h`)
+- `./tests/integration/remote/`: 3 C++ tests, `raw_suite.py`, `flood_suite.py`, `wsraw.py`
 
 The only download was the Qt WebSockets 5.15.2 source, for reading only and not in the repo: https://download.qt.io/archive/qt/5.15/5.15.2/submodules/qtwebsockets-everywhere-src-5.15.2.tar.xz, SHA-256 `a0b42d85dd34ff6e2d23400e02f83d8b85bcd80e60efd1521d12d9625d4a233f` (Qt open-source licence).
 
@@ -83,5 +83,5 @@ The only download was the Qt WebSockets 5.15.2 source, for reading only and not 
 8. Packaging must ship Qt5Network and Qt5WebSockets (6C). Not checked.
 
 ## Side effect to know about
-Early on I unpacked a HEAD export over another worker's scratch snapshot, `/tmp/claude-1000/s/303728979244/scratchpad/src`. Their `dbuild.sh` re-syncs it on each run, but a build of theirs around 18:57 may have seen the older `app/CMakeLists.txt`. No repo file was affected.
+Early on I unpacked a HEAD export over another worker's scratch snapshot, `<scratchpad>/src`. Their `dbuild.sh` re-syncs it on each run, but a build of theirs around 18:57 may have seen the older `app/CMakeLists.txt`. No repo file was affected.
 

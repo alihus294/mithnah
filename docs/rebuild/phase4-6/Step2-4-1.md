@@ -51,23 +51,23 @@ Test counts: `test_app_overlays` 21, `test_app_runtime` 14, `test_app_text` 14. 
 
 ## Files written
 Everything is in commit 719281d (80 files). Edited only inside my scope:
-- `/home/ali/work/mithnah/app/CMakeLists.txt`
+- `./app/CMakeLists.txt`
   - Defines `mithnah_add_app_module(name SOURCES ... [LIBRARIES ...] [FEATURE])`.
   - Auto-discovers `app/<dir>/CMakeLists.txt` (lower_snake, sorted, `CONFIGURE_DEPENDS`, target must be `mithnah_app_<dir>`).
   - Generates `feature_table.cpp`.
   - Builds the `mithnah` exe from all discovered modules.
-- `/home/ali/work/mithnah/app/main.cpp`: thin composition root. It keeps the CI flags (`--size`, `--screenshot`, `--tick-log`, `--exit-after`, `--exit-after-first-paint`), exit codes 2 and 70, and the `font_policy.h` use. `font_policy.h` itself is unmodified.
-- `/home/ali/work/mithnah/app/shell/`
+- `./app/main.cpp`: thin composition root. It keeps the CI flags (`--size`, `--screenshot`, `--tick-log`, `--exit-after`, `--exit-after-first-paint`), exit codes 2 and 70, and the `font_policy.h` use. `font_policy.h` itself is unmodified.
+- `./app/shell/`
   - Interaction: `overlay`, `overlay_manager`, `key_map`, `key_router`, `quit_dialog`, `pin_pad`, `floating_menu`.
   - Window and runtime: `main_window`, `app_runtime`, `feature_host.h`, `forwarding_paginator`, `placeholder_wall`.
   - Output: `toast_host`, `error_presenter`, `idle_monitor`.
   - Misc: `strings_ar`, `cli_options`, `run_probe`, `platform`, `paint_util.h`, `CMakeLists.txt`.
-- `/home/ali/work/mithnah/app/theme/`: tokens per occasion, one text-size scale, `ThemeController`.
-- `/home/ali/work/mithnah/app/text/`: `layoutText`, line box, fit-to-box, Arabic-Indic digits, ink scan.
-- `/home/ali/work/mithnah/app/fonts/`: the two TTFs plus OFL licences and README with upstream URLs and SHA-256, embedded as a Qt resource.
-- `/home/ali/work/mithnah/tests/unit/app_shell/`: `test_app_theme`, `test_app_fonts`, `test_app_text`, `test_app_overlays`, `test_app_runtime`, `shell_fixture.h`, `lsan.supp`, `CMakeLists.txt`.
-- `/home/ali/work/mithnah/tests/visual/text/`: `test_text_corpus.cpp` and `CMakeLists.txt`, which builds its own pack with `pack.py --no-validate`.
-- `/home/ali/work/mithnah/docs/rebuild/CONVENTIONS.md`: section 2b now documents the app module convention, `FEATURE`, the feature table, the feature rules and the `tests/visual` hook.
+- `./app/theme/`: tokens per occasion, one text-size scale, `ThemeController`.
+- `./app/text/`: `layoutText`, line box, fit-to-box, Arabic-Indic digits, ink scan.
+- `./app/fonts/`: the two TTFs plus OFL licences and README with upstream URLs and SHA-256, embedded as a Qt resource.
+- `./tests/unit/app_shell/`: `test_app_theme`, `test_app_fonts`, `test_app_text`, `test_app_overlays`, `test_app_runtime`, `shell_fixture.h`, `lsan.supp`, `CMakeLists.txt`.
+- `./tests/visual/text/`: `test_text_corpus.cpp` and `CMakeLists.txt`, which builds its own pack with `pack.py --no-validate`.
+- `./docs/rebuild/CONVENTIONS.md`: section 2b now documents the app module convention, `FEATURE`, the feature table, the feature rules and the `tests/visual` hook.
 
 ## Facts verified vs assumed
 

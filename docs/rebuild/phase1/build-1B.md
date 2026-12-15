@@ -46,16 +46,16 @@ $ python3 -m unittest discover -s tests/content -> Ran 28 tests ... OK
 ```
 
 ## Files written (all committed)
-- `/home/ali/work/mithnah/tools/content/migrate.py`
-- `/home/ali/work/mithnah/tools/content/validate.py`
-- `/home/ali/work/mithnah/tools/content/pack.py`
-- `/home/ali/work/mithnah/tools/content/fold.py`
-- `/home/ali/work/mithnah/tools/content/README.md`
-- `/home/ali/work/mithnah/tools/content/deckio.py` (not in your file list: shared canonical JSON writer and the waqf transform)
-- `/home/ali/work/mithnah/content/schema/deck.schema.json`
-- `/home/ali/work/mithnah/content/decks/*.json` (560 files)
-- `/home/ali/work/mithnah/content/review/{yeh-review,digit-waqf-review,incomplete}.tsv`
-- `/home/ali/work/mithnah/tests/content/` (test_fold, test_waqf, test_pack, test_validate, test_migrate, `_path.py`, `fold_vectors.json`)
+- `./tools/content/migrate.py`
+- `./tools/content/validate.py`
+- `./tools/content/pack.py`
+- `./tools/content/fold.py`
+- `./tools/content/README.md`
+- `./tools/content/deckio.py` (not in your file list: shared canonical JSON writer and the waqf transform)
+- `./content/schema/deck.schema.json`
+- `./content/decks/*.json` (560 files)
+- `./content/review/{yeh-review,digit-waqf-review,incomplete}.tsv`
+- `./tests/content/` (test_fold, test_waqf, test_pack, test_validate, test_migrate, `_path.py`, `fold_vectors.json`)
 
 ## Design as built
 - **Deck metadata:** `category` (dua|ziyarah|taqib, the old openShia kinds) and `review {reviewed:false, source:<legacy file>, notes:[...]}` sit before `slides`. `hidden:true` is present only on incomplete decks. The original `source` field (book citation) is untouched.

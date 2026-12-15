@@ -61,14 +61,14 @@ pack index: 560 decks, hidden {'incomplete': 4, 'missing-glyph': 1, 'pending-qur
 
 ## Files written
 - In `bacb64c`:
-  - `/home/ali/work/mithnah/core/config/config_store.{h,cpp}`
-  - `/home/ali/work/mithnah/core/log/redact.cpp`
-  - `/home/ali/work/mithnah/core/security/secrets_store.cpp`
-  - `/home/ali/work/mithnah/core/storage/atomic_file.{h,cpp}`
-  - `/home/ali/work/mithnah/tests/unit/config/test_config_store.cpp`
-  - `/home/ali/work/mithnah/tests/unit/log/test_log_redact.cpp`
-  - `/home/ali/work/mithnah/tests/unit/security/test_security_secrets_store.cpp`
-  - `/home/ali/work/mithnah/tests/unit/storage/test_storage_durable.cpp`
+  - `./core/config/config_store.{h,cpp}`
+  - `./core/log/redact.cpp`
+  - `./core/security/secrets_store.cpp`
+  - `./core/storage/atomic_file.{h,cpp}`
+  - `./tests/unit/config/test_config_store.cpp`
+  - `./tests/unit/log/test_log_redact.cpp`
+  - `./tests/unit/security/test_security_secrets_store.cpp`
+  - `./tests/unit/storage/test_storage_durable.cpp`
 - `content/decks/samat.json` needed no edit: the reason is computed when the pack is built, because the deck schema allows no extra field.
 
 ## Verified vs assumed

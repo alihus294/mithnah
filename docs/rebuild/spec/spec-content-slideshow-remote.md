@@ -1,5 +1,5 @@
 ## Area content-slideshow-remote: functional spec + defects
-(Read-only. All files in scope read fully. Paths relative to /home/ali/work/mithnah. Counts below were computed by running node/python read-only against the data.)
+(Read-only. All files in scope read fully. Paths relative to the repository root. Counts below were computed by running node/python read-only against the data.)
 
 ## Features & behavior
 

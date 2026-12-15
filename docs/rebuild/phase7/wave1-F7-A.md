@@ -2,7 +2,7 @@
 
 All 12 parts are DONE on Linux. They are in three commits on `rebuild` instead of two, not pushed. Windows is unverified until CI.
 
-**`ctest` stays red on `test_settings_ui` until U2 acts.** The new leaf `update.auto` has no row. Add `QStringLiteral("update.auto")` to `noUi` in `/home/ali/work/mithnah/tests/unit/settings_ui/test_settings_ui.cpp` (about line 162), or add the settings row. I left the file alone because it is not mine.
+**`ctest` stays red on `test_settings_ui` until U2 acts.** The new leaf `update.auto` has no row. Add `QStringLiteral("update.auto")` to `noUi` in `./tests/unit/settings_ui/test_settings_ui.cpp` (about line 162), or add the settings row. I left the file alone because it is not mine.
 
 ## Status
 **Commit `144f13d`**
@@ -62,8 +62,8 @@ bool updateAuto; // "update.auto"
 - `pruneExpiredDevices` is gone. `security.device_limit` is no longer returned, but its number stays reserved.
 
 ## Files outside my list
-- `/home/ali/work/mithnah/tests/e2e/harness/mock-wall.mjs` lines 26 and 204, and `/home/ali/work/mithnah/tests/e2e/specs/page.spec.mjs` line 49. That is three lines, not the one you allowed, because the host is now part of the string.
-- `/home/ali/work/mithnah/tests/unit/errors/test_errors_catalogue.cpp`: one added line. It exempts `update.auto` from the scanner; it is not a code pin.
+- `./tests/e2e/harness/mock-wall.mjs` lines 26 and 204, and `./tests/e2e/specs/page.spec.mjs` line 49. That is three lines, not the one you allowed, because the host is now part of the string.
+- `./tests/unit/errors/test_errors_catalogue.cpp`: one added line. It exempts `update.auto` from the scanner; it is not a code pin.
 
 ## Not verified
 - **Windows:** `acceptError` recovery, `listFiles`, miniz on 32-bit, and real antivirus locks.

@@ -1,6 +1,6 @@
 # Completeness critic: Mithnah rebuild at HEAD dd3dab2
 
-All repo paths are relative to `/home/ali/work/mithnah/`. Spec files are in `/home/ali/work/mithnah/docs/rebuild/spec/`:
+All repo paths are relative to `./`. Spec files are in `./docs/rebuild/spec/`:
 - DV = DIRECTOR-VERDICT.md
 - MC = spec-main-core.md
 - CS = spec-content-slideshow-remote.md
@@ -43,7 +43,7 @@ WARN  wall data: events.read_failed
 ```
   - The wall shows «تعذّر تحميل بيانات أوقات الصلاة»: no prayer row, no events, no time-zone warning.
 - With `content/data` and `content/tz` added, the same config shows five cells, the countdown, the event strip and the zone warning.
-- Screenshots: `/tmp/claude-1000/s/303728979244/scratchpad/completeness-critic-J7U4op/shot-shipped.png` and `shot-full.png` in the same folder.
+- Screenshots: `<scratchpad>/completeness-critic-J7U4op/shot-shipped.png` and `shot-full.png` in the same folder.
 
 **Launcher simulation**: the real `launcher/core` sources driven by the repo's own FakeHost:
 ```
@@ -217,8 +217,8 @@ no heartbeat: starts=7 kills=6 splashHides=0 ran_ms: 120000 120000 120000 120000
 
 ## Files written
 - Nothing in the repo; `git status` is clean at dd3dab2.
-- My build, logs, simulation and screenshots: `/tmp/claude-1000/s/303728979244/scratchpad/completeness-critic-J7U4op/`, plus the small pointer file `/tmp/claude-1000/s/303728979244/scratchpad/.cc-critic-path`.
-- **My mistake:** my first build command used `/tmp/claude-1000/s/303728979244/scratchpad/b`, which another worker had already created. It overwrote `build.log` and `ctest.log` there, and I cannot restore them. The other files there are root-owned and kept their earlier timestamps. If someone needs those two logs, that run must be repeated.
+- My build, logs, simulation and screenshots: `<scratchpad>/completeness-critic-J7U4op/`, plus the small pointer file `<scratchpad>/.cc-critic-path`.
+- **My mistake:** my first build command used `<scratchpad>/b`, which another worker had already created. It overwrote `build.log` and `ctest.log` there, and I cannot restore them. The other files there are root-owned and kept their earlier timestamps. If someone needs those two logs, that run must be repeated.
 
 ## Verified vs assumed
 - **Measured:** Linux build and 95/95 tests, both staged-layout runs, both launcher simulations, CI job results, deck/event counts.

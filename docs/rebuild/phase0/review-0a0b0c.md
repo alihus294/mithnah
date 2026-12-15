@@ -28,7 +28,7 @@
 - The ASan trace shows the object freed by `~WsClient` from the event loop and read inside `promote` called from `onText`. That fits this reading.
 - Reachable by anyone who holds the token. A phone page reload or flaky Wi-Fi could trigger it. The writer's "passed twice" was a race that did not hit in their runs, so the claim "No ASan/LSan/UBSan report: PASS" does not hold.
 - Fix direction: return early in `onText`, `authenticated` and `promote` when `m_done` is set, or use `QPointer` or a deleted-flag in `m_clients`. Then re-run the full check several times.
-- My re-run overwrote `out/remote/` (gitignored). The writer's original evidence is copied to `/tmp/claude-1000/s/303728979244/scratchpad/remote-writer-evidence/`. My two logs are `remote-rerun1.txt` and `remote-rerun2.txt` in the same scratchpad directory.
+- My re-run overwrote `out/remote/` (gitignored). The writer's original evidence is copied to `<scratchpad>/remote-writer-evidence/`. My two logs are `remote-rerun1.txt` and `remote-rerun2.txt` in the same scratchpad directory.
 
 **B2. 0a: "path B" passes the gate, but it is not a complete text pipeline.**
 - `spikes/arabic/render/main.cpp:176` says the path-B renderer is "Single line, no wrapping".
@@ -102,7 +102,7 @@ RESULT: PASS
   - A Windows shutdown path is not written. The whole 0c test has only been run on Linux/gcc.
 - Writer-reported e2e (Chromium and WebKit device profiles, 1000 round trips, reconnect) did pass again in both of my runs (36/36).
 
-## Evidence locations (all under `/tmp/claude-1000/s/303728979244/scratchpad/`)
+## Evidence locations (all under `<scratchpad>/`)
 - `ci0b/` (downloaded CI run 48809028301 artifacts)
 - `wine-run.txt`
 - `audit-rerun.json`

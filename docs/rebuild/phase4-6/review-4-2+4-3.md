@@ -81,10 +81,10 @@ None found in 4-2 or 4-3. The code, tests and goldens are consistent with their 
 - Touch input.
 
 ### Files
-- Wall: `/home/ali/work/mithnah/app/wall/`, `/home/ali/work/mithnah/tests/visual/wall/golden/`
-- Slideshow: `/home/ali/work/mithnah/app/slideshow/`
-- Library: `/home/ali/work/mithnah/app/library/`
-- Tracker: `/home/ali/work/mithnah/app/tracker/`
-- Other goldens: `/home/ali/work/mithnah/tests/visual/{slideshow,library,tracker}/golden/`
-- Staging gap: `/home/ali/work/mithnah/tools/ci/stage.ps1`
-- Build and logs (scratchpad): `/tmp/claude-1000/s/303728979244/scratchpad/b/` (`ctest-full.log`, `tz.log`, `wall-1024x768.png`, `wall-1920x1080.png`)
+- Wall: `./app/wall/`, `./tests/visual/wall/golden/`
+- Slideshow: `./app/slideshow/`
+- Library: `./app/library/`
+- Tracker: `./app/tracker/`
+- Other goldens: `./tests/visual/{slideshow,library,tracker}/golden/`
+- Staging gap: `./tools/ci/stage.ps1`
+- Build and logs (scratchpad): `<scratchpad>/b/` (`ctest-full.log`, `tz.log`, `wall-1024x768.png`, `wall-1920x1080.png`)

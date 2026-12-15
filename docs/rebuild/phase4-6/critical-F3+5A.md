@@ -122,7 +122,7 @@ B1 secrets: 2 min later pinState=2 (Unavailable) authorize code=security.unavail
 ```
 
 ## Files written
-None in the repo. Probes, export and build are in `/tmp/claude-1000/s/303728979244/scratchpad/critA/`.
+None in the repo. Probes, export and build are in `<scratchpad>/critA/`.
 
 ## Open items for the director
 1. Fix B1, then re-review that one function and its three callers.

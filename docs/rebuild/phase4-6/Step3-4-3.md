@@ -36,13 +36,13 @@ Test counts at the last run: `test_library_ui` 42 passed, `test_tracker_ui` 22 p
 ## Files written
 
 Production:
-- `/home/ali/work/mithnah/app/slideshow/`: text paginator, reading layout, overlay, wiring (prefs and resume).
-- `/home/ali/work/mithnah/app/library/`: `LibraryService`, `UiPrefs`, `TodayDuaSource`, `ContentPaths`, library overlay, editor and confirm dialogs, wiring.
-- `/home/ali/work/mithnah/app/tracker/`: tracker overlay, strings, wiring, feature.
+- `./app/slideshow/`: text paginator, reading layout, overlay, wiring (prefs and resume).
+- `./app/library/`: `LibraryService`, `UiPrefs`, `TodayDuaSource`, `ContentPaths`, library overlay, editor and confirm dialogs, wiring.
+- `./app/tracker/`: tracker overlay, strings, wiring, feature.
 
 Tests:
-- `/home/ali/work/mithnah/tests/unit/{slideshow_ui,library_ui,tracker_ui}/`
-- `/home/ali/work/mithnah/tests/visual/{slideshow,library,tracker}/`: 7 + 6 + 4 goldens.
+- `./tests/unit/{slideshow_ui,library_ui,tracker_ui}/`
+- `./tests/visual/{slideshow,library,tracker}/`: 7 + 6 + 4 goldens.
 
 ## Facts verified vs assumed
 

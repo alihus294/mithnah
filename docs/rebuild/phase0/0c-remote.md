@@ -56,14 +56,14 @@ e2e lines (Chromium, same pattern for WebKit; the full e2e output is in `out/rem
 Git: commit `6e561d0` is pushed to `origin/rebuild` (verified: HEAD equals origin/rebuild). No CI was triggered.
 
 ## Files written
-All under `/home/ali/work/mithnah/spikes/remote/`:
+All under `./spikes/remote/`:
 - `CMakeLists.txt`, `README.md`, `run.sh`
 - `server/RemoteServer.h`, `server/RemoteServer.cpp`, `server/main.cpp`, `server/web.qrc`
 - `web/index.html`
 - `test/e2e.mjs`, `test/raw.py`, `test/wslib.py`, `test/supervisor.py`
 - `test/package.json`, `test/package-lock.json` (playwright 1.66.0)
 
-Evidence is in `/home/ali/work/mithnah/out/remote/`: `e2e.txt`, `raw.txt`, `server.log`, `run.out`, `run2.out`, and 4 screenshots. This directory is gitignored.
+Evidence is in `./out/remote/`: `e2e.txt`, `raw.txt`, `server.log`, `run.out`, `run2.out`, and 4 screenshots. This directory is gitignored.
 
 ## Facts verified (measured here) vs assumed
 **Verified**

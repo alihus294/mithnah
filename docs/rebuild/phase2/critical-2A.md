@@ -100,7 +100,7 @@ Ruling 7's text ("times in order, asr between dhuhr and maghrib") does not requi
 - The old `config.js` clamp source (only the behaviour of `clampMaghribDelayMinutes` was tested)
 
 ## Files (scratch, not committed)
-Everything is in /tmp/claude-1000/s/303728979244/scratchpad/fz/:
+Everything is in <scratchpad>/fz/:
 - `gen.py`, `node_run.cjs`, `dump.cpp`: the fuzz harness
 - `l1gen.py`, `l1cmp.py`: the independent layer-1 count
 - `svc.cpp`: the 33 service checks

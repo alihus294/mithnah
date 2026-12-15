@@ -11,7 +11,7 @@ Branch `rebuild`, HEAD 397dc0e. Tree is clean and equal to origin/rebuild. I edi
 | 1B-1 | `validate.py content/decks --expect 560` | CONFIRMED | Re-run: `560 decks (dua 542, taqib 6, ziyarah 12), 24946 slides, 4 hidden`, exit 0. |
 | 1B-2 | Validator has teeth | CONFIRMED | In a scratch copy of the decks, it failed (exit 1) on: an injected U+06BE, a bogus slide kind, an id/file-name mismatch, a duplicate id, and a deleted deck under `--expect 560`. |
 | 1B-3 | `migrate.py --check`, idempotent | CONFIRMED | `560 decks, 0 differ`. `git status` stayed clean. I did not run the writing form of `migrate.py`. |
-| 1B-4 | Histogram differs only in ھ ہ ه | CONFIRMED, and stronger than claimed | My own script (`/tmp/claude-1000/s/303728979244/scratchpad/fid.py`) maps U+06BE and U+06C1 to U+0647 in the old data. It loads the old data directly from `src/main/shia-content/data/*.json` and, through node, the 18 decks in `ziyarat.js` and `taqibat.js`. It then compares field by field with `content/decks`. **All 560 decks match exactly** after dropping the added `category`, `hidden` and `review`. That includes 66 sampled decks (60 random plus the 6 taqibat); the full-corpus run covers the rest. |
+| 1B-4 | Histogram differs only in ھ ہ ه | CONFIRMED, and stronger than claimed | My own script (`<scratchpad>/fid.py`) maps U+06BE and U+06C1 to U+0647 in the old data. It loads the old data directly from `src/main/shia-content/data/*.json` and, through node, the 18 decks in `ziyarat.js` and `taqibat.js`. It then compares field by field with `content/decks`. **All 560 decks match exactly** after dropping the added `category`, `hidden` and `review`. That includes 66 sampled decks (60 random plus the 6 taqibat); the full-corpus run covers the rest. |
 | 1B-5 | pack/unpack byte-exact, deterministic | CONFIRMED | `pack.py check`: run 1 and run 2 both SHA-256 `687aa003…ba4ab` (856,081 bytes), unpack 0 differ. The header is 32 bytes as documented. |
 | 1B-6 | `python3 -m unittest discover -s tests/content` | CONFIRMED | Passes. Part of `test_migrate` is self-referential (it compares the migrator's output with itself); my independent comparison above covers that gap. |
 | 1B-7 | Review-list counts | CONFIRMED | 5846 U+06CC in 11 decks. 102 digit+waqf runs in 15 decks, counted with my own regex (106 rows including the 4 `not-moved`). All the leftover-codepoint counts match, for example U+06C3 546 in 11 decks and U+06D4 1383 in 346 decks. |
@@ -59,9 +59,9 @@ None.
 - I did not review work order 1D or 0a-2.
 
 ### Files
-- `/home/ali/work/mithnah/.github/workflows/ci.yml`
-- `/home/ali/work/mithnah/app/main.cpp`
-- `/home/ali/work/mithnah/tools/pe-audit/qt_provenance.py`
-- `/home/ali/work/mithnah/tools/pe-audit/audit.py`
-- `/home/ali/work/mithnah/tools/content/pack.py`
-- `/home/ali/work/mithnah/docs/rebuild/phase0/0b-env-footprint.md`
+- `./.github/workflows/ci.yml`
+- `./app/main.cpp`
+- `./tools/pe-audit/qt_provenance.py`
+- `./tools/pe-audit/audit.py`
+- `./tools/content/pack.py`
+- `./docs/rebuild/phase0/0b-env-footprint.md`

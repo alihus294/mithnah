@@ -1,7 +1,7 @@
 ## Wave 2b launcher part + ruling 74: all parts DONE. Windows behaviour is unverified until CI.
 
 **Commits** (not pushed): `0806ea2` (rulings 48-50, 56-59, 65), `d066d88` (ruling 74), `b7fd984` (bug I found in my own ruling 56 work).
-**Files:** `/home/ali/work/mithnah/` `launcher/core`, `launcher/README.md`, `core/update/{staging.*,README.md}`, and the launcher and update tests.
+**Files:** `./` `launcher/core`, `launcher/README.md`, `core/update/{staging.*,README.md}`, and the launcher and update tests.
 
 | Ruling | Result |
 |---|---|

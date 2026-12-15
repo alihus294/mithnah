@@ -19,7 +19,7 @@ The protocol is written and the check passes. It is committed in two commits on 
 ### Evidence
 Red, before the schema existed:
 ```
-FAIL schema missing: /home/ali/work/mithnah/remote/protocol/remote-protocol.schema.json
+FAIL schema missing: ./remote/protocol/remote-protocol.schema.json
 RESULT: FAIL (1 problem(s))
 exit=1
 ```
@@ -54,8 +54,8 @@ The unbroken baseline exits 0.
 - A realistic snapshot is 1,866 B.
 
 ### Files written
-- `/home/ali/work/mithnah/remote/protocol/remote-protocol.schema.json` (JSON Schema 2020-12; strict ajv).
-- `/home/ali/work/mithnah/remote/protocol/README.md`, which covers:
+- `./remote/protocol/remote-protocol.schema.json` (JSON Schema 2020-12; strict ajv).
+- `./remote/protocol/README.md`, which covers:
   - transport;
   - the message envelope;
   - the secrets table, pairing and connection state machines, and close codes;
@@ -66,8 +66,8 @@ The unbroken baseline exits 0.
   - the 78-row mapping table;
   - open items;
   - validator sources.
-- `/home/ali/work/mithnah/remote/protocol/examples/valid/*.json` (50) and `examples/invalid/*.json` (46).
-- `/home/ali/work/mithnah/tools/protocol/validate.mjs`, `package.json` (ajv 8.20.0, exact version), `package-lock.json`. `node_modules` is git-ignored.
+- `./remote/protocol/examples/valid/*.json` (50) and `examples/invalid/*.json` (46).
+- `./tools/protocol/validate.mjs`, `package.json` (ajv 8.20.0, exact version), `package-lock.json`. `node_modules` is git-ignored.
 
 The schema and examples were produced by generator scripts in the scratchpad (`gen-schema.mjs`, `gen-examples.mjs`). Those scripts are not committed; the committed JSON is the source of record.
 

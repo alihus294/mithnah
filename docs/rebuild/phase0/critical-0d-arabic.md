@@ -23,7 +23,7 @@ sha exit=0
 ```
 The extra zones (Pacific/Chatham, Asia/Kathmandu, America/St_Johns) all printed `OK: 16 file(s)` and `OK: 6 file(s)`.
 
-**Second source.** I wrote the PrayTimes v2.3 formulas myself: `/tmp/claude-1000/s/303728979244/scratchpad/pt/praytimes.py`, with the driver `compare.py` in the same folder. It reads each method's parameters from the fixture header, removes the adhan minute adjustments, and uses isha = sunset + interval, as adhan does. Results:
+**Second source.** I wrote the PrayTimes v2.3 formulas myself: `<scratchpad>/pt/praytimes.py`, with the driver `compare.py` in the same folder. It reads each method's parameters from the fixture header, removes the adhan minute adjustments, and uses isha = sunset + interval, as adhan does. Results:
 - **Agreement:** dhuhr max 0.11 min in all methods. Sunrise max 2.98 and sunset max 4.04 min, but only 6 and 4 values per method go over 2 min (all Chatham and the far north).
 - **Total over 2 min:** 8,751 of 1,358,994. 8,548 of them are in cities at |lat| ≥ 55; the other 203 are listed below.
 - **Spot checks inside 2 min (diff in min):**
@@ -104,14 +104,14 @@ Path B (app-linked HarfBuzz 15 + QGlyphRun) on FreeType with hinting off, as 0a 
 - **Scheherazade New** is acceptable for dua and UI text only if s51-type sequences are handled. Two options: keep a regression test for s51, or check whether a newer Scheherazade release or HarfBuzz version fixes it.
 - **Amiri** I would not use, because of mark collisions and the headroom it needs.
 
-The director should decide. My evidence is the s51 composite at `/tmp/claude-1000/s/303728979244/scratchpad/s51.png` (rows 1–3: path B Scheherazade, Noto, Amiri; rows 4–6: path A in the same order).
+The director should decide. My evidence is the s51 composite at `<scratchpad>/s51.png` (rows 1–3: path B Scheherazade, Noto, Amiri; rows 4–6: path A in the same order).
 
 ## Files written
 
 Scratch only, nothing in the repo:
-- `/tmp/claude-1000/s/303728979244/scratchpad/pt/` (`praytimes.py`, `compare.py`, `alt.py`, `altall.py`, `asr.py`, `asr2.py`, `mg.py`, `ch2.py`)
-- `/tmp/claude-1000/s/303728979244/scratchpad/ci/win/` (the downloaded artifact)
-- `s51.png`, `digitmarks.png`, `dm1.png`, `dm2.png` and the sheet-12 crops (`sch12r.png`, `sch12l.png`) in `/tmp/claude-1000/s/303728979244/scratchpad/`
+- `<scratchpad>/pt/` (`praytimes.py`, `compare.py`, `alt.py`, `altall.py`, `asr.py`, `asr2.py`, `mg.py`, `ch2.py`)
+- `<scratchpad>/ci/win/` (the downloaded artifact)
+- `s51.png`, `digitmarks.png`, `dm1.png`, `dm2.png` and the sheet-12 crops (`sch12r.png`, `sch12l.png`) in `<scratchpad>/`
 
 `npm ci` reinstalled `tools/golden/node_modules`, which is gitignored.
 

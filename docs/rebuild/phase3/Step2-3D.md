@@ -75,12 +75,12 @@ Logging, the error catalogue and the diagnostics export are built and tested on 
   - **Coverage:** includes the 13 legacy-import notice codes and the codes of 3A/3B/3C as committed.
 - **core/diagnostics:** `exportDiagnostics` writes a plain folder `mithnah-diagnostics-YYYYMMDD-HHMMSS[-N]/` named from the OS wall clock. It holds redacted `logs/*.log`, `config.json` without sensitive keys, `system.txt` and `README.txt`. If the config is not valid JSON, only a redacted text copy (`config-unreadable.txt`) is written.
 - **Files written (mine only):**
-  - `/home/ali/work/mithnah/core/log/{CMakeLists.txt,logger.h,logger.cpp,redact.h,redact.cpp}`
-  - `/home/ali/work/mithnah/core/errors/{CMakeLists.txt,catalogue.h,catalogue.cpp,messages_ar.cpp}`
-  - `/home/ali/work/mithnah/core/diagnostics/{CMakeLists.txt,export.h,export.cpp}`
-  - `/home/ali/work/mithnah/tests/unit/log/{CMakeLists.txt,test_log_redact.cpp,test_log_logger.cpp}`
-  - `/home/ali/work/mithnah/tests/unit/errors/{CMakeLists.txt,test_errors_catalogue.cpp}`
-  - `/home/ali/work/mithnah/tests/unit/diagnostics/{CMakeLists.txt,test_diagnostics_export.cpp}`
+  - `./core/log/{CMakeLists.txt,logger.h,logger.cpp,redact.h,redact.cpp}`
+  - `./core/errors/{CMakeLists.txt,catalogue.h,catalogue.cpp,messages_ar.cpp}`
+  - `./core/diagnostics/{CMakeLists.txt,export.h,export.cpp}`
+  - `./tests/unit/log/{CMakeLists.txt,test_log_redact.cpp,test_log_logger.cpp}`
+  - `./tests/unit/errors/{CMakeLists.txt,test_errors_catalogue.cpp}`
+  - `./tests/unit/diagnostics/{CMakeLists.txt,test_diagnostics_export.cpp}`
 - **Commits, local only:** `42c8193` (feature), `dad0936` (ASan test fix), `53b0d75` (pair-code field, explicit numbers, notice exemption removed).
 
 ### Facts verified vs assumed

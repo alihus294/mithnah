@@ -53,9 +53,9 @@ hygiene OK
 - The full ctest on the `e847047` export passed 60 of 61. `test_errors_catalogue` failed on 38 `core/` error codes with no catalogue entry, which are not 6A files.
 
 ## Files written
-- `/home/ali/work/mithnah/launcher/**`; the contract is `/home/ali/work/mithnah/launcher/README.md`, sections 1, 3, 6 and 8 updated.
-- `/home/ali/work/mithnah/tests/unit/launcher/**`
-- `/home/ali/work/mithnah/tests/integration/launcher/**`; run `run_wine.sh [outdir]`, which needs the `mithnah-launcher-wine` image built from the Dockerfile there.
+- `./launcher/**`; the contract is `./launcher/README.md`, sections 1, 3, 6 and 8 updated.
+- `./tests/unit/launcher/**`
+- `./tests/integration/launcher/**`; run `run_wine.sh [outdir]`, which needs the `mithnah-launcher-wine` image built from the Dockerfile there.
 
 **Splash hook:** `--launcher-splash-timing=<file>`, or env `MITHNAH_SPLASH_TIMING`. Add `--launcher-splash-only` to skip starting the app.
 

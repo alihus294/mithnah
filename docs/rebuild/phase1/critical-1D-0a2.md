@@ -89,10 +89,10 @@
 ### 0a-2 vision review
 
 **Viewed at full size (Read tool):**
-- The 11 formerly failing items: `/home/ali/work/mithnah/out/arabic/linux/tr-arabic-main-measured/png/ScheherazadeNew-Regular/{s14,s15,s47,s49,s50,s51,s53,s56,s61,s62,s66}.png`.
-- All 40 held-out strings: `/home/ali/work/mithnah/out/arabic/linux/tr-arabic-held-measured/png/ScheherazadeNew-Regular/h01..h40.png`.
+- The 11 formerly failing items: `./out/arabic/linux/tr-arabic-main-measured/png/ScheherazadeNew-Regular/{s14,s15,s47,s49,s50,s51,s53,s56,s61,s62,s66}.png`.
+- All 40 held-out strings: `./out/arabic/linux/tr-arabic-held-measured/png/ScheherazadeNew-Regular/h01..h40.png`.
 - Zoomed crops of s51 and h32.
-- The canonical-transform renders of s47 and s61 in `/home/ali/work/mithnah/out/arabic/linux/tr-waqf-main-native/`.
+- The canonical-transform renders of s47 and s61 in `./out/arabic/linux/tr-waqf-main-native/`.
 
 **Judgment on the amended renders:**
 - **Joining and ligatures:** correct throughout, including Allah, lam-alef and `اللّٰهُمَّ`.
@@ -132,11 +132,11 @@
 
 ### Files written
 Scratchpad only:
-- `/tmp/claude-1000/s/303728979244/scratchpad/probe.mjs`
-- `/tmp/claude-1000/s/303728979244/scratchpad/probe2.mjs`
-- `/tmp/claude-1000/s/303728979244/scratchpad/eq.py`
-- `/tmp/claude-1000/s/303728979244/scratchpad/compare-job.log`
-- `/tmp/claude-1000/s/303728979244/scratchpad/rv-*.png`
+- `<scratchpad>/probe.mjs`
+- `<scratchpad>/probe2.mjs`
+- `<scratchpad>/eq.py`
+- `<scratchpad>/compare-job.log`
+- `<scratchpad>/rv-*.png`
 
 Nothing in the repo was edited.
 

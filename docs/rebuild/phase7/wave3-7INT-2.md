@@ -79,4 +79,4 @@
 - The "stopped hearing" cause on Windows is unproven; the 45 s ping timer bounds it.
 - A ping-only phone that reads keeps its slot until it is idle long enough to be evicted.
 
-Files: /home/ali/work/mithnah/remote/server/connection.cpp, /home/ali/work/mithnah/app/integration/config_guard.cpp, /home/ali/work/mithnah/tests/integration/remote/test_remote_connection.cpp, /home/ali/work/mithnah/tests/unit/integration/CMakeLists.txt. Logs are in /tmp/claude-1000/s/303728979244/scratchpad/w3-int/: full.log, asan3.log, cost.log, winc/b/full-b.log.
+Files: ./remote/server/connection.cpp, ./app/integration/config_guard.cpp, ./tests/integration/remote/test_remote_connection.cpp, ./tests/unit/integration/CMakeLists.txt. Logs are in <scratchpad>/w3-int/: full.log, asan3.log, cost.log, winc/b/full-b.log.

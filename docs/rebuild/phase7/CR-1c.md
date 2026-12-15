@@ -1,6 +1,6 @@
 **CR-1b on wave 2b (0806ea2, d066d88, b7fd984): ACCEPTED, no blocking defects.** The rulings are implemented as written. Findings 1 and 2 are outside their wording, but they answer your main question with "yes". I would fix both before release; please rule on them.
 
-Paths are in `/home/ali/work/mithnah/launcher/core/`.
+Paths are in `./launcher/core/`.
 
 **Important**
 1. **One damaged staged file bars a good version for good** (`update_applier.cpp:376`, `:494`).

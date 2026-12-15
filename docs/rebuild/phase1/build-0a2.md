@@ -62,7 +62,7 @@ Scheherazade New only, from CI run https://github.com/alihus294/mithnah/actions/
 - **Local Linux render and local compare against Linux twice:** only used to debug. All Windows numbers above come from the CI artifact.
 
 ### Files
-All under `/home/ali/work/mithnah/`:
+All under the repository root:
 - `spikes/arabic/transform.py`: canonical spec plus the amendment, `--marks waqf|arabic`, test cases.
 - `spikes/arabic/heldout_strings.json`: 40 held-out strings.
 - `spikes/arabic/compare.py`: `--require-native`, `--font`, `--transform`, `--marks`, `--gate-box`, `--exempt-ring-digit`.
@@ -73,7 +73,7 @@ All under `/home/ali/work/mithnah/`:
 
 ### Vision review PNGs
 - **Local Linux, measured box.** Windows is bit-identical per G3 and in the CI artifact `arabic-windows` (`tr-arabic-*`) / `arabic-evidence`.
-  - **Formerly failing 11:** `/home/ali/work/mithnah/out/arabic/linux/tr-arabic-main-measured/png/ScheherazadeNew-Regular/{s14,s15,s47,s49,s50,s51,s53,s56,s61,s62,s66}.png`, plus `.bands.png`.
+  - **Formerly failing 11:** `./out/arabic/linux/tr-arabic-main-measured/png/ScheherazadeNew-Regular/{s14,s15,s47,s49,s50,s51,s53,s56,s61,s62,s66}.png`, plus `.bands.png`.
   - **All held-out strings:** `.../tr-arabic-held-measured/png/ScheherazadeNew-Regular/h01..h40.png`.
   - **Held-out sheets (3 strings each):** `.../tr-arabic-held-measured/sheets/ScheherazadeNew-Regular-01..14.png`.
 - **Looked at by me:**

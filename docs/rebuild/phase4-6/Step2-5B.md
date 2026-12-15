@@ -58,7 +58,7 @@ What the checks of the work order cover, all passing on both backends unless lis
 - **Page properties:** targets of at least 52 px, base font at least 18 px, no horizontal overflow, no geolocation or wake-lock calls, no inline script or style, no `style=` attribute in the live DOM.
 - **Protocol conformance:** the mock validates every frame the page sends against `ClientMessage`, and every frame it sends against `ServerMessage`, with ajv. Any violation fails the test.
 
-## Files written (all absolute under /home/ali/work/mithnah)
+## Files written (paths relative to the repository root)
 
 - `remote/web/index.html`, `app.css`, `core.js`, `app.js`, `README.md`.
   - Flat file set the 5A embed glob picks up: `index.html` is served at `/`, the others at `/<name>`.

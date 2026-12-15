@@ -77,7 +77,7 @@
 **N10.** The 3-0 memory model makes each directory either fully durable or fully volatile. It never models Windows, where `syncDir` is a no-op and renames pile up unsynced.
 
 ### Files written
-None in the repo. Scratch files: `/tmp/claude-1000/s/303728979244/scratchpad/revA/build.log`, `/tmp/claude-1000/s/303728979244/scratchpad/revA/probe.mjs`, `/tmp/claude-1000/s/303728979244/scratchpad/revA/rel/` (Release build), `/tmp/claude-1000/s/303728979244/scratchpad/revA/src/` (HEAD export).
+None in the repo. Scratch files: `<scratchpad>/revA/build.log`, `<scratchpad>/revA/probe.mjs`, `<scratchpad>/revA/rel/` (Release build), `<scratchpad>/revA/src/` (HEAD export).
 
 ### What I did not check
 - Anything on Windows or MinGW.

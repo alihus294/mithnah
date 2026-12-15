@@ -78,12 +78,12 @@ Tree: `git archive HEAD` (HEAD `4e1e5a5`, which includes 2B `7cf114c`/`9c20313`,
   - Review item 4 is fixed for the listed classes, but the gaps in F-D-1 remain.
 
 ## Evidence files
-All are in my scratch area: `/tmp/claude-1000/s/303728979244/scratchpad/rv2/`.
+All are in my scratch area: `<scratchpad>/rv2/`.
 - TZif corpus: `gen.py` and `cases/`; harness `probe.cpp`; results `files.out`.
 - Wall-time differential: `walls.py`, `walls.in`, `walls.exp`, `walls.out`.
 - Hijri/events: `hprobe.cpp` and `hprobe.out`. The "settle mismatch" lines in `hprobe.out` come from a bug in my own probe's early stop. The full brute-force sweep in `h3.cpp` superseded it: `settleBad=0 edgeOnly=2 roundtripBad=0`.
 - Protocol: `probe3.mjs`.
-- Build logs: `/tmp/claude-1000/s/303728979244/scratchpad/work/{rel,asan}.ctest`.
+- Build logs: `<scratchpad>/work/{rel,asan}.ctest`.
 
 ## Not checked
 - Windows/MinGW 32-bit compile and CI.

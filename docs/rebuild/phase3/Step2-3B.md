@@ -94,10 +94,10 @@ The runner now stops if a mutated build fails. In an earlier run one mutation (M
 - **Error codes** (3D has already catalogued all of them): `security.pin_format`, `pin_wrong`, `pin_locked`, `pin_not_set`, `unavailable`, `read_only`, `storage`, `internal`, `device_limit`, `device_name`, `device_unknown`, `auth_failed`, and `session.invalid`.
 
 ### Files written (all mine, committed in `129915a` and `e1ec246`)
-- /home/ali/work/mithnah/core/security/{CMakeLists.txt, pbkdf2.h, pbkdf2.cpp, random_source.h, random_source.cpp, pin.h, pin.cpp, rate_limit.h, rate_limit.cpp, device_tokens.h, device_tokens.cpp, secrets_store.h, secrets_store.cpp}
-- /home/ali/work/mithnah/core/session/{CMakeLists.txt, session_store.h, session_store.cpp}
-- /home/ali/work/mithnah/tests/unit/security/{CMakeLists.txt, test_random.h, test_security_pbkdf2.cpp, test_security_pin.cpp, test_security_rate_limit.cpp, test_security_device_tokens.cpp, test_security_secrets_store.cpp, test_security_no_leak.cpp}
-- /home/ali/work/mithnah/tests/unit/session/{CMakeLists.txt, test_session_store.cpp}
+- ./core/security/{CMakeLists.txt, pbkdf2.h, pbkdf2.cpp, random_source.h, random_source.cpp, pin.h, pin.cpp, rate_limit.h, rate_limit.cpp, device_tokens.h, device_tokens.cpp, secrets_store.h, secrets_store.cpp}
+- ./core/session/{CMakeLists.txt, session_store.h, session_store.cpp}
+- ./tests/unit/security/{CMakeLists.txt, test_random.h, test_security_pbkdf2.cpp, test_security_pin.cpp, test_security_rate_limit.cpp, test_security_device_tokens.cpp, test_security_secrets_store.cpp, test_security_no_leak.cpp}
+- ./tests/unit/session/{CMakeLists.txt, test_session_store.cpp}
 
 ### Facts verified vs assumed
 **Verified:**
@@ -120,5 +120,5 @@ The runner now stops if a mutated build fails. In an earlier run one mutation (M
    - A malformed or empty PIN passed to `authorize()` counts as a failed attempt; this is on purpose.
    - A corrupt main file can fall back to an attempt log one attempt shorter, because the count is written only once per attempt.
 5. **Config export.** 3A has no config export function. When one lands, it must be added to `test_security_no_leak`.
-6. **Shared scratchpad.** The scratchpad directory is shared with other sessions. Before I noticed, I removed top-level `scratchpad/src`, `scratchpad/b` and `scratchpad/brel` (the build directories were mine; `src` may have belonged to another session). All my work since then is under `/tmp/claude-1000/s/303728979244/scratchpad/w3b/`.
+6. **Shared scratchpad.** The scratchpad directory is shared with other sessions. Before I noticed, I removed top-level `scratchpad/src`, `scratchpad/b` and `scratchpad/brel` (the build directories were mine; `src` may have belonged to another session). All my work since then is under `<scratchpad>/w3b/`.
 7. **Earlier red run, now fixed.** An ASan run of `129915a` on top of 3C and 3D failed `test_legacy_import_golden` (global-buffer-overflow) and `test_log_logger` (use-after-free in its own test). The 3D one was fixed in `dad0936` and the run on `e1ec246` is green; I did not check what fixed the 3C one.

@@ -123,11 +123,11 @@ New valid examples: `c-auth-pair-name-zwnj` (ZWNJ + emoji), `c-announcement-set-
 - Pasted-text guidance: the phone page SHOULD strip excluded code points; the server refuses and never strips.
 
 ## Files written
-- `/home/ali/work/mithnah/remote/protocol/README.md`
-- `/home/ali/work/mithnah/remote/protocol/remote-protocol.schema.json`
-- `/home/ali/work/mithnah/tools/protocol/validate.mjs`
-- `/home/ali/work/mithnah/remote/protocol/examples/invalid/*.json`: 34 new, 1 changed (`coords-old-source`)
-- `/home/ali/work/mithnah/remote/protocol/examples/valid/*.json`: 7 new, 4 changed. `c-location-setcoords-gps.json` was renamed to `c-location-setcoords.json`.
+- `./remote/protocol/README.md`
+- `./remote/protocol/remote-protocol.schema.json`
+- `./tools/protocol/validate.mjs`
+- `./remote/protocol/examples/invalid/*.json`: 34 new, 1 changed (`coords-old-source`)
+- `./remote/protocol/examples/valid/*.json`: 7 new, 4 changed. `c-location-setcoords-gps.json` was renamed to `c-location-setcoords.json`.
 
 ## Facts verified vs assumed
 - **Verified:**

@@ -1,6 +1,6 @@
 # Independent review of F-A (1f29b6a, 54b59e5) and F-B (0730012) against PHASE2-ORDERS.md
 
-Review was read-only. I built from `git archive` copies in /tmp/claude-1000/s/303728979244/scratchpad/{fa,fb,head}, with docker builds into /tmp inside the containers. Nothing was edited, committed or pushed.
+Review was read-only. I built from `git archive` copies in <scratchpad>/{fa,fb,head}, with docker builds into /tmp inside the containers. Nothing was edited, committed or pushed.
 
 **Summary:** every check I could run reproduces. The Windows-side items could not be run, and no CI run exists for any of these commits (origin/rebuild is still at 19c8bdd).
 

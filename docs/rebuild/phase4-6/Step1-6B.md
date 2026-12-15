@@ -86,10 +86,10 @@ stage 4.mup -> update.bad_version
 ```
 
 ## Files written
-- `/home/ali/work/mithnah/core/update/**`
-- `/home/ali/work/mithnah/core/third_party/monocypher/**` and `/home/ali/work/mithnah/core/third_party/miniz/**`
-- `/home/ali/work/mithnah/tools/update/**`
-- `/home/ali/work/mithnah/tests/unit/update/**`
+- `./core/update/**`
+- `./core/third_party/monocypher/**` and `./core/third_party/miniz/**`
+- `./tools/update/**`
+- `./tests/unit/update/**`
 
 ## Verified vs assumed
 **Verified**
