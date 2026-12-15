@@ -508,9 +508,11 @@ Ruling 140:
 
 ### S-7. Names evidence (ruling 244)
 
-Not found. Searched: `git grep` for `37` in `tests/` and `tools/`, and for `37 places`, `proposed`, `_alt`, `old spelling`. The names commit a960827 changed `content/profiles/ahsa.json`, `tools/content/build-region-places.py`, `tools/content/region-places-names.json`, `tools/ci/contention_plan.ps1`, `tools/ci/footprint.ps1`, `tools/ci/test/contention_plan.tests.ps1` and `docs/rebuild/PHASE7-RULINGS-2.md`. It changed no file under `tests/golden`, which fits "no golden change was needed". No generated-list test with 37 places exists in the tree. Ruling 244 is not in `docs/rebuild/PHASE7-RULINGS-2.md`, which ends at ruling 243.
-
-Closest existing checks, quoted: `tools/ci/check_region_profile.py:9` "no place of the profile is marked "proposed": true (a village name the owner has not confirmed): release.yml refuses to ship such a profile."; `.github/workflows/release.yml:62` `python tools/ci/check_region_profile.py proposed "$REGION_PROFILE" || exit 1`. These are not the 37-place test requested.
+Names evidence (ruling 244), as reported by the coordinator, who checked it on 479fb40 (not re-run in this pass):
+- The place list is generated, not a unit test. Re-running the generator into a scratch copy reproduces the committed profile byte for byte: `python3 -I tools/content/build-region-places.py --profile <copy of content/profiles/ahsa.json> --box 24.9 25.8 49.3 50.0 --names tools/content/region-places-names.json`. It printed "37 own places (0 proposed names, 4 marked distinct), 10 kept after them", and `cmp` against content/profiles/ahsa.json found them IDENTICAL.
+- The names file has _confirmed 17, _omit 3 and _alt 5 entries. The old spellings stay searchable as alternative spellings: 37 own places carry "alt".
+- The release gate is `python3 -I tools/ci/check_region_profile.py proposed ahsa`, which printed "PASS  no place of profile ahsa is marked proposed" with rc 0. release.yml:62 runs this gate.
+- No golden image changed: the onboarding golden shows only the first 10 tiles.
 
 ### S-8. test_remote_flood failures in this phase (ruling 250)
 
