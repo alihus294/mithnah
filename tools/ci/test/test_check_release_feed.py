@@ -1,0 +1,178 @@
+"""Self-test of tools/ci/check_release_feed.py and of the release.yml wiring of the update feed (ruling 253), and of the single version line (ruling 254):
+python3 -m unittest discover -s tools/ci/test"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CI = os.path.dirname(HERE)
+REPO = os.path.abspath(os.path.join(CI, "..", ".."))
+sys.path.insert(0, CI)
+import check_release_feed as crf  # noqa: E402
+
+R = "alihus294/mithnah"
+URL = "https://github.com/alihus294/mithnah/releases/latest/download/latest.json"
+
+
+def feed(version="1.0.1", names=("Mithnah-1.0.1-full.mup",), tag="v1.0.1", kinds=None):
+    pk = []
+    for i, n in enumerate(names):
+        pk.append({"kind": (kinds or ["full", "delta"])[i], "url": "https://github.com/%s/releases/download/%s/%s" % (R, tag, n), "size": 1000,
+                   "sha512": hashlib.sha512(n.encode()).hexdigest()})
+    return {"format": 1, "product": "mithnah", "version": version, "packages": pk}
+
+
+class FeedUrl(unittest.TestCase):
+    def test_the_one_feed_url_passes(self):
+        self.assertIsNone(crf.check_url(URL, R))
+        self.assertEqual(crf.feed_url_for(R), URL)
+
+    def test_anything_else_is_refused(self):
+        for bad in (URL.replace("https", "http"), URL.replace("latest/download", "download/v1.0.0"), URL + ".sig", URL.replace("latest.json", "feed.json"),
+                    "https://example.com/latest.json", "", URL.replace("alihus294", "someone"), URL + "?x=1"):
+            self.assertIsNotNone(crf.check_url(bad, R), bad)
+        self.assertIsNotNone(crf.check_url(URL, "no-slash"))
+
+
+class FeedFile(unittest.TestCase):
+    def test_a_feed_with_versioned_package_urls_passes(self):
+        self.assertEqual(crf.check_feed(feed(), R, "v1.0.1", ["Mithnah-1.0.1-full.mup"]), [])
+        two = feed(names=("Mithnah-1.0.1-full.mup", "Mithnah-1.0.0-to-1.0.1-delta.mup"))
+        self.assertEqual(crf.check_feed(two, R, "v1.0.1", ["Mithnah-1.0.1-full.mup", "Mithnah-1.0.0-to-1.0.1-delta.mup", "x"]), [])
+
+    def test_a_package_url_at_latest_is_refused(self):
+        f = feed()
+        f["packages"][0]["url"] = "https://github.com/%s/releases/latest/download/Mithnah-1.0.1-full.mup" % R
+        why = crf.check_feed(f, R, "v1.0.1")
+        self.assertTrue(any("latest" in w for w in why), why)
+
+    def test_other_tag_other_repo_other_host_and_a_nested_path_are_refused(self):
+        for url in ("https://github.com/%s/releases/download/v1.0.0/Mithnah-1.0.1-full.mup" % R, "https://github.com/x/y/releases/download/v1.0.1/Mithnah-1.0.1-full.mup",
+                    "https://example.com/releases/download/v1.0.1/Mithnah-1.0.1-full.mup", "https://github.com/%s/releases/download/v1.0.1/a/Mithnah-1.0.1-full.mup" % R,
+                    "http://github.com/%s/releases/download/v1.0.1/Mithnah-1.0.1-full.mup" % R):
+            f = feed()
+            f["packages"][0]["url"] = url
+            self.assertTrue(crf.check_feed(f, R, "v1.0.1"), url)
+
+    def test_version_tag_assets_and_pins(self):
+        self.assertTrue(any("version" in w for w in crf.check_feed(feed(version="1.0.0"), R, "v1.0.1")))
+        self.assertTrue(any("not attached" in w for w in crf.check_feed(feed(), R, "v1.0.1", ["SHA256SUMS"])))
+        f = feed()
+        f["packages"][0]["sha512"] = "00"
+        self.assertTrue(any("sha512" in w for w in crf.check_feed(f, R, "v1.0.1")))
+        self.assertTrue(crf.check_feed({"packages": []}, R, "v1.0.1"))
+        self.assertTrue(any("no full" in w for w in crf.check_feed(feed(kinds=["delta"]), R, "v1.0.1")))
+        self.assertTrue(crf.check_feed(feed(), R, "latest"))
+
+    def test_the_command_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "latest.json")
+            with open(p, "w") as f:
+                json.dump(feed(), f)
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.1", "--assets", "Mithnah-1.0.1-full.mup"]), 0)
+                self.assertEqual(crf.main(["x", "feed", p, R, "v1.0.2"]), 1)
+                self.assertEqual(crf.main(["x", "url", URL, R]), 0)
+                self.assertEqual(crf.main(["x", "url", "http://x", R]), 1)
+                self.assertEqual(crf.main(["x"]), 2)
+
+    def test_the_exe_check_finds_ascii_and_utf16_and_refuses_a_build_without_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, blob in (("a", b"MZ" + URL.encode()), ("w", b"MZ" + URL.encode("utf-16-le")), ("n", b"MZ no url here")):
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(blob)
+            self.assertTrue(crf.exe_carries(os.path.join(d, "a"), URL))
+            self.assertTrue(crf.exe_carries(os.path.join(d, "w"), URL))
+            self.assertFalse(crf.exe_carries(os.path.join(d, "n"), URL))
+
+
+try:
+    import yaml
+except ImportError:      # the CI image of tools/ci/test may not carry PyYAML: the wiring tests are then skipped, the checker tests still run
+    yaml = None
+
+
+@unittest.skipIf(yaml is None, "PyYAML is not installed")
+class ReleaseWorkflow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            cls.text = f.read()
+        cls.doc = yaml.safe_load(cls.text)
+        cls.steps = cls.doc["jobs"]["release"]["steps"]
+
+    def step(self, needle):
+        got = [s for s in self.steps if needle in s.get("name", "")]
+        self.assertEqual(len(got), 1, needle)
+        return got[0]
+
+    def test_the_feed_url_is_the_repository_variable_checked_and_passed_to_configure(self):
+        s = self.step("Update feed URL")
+        self.assertEqual(s["env"]["FEED_URL"], "${{ vars.MITHNAH_UPDATE_FEED_URL }}")
+        self.assertIn("check_release_feed.py url", s["run"])
+        self.assertIn("-DMITHNAH_UPDATE_FEED_URL=$FEED_URL", s["run"])
+        self.assertIn("exit 1", s["run"])                                    # a missing variable stops the release: there is no bypass variable (ruling 253)
+        self.assertNotIn("WITHOUT_UPDATE_FEED", self.text)
+        conf = self.step("Configure + build")["run"]
+        self.assertIn("$env:FEED_FLAG", conf)
+        self.assertLess(self.steps.index(s), self.steps.index(self.step("Configure + build")))
+
+    def test_the_staged_exe_is_checked_for_the_feed_url(self):
+        s = self.step("staged exe carries the feed URL")
+        self.assertIn("check_release_feed.py exe stage/app/mithnah.exe", s["run"])
+        self.assertLess(self.steps.index(self.step("Stage - tools/ci/stage.ps1")), self.steps.index(s))
+
+    def test_the_notes_name_the_versioned_tag_and_both_feed_files_and_never_latest_for_a_package(self):
+        notes = self.step("Release notes")["run"]
+        self.assertIn("releases/download/v$VERSION", notes)
+        self.assertNotIn("releases/latest/download/Mithnah", notes)
+        for needle in ("mkupdate.py latest", "--full-url", "--delta-url", "latest.json.sig", "check_release_feed.py feed latest.json"):
+            self.assertIn(needle, notes)
+
+    def test_the_ci_workflow_keeps_the_feed_empty(self):
+        with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
+            self.assertNotIn("MITHNAH_UPDATE_FEED_URL", f.read())
+
+    def test_the_workflow_still_only_writes_drafts(self):
+        self.assertIn("--draft", self.text)
+        self.assertNotIn("gh release edit \"$tag\" --repo \"$GITHUB_REPOSITORY\" --draft=false", self.text)
+
+
+class VersionLine(unittest.TestCase):
+    """Ruling 254: the one version line is CMakeLists.txt project(Mithnah VERSION x.y.z); release.yml, build_installer.ps1 and the exe read it from there."""
+
+    def test_the_single_source_says_1_0_0_and_the_release_regex_reads_it(self):
+        with open(os.path.join(REPO, "CMakeLists.txt"), encoding="utf-8") as f:
+            text = f.read()
+        lines = [l for l in text.splitlines() if re.match(r"^project\(Mithnah VERSION ", l)]
+        self.assertEqual(lines, ["project(Mithnah VERSION 1.0.0 LANGUAGES C CXX)"])
+        with open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            self.assertIn("project(Mithnah VERSION", f.read())
+        with open(os.path.join(REPO, "tools", "ci", "build_installer.ps1"), encoding="utf-8") as f:
+            self.assertIn("CMakeLists.txt", f.read())
+
+    def test_no_other_tracked_file_defines_a_second_project_version(self):
+        try:
+            names = subprocess.run(["git", "ls-files", "-z", "--", "CMakeLists.txt", "*/CMakeLists.txt", "*.cmake"], cwd=REPO, check=True, capture_output=True).stdout.decode().split("\0")
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("not a git checkout")
+        hits = []
+        for n in filter(None, names):
+            if "third_party" in n:
+                continue
+            with open(os.path.join(REPO, n), encoding="utf-8", errors="replace") as f:
+                if re.search(r"^\s*project\(.*\bVERSION\s+[0-9]", f.read(), re.M | re.I):
+                    hits.append(n)
+        self.assertEqual(hits, ["CMakeLists.txt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

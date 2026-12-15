@@ -10,6 +10,10 @@
 # build cache is checked, and the staged exe is scanned for the four acceptance-only switches and every test public key. Nothing here pushes, tags or publishes.
 # Ruling 164: no release without a green ci.yml run on exactly this SHA; the Qt provenance (W1) and the PE audit (W3) run here too; NSIS is the pinned
 # version of tools/ci/nsis-pin.json, checked by SHA-256 before use.
+# Ruling 253: the build gets the online feed URL (repository variable MITHNAH_UPDATE_FEED_URL = https://github.com/<owner>/<repo>/releases/latest/download/latest.json) as the
+# configure-time feed of ruling 129; the signature is that URL plus ".sig". The feed and its signature are made by the OWNER, offline, after the packages are signed (the feed pins the
+# SHA-512 of the signed .mup files, which CI cannot know); the packages the feed names are at the VERSIONED tag (releases/download/vX.Y.Z/), never at "latest". The release notes give
+# the exact commands and tools/ci/check_release_feed.py checks the result before the draft is published. ci.yml builds keep the feed empty.
 # The old Electron release workflow (electron-builder, latest.yml) is obsolete and was replaced by this file.
 # Every third-party action is pinned by commit SHA (same pins as ci.yml).
 name: release
@@ -140,11 +144,27 @@ jobs:
           echo "KEY_FLAGS=$flags" >> "$GITHUB_ENV"
           echo "update public key slot A compiled in: $KEY_A"
 
+      - name: 'Update feed URL (repository variable MITHNAH_UPDATE_FEED_URL, ruling 253) - the configure-time feed of ruling 129'
+        shell: bash
+        env:
+          FEED_URL: ${{ vars.MITHNAH_UPDATE_FEED_URL }}
+        run: |
+          # Empty would build a device that never looks for an update by itself (no network request at all; USB and the settings panel still work). A release is
+          # never built that way by accident: no variable, no release (ruling 253).
+          if [ -z "$FEED_URL" ]; then
+            echo "::error title=update feed missing::set the repository variable MITHNAH_UPDATE_FEED_URL to https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json (ruling 253)."
+            exit 1
+          fi
+          python tools/ci/check_release_feed.py url "$FEED_URL" "$GITHUB_REPOSITORY" || exit 1
+          echo "FEED_FLAG=-DMITHNAH_UPDATE_FEED_URL=$FEED_URL" >> "$GITHUB_ENV"
+          echo "FEED_URL_SET=$FEED_URL" >> "$GITHUB_ENV"
+
       - name: Configure + build (Release, the W2 flags of ci.yml)
         shell: pwsh
         run: |
           $env:PATH = "$env:MINGW_BIN;$env:PATH"
           $keys = @(); if ($env:KEY_FLAGS) { $keys = $env:KEY_FLAGS -split ' ' }
+          if ($env:FEED_FLAG) { $keys += $env:FEED_FLAG }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" -DMITHNAH_REGION_PROFILE="$env:REGION_PROFILE" @keys
@@ -181,6 +201,10 @@ jobs:
         run: |
           python tools/ci/check_acceptance_build.py scan --absent stage/app/mithnah.exe
           if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'The staged exe carries the feed URL (ruling 253) - the configure-time value reached the build'
+        shell: bash
+        run: python tools/ci/check_release_feed.py exe stage/app/mithnah.exe "$FEED_URL_SET"
 
       - name: 'W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes (ruling 164: run here, not only in ci.yml)'
         shell: pwsh
@@ -278,7 +302,7 @@ jobs:
           {
             echo "Mithnah $VERSION (commit $GITHUB_SHA)"
             echo
-            echo "DRAFT: built by CI, not yet signed. Do not publish before the packages are signed."
+            echo "DRAFT: built by CI, not yet signed. Do not publish before the packages are signed and the feed (latest.json and latest.json.sig) is attached."
             echo
             echo "Region profile: \`$REGION_PROFILE\` (content/profiles/$REGION_PROFILE.json, ruling 186): the place, zone, method and calendar a first run starts with."
             echo
@@ -287,15 +311,23 @@ jobs:
             if [ -n "$PREV" ]; then echo "- \`Mithnah-$PREV-to-$VERSION-delta.mup\`: delta from $PREV (applies only on a device running $PREV)"; fi
             echo "- \`SHA256SUMS\`: checksums of the files above as built by CI"
             echo
-            echo "Signing (owner, offline, production key; ruling 14):"
+            echo "Signing (owner, offline, production key; ruling 14), then the feed (ruling 253):"
             echo
             echo '```'
             echo "python tools/update/sign.py --key prod.key --mup Mithnah-$VERSION-full.mup"
             if [ -n "$PREV" ]; then echo "python tools/update/sign.py --key prod.key --mup Mithnah-$PREV-to-$VERSION-delta.mup"; fi
+            base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+            feed="python tools/update/mkupdate.py latest --full Mithnah-$VERSION-full.mup --full-url $base/Mithnah-$VERSION-full.mup"
+            if [ -n "$PREV" ]; then feed="$feed --delta Mithnah-$PREV-to-$VERSION-delta.mup --delta-url $base/Mithnah-$PREV-to-$VERSION-delta.mup"; fi
+            echo "$feed --out latest.json --key prod.key"
+            assets="Mithnah-$VERSION-full.mup"; if [ -n "$PREV" ]; then assets="$assets,Mithnah-$PREV-to-$VERSION-delta.mup"; fi
+            echo "python tools/ci/check_release_feed.py feed latest.json $GITHUB_REPOSITORY v$VERSION --assets $assets"
+            echo "python tools/update/sign.py --verify --pub prod.pub latest.json"
             echo "sha256sum Mithnah-* > SHA256SUMS"
             echo '```'
             echo
-            echo "Then replace the .mup assets and SHA256SUMS of this draft with the signed ones and publish."
+            echo "Then replace the .mup assets and SHA256SUMS of this draft with the signed ones, ATTACH latest.json and latest.json.sig (the two files a device fetches at"
+            echo "${FEED_URL_SET:-the feed URL}), and only then publish. The package URLs in the feed name this tag ($base), never \`latest\`."
           } > release/notes.md
           cat release/notes.md
 
