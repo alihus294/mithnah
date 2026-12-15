@@ -174,6 +174,48 @@ try:
 except ImportError:      # the CI image of tools/ci/test may not carry PyYAML: the wiring tests are then skipped, the checker tests still run
     yaml = None
 
+KEYED_JOB = "keyed-release-config"
+FEED_FLAG = "MITHNAH_UPDATE_FEED_URL"
+_RESERVED_FEED = re.compile(r"https://[A-Za-z0-9.-]+\.invalid(/[^\s\"'`]*)?")
+_ANY_URL = re.compile(r"https?://([^/\s\"'`]+)")
+
+
+def ci_feed_problems(text):
+    """Rulings 253 + 323 on ci.yml text: [] when the feed flag appears only in the keyed-release-config job, every URL in that job is on a
+    reserved .invalid host, the flag's value is such a literal (directly or through a FEED_URL env literal), and ci.yml never names the
+    repository variable of the feed. Otherwise one reason per problem."""
+    problems = []
+    if re.search(r"vars\.\s*" + FEED_FLAG, text):
+        problems.append("ci.yml references vars.%s" % FEED_FLAG)
+    doc = yaml.safe_load(text)
+    jobs = doc.get("jobs") or {}
+    outside = {k: v for k, v in doc.items() if k != "jobs"}
+    if FEED_FLAG in json.dumps(outside):
+        problems.append("%s outside the jobs of ci.yml" % FEED_FLAG)
+    for name, job in jobs.items():
+        blob = json.dumps(job)
+        if name != KEYED_JOB:
+            if FEED_FLAG in blob:
+                problems.append("%s in job %s (only %s may compile a feed in)" % (FEED_FLAG, name, KEYED_JOB))
+            continue
+        for host in _ANY_URL.findall(blob):
+            if not host.lower().endswith(".invalid"):
+                problems.append("job %s names a URL on %s (only the reserved .invalid host is allowed)" % (name, host))
+        if re.search(r"\$\{\{[^}]*FEED", blob):
+            problems.append("job %s takes the feed from an expression" % name)
+        for step in job.get("steps") or []:
+            env = step.get("env") or {}
+            feed_env = env.get("FEED_URL")
+            if feed_env is not None and not _RESERVED_FEED.fullmatch(str(feed_env)):
+                problems.append("job %s: FEED_URL is %r, not a literal on the reserved .invalid host" % (name, feed_env))
+            for value in re.findall(r"-D" + FEED_FLAG + r"=([^\s\"'`]*)", str(step.get("run") or "")):
+                if _RESERVED_FEED.fullmatch(value):
+                    continue
+                if value in ("$env:FEED_URL", "$FEED_URL", "${FEED_URL}") and feed_env is not None:
+                    continue    # FEED_URL of this step was checked above
+                problems.append("job %s: -D%s=%s is not a literal on the reserved .invalid host" % (name, FEED_FLAG, value))
+    return problems
+
 
 @unittest.skipIf(yaml is None, "PyYAML is not installed")
 class ReleaseWorkflow(unittest.TestCase):
@@ -213,8 +255,35 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertIn(needle, notes)
 
     def test_the_ci_workflow_keeps_the_feed_empty(self):
+        # Ruling 253, narrowed by ruling 323: only the keyed-release-config job compiles a feed in, and only a literal on the reserved .invalid host.
         with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
-            self.assertNotIn("MITHNAH_UPDATE_FEED_URL", f.read())
+            text = f.read()
+        self.assertEqual(ci_feed_problems(text), [])
+        self.assertIn(KEYED_JOB, yaml.safe_load(text)["jobs"])
+
+    def test_the_ci_feed_guard_has_teeth(self):
+        def wf(keyed_env, keyed_run, other_run="echo build"):
+            return yaml.safe_dump({"on": {"push": None}, "jobs": {
+                "windows": {"runs-on": "windows-2022", "steps": [{"run": other_run}]},
+                KEYED_JOB: {"runs-on": "windows-2022", "steps": [{"env": keyed_env, "run": keyed_run}]}}})
+        flag = 'cmake -S . -B build "-DMITHNAH_UPDATE_FEED_URL=$env:FEED_URL"'
+        ok = {"FEED_URL": "https://feed.invalid/latest.json"}
+        self.assertEqual(ci_feed_problems(wf(ok, flag)), [])                                   # the allowed form
+        self.assertEqual(ci_feed_problems(wf({}, "cmake -S . -B build")), [])                  # no feed at all is fine too
+        self.assertEqual(ci_feed_problems(wf({}, "cmake -DMITHNAH_UPDATE_FEED_URL=https://feed.invalid/latest.json")), [])
+        cases = {
+            "flag in another job": wf(ok, flag, other_run="cmake -DMITHNAH_UPDATE_FEED_URL=https://feed.invalid/latest.json"),
+            "real feed in the keyed job": wf({"FEED_URL": URL}, flag),
+            "real feed via github.repository": wf({"FEED_URL": "https://github.com/${{ github.repository }}/releases/latest/download/latest.json"}, flag),
+            "real feed literal in the flag": wf({}, "cmake -DMITHNAH_UPDATE_FEED_URL=" + URL),
+            "repository variable in the keyed job": wf({"FEED_URL": "${{ vars.MITHNAH_UPDATE_FEED_URL }}"}, flag),
+            "repository variable in the flag": wf({}, "cmake -DMITHNAH_UPDATE_FEED_URL=${{ vars.MITHNAH_UPDATE_FEED_URL }}"),
+            "host only looks reserved": wf({"FEED_URL": "https://feed.invalid.example.com/latest.json"}, flag),
+            "flag fed from an unchecked variable": wf(ok, 'cmake "-DMITHNAH_UPDATE_FEED_URL=$env:OTHER"'),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(ci_feed_problems(text), [], name)
 
     def test_the_workflow_still_only_writes_drafts(self):
         self.assertIn("--draft", self.text)
