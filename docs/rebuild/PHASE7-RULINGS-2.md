@@ -912,3 +912,15 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - a resume probe in the wall's own form, with a shrink shown as FAIL.
 269. **dd9fb60 and 65ffe08 notes accepted.** No machine-specific path appears in any document pushed to the public repository; the unpushed range is checked before the push.
 270. **Order:** P and DOC fix; R-3 re-reads; the owner decides the default branch and the feed variable. Nothing is pushed until R-3 accepts and the path check is clean.
+
+271. **Marker only when the wall step started.** A cancelled or timed-out wall step still writes -failed. A failure before the wall is not a rehearsal: that night is red, and the next night tries again. Its logs go under `prewall-<tag>-<run_id>`. This amends ruling 264 ("never retried" applies once the wall has started).
+272. **No marker, ready ≤ 85 days: rehearse.** Ready more than 85 days ago: "needs attention", with no rerun. `previous_night_slot` goes. This amends ruling 268.
+273. **"Needs attention" stays green.** It is mostly an OK marker that expired after 90 days.
+274. **"Too late tonight"** for a release with no marker, ready more than 72 h, ends red ("not rehearsed for N nights"). One late night stays neutral.
+275. **Probe** `Range: bytes=n-` (the wall's form): 206 and `Content-Range: bytes n-(size-1)/size`, reading 16 bytes only.
+276. **Marker lookup:** artifacts by name with --paginate, plus one runs/<id> call per candidate. Python decides: not expired, same repository by id, schedule or dispatch, default branch, rehearsal workflow path. Names are compared case-insensitively, and any API error fails the job.
+277. **A shrinking .part is a failing check.** The "no switch passed" heading appears only when the command lines were read. A seed key-set test.
+278. **Tests:** a night × state table with one test per row; the two-night sequences; the marker-filter cases, including a second page; the probe form and the bounded read; the workflow conditions.
+279. **Recommended to the owner:** "Require approval for all outside collaborators" (Settings → Actions → General). It does not block the push.
+280. **Fix round 2 by a critical-builder** (opus/medium), on evidence: the first round missed an explicit note, and B2 was a defect inside the first fix. The re-read is by the same reviewer, from e13de18.
+281. **Order:** fix and tests; rulings; re-read; path check; one push. A third RETURNED with a blocker stops the work and goes to the director. The owner's three items do not block the push; the first real rehearsal needs the default branch and the feed variable.
