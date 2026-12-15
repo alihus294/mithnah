@@ -2,6 +2,9 @@
 # Test support (test keys from tools/update/test-keys, Monocypher signing, hostile zips via miniz's writer) is compiled into each test.
 set(_support update_test_support.cpp)
 mithnah_add_unit_test(test_update_package SOURCES test_update_package.cpp ${_support})
+# Ruling 317: the test reads the same generated update_trusted_keys_config.h as core/update/crypto.cpp (PRIVATE to mithnah_update).
+get_target_property(_update_bin mithnah_update BINARY_DIR)
+target_include_directories(test_update_package PRIVATE "${_update_bin}/generated")
 mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
 mithnah_add_unit_test(test_update_quiet)
 

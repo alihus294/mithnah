@@ -191,6 +191,18 @@ jobs:
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: 'test_update_package tested the key that was built in (ruling 317-318) - "MITHNAH-KEYED-BRANCH: keyed" in its log'
+        shell: pwsh
+        run: |
+          # The per-test log of the ctest step above (cmake/MithnahModules.cmake; QtTest's console output may not reach ctest on this runner).
+          # A keyed build must have run the keyed branch; only the allowed unkeyed release (MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true, KEY_FLAGS empty) runs the default one.
+          $expect = if ($env:KEY_FLAGS) { 'MITHNAH-KEYED-BRANCH: keyed' } else { 'MITHNAH-KEYED-BRANCH: default' }
+          $log = 'build/test-logs/test_update_package.txt'
+          if (-not (Test-Path $log)) { throw "$log is missing: test_update_package did not run" }
+          Get-Content $log | Select-String -Pattern 'MITHNAH-KEYED-BRANCH' | ForEach-Object Line
+          if (-not (Select-String -Path $log -SimpleMatch $expect -Quiet)) { throw "test_update_package did not report '$expect'" }
+          "test_update_package reported '$expect'"
+
       - name: Stage - tools/ci/stage.ps1 (the tree ci.yml tested)
         shell: pwsh
         run: |

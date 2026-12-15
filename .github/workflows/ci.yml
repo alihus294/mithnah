@@ -20,6 +20,9 @@
 #                 10 alternating pairs as an ALARM on the median difference (> 1000 ms fails, every pair printed); app warm first paint <= 1 s, app cold
 #                 median <= 10 s; absolute cold figures and the cold max are reported; the cold gates only when the standby purge is proven, otherwise
 #                 "cold not achieved", so a problem there can never skip an earlier check
+#   keyed-release-config: (ruling 318) the release.yml configuration on the release toolchain: fresh Ed25519 keys for slots A and B made in the
+#                 job (public halves only reach the build, private halves deleted), the feed URL, full ctest; test_update_package must report
+#                 "MITHNAH-KEYED-BRANCH: keyed" (ruling 317)
 #   wine-installer: the same installer (artifact of the windows job) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
 #   acceptance:   (wave 4, ruling 115) the REAL installer + launcher + app on Windows, one workflow step per stage of tests/acceptance/acceptance.py:
@@ -816,6 +819,114 @@ jobs:
         if: ${{ !cancelled() && steps.ctest.outcome != 'success' }}
         shell: pwsh
         run: throw "ctest did not pass (${{ steps.ctest.outcome }}); see the ctest step above"
+
+  keyed-release-config:
+    # Ruling 318: the configuration release.yml builds (production update key(s) and the feed URL compiled in) never ran in this workflow, so
+    # release run 49562409310 (v1.0.0) was the first to meet test_update_package's keyed case. This job builds that configuration with the release
+    # toolchain (the release.yml setup: Qt 5.15.2 win32_mingw81 + MinGW 8.1, 32-bit, same pins) and keys generated HERE and thrown away: never a
+    # committed test key, never vars.MITHNAH_UPDATE_PUBKEY_*. Only the public halves reach the build; the private halves are deleted at once.
+    # The full ctest runs, and test_update_package must report "MITHNAH-KEYED-BRANCH: keyed" (ruling 317), so the keyed branch is proven to run.
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win32_mingw81
+          tools: 'tools_mingw,qt.tools.win32_mingw810'
+          add-tools-to-path: true
+          aqtversion: ${{ env.AQT_VERSION }}
+          cache: false
+          setup-python: false
+
+      # install-qt-action puts Qt's Tools\mingw810_32\opt\bin (an old pip-less Python) first in PATH; get a real one in front of it.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: '3.12'
+
+      - name: Toolchain report
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=$env:QT_ROOT_DIR"; "IQTA_TOOLS=$env:IQTA_TOOLS"
+          $mingw = Get-ChildItem "$env:IQTA_TOOLS" -Directory | Where-Object Name -like 'mingw*' | Select-Object -First 1
+          "MINGW_BIN=$($mingw.FullName)\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & "$($mingw.FullName)\bin\g++.exe" --version
+          cmake --version; ninja --version; python --version
+
+      - name: 'Fresh Ed25519 key pairs for slot A and slot B (tools/update/keygen.py, outside the work tree); public halves kept, private halves deleted'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'keyed-release-config-keys'   # outside the work tree: keygen.py refuses to write a non-test key inside it
+          python -I tools/update/keygen.py --out-dir $dir --name slot-a
+          if ($LASTEXITCODE) { exit 1 }
+          python -I tools/update/keygen.py --out-dir $dir --name slot-b
+          if ($LASTEXITCODE) { exit 1 }
+          $a = (Get-Content (Join-Path $dir 'slot-a.pub') -Raw).Trim()
+          $b = (Get-Content (Join-Path $dir 'slot-b.pub') -Raw).Trim()
+          Remove-Item -Force (Join-Path $dir 'slot-a.key'), (Join-Path $dir 'slot-b.key')
+          if (Test-Path (Join-Path $dir '*.key')) { throw 'a private key is still on disk' }
+          foreach ($k in $a, $b) { if ($k -cnotmatch '^[0-9a-f]{64}$') { throw "keygen.py gave a public key that is not 64 lowercase hex characters: '$k'" } }
+          if ($a -eq $b) { throw 'slot A and slot B are the same key' }
+          # the same gate release.yml applies: neither key may be a committed test key or an RFC 8032 vector
+          python tools/ci/check_release_keys.py $a $b
+          if ($LASTEXITCODE) { exit 1 }
+          "KEYED_PUB_A=$a" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "KEYED_PUB_B=$b" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "slot A public key: $a"; "slot B public key: $b"
+
+      - name: Configure + build (Release, the release.yml configuration - both key slots and the feed URL)
+        id: build
+        shell: pwsh
+        env:
+          FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: |
+          python tools/ci/check_release_feed.py url "$env:FEED_URL" "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE) { exit 1 }
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="$env:MINGW_BIN/gcc.exe" -DCMAKE_CXX_COMPILER="$env:MINGW_BIN/g++.exe" `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--no-insert-timestamp" -DMITHNAH_REGION_PROFILE=ahsa `
+            "-DMITHNAH_UPDATE_PUBKEY_A=$env:KEYED_PUB_A" "-DMITHNAH_UPDATE_PUBKEY_B=$env:KEYED_PUB_B" "-DMITHNAH_UPDATE_FEED_URL=$env:FEED_URL"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build -j 4
+          if ($LASTEXITCODE) { exit 1 }
+          # the keys reached the generated header core/update/crypto.cpp reads (an empty header would run the default branch)
+          $h = Get-Content build/core/update/generated/update_trusted_keys_config.h -Raw
+          if (-not $h.Contains($env:KEYED_PUB_A) -or -not $h.Contains($env:KEYED_PUB_B)) { $h; throw 'the generated key header does not hold both public keys' }
+
+      - name: ctest - the full suite (as release.yml runs it)
+        id: ctest
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'test_update_package ran its keyed branch (ruling 317) - "MITHNAH-KEYED-BRANCH: keyed" in its output'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          # QtTest's console output may not reach ctest on this runner (cmake/MithnahModules.cmake), so the per-test log file is read too.
+          ctest --test-dir build -R '^test_update_package$' --output-on-failure -V | Tee-Object -FilePath keyed-ctest.txt
+          $rc = $LASTEXITCODE
+          $log = 'build/test-logs/test_update_package.txt'
+          if (Test-Path $log) { "===== $log"; Get-Content $log | Select-String -Pattern 'MITHNAH-KEYED-BRANCH|FAIL!|Totals:' | ForEach-Object Line }
+          $hit = (Select-String -Path keyed-ctest.txt -SimpleMatch 'MITHNAH-KEYED-BRANCH: keyed' -Quiet) -or ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch 'MITHNAH-KEYED-BRANCH: keyed' -Quiet))
+          if (-not $hit) { throw 'test_update_package did not report "MITHNAH-KEYED-BRANCH: keyed": the keyed configuration was not tested' }
+          if ($rc) { throw "test_update_package failed (exit $rc)" }
+          'test_update_package ran the keyed branch and passed'
 
   acceptance:
     # Wave 4 (ruling 115): the real installer, launcher and app on Windows, stage by stage (tests/acceptance/acceptance.py). Each stage is its own step

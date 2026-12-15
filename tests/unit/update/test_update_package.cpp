@@ -13,6 +13,7 @@
 #include "update/update_errors.h"
 #include "update/usb_scan.h"
 #include "update_test_support.h"
+#include "update_trusted_keys_config.h"  // the same generated macros core/update/crypto.cpp reads (core/update/CMakeLists.txt)
 
 using namespace mithnah;
 using namespace mithnah::update;
@@ -32,6 +33,12 @@ VerifyContext ctxFor(const QString& installed, const QString& appDir = QString()
 }
 
 std::string codeOf(const common::Result<VerifiedPackage>& r) { return r.ok() ? std::string("ok") : r.error().code; }
+
+// Ruling 317: a build with a production key compiled in (release.yml, ci.yml keyed-release-config) is tested against exactly that key.
+// The macros are always string literals ("" = slot unused), so the branch is chosen by their length at compile time; both branches compile.
+constexpr bool kKeyedBuild = sizeof(MITHNAH_UPDATE_PUBKEY_A_HEX) > 1 || sizeof(MITHNAH_UPDATE_PUBKEY_B_HEX) > 1;
+
+[[maybe_unused]] QByteArray keyHex(const PublicKey& k) { return QByteArray(reinterpret_cast<const char*>(k.data()), int(k.size())).toHex(); }
 
 }  // namespace
 
@@ -120,12 +127,40 @@ private slots:
         QVERIFY(!publicKeyFromHex("zz").ok());
     }
 
-    void productionKeysEmptyByDefault() {
-        // Ruling 14: no key configured in the repo build -> nothing is trusted -> every package is refused.
-        QVERIFY(productionTrustedKeys().empty());
-        VerifyContext c = ctxFor("1.0.0");
-        c.trusted = productionTrustedKeys();
-        QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kNoTrustedKey));
+    void productionKeysEmptyByDefault() {  // name kept (docs/rebuild/phase4-6/Step1-6B.md); keyed builds take the second branch
+        // Ruling 14: the default build trusts nothing; a keyed build trusts exactly its keys (ruling 317). The marker line says which
+        // branch ran (ci.yml keyed-release-config and release.yml fail unless the keyed branch ran in a keyed build).
+        if constexpr (!kKeyedBuild) {
+            qInfo("MITHNAH-KEYED-BRANCH: default");
+            // No key configured in the repo build -> nothing is trusted -> every package is refused.
+            QVERIFY(productionTrustedKeys().empty());
+            VerifyContext c = ctxFor("1.0.0");
+            c.trusted = productionTrustedKeys();
+            QCOMPARE(codeOf(verifyPackage(goodFull(), c)), std::string(errors::kNoTrustedKey));
+        } else {
+            qInfo("MITHNAH-KEYED-BRANCH: keyed");
+            // Exactly the configured slots, A then B, nothing else; B only when configured.
+            std::vector<PublicKey> expected;
+            for (const char* hex : {MITHNAH_UPDATE_PUBKEY_A_HEX, MITHNAH_UPDATE_PUBKEY_B_HEX}) {
+                const QByteArray h(hex);
+                if (h.isEmpty()) continue;
+                const auto key = publicKeyFromHex(h);
+                QVERIFY2(key.ok(), h.constData());
+                expected.push_back(key.value());
+            }
+            const TrustedKeys production = productionTrustedKeys();
+            QCOMPARE(production.keys.size(), expected.size());
+            for (size_t i = 0; i < expected.size(); ++i) QCOMPARE(keyHex(production.keys[i]), keyHex(expected[i]));
+            // The committed test key must not be one of them (tools/ci/check_release_keys.py refuses that for a release).
+            const PublicKey testKeyA = testPublicKey("test-key-a");
+            for (const PublicKey& k : production.keys) QVERIFY2(keyHex(k) != keyHex(testKeyA), "a production slot holds test-key-a");
+            // A good package signed by test-key-a (goodFull) is refused under the production keys: the key does not match.
+            VerifyContext c = ctxFor("1.0.0");
+            c.trusted = production;
+            const std::string code = codeOf(verifyPackage(goodFull(), c));
+            QVERIFY(code != std::string(errors::kNoTrustedKey));
+            QCOMPARE(code, std::string(errors::kBadSignature));
+        }
     }
 
     void acceptsGoodFullPackage() {
