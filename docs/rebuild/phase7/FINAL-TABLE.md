@@ -139,7 +139,7 @@ Run 49204062773 (Z).
 ### 2.9 Soak A and soak B
 
 - Soak A: see section 4.
-- Soak B: **running, filled later.** Run 49179349406, job `soak-b` 151368007915, status `in_progress`, URL https://github.com/alihus294/mithnah/actions/runs/49179349406/job/151368007915. Its log fetch returned `BlobNotFound` (log not yet available while the job runs).
+~~- Soak B: **running, filled later.** Run 49179349406, job `soak-b` 151368007915, status `in_progress`, URL https://github.com/alihus294/mithnah/actions/runs/49179349406/job/151368007915. Its log fetch returned `BlobNotFound` (log not yet available while the job runs).~~ **Superseded** (no numbers were ever recorded for this row): the soak B row of record is in the S addendum, section S-4.
 
 ### 2.10 Reviews
 
@@ -402,3 +402,128 @@ Search pattern (case as written): `WAITS?\b`, `not_measured`, `cold_not_achieved
 - job `wine-ten-minutes`, log line 2125: `  SKIP  NOT RUN HERE: not driven here (--skip-phone: under Wine nobody clicks the pairing screen open; the Windows job runs it)`
 - job `wine-ten-minutes`, log line 2139: `| Phone: pairing by code, method Auto, five cells, events, city search, one command | **NOT RUN HERE** | not driven here (--skip-phone: under Wine nobody clicks the pairing screen open; the Windows jo`
 - job `wine-ten-minutes`, log line 2141: `1 passed, 0 failed, 0 waiting for commit 3, 1 not run here`
+
+---
+
+## S addendum: release SHA S = 479fb40
+
+Release SHA S = `479fb40` (HEAD at the start of this pass). Names commit N = `a960827`. Z = `959b489` (cold pass, sections 2.3 and 3a above).
+
+### S-1. N..S diff stat and the ci.yml hunk (ruling 249)
+
+Command `git diff --stat a960827 479fb40`, exit 0:
+
+```
+ .github/workflows/ci.yml                    |   8 ++
+ tests/acceptance/lib/phone.py               |  14 +-
+ tests/acceptance/test_phone_idle.py         |  75 ++++++++++
+ tests/acceptance/test_soak_b_phone.py       | 215 ++++++++++++++++++++++++++++
+ tests/soak/{request-z.txt => request-s.txt} |   0
+ tests/soak/soak_b.py                        | 119 ++++++++++++++-
+ 6 files changed, 421 insertions(+), 10 deletions(-)
+```
+
+Command `git diff a960827 479fb40 -- .github/workflows/ci.yml`, verbatim (one hunk):
+
+```
+@@ -1052,6 +1052,14 @@ jobs:
+         run: |
+           cmake -S . -B build-th -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+           cmake --build build-th --target remote-testhost -j 4
++      - name: An idle phone against the real remote-testhost (a draining phone stays, a silent one is dropped; must run, never skip; ruling 249)
++        timeout-minutes: 5
++        run: |
++          bin="$(find "$PWD/build-th" -name remote-testhost -type f -perm -u+x | head -1)"
++          [ -n "$bin" ] || { echo "::error::remote-testhost was not built"; exit 1; }
++          MITHNAH_TESTHOST="$bin" python3 -m unittest -v tests/acceptance/test_phone_idle.py 2>&1 | tee phone-idle.log
++          [ "${PIPESTATUS[0]}" = 0 ] || exit 1
++          if grep -q "skipped" phone-idle.log; then echo "::error::the idle-phone test skipped"; exit 1; fi
+       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+         with:
+           node-version: '20'
+```
+
+The added step sits in the job that builds `remote-testhost`; in the S run that job's log is `e2e-testhost` (section S-5).
+
+### S-2. Old soak B numbers
+
+The earlier soak B line (section 2.9, run 49179349406, `running, filled later`) is struck and marked superseded above. That row never carried numbers. It is kept visible for the record.
+
+### S-3. Supplementary evidence: soak B attempt 2 (run 49243716228, c5801fd), supplementary per ruling 247
+
+Coordinator's wording, as required: "real wall under launcher 5 h with a paired phone but no phone traffic after minute 2".
+
+From `soak-b/soak-b.json` in the run's artifact (`gh run download 49243716228 -R alihus294/mithnah`, read with `python3 -I`):
+- Job `soak-b` 151588462378, conclusion `failure`; run head `c5801fd58b2793beaefba38bc26be12fbc5516f4`; URL https://github.com/alihus294/mithnah/actions/runs/49243716228/job/151588462378
+- `hours` 5.0, `samples` 301, `app_starts` 1, `ws_mb_growth` 1.49, `gdi_growth` 0.0, `user_growth` 0.5.
+- `phone` `failed`; `phone_cycles` `None`; `phone_commands` 16; `resumes` `None`.
+- `problems`: `a phone cycle broke at minute 2: [WinError 10053] An established connection was aborted by the software in your host machine`.
+- Checks: `False` "the launcher and the app ran for the whole time" (carries the WinError text); `True` "0 kills and 0 restarts in launcher.log (starts: 1)"; `True` "ws_mb grew by 1.49MB after the first 30 minutes"; `True` "gdi grew by 0.0 after the first 30 minutes"; `True` "user grew by 0.5 after the first 30 minutes".
+
+The numbers 0 kills, 0 restarts, ws +1.49 MB, gdi +0, user +0.5, 301 samples match the json. The phone part is recorded as the json states it: the phone cycle broke at minute 2, with 16 commands sent.
+
+### S-4. Soak B row of record, release S, run 49366003357
+
+Run 49366003357: conclusion `success`, head `479fb403a80917631bc6a051863fc3b8b457a51f`, name `soak`, URL https://github.com/alihus294/mithnah/actions/runs/49366003357.
+- Job `soak-b` 151925864623, success, URL https://github.com/alihus294/mithnah/actions/runs/49366003357/job/151925864623
+- Job `request` 151925759025, success. Job `soak-a` 151925868822, `skipped` (soak A is not part of this row).
+
+From `soak-b/soak-b.json` in the artifact (downloaded into `/tmp/claude-1000/s/303728979244/scratchpad/soakB-S`, read with `python3 -I`):
+- Result: `problems` is `[]`, `notes` is `[]`, and every entry of `checks` has `ok: true`. Verdict PASS.
+- `samples` 301; `hours` 5.0; `app_starts` 1; `launcher_alive_at_end` true; `phone` `running`.
+- `ws_mb_growth` 0.47; `gdi_growth` 0.0; `user_growth` 0.5.
+- `phone_cycles` 299; `phone_commands` 4784; `phone_errors` `[]`; `resumes` `[]`.
+- Checks, verbatim: "0 kills and 0 restarts in launcher.log (starts: 1)"; "phone_commands rose by 16 in every cycle: 299 cycle(s) done, 4784 command(s) sent (4784 expected)"; "the cycles ran through the whole run: the longest hole between two cycle starts, or between the last one and the end, was 60 s (limit 180 s)"; "no scripted phone command went unanswered except the 0 lost in 0 resume(s) (0 error(s): none)"; "the connection was resumed 0 time(s) (limit 3)".
+
+### S-5. S ci run 49350366376, all jobs
+
+Run 49350366376: conclusion `success`, head `479fb40`, URL https://github.com/alihus294/mithnah/actions/runs/49350366376. Jobs, all `success`: linux-najaf 151869678568; linux-asan (America/New_York) 151869678863; goldens 151869678942; windows 151869679017; linux-asan (Asia/Baghdad) 151869679027; e2e-testhost 151869679064; linux-asan (UTC) 151869679137; e2e-app 151869679165; linux 151869679183; e2e-mock 151869679564; content 151869687364; pack-windows 151870662960; wine-ten-minutes 151905633745; acceptance 151905633820; wine-installer 151905633924.
+
+Idle-phone tests, from the `e2e-testhost` job log (job 151869679064):
+- `MITHNAH_TESTHOST="$bin" python3 -m unittest -v tests/acceptance/test_phone_idle.py 2>&1 | tee phone-idle.log` (17:40:57Z)
+- `test_a_phone_that_reads_while_idle_stays_connected (tests.acceptance.test_phone_idle.IdlePhone) ... ok` (17:41:02Z)
+- `test_a_phone_that_sleeps_while_idle_is_dropped_and_a_resume_brings_it_back (tests.acceptance.test_phone_idle.IdlePhone) ... ok` (17:41:06Z)
+- `Ran 2 tests in 8.685s` (17:41:06Z)
+- `OK` (17:41:06Z)
+- No `skipped` on those lines. The step's own guard did not fire, since the step passed.
+
+### S-6. Rulings 87 and 140, S acceptance job 151905633820 (run 49350366376)
+
+Ruling 87, ten-minute stage (from the acceptance job log):
+- `=== ten-minutes: Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy` (18:28:10Z)
+- `PASS  0 kills and 0 restarts in launcher.log over 10 minutes` (18:38:10Z)
+- `PASS  the splash was hidden by the healthy signal: gone 0.8 s after the app started (the 15 s fallback comes later)` (18:38:10Z)
+- `=== ten-minutes -> PASS (600.2 s)` (18:38:10Z)
+- First heartbeat: not found (case-insensitive `heartbeat` returns 0 lines).
+
+Ruling 140:
+- `ACCEPTANCE_REQUIRE_ALL: 1` in the acceptance env (first at 18:27:39Z; repeated in each stage env block).
+- Hits of `WAITS?|not_measured|cold_not_achieved|Not Run|skipped|skip|not run here`, verbatim:
+  - `OK (skipped=2)` (18:27:59Z, an earlier unittest step in the acceptance job)
+  - `PASS  install-info.ini firewall=skipped: this install has no firewall rule (got 'skipped')` (18:28:05Z)
+  - `PASS  this run has the installer's own record: firewall=skipped (not ok)` (18:51:48Z)
+  - `"### Acceptance: $fail failed, $waits waiting for commit 3, $skip not run ..."` (the summary template, 18:53:55Z)
+  - Stage totals: `1 passed, 0 failed, 0 waiting for commit 3, 0 not run here` (18:28:05Z) and the same form at each stage; the last is `2 passed, 0 failed, 0 waiting for commit 3, 0 not run here` (18:53:55Z).
+- Only the acceptance job log of S was searched here.
+
+### S-7. Names evidence (ruling 244)
+
+Not found. Searched: `git grep` for `37` in `tests/` and `tools/`, and for `37 places`, `proposed`, `_alt`, `old spelling`. The names commit a960827 changed `content/profiles/ahsa.json`, `tools/content/build-region-places.py`, `tools/content/region-places-names.json`, `tools/ci/contention_plan.ps1`, `tools/ci/footprint.ps1`, `tools/ci/test/contention_plan.tests.ps1` and `docs/rebuild/PHASE7-RULINGS-2.md`. It changed no file under `tests/golden`, which fits "no golden change was needed". No generated-list test with 37 places exists in the tree. Ruling 244 is not in `docs/rebuild/PHASE7-RULINGS-2.md`, which ends at ruling 243.
+
+Closest existing checks, quoted: `tools/ci/check_region_profile.py:9` "no place of the profile is marked "proposed": true (a village name the owner has not confirmed): release.yml refuses to ship such a profile."; `.github/workflows/release.yml:62` `python tools/ci/check_region_profile.py proposed "$REGION_PROFILE" || exit 1`. These are not the 37-place test requested.
+
+### S-8. test_remote_flood failures in this phase (ruling 250)
+
+Asan, confirmed:
+- Run 49332704891 (7bc1cf4; run-level conclusion `cancelled`), job `linux-asan (UTC)` 151805944069, conclusion `failure`, URL https://github.com/alihus294/mithnah/actions/runs/49332704891/job/151805944069. Log lines (`/tmp/claude-1000/s/303728979244/scratchpad/flood/asan.log`):
+  - `6/132 Test   #6: test_remote_flood ......................***Failed   88.36 sec`
+  - `run 13  FAIL the flood did not get in: {'idle': 60, 'auth': 120, 'churn': 300, 'garbage': 120, 'pings': 0, 'served': 40, 'knocks': 1339} ...`
+  - `flood: 20 runs, 1 failed, exit code 0, 0 sanitizer lines, 88 s`
+  - Runs 1–12 and 14–20 each read `ok`.
+
+Windows, candidate found, not confirmed as the single failure:
+- Run 49052605218 (56c917b, push, 2026-12-13T01:43:39Z, conclusion `failure`), job `windows` 150884959635 (`/tmp/claude-1000/s/303728979244/scratchpad/flood/win-49052605218.log`). Lines: `run  1  FAIL the page is not served ...`, `run  2  FAIL the page is not served ...`, `flood: 2 runs, 2 failed, exit code 0, 0 sanitizer lines, 12 s`, `5/116 Test   #5: test_remote_flood ......................***Failed   11.83 sec`. Two runs out of two, with a different message from the asan one. It does not match "one run, single"; reported as found.
+
+linux-najaf: not found. A scan of every failed `windows`, `linux-najaf` and `linux-asan` job in the 28 failed `ci` runs of branch `rebuild` (the list from `gh run list --branch rebuild --workflow ci --limit 60`, `/tmp/claude-1000/s/303728979244/scratchpad/flood/scan.txt`, 51 job rows) found one flood failure, the Windows one above. The linux-najaf jobs in that list (see the scan file) contain no `test_remote_flood` failure. Run 49130588128 (95063d0) job 151132491044 failed on `test_int_remote`; run 49101500530 (a4d26b9) job 151040421419 shows the flood test passed.
+
+Marking for all three: explanation pending FINAL: test cliff under load vs first-update hardening item.
