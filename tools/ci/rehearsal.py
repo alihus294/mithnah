@@ -4,7 +4,7 @@
   rehearsal.py zone-check <profile.json>                       the runner's zone is the wall's zone (Windows "Arab Standard Time" = Asia/Riyadh, +03:00, no DST)
   rehearsal.py marker-runs --repo-json F --latest TAG --artifacts F --artifacts F
                                                                the run ids whose actions/runs/<id> must be saved for the marker decision (ruling 276)
-  rehearsal.py plan --repo R --releases releases.json --latest TAG --artifacts F --artifacts F --repo-json F --workflow-json F --runs-dir D [--force] --out DIR
+  rehearsal.py plan --repo R --releases releases.json --latest TAG --artifacts F --artifacts F --repo-json F --workflow-json F --runs-dir D [--force] [--event E] --out DIR
                                                                what tonight's run does: rehearse | neutral | fail (outputs to $GITHUB_OUTPUT, plan.json); every neutral end
                                                                writes $GITHUB_STEP_SUMMARY; the trusted markers are counted here, from the saved API answers
   rehearsal.py install --plan DIR/plan.json --out DIR          download the PREVIOUS published installer from its real URL, check its hash, install it silently
@@ -97,44 +97,47 @@ def start_problem(local_minutes):
     earliest, and the apply takes at most APPLY_WAIT; all of it must fit inside WALL_STEP_TIMEOUT_MIN."""
     m = local_minutes
     if not (m >= START_FROM_MIN or m <= START_UNTIL_MIN):
-        late = m < 12 * 60
-        return "started at %02d:%02d local: %s (the latest start is %02d:%02d, the earliest %02d:%02d)" % (
-            divmod(m, 60) + (("too late tonight" if late else "too early for tonight's window"),) + divmod(START_UNTIL_MIN, 60) + divmod(START_FROM_MIN, 60))
+        return "started at %02d:%02d local, outside %02d:%02d-%02d:%02d (the earliest start that reaches the window, and the latest)" % (
+            divmod(m, 60) + divmod(START_FROM_MIN, 60) + divmod(START_UNTIL_MIN, 60))
     t = m if m >= START_FROM_MIN else m + 24 * 60             # minutes since the local midnight that began the evening
     begin = t + PREP_BUDGET_MIN                                 # the wall step starts
     armed = max(24 * 60 + WINDOW_START_MIN, begin + STAGE_WAIT_S // 60)       # the latest the wall can arm: staging done, window open
     if armed >= 24 * 60 + WINDOW_END_MIN:
-        return "started at %02d:%02d local: too late tonight, the wall could not arm before the window closes at 03:30" % divmod(m, 60)
+        return "started at %02d:%02d local: the wall could not arm before the window closes at 03:30" % divmod(m, 60)
     if armed + APPLY_WAIT_S // 60 > t + WALL_STEP_TIMEOUT_MIN:         # the wall step may start as early as the plan itself: the shortest time it has
-        return "started at %02d:%02d local: too late tonight, the wall step's %d min timeout would end before the apply is judged" % (divmod(m, 60) + (WALL_STEP_TIMEOUT_MIN,))
+        return "started at %02d:%02d local: the wall step's %d min timeout would end before the apply is judged" % (divmod(m, 60) + (WALL_STEP_TIMEOUT_MIN,))
     return None
 
 
-def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None):
+def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None, event=""):
     """Decide tonight's run (rulings 271-274). `releases`: the GitHub API list; `done_ok`/`done_failed`: trusted markers (count_markers). Returns a dict with
     `action` (rehearse | neutral | fail) and `reason`; never raises. `attention` marks a neutral end the owner must look at.
 
     NIGHT x STATE -> outcome (colour of the run). "ready" = when the release could first be rehearsed (ready_at: publication and upload of the feed, its .sig
-    and the full package); "late" = the plan starts after 02:15 local ("too late tonight", start_problem). Every row has a test (test_rehearsal.NightTable).
+    and the full package); "cannot start" = this run cannot arm in tonight's 02:00-03:30 window and be judged (start_problem: a plan outside 22:30-02:15 local, at
+    ANY hour, for schedule and workflow_dispatch alike; ruling 284). The event changes only the words: a scheduled run says "too late tonight", a dispatched one
+    "not tonight's window". Every row has a test (test_rehearsal.NightTable).
 
-     #  marker   ready             start    force | end of the night                                                    colour  marker afterwards
-     1  ok       any               any      no    | neutral: already rehearsed (ok)                                     green   unchanged
-     2  failed   any               any      no    | neutral: already rehearsed (failed), never retried by itself        green   unchanged
-     3  ok|fail  any               in time  yes   | rehearse (then as rows 5-7)                                         -       -
-     4  ok|fail  any               late     yes   | neutral: too late tonight (a marker exists, so never red)           green   unchanged
-     5  none     <= 85 d           in time  any   | rehearse; the wall ran and passed                                   green   -ok
-     6  none     <= 85 d           in time  any   | rehearse; the wall ran and failed, was cancelled or timed out       red     -failed
-     7  none     <= 85 d           in time  any   | rehearse; failed BEFORE the wall (installer download, feed missing  red     none: logs as prewall-<tag>-<run_id>,
-                                                  | or not verifying, no 206): not a rehearsal                                  the next night tries again
-     8  none     <= 72 h           late     any   | neutral: too late tonight (one late night stays neutral)            green   none
-     9  none     > 72 h, <= 85 d   late     any   | fail: not rehearsed for N nights                                    red     none
-    10  none     > 85 d            any      no    | neutral: needs attention (warning + summary; start by hand, force)  green   none
-    11  none     > 85 d            in time  yes   | rehearse (then as rows 5-7)                                         -       -
-    12  none     > 85 d            late     yes   | fail: not rehearsed for N nights                                    red     none
-    13  -        -                 -        -     | the latest release lacks latest.json, .sig or the full package: fail red     none
-    14  -        -                 -        -     | no rebuild release, or no older installer of the rebuild: neutral   green   none
+     #  marker   ready             start         force | end of the night                                                    colour  marker afterwards
+     1  ok       any               any           no    | neutral: already rehearsed (ok)                                     green   unchanged
+     2  failed   any               any           no    | neutral: already rehearsed (failed), never retried by itself        green   unchanged
+     3  ok|fail  any               can start     yes   | rehearse (then as rows 5-7)                                         -       -
+     4  ok|fail  any               cannot start  yes   | neutral: "force was asked, nothing ran tonight" (ruling 282)        green   unchanged
+     5  none     <= 85 d           can start     any   | rehearse; the wall ran and passed                                   green   -ok
+     6  none     <= 85 d           can start     any   | rehearse; the wall ran and failed, was cancelled or timed out       red     -failed
+     7  none     <= 85 d           can start     any   | rehearse; failed BEFORE the wall (installer download, feed missing  red     none: logs as prewall-<tag>-<run_id>-
+                                                       | or not verifying, no 206): not a rehearsal                                  <attempt>; the next night tries again
+     8  none     <= 72 h           cannot start  any   | neutral, at any hour (with force: "force was asked, nothing ran")   green   none
+     9  none     > 72 h, <= 85 d   cannot start  any   | fail: not rehearsed for N nights (ruling 274), at any hour           red     none
+    10  none     > 85 d            any           no    | neutral: needs attention (warning + summary; start by hand, force)  green   none
+    11  none     > 85 d            can start     yes   | rehearse (then as rows 5-7)                                         -       -
+    12  none     > 85 d            cannot start  yes   | fail: not rehearsed for N nights                                    red     none
+    13  -        -                 -             -     | the latest release lacks latest.json, .sig or the full package: fail red     none
+    14  -        -                 -             -     | no rebuild release, or no older installer of the rebuild: neutral   green   none
 
-    Boundaries: exactly 72 h is "<= 72 h", exactly 85 d is "<= 85 d". A start between 03:30 and 22:30 ("too early for tonight's window") is neutral in every row.
+    Row 12 is red by ruling 274 (no marker, ready more than 72 h, and the run could not start in the window), exactly as row 9: force plays no part in the
+    colour; it only lets a release older than 85 days past row 10 (ruling 283).
+    Boundaries: exactly 72 h is "<= 72 h", exactly 85 d is "<= 85 d". There is no noon cliff: 11:59 and 12:01 end alike (ruling 284).
     Without `now_utc`, or when no ready time is known, the age is unknown and rows 5-8 apply. A marker (ok or failed) exists only when the wall step started
     (rehearsal.yml, ruling 271)."""
     p = {"action": "neutral", "reason": "", "tag": latest_tag or "", "version": "", "prev_tag": "", "prev_version": "", "installer_name": "", "installer_url": "",
@@ -187,11 +190,15 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
     if local_minutes is not None:
         why = start_problem(local_minutes)
         if why:
+            # ruling 284: the event chooses only the words; the colour is the same at every hour, for schedule and dispatch
+            why = "%s: %s" % ("not tonight's window" if event == "workflow_dispatch" else "too late tonight", why)
             p["reason"] = why
-            if age is not None and age > LATE_RED_AFTER and "too late tonight" in why:
+            if age is not None and age > LATE_RED_AFTER:          # ruling 274: no marker, ready more than 72 h, and this run could not start in the window
                 p["action"] = "fail"
-                p["reason"] = "%s not rehearsed for %d nights: no marker although it was ready on %s UTC, and tonight's run %s" % (
+                p["reason"] = "%s not rehearsed for %d nights: no marker although it was ready on %s UTC, and this run could not start in the window (%s)" % (
                     latest_tag, age.days, ready.strftime("%Y-%m-%d %H:%M"), why)
+            elif force:                                           # ruling 282
+                p["reason"] = "force was asked, nothing ran tonight: %s" % why
             return p
     p.update(action="rehearse", reason="%s over %s" % (latest_tag, prev["tag_name"]), prev_tag=prev["tag_name"], prev_version=pv, installer_name=inst["name"],
              installer_url=inst.get("browser_download_url", ""), installer_size=int(inst.get("size") or 0), installer_digest=inst.get("digest") or "",
@@ -219,11 +226,17 @@ def parse_pages(text):
         docs.extend(doc if isinstance(doc, list) else [doc])
     if not docs:
         raise ValueError("the artifact listing is empty")
-    out = []
+    out, totals = [], set()
     for d in docs:
         if not isinstance(d, dict) or not isinstance(d.get("artifacts"), list):
             raise ValueError("an artifact listing page has no artifacts list")
+        if "total_count" in d:
+            if not isinstance(d["total_count"], int) or isinstance(d["total_count"], bool):
+                raise ValueError("an artifact listing page has an unusable total_count")
+            totals.add(d["total_count"])
         out.extend(d["artifacts"])
+    if totals and totals != {len(out)}:          # ruling 287: a page lost or a listing that changed under the pagination
+        raise ValueError("the artifact listing says total_count %s but %d artifacts were read" % (sorted(totals), len(out)))
     return out
 
 
@@ -239,15 +252,17 @@ def _same(a, b):
 
 
 def _expired(a, now_utc):
-    if a.get("expired") is not False:
+    if not isinstance(a.get("expired"), bool):          # ruling 286: never guessed
+        raise ValueError("artifact %r has an expired flag that is not a bool" % (a.get("id"),))
+    if a["expired"]:
         return True
     exp = parse_ts(a.get("expires_at")) if a.get("expires_at") else None
     return exp is not None and exp <= now_utc
 
 
-def _candidates(page_texts, tag, repo, now_utc):
+def _candidates(page_texts, tag, repo, now_utc, rejected=None):
     """[(kind, artifact)] that pass the artifact's own facts: the marker name (case-insensitive), not expired, and produced by a run whose repository and head
-    repository are this repository (compared by id)."""
+    repository are this repository (compared by id). An artifact with a marker's name that fails is appended to `rejected` as (artifact id, run id, [fields])."""
     if len(page_texts) != 2:
         raise ValueError("both marker names (-ok and -failed) must be looked up")
     rid, branch = _repo_facts(repo)
@@ -259,13 +274,24 @@ def _candidates(page_texts, tag, repo, now_utc):
                 raise ValueError("an artifact entry is not an object")
             kind = names.get(a.get("name").casefold()) if isinstance(a.get("name"), str) else None
             wr = a.get("workflow_run") or {}
-            if kind is None or a.get("id") in seen or _expired(a, now_utc):
-                continue
-            if wr.get("head_repository_id") != rid or wr.get("repository_id") != rid or not _same(wr.get("head_branch"), branch):
-                continue
-            if not isinstance(wr.get("id"), int) or isinstance(wr.get("id"), bool):
+            if kind is None or a.get("id") in seen:
                 continue
             seen.add(a.get("id"))
+            bad = []
+            if _expired(a, now_utc):
+                bad.append("expired")
+            if wr.get("repository_id") != rid:
+                bad.append("repository id")
+            if wr.get("head_repository_id") != rid:
+                bad.append("head repository id")
+            if not _same(wr.get("head_branch"), branch):
+                bad.append("branch")
+            if not isinstance(wr.get("id"), int) or isinstance(wr.get("id"), bool):
+                bad.append("run id")
+            if bad:
+                if rejected is not None:
+                    rejected.append((a.get("id"), wr.get("id") if isinstance(wr.get("id"), int) else None, bad))
+                continue
             out.append((kind, a))
     return out
 
@@ -275,29 +301,45 @@ def candidate_run_ids(page_texts, tag, repo, now_utc):
     return sorted({a["workflow_run"]["id"] for _k, a in _candidates(page_texts, tag, repo, now_utc)})
 
 
-def trusted_run(run, run_id, repo, workflow):
-    """A marker counts only from THIS repository's rehearsal.yml (path and workflow id), on the default branch, started by the schedule or by a person with
-    write access (workflow_dispatch). A fork pull request run can upload an artifact of the same name; it is never counted."""
+def run_problems(run, run_id, repo, workflow):
+    """The names of the fields that keep a run's marker from counting ([] = trusted). A marker counts only from THIS repository's rehearsal.yml (path and
+    workflow id), on the default branch, started by the schedule or by a person with write access (workflow_dispatch). A fork pull request run can upload an
+    artifact of the same name; it is never counted."""
     rid, branch = _repo_facts(repo)
     path = run.get("path") if isinstance(run.get("path"), str) else ""
-    return (run.get("id") == run_id and run.get("event") in TRUSTED_EVENTS and _same(run.get("head_branch"), branch)
-            and path.split("@", 1)[0].casefold() == WORKFLOW_PATH.casefold() and run.get("workflow_id") == workflow.get("id")
-            and (run.get("repository") or {}).get("id") == rid and (run.get("head_repository") or {}).get("id") == rid)
+    checks = (("run id", run.get("id") == run_id), ("event", run.get("event") in TRUSTED_EVENTS), ("branch", _same(run.get("head_branch"), branch)),
+              ("path", path.split("@", 1)[0].casefold() == WORKFLOW_PATH.casefold()), ("workflow_id", run.get("workflow_id") == workflow.get("id")),
+              ("repository id", (run.get("repository") or {}).get("id") == rid), ("head repository id", (run.get("head_repository") or {}).get("id") == rid))
+    return [name for name, ok in checks if not ok]
 
 
-def count_markers(page_texts, runs, repo, workflow, tag, now_utc):
+def trusted_run(run, run_id, repo, workflow):
+    return not run_problems(run, run_id, repo, workflow)
+
+
+def count_markers(page_texts, runs, repo, workflow, tag, now_utc, log=print):
     """(ok, failed): the trusted markers of `tag`. `page_texts`: the two saved listings (-ok, -failed); `runs`: {run id: actions/runs/<id> answer}; `repo`: the
-    repos/<R> answer; `workflow`: the actions/workflows/rehearsal.yml answer. A candidate whose run was not fetched, or an unreadable answer, raises."""
+    repos/<R> answer; `workflow`: the actions/workflows/rehearsal.yml answer. A candidate whose run was not fetched, or an unreadable answer, raises.
+    Every rejected candidate is logged with the NAMES of the fields that failed (never their values: a fork chooses them), plus one ::warning (ruling 285)."""
     if not isinstance(workflow, dict) or not isinstance(workflow.get("id"), int) or not _same(str(workflow.get("path", "")).split("@", 1)[0], WORKFLOW_PATH):
         raise ValueError("the workflow answer is not %s" % WORKFLOW_PATH)
     ok = failed = 0
-    for kind, a in _candidates(page_texts, tag, repo, now_utc):
+    rejected = []
+    for kind, a in _candidates(page_texts, tag, repo, now_utc, rejected):
         run_id = a["workflow_run"]["id"]
         if run_id not in runs:
             raise ValueError("the run %d of the candidate marker %s was not fetched" % (run_id, a.get("name")))
-        if trusted_run(runs[run_id], run_id, repo, workflow):
-            ok += kind == "ok"
-            failed += kind == "failed"
+        bad = run_problems(runs[run_id], run_id, repo, workflow)
+        if bad:
+            rejected.append((a.get("id"), run_id, bad))
+            continue
+        ok += kind == "ok"
+        failed += kind == "failed"
+    for aid, run_id, bad in rejected:
+        log("marker candidate artifact %s (run %s) of %s: rejected, failed fields: %s" % (aid, run_id, tag, ", ".join(bad)))
+    if rejected:
+        log("::warning title=markers::%d marker candidate(s) of %s rejected (not this repository's scheduled or dispatched rehearsal.yml on the default branch, "
+            "or expired); the job log names the failed fields" % (len(rejected), tag))
     return ok, failed
 
 
@@ -646,7 +688,7 @@ def cmd_plan(args):
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     ok, failed = markers_from_files(args, now_utc)
     print("trusted markers of %s: ok %d, failed %d" % (args.latest or "-", ok, failed))
-    p = plan(_load(args.releases), args.latest, ok, failed, args.force, now.hour * 60 + now.minute, args.repo, now_utc=now_utc)
+    p = plan(_load(args.releases), args.latest, ok, failed, args.force, now.hour * 60 + now.minute, args.repo, now_utc=now_utc, event=args.event)
     out = _out(args)
     with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(p, f, indent=1)
@@ -978,7 +1020,8 @@ def cmd_finish(args):
     if p.get("action") == "rehearse" and args.wall_outcome not in WALL_RAN:       # ruling 271: not a rehearsal, no marker, the next night tries again
         L = ["# Rehearsal of the online update %s: failed before the wall, not a rehearsal" % p.get("tag", ""), "",
              "%s. The wall step did not start (outcome %r, job status %s): no marker is written and the next night tries again. The logs are the artifact "
-             "prewall-%s-%s." % (p.get("reason"), args.wall_outcome, args.job_status, p.get("tag", ""), os.environ.get("GITHUB_RUN_ID", "<run id>"))]
+             "prewall-%s-%s-%s." % (p.get("reason"), args.wall_outcome, args.job_status, p.get("tag", ""), os.environ.get("GITHUB_RUN_ID", "<run id>"),
+                                  os.environ.get("GITHUB_RUN_ATTEMPT", "<attempt>"))]
         for sec, name in (("Installer download and install", "install.txt"), ("Feed and range request", "prepare.txt")):
             t = read_text(os.path.join(out, name))
             if t:
@@ -1012,6 +1055,7 @@ def main(argv=None):
     pl.add_argument("--workflow-json", help="the saved actions/workflows/rehearsal.yml answer")
     pl.add_argument("--runs-dir", help="the saved actions/runs/<id> answers, as <id>.json")
     pl.add_argument("--force", action="store_true")
+    pl.add_argument("--event", default="", help="GITHUB_EVENT_NAME: only the words of a run that cannot start (ruling 284)")
     pl.add_argument("--out", required=True)
     mr = sub.add_parser("marker-runs")
     mr.add_argument("--repo-json", required=True)

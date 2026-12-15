@@ -94,7 +94,11 @@ class Plan(unittest.TestCase):
             self.assertEqual(p["action"], "neutral")
             self.assertIn("too late tonight", p["reason"])
             self.assertFalse(p["attention"])
-        self.assertIn("too early", rh.plan(rels, "v1.0.1", local_minutes=15 * 60)["reason"])
+        # ruling 284: the wording by the event, never "too early" (the hour no longer changes anything but the words)
+        self.assertIn("too late tonight", rh.plan(rels, "v1.0.1", local_minutes=15 * 60, event="schedule")["reason"])
+        self.assertIn("not tonight's window", rh.plan(rels, "v1.0.1", local_minutes=15 * 60, event="workflow_dispatch")["reason"])
+        self.assertIn("not tonight's window", rh.plan(rels, "v1.0.1", local_minutes=2 * 60 + 40, event="workflow_dispatch")["reason"])
+        self.assertNotIn("too early", rh.plan(rels, "v1.0.1", local_minutes=15 * 60)["reason"])
 
     def test_the_latest_start_arms_inside_the_window_and_finishes_inside_the_wall_steps_timeout(self):
         self.assertEqual(rh.START_UNTIL_MIN, 2 * 60 + 15)
@@ -108,7 +112,7 @@ class Plan(unittest.TestCase):
             self.assertIn("timeout", rh.start_problem(22 * 60 + 30))
             self.assertIn("timeout", rh.start_problem(0))
         with mock.patch.object(rh, "STAGE_WAIT_S", 60 * 60):
-            self.assertIn("too late tonight", rh.start_problem(2 * 60 + 15))
+            self.assertIn("could not arm", rh.start_problem(2 * 60 + 15))
 
     def test_no_marker_is_rehearsed_up_to_85_days_and_needs_attention_after(self):
         # ruling 272 (amends 268): a release ready a few days ago without a marker (a pre-wall failure, a late night) is rehearsed, not "needs attention"
@@ -145,6 +149,7 @@ class Plan(unittest.TestCase):
 
 NOW = utc("2026-12-15 21:40:00")        # tonight's plan: 00:40 local
 IN_TIME, LATE, EARLY = 40, 2 * 60 + 40, 15 * 60
+OUTSIDE = (2 * 60 + 16, LATE, 6 * 60, 11 * 60 + 59, 12 * 60, 12 * 60 + 1, EARLY, 22 * 60 + 29)       # each side of noon: no cliff (ruling 284)
 
 
 def rels_ready(age, now=NOW):
@@ -157,8 +162,8 @@ H, D = datetime.timedelta(hours=1), datetime.timedelta(days=1)
 class NightTable(unittest.TestCase):
     """One test per row of the night x state table in rehearsal.plan's docstring (the plan's part; rows 5-7 by the wall's outcome are in Nights)."""
 
-    def go(self, age, minutes, ok=0, failed=0, force=False):
-        return rh.plan(rels_ready(age), "v1.0.1", ok, failed, force, minutes, now_utc=NOW)
+    def go(self, age, minutes, ok=0, failed=0, force=False, event="schedule"):
+        return rh.plan(rels_ready(age), "v1.0.1", ok, failed, force, minutes, now_utc=NOW, event=event)
 
     def test_row_1_marker_ok_is_neutral_whatever_the_age_and_time(self):
         for age in (1 * H, 10 * D, 100 * D):
@@ -179,31 +184,39 @@ class NightTable(unittest.TestCase):
             for age in (1 * H, 100 * D):
                 self.assertEqual(self.go(age, IN_TIME, force=True, **kw)["action"], "rehearse")
 
-    def test_row_4_marker_and_force_late_is_neutral_never_red(self):
+    def test_row_4_marker_and_force_that_cannot_start_is_neutral_and_says_nothing_ran(self):
         for kw in ({"ok": 1}, {"failed": 1}):
             for age in (1 * H, 10 * D, 100 * D):
-                p = self.go(age, LATE, force=True, **kw)
-                self.assertEqual(p["action"], "neutral", (kw, age))
-                self.assertIn("too late tonight", p["reason"])
+                for m in OUTSIDE:
+                    p = self.go(age, m, force=True, event="workflow_dispatch", **kw)
+                    self.assertEqual(p["action"], "neutral", (kw, age, m))
+                    self.assertIn("force was asked, nothing ran tonight", p["reason"])          # ruling 282
+                    self.assertIn("not tonight's window", p["reason"])
 
     def test_rows_5_to_7_no_marker_up_to_85_days_in_time_rehearses(self):
         for age in (1 * H, 72 * H, 73 * H, 10 * D, 85 * D):
             for force in (False, True):
                 self.assertEqual(self.go(age, IN_TIME, force=force)["action"], "rehearse", (age, force))
 
-    def test_row_8_one_late_night_up_to_72_hours_is_neutral(self):
+    def test_row_8_up_to_72_hours_a_run_that_cannot_start_is_neutral_at_any_hour(self):
         for age in (1 * H, 30 * H, 72 * H):                       # exactly 72 h is still "<= 72 h"
             for force in (False, True):
-                p = self.go(age, LATE, force=force)
-                self.assertEqual((p["action"], p["attention"]), ("neutral", False), (age, force))
-                self.assertIn("too late tonight", p["reason"])
+                for m in OUTSIDE:
+                    for event, words in (("schedule", "too late tonight"), ("workflow_dispatch", "not tonight's window")):
+                        p = self.go(age, m, force=force, event=event)
+                        self.assertEqual((p["action"], p["attention"]), ("neutral", False), (age, force, m, event))
+                        self.assertIn(words, p["reason"])
 
-    def test_row_9_late_after_72_hours_without_a_marker_is_red(self):
+    def test_row_9_after_72_hours_a_run_that_cannot_start_is_red_at_any_hour(self):
+        # ruling 284: no noon cliff. 11:59 and 12:01, the morning and the afternoon, schedule and dispatch: all red
         for age in (72 * H + datetime.timedelta(seconds=1), 4 * D, 85 * D):
             for force in (False, True):
-                p = self.go(age, LATE, force=force)
-                self.assertEqual(p["action"], "fail", (age, force))
-                self.assertRegex(p["reason"], r"not rehearsed for \d+ nights")
+                for m in OUTSIDE:
+                    for event, words in (("schedule", "too late tonight"), ("workflow_dispatch", "not tonight's window")):
+                        p = self.go(age, m, force=force, event=event)
+                        self.assertEqual(p["action"], "fail", (age, force, m, event))
+                        self.assertRegex(p["reason"], r"not rehearsed for \d+ nights")
+                        self.assertIn(words, p["reason"])
         self.assertIn("not rehearsed for 4 nights", self.go(4 * D + 2 * H, LATE)["reason"])
         self.assertIn("not rehearsed for 3 nights", self.go(72 * H + datetime.timedelta(seconds=1), LATE)["reason"])
 
@@ -217,10 +230,11 @@ class NightTable(unittest.TestCase):
     def test_row_11_over_85_days_with_force_in_time_rehearses(self):
         self.assertEqual(self.go(120 * D, IN_TIME, force=True)["action"], "rehearse")
 
-    def test_row_12_over_85_days_with_force_late_is_red(self):
-        p = self.go(120 * D, LATE, force=True)
-        self.assertEqual(p["action"], "fail")
-        self.assertIn("not rehearsed for 120 nights", p["reason"])
+    def test_row_12_over_85_days_with_force_that_cannot_start_is_red(self):
+        for m in OUTSIDE:
+            p = self.go(120 * D, m, force=True, event="workflow_dispatch")
+            self.assertEqual(p["action"], "fail", m)
+            self.assertIn("not rehearsed for 120 nights", p["reason"])
 
     def test_row_13_a_release_without_its_feed_fails(self):
         r = stamped(rel("v1.0.1", ("Mithnah-1.0.1-setup.exe", "Mithnah-1.0.1-full.mup", "latest.json")), "2026-12-15T10:00:00Z")
@@ -230,12 +244,14 @@ class NightTable(unittest.TestCase):
     def test_row_14_nothing_to_update_from_is_neutral(self):
         self.assertEqual(rh.plan([stamped(full("v1.0.0"), "2026-12-15T10:00:00Z")], "v1.0.0", 0, 0, False, IN_TIME, now_utc=NOW)["action"], "neutral")
 
-    def test_too_early_is_neutral_in_every_row(self):
-        for age in (1 * H, 10 * D):
-            for kw in ({}, {"ok": 1}, {"force": True}):
-                p = self.go(age, EARLY, **kw)
-                self.assertEqual(p["action"], "neutral", (age, kw))
-        self.assertIn("too early", self.go(10 * D, EARLY)["reason"])
+    def test_the_hour_never_changes_the_colour_only_the_words(self):
+        for m in OUTSIDE:
+            self.assertEqual(self.go(10 * D, m)["action"], "fail", m)
+            self.assertEqual(self.go(10 * H, m)["action"], "neutral", m)
+            self.assertEqual(self.go(10 * D, m, ok=1)["action"], "neutral", m)
+            self.assertEqual(self.go(10 * D, m, failed=1, force=True)["action"], "neutral", m)
+        for m in (IN_TIME, 22 * 60 + 30, 2 * 60 + 15):
+            self.assertEqual(self.go(10 * D, m)["action"], "rehearse", m)
 
     def test_an_unknown_age_keeps_rows_5_to_8(self):
         rels = [full("v1.0.1"), full("v1.0.0")]                           # no published_at, no created_at
@@ -268,7 +284,8 @@ def pages(*lists):
 class MarkerFilter(unittest.TestCase):
     def count(self, arts_ok, runs, arts_failed=(), tag="v1.0.1", now=NOW):
         texts = [arts_ok if isinstance(arts_ok, str) else pages(list(arts_ok)), pages(list(arts_failed))]
-        return rh.count_markers(texts, {r["id"]: r for r in runs}, REPO_JSON, WF_JSON, tag, now)
+        self.log = []
+        return rh.count_markers(texts, {r["id"]: r for r in runs}, REPO_JSON, WF_JSON, tag, now, log=self.log.append)
 
     def test_a_trusted_marker_counts(self):
         self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)]), (1, 0))
@@ -303,7 +320,8 @@ class MarkerFilter(unittest.TestCase):
         text = pages(noise, [artifact(1, "rehearsal-v1.0.1-ok", 10)])
         self.assertEqual(rh.candidate_run_ids([text, pages([])], "v1.0.1", REPO_JSON, NOW), [10])
         self.assertEqual(self.count(text, [run_obj(10)]), (1, 0))
-        slurped = json.dumps([json.loads(pages(noise)), json.loads(pages([artifact(1, "rehearsal-v1.0.1-ok", 10)]))])        # gh --paginate --slurp
+        slurped = json.dumps([json.loads(p) for p in re.findall(r"\{\"total_count.*?(?=\{\"total_count|$)", text)])                    # gh --paginate --slurp
+        self.assertEqual(len(json.loads(slurped)), 2)
         self.assertEqual(self.count(slurped, [run_obj(10)]), (1, 0))
 
     def test_names_are_compared_case_insensitively_and_other_names_are_ignored(self):
@@ -317,8 +335,62 @@ class MarkerFilter(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.count(arts, [])
 
+    def test_every_rejected_candidate_is_logged_by_its_failed_fields_with_a_warning(self):
+        arts = [artifact(1, "rehearsal-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.1-ok", 11), artifact(3, "rehearsal-v1.0.1-ok", 12, head_repo=999, branch="dev"),
+                artifact(4, "rehearsal-v1.0.1-ok", 13, expired=True), artifact(5, "prewall-v1.0.1-1-1", 14)]
+        runs = [run_obj(10), run_obj(11, event="pull_request", branch="feature", path=".github/workflows/ci.yml", wf=5, head_repo=999)]
+        self.assertEqual(self.count(arts, runs), (1, 0))
+        rejected = [l for l in self.log if "rejected" in l and not l.startswith("::")]
+        self.assertEqual(len(rejected), 3, self.log)                                          # 2, 3, 4; the prewall name is no candidate at all
+        r11 = next(l for l in rejected if "run 11" in l)
+        for field in ("event", "branch", "path", "workflow_id", "head repository id"):
+            self.assertIn(field, r11)
+        r12 = next(l for l in rejected if "artifact 3" in l)
+        self.assertIn("head repository id", r12)
+        self.assertIn("branch", r12)
+        self.assertIn("expired", next(l for l in rejected if "artifact 4" in l))
+        for l in rejected:                                                                    # field names only: no value of a fork's run is echoed
+            self.assertNotIn("pull_request", l)
+            self.assertNotIn("feature", l)
+            self.assertNotIn("ci.yml", l)
+        warns = [l for l in self.log if l.startswith("::warning")]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("3", warns[0])
+        self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)])
+        self.assertFalse([l for l in self.log if "rejected" in l or l.startswith("::warning")])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):                                                 # by default to stdout (the job log)
+            rh.count_markers([pages([artifact(2, "rehearsal-v1.0.1-ok", 11)]), pages([])], {11: run_obj(11, event="push")}, REPO_JSON, WF_JSON, "v1.0.1", NOW)
+        self.assertIn("::warning", buf.getvalue())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):                                                 # marker-runs' stdout carries only the ids
+            rh.candidate_run_ids([pages([artifact(3, "rehearsal-v1.0.1-ok", 12, head_repo=999)]), pages([])], "v1.0.1", REPO_JSON, NOW)
+        self.assertEqual(buf.getvalue(), "")
+
+    def test_an_expired_flag_that_is_not_a_bool_fails(self):
+        for bad in (None, "false", 0, 1, "true"):
+            a = artifact(1, "rehearsal-v1.0.1-ok", 10)
+            a["expired"] = bad
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.count([a], [run_obj(10)])
+        a = artifact(1, "rehearsal-v1.0.1-ok", 10)
+        del a["expired"]
+        with self.assertRaises(ValueError):
+            self.count([a], [run_obj(10)])
+
+    def test_a_total_count_that_differs_from_the_artifacts_read_fails(self):
+        one = artifact(1, "rehearsal-v1.0.1-ok", 10)
+        for text in (json.dumps({"total_count": 2, "artifacts": [one]}),                                        # a page lost
+                     json.dumps({"total_count": 0, "artifacts": [one]}),
+                     json.dumps({"total_count": 2, "artifacts": [one]}) + json.dumps({"total_count": 3, "artifacts": [one]})):
+            with self.assertRaises(ValueError, msg=text):
+                self.count(text, [run_obj(10)])
+        self.assertEqual(self.count(json.dumps({"artifacts": [one]}), [run_obj(10)]), (1, 0))                    # no total_count: nothing to compare
+        two = json.dumps({"total_count": 2, "artifacts": [one]}) + json.dumps({"total_count": 2, "artifacts": [artifact(2, "x", 11)]})
+        self.assertEqual(self.count(two, [run_obj(10)]), (1, 0))
+
     def test_unreadable_api_output_fails_and_is_never_no_marker(self):
-        for bad in ("", "   ", "not json", '{"total_count": 0}', '{"artifacts": {}}', '[1, 2]', '{"artifacts": []} trailing'):
+        for bad in ("", "   ", "not json", '{"total_count": 0}', '{"artifacts": {}}', '[1, 2]', '{"artifacts": []} trailing', '{"total_count": "0", "artifacts": []}'):
             with self.assertRaises(ValueError, msg=bad):
                 rh.count_markers([bad, pages([])], {}, REPO_JSON, WF_JSON, "v1.0.1", NOW)
         with self.assertRaises(ValueError):
@@ -817,16 +889,16 @@ class Workflow(unittest.TestCase):
         return [gh_expr_str(s["with"]["name"], ctx) for s in self.job["steps"] if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
 
     def test_the_marker_only_when_the_wall_ran_and_pre_wall_logs_under_another_name(self):
-        base = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.1", "github.run_id": "4242"}
+        base = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.1", "github.run_id": "4242", "github.run_attempt": "2"}
         for wall, outcome, want in (("success", "ok", ["rehearsal-v1.0.1-ok"]), ("failure", "failed", ["rehearsal-v1.0.1-failed"]),
                                     ("cancelled", "failed", ["rehearsal-v1.0.1-failed"]), ("cancelled", "", ["rehearsal-v1.0.1-failed"]),     # finish did not run
-                                    ("skipped", "failed", ["prewall-v1.0.1-4242"]), ("", "failed", ["prewall-v1.0.1-4242"])):
+                                    ("skipped", "failed", ["prewall-v1.0.1-4242-2"]), ("", "failed", ["prewall-v1.0.1-4242-2"])):
             self.assertEqual(self.uploads(dict(base, **{"steps.wall.outcome": wall, "steps.finish.outputs.outcome": outcome})), want, wall)
         for action in ("neutral", "fail", ""):
             self.assertEqual(self.uploads(dict(base, **{"steps.plan.outputs.action": action, "steps.wall.outcome": "skipped"})), [], action)
         pre = self.step("Logs of a failure before the wall")
         self.assertNotIn("rehearsal-", pre["with"]["name"])
-        self.assertIn("${{ github.run_id }}", pre["with"]["name"])
+        self.assertEqual(pre["with"]["name"], "prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}")        # ruling 287
         for s in self.job["steps"]:                                                 # no artifact name but the marker can start with "rehearsal-"
             if "upload-artifact" in s.get("uses", "") and s is not self.step("Logs and evidence"):
                 self.assertFalse(s["with"]["name"].lower().startswith("rehearsal-"), s["name"])
@@ -844,6 +916,7 @@ class Workflow(unittest.TestCase):
         self.assertIn('gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rehearsal-$latest-$s&per_page=100" > "$OUT/api/artifacts-$s.json" || exit 1', run)
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1', run)
         self.assertIn("rehearsal.py marker-runs", run)
+        self.assertIn('--event "$GITHUB_EVENT_NAME"', run)                          # ruling 284: for the wording only, from the env (never ${{ }})
         self.assertIn("--runs-dir", run)
         self.assertNotIn("--jq", run.replace("--jq .tag_name", ""))                 # no filtering in jq: Python decides (ruling 276)
         self.assertNotIn("workflows/rehearsal.yml/runs", run)
@@ -909,12 +982,13 @@ class Nights(unittest.TestCase):
         """One night. `wall`: success | failure | cancelled (the wall step ran) or skipped (a failure before the wall). Returns (plan, colour, uploads)."""
         self.run_id += 1
         texts = [pages([a for a in self.artifacts if a["name"].endswith("-ok")]), pages([a for a in self.artifacts if a["name"].endswith("-failed")])]
-        ok, failed = rh.count_markers(texts, self.runs, REPO_JSON, WF_JSON, "v1.0.1", now)
-        p = rh.plan(rels, "v1.0.1", ok, failed, force, minutes, now_utc=now)
+        ok, failed = rh.count_markers(texts, self.runs, REPO_JSON, WF_JSON, "v1.0.1", now, log=lambda _l: None)
+        p = rh.plan(rels, "v1.0.1", ok, failed, force, minutes, now_utc=now, event="workflow_dispatch" if force else "schedule")
         ran = p["action"] == "rehearse"
         wall_outcome = wall if ran else "skipped"
         passed = ran and wall == "success"
-        ctx = {"steps.plan.outputs.action": p["action"], "steps.plan.outputs.tag": p["tag"], "github.run_id": str(self.run_id), "steps.wall.outcome": wall_outcome,
+        ctx = {"steps.plan.outputs.action": p["action"], "steps.plan.outputs.tag": p["tag"], "github.run_id": str(self.run_id), "github.run_attempt": "1",
+               "steps.wall.outcome": wall_outcome,
                "steps.finish.outputs.outcome": rh.finish_outcome("success" if passed else "failure", p["action"], passed, wall_outcome)}
         up = [gh_expr_str(s["with"]["name"], ctx) for s in self.steps if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
         for i, name in enumerate(up):
@@ -936,13 +1010,13 @@ class Nights(unittest.TestCase):
     def test_a_pre_wall_failure_then_a_rehearsal(self):
         rels = rels_ready(2 * H)
         p, colour, up = self.night(NOW, IN_TIME, rels, wall="skipped")
-        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["prewall-v1.0.1-5001"]))
+        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["prewall-v1.0.1-5001-1"]))
         p, colour, up = self.night(NOW + D, IN_TIME, rels)                             # the prewall artifact is no marker: tried again
         self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
 
     def test_rows_5_6_7_by_the_walls_outcome(self):
         for wall, colour, name in (("success", "green", "rehearsal-v1.0.1-ok"), ("failure", "red", "rehearsal-v1.0.1-failed"),
-                                   ("cancelled", "red", "rehearsal-v1.0.1-failed"), ("skipped", "red", "prewall-v1.0.1-5001")):
+                                   ("cancelled", "red", "rehearsal-v1.0.1-failed"), ("skipped", "red", "prewall-v1.0.1-5001-1")):
             self.setUp()
             p, got, up = self.night(NOW, IN_TIME, rels_ready(10 * D), wall=wall)
             self.assertEqual((p["action"], got, up), ("rehearse", colour, [name]), wall)

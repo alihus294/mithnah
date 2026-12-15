@@ -10,12 +10,13 @@
 # Never a test switch: tools/ci/rehearsal.py starts launcher.exe without flags. No write secret: GITHUB_TOKEN with read permissions only.
 # Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention),
 # written ONLY when the wall step started (ruling 271; a cancelled or timed-out wall step writes -failed). A failure BEFORE the wall (installer download, feed
-# missing or not verifying, no 206) is not a rehearsal: the night is red, its logs go to prewall-<tag>-<run id> (a name no marker lookup matches) and the next
+# missing or not verifying, no 206) is not a rehearsal: the night is red, its logs go to prewall-<tag>-<run id>-<attempt> (no marker lookup matches it); the next
 # night tries again. The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
 # rehearsal.py counts a marker only from a run of THIS repository's rehearsal.yml on the default branch with the event schedule or workflow_dispatch (ruling 276).
 # A rehearsal that ran and failed is never retried by itself: start it by hand with force when the cause is fixed. No marker and ready more than 85 days ago
-# (e.g. an expired marker) is "needs attention" (green, with a warning), not a rerun; "too late tonight" for a release without a marker ready more than 72 h
-# ends red ("not rehearsed for N nights"). The full night x state table is the docstring of rehearsal.plan.
+# (e.g. an expired marker) is "needs attention" (green, with a warning), not a rerun. A run that cannot start in tonight's window, for a release without a
+# marker ready more than 72 h, ends red ("not rehearsed for N nights") at any hour, scheduled or dispatched (rulings 274, 284). The full night x state table
+# is the docstring of rehearsal.plan.
 # First meaningful run: 1.0.1 over 1.0.0. With no usable previous release (the v0.x releases are Electron) the job ends neutral (green, nothing done).
 name: rehearsal
 
@@ -103,7 +104,7 @@ jobs:
           fi
           extra=(); [ "$FORCE" = true ] && extra+=(--force)
           python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --latest "$latest" "${markers[@]}" \
-            --repo-json "$OUT/api/repo.json" --workflow-json "$OUT/api/workflow.json" --runs-dir "$OUT/api/runs" "${extra[@]}" --out "$OUT"
+            --repo-json "$OUT/api/repo.json" --workflow-json "$OUT/api/workflow.json" --runs-dir "$OUT/api/runs" "${extra[@]}" --event "$GITHUB_EVENT_NAME" --out "$OUT"
 
       - name: Previous published installer - downloaded from its real URL, hash checked, installed silently (Mithnah-X-setup.exe /S)
         if: steps.plan.outputs.action == 'rehearse'
@@ -162,7 +163,7 @@ jobs:
         if: always() && steps.plan.outputs.action == 'rehearse' && (steps.wall.outcome == 'skipped' || steps.wall.outcome == '')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}
+          name: prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             rehearsal-out/
             !rehearsal-out/Mithnah-*-setup.exe
