@@ -546,6 +546,8 @@ test_remote_flood failed three times after the event-loop fix 0769883, all on Li
 
 Note on the earlier scan: it missed attempt-1 and cancelled runs (the scan read only the latest attempt of each job and did not list cancelled runs). Checked in this pass: `fin2/flood2/j151092858147.log` (ccd4d15: `phone answers 290`, `pings: 0`, `longestStallMs 31`, `flood: 2 runs, 1 failed, ... 0 sanitizer lines`); `fin2/flood2/j151253690514.log` (najaf attempt 1: `phone answers 289`, `pings: 0`, `longestStallMs 61`, same flood summary); `flood/asan.log` (asan UTC run 13: `phone answers 288`, `pings: 0`, `longestStallMs 19`, `flood: 20 runs, 1 failed, ... 0 sanitizer lines`).
 
+e2e-testhost reconnect.spec.mjs:4, R attempt 1: a lost close frame (server reset after the close), proven by the diagnostic; product fix in 1.0.2
+
 ### Z..N diff stat (ruling 251 item 8)
 
 Command `git diff --stat 959b489 a960827`, exit 0:
@@ -568,3 +570,11 @@ Command `git diff --stat 959b489 a960827`, exit 0:
 ```
 
 The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.json` (`git diff --name-only 959b489 a960827 | grep -v "^docs/\|^tests/\|^tools/"` prints that one line).
+
+## R = be723fe (release 1.0.0), ci run 49478375145 (rulings 289-313)
+
+- CI run 49478375145: all jobs green, except e2e-testhost attempt 1 (job 152315466264), FAIL: `[chromium-mobile] tests/e2e/specs/reconnect.spec.mjs:4 "revoked on the wall"`. `#pair-status` showed «انتهت صلاحية الربط. اربط الهاتف من جديد.» instead of «أُلغي ربط هذا الهاتف»; `1 failed, 52 skipped, 73 passed`.
+- e2e-testhost attempt 2 (job 152353056374): PASS. acceptance: PASS. wine-ten-minutes: PASS.
+- Diagnostic: run 49490450578 at c9d6fca (workflow `diag-revoke.yml`, rulings 297/307-310). 500 instrumented chromium-mobile runs against the real remote-testhost (`--fast`): 499 passed, 1 failed (index 13).
+- Proven cause (critical-reviewer, verdict B PROVEN, ruling 311): the server sent `session.closing{revoked}` and the close frame `88 02 11 33` (code 4403) on an authenticated, open socket (the server's view: connected, 1 connection). 56 µs later it reset the TCP connection (`[R.]`) instead of sending FIN, because Qt 5.15.2 `QWebSocket::close()` closes the socket at once (`qwebsocket_p.cpp:368`) while a 97-byte client frame (a debounced `library.browse`) that arrived 1.35 ms earlier was still unread, so Linux sent RST. The page saw close code 1006, `wasClean=false`, resumed, and got `auth_failed`, so it showed "expired". 498 other captured closes ended with FIN. No unrequested close; not the linger abort.
+- Verdict: R = be723fe counts (rulings 299, 303, 312). Fix: 1.0.2 item five (rulings 301, 305, 314).
