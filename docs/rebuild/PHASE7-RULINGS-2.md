@@ -924,3 +924,12 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 279. **Recommended to the owner:** "Require approval for all outside collaborators" (Settings → Actions → General). It does not block the push.
 280. **Fix round 2 by a critical-builder** (opus/medium), on evidence: the first round missed an explicit note, and B2 was a defect inside the first fix. The re-read is by the same reviewer, from e13de18.
 281. **Order:** fix and tests; rulings; re-read; path check; one push. A third RETURNED with a blocker stops the work and goes to the director. The owner's three items do not block the push; the first real rehearsal needs the default branch and the feed variable.
+
+282. **Marker + force + cannot start = neutral,** with the summary "force was asked, nothing ran tonight".
+283. **Row 12 is red by ruling 274** (no marker, ready more than 72 h, could not start). Force only lifts ruling 272's "not rerun".
+284. **The colour no longer depends on the hour.** No marker + ready more than 72 h + could not start in the window = red, for a schedule or a dispatch, at any hour. The event name changes only the wording.
+285. **Each rejected marker candidate is logged** by the names of the fields that failed, plus one `::warning`.
+286. **An `expired` that is not a bool fails the job.**
+287. **The prewall name carries `run_attempt`.** A `total_count` that differs from the number of artifacts read fails the job. It was verified live that every page repeats the same total.
+288. **These follow-ups land now, not in 1.0.1,** by the same critical-builder. The re-read is from be723fe; this is not a third fix round.
+289. **R = be723fe.** The follow-up is pushed only after every run of ruling 254 on be723fe has finished. 1.0.0 is signed and tagged at be723fe.
