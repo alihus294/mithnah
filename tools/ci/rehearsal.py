@@ -104,7 +104,7 @@ def start_problem(local_minutes):
     armed = max(24 * 60 + WINDOW_START_MIN, begin + STAGE_WAIT_S // 60)       # the latest the wall can arm: staging done, window open
     if armed >= 24 * 60 + WINDOW_END_MIN:
         return "started at %02d:%02d local: too late tonight, the wall could not arm before the window closes at 03:30" % divmod(m, 60)
-    if armed + APPLY_WAIT_S // 60 > begin + WALL_STEP_TIMEOUT_MIN:
+    if armed + APPLY_WAIT_S // 60 > t + WALL_STEP_TIMEOUT_MIN:         # the wall step may start as early as the plan itself: the shortest time it has
         return "started at %02d:%02d local: too late tonight, the wall step's %d min timeout would end before the apply is judged" % (divmod(m, 60) + (WALL_STEP_TIMEOUT_MIN,))
     return None
 

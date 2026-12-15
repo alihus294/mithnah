@@ -115,7 +115,7 @@ jobs:
         timeout-minutes: 5
         run: python tools/ci/rehearsal.py seed --profile "content/profiles/$PROFILE.json" --out "$OUT"
 
-      - name: The real feed, one range request to the real asset URL, a true prefix of the package as the .part file the wall resumes
+      - name: The real feed, range requests to the real asset URL (a true prefix of the package as the .part file the wall resumes, and a 16-byte probe at its end)
         if: steps.plan.outputs.action == 'rehearse'
         shell: bash
         timeout-minutes: 10
@@ -153,7 +153,7 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
-      - name: A release published without its feed is a failure (after the evidence is kept)
+      - name: A release published without its feed is a failure (the step summary says why; no marker is written)
         if: always() && steps.plan.outputs.action == 'fail'
         shell: bash
         timeout-minutes: 1
