@@ -617,7 +617,8 @@ def cmd_marker_runs(args):
         ids = candidate_run_ids([_read(a) for a in args.artifacts or []], args.latest, _load(args.repo_json), datetime.datetime.now(datetime.timezone.utc))
     except (OSError, ValueError) as e:
         raise SystemExit("marker lookup: %s" % e)
-    print("\n".join(str(i) for i in ids))
+    if ids:             # nothing at all when there is no candidate (not an empty line)
+        print("\n".join(str(i) for i in ids))
     return 0
 
 

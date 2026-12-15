@@ -345,6 +345,10 @@ class MarkerFilter(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--latest", "v1.0.1", "--artifacts", ok, "--artifacts", failed]), 0)
             self.assertEqual(buf.getvalue().split(), ["10"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--latest", "v1.0.1", "--artifacts", failed, "--artifacts", failed]), 0)
+            self.assertEqual(buf.getvalue(), "")                                           # no candidate: no line at all
             args = ["plan", "--releases", rels, "--latest", "v1.0.1", "--repo-json", repo, "--workflow-json", wf, "--runs-dir", os.path.join(d, "runs"),
                     "--artifacts", ok, "--artifacts", failed, "--out", d]
             with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
@@ -844,6 +848,9 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("--jq", run.replace("--jq .tag_name", ""))                 # no filtering in jq: Python decides (ruling 276)
         self.assertNotIn("workflows/rehearsal.yml/runs", run)
         self.assertLess(run.index("marker-runs"), run.index("actions/runs/$id"))
+        # on the Windows runner Python prints CR LF: the CR is stripped before the ids are checked as digits (else every night fails "unusable run id")
+        self.assertIn("ids=\"${ids//$'\\r'/}\"", run)
+        self.assertLess(run.index("ids=\"${ids//"), run.index('case "$id" in'))
         for line in run.splitlines():
             if re.search(r"\bgh api\b", line) and "releases/latest" not in line and "api()" not in line:
                 self.assertIn("|| exit 1", line, line)

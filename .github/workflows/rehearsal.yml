@@ -95,6 +95,7 @@ jobs:
             done
             # One actions/runs/<id> per candidate (the event and the workflow path are only there). A command substitution does not inherit errexit: explicit exits.
             ids="$(python tools/ci/rehearsal.py marker-runs --repo-json "$OUT/api/repo.json" --latest "$latest" "${markers[@]}")" || exit 1
+            ids="${ids//$'\r'/}"      # Python's text-mode stdout on Windows ends each line with CR LF; command substitution strips only the LF
             for id in $ids; do
               case "$id" in *[!0-9]*) echo "::error title=markers::unusable run id '$id'"; exit 1;; esac
               gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1
