@@ -790,3 +790,51 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
 242. **Rehearsal, the gate before any mosque is told:** on the Windows runner, the published release build of 1.0.0 is installed. Then 1.0.1 (the first update, carrying ruling 231's list) is published the same way, and the wall updates itself from the real feed, checks the signature and reports healthy. Until then, 1.0.0 is for USB install only.
 
 243. **Order:** N and the contention fix; soak B; runner; FINAL on N. Part B comes after FINAL's verdict and before publishing; it changes no source, so the release SHA stays N.
+
+244. **N = a960827 needs no golden commit.** The onboarding golden shows only the first 10 tiles, and none of them changed. The names evidence is the generated list, not a unit test. `tools/content/build-region-places.py` reproduces `content/profiles/ahsa.json` byte for byte: 37 own places, 0 proposed, 4 distinct. The release gate `tools/ci/check_region_profile.py proposed ahsa` passes (release.yml:62). The old spellings stay searchable as alternative spellings.
+
+245. **Soak B attempt 2 (run 49243716228) failed on the test phone, not the product.** The scripted phone answers pings only while it reads, so the server's 30 s ping rule dropped it at minute 2 (WinError 10053). Fix, tests only:
+     - the soak phone drains between cycles;
+     - a dropped connection is resumed with the device token at most 3 times, each one logged; a 4th fails;
+     - offline unit tests, which also reproduce the failure;
+     - an idle-phone test against the real remote-testhost.
+
+246. **S = a tests-only commit on top of N is the release SHA.** A new 5 h soak B runs on S. Soak A from Y and the cold pass from Z carry over. Rulings 87/140 are re-read from S's acceptance run. The table gives the N..S diff stat.
+
+247. **Soak B attempt 2 is supplementary evidence only**, worded "real wall under launcher 5 h with a paired phone but no phone traffic after minute 2": 0 kills, 0 restarts, ws +1.49 MB, handles flat. The soak B row stays open until S.
+
+248. **Order:** fix, R-3, push S, ci green, soak B, the runner's single pass, FINAL. If soak B fails a third time for any reason, the log comes to the director before another fix.
+
+249. **S may touch ci.yml only with the single idle-phone step** (e2e-testhost, `timeout-minutes: 5`). The step must run and pass, never skip. The runner quotes the hunk. The first push hung 44 min because `phone.recv` let pings faster than its wait (testhost `--fast`) hold it open. Fixed in 479fb40: recv keeps its own deadline across pings, with a regression test.
+
+250. **test_remote_flood:** each single, non-recurring failure in this phase is listed in one place. FINAL rules whether "test cliff under load" is accepted or the test goes on the first-update list for hardening.
+
+251. **FINAL accepted; the rebuild is done at S = 479fb40.**
+     - Results:
+       - S ci run 49350366376: green.
+       - Soak B run 49366003357: 299 cycles, 4784/4784 phone commands, 0 resumes, 0 kills/restarts, ws +0.47 MB.
+       - All three proofs hold; ruling 72 also passes at S on its own (-477 ms).
+       - The gap list is closed apart from ruling 216's items.
+       - The 12 findings are document corrections and do not move S.
+     - test_remote_flood: the three post-0769883 failures are all on Linux, with one signature (the non-readers never authenticated, pings 0). "Test cliff under load" is accepted as consistent, not proven. Hardening the test goes on the first-update list.
+     - City search measured 1078 ms (ruling 126 asked that more than 250 ms move off the UI thread). It is accepted for 1.0.0: once per run, on an operator action, inside the 2 s rollover allowance. "Load the city list off the UI thread" goes on the first-update list.
+     - "Not shown" stays "not shown". Under Wine the launcher and app ran 10 minutes, with the phone, the splash and the healthy signal not observed. No document claims more about Windows 7 than that, plus the build rules and the import audit.
+     - OWNER-HANDOVER lists what blocks publishing, in order:
+       1. the five missing villages (not blocking);
+       2. keys A and B (blocking);
+       3. feed location and repository visibility (blocking for online update only);
+       4. source-offer wording (blocking);
+       5. the religious review (the owner decides);
+       6. the ruling 242 rehearsal (1.0.0 is USB-only until then).
+     - The first-update list for 1.0.1 has six items:
+       1. relative data dir rejection;
+       2. contention test in CI;
+       3. USB wording near prayer time;
+       4. logging of wait decisions;
+       5. flood test hardening;
+       6. city list off the UI thread.
+     - Review record:
+       - The R-3 continued reads of rulings 224, 229, 236, 245 and 248 were given in session and have no file in phase7/.
+       - The font test of rulings 206/210/213 is test_font_walk, which passed at S on every system.
+       - The UI polish df09821..15e967d was accepted visually per ruling 210.
+     - Part B (rulings 238-243) follows the owner's yes and changes no source.
