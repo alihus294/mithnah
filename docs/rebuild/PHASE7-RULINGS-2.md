@@ -872,3 +872,25 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      5. 1.0.2: F7-B continued (critical-builder) for the launcher item, reviewed by CR-1 continued; 7-INT continued (critical-builder) for the other three, reviewed by CR-2 continued. Then `ci`, acceptance, soak B once, sign, publish, and the rehearsal again.
 
 258. **Until the first rehearsal passes,** the guide and the handover page keep "online update is not yet proven; update by USB". DOC removes it only on the director's ruling after step 4.
+
+259. **Rehearsal: option D, with the runner set to the wall's real zone.** No clock is touched and no time file is seeded.
+     - `tzutil` sets Riyadh's zone, so OS and config agree.
+     - The workflow is scheduled for about 00:30 Riyadh (21:30 UTC), plus manual dispatch. The wall idles until its 02:00–03:30 window, inside the 6 h limit.
+     - At start, the job ends neutral if no newer published release exists than the last one rehearsed.
+     - A and B are rejected. C is rejected for this job only.
+260. **Seeding allowed:** only what an operator would have done: config.json with onboarding completed and the profile's defaults, plus firewall=ok.
+261. **The job shows, from logs of the shipped exe and launcher:**
+     - the real installer download and install;
+     - the feed and its signature accepted;
+     - the package staged;
+     - "armed … (window): exit 75" inside the window;
+     - the apply, the trial, healthy and the new version;
+     - config unchanged.
+     The silent wait is fixed by 1.0.2.
+262. **Resume:** proven from a pre-placed true prefix .part (labelled as such), plus one range request to the asset URL with status and headers recorded. A mid-download cut on the real feed is "not shown".
+263. **The operator's "install now"** is not part of the rehearsal: "not shown on the real feed".
+264. **Sequence as in ruling 257.**
+     - The feed variable is set on the owner's yes.
+     - The first rehearsal is 1.0.1 against 1.0.0, the night after 1.0.1 is published.
+     - P builds the workflow, and R-3 continued reads it with dd9fb60 and 65ffe08.
+     - No "armed" by 03:30 is a failure to investigate, not a rerun.
