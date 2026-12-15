@@ -968,5 +968,21 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
        - the server sent session.closing{revoked} and the close frame 88 02 11 33 (4403) on an authenticated, open socket (the server's own view: connected, 1 connection);
        - 56 µs later the server's TCP reset ([R.]) instead of a FIN, because Qt 5.15.2 QWebSocket::close() closes the socket at once (qwebsocket_p.cpp:368) while the client's debounced library.browse frame (97 bytes, which arrived 1.35 ms earlier) was still unread, so Linux sent RST;
        - the page reported 1006 / wasClean false, resumed, and got auth_failed ("expired").
-     - The 498 other captured closes ended in FIN. No unrequested close.
+     - The other 498 captured closes ended in FIN (the capture stopped before the close of the last passing run, so 499 runs have a captured close). No unrequested close.
      - **R = be723fe counts.** The fix is ruling 301(ii) (the server completes the close handshake) plus 305, in 1.0.2.
+
+312. **The hold of ruling 296 is lifted.** R = be723fe is the 1.0.0 release SHA.
+313. **Docs on top of rebuild:**
+     - FINAL-TABLE gets both e2e attempts, the diagnostic and the ruling 250 entry;
+     - RESIDUAL-RISKS gets the two known issues of ruling 306, marked fixed in 1.0.2.
+     The tag stays on be723fe, and the 1.0.0 release notes carry the two known issues in one line each.
+314. **1.0.2 item five in scope:**
+     - (ii) the server sends the close frame, keeps reading and discarding until the client's close or a short linger, then disconnects, for every close code;
+     - (i) the page treats a received closingReason or authReplyErr as authoritative on 1006;
+     - the regression test makes the race deterministic (a client frame in flight at the close).
+     Ruling 302 stands for 1.0.1.
+315. **1.0.0 waits on the owner only:**
+     - sign;
+     - set MITHNAH_UPDATE_FEED_URL;
+     - tag be723fe;
+     - before the first rehearsal, make rebuild the default branch and set the outside-collaborator approval.
