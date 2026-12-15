@@ -838,3 +838,37 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
        - The font test of rulings 206/210/213 is test_font_walk, which passed at S on every system.
        - The UI polish df09821..15e967d was accepted visually per ruling 210.
      - Part B (rulings 238-243) follows the owner's yes and changes no source.
+
+## Part B (2026-12-15)
+
+252. **Keys and visibility: done.**
+     - The owner said yes. Keys A and B were generated with `tools/update/keygen.py` on the owner's machine, outside any git tree. The public keys are the repository variables `MITHNAH_UPDATE_PUBKEY_A`/`_B`, read by `release.yml`, and no secret was created.
+     - The repository is public, by the owner's choice.
+     - Before the switch, a scan of the full history found no tokens or private keys beyond the two intentional test keys, which the release gate rejects.
+     - Follow-up: the owner confirms that `key-b.key` is gone from the disk and that both sticks were read back once. The DOC key page carries this as a checklist.
+
+253. **Feed URL:** the variable `MITHNAH_UPDATE_FEED_URL` = `https://github.com/alihus294/mithnah/releases/latest/download/latest.json`. The signature is the same URL plus `.sig`.
+     - Package URLs inside the feed point at the versioned tag, never at `latest`.
+     - All files are attached to the draft before it is published.
+     - A feed whose signature does not match is "try again at the next check" and counts towards no back-off. P confirms this from the code.
+     - The URL is built into every wall: never rename or delete the repository or the account without first shipping an update that carries the new URL.
+     - Redirects and range requests are proven by the rehearsal.
+
+254. **1.0.0 is R = S + docs + `release.yml` + the one version line.** R needs full green `ci`, acceptance, wine and e2e. Soaks and reviews carry over from S, with the S..R diff stat in `FINAL-TABLE.md`.
+
+255. **Minimal 1.0.1 first.**
+     - 1.0.1 = the version bump, the contention test in `ci.yml`, and the flood test hardening.
+     - 1.0.2 = the four product items: relative data dir, USB wording near prayer time, logging of wait decisions, city list off the UI thread.
+     - Publishing 1.0.2 repeats the rehearsal, with one wall going 1.0.1 → 1.0.2 by delta and one going 1.0.0 → 1.0.2 by the full package.
+     - This amends ruling 242.
+
+256. **Rehearsal job (P):** it runs on release published, on the Windows runner. It installs the previous published installer from its real URL. The wall then finds, downloads, verifies, arms, applies and reports healthy on the new version, with no test switch. The job quotes the log lines for each step, and the resume after one deliberate interruption. P first states when the real quiet window is and whether the job fits the runner's limit. If it does not fit, the options come to the director. No test switch is ever added to the shipped exe.
+
+257. **Order:**
+     1. P (`release.yml`, version, rehearsal job) and DOC (key page, operator-guide stick advice, handover lines), read by R-3 continued.
+     2. `ci` green on R; the owner signs; publish 1.0.0, USB-only.
+     3. The two 1.0.1 items; R-3; `ci`; sign; publish 1.0.1.
+     4. The rehearsal; its result goes to the director.
+     5. 1.0.2: F7-B continued (critical-builder) for the launcher item, reviewed by CR-1 continued; 7-INT continued (critical-builder) for the other three, reviewed by CR-2 continued. Then `ci`, acceptance, soak B once, sign, publish, and the rehearsal again.
+
+258. **Until the first rehearsal passes,** the guide and the handover page keep "online update is not yet proven; update by USB". DOC removes it only on the director's ruling after step 4.
