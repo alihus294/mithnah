@@ -578,3 +578,19 @@ The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.j
 - Diagnostic: run 49490450578 at c9d6fca (workflow `diag-revoke.yml`, rulings 297/307-310). 500 instrumented chromium-mobile runs against the real remote-testhost (`--fast`): 499 passed, 1 failed (index 13).
 - Proven cause (critical-reviewer, verdict B PROVEN, ruling 311): the server sent `session.closing{revoked}` and the close frame `88 02 11 33` (code 4403) on an authenticated, open socket (the server's view: connected, 1 connection). 56 µs later it reset the TCP connection (`[R.]`) instead of sending FIN, because Qt 5.15.2 `QWebSocket::close()` closes the socket at once (`qwebsocket_p.cpp:368`) while a 97-byte client frame (a debounced `library.browse`) that arrived 1.35 ms earlier was still unread, so Linux sent RST. The page saw close code 1006, `wasClean=false`, resumed, and got `auth_failed`, so it showed "expired". The other 498 captured closes ended with FIN (the capture ended before the last passing run's close, so 499 runs have a captured close). No unrequested close; not the linger abort.
 - Verdict: R = be723fe counts (rulings 299, 303, 312). Fix: 1.0.2 item five (rulings 301, 305, 314).
+
+## R2 = 4312785 (release 1.0.0 after the keyed-build test fix, rulings 316-330)
+
+- Release run 49562409310 for tag v1.0.0 at be723fe FAILED: ctest #112 test_update_package. `productionKeysEmptyByDefault` asserted an empty trusted-key list, but the release build compiles in the owner's public keys. The product was right (ruling 14); the test was wrong for a keyed build. No draft release and no assets were created.
+- Fix: tests/CI only (rulings 317, 318, 323, 327):
+  - the test branches at compile time; a keyed build must trust exactly slots A then B and refuse a test-key package with kBadSignature;
+  - a new ci job `keyed-release-config` builds the release configuration with a fresh throwaway key pair and the feed on `feed.invalid`;
+  - release.yml checks the keyed marker and requires the generated key header to equal the repository variables.
+- ci run 49570224242 at cbdcd02: all green. The keyed job printed `MITHNAH-KEYED-BRANCH: keyed`.
+- ci run 49587536374 at 4312785 (R2): all green, including acceptance, wine-ten-minutes, wine-installer, e2e-testhost and keyed-release-config.
+- be723fe..R2 diff stat: 16 files, +963 / -102. All are in docs/, tests/, tools/ci and .github; no shipped file changed:
+  - .github/workflows: ci.yml, diag-revoke.yml, rehearsal.yml, release.yml;
+  - docs/rebuild: PHASE7-RULINGS-2.md, RESIDUAL-RISKS.md, phase7/FINAL-TABLE.md;
+  - tests: diag/request-revoke.txt, e2e/diag/*, unit/update/CMakeLists.txt, unit/update/test_update_package.cpp;
+  - tools/ci: rehearsal.py, test/test_check_release_feed.py, test/test_rehearsal.py.
+- Tag v1.0.0 moved from be723fe to 4312785 with the owner's yes (ruling 321).
