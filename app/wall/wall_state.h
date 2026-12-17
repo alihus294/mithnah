@@ -76,7 +76,7 @@ struct WallState {
 
     // footer
     PrayerAvailability prayers = PrayerAvailability::Available;
-    QVector<PrayerCell> cells;    ///< fajr, sunrise, dhuhr, maghrib, midnight (the widget drops sunrise when narrow); empty unless Available
+    QVector<PrayerCell> cells;    ///< fajr, sunrise, dhuhr, maghrib, midnight (all five are shown at every width); empty unless Available
 
     // event strip
     bool hasEvent = false;

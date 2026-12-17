@@ -1,5 +1,5 @@
 // The prayer cards read from the right, as Arabic does (the old app's grid is dir="rtl"): fajr is the rightmost card and the night (الليل) the
-// leftmost, with sunrise in between on a wide screen. The "next prayer" highlight must follow its own prayer to its new place.
+// leftmost, with sunrise in between on every screen (B11). The "next prayer" highlight must follow its own prayer to its new place.
 #include <QImage>
 #include <QPainter>
 #include <QtTest>
@@ -26,9 +26,10 @@ private slots:
     void fajrIsOnTheRightAndTheNightOnTheLeft_data() {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<int>("cells");
-        QTest::newRow("narrow, 4 cards") << QSize(1280, 720) << 4;
-        QTest::newRow("narrow 1366") << QSize(1366, 768) << 4;
-        QTest::newRow("wide, 5 cards") << QSize(1920, 1080) << 5;
+        QTest::newRow("1280x720, 5 cards") << QSize(1280, 720) << 5;
+        QTest::newRow("1366x768, 5 cards") << QSize(1366, 768) << 5;
+        QTest::newRow("1024x768, 5 cards") << QSize(1024, 768) << 5;
+        QTest::newRow("1920x1080, 5 cards") << QSize(1920, 1080) << 5;
     }
     void fajrIsOnTheRightAndTheNightOnTheLeft() {
         QFETCH(QSize, size);
@@ -38,14 +39,12 @@ private slots:
         const WallState s = computeWall(ctx, walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;   // before dhuhr
         const WallLayout L = computeLayout(layoutInputFor(s, size, 1.25, false, false));
         QCOMPARE(L.cells.size(), cells);
-        // the cards the painter shows, in order (a narrow screen drops sunrise)
-        QVector<PrayerCell> shown;
-        for (const PrayerCell& c : s.cells)
-            if (!(L.narrow && c.key == QLatin1String("sunrise"))) shown.push_back(c);
+        // the cards the painter shows, in order: all five at every width (B11)
+        const QVector<PrayerCell>& shown = s.cells;
         QCOMPARE(shown.size(), cells);
         QCOMPARE(shown.first().key, QStringLiteral("fajr"));
         QCOMPARE(shown.last().key, QStringLiteral("midnight"));
-        if (cells == 5) QCOMPARE(shown[1].key, QStringLiteral("sunrise"));
+        QCOMPARE(shown[1].key, QStringLiteral("sunrise"));
         // geometry: x decreases with the cell index
         for (int i = 0; i + 1 < cells; ++i) QVERIFY(L.cells[i].center().x() > L.cells[i + 1].center().x());
 
@@ -73,9 +72,9 @@ private slots:
             }
         }
         QCOMPARE(brightest, nextIndex);
-        // and it is in the right place: dhuhr is third from the right on a wide screen with sunrise, second on a narrow one
+        // and it is in the right place: dhuhr is third from the right (fajr, sunrise, dhuhr), at every width
         QCOMPARE(shown[nextIndex].key, QStringLiteral("dhuhr"));
-        QCOMPARE(nextIndex, cells == 5 ? 2 : 1);
+        QCOMPARE(nextIndex, 2);
     }
 };
 

@@ -43,10 +43,6 @@ MarqueeDirection marqueeDirection(const QString& text);
 /// clamp(14, round(len / 3), 60) seconds for one pass.
 int marqueeSeconds(int length);
 
-/// The old JS breakpoint: below this window width the prayer row drops sunrise.
-inline constexpr int kNarrowBelowPx = 1440;
-bool isNarrow(int windowWidth);
-
 /// Burn-in protection: the clock zone shifts by up to +-8 design px, a function of the minute (x: period 300 s, y: period 420 s), so the
 /// same pixels do not carry the same ink all day. Pure in the instant.
 inline constexpr int kDriftAmplitude = 8;

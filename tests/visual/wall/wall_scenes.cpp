@@ -82,6 +82,12 @@ QVector<Scene> extraScenes() {
         s.goldenSize = QSize(1280, 720);
         out.push_back(s);
     }
+    {   // B11: all five prayer cells on a 1366x768 panel (this width used to drop sunrise); maghrib is the highlighted next one
+        const config::Config cfg = walltest::najafConfig();
+        Scene s = scene(QStringLiteral("five-cells"), cfg, baghdadUtc(2027, 3, 15, 14, 30));
+        s.goldenSize = QSize(1366, 768);
+        out.push_back(s);
+    }
     return out;
 }
 

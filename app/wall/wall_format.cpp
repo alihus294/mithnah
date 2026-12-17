@@ -86,8 +86,6 @@ int marqueeSeconds(int length) {
     return std::max(14, std::min(60, s));
 }
 
-bool isNarrow(int windowWidth) { return windowWidth < kNarrowBelowPx; }
-
 QPoint burnInDrift(common::UtcMs utc) {
     const std::int64_t minute = common::floorDiv(utc.ms, common::kMsPerMinute);
     const double t = static_cast<double>(minute) * 60.0;   // seconds, whole minutes
