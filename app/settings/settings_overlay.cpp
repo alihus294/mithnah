@@ -40,6 +40,13 @@ Str tabLabel(Tab t) {
 
 bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
 
+// What «نعم» says when the clock still carries a warning after it (M-G5 Phase 0): the date older than this build first, then the zone.
+QString stillText(unsigned warnings) {
+    if (warnings & time::kTimeWarningBeforeBuild) return str(Str::TimeStillOld);
+    if (warnings & time::kTimeWarningOsOffsetDisagrees) return str(Str::TimeStillZone);
+    return str(Str::TimeStillWarn);
+}
+
 }  // namespace
 
 const shell::KeyMap& SettingsOverlay::helpKeys() {
@@ -518,7 +525,13 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         scroll_ = std::numeric_limits<int>::max() / 2;      // the steps are under the buttons: scroll to the last one (clamped when painted)
         update();
     } else if (rowId == QLatin1String("time.confirm")) {
-        report(model_.acknowledgeClock(), str(Str::TimeConfirmedToast));
+        const common::Status s = model_.acknowledgeClock();   // refreshes the clock (SettingsModel::acknowledgeClock)
+        if (!s.ok() || !model_.clockSuspect()) {
+            report(s, str(Str::TimeConfirmedToast));
+        } else {
+            postInfo(QStringLiteral("settings.info"), stillText(model_.clockView()->warnings));   // a warning stays: never «تم تأكيد»
+            update();
+        }
     } else if (rowId == QLatin1String("update.action")) {
         const UpdateStatus us = hub_->update()->status();
         if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();

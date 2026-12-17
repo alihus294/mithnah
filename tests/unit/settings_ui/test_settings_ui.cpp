@@ -1480,6 +1480,44 @@ private slots:
         QVERIFY(f.win().toasts()->isShowing());
     }
 
+    // M-G5 Phase 0: «نعم» never says «تم تأكيد التاريخ والوقت» while the warning is still there after it; it says what is still wrong.
+    void timeTabYesNeverSaysConfirmedWhileTheWarningStays() {
+        struct Case {
+            const char* name;
+            int osOffsetSeconds;            // Windows' offset; the mosque's zone is Asia/Baghdad (+3)
+            common::UtcMs buildTime;
+            unsigned warning;               // the bit that stays after «نعم»
+            Str expected;
+        };
+        const Case cases[] = {
+            // (a) Windows says +0 while the zone says +3: the zone disagrees, and «نعم» cannot change that
+            {"zone", 0, utcAt(2025, 1, 1, 0, 0), time::kTimeWarningOsOffsetDisagrees, Str::TimeStillZone},
+            // (b) the PC's date is older than this build (the fixture's clock is 2025-10-09): no «نعم» can make it right
+            {"beforeBuild", 10800, utcAt(2026, 1, 1, 0, 0), time::kTimeWarningBeforeBuild, Str::TimeStillOld},
+        };
+        for (const Case& c : cases) {
+            SettingsFixture f;
+            f.startSettings();
+            f.clock.setOsOffsetSeconds(c.osOffsetSeconds);
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), c.buildTime, store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            QVERIFY2(s->model()->clockSuspect(), c.name);
+            QVERIFY2(s->model()->clockView()->warnings & c.warning, c.name);
+            QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+            f.key(Qt::Key_Left);                                       // the deliberate move to «نعم»
+            QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+            f.key(Qt::Key_Return);
+            QVERIFY2(s->model()->clockView()->warnings & c.warning, c.name);   // the warning is still there after «نعم»
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY2(t, c.name);
+            QVERIFY2(t->title != str(Str::TimeConfirmedToast), qPrintable(QString::fromLatin1(c.name) + QLatin1String(": ") + t->title));
+            QCOMPARE(t->title, str(c.expected));
+        }
+    }
+
     // ---- ruling 151: a suspect clock asks "no" first ----------------------------------------------------------------------------------
 
     void aSuspectClockStartsOnTheNoButtonAndEnterNeverConfirmsTheClock() {
