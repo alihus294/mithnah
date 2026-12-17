@@ -8,8 +8,8 @@
 //                              integration.cpp); it lifts the back-off
 //   arming                     once a minute: something staged, not stopped, update.auto on (or the operator asked), at most once per night
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
-//                              exit 75. Never without a launcher to apply it, never beside another wall. A Wait verdict is logged once
-//                              per version, trigger and reason (ruling 231c)
+//                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
+//                              each time the reason changes (rulings 231c, 432, 433)
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
 //
 // Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
@@ -63,6 +63,9 @@ struct UpdateDeps {
     std::function<std::optional<update::QuietInputs>()> quietNow;
     const update::ActivityView* activity = nullptr;
     std::function<bool()> mayExit;            ///< a launcher supervises this app and it is not beside another wall
+    /// What holds the screen when mayExit() says no (an overlay's id, "slideshow", "consent_prompt"); empty when nothing does (no launcher,
+    /// beside another wall). Only for the log line of ruling 432; null: no such line.
+    std::function<QString()> screenHolder;
     std::function<void(int)> exit;            ///< MainWindow::quitNow
     /// Runs `work` off the UI thread; null: one worker thread of this object. Tests run it inline.
     std::function<void(std::function<void()> work)> runAsync;
@@ -127,6 +130,7 @@ private:
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
     void restartIfDue();
+    void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
     void readStaged();
     void setPhase(settings::UpdateStatus::Phase phase, const std::string& error = std::string());
@@ -148,7 +152,9 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
-    QString lastWait_;            ///< ruling 231c: the last "waiting" line written (version, trigger, reason); a repeat is not written again
+    QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
+    bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
+    std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night
     std::atomic<bool> cancel_{false};
     QThreadPool pool_;
 };

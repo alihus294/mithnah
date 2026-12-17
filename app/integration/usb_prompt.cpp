@@ -1,5 +1,6 @@
 #include "integration/usb_prompt.h"
 
+#include <QCoreApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -28,6 +29,7 @@ UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body,
     setMouseTracking(true);   // a mouse movement over the card is input for the idle time too (the manager's application filter sees it)
     steady_.start();
     shownAtMs_ = nowMs();
+    qApp->installEventFilter(this);   // removed with this object
 }
 
 void UsbPrompt::setGuardClock(std::function<qint64()> nowMs) {
@@ -51,10 +53,21 @@ void UsbPrompt::answerNo() {
 
 bool UsbPrompt::handleKey(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
-        answerYes();
+        // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never does.
+        if (!e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
         return true;
     }
     return true;   // every other key stays here (Esc goes through requestClose); the manager counts it as input all the same
+}
+
+bool UsbPrompt::eventFilter(QObject*, QEvent* event) {
+    if (event->type() != QEvent::KeyRelease || !enterDown_) return false;
+    auto* k = static_cast<QKeyEvent*>(event);
+    if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) && !k->isAutoRepeat()) {
+        enterDown_ = false;
+        answerYes();
+    }
+    return false;
 }
 
 // Esc, the «لا» button and the idle close (rulings 373, 374) all come here: "no", exactly once.
@@ -80,9 +93,9 @@ void UsbPrompt::mousePressEvent(QMouseEvent* e) {
 
 UsbPrompt::Layout UsbPrompt::computeLayout() const {
     // The design width first; when the card would not fit the window (a 720p screen with the largest text), a wider card wraps fewer lines,
-    // then tighter spacing. The buttons and the key names under them must always be on the screen.
+    // then the whole window's width with tighter spacing. The buttons and the key names under them must always be on the screen.
     Layout l;
-    for (const auto& step : {std::make_pair(1300, 1.0), std::make_pair(1800, 1.0), std::make_pair(1800, 0.5)}) {
+    for (const auto& step : {std::make_pair(1300, 1.0), std::make_pair(1800, 1.0), std::make_pair(2400, 0.5), std::make_pair(2400, 0.25)}) {
         l = layoutFor(step.first, step.second);
         if (l.card.height() <= height()) break;
     }
@@ -110,7 +123,7 @@ UsbPrompt::Layout UsbPrompt::layoutFor(int cardDesignW, double spacing) const {
     };
     place(&l.title, title_, theme::type::kTitle, pal.textPrimary, pad);
     place(&l.body, body_, theme::type::kBody, pal.textSecondary, pad / 2);
-    place(&l.notice, closingNotice(), theme::type::kSmall, pal.textMuted, pad);
+    place(&l.notice, closingNotice(), theme::type::kBody, pal.textSecondary, pad);   // ruling 434: body size, not muted
     const int bh = static_cast<int>(m.px(110));
     const int bw = (inner - pad) / 2;
     // right to left: «نعم» first, at the right (as the place confirmation)
@@ -145,7 +158,7 @@ void UsbPrompt::paintEvent(QPaintEvent*) {
     };
     shell::drawTextBlock(&p, title_, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title));
     shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(l.body));
-    shell::drawTextBlock(&p, closingNotice(), st(theme::type::kSmall, pal.textMuted), QRectF(l.notice));
+    shell::drawTextBlock(&p, closingNotice(), st(theme::type::kBody, pal.textSecondary), QRectF(l.notice));
     auto button = [&](const QRect& r, const QString& label, bool primary) {
         p.setPen(QPen(primary ? pal.accentBright : pal.hairline, primary ? 4 : 2));
         p.setBrush(primary ? pal.primaryDeep : pal.bgSurface);   // the light text stays readable on both

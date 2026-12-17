@@ -31,6 +31,13 @@ struct Sticks {
 
 UsbPrompt* prompt(App& a) { return qobject_cast<UsbPrompt*>(a.win().overlays()->top()); }
 
+/// Ruling 435: an Enter counts only a second after the card appeared; the test's clock is put past that second at once.
+void pastTheGuard(UsbPrompt* p) {
+    auto t = std::make_shared<qint64>(0);
+    p->setGuardClock([t] { return *t; });
+    *t = UsbPrompt::kClickGuardMs;
+}
+
 void key(App& a, Qt::Key k) { QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &a.win(), k); }
 
 QMap<QString, QByteArray> stickFiles(const QString& dir) {
@@ -93,6 +100,7 @@ private slots:
         const auto before = stickFiles(stick.path());
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
         key(a, enter ? Qt::Key_Return : Qt::Key_Escape);   // to whatever has the focus, as a real key would go
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), enter ? security::PinState::NotSet : security::PinState::Set);
@@ -293,6 +301,7 @@ private slots:
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
         key(a, Qt::Key_Return);
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
@@ -333,6 +342,7 @@ private slots:
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
         QVERIFY(prompt(a)->title().contains(QStringLiteral("99.0.0")));
+        pastTheGuard(prompt(a));
         key(a, enter ? Qt::Key_Return : Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
         using P = settings::UpdateStatus::Phase;
@@ -458,6 +468,69 @@ private slots:
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), false);
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+    /// Ruling 435: Enter answers on its release, after a fresh press that came a second or more after the card appeared; auto-repeat never
+    /// answers. An Enter held through the first question's answer therefore never answers the second one, and neither does a quick press
+    /// in the second's first second. Esc stays immediate.
+    void aHeldEnterDoesNotAnswerTheNextQuestion() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        const QByteArray exe("new mithnah.exe");
+        const QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
+        update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), m, {{QStringLiteral("app/mithnah.exe"), exe}});
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        auto send = [&](QEvent::Type type, bool autoRepeat) {
+            QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : &a.win();
+            QKeyEvent e(type, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), autoRepeat);
+            QApplication::sendEvent(target, &e);
+        };
+        auto answers = std::make_shared<QList<bool>>();
+        *s.roots << stick.path();
+        // the first question: the PIN marker
+        QTRY_VERIFY(prompt(a));
+        QPointer<UsbPrompt> first = prompt(a);
+        QVERIFY(first->title() == strings::usbResetTitle());
+        connect(first.data(), &UsbPrompt::answered, this, [answers](bool yes) { answers->append(yes); });
+        pastTheGuard(first);
+        send(QEvent::KeyPress, false);   // the key goes down ...
+        for (int i = 0; i < 5; ++i) {     // ... and is held: auto-repeat
+            send(QEvent::KeyRelease, true);
+            send(QEvent::KeyPress, true);
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(first);
+        QVERIFY(answers->isEmpty());     // nothing until it is let go
+        send(QEvent::KeyRelease, false);
+        QCOMPARE(*answers, QList<bool>{true});
+        QTRY_COMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        // the second question: the package. The same Enter pressed again at once, and held, then let go
+        QTRY_VERIFY(prompt(a) && prompt(a)->title().contains(QStringLiteral("99.0.0")));
+        QPointer<UsbPrompt> second = prompt(a);
+        auto clock = std::make_shared<qint64>(0);
+        second->setGuardClock([clock] { return *clock; });
+        connect(second.data(), &UsbPrompt::answered, this, [answers](bool yes) { answers->append(yes); });
+        for (int i = 0; i < 5; ++i) {   // auto-repeat of a key still down, past the guard as well
+            send(QEvent::KeyPress, true);
+            send(QEvent::KeyRelease, true);
+            *clock += UsbPrompt::kClickGuardMs / 2;
+        }
+        send(QEvent::KeyRelease, false);   // let go: there was no fresh press for this card
+        *clock = UsbPrompt::kClickGuardMs - 1;
+        send(QEvent::KeyPress, false);     // a fresh press, but in the card's first second
+        send(QEvent::KeyRelease, false);
+        QCoreApplication::processEvents();
+        QVERIFY(second);
+        QCOMPARE(prompt(a), second.data());
+        QCOMPARE(*answers, QList<bool>{true});
+        key(a, Qt::Key_Escape);   // Esc: at once
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(*answers, (QList<bool>{true, false}));
+        QVERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Ready);
     }
 };
 

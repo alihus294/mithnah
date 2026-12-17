@@ -7,6 +7,10 @@
 // event, and the deadline counts from max(last input, this question's opening), so each queued question gets its own time). The card says
 // that it closes by itself and after how long. It never answers "yes" by itself: the same stick asks again at the next start or when it is
 // put in again.
+//
+// Ruling 435: Enter answers "yes" only when the key is released after a press that came at least kClickGuardMs after the card appeared;
+// auto-repeat is ignored. So an Enter held down (or pressed for the question before) never answers the next queued question. Esc stays
+// immediate.
 #pragma once
 
 #include <QElapsedTimer>
@@ -25,7 +29,8 @@ public:
     static constexpr char kId[] = "usb-prompt";
     /// Rulings 373, 374: five minutes without a key or mouse input, then "no".
     static constexpr qint64 kCloseAfterMs = 5LL * 60 * 1000;
-    /// A click on «نعم» this soon after the card appeared is not an answer to it (as the place confirmation, ruling 202).
+    /// A click on «نعم», or an Enter press, this soon after the card appeared is not an answer to it (as the place confirmation, ruling 202;
+    /// ruling 435).
     static constexpr int kClickGuardMs = 1000;
 
     UsbPrompt(theme::ThemeController* theme, QString title, QString body, QWidget* parent = nullptr);
@@ -53,6 +58,8 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    /// The release of an Enter that was pressed for this card (key releases do not go through the key router).
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct Layout {
@@ -71,6 +78,7 @@ private:
     std::function<qint64()> clock_;
     QElapsedTimer steady_;
     qint64 shownAtMs_ = 0;   ///< when the card came on the screen (the guard counts from here)
+    bool enterDown_ = false;  ///< Enter was pressed for this card, after the guard: its release answers "yes"
 };
 
 }  // namespace mithnah::integration

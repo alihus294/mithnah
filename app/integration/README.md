@@ -136,7 +136,12 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
 - After 5 minutes with no key and no mouse input the question answers "no", once, and closes (rulings 373, 374; the overlay manager's idle
   close, each queued question counting from its own opening). The card says so. It never answers "yes" by itself; the same stick asks again
   at the next start or when it is put in again.
-- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other.
+- Enter answers on its release, after a fresh press at least 1 s after the card appeared; auto-repeat never answers, so a held Enter does
+  not answer the next queued question (ruling 435). Esc is immediate.
+- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
+  prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
+  screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 
 ## Notes for others
 

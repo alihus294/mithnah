@@ -17,11 +17,12 @@ QString usbClosesBy(int minutes) {
     else if (minutes == 2) span = QStringLiteral("دقيقتين");
     else if (minutes >= 3 && minutes <= 10) span = QStringLiteral("%1 دقائق").arg(text::arabicIndicNumber(minutes));
     else span = QStringLiteral("%1 دقيقة").arg(text::arabicIndicNumber(minutes));
-    return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة الفلاش أو عند التشغيل التالي.").arg(span);
+    return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
 }
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
 QString usbUpdateBody(bool insidePrayerWindow) {
-    if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ولأن وقت الصلاة قريب يُثبَّت بعد الصلاة، وتعود الشاشة بعدها بدقيقة تقريبًا.");
+    // ruling 434: what happens and when, true from 10 minutes before the adhan to 30 after it
+    if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ويُثبَّت بعد الصلاة. تبقى الشاشة تعمل كالمعتاد إلى ذلك الحين، ثم تتوقف نحو دقيقة أثناء التثبيت.");
     return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
 }
 QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }

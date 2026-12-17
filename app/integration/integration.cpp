@@ -341,6 +341,14 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_ && h->overlays().count() == 0 &&
                !h->state.slideshow().active();
     };
+    d.screenHolder = [this, h]() -> QString {   // ruling 432: for the log line only
+        if (!launcher_->underLauncher() || options_.besideAnotherWall) return QString();   // then the screen is not the reason
+        if (asking_) return QStringLiteral("usb_question");
+        if (askingFirewall_) return QStringLiteral("consent_prompt");
+        if (shell::Overlay* top = h->overlays().top()) return top->overlayId();
+        if (h->state.slideshow().active()) return QStringLiteral("slideshow");
+        return QString();
+    };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
