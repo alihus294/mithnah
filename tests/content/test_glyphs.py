@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import unittest
 
 import _path  # noqa: F401
@@ -29,6 +30,8 @@ class FontTests(unittest.TestCase):
         try:
             import fontTools  # noqa: F401
         except ImportError:
+            if os.environ.get("CI"):
+                self.fail("fontTools is not installed in CI (tools/content/requirements.txt pins it): the cross-check of the two cmap readers must run")
             self.skipTest("fontTools not installed (pip install --user fonttools); builtin reader sanity-checked only")
         ft, engine = G.font_codepoints(G.DEFAULT_FONT, "fonttools")
         self.assertTrue(engine.startswith("fonttools"))

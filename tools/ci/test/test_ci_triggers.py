@@ -81,5 +81,45 @@ class CiTriggersCoverEveryTaggableSha(unittest.TestCase):
         self.assertNotIn("tags", triggers(load(CI))["push"])
 
 
+def concurrency_group(wf, ref, sha):
+    """Evaluate the `group:` expression `ci-${{ <ref> == '<lit>' && <a> || <b> }}` the way GitHub does, for the given github.ref / github.sha."""
+    group = wf["concurrency"]["group"]
+    m = re.fullmatch(r"([A-Za-z0-9_-]*)\$\{\{\s*(.+?)\s*\}\}", group)
+    assert m, "unsupported group expression: " + group
+    prefix, expr = m.groups()
+    env = {"github.ref": ref, "github.sha": sha}
+    py = re.sub(r"github\.(ref|sha)", lambda k: "env[%r]" % ("github." + k.group(1)), expr)
+    py = py.replace("&&", " and ").replace("||", " or ")
+    return prefix + str(eval(py, {"__builtins__": {}}, {"env": env}))     # the expression is the repository's own workflow text
+
+
+class RunsOnRebuildAreNeverReplaced(unittest.TestCase):
+    """Ruling 436: pending runs in one concurrency group replace each other (cancel-in-progress=false does not stop that), so a docs push
+    right behind the tagged SHA would leave that SHA with no result. On rebuild the group must be the SHA."""
+
+    def test_group_keys_on_the_sha_for_the_rebuild_ref(self):
+        wf = load(CI)
+        self.assertIn("github.sha", wf["concurrency"]["group"])
+        a = concurrency_group(wf, "refs/heads/rebuild", "a" * 40)
+        b = concurrency_group(wf, "refs/heads/rebuild", "b" * 40)
+        self.assertNotEqual(a, b, "two pushes to rebuild share a group: the later one replaces the earlier pending run")
+        self.assertIn("a" * 40, a)
+
+    def test_other_refs_keep_one_group_per_ref(self):
+        wf = load(CI)
+        self.assertEqual(concurrency_group(wf, "refs/heads/x", "a" * 40), concurrency_group(wf, "refs/heads/x", "b" * 40))
+
+    def test_negative_control_the_old_group_would_be_caught(self):
+        old = copy.deepcopy(load(CI))
+        old["concurrency"]["group"] = "ci-${{ github.ref }}"
+        self.assertEqual(concurrency_group(old, "refs/heads/rebuild", "a" * 40), concurrency_group(old, "refs/heads/rebuild", "b" * 40))
+
+    def test_release_error_gives_only_the_rerun_advice(self):
+        with open(RELEASE, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("Re-run the ci run for this SHA", text)
+        self.assertNotIn("push it to a branch", text)       # a new push is a new SHA: it cannot give the tagged SHA a run
+
+
 if __name__ == "__main__":
     unittest.main()

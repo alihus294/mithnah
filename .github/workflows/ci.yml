@@ -52,7 +52,10 @@ permissions:
   actions: read   # the wine-installer job downloads the previous successful run's installer
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ruling 436: a run on `rebuild` is never cancelled or replaced by a later push, so every SHA on rebuild ends with a result (release.yml needs it
+  # for the tagged SHA). Pending runs in one group replace each other, and cancel-in-progress=false would not stop that, so on `rebuild` the
+  # group is the SHA: no other push shares it (cancel-in-progress then only affects a re-run of the very same SHA). Other refs keep one group per ref.
+  group: ci-${{ github.ref == 'refs/heads/rebuild' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -67,6 +70,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
@@ -165,6 +173,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
@@ -214,6 +227,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       - name: System packages
         run: |
           sudo apt-get update
@@ -278,6 +296,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
 
       - name: 'Build the mithnah-qt-dev image (tools/env/Dockerfile - Ubuntu 22.04, gcc 11, official Qt 5.15.2 gcc_64)'
         run: docker build -t mithnah-qt-dev tools/env
@@ -299,6 +322,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
@@ -403,6 +431,11 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:

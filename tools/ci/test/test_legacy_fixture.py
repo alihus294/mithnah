@@ -77,18 +77,40 @@ class LegacyFixtureIsComplete(unittest.TestCase):
 # ---- nothing reads the Electron-era trees ----------------------------------------------------------------------------------------
 SCAN_ROOTS = ["CMakeLists.txt", "cmake", "core", "app", "launcher", "remote", "tools", "tests", "packaging",
               ".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/rehearsal.yml", ".github/workflows/soak.yml"]
-CODE_EXT = {".py", ".mjs", ".js", ".sh", ".ps1", ".yml", ".yaml", ".cmake", ".txt", ".cpp", ".h", ".c", ".in", ".bat"}
-OLD_TREE = re.compile(r"""(?:(?<![A-Za-z0-9_.\-/])|(?<=["'`]/))src[/\\](?:main|renderer|public)\b|build-output|['"]src['"]""")
+CODE_EXT = {".py", ".mjs", ".js", ".sh", ".ps1", ".yml", ".yaml", ".cmake", ".txt", ".cpp", ".h", ".c", ".in", ".bat", ".nsi", ".nsh", ".html", ".qrc"}
+CODE_NAMES = {"CMakeLists.txt", "Dockerfile"}
+# `src/main` etc. after anything that is not part of a name: `"/src/main`, `{REPO}/src/main`, `$root/src/main`, `../../src/main`, `./src/main`,
+# `${CMAKE_SOURCE_DIR}/src/main`; or the path component alone as a string ('src' / "src"); or build-output anywhere.
+OLD_TREE = re.compile(r"""(?<![A-Za-z0-9_.\-])src[/\\](?:main|renderer|public)\b|build-output|['"]src['"]""")
 SELF = os.path.relpath(__file__, REPO).replace(os.sep, "/")
 
-# A line that is only a comment is provenance, not a dependency. Everything below is a deliberate, reasoned exception: a STRING that names
-# an old file as provenance (written into content/ or a golden file, so changing it would change committed bytes), never a path that is opened.
+# A line that is only a comment is provenance, not a dependency. Everything below is a deliberate, reasoned exception, one regex per known
+# line: a STRING that names an old file as provenance (written into content/ or a golden file, so changing it would change committed bytes),
+# never a path that is opened. A new line that names src/ matches none of these and fails.
 ALLOW = {
-    "tools/content/migrate.py": "origin names recorded in every migrated deck (data/<id>.json, ziyarat.js, taqibat.js); the bytes are read from tests/fixtures/legacy-src",
-    "tools/content/extract-legacy.mjs": "SRC map = provenance names recorded in content/data/*.json; rd() maps them to tests/fixtures/legacy-src",
-    "tools/golden/gen-legacy.mjs": "the `source` text written into tests/golden/legacy-*.json",
-    "tests/data/test_city_names.py": "docstring naming the old sources",
-    "tests/e2e/specs/page.spec.mjs": "the HTML attribute [src] of the phone page, unrelated to the old tree",
+    ".github/workflows/ci.yml": [
+        (r"^\s+- name: 'Delete the Electron-era trees src/ and build-output/ \(ruling 422\)", "the step that deletes them"),
+        (r"^\s+rm -rf src build-output$", "the step that deletes them"),
+        (r"^\s+test ! -e src && test ! -e build-output$", "the step that deletes them"),
+    ],
+    "tools/content/migrate.py": [
+        (r"^\s+src/main/shia-content/(data/\*\.json|ziyarat\.js|taqibat\.js)\s+\d+ ", "module docstring: the three inputs and their counts"),
+        (r'^\s+items\.append\(\("dua", deck\["id"\], "src/main/shia-content/data/%s" % p\.name, deck\)\)$', "origin name recorded in the deck"),
+        (r'^\s+for cat, origin in \(\("ziyarah", "src/main/shia-content/ziyarat\.js"\),$', "origin name recorded in the deck"),
+        (r'^\s+\("taqib", "src/main/shia-content/taqibat\.js"\)\):$', "origin name recorded in the deck"),
+    ],
+    "tools/content/extract-legacy.mjs": [
+        (r"^\s+\w+: 'src/(main|renderer)/[A-Za-z0-9_./-]+',$", "SRC map: provenance names recorded in content/data/*.json (rd() reads tests/fixtures/legacy-src)"),
+    ],
+    "tools/golden/gen-legacy.mjs": [
+        (r"^\s+source: 'src/main/prayer-times/\{calculator,methods,defaults,cache,index\}\.js \(unmodified\), adhan ' \+ ADHAN_VERSION,$", "the `source` text written into tests/golden/legacy-*.json"),
+    ],
+    "tests/data/test_city_names.py": [
+        (r'^\s+""".*src/main/location/cities\.js,$', "docstring naming the old sources"),
+    ],
+    "tests/e2e/specs/page.spec.mjs": [
+        (r"getAttribute\('src'\)", "the HTML attribute [src] of the phone page, unrelated to the old tree"),
+    ],
 }
 COMMENT = re.compile(r"^\s*(//|#|\*|/\*|<!--|REM\b|::)")
 
@@ -100,7 +122,7 @@ def scan_files():
             continue
         if re.fullmatch(r"tests/[A-Za-z.\-]+\.test\.js", rel):      # the old Node tests: Electron-era by definition (not run by any rebuild gate)
             continue
-        if os.path.splitext(rel)[1].lower() in CODE_EXT or os.path.basename(rel) == "CMakeLists.txt":
+        if os.path.splitext(rel)[1].lower() in CODE_EXT or os.path.basename(rel) in CODE_NAMES:
             yield rel
 
 
@@ -117,24 +139,54 @@ class RebuildDoesNotReadTheElectronTrees(unittest.TestCase):
     def test_no_code_reference_outside_the_reasoned_allow_list(self):
         found = []
         for rel in scan_files():
-            if rel in ALLOW:
-                continue
-            found += ["%s:%d: %s" % (rel, n, l.strip()[:140]) for n, l in hits(rel)]
-        self.assertEqual(found, [], "code that names src/ or build-output/ (read it from tests/fixtures/legacy-src, or add a reasoned ALLOW entry)")
+            allowed = [re.compile(rx) for rx, _ in ALLOW.get(rel, [])]
+            found += ["%s:%d: %s" % (rel, n, l.strip()[:140]) for n, l in hits(rel) if not any(a.search(l) for a in allowed)]
+        self.assertEqual(found, [], "code that names src/ or build-output/ (read it from tests/fixtures/legacy-src, or add a reasoned ALLOW regex)")
 
     def test_allow_list_entries_are_still_needed(self):
-        for rel, why in ALLOW.items():
+        for rel, entries in ALLOW.items():
             self.assertTrue(os.path.isfile(os.path.join(REPO, rel)), rel)
-            self.assertTrue(why)
-            self.assertTrue(list(hits(rel)), "%s has no hit any more: drop its ALLOW entry" % rel)
+            lines = [l for _, l in hits(rel)]
+            for rx, why in entries:
+                self.assertTrue(why)
+                self.assertTrue(any(re.search(rx, l) for l in lines), "%s: ALLOW regex matches no line any more, drop it: %s" % (rel, rx))
 
     def test_negative_control_the_scan_sees_a_read_of_src(self):
-        self.assertTrue(OLD_TREE.search("const old = require(path.join(REPO, 'src/main', rel));"))
-        self.assertTrue(OLD_TREE.search('SRC_CONTENT = REPO / "src" / "main" / "shia-content"'))
-        self.assertTrue(OLD_TREE.search('QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/src/main/prayer-times/index.js"));'))
-        self.assertTrue(OLD_TREE.search("cp build-output/mobile-control.html x"))
-        self.assertFalse(OLD_TREE.search("configure_file(src/version_config.h.in x)"))
+        for line in (
+            "const old = (rel) => require(path.join(REPO, 'src/main', rel));",
+            'SRC_CONTENT = REPO / "src" / "main" / "shia-content"',
+            'QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/src/main/prayer-times/index.js"));',
+            "cp build-output/mobile-control.html x",
+            'p = Path(f"{REPO}/src/main/x.js")',
+            'node "$root/src/main/x.js"',
+            "require('../../src/main/x.js')",
+            "file(READ ${CMAKE_SOURCE_DIR}/src/main/x.js T)",
+            "cat ./src/main/x.js",
+            "src/renderer/App.jsx",
+        ):
+            self.assertTrue(OLD_TREE.search(line), line)
+        for line in ("configure_file(src/version_config.h.in x)", "add_library(core STATIC src/version.cpp)", "<script src=\"app.js\">",
+                     "mysrc/main", "libsrc/main/x"):
+            self.assertFalse(OLD_TREE.search(line), line)
         self.assertTrue(COMMENT.match("    // src/main/x.js is the old one"))
+
+    def test_scan_covers_installer_html_qrc_and_dockerfiles(self):
+        files = set(scan_files())
+        for rel in ("packaging/nsis/mithnah.nsi", "packaging/nsis/firewall.nsh", "remote/web/index.html", "app/fonts/fonts.qrc", "tools/env/Dockerfile",
+                    "tests/integration/launcher/Dockerfile", "CMakeLists.txt", "tools/content/deckio.py"):
+            self.assertIn(rel, files)
+
+    def test_ci_deletes_the_old_trees_before_the_gates(self):
+        """The real guard against a path built from joined strings: the runner checkout has no src/ or build-output/ when the gates run."""
+        import yaml
+        with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as fh:
+            jobs = yaml.safe_load(fh)["jobs"]
+        for name in ("linux", "linux-asan", "linux-najaf", "goldens", "content", "windows"):
+            steps = jobs[name]["steps"]
+            idx = [i for i, st in enumerate(steps) if "rm -rf src build-output" in st.get("run", "")]
+            self.assertEqual(len(idx), 1, name + ": no step deleting src/ and build-output/")
+            first_check = min(i for i, st in enumerate(steps) if st.get("run") and i != idx[0] and "checkout" not in st.get("name", ""))
+            self.assertLess(idx[0], first_check, name + ": the deletion must come before every run step")
 
 
 if __name__ == "__main__":
