@@ -675,6 +675,70 @@ def fallback_rule(p):
     return "fail" if p.get("job") == "previous" else "finding"
 
 
+# Ruling 439 (coherence M2): the launcher's REAL event vocabulary (launcher/main.cpp, launcher/core/supervisor.cpp, launcher/core/update_applier.cpp),
+# each name decided once. Any failure event in launcher.log fails "launcher: no rollback, rejection or failed step", even when a later attempt
+# went on to confirm the update. A name in neither table also fails it (fail closed, quoted with UNKNOWN_EVENT_MARK).
+# tools/ci/test/test_rehearsal_launcher_events.py extracts every event= from the launcher sources and fails until a new one is put in one table.
+LAUNCHER_FAILURE_EVENTS = {
+    "app.failed": "the wall crashed, hung or stopped beating (supervisor.cpp); a restart that later succeeds still hides a crash",
+    "app.start_failed": "the wall could not be started at all",
+    "backoff": "written only right after app.failed: the launcher waits before starting a crashed wall again",
+    "prepare.failed": "prepareLaunch() returned an error; the update could not be applied on that start",
+    "prepare.gave_up": "prepare failed too often; the launcher starts the old or current tree without applying",
+    "rollback.failed": "a trial failed and the rollback to the previous tree failed too",
+    "update.rollback": "the trial of the new version failed and the launcher rolled back",
+    "update.rejected": "the launcher refused the staged update (not newer, build failed too often, ...)",
+    "build.failed": "building app.new/ from the staged package failed",
+    "swap.app_new_invalid": "app.new/ did not verify at swap time; one failed attempt, rebuilt",
+    "swap.rename_failed": "the rename of app.new/ to app/ failed; undone",
+    "swap.undone": "the first trial start could not be recorded; the swap was undone (a later attempt may still confirm)",
+    "swap.obsolete": "app.new/ no longer matched the staged version and was thrown away; one offered update cannot supersede itself",
+    "restore.failed": "the data snapshot could not be copied back after a failed trial",
+    "confirm.failed": "the healthy trial could not be recorded as confirmed",
+    "confirm.unfinished": "the version was confirmed but its journal could not be closed; the next update would wait",
+    "journal.lost": "the journal vanished during a trial or rollback; the launcher resumed from the folders",
+    "journal.unreadable": "the journal could not be parsed; the launcher repaired without it",
+    "journal.foreign": "the journal described another install state; the launcher repaired without it",
+    "tree.unreadable": "a .mithnah-tree file is there but cannot be read",
+    "bad_versions.unreadable": "the list of failed versions cannot be read",
+    "bad_versions.failed": "a failed version could not be put on that list",
+    "cleanup.failed": "a leftover folder could not be deleted; harmless for the user, but on a fresh runner it means a file is held, which a gate must see",
+    "discards.failed": "the notice of a rejected update could not be written",
+    "last_result.failed": "last-result.txt (what the app shows the user about the update) could not be written",
+}
+LAUNCHER_BENIGN_EVENTS = {
+    "launcher.start": "the launcher started (the order check needs it)",
+    "launcher.exit": "the launcher ended; written when the rehearsal stops it",
+    "app.started": "a wall started, trial=0 or trial=1 (the order check needs both)",
+    "app.apply_update": "the wall exited 75 to have the staged update applied (the order check needs it)",
+    "app.restart": "the wall asked for a plain restart; not a failure",
+    "app.quit": "the wall quit as asked; written when the rehearsal stops the launcher",
+    "stop": "a stop was requested (the rehearsal stops the launcher at the end)",
+    "update.staged": "the armed check; armed=0 is caught by the order check, which needs armed=1",
+    "update.postponed": "not now (not armed, disk space, an unreadable list): nothing is counted against the update and the app arms it again; "
+                        "if it is never applied the order check fails",
+    "update.space": "the free-space figure written before every build; a shortage shows as update.postponed reason=disk_space",
+    "update.confirmed": "the trial was confirmed healthy (the order check needs it)",
+    "trial.confirmed": "the trial was confirmed healthy (the order check needs it)",
+    "journal": "each journal phase written on the normal apply path (build, swap, trial)",
+    "old_tree.checked": "a probe of app.old/, run only on the repair paths that journal.lost / journal.unreadable / journal.foreign already fail",
+    "oversleep": "the PC was suspended or starved past a deadline; the launcher gives fresh windows instead of killing the wall",
+}
+UNKNOWN_EVENT_MARK = "   [unknown launcher event: classify it in LAUNCHER_FAILURE_EVENTS or LAUNCHER_BENIGN_EVENTS]"
+LAUNCHER_EVENT = re.compile(r"\bevent=([A-Za-z0-9_.]+)")
+
+
+def launcher_failed_steps(lines):
+    """The launcher.log lines that carry a failure event or an event neither table knows (marked), in log order."""
+    out = []
+    for l in lines:
+        m = LAUNCHER_EVENT.search(l)
+        if not m or m.group(1) in LAUNCHER_BENIGN_EVENTS:
+            continue
+        out.append(l if m.group(1) in LAUNCHER_FAILURE_EVENTS else l + UNKNOWN_EVENT_MARK)
+    return out
+
+
 def staged_line_of(app_text, old, new):
     """The app's first update.check line that staged this update (either kind), or ""."""
     return next((l for l in app_text.splitlines() if "event=update.check" in l and re.search(staged_rx(old, new), l)), "")
@@ -747,7 +811,7 @@ def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_
         picked.append(ll[i])
         pos = i + 1
     add("launcher: start, apply, trial, healthy, in this order", ok_seq, picked)
-    refused = [l for l in ll if re.search(r"event=update\.(rollback|rejected)|event=(confirm|prepare|swap|build)\.failed|event=app\.start_failed", l)]
+    refused = launcher_failed_steps(ll)
     add("launcher: no rollback, rejection or failed step", not refused, refused or ["(none)"])
     add("installed version is now %s (app\\.mithnah-tree)" % new, tree_ver == new, ["version %s" % tree_ver])
     add("config.json unchanged by the update (sha256 before == after)", bool(config_before) and config_before == config_after, ["before %s" % config_before, "after  %s" % config_after])
