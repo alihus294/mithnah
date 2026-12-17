@@ -11,7 +11,7 @@ Status: open for every row except the four closed with a reason (D18, B14, B17, 
 - Release: D0 means documentation now, no release; "closed" means closed with the reason given in the row (ruling 371). "(also: ...)" marks a second part in another release; the count section counts each row once, under its first-named release.
 - Test column (ruling 359): phone page = Playwright at 360 px, 130 % and 200 % font; wall = goldens at 1080p, 1366x768 and 720p; documentation and installer text = "source read only".
 - Assignment of rows not named in ruling 349 follows the files they touch: phone page and pairing-message quick fixes next to C1/C3/C20 go to 1.0.2; settings, time, update, USB, error catalogue and launcher recovery to 1.0.3; wall layout, contrast, fonts, onboarding screens, installer text and naming to 1.0.4; README and guide-only fixes to D0.
-- B2 source correction: the auditors wrote that the USB prompt has no timer. It does close itself after 10 minutes: `OverlayManager::idleTimeoutFor` returns `policy_.panelMs` (10 minutes) for any overlay without its own value (app/shell/overlay_manager.cpp:45-52), and `UsbPrompt` has no override (app/integration/usb_prompt.cpp:27-33). The finding stands as "re-asks at every start while the stick stays in, keyboard only"; the "no timer" detail is withdrawn.
+- B2 source note: the USB prompt does not close by itself. The idle close is blocked while a USB question is open (app/integration/integration.cpp:92-96, ruling 146; app/shell/overlay_manager.cpp:81 and 90), and tests/unit/integration/test_int_usb.cpp:108-129 asserts it stays open even after hours. The prompt stays until Enter or Esc on the keyboard; the auditors' finding was right. Its release is a 1.0.2 candidate (rank 1, ruling 341), pending the director's confirmation, and it is counted under 1.0.2 below.
 - 1.0.1 carries no audit finding. Its only item is that release.yml attaches the printable card (the card part of A1).
 
 ## Table
@@ -34,7 +34,7 @@ Status: open for every row except the four closed with a reason (D18, B14, B17, 
 | A14 | Minor | not refuted (Minor) | Coordinates path wording is technical (خط العرض/الطول) and error 'تعذّر حفظ الموقع' gives no next step. | app/onboarding/strings_ar.cpp, location_overlay.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (onboarding error state) |
 | A15 | Minor | not refuted (Minor) | README, RELEASE.md, ROADMAP describe the old Electron app; contradict the guide; no Qt installer pointer. | README.md, docs/RELEASE.md, ROADMAP.md, SUSTAINABILITY.md | D0 | open | source read only |
 | B1 | Major (was Blocker) | CONFIRMED | Spec promises the guide covers BIOS power-on-after-AC-loss and Windows auto-login; the guide covers neither. | docs/FOR-MOSQUE-OPERATORS.md, spec/DIRECTOR-VERDICT.md:88, mithnah.nsi | D0 | open | source read only |
-| B2 | Major | CONFIRMED | USB stick left in PC re-asks the full-screen question every start, keyboard only (source note below). | app/integration/integration.cpp, usb_prompt.cpp, overlay_manager.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (prompt with on-screen buttons) + unit test |
+| B2 | Major | CONFIRMED | USB stick left in PC re-asks the full-screen question every start; it stays until Enter or Esc on the keyboard. | app/integration/integration.cpp, usb_prompt.cpp, overlay_manager.cpp | 1.0.2 candidate (rank 1, ruling 341), pending the director's confirmation | open | wall goldens 1080p, 1366x768, 720p (prompt with on-screen buttons) + unit test |
 | B3 | Major | CONFIRMED | Dead CMOS battery and no internet: every power cut returns the wall with wrong date and no self-correction. | core/time/time_source.h, app/wall/wall_strings.cpp, guide | 1.0.3 | open | unit test (time_source) + wall goldens 1080p, 1366x768, 720p |
 | B4 | Minor | not refuted (Minor) | A deck open under 30 min before a power cut reopens at start and hides the wall until Esc. | app/slideshow/slideshow_wiring.cpp, core/session/session_store.h | 1.0.3 | open | unit test (session restore) + wall goldens 1080p, 1366x768, 720p |
 | B5 | Minor | not refuted (Minor) | If settings and all backups are unreadable, defaults reset and first-run screen opens over the wall at start. | app/onboarding/feature.cpp, core/config/config_store.cpp | closed: accepted risk (RESIDUAL-RISKS, very low), plus one card line for the power-cut case (D0) | closed | source read only (card line) |
@@ -123,8 +123,8 @@ Each of the 80 rows is counted once, under the release or disposition named firs
 |---|---|---|
 | D0 | 9 | 4 (A12, B12, D3, D20 docs-only parts) |
 | 1.0.1 | 0 | 1 (A1, release.yml attaches the card) |
-| 1.0.2 | 10 | 1 (D4 false "confirmed", if size S) |
-| 1.0.3 | 28 | 0 |
+| 1.0.2 | 11 | 1 (D4 false "confirmed", if size S); includes B2 as a candidate pending confirmation |
+| 1.0.3 | 27 | 0 |
 | 1.0.4 | 29 | 2 (A1, guide inside the installer; A11, installer keeps the earlier answer) |
 | closed | 4 | 1 (B5, one card line in D0) |
 | total | 80 | |
