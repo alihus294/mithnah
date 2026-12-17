@@ -155,5 +155,24 @@ class Cli(unittest.TestCase):
         self.assertNotIn("mithnah_fdlibm", found)
 
 
+class RedEvidence(unittest.TestCase):
+    """The graph of 47d329b (before the fix): the script must fail on it, and pass once the cycle is cut as 1.0.3 does."""
+    FIXTURE = os.path.join(HERE, "fixtures", "link_graph_47d329b.dot")
+
+    def test_base_graph_is_red_through_the_cli(self):
+        r = subprocess.run([sys.executable, "-I", SCRIPT, self.FIXTURE], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("link cycle: mithnah_core <-> mithnah_update", r.stdout)
+        self.assertIn("module mithnah_update links mithnah_core", r.stdout)
+
+    def test_base_graph_with_the_fix_is_green(self):
+        with open(self.FIXTURE, encoding="utf-8") as f:
+            nodes, edges = c.parse_dot(f.read())
+        self.assertTrue(c.check(nodes, edges))
+        edges = (edges - {("mithnah_update", "mithnah_core")}) | {("mithnah_update", "mithnah_version"), ("mithnah_core", "mithnah_version")}
+        nodes = nodes | {"mithnah_version"}
+        self.assertEqual(c.check(nodes, edges), [])
+
+
 if __name__ == "__main__":
     unittest.main()

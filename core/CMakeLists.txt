@@ -65,5 +65,5 @@ mithnah_target_defaults(mithnah_version)
 # graph and on any module that links mithnah_core.
 add_library(mithnah_core INTERFACE)
 target_link_libraries(mithnah_core INTERFACE Qt5::Core mithnah_common mithnah_version ${_mithnah_modules})
-# Belt and braces next to the script: CMake itself refuses a cycle between targets (static libraries included) at generate time.
-set_property(GLOBAL PROPERTY GLOBAL_DEPENDS_NO_CYCLES ON)
+# Not set for now: set_property(GLOBAL PROPERTY GLOBAL_DEPENDS_NO_CYCLES ON) would stop CMake with an error before --graphviz is written,
+# so check_link_cycles.py (the check of record) could never report the cycle. It may be added beside the script once CI shows it works.

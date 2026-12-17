@@ -4,7 +4,7 @@
 // add_executable, not mithnah_add_unit_test, which adds mithnah_core). A missing link is an "undefined reference" at link time.
 //
 // Taking the address of each entry point pulls in the object files that hold it, and with them everything those need: version.cpp
-// (compareVersions), manifest/feed/package/staging/usb_scan, crypto (Monocypher), zip_reader (miniz), path_rules, quiet_time and with it
+// (compareVersions), manifest/feed/package/staging/usb_scan/arming/resumable_download (every source of the module; on Windows also wininet_http_client), crypto (Monocypher), zip_reader (miniz), path_rules, quiet_time (decideQuiet, prayerInstantsAround) and with it
 // core/prayer (and fdlibm), the file primitives (core/storage). Exit 0 = the checks below passed.
 #include <QByteArray>
 #include <QString>
@@ -14,10 +14,15 @@
 #include "mithnah/version.h"
 #include "update/feed.h"
 #include "update/manifest.h"
+#include "update/arming.h"
 #include "update/package.h"
+#include "update/resumable_download.h"
 #include "update/quiet_time.h"
 #include "update/staging.h"
 #include "update/usb_scan.h"
+#ifdef _WIN32
+#include "update/wininet_http_client.h"
+#endif
 
 namespace {
 
@@ -36,13 +41,20 @@ int main() {
     volatile AnyFn refs[] = {
         addressOf(&update::parseManifest), addressOf(&update::parseSignedFeed),  addressOf(&update::choosePackage),
         addressOf(&update::verifyPackage), addressOf(&update::stagePackage),     addressOf(&update::decideQuiet),
-        addressOf(&update::prayerInstantsAround), addressOf(&update::findPackageFiles), addressOf(&compareVersions)};
+        addressOf(&update::prayerInstantsAround), addressOf(&update::findPackageFiles), addressOf(&update::armStagedUpdate),
+        addressOf(&update::downloadResumable), addressOf(&compareVersions)};
     for (volatile AnyFn& ref : refs) {
         if (ref == nullptr) {
             std::fprintf(stderr, "an entry point has no address\n");
             return 1;
         }
     }
+#ifdef _WIN32
+    // The WinINet client: constructing it (no network access, two member initialisations) pulls in wininet_http_client.cpp through its
+    // vtable, and with it the wininet import that mithnah_update declares PRIVATE (propagated to the link as a link-only dependency).
+    update::WinInetHttpClient wininet(true);
+    (void)wininet;
+#endif
     // One real call into the version unit (the code that used to come through mithnah_core) and one into the parser.
     if (compareVersions(Version{1, 0, 0}, Version{1, 0, 1}) >= 0) {
         std::fprintf(stderr, "compareVersions(1.0.0, 1.0.1) is not negative\n");
