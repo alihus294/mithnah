@@ -41,12 +41,74 @@ def utc(text):
     return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)
 
 
-def full(tag):
+def full(tag, delta_from=None):
+    """A release of the rebuild; `delta_from`: the base tag of the delta it carries (release.yml: Mithnah-<prev>-to-<v>-delta.mup)."""
     v = tag[1:]
-    return rel(tag, ("Mithnah-%s-setup.exe" % v, "Mithnah-%s-full.mup" % v, "latest.json", "latest.json.sig", "SHA256SUMS"))
+    names = ("Mithnah-%s-setup.exe" % v, "Mithnah-%s-full.mup" % v, "latest.json", "latest.json.sig", "SHA256SUMS")
+    if delta_from:
+        names += ("Mithnah-%s-to-%s-delta.mup" % (delta_from[1:], v),)
+    return rel(tag, names)
 
 
 class Plan(unittest.TestCase):
+    # Plan 5 (ruling 395, director ruling 415): two walls, `previous` (expects the delta) and `two-back` (expects the full package)
+    def test_two_back_is_the_second_highest_candidate_with_installer_and_full(self):
+        rels = [full("v1.0.3", "v1.0.2"), full("v1.0.2", "v1.0.1"), rel("v1.0.1", ("Mithnah-1.0.1-setup.exe",)), full("v1.0.0"),     # v1.0.1 has no full.mup
+                rel("v0.6.0", ("Mithnah-0.6.0-x64.exe",)), rel("v1.0.25", ("Mithnah-1.0.25-setup.exe", "Mithnah-1.0.25-full.mup"), draft=True)]
+        prev = rh.plan(rels, "v1.0.3", base="previous")
+        two = rh.plan(rels, "v1.0.3", base="two-back")
+        self.assertEqual((prev["action"], prev["prev_tag"], prev["expect"], prev["job"]), ("rehearse", "v1.0.2", "delta", "previous"))
+        self.assertEqual((two["action"], two["prev_tag"], two["expect"], two["job"]), ("rehearse", "v1.0.0", "full", "two-back"))
+        self.assertEqual(two["installer_name"], "Mithnah-1.0.0-setup.exe")
+        self.assertEqual(prev["marker"], "rehearsal-v1.0.3-from-v1.0.2")
+        self.assertEqual(two["marker"], "rehearsal-v1.0.3-from-v1.0.0")
+        self.assertIn("by the delta package", prev["reason"])
+        self.assertIn("by the full package", two["reason"])
+        self.assertEqual(rh.plan(rels, "v1.0.3")["prev_tag"], "v1.0.2")                     # the default job is previous
+        with self.assertRaises(ValueError):
+            rh.plan(rels, "v1.0.3", base="three-back")
+
+    def test_only_one_older_release_two_back_is_neutral_and_previous_rehearses(self):
+        rels = [full("v1.0.1", "v1.0.0"), full("v1.0.0"), rel("v0.6.0", ("Mithnah-0.6.0-x64.exe",))]
+        self.assertEqual(rh.plan(rels, "v1.0.1", base="previous")["action"], "rehearse")
+        p = rh.plan(rels, "v1.0.1", base="two-back")
+        self.assertEqual((p["action"], p["attention"]), ("neutral", False))
+        self.assertIn("no release two back of v1.0.1: nothing to rehearse by the full package", p["reason"])
+        for base in rh.BASES:                                                                     # row 14: no previous at all, both neutral
+            self.assertEqual(rh.plan([full("v1.0.0")], "v1.0.0", base=base)["action"], "neutral", base)
+
+    def test_previous_without_a_delta_asset_fails_and_two_back_does_not(self):
+        rels = [full("v1.0.2"), full("v1.0.1", "v1.0.0"), full("v1.0.0")]                          # v1.0.2 published without Mithnah-1.0.1-to-1.0.2-delta.mup
+        p = rh.plan(rels, "v1.0.2", base="previous")
+        self.assertEqual(p["action"], "fail")
+        self.assertIn("published without its delta from v1.0.1", p["reason"])
+        self.assertIn("Mithnah-1.0.1-to-1.0.2-delta.mup", p["reason"])
+        self.assertIn("would download the full package", p["reason"])
+        self.assertEqual(rh.plan(rels, "v1.0.2", done_ok=1, base="previous")["action"], "fail")     # row 13b, like row 13, whatever the marker
+        self.assertEqual(rh.plan(rels, "v1.0.2", base="two-back")["action"], "rehearse")
+        wrong = [full("v1.0.2", "v1.0.0"), full("v1.0.1", "v1.0.0"), full("v1.0.0")]               # a delta from another base is not the delta from v1.0.1
+        self.assertEqual(rh.plan(wrong, "v1.0.2", base="previous")["action"], "fail")
+
+    def test_a_release_without_full_mup_is_not_a_base(self):
+        rels = [full("v1.0.2", "v1.0.1"), rel("v1.0.1", ("Mithnah-1.0.1-setup.exe", "latest.json")), full("v1.0.0")]
+        p = rh.plan(rels, "v1.0.2", base="previous")
+        self.assertEqual(p["prev_tag"], "v1.0.0")                                                  # v1.0.1 is skipped: no full.mup
+        self.assertEqual(p["action"], "fail")                                                      # and v1.0.2 carries no delta from v1.0.0
+        self.assertEqual(rh.plan(rels, "v1.0.2", base="two-back")["action"], "neutral")
+        only_full = [full("v1.0.1", "v1.0.0"), rel("v1.0.0", ("Mithnah-1.0.0-full.mup",))]       # no installer: no base either
+        self.assertEqual(rh.plan(only_full, "v1.0.1")["action"], "neutral")
+
+    def test_ready_for_previous_counts_the_upload_of_the_delta(self):
+        r = stamped(full("v1.0.1", "v1.0.0"), "2026-12-01T10:00:00Z")
+        for a in r["assets"]:
+            if a["name"].endswith("-delta.mup"):
+                a["created_at"] = "2026-12-15T08:00:00Z"                                         # the delta attached this morning
+        now = utc("2026-12-15 21:40:00")
+        self.assertEqual(rh.plan([r, full("v1.0.0")], "v1.0.1", local_minutes=rh.START_UNTIL_MIN + 60, now_utc=now, base="previous")["action"], "neutral")
+        two = [r, full("v1.0.0", None), full("v0.9.0")]
+        self.assertEqual(rh.plan(two, "v1.0.1", local_minutes=rh.START_UNTIL_MIN + 60, now_utc=now, base="two-back")["action"], "fail")   # 14 days: red
+
+
     def test_the_first_rebuild_release_has_no_previous_and_ends_neutral(self):
         rels = [full("v1.0.0"), rel("v0.6.0", ("Mithnah-0.6.0-x64.exe",))]
         p = rh.plan(rels, "v1.0.0")
@@ -57,13 +119,13 @@ class Plan(unittest.TestCase):
         self.assertEqual(rh.plan([rel("v0.6.0", ("a.exe",))], "v0.6.0")["action"], "neutral")
 
     def test_one_oh_one_over_one_oh_oh(self):
-        p = rh.plan([full("v1.0.1"), full("v1.0.0"), rel("v0.6.0", ("a.exe",))], "v1.0.1")
+        p = rh.plan([full("v1.0.1", "v1.0.0"), full("v1.0.0"), rel("v0.6.0", ("a.exe",))], "v1.0.1")
         self.assertEqual((p["action"], p["version"], p["prev_tag"], p["prev_version"], p["installer_name"]), ("rehearse", "1.0.1", "v1.0.0", "1.0.0", "Mithnah-1.0.0-setup.exe"))
         self.assertTrue(p["installer_url"].endswith("/v1.0.0/Mithnah-1.0.0-setup.exe"))
         self.assertTrue(p["sums_url"].endswith("/SHA256SUMS"))
 
     def test_the_previous_is_the_highest_older_published_one_and_drafts_are_ignored(self):
-        rels = [full("v1.0.3"), full("v1.0.1"), rel("v1.0.2", ("Mithnah-1.0.2-setup.exe",), draft=True), full("v1.0.0"), rel("v1.1.0", ("Mithnah-1.1.0-setup.exe",), pre=True)]
+        rels = [full("v1.0.3", "v1.0.1"), full("v1.0.1", "v1.0.0"), rel("v1.0.2", ("Mithnah-1.0.2-setup.exe",), draft=True), full("v1.0.0"), rel("v1.1.0", ("Mithnah-1.1.0-setup.exe",), pre=True)]
         p = rh.plan(rels, "v1.0.3")
         self.assertEqual(p["prev_tag"], "v1.0.1")
 
@@ -74,7 +136,7 @@ class Plan(unittest.TestCase):
         self.assertIn("latest.json", p["reason"])
 
     def test_a_rehearsed_release_is_not_repeated_and_a_failed_one_is_never_retried_by_itself(self):
-        rels = [full("v1.0.1"), full("v1.0.0")]
+        rels = [full("v1.0.1", "v1.0.0"), full("v1.0.0")]
         self.assertEqual(rh.plan(rels, "v1.0.1", done_ok=1)["action"], "neutral")
         p = rh.plan(rels, "v1.0.1", done_failed=1)
         self.assertEqual(p["action"], "neutral")
@@ -82,13 +144,13 @@ class Plan(unittest.TestCase):
         self.assertEqual(rh.plan(rels, "v1.0.1", done_failed=1, force=True)["action"], "rehearse")
 
     def test_the_start_time_must_reach_the_window_and_fit_the_limit(self):
-        rels = [full("v1.0.1"), full("v1.0.0")]
+        rels = [full("v1.0.1", "v1.0.0"), full("v1.0.0")]
         for m, want in ((30, "rehearse"), (23 * 60, "rehearse"), (22 * 60 + 30, "rehearse"), (2 * 60 + 15, "rehearse"), (2 * 60 + 16, "neutral"), (2 * 60 + 59, "neutral"),
                         (3 * 60, "neutral"), (10 * 60, "neutral"), (22 * 60 + 29, "neutral")):
             self.assertEqual(rh.plan(rels, "v1.0.1", local_minutes=m)["action"], want, m)
 
     def test_a_start_too_late_ends_neutral_as_too_late_tonight(self):
-        rels = [full("v1.0.1"), full("v1.0.0")]
+        rels = [full("v1.0.1", "v1.0.0"), full("v1.0.0")]
         for m in (2 * 60 + 16, 3 * 60, 6 * 60):
             p = rh.plan(rels, "v1.0.1", local_minutes=m)
             self.assertEqual(p["action"], "neutral")
@@ -119,10 +181,10 @@ class Plan(unittest.TestCase):
         now = utc("2026-12-15 21:40:00")
         for ready, want in (("2026-12-10T10:00:00Z", "rehearse"), ("2026-12-14T21:00:00Z", "rehearse"), ("2026-09-21T21:40:00Z", "rehearse"),     # exactly 85 d
                             ("2026-09-21T21:39:59Z", "neutral"), ("2026-06-01T00:00:00Z", "neutral")):
-            p = rh.plan([stamped(full("v1.0.1"), ready), full("v1.0.0")], "v1.0.1", now_utc=now)
+            p = rh.plan([stamped(full("v1.0.1", "v1.0.0"), ready), full("v1.0.0")], "v1.0.1", now_utc=now)
             self.assertEqual(p["action"], want, ready)
             self.assertEqual(p["attention"], want == "neutral", ready)
-        old = [stamped(full("v1.0.1"), "2026-06-01T00:00:00Z"), full("v1.0.0")]
+        old = [stamped(full("v1.0.1", "v1.0.0"), "2026-06-01T00:00:00Z"), full("v1.0.0")]
         self.assertIn("needs attention", rh.plan(old, "v1.0.1", now_utc=now)["reason"])
         self.assertEqual(rh.plan(old, "v1.0.1", force=True, now_utc=now)["action"], "rehearse")          # by hand: yes
         self.assertFalse(hasattr(rh, "previous_night_slot"))
@@ -133,7 +195,7 @@ class Plan(unittest.TestCase):
             self.assertEqual((q["action"], q["attention"]), ("neutral", False))
 
     def test_a_release_whose_feed_was_attached_late_counts_from_the_upload(self):
-        late = stamped(full("v1.0.1"), "2026-12-01T10:00:00Z")
+        late = stamped(full("v1.0.1", "v1.0.0"), "2026-12-01T10:00:00Z")
         for a in late["assets"]:
             if a["name"] in ("latest.json", "latest.json.sig"):
                 a["created_at"] = "2026-12-15T08:00:00Z"                              # the owner attached the feed this morning
@@ -153,7 +215,7 @@ OUTSIDE = (2 * 60 + 16, LATE, 6 * 60, 11 * 60 + 59, 12 * 60, 12 * 60 + 1, EARLY,
 
 
 def rels_ready(age, now=NOW):
-    return [stamped(full("v1.0.1"), (now - age).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.0")]
+    return [stamped(full("v1.0.1", "v1.0.0"), (now - age).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.0")]
 
 
 H, D = datetime.timedelta(hours=1), datetime.timedelta(days=1)
@@ -244,6 +306,28 @@ class NightTable(unittest.TestCase):
     def test_row_14_nothing_to_update_from_is_neutral(self):
         self.assertEqual(rh.plan([stamped(full("v1.0.0"), "2026-12-15T10:00:00Z")], "v1.0.0", 0, 0, False, IN_TIME, now_utc=NOW)["action"], "neutral")
 
+    def test_rows_apply_per_base(self):
+        # each job has its own marker: a marker for from-v1.0.1 (previous) does not mark from-v1.0.0 (two-back), and the rows apply to each job alone
+        rels = [stamped(full("v1.0.2", "v1.0.1"), (NOW - 10 * D).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.1", "v1.0.0"), full("v1.0.0")]
+        listing = pages([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)])
+        got = {}
+        for base in rh.BASES:
+            names = rh.names_for(rels, "v1.0.2", base)
+            texts = [listing if n == "rehearsal-v1.0.2-from-v1.0.1-ok" else pages([]) for n, _k in names]
+            ok, failed = rh.count_markers(texts, {10: run_obj(10)}, REPO_JSON, WF_JSON, names, NOW, log=lambda _l: None)
+            got[base] = (ok, failed, rh.plan(rels, "v1.0.2", ok, failed, False, IN_TIME, now_utc=NOW, base=base)["action"])
+        self.assertEqual(got, {"previous": (1, 0, "neutral"), "two-back": (0, 0, "rehearse")})
+        for base in rh.BASES:                                                    # row 9 per job: no marker, 10 days, cannot start: red in both
+            self.assertEqual(rh.plan(rels, "v1.0.2", 0, 0, False, LATE, now_utc=NOW, base=base)["action"], "fail", base)
+            self.assertEqual(rh.plan(rels, "v1.0.2", 0, 1, False, LATE, now_utc=NOW, base=base)["action"], "neutral", base)     # row 2 per job
+
+    def test_row_13b_a_release_without_its_delta_fails_only_the_previous_job(self):
+        r = stamped(full("v1.0.2"), "2026-12-15T10:00:00Z")
+        rels = [r, full("v1.0.1", "v1.0.0"), full("v1.0.0")]
+        for m in (IN_TIME, LATE):
+            self.assertEqual(rh.plan(rels, "v1.0.2", 0, 0, False, m, now_utc=NOW, base="previous")["action"], "fail", m)
+        self.assertEqual(rh.plan(rels, "v1.0.2", 0, 0, False, IN_TIME, now_utc=NOW, base="two-back")["action"], "rehearse")
+
     def test_the_hour_never_changes_the_colour_only_the_words(self):
         for m in OUTSIDE:
             self.assertEqual(self.go(10 * D, m)["action"], "fail", m)
@@ -254,7 +338,7 @@ class NightTable(unittest.TestCase):
             self.assertEqual(self.go(10 * D, m)["action"], "rehearse", m)
 
     def test_an_unknown_age_keeps_rows_5_to_8(self):
-        rels = [full("v1.0.1"), full("v1.0.0")]                           # no published_at, no created_at
+        rels = [full("v1.0.1", "v1.0.0"), full("v1.0.0")]                           # no published_at, no created_at
         self.assertEqual(rh.plan(rels, "v1.0.1", 0, 0, False, IN_TIME, now_utc=NOW)["action"], "rehearse")
         self.assertEqual(rh.plan(rels, "v1.0.1", 0, 0, False, LATE, now_utc=NOW)["action"], "neutral")
         self.assertEqual(rh.plan(rels_ready(10 * D), "v1.0.1", 0, 0, False, LATE)["action"], "neutral")            # no now_utc
@@ -281,63 +365,104 @@ def pages(*lists):
     return "".join(json.dumps({"total_count": sum(len(l) for l in lists), "artifacts": l}) for l in lists)
 
 
+NAMES = [("rehearsal-v1.0.2-from-v1.0.1-ok", "ok"), ("rehearsal-v1.0.2-from-v1.0.1-failed", "failed")]      # the previous job of v1.0.2: no legacy name
+
+
 class MarkerFilter(unittest.TestCase):
-    def count(self, arts_ok, runs, arts_failed=(), tag="v1.0.1", now=NOW):
+    def count(self, arts_ok, runs, arts_failed=(), names=NAMES, now=NOW):
         texts = [arts_ok if isinstance(arts_ok, str) else pages(list(arts_ok)), pages(list(arts_failed))]
         self.log = []
-        return rh.count_markers(texts, {r["id"]: r for r in runs}, REPO_JSON, WF_JSON, tag, now, log=self.log.append)
+        return rh.count_markers(texts, {r["id"]: r for r in runs}, REPO_JSON, WF_JSON, names, now, log=self.log.append)
+
+    def test_marker_names_carry_the_base(self):
+        self.assertEqual(rh.marker_names("v1.0.2", "v1.0.1", "previous"), NAMES)
+        self.assertEqual(rh.marker_names("v1.0.3", "v1.0.2", "previous"), [("rehearsal-v1.0.3-from-v1.0.2-ok", "ok"), ("rehearsal-v1.0.3-from-v1.0.2-failed", "failed")])
+        self.assertEqual(rh.marker_names("v1.0.3", "v1.0.1", "two-back"), [("rehearsal-v1.0.3-from-v1.0.1-ok", "ok"), ("rehearsal-v1.0.3-from-v1.0.1-failed", "failed")])
+        for bad in (("v1.0.3", "", "previous"), ("", "v1.0.2", "previous"), ("v1.0.3", "1.0.2", "two-back"), ("v1.0.3", "v1.0.2&x=1", "previous")):
+            self.assertEqual(rh.marker_names(*bad), [], bad)                     # nothing is looked up without a vX.Y.Z tag and base
+        with self.assertRaises(ValueError):
+            rh.marker_names("v1.0.3", "v1.0.2", "both")
+        # the same tag over another base is another marker: a marker of from-v1.0.1 does not mark from-v1.0.0, and the old name counts for neither
+        two = rh.marker_names("v1.0.2", "v1.0.0", "two-back")
+        for name in ("rehearsal-v1.0.2-from-v1.0.1-ok", "rehearsal-v1.0.2-ok"):
+            self.assertEqual(self.count([artifact(1, name, 10)], [run_obj(10)], names=two), (0, 0), name)
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.0-ok", 10)], [run_obj(10)], names=two), (1, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-ok", 10)], [run_obj(10)]), (0, 0))          # previous of v1.0.2: no legacy name
+
+    def test_legacy_marker_counts_only_for_previous(self):
+        # Q5c: the old rehearsal-v1.0.1-ok counts only for the literal tag v1.0.1 and only in the previous job (three listings there)
+        prev = rh.marker_names("v1.0.1", "v1.0.0", "previous")
+        self.assertEqual(prev, [("rehearsal-v1.0.1-from-v1.0.0-ok", "ok"), ("rehearsal-v1.0.1-from-v1.0.0-failed", "failed"), ("rehearsal-v1.0.1-ok", "ok")])
+        legacy = pages([artifact(1, "rehearsal-v1.0.1-ok", 10)])
+        self.log = []
+        self.assertEqual(rh.count_markers([pages([]), pages([]), legacy], {10: run_obj(10)}, REPO_JSON, WF_JSON, prev, NOW, log=self.log.append), (1, 0))
+        self.assertEqual(rh.count_markers([pages([]), pages([]), legacy], {10: run_obj(10, event="pull_request")}, REPO_JSON, WF_JSON, prev, NOW,
+                                          log=self.log.append), (0, 0))             # every trust rule of ruling 276 still applies to it
+        with self.assertRaises(ValueError):                                         # the previous job of v1.0.1 must look up all three names
+            rh.count_markers([pages([]), legacy], {10: run_obj(10)}, REPO_JSON, WF_JSON, prev, NOW, log=self.log.append)
+        self.assertNotIn(("rehearsal-v1.0.1-failed", "failed"), prev)               # only the -ok name, as the ruling names it
+        two = rh.marker_names("v1.0.1", "v0.9.0", "two-back")
+        self.assertEqual(len(two), 2)
+        self.assertEqual(rh.count_markers([legacy, pages([])], {10: run_obj(10)}, REPO_JSON, WF_JSON, two, NOW, log=self.log.append), (0, 0))
+        for tag, base, n in (("v1.0.2", "v1.0.1", 2), ("v1.0.10", "v1.0.1", 2), ("v1.0.0", "v0.9.0", 2), ("V1.0.1", "v1.0.0", 0), ("v1.0.01", "v1.0.0", 2)):
+            self.assertEqual(len(rh.marker_names(tag, base, "previous")), n, tag)
+        self.assertEqual(rh.LEGACY_MARKER_TAG, "v1.0.1")
+        with open(os.path.join(CI, "rehearsal.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertRegex(src, r"(?s)LEGACY_MARKER_TAG = \"v1\.0\.1\".{0,40}#.{0,300}deleted in the first commit after v1\.0\.2 is published")
 
     def test_a_trusted_marker_counts(self):
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)]), (1, 0))
-        self.assertEqual(self.count([], [run_obj(11, event="workflow_dispatch")], [artifact(2, "rehearsal-v1.0.1-failed", 11)]), (0, 1))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10)]), (1, 0))
+        self.assertEqual(self.count([], [run_obj(11, event="workflow_dispatch")], [artifact(2, "rehearsal-v1.0.2-from-v1.0.1-failed", 11)]), (0, 1))
 
     def test_a_fork_head_repository_is_ignored(self):
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, head_repo=999)], [run_obj(10, head_repo=999)]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, head_repo=999)]), (0, 0))       # the run says fork
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10, head_repo=999)], [run_obj(10, head_repo=999)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, head_repo=999)]), (0, 0))       # the run says fork
 
     def test_a_pull_request_event_is_ignored(self):
         for ev in ("pull_request", "pull_request_target", "push", "workflow_run"):
-            self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, event=ev)]), (0, 0), ev)
+            self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, event=ev)]), (0, 0), ev)
 
     def test_another_branch_is_ignored(self):
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, branch="feature")], [run_obj(10, branch="feature")]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, branch="feature")]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, branch="MAIN")], [run_obj(10, branch="Main")]), (1, 0))   # names: case-insensitive
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10, branch="feature")], [run_obj(10, branch="feature")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, branch="feature")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10, branch="MAIN")], [run_obj(10, branch="Main")]), (1, 0))   # names: case-insensitive
 
     def test_another_workflow_is_ignored(self):
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml", wf=5)]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml")]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, wf=5)]), (0, 0))                             # same path, other id
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/rehearsal.yml@main")]), (1, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/x/rehearsal.yml")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml", wf=5)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/ci.yml")]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, wf=5)]), (0, 0))                             # same path, other id
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/rehearsal.yml@main")]), (1, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10, path=".github/workflows/x/rehearsal.yml")]), (0, 0))
 
     def test_an_expired_artifact_is_ignored(self):
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, expired=True)], [run_obj(10)]), (0, 0))
-        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10, expires="2026-12-15T21:00:00Z")], [run_obj(10)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10, expired=True)], [run_obj(10)]), (0, 0))
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10, expires="2026-12-15T21:00:00Z")], [run_obj(10)]), (0, 0))
 
     def test_a_match_only_on_the_second_page_counts(self):
-        noise = [artifact(100 + i, "rehearsal-v1.0.1-ok", 500, head_repo=999) for i in range(100)]
-        text = pages(noise, [artifact(1, "rehearsal-v1.0.1-ok", 10)])
-        self.assertEqual(rh.candidate_run_ids([text, pages([])], "v1.0.1", REPO_JSON, NOW), [10])
+        noise = [artifact(100 + i, "rehearsal-v1.0.2-from-v1.0.1-ok", 500, head_repo=999) for i in range(100)]
+        text = pages(noise, [artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)])
+        self.assertEqual(rh.candidate_run_ids([text, pages([])], NAMES, REPO_JSON, NOW), [10])
         self.assertEqual(self.count(text, [run_obj(10)]), (1, 0))
         slurped = json.dumps([json.loads(p) for p in re.findall(r"\{\"total_count.*?(?=\{\"total_count|$)", text)])                    # gh --paginate --slurp
         self.assertEqual(len(json.loads(slurped)), 2)
         self.assertEqual(self.count(slurped, [run_obj(10)]), (1, 0))
 
     def test_names_are_compared_case_insensitively_and_other_names_are_ignored(self):
-        self.assertEqual(self.count([artifact(1, "Rehearsal-V1.0.1-OK", 10)], [run_obj(10)]), (1, 0))
-        for name in ("prewall-v1.0.1-4242", "rehearsal-v1.0.10-ok", "rehearsal-v1.0.1-ok-x", "rehearsal-v1.0.0-ok"):
+        self.assertEqual(self.count([artifact(1, "Rehearsal-V1.0.2-FROM-V1.0.1-OK", 10)], [run_obj(10)]), (1, 0))
+        for name in ("prewall-v1.0.2-from-v1.0.1-4242-1", "rehearsal-v1.0.2-from-v1.0.10-ok", "rehearsal-v1.0.2-from-v1.0.1-ok-x", "rehearsal-v1.0.2-from-v1.0.0-ok",
+                     "rehearsal-v1.0.2-ok", "rehearsal-v1.0.1-ok"):
             self.assertEqual(self.count([artifact(1, name, 10)], [run_obj(10)]), (0, 0), name)
 
     def test_only_candidates_need_a_run_and_a_missing_run_fails(self):
-        arts = [artifact(1, "rehearsal-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.1-ok", 11, head_repo=999), artifact(3, "rehearsal-v1.0.1-ok", 12, expired=True)]
-        self.assertEqual(rh.candidate_run_ids([pages(arts), pages([])], "v1.0.1", REPO_JSON, NOW), [10])
+        arts = [artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.2-from-v1.0.1-ok", 11, head_repo=999), artifact(3, "rehearsal-v1.0.2-from-v1.0.1-ok", 12, expired=True)]
+        self.assertEqual(rh.candidate_run_ids([pages(arts), pages([])], NAMES, REPO_JSON, NOW), [10])
         with self.assertRaises(ValueError):
             self.count(arts, [])
 
     def test_every_rejected_candidate_is_logged_by_its_failed_fields_with_a_warning(self):
-        arts = [artifact(1, "rehearsal-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.1-ok", 11), artifact(3, "rehearsal-v1.0.1-ok", 12, head_repo=999, branch="dev"),
-                artifact(4, "rehearsal-v1.0.1-ok", 13, expired=True), artifact(5, "prewall-v1.0.1-1-1", 14)]
+        arts = [artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10), artifact(2, "rehearsal-v1.0.2-from-v1.0.1-ok", 11), artifact(3, "rehearsal-v1.0.2-from-v1.0.1-ok", 12, head_repo=999, branch="dev"),
+                artifact(4, "rehearsal-v1.0.2-from-v1.0.1-ok", 13, expired=True), artifact(5, "prewall-v1.0.2-from-v1.0.1-1-1", 14)]
         runs = [run_obj(10), run_obj(11, event="pull_request", branch="feature", path=".github/workflows/ci.yml", wf=5, head_repo=999)]
         self.assertEqual(self.count(arts, runs), (1, 0))
         rejected = [l for l in self.log if "rejected" in l and not l.startswith("::")]
@@ -356,30 +481,30 @@ class MarkerFilter(unittest.TestCase):
         warns = [l for l in self.log if l.startswith("::warning")]
         self.assertEqual(len(warns), 1)
         self.assertIn("3", warns[0])
-        self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)])
+        self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10)])
         self.assertFalse([l for l in self.log if "rejected" in l or l.startswith("::warning")])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):                                                 # by default to stdout (the job log)
-            rh.count_markers([pages([artifact(2, "rehearsal-v1.0.1-ok", 11)]), pages([])], {11: run_obj(11, event="push")}, REPO_JSON, WF_JSON, "v1.0.1", NOW)
+            rh.count_markers([pages([artifact(2, "rehearsal-v1.0.2-from-v1.0.1-ok", 11)]), pages([])], {11: run_obj(11, event="push")}, REPO_JSON, WF_JSON, NAMES, NOW)
         self.assertIn("::warning", buf.getvalue())
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):                                                 # marker-runs' stdout carries only the ids
-            rh.candidate_run_ids([pages([artifact(3, "rehearsal-v1.0.1-ok", 12, head_repo=999)]), pages([])], "v1.0.1", REPO_JSON, NOW)
+            rh.candidate_run_ids([pages([artifact(3, "rehearsal-v1.0.2-from-v1.0.1-ok", 12, head_repo=999)]), pages([])], NAMES, REPO_JSON, NOW)
         self.assertEqual(buf.getvalue(), "")
 
     def test_an_expired_flag_that_is_not_a_bool_fails(self):
         for bad in (None, "false", 0, 1, "true"):
-            a = artifact(1, "rehearsal-v1.0.1-ok", 10)
+            a = artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)
             a["expired"] = bad
             with self.assertRaises(ValueError, msg=repr(bad)):
                 self.count([a], [run_obj(10)])
-        a = artifact(1, "rehearsal-v1.0.1-ok", 10)
+        a = artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)
         del a["expired"]
         with self.assertRaises(ValueError):
             self.count([a], [run_obj(10)])
 
     def test_a_total_count_that_differs_from_the_artifacts_read_fails(self):
-        one = artifact(1, "rehearsal-v1.0.1-ok", 10)
+        one = artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)
         for text in (json.dumps({"total_count": 2, "artifacts": [one]}),                                        # a page lost
                      json.dumps({"total_count": 0, "artifacts": [one]}),
                      json.dumps({"total_count": 2, "artifacts": [one]}) + json.dumps({"total_count": 3, "artifacts": [one]})):
@@ -392,14 +517,14 @@ class MarkerFilter(unittest.TestCase):
     def test_unreadable_api_output_fails_and_is_never_no_marker(self):
         for bad in ("", "   ", "not json", '{"total_count": 0}', '{"artifacts": {}}', '[1, 2]', '{"artifacts": []} trailing', '{"total_count": "0", "artifacts": []}'):
             with self.assertRaises(ValueError, msg=bad):
-                rh.count_markers([bad, pages([])], {}, REPO_JSON, WF_JSON, "v1.0.1", NOW)
+                rh.count_markers([bad, pages([])], {}, REPO_JSON, WF_JSON, NAMES, NOW)
         with self.assertRaises(ValueError):
-            rh.count_markers([pages([])], {}, REPO_JSON, WF_JSON, "v1.0.1", NOW)                               # both names must be looked up
+            rh.count_markers([pages([])], {}, REPO_JSON, WF_JSON, NAMES, NOW)                               # both names must be looked up
         for repo in ({}, {"id": "x", "default_branch": "main"}, {"id": REPO_ID, "default_branch": ""}):
             with self.assertRaises(ValueError):
-                rh.count_markers([pages([]), pages([])], {}, repo, WF_JSON, "v1.0.1", NOW)
+                rh.count_markers([pages([]), pages([])], {}, repo, WF_JSON, NAMES, NOW)
         with self.assertRaises(ValueError):
-            rh.count_markers([pages([]), pages([])], {}, REPO_JSON, {"id": 77, "path": ".github/workflows/ci.yml"}, "v1.0.1", NOW)
+            rh.count_markers([pages([]), pages([])], {}, REPO_JSON, {"id": 77, "path": ".github/workflows/ci.yml"}, NAMES, NOW)
 
     def test_the_cli_writes_the_candidates_and_the_plan_decides_from_the_files(self):
         with tempfile.TemporaryDirectory() as d:
@@ -409,19 +534,19 @@ class MarkerFilter(unittest.TestCase):
                 with open(p, "w", encoding="utf-8") as f:
                     f.write(obj if isinstance(obj, str) else json.dumps(obj))
                 return p
-            rels = w("releases.json", [full("v1.0.1"), full("v1.0.0")])
-            ok = w("a-ok.json", pages([artifact(1, "rehearsal-v1.0.1-ok", 10)]))
+            rels = w("releases.json", [full("v1.0.2", "v1.0.1"), full("v1.0.1", "v1.0.0"), full("v1.0.0")])
+            ok = w("a-ok.json", pages([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)]))
             failed = w("a-failed.json", pages([]))
             repo, wf = w("repo.json", REPO_JSON), w("workflow.json", WF_JSON)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--latest", "v1.0.1", "--artifacts", ok, "--artifacts", failed]), 0)
+                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--releases", rels, "--base", "previous", "--latest", "v1.0.2", "--artifacts", ok, "--artifacts", failed]), 0)
             self.assertEqual(buf.getvalue().split(), ["10"])
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--latest", "v1.0.1", "--artifacts", failed, "--artifacts", failed]), 0)
+                self.assertEqual(rh.main(["marker-runs", "--repo-json", repo, "--releases", rels, "--base", "previous", "--latest", "v1.0.2", "--artifacts", failed, "--artifacts", failed]), 0)
             self.assertEqual(buf.getvalue(), "")                                           # no candidate: no line at all
-            args = ["plan", "--releases", rels, "--latest", "v1.0.1", "--repo-json", repo, "--workflow-json", wf, "--runs-dir", os.path.join(d, "runs"),
+            args = ["plan", "--releases", rels, "--base", "previous", "--latest", "v1.0.2", "--repo-json", repo, "--workflow-json", wf, "--runs-dir", os.path.join(d, "runs"),
                     "--artifacts", ok, "--artifacts", failed, "--out", d]
             with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(SystemExit):                                                # the candidate's run was not saved
@@ -436,6 +561,34 @@ class MarkerFilter(unittest.TestCase):
                     self.assertRaises(SystemExit):
                 rh.main(args[:args.index("--artifacts")] + ["--out", d])                           # a vX.Y.Z latest without the lookup is refused
 
+    def test_the_marker_names_cli_prints_each_jobs_names_and_no_base_means_no_lookup(self):
+        with tempfile.TemporaryDirectory() as d:
+            rels = os.path.join(d, "releases.json")
+            with open(rels, "w", encoding="utf-8") as f:
+                json.dump([full("v1.0.1", "v1.0.0"), full("v1.0.0")], f)
+
+            def names(latest, base):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(rh.main(["marker-names", "--releases", rels, "--latest", latest, "--base", base]), 0)
+                return buf.getvalue()
+            self.assertEqual(names("v1.0.1", "previous").split(), ["rehearsal-v1.0.1-from-v1.0.0-ok", "rehearsal-v1.0.1-from-v1.0.0-failed", "rehearsal-v1.0.1-ok"])
+            self.assertEqual(names("v1.0.1", "two-back"), "")                              # no release two back: nothing is looked up
+            self.assertEqual(names("", "previous"), "")
+            self.assertEqual(names("v1.0.0", "previous"), "")
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                rh.main(["marker-names", "--releases", rels, "--latest", "v1.0.1", "--base", "both"])
+            args = ["plan", "--releases", rels, "--base", "two-back", "--latest", "v1.0.1", "--out", d]
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rh.main(args), 0)                                         # no base: no listing is needed
+                with open(os.path.join(d, "plan.json"), encoding="utf-8") as f:
+                    self.assertIn("no release two back", json.load(f)["reason"])
+                stray = os.path.join(d, "a.json")
+                with open(stray, "w", encoding="utf-8") as f:
+                    f.write(pages([]))
+                with self.assertRaises(SystemExit):                                        # a listing without a base is a mismatch, never ignored
+                    rh.main(args[:-2] + ["--artifacts", stray, "--out", d])
+
 
 class Package(unittest.TestCase):
     FEED = {"version": "1.0.1", "packages": [{"kind": "full", "url": "u1", "size": 10, "sha512": "a" * 128},
@@ -448,6 +601,53 @@ class Package(unittest.TestCase):
     def test_not_newer_is_refused(self):
         with self.assertRaises(ValueError):
             rh.pick_package(self.FEED, "1.0.1")
+
+
+class Prepare(unittest.TestCase):
+    """prepare: the package the real feed offers to the job's base must be the kind the job expects; else a failure before the wall (ruling 271)."""
+    FEED = {"version": "1.0.2", "packages": [{"kind": "full", "url": "https://x/full", "size": 10, "sha512": "a" * 128},
+                                              {"kind": "delta", "url": "https://x/delta", "size": 4, "sha512": "b" * 128, "baseVersion": "1.0.1"}]}
+
+    def prepare(self, job, prev_version, feed=None):
+        body = json.dumps(feed or self.FEED).encode()
+        plan = {"version": "1.0.2", "prev_version": prev_version, "job": job, "expect": rh.EXPECT[job]}
+        with tempfile.TemporaryDirectory() as d:
+            pp = os.path.join(d, "plan.json")
+            with open(pp, "w", encoding="utf-8") as f:
+                json.dump(plan, f)
+            out = os.path.join(d, "out")
+            args = mock.Mock(plan=pp, out=out, feed_url="https://f/latest.json", pubkey=None)
+            answers = [(200, {}, body), (200, {}, b"s" * 64)]
+            with mock.patch.object(rh, "get", side_effect=lambda *a, **k: answers.pop(0)), mock.patch.object(rh, "default_dirs", return_value=(d, d)), \
+                    mock.patch.object(rh, "write_prefix", return_value=2) as wp, mock.patch.object(rh, "probe_range", return_value=("bytes=2-", 2)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    code, why = rh.cmd_prepare(args), ""
+                except SystemExit as e:
+                    code, why = 1, str(e.code)
+            pk = None
+            if os.path.isfile(os.path.join(out, "package.json")):
+                with open(os.path.join(out, "package.json"), encoding="utf-8") as f:
+                    pk = json.load(f)
+            prep = rh.read_text(os.path.join(out, "prepare.txt"))
+            return code, why, wp.called, pk, prep
+
+    def test_the_feed_kind_must_match_the_expected_kind_per_base(self):
+        code, _why, placed, pk, _p = self.prepare("previous", "1.0.1")
+        self.assertEqual((code, placed, pk["package"]["kind"]), (0, True, "delta"))
+        code, _why, placed, pk, _p = self.prepare("two-back", "1.0.0")
+        self.assertEqual((code, placed, pk["package"]["kind"]), (0, True, "full"))
+        # a feed that offers a delta to the two-back base: the wall would not take the full package -> fail before the wall, nothing placed
+        odd = dict(self.FEED, packages=self.FEED["packages"] + [{"kind": "delta", "url": "u", "size": 4, "sha512": "c" * 128, "baseVersion": "1.0.0"}])
+        code, why, placed, pk, prep = self.prepare("two-back", "1.0.0", odd)
+        self.assertEqual((code, placed, pk), (1, False, None))
+        self.assertIn("the two-back job expects the full package", why)
+        self.assertIn("the two-back job expects the full package", prep)              # in the pre-wall evidence too
+        # a feed without the delta for the previous base offers the full package: fail before the wall
+        nodelta = dict(self.FEED, packages=self.FEED["packages"][:1])
+        code, why, placed, _pk, _p = self.prepare("previous", "1.0.1", nodelta)
+        self.assertEqual((code, placed), (1, False))
+        self.assertIn("the previous job expects the delta package", why)
 
 
 class Served(http.server.BaseHTTPRequestHandler):
@@ -768,6 +968,107 @@ class Evaluate(unittest.TestCase):
         self.assertEqual(rh.next_deadline(datetime.datetime(2026, 12, 20, 3, 30)), datetime.datetime(2026, 12, 21, 3, 30))
 
 
+DELTA_PK = {"package": {"kind": "delta", "url": "u", "size": 4096, "sha512": "0123456789abcdef" + "e" * 112, "baseVersion": "1.0.0"}, "name": "1.0.1-delta.mup", "prefix": 2048}
+STAGED_DELTA = "2026-12-19T21:36:30.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=delta"
+STAGED_FULL = STAGED_DELTA.replace("package=delta", "package=full")
+
+
+class Evidence(unittest.TestCase):
+    """Plan 5: the evidence names the package applied; Q5a: in the previous job a wrong_base fallback to the full package is a FAILURE."""
+    PLAN = {"tag": "v1.0.1", "prev_tag": "v1.0.0", "job": "previous", "expect": "delta", "reason": "v1.0.1 from v1.0.0 by the delta package"}
+    DELTA = "1.0.1-delta.mup.part"
+    SAMPLES = [(0.0, "1.0.1-delta.mup.part", 2048), (0.02, "1.0.1-full.mup.part", 0), (0.9, "1.0.1-full.mup.part", -1)]
+
+    def write(self, checks, staged_line, plan=None, pk=DELTA_PK, failure=""):
+        with tempfile.TemporaryDirectory() as d:
+            rh.write_evidence(d, plan or self.PLAN, checks, failure, "RESUME", [], datetime.datetime(2026, 12, 20, 0, 40), None, None, pk=pk, staged_line=staged_line)
+            with open(os.path.join(d, "evidence.md"), encoding="utf-8") as f:
+                return f.read()
+
+    def strict(self):
+        res = rh.evaluate(GOOD_LAUNCHER, Evaluate.FALLBACK_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind="delta", wrong_base_fallback="fail")
+        return rh.final_checks(res, False, "1.0.1-delta.mup is not in update\\downloads any more", PartSummary.watcher(None, self.SAMPLES), 2048, self.DELTA,
+                               True, "1.0.1-full.mup: sha512 abcd... == the feed's abcd...")
+
+    def test_heading_and_package_section_name_the_package_applied(self):
+        good = rh.final_checks(rh.evaluate(GOOD_LAUNCHER, GOOD_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind="delta"), True, "pkg ok",
+                               PartSummary.watcher(None, [(0.0, self.DELTA, 2048), (0.5, self.DELTA, -1)]), 2048, self.DELTA)
+        text = self.write(good, STAGED_DELTA)
+        self.assertTrue(text.startswith("# Rehearsal: v1.0.1 from v1.0.0 by the delta package\n"), text[:80])
+        sec = text.split("## Package applied\n", 1)[1].split("\n## ", 1)[0]
+        self.assertLess(text.index("## Package applied"), text.index("## PASS"))             # the first section
+        for needle in ("delta package applied", "name 1.0.1-delta.mup", "kind delta", "base 1.0.0", "size 4096", "sha512 0123456789abcdef...",
+                       "package=delta", STAGED_DELTA):
+            self.assertIn(needle, sec)
+        two = dict(self.PLAN, job="two-back", expect="full")
+        full_pk = {"package": {"kind": "full", "url": "u", "size": 9000, "sha512": "f" * 128}, "name": "1.0.1-full.mup", "prefix": 4500}
+        text = self.write(good, STAGED_FULL, plan=two, pk=full_pk)
+        self.assertTrue(text.startswith("# Rehearsal: v1.0.1 from v1.0.0 by the full package\n"))
+        self.assertIn("base -", text)
+        text = self.write(good, "", failure="no 'result=staged' within 20 min of the start")
+        self.assertTrue(text.startswith("# Rehearsal: v1.0.1 from v1.0.0 by the delta package (expected; nothing was staged)\n"), text[:100])
+        self.assertIn("nothing was staged", text.split("## Package applied\n", 1)[1])
+
+    def test_heading_and_package_section_in_the_finding_case(self):
+        # ruling 368's PASS-plus-FINDING path, still the default of evaluate (no job of rehearsal.yml reaches it: the previous job fails instead)
+        res = rh.evaluate(GOOD_LAUNCHER, Evaluate.FALLBACK_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind="delta")
+        checks = rh.final_checks(res, False, "delta line", PartSummary.watcher(None, self.SAMPLES), 2048, self.DELTA, True, "1.0.1-full.mup: sha512 ok")
+        self.assertTrue(rh.passed(checks, ""))
+        text = self.write(checks, STAGED_FULL, plan=dict(self.PLAN, job=""))
+        self.assertTrue(text.startswith("# Rehearsal: v1.0.1 from v1.0.0 by the full package\n"))
+        self.assertIn("full package applied (expected delta, refused as wrong_base)", text.split("## Package applied\n", 1)[1])
+        self.assertIn("FINDING (the run still PASSES)", text)
+
+    def test_previous_job_a_wrong_base_fallback_is_a_failure(self):
+        # Q5a (amends ruling 368 for this workflow): red, a -failed marker, the evidence as written
+        self.assertEqual(rh.fallback_rule({"job": "previous"}), "fail")
+        self.assertEqual(rh.fallback_rule({"job": "two-back"}), "finding")
+        self.assertEqual(rh.fallback_rule({}), "finding")
+        checks = self.strict()
+        self.assertFalse(rh.passed(checks, ""))
+        self.assertEqual(rh.findings_of(checks), [])
+        failed = [n for n, o, _ in checks if not o]
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn("refused as wrong_base", failed[0])
+        self.assertIn("FAILURE in the previous job", failed[0])
+        quoted = "\n".join("\n".join(l) for _n, _o, l in checks)
+        self.assertIn("result=wrong_base package=delta", quoted)
+        self.assertIn("result=staged package=full", quoted)
+        self.assertIn("FULL package", checks[1][0])                                          # the staged full package is still hashed and named
+        self.assertIn("1.0.1-full.mup: sha512", "\n".join(checks[1][2]))
+        text = self.write(checks, STAGED_FULL)
+        self.assertTrue(text.startswith("# Rehearsal: v1.0.1 from v1.0.0 by the full package\n"))
+        self.assertIn("full package applied (expected delta, refused as wrong_base)", text)
+        self.assertRegex(text, r"(?m)^## FAIL: .*refused as wrong_base")
+        self.assertNotIn("still PASSES", text)
+        self.assertNotIn("## FINDING", text)
+        # through finish: the wall ran, the verdict failed -> the marker is -failed
+        self.assertEqual(rh.finish_outcome("failure", "rehearse", rh.passed(checks, ""), "failure"), "failed")
+        with tempfile.TemporaryDirectory() as d:
+            pp, outp = os.path.join(d, "plan.json"), os.path.join(d, "gh_output")
+            with open(pp, "w", encoding="utf-8") as f:
+                json.dump(dict(self.PLAN, action="rehearse"), f)
+            with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+                json.dump({"pass": rh.passed(checks, ""), "failure": "", "findings": rh.findings_of(checks)}, f)
+            with open(os.path.join(d, "evidence.md"), "w", encoding="utf-8") as f:
+                f.write(text)
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": outp, "GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
+                rh.main(["finish", "--plan", pp, "--out", d, "--job-status", "failure", "--wall-outcome", "failure"])
+            self.assertEqual(rh.read_text(outp).strip(), "outcome=failed")
+
+    def test_a_failure_before_the_wall_names_the_prewall_artifact_with_the_base(self):
+        with tempfile.TemporaryDirectory() as d:
+            pp = os.path.join(d, "plan.json")
+            with open(pp, "w", encoding="utf-8") as f:
+                json.dump(dict(self.PLAN, action="rehearse"), f)
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": "", "GITHUB_STEP_SUMMARY": "", "GITHUB_RUN_ID": "4242", "GITHUB_RUN_ATTEMPT": "2"}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rh.main(["finish", "--plan", pp, "--out", d, "--job-status", "failure", "--wall-outcome", "skipped"])
+            text = rh.read_text(os.path.join(d, "evidence.md"))
+        self.assertIn("prewall-v1.0.1-from-v1.0.0-4242-2", text)
+        self.assertIn("v1.0.1 from v1.0.0", text.splitlines()[0])
+
+
 class PartSummary(unittest.TestCase):
     def watcher(self, samples):
         w = rh.PartWatcher("nowhere")
@@ -1006,9 +1307,8 @@ class Workflow(unittest.TestCase):
     def test_the_artifact_names_the_marker_and_keeps_the_logs_on_failure(self):
         up = self.step("Logs and evidence")
         self.assertTrue(up["if"].startswith("always()"))
-        self.assertEqual(up["with"]["name"], "rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}")
-        self.assertIn("rehearsal-$latest-$s", self.step("Plan")["run"])
-        self.assertIn("for s in ok failed", self.step("Plan")["run"])
+        self.assertEqual(up["with"]["name"], "rehearsal-${{ steps.plan.outputs.tag }}-from-${{ steps.plan.outputs.base }}-${{ steps.finish.outputs.outcome || 'failed' }}")
+        self.assertIn("rehearsal.py marker-names", self.step("Plan")["run"])
 
     def test_the_marker_is_written_only_when_the_wall_step_started(self):
         up = self.step("Logs and evidence")
@@ -1024,16 +1324,17 @@ class Workflow(unittest.TestCase):
         return [gh_expr_str(s["with"]["name"], ctx) for s in self.job["steps"] if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
 
     def test_the_marker_only_when_the_wall_ran_and_pre_wall_logs_under_another_name(self):
-        base = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.1", "github.run_id": "4242", "github.run_attempt": "2"}
-        for wall, outcome, want in (("success", "ok", ["rehearsal-v1.0.1-ok"]), ("failure", "failed", ["rehearsal-v1.0.1-failed"]),
-                                    ("cancelled", "failed", ["rehearsal-v1.0.1-failed"]), ("cancelled", "", ["rehearsal-v1.0.1-failed"]),     # finish did not run
-                                    ("skipped", "failed", ["prewall-v1.0.1-4242-2"]), ("", "failed", ["prewall-v1.0.1-4242-2"])):
+        base = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.1", "steps.plan.outputs.base": "v1.0.0", "github.run_id": "4242",
+                "github.run_attempt": "2"}
+        for wall, outcome, want in (("success", "ok", ["rehearsal-v1.0.1-from-v1.0.0-ok"]), ("failure", "failed", ["rehearsal-v1.0.1-from-v1.0.0-failed"]),
+                                    ("cancelled", "failed", ["rehearsal-v1.0.1-from-v1.0.0-failed"]), ("cancelled", "", ["rehearsal-v1.0.1-from-v1.0.0-failed"]),
+                                    ("skipped", "failed", ["prewall-v1.0.1-from-v1.0.0-4242-2"]), ("", "failed", ["prewall-v1.0.1-from-v1.0.0-4242-2"])):
             self.assertEqual(self.uploads(dict(base, **{"steps.wall.outcome": wall, "steps.finish.outputs.outcome": outcome})), want, wall)
         for action in ("neutral", "fail", ""):
             self.assertEqual(self.uploads(dict(base, **{"steps.plan.outputs.action": action, "steps.wall.outcome": "skipped"})), [], action)
         pre = self.step("Logs of a failure before the wall")
         self.assertNotIn("rehearsal-", pre["with"]["name"])
-        self.assertEqual(pre["with"]["name"], "prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}")        # ruling 287
+        self.assertEqual(pre["with"]["name"], "prewall-${{ steps.plan.outputs.tag }}-from-${{ steps.plan.outputs.base }}-${{ github.run_id }}-${{ github.run_attempt }}")
         for s in self.job["steps"]:                                                 # no artifact name but the marker can start with "rehearsal-"
             if "upload-artifact" in s.get("uses", "") and s is not self.step("Logs and evidence"):
                 self.assertFalse(s["with"]["name"].lower().startswith("rehearsal-"), s["name"])
@@ -1048,7 +1349,7 @@ class Workflow(unittest.TestCase):
         run = self.step("Plan")["run"]
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY" > "$OUT/api/repo.json" || exit 1', run)
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/actions/workflows/rehearsal.yml" > "$OUT/api/workflow.json" || exit 1', run)
-        self.assertIn('gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rehearsal-$latest-$s&per_page=100" > "$OUT/api/artifacts-$s.json" || exit 1', run)
+        self.assertIn('gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" > "$OUT/api/artifacts-$i.json" || exit 1', run)
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1', run)
         self.assertIn("rehearsal.py marker-runs", run)
         self.assertIn('--event "$GITHUB_EVENT_NAME"', run)                          # ruling 284: for the wording only, from the env (never ${{ }})
@@ -1074,21 +1375,73 @@ class Workflow(unittest.TestCase):
         self.assertIn('"A=$KEY_A"', self.step("The real feed")["run"])
         self.assertIn('"B=$KEY_B"', self.step("The real feed")["run"])
 
+    # ---- Plan 5: two walls
+    def test_matrix_of_two_bases_fail_fast_false(self):
+        st = self.job["strategy"]
+        self.assertIs(st["fail-fast"], False)
+        self.assertEqual(self.doc["concurrency"], {"group": "rehearsal", "cancel-in-progress": False})      # stays at workflow level
+        self.assertNotIn("concurrency", self.job)
+        expr = st["matrix"]["base"]
+        self.assertEqual(set(st["matrix"]), {"base"})
+        for only, want in (("", ["previous", "two-back"]), ("both", ["previous", "two-back"]), ("previous", ["previous"]), ("two-back", ["two-back"])):
+            self.assertEqual(gh_value(expr, {"inputs.only": only}), want, only)                 # schedule: inputs.only is empty -> both
+        self.assertEqual(sorted(gh_value(expr, {})), sorted(rh.BASES))
+        only = self.doc.get("on", self.doc.get(True))["workflow_dispatch"]["inputs"]["only"]
+        self.assertEqual((only["type"], only["options"], only["default"]), ("choice", ["both", "previous", "two-back"], "both"))
+        self.assertEqual(self.step("Plan")["env"]["BASE"], "${{ matrix.base }}")
+        self.assertIn('--base "$BASE"', self.step("Plan")["run"])
+
+    def test_artifact_and_prewall_names_carry_the_base(self):
+        names = {s["name"]: s["with"]["name"] for s in self.job["steps"] if "upload-artifact" in s.get("uses", "")}
+        self.assertEqual(len(names), 2)
+        for n in names.values():
+            self.assertIn("-from-${{ steps.plan.outputs.base }}-", n)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), contextlib.redirect_stdout(io.StringIO()):
+            outp = os.path.join(d, "o")
+            rels = os.path.join(d, "r.json")
+            with open(rels, "w", encoding="utf-8") as f:
+                json.dump([full("v1.0.2", "v1.0.1"), full("v1.0.1", "v1.0.0"), full("v1.0.0")], f)
+            got = {}
+            for base in rh.BASES:
+                open(outp, "w").close()
+                with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": outp}), mock.patch.object(rh, "markers_from_files", return_value=(0, 0)), \
+                        mock.patch.object(rh, "start_problem", return_value=None):
+                    rh.main(["plan", "--releases", rels, "--latest", "v1.0.2", "--base", base, "--out", d])
+                got[base] = dict(l.split("=", 1) for l in rh.read_text(outp).splitlines())
+        self.assertEqual((got["previous"]["base"], got["previous"]["job"], got["previous"]["expect"]), ("v1.0.1", "previous", "delta"))
+        self.assertEqual((got["two-back"]["base"], got["two-back"]["job"], got["two-back"]["expect"]), ("v1.0.0", "two-back", "full"))
+        ctx = {"steps.plan.outputs.action": "rehearse", "steps.plan.outputs.tag": "v1.0.2", "github.run_id": "9", "github.run_attempt": "1", "steps.wall.outcome": "skipped"}
+        pre = [self.uploads(dict(ctx, **{"steps.plan.outputs.base": got[b]["base"]})) for b in rh.BASES]
+        self.assertEqual(pre, [["prewall-v1.0.2-from-v1.0.1-9-1"], ["prewall-v1.0.2-from-v1.0.0-9-1"]])        # upload-artifact v4: one name per run
+
+    def test_each_job_looks_up_only_its_own_names(self):
+        run = self.step("Plan")["run"]
+        self.assertNotIn("rehearsal-$latest", run)                                  # no name is built in the shell: Python prints the job's own names
+        self.assertNotIn("for s in ok failed", run)
+        self.assertIn('rehearsal.py marker-names --releases "$OUT/releases.json" --latest "$latest" --base "$BASE"', run)
+        self.assertIn('marker-runs --repo-json "$OUT/api/repo.json" --releases "$OUT/releases.json" --base "$BASE"', run)
+        self.assertRegex(run, r'rehearsal\.py plan .*--base "\$BASE"')
+        self.assertIn("names=\"${names//$'\\r'/}\"", run)
+        self.assertIn('case "$name" in', run)
+        self.assertLess(run.index("marker-names"), run.index("actions/artifacts?name=$name"))
+        self.assertLess(run.index('case "$name" in'), run.index("actions/artifacts?name=$name"))
+
     def test_no_untrusted_text_is_interpolated_into_a_script(self):
         for s in self.job["steps"]:
             if "run" in s:
                 self.assertNotIn("${{", s["run"], s["name"])
 
 
-def _gh_py(expr, ctx):
-    """A GitHub Actions expression of the subset rehearsal.yml uses (always(), ==, !=, &&, ||, parentheses, 'strings', steps.* / github.*) as Python.
+def _gh_py(expr, ctx, fns=False):
+    """A GitHub Actions expression of the subset rehearsal.yml uses (always(), ==, !=, &&, ||, parentheses, 'strings', steps.* / github.* / inputs.*;
+    fromJSON only with fns=True) as Python.
     Safe to eval: the input is this repository's own rehearsal.yml, every context value is inserted by repr(), anything outside the subset raises, and
     eval runs with no builtins."""
     def tok(m):
         t = m.group(0)
         return {"always()": "True", "&&": " and ", "||": " or "}.get(t) or repr(ctx.get(t, ""))
-    py = re.sub(r"always\(\)|&&|\|\||(?:steps|github)\.[\w.]+", tok, expr)
-    if re.search(r"!(?!=)|\bcontains\b|\bfromJSON\b|\$\{\{", py):
+    py = re.sub(r"always\(\)|&&|\|\||(?:steps|github|inputs)\.[\w.]+", tok, expr)
+    if re.search(r"!(?!=)|\bcontains\b|\$\{\{", py) or (not fns and re.search(r"\bfromJSON\b", py)):
         raise ValueError("unsupported expression: %s" % expr)
     return py
 
@@ -1099,6 +1452,14 @@ def gh_if(expr, ctx):
 
 def gh_expr_str(text, ctx):
     return re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(eval(_gh_py(m.group(1), ctx), {"__builtins__": {}}, {})), text)
+
+
+def gh_value(text, ctx):
+    """The value of a whole `${{ ... }}` (the matrix), with fromJSON."""
+    m = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", text, re.S)
+    if not m:
+        raise ValueError("not one expression: %s" % text)
+    return eval(_gh_py(m.group(1), ctx, fns=True), {"__builtins__": {}}, {"fromJSON": json.loads})
 
 
 @unittest.skipIf(yaml is None, "PyYAML is not installed")
@@ -1113,16 +1474,19 @@ class Nights(unittest.TestCase):
     def setUp(self):
         self.artifacts, self.runs, self.run_id = [], {}, 5000
 
-    def night(self, now, minutes, rels, wall="success", force=False):
-        """One night. `wall`: success | failure | cancelled (the wall step ran) or skipped (a failure before the wall). Returns (plan, colour, uploads)."""
+    def night(self, now, minutes, rels, wall="success", force=False, base="previous", tag="v1.0.1"):
+        """One night of one job. `wall`: success | failure | cancelled (the wall step ran) or skipped (a failure before the wall). Returns (plan, colour, uploads).
+        The lookup is the job's own names (marker-names), one listing per name, as the Plan step saves them."""
         self.run_id += 1
-        texts = [pages([a for a in self.artifacts if a["name"].endswith("-ok")]), pages([a for a in self.artifacts if a["name"].endswith("-failed")])]
-        ok, failed = rh.count_markers(texts, self.runs, REPO_JSON, WF_JSON, "v1.0.1", now, log=lambda _l: None)
-        p = rh.plan(rels, "v1.0.1", ok, failed, force, minutes, now_utc=now, event="workflow_dispatch" if force else "schedule")
+        names = rh.names_for(rels, tag, base)
+        texts = [pages([a for a in self.artifacts if a["name"].casefold() == n.casefold()]) for n, _k in names]
+        ok, failed = rh.count_markers(texts, self.runs, REPO_JSON, WF_JSON, names, now, log=lambda _l: None) if names else (0, 0)
+        p = rh.plan(rels, tag, ok, failed, force, minutes, now_utc=now, event="workflow_dispatch" if force else "schedule", base=base)
         ran = p["action"] == "rehearse"
         wall_outcome = wall if ran else "skipped"
         passed = ran and wall == "success"
-        ctx = {"steps.plan.outputs.action": p["action"], "steps.plan.outputs.tag": p["tag"], "github.run_id": str(self.run_id), "github.run_attempt": "1",
+        ctx = {"steps.plan.outputs.action": p["action"], "steps.plan.outputs.tag": p["tag"], "steps.plan.outputs.base": p["prev_tag"],
+               "github.run_id": str(self.run_id), "github.run_attempt": "1",
                "steps.wall.outcome": wall_outcome,
                "steps.finish.outputs.outcome": rh.finish_outcome("success" if passed else "failure", p["action"], passed, wall_outcome)}
         up = [gh_expr_str(s["with"]["name"], ctx) for s in self.steps if "upload-artifact" in s.get("uses", "") and gh_if(s["if"], ctx)]
@@ -1138,20 +1502,20 @@ class Nights(unittest.TestCase):
         self.assertEqual((p["action"], colour, up), ("neutral", "green", []))
         self.assertIn("too late tonight", p["reason"])
         p, colour, up = self.night(NOW + D, IN_TIME, rels)
-        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-from-v1.0.0-ok"]))
         p, colour, up = self.night(NOW + 2 * D, IN_TIME, rels)                         # rehearsed: not repeated
         self.assertEqual((p["action"], colour, up), ("neutral", "green", []))
 
     def test_a_pre_wall_failure_then_a_rehearsal(self):
         rels = rels_ready(2 * H)
         p, colour, up = self.night(NOW, IN_TIME, rels, wall="skipped")
-        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["prewall-v1.0.1-5001-1"]))
+        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["prewall-v1.0.1-from-v1.0.0-5001-1"]))
         p, colour, up = self.night(NOW + D, IN_TIME, rels)                             # the prewall artifact is no marker: tried again
-        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-from-v1.0.0-ok"]))
 
     def test_rows_5_6_7_by_the_walls_outcome(self):
-        for wall, colour, name in (("success", "green", "rehearsal-v1.0.1-ok"), ("failure", "red", "rehearsal-v1.0.1-failed"),
-                                   ("cancelled", "red", "rehearsal-v1.0.1-failed"), ("skipped", "red", "prewall-v1.0.1-5001-1")):
+        for wall, colour, name in (("success", "green", "rehearsal-v1.0.1-from-v1.0.0-ok"), ("failure", "red", "rehearsal-v1.0.1-from-v1.0.0-failed"),
+                                   ("cancelled", "red", "rehearsal-v1.0.1-from-v1.0.0-failed"), ("skipped", "red", "prewall-v1.0.1-from-v1.0.0-5001-1")):
             self.setUp()
             p, got, up = self.night(NOW, IN_TIME, rels_ready(10 * D), wall=wall)
             self.assertEqual((p["action"], got, up), ("rehearse", colour, [name]), wall)
@@ -1163,8 +1527,27 @@ class Nights(unittest.TestCase):
         colours = [self.night(NOW + i * D, LATE, rels)[1] for i in range(5)]
         self.assertEqual(colours, ["green", "green", "green", "red", "red"])            # ready 2 h, 26 h, 50 h, 74 h, 98 h before the plan
         p, colour, up = self.night(NOW + 5 * D, IN_TIME, rels)
-        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-ok"]))
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.1-from-v1.0.0-ok"]))
         self.assertEqual(self.night(NOW + 6 * D, LATE, rels)[1], "green")             # marked: a late night is neutral again
+
+    def test_two_walls_each_keep_their_own_marker(self):
+        rels = [stamped(full("v1.0.2", "v1.0.1"), (NOW - 2 * H).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.1", "v1.0.0"), full("v1.0.0")]
+        p, colour, up = self.night(NOW, IN_TIME, rels, base="previous", tag="v1.0.2")
+        self.assertEqual((p["action"], colour, up), ("rehearse", "green", ["rehearsal-v1.0.2-from-v1.0.1-ok"]))
+        p, colour, up = self.night(NOW, IN_TIME, rels, wall="failure", base="two-back", tag="v1.0.2")      # the other job, the same night: not marked by the first
+        self.assertEqual((p["action"], colour, up), ("rehearse", "red", ["rehearsal-v1.0.2-from-v1.0.0-failed"]))
+        for base in rh.BASES:                                                          # next night: each job sees its own marker
+            self.assertEqual(self.night(NOW + D, IN_TIME, rels, base=base, tag="v1.0.2")[0]["action"], "neutral", base)
+
+    def test_the_legacy_marker_stops_the_previous_job_of_v1_0_1_only(self):
+        rels = [stamped(full("v1.0.1", "v1.0.0"), (NOW - 2 * H).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.0"), full("v0.9.0")]
+        self.artifacts.append(artifact(1, "rehearsal-v1.0.1-ok", 4000))                # written by the one-job workflow before Plan 5
+        self.runs[4000] = run_obj(4000)
+        p, colour, up = self.night(NOW, IN_TIME, rels, base="previous")
+        self.assertEqual((p["action"], up), ("neutral", []))
+        self.assertIn("already rehearsed (ok)", p["reason"])
+        p, colour, up = self.night(NOW, IN_TIME, rels, base="two-back")
+        self.assertEqual((p["action"], up), ("rehearse", ["rehearsal-v1.0.1-from-v0.9.0-ok"]))
 
 
 if __name__ == "__main__":

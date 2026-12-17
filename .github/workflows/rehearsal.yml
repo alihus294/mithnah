@@ -1,23 +1,30 @@
-# Rehearsal of the ONLINE update on the real feed (rulings 256-264, 271-277).
+# Rehearsal of the ONLINE update on the real feed (rulings 256-264, 271-277; two walls: Plan 5, rulings 395 and 415).
 #
-# Every night at 00:30 Riyadh (21:30 UTC) it looks at the latest PUBLISHED release. When that release has not been rehearsed yet and an older published release of
-# the rebuild exists, it downloads that OLDER installer from its real URL, installs it silently, seeds only what an operator who finished the first run would have
+# Two jobs, two runners, two walls (each wall holds the single-instance mutex and its own %APPDATA%\Mithnah and install folder):
+#   previous  the release before the latest -> the latest, expecting the DELTA (the latest must carry Mithnah-<prev>-to-<v>-delta.mup, else the plan is red);
+#             a wrong_base fallback to the full package is a FAILURE here (Q5a)
+#   two-back  the second-newest older release that has setup.exe and full.mup -> the latest, expecting the FULL package (neutral when there is only one older)
+# fail-fast is off, so one red wall never cancels the other. Dispatch input `only` runs one job.
+#
+# Every night at 00:30 Riyadh (21:30 UTC) each job looks at the latest PUBLISHED release. When that release has not been rehearsed from the job's base yet, it
+# downloads the base's installer from its real URL, installs it silently, seeds only what an operator who finished the first run would have
 # (config.json, firewall=ok), puts a true prefix of the new package where the wall resumes it, starts the installed launcher.exe with NO arguments and waits.
 # The shipped wall finds the update on the real feed, downloads it, verifies it, stages it, arms only in its own quiet window (02:00-03:30 local, ruling 125; the runner
 # is set to the wall's real zone, so no clock is moved and no time file is written) and the launcher applies it, runs the trial and confirms it healthy.
 # The job quotes the log lines of the launcher and of the app for each step (evidence.md = the step summary = the artifact).
 #
 # Never a test switch: tools/ci/rehearsal.py starts launcher.exe without flags. No write secret: GITHUB_TOKEN with read permissions only.
-# Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-ok or rehearsal-<tag>-failed (90 days of retention),
-# written ONLY when the wall step started (ruling 271; a cancelled or timed-out wall step writes -failed). A failure BEFORE the wall (installer download, feed
-# missing or not verifying, no 206) is not a rehearsal: the night is red, its logs go to prewall-<tag>-<run id>-<attempt> (no marker lookup matches it); the next
-# night tries again. The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
+# Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-from-<base>-ok or -failed (90 days of retention),
+# one per job, written ONLY when the wall step started (ruling 271; a cancelled or timed-out wall step writes -failed). A failure BEFORE the wall (installer
+# download, feed missing or not verifying, the feed offering the base another kind of package than the job expects, no 206) is not a rehearsal: the night is
+# red, its logs go to prewall-<tag>-from-<base>-<run id>-<attempt> (no marker lookup matches it); the next night tries again. The one-job workflow's old
+# rehearsal-v1.0.1-ok still counts for the previous job of v1.0.1 only (Q5c; rehearsal.py LEGACY_MARKER_TAG, deleted after v1.0.2 is published). The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
 # rehearsal.py counts a marker only from a run of THIS repository's rehearsal.yml on the default branch with the event schedule or workflow_dispatch (ruling 276).
 # A rehearsal that ran and failed is never retried by itself: start it by hand with force when the cause is fixed. No marker and ready more than 85 days ago
 # (e.g. an expired marker) is "needs attention" (green, with a warning), not a rerun. A run that cannot start in tonight's window, for a release without a
 # marker ready more than 72 h, ends red ("not rehearsed for N nights") at any hour, scheduled or dispatched (rulings 274, 284). The full night x state table
 # is the docstring of rehearsal.plan.
-# First meaningful run: 1.0.1 over 1.0.0. With no usable previous release (the v0.x releases are Electron) the job ends neutral (green, nothing done).
+# With no usable older release (the v0.x releases are Electron) both jobs end neutral (green, nothing done).
 name: rehearsal
 
 on:
@@ -29,6 +36,11 @@ on:
         description: 'Rehearse the latest release although a rehearsal of it already exists or it was ready more than 85 days ago (start between 22:30 and 02:15 Riyadh time)'
         type: boolean
         default: false
+      only:
+        description: 'Which wall to run: both, previous (the release before, by the delta) or two-back (by the full package)'
+        type: choice
+        options: [both, previous, two-back]
+        default: both
 
 permissions:
   contents: read
@@ -45,6 +57,11 @@ env:
 
 jobs:
   rehearse:
+    strategy:
+      fail-fast: false             # one red wall never cancels the other
+      matrix:
+        # schedule: inputs.only is empty -> both walls; a dispatch may run one
+        base: ${{ fromJSON(inputs.only == 'previous' && '["previous"]' || inputs.only == 'two-back' && '["two-back"]' || '["previous", "two-back"]') }}
     runs-on: windows-2022        # pinned, as release.yml
     timeout-minutes: 300         # 00:30 start (plus the scheduler's delay) + the window closing at 03:30 + the apply: far inside the 6 h limit
     steps:
@@ -67,13 +84,14 @@ jobs:
           python tools/ci/rehearsal.py zone-check "content/profiles/$env:PROFILE.json"
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: Plan - the latest published release against the markers (neutral when there is nothing to do)
+      - name: Plan - the latest published release against this job's markers (neutral when there is nothing to do)
         id: plan
         shell: bash
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
+          BASE: ${{ matrix.base }}
         run: |
           mkdir -p "$OUT/api/runs"
           api() { gh api "repos/$GITHUB_REPOSITORY/$1" "${@:2}"; }
@@ -88,25 +106,34 @@ jobs:
           api "releases?per_page=100" > "$OUT/releases.json" || exit 1
           markers=()
           if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # THIS job's marker names only (rehearsal-<tag>-from-<base>-ok|failed; Python chooses the base and the names, none when the job has no base).
+            # A command substitution does not inherit errexit: explicit exits.
+            names="$(python tools/ci/rehearsal.py marker-names --releases "$OUT/releases.json" --latest "$latest" --base "$BASE")" || exit 1
+            names="${names//$'\r'/}"  # Python's text-mode stdout on Windows ends each line with CR LF; command substitution strips only the LF
             # The markers by name, every page (gh prints one JSON document per page). rehearsal.py decides which count (ruling 276): not expired, this
             # repository by id, schedule or workflow_dispatch, the default branch, this workflow's path; names compared case-insensitively.
-            for s in ok failed; do
-              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=rehearsal-$latest-$s&per_page=100" > "$OUT/api/artifacts-$s.json" || exit 1
-              markers+=(--artifacts "$OUT/api/artifacts-$s.json")
+            i=0
+            for name in $names; do
+              case "$name" in *[!A-Za-z0-9.-]*) echo "::error title=markers::unusable marker name '$name'"; exit 1;; esac
+              i=$((i + 1))
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" > "$OUT/api/artifacts-$i.json" || exit 1
+              markers+=(--artifacts "$OUT/api/artifacts-$i.json")
             done
-            # One actions/runs/<id> per candidate (the event and the workflow path are only there). A command substitution does not inherit errexit: explicit exits.
-            ids="$(python tools/ci/rehearsal.py marker-runs --repo-json "$OUT/api/repo.json" --latest "$latest" "${markers[@]}")" || exit 1
-            ids="${ids//$'\r'/}"      # Python's text-mode stdout on Windows ends each line with CR LF; command substitution strips only the LF
-            for id in $ids; do
-              case "$id" in *[!0-9]*) echo "::error title=markers::unusable run id '$id'"; exit 1;; esac
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1
-            done
+            if [ "$i" -gt 0 ]; then
+              # One actions/runs/<id> per candidate (the event and the workflow path are only there).
+              ids="$(python tools/ci/rehearsal.py marker-runs --repo-json "$OUT/api/repo.json" --releases "$OUT/releases.json" --base "$BASE" --latest "$latest" "${markers[@]}")" || exit 1
+              ids="${ids//$'\r'/}"
+              for id in $ids; do
+                case "$id" in *[!0-9]*) echo "::error title=markers::unusable run id '$id'"; exit 1;; esac
+                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$OUT/api/runs/$id.json" || exit 1
+              done
+            fi
           fi
           extra=(); [ "$FORCE" = true ] && extra+=(--force)
-          python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --latest "$latest" "${markers[@]}" \
+          python tools/ci/rehearsal.py plan --repo "$GITHUB_REPOSITORY" --releases "$OUT/releases.json" --base "$BASE" --latest "$latest" "${markers[@]}" \
             --repo-json "$OUT/api/repo.json" --workflow-json "$OUT/api/workflow.json" --runs-dir "$OUT/api/runs" "${extra[@]}" --event "$GITHUB_EVENT_NAME" --out "$OUT"
 
-      - name: Previous published installer - downloaded from its real URL, hash checked, installed silently (Mithnah-X-setup.exe /S)
+      - name: Previous published installer of this job's base - downloaded from its real URL, hash checked, installed silently (Mithnah-X-setup.exe /S)
         if: steps.plan.outputs.action == 'rehearse'
         shell: bash
         timeout-minutes: 15
@@ -148,11 +175,11 @@ jobs:
           WALL_OUTCOME: ${{ steps.wall.outcome }}
         run: python tools/ci/rehearsal.py finish --plan "$OUT/plan.json" --out "$OUT" --job-status "$JOB_STATUS" --wall-outcome "$WALL_OUTCOME"
 
-      - name: Logs and evidence - the marker "already rehearsed" (only when the wall step started; a cancelled or timed-out wall writes -failed)
+      - name: Logs and evidence - the marker "already rehearsed" from this job's base (only when the wall step started; a cancelled or timed-out wall writes -failed)
         if: always() && steps.plan.outputs.action == 'rehearse' && steps.wall.outcome != 'skipped' && steps.wall.outcome != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: rehearsal-${{ steps.plan.outputs.tag }}-${{ steps.finish.outputs.outcome || 'failed' }}
+          name: rehearsal-${{ steps.plan.outputs.tag }}-from-${{ steps.plan.outputs.base }}-${{ steps.finish.outputs.outcome || 'failed' }}
           path: |
             rehearsal-out/
             !rehearsal-out/Mithnah-*-setup.exe
@@ -163,14 +190,14 @@ jobs:
         if: always() && steps.plan.outputs.action == 'rehearse' && (steps.wall.outcome == 'skipped' || steps.wall.outcome == '')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: prewall-${{ steps.plan.outputs.tag }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: prewall-${{ steps.plan.outputs.tag }}-from-${{ steps.plan.outputs.base }}-${{ github.run_id }}-${{ github.run_attempt }}      # the base: one name per job in a run
           path: |
             rehearsal-out/
             !rehearsal-out/Mithnah-*-setup.exe
           retention-days: 30
           if-no-files-found: warn
 
-      - name: A plan that fails the night (a release published without its feed, or a release not rehearsed for N nights) - the step summary says why; no marker
+      - name: A plan that fails the night (a release published without its feed or its delta, or a release not rehearsed for N nights) - the step summary says why; no marker
         if: always() && steps.plan.outputs.action == 'fail'
         shell: bash
         timeout-minutes: 1

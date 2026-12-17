@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Rehearsal of the online update on the REAL feed (rulings 256-264, 271-277): the helper of .github/workflows/rehearsal.yml. Standard library only.
+"""Rehearsal of the online update on the REAL feed (rulings 256-264, 271-277; two walls: Plan 5, rulings 395 and 415): the helper of
+.github/workflows/rehearsal.yml. Standard library only.
+
+Two jobs (JOB = previous | two-back), each on its own runner with its own wall: `previous` installs the release before the latest and expects the delta,
+`two-back` installs the second-newest older release and expects the full package. Every marker and artifact name carries the base the wall started from.
 
   rehearsal.py zone-check <profile.json>                       the runner's zone is the wall's zone (Windows "Arab Standard Time" = Asia/Riyadh, +03:00, no DST)
-  rehearsal.py marker-runs --repo-json F --latest TAG --artifacts F --artifacts F
+  rehearsal.py marker-names --releases F --latest TAG --base JOB
+                                                               the marker names this job must look up, one per line (none when the job has no base)
+  rehearsal.py marker-runs --repo-json F --releases F --base JOB --latest TAG --artifacts F...
                                                                the run ids whose actions/runs/<id> must be saved for the marker decision (ruling 276)
-  rehearsal.py plan --repo R --releases releases.json --latest TAG --artifacts F --artifacts F --repo-json F --workflow-json F --runs-dir D [--force] [--event E] --out DIR
+  rehearsal.py plan --repo R --releases releases.json --base JOB --latest TAG --artifacts F... --repo-json F --workflow-json F --runs-dir D [--force] [--event E] --out DIR
                                                                what tonight's run does: rehearse | neutral | fail (outputs to $GITHUB_OUTPUT, plan.json); every neutral end
                                                                writes $GITHUB_STEP_SUMMARY; the trusted markers are counted here, from the saved API answers
-  rehearsal.py install --plan DIR/plan.json --out DIR          download the PREVIOUS published installer from its real URL, check its hash, install it silently
+  rehearsal.py install --plan DIR/plan.json --out DIR          download the job's BASE published installer from its real URL, check its hash, install it silently
   rehearsal.py seed --profile P --out DIR                      config.json (onboarding completed + the build's profile defaults) and install-info firewall=ok. Nothing else
   rehearsal.py prepare --plan P --feed-url U [--pubkey [LABEL=]HEX]... --out DIR
                                                                fetch + verify the real feed, one range request to the real asset URL (status, headers, redirect
@@ -56,6 +62,11 @@ WORKFLOW_PATH = ".github/workflows/rehearsal.yml"
 TRUSTED_EVENTS = ("schedule", "workflow_dispatch")
 WALL_RAN = ("success", "failure", "cancelled")  # steps.wall.outcome when the wall step started (a timeout is "failure")
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+BASES = ("previous", "two-back")                # the matrix of rehearsal.yml: one wall per base (Plan 5)
+EXPECT = {"previous": "delta", "two-back": "full"}
+# Q5c (director ruling 415): the one-job workflow wrote rehearsal-<tag>-ok without the base. That old name is honoured only for this literal tag and only in
+# the previous job (its wall was v1.0.1 over v1.0.0). LEGACY: deleted in the first commit after v1.0.2 is published, with its branch in marker_names and its tests.
+LEGACY_MARKER_TAG = "v1.0.1"                    # deleted in the first commit after v1.0.2 is published
 
 
 # ---------------------------------------------------------------------------------------------------------------- versions and the plan
@@ -91,6 +102,55 @@ def ready_at(release, names):
     return max(times) if times else None
 
 
+def base_candidates(releases):
+    """The releases a wall can start from, highest first: published, a vX.Y.Z tag, carrying both Mithnah-X-setup.exe and Mithnah-X-full.mup (the same
+    condition as release.yml's choice of the delta base)."""
+    out = []
+    for r in releases:
+        t = r.get("tag_name")
+        s = semver(t)
+        if s and _published(r) and {"Mithnah-%s-setup.exe" % t[1:], "Mithnah-%s-full.mup" % t[1:]} <= set(_assets(r)):
+            out.append((s, r))
+    return [r for _s, r in sorted(out, key=lambda c: c[0], reverse=True)]
+
+
+def _job(base):
+    if base not in BASES:
+        raise ValueError("unknown job %r (one of %s)" % (base, ", ".join(BASES)))
+    return base
+
+
+def choose_base(releases, latest_tag, base):
+    """(the base release of the job or None, the number of older candidates). `previous` = the highest candidate older than the latest; `two-back` = the
+    second highest. Counted over candidate releases, not version numbers, so a skipped or Electron version does not shift it."""
+    idx = BASES.index(_job(base))
+    lt = semver(latest_tag)
+    older = [r for r in base_candidates(releases) if lt and semver(r["tag_name"]) < lt]
+    return (older[idx] if len(older) > idx else None), len(older)
+
+
+def delta_name(prev_version, version):
+    return "Mithnah-%s-to-%s-delta.mup" % (prev_version, version)       # release.yml: the delta against the previous release
+
+
+def marker_names(tag, base_tag, base):
+    """[(artifact name, ok | failed)]: the marker names of `tag` rehearsed from `base_tag` in the job `base`. Empty when either is no vX.Y.Z tag (nothing is
+    looked up then). The previous job of the literal tag LEGACY_MARKER_TAG also honours the one-job workflow's rehearsal-<tag>-ok (Q5c)."""
+    _job(base)
+    if not semver(tag) or not semver(base_tag):
+        return []
+    names = [("rehearsal-%s-from-%s-ok" % (tag, base_tag), "ok"), ("rehearsal-%s-from-%s-failed" % (tag, base_tag), "failed")]
+    if base == "previous" and tag == LEGACY_MARKER_TAG:          # LEGACY (Q5c): deleted in the first commit after v1.0.2 is published
+        names.append(("rehearsal-%s-ok" % tag, "ok"))
+    return names
+
+
+def names_for(releases, latest_tag, base):
+    """The marker names the job must look up tonight (marker_names over choose_base); [] when the job has no base."""
+    b, _n = choose_base(releases, latest_tag, base)
+    return marker_names(latest_tag, b["tag_name"], base) if b else []
+
+
 def start_problem(local_minutes):
     """None when a run that begins its plan at `local_minutes` (minutes since local midnight) can still arm inside 02:00-03:30 and be judged within the wall
     step's timeout; else the reason. The wall step starts PREP_BUDGET_MIN after the plan, waits at most STAGE_WAIT for the staging, arms at 02:00 at the
@@ -109,14 +169,17 @@ def start_problem(local_minutes):
     return None
 
 
-def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None, event=""):
-    """Decide tonight's run (rulings 271-274). `releases`: the GitHub API list; `done_ok`/`done_failed`: trusted markers (count_markers). Returns a dict with
-    `action` (rehearse | neutral | fail) and `reason`; never raises. `attention` marks a neutral end the owner must look at.
+def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minutes=None, repo="", now_utc=None, event="", base="previous"):
+    """Decide tonight's run of ONE job (rulings 271-274, per job by Plan 5). `releases`: the GitHub API list; `done_ok`/`done_failed`: the job's trusted
+    markers (count_markers over marker_names); `base`: the job, previous (expects the delta) or two-back (expects the full package). Returns a dict with
+    `action` (rehearse | neutral | fail) and `reason`; never raises for any release list (an unknown job is a ValueError). `attention` marks a neutral end
+    the owner must look at.
 
-    NIGHT x STATE -> outcome (colour of the run). "ready" = when the release could first be rehearsed (ready_at: publication and upload of the feed, its .sig
-    and the full package); "cannot start" = this run cannot arm in tonight's 02:00-03:30 window and be judged (start_problem: a plan outside 22:30-02:15 local, at
-    ANY hour, for schedule and workflow_dispatch alike; ruling 284). The event changes only the words: a scheduled run says "too late tonight", a dispatched one
-    "not tonight's window". Every row has a test (test_rehearsal.NightTable).
+    NIGHT x STATE -> outcome (colour of the run), for each job alone: a marker is the job's own (rehearsal-<tag>-from-<base>-ok|failed), so one job's
+    marker never marks the other. "ready" = when the release could first be rehearsed (ready_at: publication and upload of the feed, its .sig and the full
+    package, and for the previous job its delta); "cannot start" = this run cannot arm in tonight's 02:00-03:30 window and be judged (start_problem: a plan
+    outside 22:30-02:15 local, at ANY hour, for schedule and workflow_dispatch alike; ruling 284). The event changes only the words: a scheduled run says
+    "too late tonight", a dispatched one "not tonight's window". Every row has a test (test_rehearsal.NightTable).
 
      #  marker   ready             start         force | end of the night                                                    colour  marker afterwards
      1  ok       any               any           no    | neutral: already rehearsed (ok)                                     green   unchanged
@@ -125,67 +188,78 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
      4  ok|fail  any               cannot start  yes   | neutral: "force was asked, nothing ran tonight" (ruling 282)        green   unchanged
      5  none     <= 85 d           can start     any   | rehearse; the wall ran and passed                                   green   -ok
      6  none     <= 85 d           can start     any   | rehearse; the wall ran and failed, was cancelled or timed out       red     -failed
-     7  none     <= 85 d           can start     any   | rehearse; failed BEFORE the wall (installer download, feed missing  red     none: logs as prewall-<tag>-<run_id>-
-                                                       | or not verifying, no 206): not a rehearsal                                  <attempt>; the next night tries again
+                                                       | (previous job: a wrong_base fallback to the full package fails, Q5a)
+     7  none     <= 85 d           can start     any   | rehearse; failed BEFORE the wall (installer download, feed missing  red     none: logs as prewall-<tag>-from-
+                                                       | or not verifying, the feed offering the base another kind of               <base>-<run_id>-<attempt>; the
+                                                       | package than the job expects, no 206): not a rehearsal                     next night tries again
      8  none     <= 72 h           cannot start  any   | neutral, at any hour (with force: "force was asked, nothing ran")   green   none
      9  none     > 72 h, <= 85 d   cannot start  any   | fail: not rehearsed for N nights (ruling 274), at any hour           red     none
     10  none     > 85 d            any           no    | neutral: needs attention (warning + summary; start by hand, force)  green   none
     11  none     > 85 d            can start     yes   | rehearse (then as rows 5-7)                                         -       -
     12  none     > 85 d            cannot start  yes   | fail: not rehearsed for N nights                                    red     none
     13  -        -                 -             -     | the latest release lacks latest.json, .sig or the full package: fail red     none
-    14  -        -                 -             -     | no rebuild release, or no older installer of the rebuild: neutral   green   none
+   13b  -        -                 -             -     | previous job: the latest lacks its delta from the base (Q5b): fail  red     none
+    14  -        -                 -             -     | no rebuild release, or no older base of the rebuild: neutral        green   none
+                                                       | (two-back with only one older base: neutral, "no release two back")
 
+    Rows 13 and 13b come before the marker: a release a device cannot update from (by the delta, for 13b) is red whatever was rehearsed.
     Row 12 is red by ruling 274 (no marker, ready more than 72 h, and the run could not start in the window), exactly as row 9: force plays no part in the
     colour; it only lets a release older than 85 days past row 10 (ruling 283).
     Boundaries: exactly 72 h is "<= 72 h", exactly 85 d is "<= 85 d". There is no noon cliff: 11:59 and 12:01 end alike (ruling 284).
     Without `now_utc`, or when no ready time is known, the age is unknown and rows 5-8 apply. A marker (ok or failed) exists only when the wall step started
     (rehearsal.yml, ruling 271)."""
+    _job(base)
     p = {"action": "neutral", "reason": "", "tag": latest_tag or "", "version": "", "prev_tag": "", "prev_version": "", "installer_name": "", "installer_url": "",
-         "installer_size": 0, "installer_digest": "", "sums_url": "", "marker": "", "attention": False}
+         "installer_size": 0, "installer_digest": "", "sums_url": "", "marker": "", "attention": False, "job": base, "expect": EXPECT[base]}
     latest = next((r for r in releases if r.get("tag_name") == latest_tag and _published(r)), None)
     if not latest or not semver(latest_tag):
         p["reason"] = "no published release with a vX.Y.Z tag"
         return p
     v = latest_tag[1:]
     p["version"] = v
-    p["marker"] = "rehearsal-%s" % latest_tag
     assets = _assets(latest)
     if "Mithnah-%s-setup.exe" % v not in assets:
         p["reason"] = "the latest release %s has no Mithnah-%s-setup.exe: it is not a release of the rebuild (the v0.x releases are Electron)" % (latest_tag, v)
         return p
-    missing = [n for n in ("latest.json", "latest.json.sig", "Mithnah-%s-full.mup" % v) if n not in assets]
+    need = ["latest.json", "latest.json.sig", "Mithnah-%s-full.mup" % v]
+    missing = [n for n in need if n not in assets]
     if missing:
         p["action"] = "fail"
         p["reason"] = "release %s is published without %s: a device cannot update from it (ruling 253)" % (latest_tag, ", ".join(missing))
         return p
+    prev, older = choose_base(releases, latest_tag, base)
+    if older == 0:
+        p["reason"] = ("no usable previous published release (an installer and a full package of the rebuild older than %s): nothing to update from" %
+                       latest_tag)
+        return p
+    if prev is None:                    # two-back with a single older base
+        p["reason"] = "no release two back of %s: nothing to rehearse by the full package (only %d older release of the rebuild)" % (latest_tag, older)
+        return p
+    pv = prev["tag_name"][1:]
+    p.update(prev_tag=prev["tag_name"], prev_version=pv, marker="rehearsal-%s-from-%s" % (latest_tag, prev["tag_name"]))
+    if base == "previous":
+        dn = delta_name(pv, v)
+        if dn not in assets:            # row 13b (Q5b)
+            p["action"] = "fail"
+            p["reason"] = ("release %s is published without its delta from %s (%s): a wall on %s would download the full package" %
+                           (latest_tag, prev["tag_name"], dn, prev["tag_name"]))
+            return p
+        need.append(dn)
     marked = bool(done_ok or done_failed)
     if marked and not force:
-        p["reason"] = "%s was already rehearsed (%s): a failed rehearsal is never retried by itself, run it by hand with force" % (latest_tag, "ok" if done_ok else "failed")
+        p["reason"] = "%s from %s was already rehearsed (%s): a failed rehearsal is never retried by itself, run it by hand with force" % (
+            latest_tag, prev["tag_name"], "ok" if done_ok else "failed")
         return p
-    cands = []
-    for r in releases:
-        t = r.get("tag_name")
-        s = semver(t)
-        if not s or not _published(r) or s >= semver(latest_tag):
-            continue
-        if "Mithnah-%s-setup.exe" % t[1:] in _assets(r):
-            cands.append((s, r))
-    if not cands:
-        p["reason"] = "no usable previous published release (an installer of the rebuild older than %s): nothing to update from" % latest_tag
-        return p
-    cands.sort(key=lambda c: c[0])
-    prev = cands[-1][1]
-    pv = prev["tag_name"][1:]
     inst = _assets(prev)["Mithnah-%s-setup.exe" % pv]
     ready = age = None
     if now_utc is not None and not marked:
-        ready = ready_at(latest, ("latest.json", "latest.json.sig", "Mithnah-%s-full.mup" % v))
+        ready = ready_at(latest, need)
         age = now_utc - ready if ready else None
     if age is not None and age > RERUN_UNTIL and not force:
         p["attention"] = True
-        p["reason"] = ("needs attention: %s has no rehearsal marker although it was ready on %s UTC, more than %d days ago (a marker lives 90 days: an expired "
-                       "one must not repeat a failed rehearsal). Not rerun by itself: start the workflow by hand with force when a rehearsal is wanted" %
-                       (latest_tag, ready.strftime("%Y-%m-%d %H:%M"), RERUN_UNTIL.days))
+        p["reason"] = ("needs attention: %s from %s has no rehearsal marker although it was ready on %s UTC, more than %d days ago (a marker lives 90 days: an "
+                       "expired one must not repeat a failed rehearsal). Not rerun by itself: start the workflow by hand with force when a rehearsal is wanted" %
+                       (latest_tag, prev["tag_name"], ready.strftime("%Y-%m-%d %H:%M"), RERUN_UNTIL.days))
         return p
     if local_minutes is not None:
         why = start_problem(local_minutes)
@@ -195,12 +269,12 @@ def plan(releases, latest_tag, done_ok=0, done_failed=0, force=False, local_minu
             p["reason"] = why
             if age is not None and age > LATE_RED_AFTER:          # ruling 274: no marker, ready more than 72 h, and this run could not start in the window
                 p["action"] = "fail"
-                p["reason"] = "%s not rehearsed for %d nights: no marker although it was ready on %s UTC, and this run could not start in the window (%s)" % (
-                    latest_tag, age.days, ready.strftime("%Y-%m-%d %H:%M"), why)
+                p["reason"] = "%s from %s not rehearsed for %d nights: no marker although it was ready on %s UTC, and this run could not start in the window (%s)" % (
+                    latest_tag, prev["tag_name"], age.days, ready.strftime("%Y-%m-%d %H:%M"), why)
             elif force:                                           # ruling 282
                 p["reason"] = "force was asked, nothing ran tonight: %s" % why
             return p
-    p.update(action="rehearse", reason="%s over %s" % (latest_tag, prev["tag_name"]), prev_tag=prev["tag_name"], prev_version=pv, installer_name=inst["name"],
+    p.update(action="rehearse", reason="%s from %s by the %s package" % (latest_tag, prev["tag_name"], EXPECT[base]), installer_name=inst["name"],
              installer_url=inst.get("browser_download_url", ""), installer_size=int(inst.get("size") or 0), installer_digest=inst.get("digest") or "",
              sums_url=(_assets(prev).get("SHA256SUMS") or {}).get("browser_download_url", ""))
     return p
@@ -260,13 +334,18 @@ def _expired(a, now_utc):
     return exp is not None and exp <= now_utc
 
 
-def _candidates(page_texts, tag, repo, now_utc, rejected=None):
-    """[(kind, artifact)] that pass the artifact's own facts: the marker name (case-insensitive), not expired, and produced by a run whose repository and head
-    repository are this repository (compared by id). An artifact with a marker's name that fails is appended to `rejected` as (artifact id, run id, [fields])."""
-    if len(page_texts) != 2:
-        raise ValueError("both marker names (-ok and -failed) must be looked up")
+def _label(names):
+    return names[0][0].rsplit("-", 1)[0] if names else "(no marker)"
+
+
+def _candidates(page_texts, names, repo, now_utc, rejected=None):
+    """[(kind, artifact)] that pass the artifact's own facts: one of the job's marker names (marker_names; case-insensitive), not expired, and produced by a
+    run whose repository and head repository are this repository (compared by id). One saved listing per name, exactly: a name not looked up is never "no
+    marker". An artifact with a marker's name that fails is appended to `rejected` as (artifact id, run id, [fields])."""
+    if len(page_texts) != len(names):
+        raise ValueError("every marker name of the job must be looked up: %d listings for %d names (%s)" % (len(page_texts), len(names), ", ".join(n for n, _k in names)))
     rid, branch = _repo_facts(repo)
-    names = {("rehearsal-%s-ok" % tag).casefold(): "ok", ("rehearsal-%s-failed" % tag).casefold(): "failed"}
+    names = {n.casefold(): k for n, k in names}
     seen, out = set(), []
     for text in page_texts:
         for a in parse_pages(text):
@@ -296,9 +375,9 @@ def _candidates(page_texts, tag, repo, now_utc, rejected=None):
     return out
 
 
-def candidate_run_ids(page_texts, tag, repo, now_utc):
+def candidate_run_ids(page_texts, names, repo, now_utc):
     """The workflow run ids whose `actions/runs/<id>` the workflow must fetch (digits only, sorted, unique)."""
-    return sorted({a["workflow_run"]["id"] for _k, a in _candidates(page_texts, tag, repo, now_utc)})
+    return sorted({a["workflow_run"]["id"] for _k, a in _candidates(page_texts, names, repo, now_utc)})
 
 
 def run_problems(run, run_id, repo, workflow):
@@ -317,15 +396,16 @@ def trusted_run(run, run_id, repo, workflow):
     return not run_problems(run, run_id, repo, workflow)
 
 
-def count_markers(page_texts, runs, repo, workflow, tag, now_utc, log=print):
-    """(ok, failed): the trusted markers of `tag`. `page_texts`: the two saved listings (-ok, -failed); `runs`: {run id: actions/runs/<id> answer}; `repo`: the
+def count_markers(page_texts, runs, repo, workflow, names, now_utc, log=print):
+    """(ok, failed): the trusted markers of one job. `names`: marker_names(tag, base tag, job); `page_texts`: one saved listing per name; `runs`: {run id: actions/runs/<id> answer}; `repo`: the
     repos/<R> answer; `workflow`: the actions/workflows/rehearsal.yml answer. A candidate whose run was not fetched, or an unreadable answer, raises.
     Every rejected candidate is logged with the NAMES of the fields that failed (never their values: a fork chooses them), plus one ::warning (ruling 285)."""
     if not isinstance(workflow, dict) or not isinstance(workflow.get("id"), int) or not _same(str(workflow.get("path", "")).split("@", 1)[0], WORKFLOW_PATH):
         raise ValueError("the workflow answer is not %s" % WORKFLOW_PATH)
     ok = failed = 0
     rejected = []
-    for kind, a in _candidates(page_texts, tag, repo, now_utc, rejected):
+    tag = _label(names)
+    for kind, a in _candidates(page_texts, names, repo, now_utc, rejected):
         run_id = a["workflow_run"]["id"]
         if run_id not in runs:
             raise ValueError("the run %d of the candidate marker %s was not fetched" % (run_id, a.get("name")))
@@ -575,16 +655,37 @@ def staged_rx(old, new):
     return r"installed=%s offered=%s result=staged" % (re.escape(old), re.escape(new))
 
 
+FALLBACK_MARK = "(the expected delta was refused as wrong_base first; the full package was staged)"
+
+
 def findings_of(checks):
     """The names of the FINDING checks (ruling 368): passing checks that the director must still look at."""
     return [n for n, _ok, _l in checks if n.startswith(FINDING_PREFIX)]
 
 
-def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_after, offset_s=RIYADH_OFFSET_S, expected_kind=None):
+def fell_back(checks):
+    """True when the app refused the expected delta as wrong_base and staged the full package (a FINDING, or a failure in the previous job)."""
+    return any(FALLBACK_MARK in n for n, _ok, _l in checks)
+
+
+def fallback_rule(p):
+    """How a wrong_base fallback to the full package is judged: "fail" in the previous job (Q5a, director ruling 415, amending ruling 368 for this
+    workflow: the wall on the release before must take the delta), else ruling 368's PASS plus a FINDING. The two-back job expects the full package, so
+    no job of rehearsal.yml reaches the FINDING path any more; it stays for a plan without a job."""
+    return "fail" if p.get("job") == "previous" else "finding"
+
+
+def staged_line_of(app_text, old, new):
+    """The app's first update.check line that staged this update (either kind), or ""."""
+    return next((l for l in app_text.splitlines() if "event=update.check" in l and re.search(staged_rx(old, new), l)), "")
+
+
+def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_after, offset_s=RIYADH_OFFSET_S, expected_kind=None, wrong_base_fallback="finding"):
     """[(name, ok, [quoted lines])] - every claim the rehearsal makes, with the log lines that carry it.
     expected_kind (ruling 368): the package kind `prepare` placed the .part prefix for (package.json: delta or full). The staged line must carry
     package=<that kind>. One exception: delta expected, an earlier `result=wrong_base package=delta` line, and full staged = the app's own base-mismatch
-    fallback; it still PASSES but adds a FINDING check (findings_of) for the director. Any other kind mismatch FAILS."""
+    fallback. With wrong_base_fallback="finding" (ruling 368) it still PASSES but adds a FINDING check (findings_of) for the director; with "fail" (the
+    previous job, Q5a: fallback_rule) the same check FAILS and there is no finding. Any other kind mismatch FAILS."""
     ll = launcher_text.splitlines()
     al = app_text.splitlines()
     out = []
@@ -616,8 +717,11 @@ def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_
             add("%s package=%s for %s -> %s" % (base, expected_kind, old, new), False, quote)
         elif got == expected_kind:
             add("%s package=%s for %s -> %s" % (base, got, old, new), True, quote)
+        elif expected_kind == "delta" and got == "full" and wb and wrong_base_fallback == "fail":
+            add("%s package=full for %s -> %s %s: FAILURE in the previous job, a wall on the release before must take the delta (Q5a)" % (base, old, new, FALLBACK_MARK),
+                False, wb[:1] + [l for l in quote if l not in wb[:1]])
         elif expected_kind == "delta" and got == "full" and wb:
-            add("%s package=full for %s -> %s (the expected delta was refused as wrong_base first; the full package was staged)" % (base, old, new), True, quote)
+            add("%s package=full for %s -> %s %s" % (base, old, new, FALLBACK_MARK), True, quote)
             add(FINDING_PREFIX + FINDING_WARNING, True, wb[:1] + st[:1] + ["the .part prefix was placed for the delta, so the resume check below does not describe the package that was staged"])
         else:
             add("%s package=%s EXPECTED, staged line says package=%s, no wrong_base fallback, for %s -> %s" % (base, expected_kind, got or "(no package field)", old, new), False, quote)
@@ -689,10 +793,22 @@ def _read(path):
         return f.read()
 
 
+def cmd_marker_names(args):
+    """Prints the job's marker names, one per line, for the Plan step's lookup; nothing at all when the job has no base (nothing to look up)."""
+    try:
+        names = names_for(_load(args.releases), args.latest, args.base)
+    except (OSError, ValueError) as e:
+        raise SystemExit("marker names: %s" % e)
+    if names:
+        print("\n".join(n for n, _k in names))
+    return 0
+
+
 def cmd_marker_runs(args):
     """Prints the run ids whose actions/runs/<id> the workflow must save for the marker decision, one per line."""
     try:
-        ids = candidate_run_ids([_read(a) for a in args.artifacts or []], args.latest, _load(args.repo_json), datetime.datetime.now(datetime.timezone.utc))
+        names = names_for(_load(args.releases), args.latest, args.base)
+        ids = candidate_run_ids([_read(a) for a in args.artifacts or []], names, _load(args.repo_json), datetime.datetime.now(datetime.timezone.utc))
     except (OSError, ValueError) as e:
         raise SystemExit("marker lookup: %s" % e)
     if ids:             # nothing at all when there is no candidate (not an empty line)
@@ -701,20 +817,27 @@ def cmd_marker_runs(args):
 
 
 def markers_from_files(args, now_utc):
-    """(ok, failed) from the saved API answers; (0, 0) only when the latest tag is no vX.Y.Z (the plan is neutral then). Raises SystemExit on any doubt."""
-    if not semver(args.latest):
+    """(ok, failed) of the job from the saved API answers; (0, 0) without any listing only when the job has no marker name (no vX.Y.Z latest, or no base:
+    the plan is neutral then). Raises SystemExit on any doubt, and on listings given where Python finds no name (a skipped lookup is never "no marker")."""
+    try:
+        names = names_for(_load(args.releases), args.latest, args.base)
+    except (OSError, ValueError) as e:
+        raise SystemExit("marker lookup: %s" % e)
+    if not names:
+        if args.artifacts:
+            raise SystemExit("marker lookup: %d listings given but the %s job of %s has no base and no marker name" % (len(args.artifacts), args.base, args.latest or "-"))
         return 0, 0
     if not args.artifacts or not args.repo_json or not args.workflow_json or not args.runs_dir:
-        raise SystemExit("marker lookup: the saved artifact listings, repository, workflow and runs are required for %s" % args.latest)
+        raise SystemExit("marker lookup: the saved artifact listings, repository, workflow and runs are required for %s" % _label(names))
     try:
         texts = [_read(a) for a in args.artifacts]
         repo = _load(args.repo_json)
         runs = {}
-        for rid in candidate_run_ids(texts, args.latest, repo, now_utc):
+        for rid in candidate_run_ids(texts, names, repo, now_utc):
             path = os.path.join(args.runs_dir, "%d.json" % rid)
             if os.path.isfile(path):
                 runs[rid] = _load(path)
-        return count_markers(texts, runs, repo, _load(args.workflow_json), args.latest, now_utc)
+        return count_markers(texts, runs, repo, _load(args.workflow_json), names, now_utc)
     except (OSError, ValueError) as e:
         raise SystemExit("marker lookup: %s" % e)
 
@@ -723,18 +846,19 @@ def cmd_plan(args):
     now = datetime.datetime.now()
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     ok, failed = markers_from_files(args, now_utc)
-    print("trusted markers of %s: ok %d, failed %d" % (args.latest or "-", ok, failed))
-    p = plan(_load(args.releases), args.latest, ok, failed, args.force, now.hour * 60 + now.minute, args.repo, now_utc=now_utc, event=args.event)
+    print("trusted markers of %s, %s job: ok %d, failed %d" % (args.latest or "-", args.base, ok, failed))
+    p = plan(_load(args.releases), args.latest, ok, failed, args.force, now.hour * 60 + now.minute, args.repo, now_utc=now_utc, event=args.event, base=args.base)
     out = _out(args)
     with open(os.path.join(out, "plan.json"), "w", encoding="utf-8") as f:
         json.dump(p, f, indent=1)
     print("plan: %s - %s" % (p["action"], p["reason"]))
     if p["action"] == "neutral":      # every neutral end says so in the step summary: nothing else runs after the plan
-        write_summary("## Rehearsal of the online update: %s\n\n%s\n\nLatest published release: %s. Nothing was installed or started." % (
-            "needs attention" if p["attention"] else "nothing to do tonight", p["reason"], p["tag"] or "none"))
+        write_summary("## Rehearsal of the online update (%s job): %s\n\n%s\n\nLatest published release: %s. Nothing was installed or started." % (
+            p["job"], "needs attention" if p["attention"] else "nothing to do tonight", p["reason"], p["tag"] or "none"))
         if p["attention"]:
             print("::warning title=rehearsal needs attention::%s" % p["reason"])
-    _write_outputs({"action": p["action"], "tag": p["tag"], "reason": p["reason"], "prev_version": p["prev_version"], "version": p["version"], "attention": str(p["attention"]).lower()})
+    _write_outputs({"action": p["action"], "tag": p["tag"], "base": p["prev_tag"], "job": p["job"], "expect": p["expect"], "reason": p["reason"],
+                    "prev_version": p["prev_version"], "version": p["version"], "attention": str(p["attention"]).lower()})
     return 0
 
 
@@ -811,6 +935,12 @@ def cmd_prepare(args):
     if feed["version"] != p["version"]:
         raise SystemExit("the feed offers %s but the latest release is %s: the feed and the release disagree" % (feed["version"], p["version"]))
     pkg, name = pick_package(feed, p["prev_version"])
+    if pkg.get("kind") != p.get("expect"):       # Plan 5: the wall on this base would take another kind than the job rehearses -> before the wall (ruling 271)
+        why = ("the feed offers the %s package %s to the installed %s, but the %s job expects the %s package: not a rehearsal of this job" %
+               (pkg.get("kind"), name, p["prev_version"], p.get("job"), p.get("expect")))
+        with open(os.path.join(out, "prepare.txt"), "w", encoding="utf-8") as f:
+            f.write("feed %s: latest.json %d bytes; %s\n%s\n%s\n" % (redact(args.feed_url), len(body), verdict, format_hops(hops), why))
+        raise SystemExit(why)
     part = os.path.join(inst, "update", "downloads", name + ".part")
     rhops = []
     n = write_prefix(pkg["url"], int(pkg["size"]), part, rhops)
@@ -933,9 +1063,10 @@ def hash_check(folder, name, entry):
 def final_checks(evaluated, pkg_ok, pkg_line, watcher, prefix, part_name=None, full_ok=None, full_line=None):
     """Every check of the verdict, in the order of the evidence: the log checks, the package hash second, the resume last.
     part_name: the .part the prefix was placed in (the resume is judged on that file only). full_ok / full_line: the hash of <ver>-full.mup against the feed's
-    full entry; used when the run carries a FINDING (delta fell back to full): the full package is the one that was staged and applied, the delta is only quoted."""
+    full entry; used when the delta fell back to full (a FINDING, or the previous job's failure): the full package is the one that was staged and applied,
+    the delta is only quoted."""
     checks = list(evaluated)
-    if findings_of(checks):
+    if fell_back(checks):
         checks.insert(1, ("the staged FULL package in update\\downloads has the sha512 of the signed feed (the expected delta was refused as wrong_base and is not judged)", bool(full_ok),
                           [full_line or "(the full package was not hashed)", "expected delta, quoted only: " + (pkg_line or "(not staged)")]))
     else:
@@ -993,7 +1124,7 @@ def cmd_run(args):
             failure = "no 'result=staged' within %d min of the start" % (STAGE_WAIT_S // 60)
         if staged_at:
             pkg_ok, pkg_line = hash_check(downloads, pk["name"], pk["package"])
-            if pk["package"]["kind"] == "delta":      # a base-mismatch fallback stages the full package: hash that one too (judged only when the run carries a FINDING)
+            if pk["package"]["kind"] == "delta":      # a base-mismatch fallback stages the full package: hash that one too (judged only after a fallback)
                 try:
                     full = next(x for x in _load(os.path.join(out, "feed.json"))["packages"] if x.get("kind") == "full")
                     full_ok, full_line = hash_check(downloads, "%s-full.mup" % new, full)
@@ -1034,10 +1165,13 @@ def cmd_run(args):
         with open(os.path.join(out, "logs", "app.log"), "w", encoding="utf-8") as f:
             f.write(logs_text())
     after = sha(cfg_path) if os.path.isfile(cfg_path) else ""
-    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after, expected_kind=pk["package"]["kind"]), pkg_ok, pkg_line, watcher, pk["prefix"], part_name, full_ok, full_line)
+    app_text = logs_text()
+    checks = final_checks(evaluate(launcher_text(), app_text, old, new, tree_version(inst), before, after, expected_kind=pk["package"]["kind"],
+                                   wrong_base_fallback=fallback_rule(p)), pkg_ok, pkg_line, watcher, pk["prefix"], part_name, full_ok, full_line)
     for f in findings_of(checks):
         print("::warning title=rehearsal finding::%s" % f[len(FINDING_PREFIX):])
-    write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"], part_name), notes, started, staged_at, armed_at, cmdlines)
+    write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"], part_name), notes, started, staged_at, armed_at, cmdlines, pk=pk,
+                   staged_line=staged_line_of(app_text, old, new))
     ok = passed(checks, failure)
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump({"pass": ok, "failure": failure, "findings": findings_of(checks), "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
@@ -1045,10 +1179,36 @@ def cmd_run(args):
     return 0 if ok else 1
 
 
-def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, cmdlines=()):
-    L = ["# Rehearsal of the online update: %s" % p["reason"], "",
-         "Started %s local (Arab Standard Time); staged %s; armed %s." % (started.strftime("%Y-%m-%d %H:%M:%S"), staged_at.strftime("%H:%M:%S") if staged_at else "never",
-                                                                       armed_at.strftime("%H:%M:%S") if armed_at else "never")]
+def package_applied(checks, pk, staged_line):
+    """(the kind for the heading, [lines of the section "Package applied"]): package.json (what prepare placed, the kind the job expects) next to the staged
+    line's package= field (what the app staged and the launcher applied)."""
+    pkg = (pk or {}).get("package") or {}
+    exp = pkg.get("kind")
+    m = re.search(r"\bpackage=(\w+)", staged_line or "")
+    got = m.group(1) if m else None
+    if not staged_line:
+        head, says = "%s package (expected; nothing was staged)" % (exp or "unknown"), "nothing was staged: no package applied (the %s package was expected)" % (exp or "unknown")
+    elif got and got == exp:
+        head, says = "%s package" % got, "%s package applied" % got
+    elif exp == "delta" and got == "full" and fell_back(checks):
+        head, says = "full package", "full package applied (expected delta, refused as wrong_base)"
+    else:
+        head, says = "%s package" % (got or "unknown"), "%s package applied (expected %s)" % (got or "an unnamed", exp or "unknown")
+    if pkg:
+        quote = "package.json: name %s, kind %s, base %s, size %s, sha512 %s..." % (pk.get("name"), exp, pkg.get("baseVersion") or "-", pkg.get("size"),
+                                                                                    str(pkg.get("sha512", ""))[:16])
+    else:
+        quote = "package.json: (not read)"
+    return head, [says, "```", quote, "staged line: %s" % (staged_line or "(none)"), "staged line's package= field: %s" % (got or "(none)"), "```"]
+
+
+def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, armed_at, cmdlines=(), pk=None, staged_line=""):
+    head, section = package_applied(checks, pk, staged_line)
+    L = ["# Rehearsal: %s from %s by the %s" % (p.get("tag", "") or "?", p.get("prev_tag", "") or "?", head), "",
+         "Started %s local (Arab Standard Time); staged %s; armed %s. Job: %s." % (
+             started.strftime("%Y-%m-%d %H:%M:%S"), staged_at.strftime("%H:%M:%S") if staged_at else "never", armed_at.strftime("%H:%M:%S") if armed_at else "never",
+             p.get("job") or "-"),
+         "", "## Package applied"] + section
     if failure:
         L += ["", "**FAILURE: %s**" % failure]
     for f in findings_of(checks):       # a passing run the director must still read (ruling 368); the artifact marker stays ok/failed
@@ -1084,10 +1244,10 @@ def cmd_finish(args):
     ok = outcome == "ok"
     ev = os.path.join(out, "evidence.md")
     if p.get("action") == "rehearse" and args.wall_outcome not in WALL_RAN:       # ruling 271: not a rehearsal, no marker, the next night tries again
-        L = ["# Rehearsal of the online update %s: failed before the wall, not a rehearsal" % p.get("tag", ""), "",
+        L = ["# Rehearsal of the online update %s from %s: failed before the wall, not a rehearsal" % (p.get("tag", ""), p.get("prev_tag", "")), "",
              "%s. The wall step did not start (outcome %r, job status %s): no marker is written and the next night tries again. The logs are the artifact "
-             "prewall-%s-%s-%s." % (p.get("reason"), args.wall_outcome, args.job_status, p.get("tag", ""), os.environ.get("GITHUB_RUN_ID", "<run id>"),
-                                  os.environ.get("GITHUB_RUN_ATTEMPT", "<attempt>"))]
+             "prewall-%s-from-%s-%s-%s." % (p.get("reason"), args.wall_outcome, args.job_status, p.get("tag", ""), p.get("prev_tag", ""),
+                                          os.environ.get("GITHUB_RUN_ID", "<run id>"), os.environ.get("GITHUB_RUN_ATTEMPT", "<attempt>"))]
         for sec, name in (("Installer download and install", "install.txt"), ("Feed and range request", "prepare.txt")):
             t = read_text(os.path.join(out, name))
             if t:
@@ -1097,7 +1257,7 @@ def cmd_finish(args):
         print("::error title=failed before the wall::%s: not a rehearsal, the next night tries again" % p.get("tag", ""))
     if not os.path.isfile(ev):
         with open(ev, "w", encoding="utf-8") as f:
-            f.write("# Rehearsal: %s\n\n%s - %s (job status %s)\n" % (p.get("tag", ""), p.get("action"), p.get("reason"), args.job_status))
+            f.write("# Rehearsal: %s from %s\n\n%s - %s (job status %s)\n" % (p.get("tag", ""), p.get("prev_tag", ""), p.get("action"), p.get("reason"), args.job_status))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
@@ -1116,15 +1276,22 @@ def main(argv=None):
     pl.add_argument("--repo", default="")
     pl.add_argument("--releases", required=True)
     pl.add_argument("--latest", default="")
-    pl.add_argument("--artifacts", action="append", metavar="FILE", help="a saved `gh api --paginate actions/artifacts?name=...` (twice: -ok, -failed)")
+    pl.add_argument("--base", required=True, choices=BASES, help="the job: previous (expects the delta) or two-back (expects the full package)")
+    pl.add_argument("--artifacts", action="append", metavar="FILE", help="a saved `gh api --paginate actions/artifacts?name=...`, once per name of marker-names")
     pl.add_argument("--repo-json", help="the saved repos/<R> answer")
     pl.add_argument("--workflow-json", help="the saved actions/workflows/rehearsal.yml answer")
     pl.add_argument("--runs-dir", help="the saved actions/runs/<id> answers, as <id>.json")
     pl.add_argument("--force", action="store_true")
     pl.add_argument("--event", default="", help="GITHUB_EVENT_NAME: only the words of a run that cannot start (ruling 284)")
     pl.add_argument("--out", required=True)
+    mn = sub.add_parser("marker-names")
+    mn.add_argument("--releases", required=True)
+    mn.add_argument("--latest", default="")
+    mn.add_argument("--base", required=True, choices=BASES)
     mr = sub.add_parser("marker-runs")
     mr.add_argument("--repo-json", required=True)
+    mr.add_argument("--releases", required=True)
+    mr.add_argument("--base", required=True, choices=BASES)
     mr.add_argument("--latest", required=True)
     mr.add_argument("--artifacts", action="append", metavar="FILE", required=True)
     for name in ("install", "run"):
@@ -1145,7 +1312,7 @@ def main(argv=None):
     fi.add_argument("--job-status", required=True)
     fi.add_argument("--wall-outcome", default="", help="steps.wall.outcome: success | failure | cancelled when the wall step started, else skipped or empty")
     args = ap.parse_args(argv)
-    return {"zone-check": cmd_zone_check, "plan": cmd_plan, "marker-runs": cmd_marker_runs, "install": cmd_install, "seed": cmd_seed, "prepare": cmd_prepare, "run": cmd_run, "finish": cmd_finish}[args.cmd](args)
+    return {"zone-check": cmd_zone_check, "plan": cmd_plan, "marker-names": cmd_marker_names, "marker-runs": cmd_marker_runs, "install": cmd_install, "seed": cmd_seed, "prepare": cmd_prepare, "run": cmd_run, "finish": cmd_finish}[args.cmd](args)
 
 
 if __name__ == "__main__":
