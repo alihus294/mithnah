@@ -40,7 +40,7 @@ class CoverageTests(unittest.TestCase):
     def setUpClass(cls):
         files = D.deck_files(D.DECKS_DIR)
         if len(files) < 560:
-            raise unittest.SkipTest("content/decks not migrated")
+            raise AssertionError("content/decks is missing or short (560 decks expected): a missing corpus fails, it never skips")
         cls.have = G.cmap_builtin(G.DEFAULT_FONT.read_bytes())
         cls.decks = [D.load_deck(p) for p in files]
 

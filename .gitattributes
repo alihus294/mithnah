@@ -42,3 +42,6 @@ CMakeLists.txt               text eol=lf
 *.exe                        binary
 *.dll                        binary
 /tools/content/geonames/*.zip  binary
+
+# The frozen copy of the old Electron app's data (tests/fixtures/legacy-src/README.md): never converted, its SHA-256 sums are in MANIFEST.sha256.
+/tests/fixtures/legacy-src/**  -text

@@ -11,8 +11,23 @@ import unicodedata
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SRC_CONTENT = REPO / "src" / "main" / "shia-content"
+# The old Electron app's content, frozen in tests/fixtures/legacy-src (a byte-for-byte copy, hashed in its MANIFEST.sha256; see its README.md).
+# The rebuild never reads the Electron-era src/ tree: deleting it must not change anything here.
+LEGACY_SRC = REPO / "tests" / "fixtures" / "legacy-src"
+SRC_CONTENT = LEGACY_SRC / "main" / "shia-content"
 SRC_DATA = SRC_CONTENT / "data"
+LEGACY_DECK_COUNT = 542   # data/*.json; the 12 ziyarah + 6 taqib decks come from ziyarat.js / taqibat.js
+
+
+def require_legacy_fixture():
+    """A missing or short fixture FAILS (never a skip, never an empty corpus that happens to pass)."""
+    n = len(list(SRC_DATA.glob("*.json"))) if SRC_DATA.is_dir() else 0
+    if n != LEGACY_DECK_COUNT:
+        raise SystemExit("legacy fixture incomplete: %s holds %d decks, expected %d (tests/fixtures/legacy-src/README.md)"
+                         % (SRC_DATA, n, LEGACY_DECK_COUNT))
+    for js in ("ziyarat.js", "taqibat.js"):
+        if not (SRC_CONTENT / js).is_file():
+            raise SystemExit("legacy fixture incomplete: %s is missing" % (SRC_CONTENT / js))
 DECKS_DIR = REPO / "content" / "decks"
 REVIEW_DIR = REPO / "content" / "review"
 SCHEMA_PATH = REPO / "content" / "schema" / "deck.schema.json"

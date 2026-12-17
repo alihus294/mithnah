@@ -47,16 +47,14 @@ class MigrateTests(unittest.TestCase):
         self.assertEqual(deck["slides"][1]["ar"], "م١ۚ")
 
     def test_committed_decks_equal_fresh_migration(self):
-        if shutil.which("node") is None:
-            self.skipTest("node not available")
+        self.assertIsNotNone(shutil.which("node"), "node is required to read the frozen legacy corpus (ziyarat.js, taqibat.js); a missing node fails, it never skips")
         items = migrate.load_sources()
         self.assertEqual(len(items), 560)
         for _, d, _ in migrate.build(items):
             self.assertEqual((D.DECKS_DIR / (d["id"] + ".json")).read_bytes(), D.dump_deck(d), d["id"])
 
     def test_histogram_check_passes(self):
-        if shutil.which("node") is None:
-            self.skipTest("node not available")
+        self.assertIsNotNone(shutil.which("node"), "node is required to read the frozen legacy corpus (ziyarat.js, taqibat.js); a missing node fails, it never skips")
         self.assertTrue(migrate.check_histogram(migrate.load_sources(), D.DECKS_DIR))
 
 

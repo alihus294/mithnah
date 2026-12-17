@@ -174,8 +174,10 @@ private slots:
 
     // --- Arabic summaries ---
     void oldLabelsAreKeptByteForByte() {
-        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/src/main/prayer-times/index.js"));
-        if (!f.open(QIODevice::ReadOnly)) QSKIP("old app source not present (archived)");
+        // The old labels, frozen byte for byte in tests/fixtures/legacy-src (a copy of the old app's prayer-times/index.js; see its README.md).
+        // The Electron-era src/ tree is never read. A missing fixture FAILS: this guarantee must never turn into a silent skip.
+        QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/fixtures/legacy-src/main/prayer-times/index.js"));
+        QVERIFY2(f.open(QIODevice::ReadOnly), "tests/fixtures/legacy-src/main/prayer-times/index.js is missing: the old-label guarantee cannot be checked");
         const QString js = QString::fromUtf8(f.readAll());
         const QRegularExpression re(QStringLiteral("(?:^|[\\s,{])'?([A-Za-z.]+)'?:\\s*'([^']*)'"), QRegularExpression::MultilineOption);
         const int start = js.indexOf(QStringLiteral("const FIELD_LABELS_AR"));
