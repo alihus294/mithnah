@@ -453,27 +453,27 @@ def closing_bound(h):
     for w in stuck:
         w.close()
 
-    # Ruling 452: the eviction takes the oldest closing connection of the address holding the most. Host X fills the cap with closes it
-    # never answers and keeps provoking more; the close handshake of host Y (a revoked phone) still completes: 4403, then a FIN.
+    # Ruling 452: the eviction takes the oldest closing connection of the address holding the most. A revoked phone (host Y) enters its close
+    # handshake first, so it is the oldest of all; then host X provokes a cap's worth of closes it never answers. Under a global "oldest
+    # first" rule the 17th close would abort Y; under ruling 452 X evicts its own. Y must still be waiting for its close when X is done, and
+    # then end with a FIN. The X opens are quick and come right after Y's close frame was read, well inside Y's 2 s linger.
     wait_until(lambda: h.cmd("status")["connections"] == base, 4)
     aborted = h.cmd("status")["stats"].get("abortedClosing", 0)
+    phone, device, _ = h.pair(new_ip())
+    h.cmd("device.revoke", id=device)
+    types, code = read_to_close(phone)
     x = []
     for _ in range(cap):
         w = h.ws("127.2.2.1")
         w.text("{")
         x.append(w)
-    phone, device, _ = h.pair(new_ip())
-    h.cmd("device.revoke", id=device)
-    for _ in range(cap):
-        w = h.ws("127.2.2.1")
-        w.text("{")
-        x.append(w)
-    types, code = read_to_close(phone)
+    still, _ = tcp_end(phone, 0.3)
+    check("closing: a revoked phone's close handshake survives another host's flood of closes (still waiting for its close)",
+          code == 4403 and "session.closing" in types and still == "open", (types, code, still))
     phone.send(frame(8, struct.pack("!H", 1000)))
     end, took = tcp_end(phone, 4)
-    check("closing: a revoked phone's close handshake survives another host's flood of closes",
-          code == 4403 and "session.closing" in types and end == "fin" and took < 1.0, (types, code, end, "%.2f s" % took))
-    check("closing: the flooding host's own closes were evicted", h.cmd("status")["stats"].get("abortedClosing", 0) - aborted >= cap, h.cmd("status")["stats"])
+    check("closing: then it ends with a FIN after the phone's close", end == "fin" and took < 1.0, "%s after %.2f s" % (end, took))
+    check("closing: the flooding host's own closes were evicted", wait_until(lambda: h.cmd("status")["stats"].get("abortedClosing", 0) - aborted >= 1, 2), h.cmd("status")["stats"])
     phone.close()
     h.cmd("device.revokeAll")
     for w in x:
