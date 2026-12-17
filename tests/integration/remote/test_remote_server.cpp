@@ -306,7 +306,7 @@ private slots:
         Wall w(RemoteLimits(), nullptr, &cities);
         const Paired p = pair(w);
         const config::Location before = w->config().config().location;
-        const QString sourceBefore = w->config().config().locationSource;
+        const auto sourceBefore = w->config().config().locationSource;
         QSignalSpy applied(&w->server(), &RemoteServer::commandApplied);
         const QJsonObject search{{"query", "كربلاء"}, {"limit", 5}};
         const QJsonObject setCity{{"cityId", 1}, {"confirmFar", true}};
