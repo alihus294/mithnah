@@ -40,7 +40,7 @@ def parse_dot(text):
             continue
         m = _NODE.match(line)
         if m:
-            labels[m.group(1)] = m.group(2)
+            labels[m.group(1)] = m.group(2).split("\\n")[0].strip()   # newer CMake: "name\n(alias)"
     name = lambda i: labels.get(i, i)
     edges = {(name(a), name(b)) for a, b in raw_edges}
     nodes = set(labels.values())

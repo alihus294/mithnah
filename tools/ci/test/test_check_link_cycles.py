@@ -56,7 +56,38 @@ class Parse(unittest.TestCase):
         self.assertEqual((nodes, edges), ({"mithnah_a", "mithnah_b"}, {("mithnah_a", "mithnah_b")}))
 
 
+REAL_SHAPE = '''digraph "Mithnah" {
+node [
+  fontsize = "12"
+];
+    subgraph clusterLegend {
+        label = "Legend";
+        color = black;
+        edge [ style = invis ];
+        legendNode0 [ label = "Executable", style = filled, fillcolor = "#ffffff", shape = egg ];
+        legendNode1 [ label = "Static Library", style = filled, fillcolor = "#ffffff", shape = octagon ];
+        legendNode0 -> legendNode1 [ style = invis ];
+    }
+    "node0" [ label = "mithnah_core", shape = pentagon ];
+    "node1" [ label = "mithnah_update\\n(alias)", shape = egg ];
+    "node2" [ label = "Qt5::Core", shape = pentagon ];
+    "node0" -> "node1"  // mithnah_core -> mithnah_update
+    "node0" -> "node2" [ style = dashed ]
+    "node1" -> "node0" [ style = dashed ]  // the 1.0.2 cycle
+}
+'''
+
+
 class Check(unittest.TestCase):
+    def test_real_cmake_shape_legend_alias_and_multiline_header(self):
+        nodes, edges = c.parse_dot(REAL_SHAPE)
+        self.assertIn("mithnah_update", nodes)
+        self.assertEqual({e for e in edges if "Executable" not in e}, {("mithnah_core", "mithnah_update"), ("mithnah_core", "Qt5::Core"),
+                                                                           ("mithnah_update", "mithnah_core")})
+        problems = c.check(nodes, edges)
+        self.assertTrue(any(p.startswith("link cycle:") for p in problems), problems)
+        self.assertTrue(any("module mithnah_update links mithnah_core" in p for p in problems), problems)
+
     def test_dag_passes(self):
         self.assertEqual(c.check(*c.parse_dot(dot(NODES, GOOD))), [])
 
