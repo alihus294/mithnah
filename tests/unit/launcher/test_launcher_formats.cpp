@@ -100,7 +100,8 @@ private slots:
         QTest::addColumn<QString>("path");
         for (const char* p : {"", "/abs", "../x", "a/../b", "a/./b", "./a", "a//b", "a/", "C:/x", "c:x", "a\\b", "a:stream", "dir/file.",
                               "dir/file ", "CON", "con.txt", "a/Nul.dll", "lpt1", "COM9.log", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b",
-                              ".mithnah-tree", ".Mithnah-TREE", "a\tb"})
+                              ".mithnah-tree", ".Mithnah-TREE", "a\tb", "CON .txt", "a/nul  .d", "COM0", "lpt0.x", "a/COM¹", "lpt²", "com³.log",
+                              "CONIN$", "a/conout$.txt", "Clock$"})
             QTest::newRow(p[0] ? p : "(empty)") << QString::fromUtf8(p);
         QTest::newRow("control char") << QString::fromUtf8("a\x01" "b");
         QTest::newRow("DEL") << QString::fromUtf8("a\x7f" "b");
@@ -114,8 +115,17 @@ private slots:
 
     void safePaths() {
         for (const char* p : {"mithnah.exe", "platforms/qwindows.dll", "a/b/c/d.txt", ".hidden", "console.txt", "com10", "lpt", "x.y.z",
-                              "content/دعاء كميل.txt", "CONx/a"})
+                              "content/دعاء كميل.txt", "CONx/a", "COM¹x", "COM⁴", "clock", "conin"})
             QVERIFY2(isSafeRelativePath(p), p);
+    }
+
+    // The one reserved-name rule (formats.h), shared with the data-folder rule (data_dir.h).
+    void reservedDeviceNames() {
+        for (const char* n : {"CON", "con.txt", "CON .txt", "Nul   .x.y", "prn", "AUX.", "COM0", "com9", "LPT0", "lpt5.log", "COM¹", "lpt²", "Com³.txt",
+                              "CONIN$", "conout$.x", "CLOCK$"})
+            QVERIFY2(isReservedDeviceName(n), n);
+        for (const char* n : {"", "co", "conx", "x.con", "COM10", "LPT", "COM⁴", "COM¹x", "clock", "conin", " con", "comA"})
+            QVERIFY2(!isReservedDeviceName(n), n);
     }
 
     void versionOrder() {

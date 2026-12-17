@@ -50,7 +50,11 @@ private slots:
         for (const char16_t* s : {u"\\\\?\\C:\\x", u"\\\\.\\x", u"\\\\.\\C:\\x", u"//?/C:/x", u"//./x", u"\\??\\C:\\x", u"\\\\?\\UNC\\s\\sh"})
             REFUSED(s);
         // a reserved device name anywhere in the path is a device too
-        for (const char16_t* s : {u"C:\\NUL", u"C:\\x\\con", u"C:\\x\\Aux.txt", u"C:\\prn\\x", u"C:\\x\\COM1", u"C:\\lpt9\\y"}) REFUSED(s);
+        for (const char16_t* s : {u"C:\\NUL", u"C:\\x\\con", u"C:\\x\\Aux.txt", u"C:\\prn\\x", u"C:\\x\\COM1", u"C:\\lpt9\\y", u"C:\\x\\CON .txt",
+                                  u"C:\\x\\nul  .d", u"C:\\COM0", u"C:\\lpt0.x", u"C:\\x\\COM\u00b9", u"C:\\x\\lpt\u00b2", u"C:\\com\u00b3.log",
+                                  u"C:\\CONIN$", u"C:\\x\\conout$.txt", u"C:\\Clock$"})
+            REFUSED(s);
+        for (const char16_t* s : {u"C:\\COM10", u"C:\\lpt", u"C:\\x\\CONx", u"C:\\COM\u00b9x", u"C:\\COM\u2074", u"C:\\x\\clock"}) ACCEPTED(s);
     }
 
     void rejectsDotSegments() {
@@ -118,21 +122,36 @@ private slots:
         QVERIFY(defaultDataDir(u"C:\\", u"C:\\R").dir == u"C:\\Mithnah");
     }
 
-    void defaultFallsBackOnlyWhenAppDataUnusable() {
+    void defaultFallsBackOnlyWhenAppDataEmptyOrRelative() {
         const std::u16string root = u"C:\\Program Files\\Mithnah";
-        for (const std::u16string& bad : {std::u16string(), std::u16string(u"Roaming"), std::u16string(u"C:Roaming"), std::u16string(u"\\Roaming"),
-                                          std::u16string(u"\\\\server\\share\\Roaming"), std::u16string(u"\\\\?\\C:\\Roaming"),
-                                          std::u16string(u"C:\\a\\..\\Roaming"), std::u16string(u"\\"), std::u16string(u"\\\\"),
-                                          u"C:\\" + std::u16string(kMaxDataDirUnits, u'a')}) {
+        for (const std::u16string& bad : {std::u16string(), std::u16string(u"Roaming"), std::u16string(u".\\Roaming"), std::u16string(u"C:Roaming"),
+                                          std::u16string(u"C:"), std::u16string(u"\\Roaming"), std::u16string(u"/Roaming"), std::u16string(u"\\"),
+                                          std::u16string(u"\\\\")}) {
             const DataDirChoice c = defaultDataDir(bad, root);
             QVERIFY2(c.dir == root + u"\\data", show(bad).constData());
             QVERIFY2(std::string(c.source) == "fallback", show(bad).constData());
         }
-        // the whole folder counts against the limit, "\Mithnah" included
-        const std::u16string head = u"C:\\";
-        const std::u16string longest = head + std::u16string(kMaxDataDirUnits - head.size() - 8, u'a');
-        QCOMPARE(std::string(defaultDataDir(longest, root).source), std::string("appdata"));
-        QCOMPARE(std::string(defaultDataDir(longest + u"a", root).source), std::string("fallback"));
+    }
+
+    // Ruling 436: the strict rule is the flag's only. A real APPDATA that is absolute keeps its folder, as before 1.0.2.
+    void defaultKeepsUncAppData() {
+        const std::u16string root = u"C:\\Program Files\\Mithnah";
+        for (const char16_t* unc : {u"\\\\server\\users\\u\\AppData\\Roaming", u"//server/users/u/Roaming", u"\\\\?\\C:\\Users\\u\\Roaming"}) {
+            const DataDirChoice c = defaultDataDir(unc, root);
+            QVERIFY2(c.dir == std::u16string(unc) + u"\\Mithnah", show(unc).constData());
+            QVERIFY2(std::string(c.source) == "appdata", show(unc).constData());
+        }
+    }
+
+    void defaultKeepsLongAppData() {
+        const std::u16string root = u"C:\\Program Files\\Mithnah";
+        const std::u16string longAppData = u"C:\\" + std::u16string(kMaxDataDirUnits + 40, u'a');
+        QVERIFY(!isAcceptableDataDir(longAppData));  // the flag would refuse it
+        const DataDirChoice c = defaultDataDir(longAppData, root);
+        QVERIFY(c.dir == longAppData + u"\\Mithnah");
+        QCOMPARE(std::string(c.source), std::string("appdata"));
+        // other forms the flag refuses are used too: APPDATA is the user's own folder, not a test switch
+        QVERIFY(defaultDataDir(u"C:\\a\\..\\Roaming", root).dir == u"C:\\a\\..\\Roaming\\Mithnah");
     }
 };
 

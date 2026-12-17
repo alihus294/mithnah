@@ -15,11 +15,12 @@ inline constexpr std::size_t kMaxDataDirUnits = 200;
 inline constexpr const char kRefuseDataDir[] = "data_dir_not_absolute";   ///< --launcher-data-dir= fails isAcceptableDataDir
 inline constexpr const char kRefuseAppDataDir[] = "data_dir_forwarded";   ///< an app --data-dir would be forwarded (ruling 411, Q1c)
 
-/// True only for a plain drive-absolute folder: an ASCII drive letter, ':', '\' or '/', then one or more segments separated by '\' or
-/// '/'. Refused: empty; relative ("x", ".\x"); drive-relative ("C:x", "C:"); root-relative ("\x", "/x"); UNC ("\\s\sh"); device and
-/// extended forms ("\\?\", "\\.\"); a drive root with no folder ("C:\"); an empty segment (doubled or trailing separator); a segment
-/// that is only dots ("." "..") or ends in '.' or ' ' (Win32 would silently rename it); a reserved device name (CON, NUL, COM1 ...);
-/// a control character, any of *?"<>|, a ':' after the drive; an unpaired surrogate; more than kMaxDataDirUnits units.
+/// The rule of the --launcher-data-dir flag (ruling 411). True only for a plain drive-absolute folder: an ASCII drive letter, ':',
+/// '\' or '/', then one or more segments separated by '\' or '/'. Refused: empty; relative ("x", ".\x"); drive-relative ("C:x",
+/// "C:"); root-relative ("\x", "/x"); UNC ("\\s\sh"); device and extended forms ("\\?\", "\\.\"); a drive root with no folder
+/// ("C:\"); an empty segment (doubled or trailing separator); a segment that is only dots ("." "..") or ends in '.' or ' ' (Win32
+/// would silently rename it); a reserved device name (formats.h isReservedDeviceName: CON, CONIN$, CLOCK$, COM0, LPT1 ..., also
+/// "CON .txt"); a control character, any of *?"<>|, a ':' after the drive; an unpaired surrogate; more than kMaxDataDirUnits units.
 bool isAcceptableDataDir(const std::u16string& path);
 
 /// True if this forwarded argument (already unquoted) names the app's own data folder option, in any form the app's parser may take
@@ -33,8 +34,10 @@ struct DataDirChoice {
     const char* source;  ///< "appdata" (%APPDATA%\Mithnah) or "fallback" (<root>\data)
 };
 
-/// `%APPDATA%\Mithnah` when that whole folder passes isAcceptableDataDir, else `<root>\data` (APPDATA empty or unusable). The
-/// fallback is never refused: on the product path the wall must start. Trailing separators of APPDATA are dropped first.
+/// `%APPDATA%\Mithnah` when APPDATA is absolute: drive-absolute ("X:\") or starting with two separators (UNC, "\\?\"), of any length,
+/// as before 1.0.2 (ruling 436: the strict rule is the flag's only). `<root>\data` only when APPDATA is empty or relative ("x",
+/// "C:x", "\x"), which would resolve against the install folder or the current drive. Trailing separators of APPDATA are dropped
+/// first. The fallback is never refused: on the product path the wall must start.
 DataDirChoice defaultDataDir(const std::u16string& appData, const std::u16string& root);
 
 }  // namespace mithnah::launcher

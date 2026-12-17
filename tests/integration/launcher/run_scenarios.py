@@ -461,15 +461,18 @@ def main():
                ("too long", "--launcher-data-dir=" + data + "\\" + "a" * 200, [], "data_dir_not_absolute"),
                ("forwarded --data-dir X", None, ["--size", "800x600", "--data-dir", data], "data_dir_forwarded"),
                ("forwarded --data-dir=X", None, ["--data-dir=" + data], "data_dir_forwarded"),
-               ("forwarded, quoted for a space", None, ["--data-dir=" + data + " x"], "data_dir_forwarded")]
+               ("forwarded, quoted for a space", None, ["--data-dir=" + data + " x"], "data_dir_forwarded"),
+               ("forwarded -data-dir", None, ["-data-dir", data], "data_dir_forwarded"),
+               ("given twice, the last one relative", None, ["--launcher-data-dir=data"], "data_dir_not_absolute")]
     for i, (what, flag, extra, reason) in enumerate(refused):
         root = fresh_install("s21-refused-%d" % i, v1, "1.0.0")
         shutil.rmtree(elsewhere, ignore_errors=True)
         stage(root, v2, "2.0.0")
         with open(os.path.join(root, "update", "armed"), "w", newline="\n") as f:
             f.write("mithnah-armed 1\nversion 2.0.0\nutc_ms %d\nuptime_ms 1000\n" % (int(time.time() * 1000) - 1000))
+        timing = os.path.join(root, "splash-timing.txt")   # written once the splash paints: absent proves the refusal came first
         try:
-            rc, secs = run_launcher(root, extra, timeout=30, data_flag=flag)
+            rc, secs = run_launcher(root, extra + ["--launcher-splash-timing=" + winpath(timing)], timeout=30, data_flag=flag)
         except subprocess.TimeoutExpired:
             rc, secs = "timeout", 30.0
             subprocess.run((["wineserver", "-k"] if ARGS.wine else ["taskkill", "/F", "/IM", "launcher.exe", "/IM", "mithnah.exe"]), timeout=30)
@@ -484,6 +487,21 @@ def main():
               not os.path.exists(os.path.join(root, "update", "snapshot")) and not os.path.exists(os.path.join(root, "app.old")),
               "s21 %s: no snapshot, nothing applied, the update still staged and armed" % what)
         check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', "s21 %s: the data folder untouched" % what)
+        check(not os.path.exists(timing), "s21 %s: refused before the splash (no splash timing file)" % what)
+    # the last --launcher-data-dir wins: a bad one followed by a good one runs normally, in the good folder
+    root = fresh_install("s21-last-wins", v1, "1.0.0")
+    rc, _ = run_launcher(root, ["--launcher-data-dir=" + winpath(os.path.join(root, "data"))], data_flag="--launcher-data-dir=data\\..\\x")
+    check(rc == 0 and len(runs(root)) == 1 and "event=launcher.data_dir source=flag" in read(os.path.join(root, "update", "launcher.log")),
+          "s21 a refused value followed by a good one: the last one wins (rc=%s, starts=%d)" % (rc, len(runs(root))))
+    # the refusal comes before the single-instance lock: with a wall running, a bad flag still exits 2 (a second good launcher exits 0, s4)
+    root = fresh_install("s21-while-running", version_files("1.0.0", run_ms="5000"), "1.0.0")
+    first = run_launcher(root, [], background=True)
+    time.sleep(2.0)
+    rc, secs = run_launcher(root, [], timeout=30, data_flag="--launcher-data-dir=data")
+    check(rc == 2 and secs < 10 and "event=launcher.refused reason=data_dir_not_absolute" in read(os.path.join(root, "update", "launcher.log")),
+          "s21 refused with exit code 2 while a wall runs (rc=%s, %.1fs)" % (rc, secs))
+    first.wait(timeout=60)
+    check(first.returncode == 0 and len(runs(root)) == 1, "s21 the running wall went on undisturbed (rc=%s, starts=%d)" % (first.returncode, len(runs(root))))
 
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")

@@ -190,16 +190,19 @@ the app and exits 0. The installer should then wait for `launcher.exe` to end.
 ## 5. Data-folder snapshot (config rollback)
 
 Data folder = `MITHNAH_DATA_DIR` as passed to the app: `%APPDATA%\Mithnah` unless `--launcher-data-dir=` says otherwise.
-It must be a plain drive-absolute folder (`core/data_dir.h`, `isAcceptableDataDir`): `X:\` then folder names, at most 200 UTF-16 units; no
+A `--launcher-data-dir` must be a plain drive-absolute folder (`core/data_dir.h`, `isAcceptableDataDir`): `X:\` then folder names, at most 200 UTF-16 units; no
 relative, drive-relative (`C:x`), root-relative (`\x`), UNC or `\\?\` / `\\.\` path, no `.`/`..` or dot-only segment, no empty segment, no name
-Win32 would change (trailing `.` or space) or map to a device (CON, NUL, COM1 ...), no control character, `*?"<>|`, or `:` after the drive.
+Win32 would change (trailing `.` or space) or map to a device (`isReservedDeviceName` in `core/formats.h`, the rule section 2 uses too:
+CON, NUL, CONIN$, CLOCK$, COM0-9, LPT0-9 ..., also `CON .txt`), no control character, `*?"<>|`, or `:` after the drive.
 The app and the launcher start in different folders, so anything else could name two different folders (rulings 229, 230).
 - A `--launcher-data-dir` that fails the rule (also empty, or without `=`), or an app `--data-dir` among the forwarded arguments (the app
   would then use another folder than the one snapshotted), is refused: no splash, no app, no snapshot, no fallback; one line
   `event=launcher.refused reason=data_dir_not_absolute` (or `reason=data_dir_forwarded`) in `update\launcher.log`, never the value; exit
-  code 2. Only tests pass these flags; the shipped product passes none.
-- With no flag, `%APPDATA%\Mithnah` is used when it passes the same rule; else (APPDATA empty or unusable) `<root>\data`, so the wall
-  still starts. `event=launcher.data_dir source=flag|appdata|fallback` says which.
+  code 2. This is checked before the single-instance lock, so it also happens while a wall is running. Only tests pass these flags;
+  the shipped product passes none.
+- With no flag, `%APPDATA%\Mithnah` is used whenever APPDATA is absolute (drive-absolute, or UNC and other `\\` forms, of any length:
+  the strict rule is the flag's only, ruling 436); `<root>\data` only when APPDATA is empty or relative, so the wall still starts.
+  `event=launcher.data_dir source=flag|appdata|fallback` says which.
 
 Before the swap the launcher copies every **top-level regular file** of the data folder (config.json, secrets.json, session.json, custom
 content ...; not the `logs\` / `backups\` subfolders) into `update\snapshot.tmp\`, adds `.mithnah-trial` (the version it is taken for, nothing else in

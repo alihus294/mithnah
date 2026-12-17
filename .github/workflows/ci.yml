@@ -634,6 +634,9 @@ jobs:
           Get-Content "$log.startup"
           if (-not (Select-String -Path "$log.startup" -Pattern '^font_engine_request=freetype$' -Quiet)) { throw "staged app did not request the FreeType engine" }
           if (-not (Select-String -Path "$log.startup" -Pattern '^hinting=none$' -Quiet)) { throw "staged app hinting is not none" }
+          # No --launcher-data-dir here: the product path. The launcher must take %APPDATA%\Mithnah (rulings 411, 436), not the <root>\data fallback.
+          Get-Content stage-run\update\launcher.log
+          if (-not (Select-String -Path stage-run\update\launcher.log -Pattern 'event=launcher\.data_dir source=appdata$' -Quiet)) { throw "staged launcher did not use %APPDATA%\Mithnah (no event=launcher.data_dir source=appdata)" }
           Remove-Item -Recurse -Force stage-run
 
       - name: W1 - every shipped Qt/MinGW file vs the archives whose hashes download.qt.io publishes

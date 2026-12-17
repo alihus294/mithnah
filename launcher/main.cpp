@@ -126,6 +126,10 @@ int refuse(const char* reason) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const std::int64_t mainEntryMs = msSinceProcessStart();  // first: the start gate measures from here to the first paint
+    // Before the single-instance lock: a refusal touches only update\launcher.log, so a bad flag exits 2 even while a wall is running.
+    Options opt = parse();
+    if (opt.dataDirGiven && !isAcceptableDataDir(u16(opt.dataDir))) return refuse(kRefuseDataDir);
+    if (opt.forwardsDataDir) return refuse(kRefuseAppDataDir);
     const HANDLE guard = CreateMutexW(nullptr, TRUE, L"Local\\MithnahLauncher");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) return 0;  // already running: nothing to do
 
@@ -134,9 +138,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // Applying an update can keep this thread busy for longer than 5 s: no white "not responding" veil over the splash.
     DisableProcessWindowsGhosting();
 
-    Options opt = parse();
-    if (opt.dataDirGiven && !isAcceptableDataDir(u16(opt.dataDir))) return refuse(kRefuseDataDir);
-    if (opt.forwardsDataDir) return refuse(kRefuseAppDataDir);
     if (opt.splashTiming.empty()) opt.splashTiming = envVar(L"MITHNAH_SPLASH_TIMING");
 
     // 1. The splash, before anything that can take time.
@@ -166,7 +167,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     CreateDirectoryW((root + L"\\update").c_str(), nullptr);
     log.open(root + L"\\update\\launcher.log");
     log.line("event=launcher.start splash_painted_ms=" + std::to_string(splash.paintedMs()));
-    log.line(std::string("event=launcher.data_dir source=") + dataDirSource);  // never the value: it holds the user name
+    // The source only: this line and the refusal never log the folder (it holds the user name). Detail messages of the supervisor and the
+    // applier (an I/O error naming a file, for instance) still may.
+    log.line(std::string("event=launcher.data_dir source=") + dataDirSource);
     auto logFn = [&log](const std::string& line) { log.line(line); };
 
     Win32FileSystem fs;
