@@ -212,7 +212,7 @@ Close codes: 1000 normal; 1001 server shutdown (after `session.closing {reason:"
 
 `ifRev` (optional on navigation and tracker steps): if the command's topic (slideshow or tracker) changed after revision `ifRev` (its last change has a `rev` greater than `ifRev`), the command is not executed and the reply is `conflict` with `currentRev` (the `rev` of that topic's last change). This replaces the old 409 path. A phone that acts on a stale screen, for example CLOSE after someone else opened a new deck, gets the fresh state instead of a surprise.
 
-Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding; an update armed or the app exiting, with `reason: "restarting"`), every mutating command gets `busy`.
+Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding; an update armed or the app exiting, with `reason: "restarting"`), every mutating command gets `busy`. The three city commands (`location.searchCities`, `location.setCity`, `location.setCoords`) also get `busy` with `retryAfterSec: 2` while the city list is still being read in the background (the wall's thread never reads it); if that read failed they get `internal`.
 
 ### 4.2 Wall to phone (`$defs/ServerType`)
 
@@ -309,7 +309,7 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set. `reason: "hijri_month_edge"` when an active correction moved the shown day into the neighbouring month and the phone sent that month: `messageAr` then says the correction is changed at the wall's own settings that day (ruling 117) | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding; an update armed or the app exiting: `reason: "restarting"`, `messageAr` "the screen is restarting, try again in a minute", ruling 142), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
+| `busy` | Wall cannot take remote changes now (onboarding; an update armed or the app exiting: `reason: "restarting"`, `messageAr` "the screen is restarting, try again in a minute", ruling 142), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth), or the city list is still loading (`location.searchCities`, `location.setCity` and `location.setCoords` only: the wall reads it in the background once a phone is on its way; `retryAfterSec: 2`, nothing was changed, ask again) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |

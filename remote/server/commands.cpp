@@ -20,18 +20,15 @@ namespace {
 constexpr double kFarKm = 50.0;  // README 4.1: farther needs confirmFar
 constexpr int kCityListRetrySec = 2;  // plan 3 of 1.0.2: the list is read in the background, about a second on a weak PC
 
-/// False when the city list cannot answer now, with the refusal to send: Busy with retryAfterSec while it loads (and the load is started if
-/// nobody has), Internal when its one read failed. The wall's thread never reads the list itself.
-bool cityListUsable(const CityDirectory& cities, ErrorCode* code, ErrorExtras* extras) {
-    if (cities.ready()) return true;
-    if (cities.failed()) {
-        *code = ErrorCode::Internal;
-        return false;
-    }
+enum class CityList { Usable, Loading, Failed };
+
+/// Whether the city list can answer now. While it loads, the load is started if nobody has (warm) and the caller answers Busy with
+/// retryAfterSec; after its one failed read the caller answers Internal. The wall's thread never reads the list itself.
+CityList cityListState(const CityDirectory& cities) {
+    if (cities.ready()) return CityList::Usable;
+    if (cities.failed()) return CityList::Failed;
     cities.warm();
-    extras->retryAfterSec = kCityListRetrySec;
-    *code = ErrorCode::Busy;
-    return false;
+    return CityList::Loading;
 }
 
 std::optional<qint64> ifRevOf(const QJsonObject& p) {
@@ -368,9 +365,13 @@ RemoteServer::Reply RemoteServer::cmdHijriCorrection(const Command& c) {
 }
 
 RemoteServer::Reply RemoteServer::cmdSearchCities(const Command& c) {
-    ErrorCode code = ErrorCode::Busy;
-    ErrorExtras refused;
-    if (!cityListUsable(deps_.cities, &code, &refused)) return refusal(code, refused);
+    const CityList list = cityListState(deps_.cities);
+    if (list == CityList::Failed) return refusal(ErrorCode::Internal);
+    if (list == CityList::Loading) {
+        ErrorExtras x;
+        x.retryAfterSec = kCityListRetrySec;
+        return refusal(ErrorCode::Busy, x);
+    }
     QJsonArray items;
     const QVector<City> found = deps_.cities.search(c.payload.value(QStringLiteral("query")).toString(), intOf(c.payload, "limit"));
     for (const City& city : found) items.append(cityJson(city));
@@ -418,9 +419,13 @@ RemoteServer::Reply RemoteServer::moveLocation(const Command& c, double lat, dou
 }
 
 RemoteServer::Reply RemoteServer::cmdSetCity(const Command& c) {
-    ErrorCode code = ErrorCode::Busy;
-    ErrorExtras refused;
-    if (!cityListUsable(deps_.cities, &code, &refused)) return refusal(code, refused);
+    const CityList list = cityListState(deps_.cities);
+    if (list == CityList::Failed) return refusal(ErrorCode::Internal);
+    if (list == CityList::Loading) {
+        ErrorExtras x;
+        x.retryAfterSec = kCityListRetrySec;
+        return refusal(ErrorCode::Busy, x);
+    }
     const std::optional<City> city = deps_.cities.byId(intOf(c.payload, "cityId"));
     if (!city) return refusal(ErrorCode::NotFound);
     return moveLocation(c, city->lat, city->lng, city->displayName(), city->zone, "cityId");
@@ -431,9 +436,13 @@ RemoteServer::Reply RemoteServer::cmdSetCity(const Command& c) {
 RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
     const double lat = c.payload.value(QStringLiteral("lat")).toDouble();
     const double lng = c.payload.value(QStringLiteral("lng")).toDouble();
-    ErrorCode code = ErrorCode::Busy;
-    ErrorExtras refused;
-    if (!cityListUsable(deps_.cities, &code, &refused)) return refusal(code, refused);
+    const CityList list = cityListState(deps_.cities);
+    if (list == CityList::Failed) return refusal(ErrorCode::Internal);
+    if (list == CityList::Loading) {
+        ErrorExtras x;
+        x.retryAfterSec = kCityListRetrySec;
+        return refusal(ErrorCode::Busy, x);
+    }
     // README 4.1: the time zone comes from the nearest bundled city, whatever its distance (open item 6 of the README).
     const std::optional<City> nearest = deps_.cities.nearest(lat, lng);
     if (!nearest) return refusal(ErrorCode::Internal);
