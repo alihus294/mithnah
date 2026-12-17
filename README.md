@@ -1,160 +1,122 @@
 # Mithnah (مئذنة)
 
 > A free, open-source mosque display for Shia Ithna Ashari (Twelver)
-> communities. Fully offline, global-ready, and free forever.
+> communities. It works without the internet and is free forever.
 
-Mithnah is a Windows desktop application that runs on a mosque's main-hall
-display. It shows the clock, Hijri date, all five daily prayer times with a
-next-prayer countdown, banners for today's Islamic occasions, and a
-presenter-style slideshow for verified duas and ziyarat.
+Mithnah is a Windows desktop application for a mosque's main-hall display.
+It shows the clock, the Hijri date, the five daily prayer times with a
+next-prayer countdown, banners for the coming Islamic occasions, a library
+of duas, a prayer (rak'at) tracker, and an announcement banner. A phone on
+the same Wi-Fi can control the screen.
 
-- **Shia Ithna Ashari (Twelver) first.** Default prayer-time method is
-  Jafari (Leva Institute, Qom); Tehran Institute of Geophysics is also
-  available. Eleven Sunni methods are bundled for mixed-community
-  installations and only apply when the operator explicitly chooses them.
-- **Thirteen marja presets.** Sistani, Khamenei, Sadr, Makarem, Wahid,
-  Safi, Shubairi, Bashir-Najafi, Hakim, Fayyadh, Modarresi, Fadlallah,
-  plus a fully custom profile.
-- **Multi-variant Hijri calendar.** `jafari` (astronomical with optional
-  day offset), `umm-al-qura`, `islamic-civil`, `islamic-tbla`, and pure
-  `astronomical`. Five variants, `Intl.DateTimeFormat`-backed, zero deps.
-- **Fully offline.** Every font, icon, and texture is bundled. The
-  Electron main process enforces the policy via `session.webRequest` —
-  all external HTTPS is blocked unless `MITHNAH_ALLOW_NETWORK=1`.
-- **Phone control via GPS.** The caretaker authenticates with a PIN on
-  any phone on the same Wi-Fi, then hands the wall the phone's GPS
-  fix (far more accurate than timezone-based fallback). Reverse
-  geocoding against a 100+ city Shia-weighted database happens
-  locally.
-- **Presenter slideshow.** Duas, ziyarat, taqibat, and Tasbih al-Zahra
-  from Mafatih al-Jinan, ready for Friday prayer projection. Remote
-  control via a Logitech presenter or the phone UI.
-- **Event banners.** 30+ Hijri events (shahadah, wiladah, eid,
-  significant) announced automatically with a "coming soon" ticker for
-  upcoming dates.
-- **Optional auto-update.** Disabled by default. Operator opts in by
-  setting `MITHNAH_AUTO_UPDATE=1`.
-
-**Name:** *Mithnah* — transliteration of **مئذنة**, the minaret.
-
+**Name:** *Mithnah* is the transliteration of **مئذنة**, the minaret.
 **License:** MIT (see [`LICENSE`](./LICENSE)).
-
----
 
 ## For mosque operators (non-technical)
 
-See [`docs/FOR-MOSQUE-OPERATORS.md`](./docs/FOR-MOSQUE-OPERATORS.md) —
-a step-by-step Arabic guide: installing, changing calculation method and
-location, what the phone remote is for, and what to expect from
-automatic updates.
+Start here, in Arabic:
+
+- [`docs/FOR-MOSQUE-OPERATORS.md`](./docs/FOR-MOSQUE-OPERATORS.md): the
+  step-by-step guide (install, first run, mosque name and support contact,
+  what to do after a power cut, pairing a phone, updates, forgotten PIN).
+- [`docs/CARD-AR.md`](./docs/CARD-AR.md) and
+  [`docs/card/card-ar.html`](./docs/card/card-ar.html): a one-page A4 card to
+  print and hang next to the computer.
+
+### What to download
+
+Download the installer, **`Mithnah-<version>-setup.exe`**, from the
+[GitHub Releases](../../releases) page of this repository. It is a per-user
+installer (installing needs no administrator password; only the optional phone-permission
+step may ask for one). The same release
+carries the update packages (`*.mup`), which the installed program uses;
+you do not need them for a first install.
+
+The installer is **not code-signed yet**. Windows SmartScreen shows an
+"unknown publisher" warning; the guide explains the two buttons to press
+(«مزيد من المعلومات», then «تشغيل على أي حال»). Only run an installer you got
+from the project's release page or from the person who supports your mosque.
+
+Windows 7 SP1 or later (32-bit build) is the target.
+
+### What the first release is set up for
+
+The first release is set up for **Al-Ahsa** (Saudi Arabia): Jafari method
+(the Al-Ahsa and Qatif calendar, astronomical Fajr at 18 degrees), Jafari
+Hijri calendar, Riyadh time. Other places can be chosen at first run. The
+city list is inside the program, so no internet is needed for that.
+
+### Updates
+
+- **Automatic update is on by default.** It needs an internet connection;
+  without one nothing happens and no error is shown. It installs only at a
+  quiet time (usually at night, away from prayer times) and rolls back by
+  itself if the new version fails. It can be turned off in the settings
+  (F3, then "متقدّم").
+- **Update from a USB stick** is the dependable way for a mosque without
+  internet: the program asks on the screen when a stick with an update
+  package is put in. The guide describes it. Online updates have not yet been
+  proven in the field, so the guide recommends the USB way.
+
+### The phone
+
+Pairing is done from the screen: open the menu, choose "إقران الجوال",
+then scan the **QR code** with the phone camera, or open the shown address
+in the phone browser and type the **six-digit code**. The phone and the
+computer must be on the same Wi-Fi network (or the computer's mobile
+hotspot). The code and picture are valid for two minutes and renew
+themselves. The PIN of the settings (4 to 8 digits, optional) is a different
+thing: it protects the settings, pairing and quitting on the screen itself.
 
 ## For developers
 
-### Quick start
+This branch (`rebuild`) is the native rewrite: C++17 and Qt 5.15.2 Widgets.
+The earlier Electron/JavaScript version (`src/`, `build-output/`,
+`package.json`, and the old Node tests under `tests/`) is not part of the CMake
+build; it stays in the tree for reference and for the settings import
+(`app/integration/legacy_migration.cpp`). Do not use the old `npm run dist:win`
+or `MITHNAH_*` environment variables: they belong to that version.
 
-```powershell
-cd "path\to\mithnah\project"
-npm install
-npm run dev
+### Layout
+
+```
+core/       QtCore only: prayer times, Hijri calendar, events, config, update logic
+app/        Qt Widgets: the wall (mithnah.exe)
+launcher/   Win32 supervisor (launcher.exe): restarts the app, applies updates
+remote/     phone server (QtNetwork, QtWebSockets), phone web page, protocol schema
+packaging/  NSIS installer script (packaging/nsis/mithnah.nsi)
+tools/      build-time scripts (CI, update packages, PE audit); never shipped
+docs/       guides; docs/rebuild/ holds the engineering conventions and rulings
 ```
 
-This runs Vite on the renderer and Electron on the main process
-concurrently, with devtools detached.
+### Build and test
 
-### Running tests
+The toolchain rules (Qt 5.15.2 official binaries only, one 32-bit MinGW 8.1
+build on Windows, flags, no newer-than-Windows-7 APIs) are in
+[`docs/rebuild/CONVENTIONS.md`](./docs/rebuild/CONVENTIONS.md). The exact,
+tested commands are in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+On Linux they come down to:
 
-```powershell
-npm test
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="<Qt 5.15.2 gcc_64 dir>"
+cmake --build build -j 4
+tools/ci/ctest-tz.sh build        # ctest under several time zones
 ```
 
-One hundred and thirty-six tests cover the prayer-times calculator, config
-persistence, Hijri conversion, region detection, marja presets, city
-reverse-geocoding, slideshow state machine, and more.
+### Releases
 
-### Building an installer
-
-```powershell
-npm run dist:win
-```
-
-Produces `dist/electron-builder/Mithnah Setup X.Y.Z.exe` (~165 MB).
-
-On a fresh Windows machine, electron-builder needs one of the following
-to handle symlinks during NSIS packaging:
-
-- Windows Developer Mode enabled (Settings → Privacy & Security → For developers), or
-- An elevated PowerShell session, or
-- A CI runner (`.github/workflows/build.yml`).
-
----
-
-## Architecture
-
-The codebase splits into four areas:
-
-- **Main process** — `src/main/`. Electron + Express (port 3100) +
-  socket.io. Registers IPC channels for prayer times, Hijri, location,
-  marja presets, slideshow, updater, and the bridge dashboard API.
-- **Renderer** — `src/renderer/` (Vite + React 18). Wall UI: clock,
-  prayer list, next-prayer block, event banners, slideshow overlay,
-  PIN/QR badge, F1 help overlay.
-- **Phone UI** — `build-output/mobile-control.{html,js}`. Served by the
-  main-process Express server. Authenticates with a per-device PIN and
-  refreshes a snapshot of config + prayer times + Hijri + events from
-  `/api/phone-dashboard` every 30s.
-- **Widgets** — `build-output/vendor/mithnah-*.js`. Floating phone
-  widgets for GPS handoff, slideshow control, and first-run onboarding.
-
-## Prayer-time calculation
-
-Thirteen methods, Jafari (Leva) as the default. Coarse lat/lng geofences
-only select a regional Sunni method when the caller explicitly passes
-`alignMethodToRegion: true` to `location:set`.
-
-Shia methods:
-- **Jafari** — Leva Institute of Qom. Fajr 16°, Isha 14°, Maghrib 4° below horizon.
-- **Tehran** — Institute of Geophysics (Tehran). Fajr 17.7°, Isha 14°, Maghrib 4.5°.
-
-Sunni methods: Umm al-Qura · Muslim World League · Egyptian General
-Authority · University of Islamic Sciences, Karachi · Dubai · Qatar ·
-Kuwait · Singapore · Turkey · ISNA · Moonsighting Committee.
-
-Backed by [`adhan-js`](https://github.com/batoulapps/adhan-js). Jafari
-uses `CalculationParameters` with Leva's angles; others use adhan-js
-factories.
-
-Config lives in `%APPDATA%\Mithnah\prayer-config.json`.
-
-## Hijri calendar
-
-Five variants via `hijri:*` IPC, all backed by V8's built-in Islamic
-calendars:
-
-- **jafari** — astronomical + optional `dayOffset` so a community whose
-  marja announces sighting a day off from pure astronomical can pin to
-  the right day.
-- **umm-al-qura** — Saudi Arabia official (tabulated).
-- **islamic-civil** — deterministic tabular civil Hijri.
-- **islamic-tbla** — tabular with astronomical epoch.
-- **astronomical** — pure astronomical new-moon.
-
-## Offline-first network policy
-
-Every outbound request is either:
-
-1. **Loopback** (http://127.0.0.1, socket.io) — allowed.
-2. **Known local vendor URL** (Google Fonts, transparenttextures.com)
-   — silently redirected to `build-output/vendor/` local files.
-3. **Anything else** — blocked, one log line per denied host.
-
-Escape hatch: `MITHNAH_ALLOW_NETWORK=1`.
+A version tag runs `.github/workflows/release.yml`, which builds the installer
+(`Mithnah-<version>-setup.exe`) and the update packages and attaches them to a
+**draft** release. The procedure and the signing/keys notes are in
+[`docs/RELEASE.md`](./docs/RELEASE.md) and
+[`docs/KEYS-PROCEDURE.md`](./docs/KEYS-PROCEDURE.md).
+(Parts of `docs/RELEASE.md` still describe the Electron-era procedure.)
 
 ## Contributing
 
-Personal-use project. Pull requests welcome but reviewed on a
-best-effort basis.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) (it may still describe the Electron
+era). Pull requests are welcome and are reviewed on a best-effort basis.
 
 ## License
 
-MIT. Prayer-time calculation is `adhan-js` (MIT). Fonts are Google Fonts
-(SIL Open Font License) bundled locally.
+MIT. Third-party licences are listed in `packaging/licenses`.
