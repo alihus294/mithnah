@@ -38,6 +38,8 @@ public:
     /// The on-screen buttons in this widget's coordinates (painted and hit-tested from the same layout).
     QRect yesButton() const { return computeLayout().yes; }
     QRect noButton() const { return computeLayout().no; }
+    /// The card: title, text, the closing line, both buttons and the key names under them.
+    QRect cardRect() const { return computeLayout().card; }
 
 signals:
     /// Exactly once per question: true only from Enter or the «نعم» button.
@@ -53,6 +55,7 @@ private:
         QRect card, title, body, notice, yes, no, yesKey, noKey;
     };
     Layout computeLayout() const;
+    Layout layoutFor(int cardDesignW, double spacing) const;
     void answerYes();
     void answerNo();
 

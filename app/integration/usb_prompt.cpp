@@ -5,6 +5,7 @@
 #include <QPainter>
 
 #include <algorithm>
+#include <utility>
 
 #include "integration/strings_ar.h"
 #include "shell/key_map.h"
@@ -72,11 +73,23 @@ void UsbPrompt::mousePressEvent(QMouseEvent* e) {
 }
 
 UsbPrompt::Layout UsbPrompt::computeLayout() const {
+    // The design width first; when the card would not fit the window (a 720p screen with the largest text), a wider card wraps fewer lines,
+    // then tighter spacing. The buttons and the key names under them must always be on the screen.
+    Layout l;
+    for (const auto& step : {std::make_pair(1300, 1.0), std::make_pair(1800, 1.0), std::make_pair(1800, 0.5)}) {
+        l = layoutFor(step.first, step.second);
+        if (l.card.height() <= height()) break;
+    }
+    return l;
+}
+
+UsbPrompt::Layout UsbPrompt::layoutFor(int cardDesignW, double spacing) const {
     const theme::Palette& pal = theme_->palette();
     const theme::Metrics m = theme_->metrics(size());
     Layout l;
-    const int pad = static_cast<int>(m.px(theme::space::k6));
-    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1300)));
+    const int margin = static_cast<int>(m.px(theme::space::k6));
+    const int pad = static_cast<int>(m.px(theme::space::k6) * spacing);
+    const int cardW = std::min(width() - 2 * margin, static_cast<int>(m.px(cardDesignW)));
     const int inner = cardW - 2 * pad;
     auto st = [&](double design, QColor c) {
         text::TextStyle s = text::uiStyle(static_cast<int>(m.textPx(design)), c);

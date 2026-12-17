@@ -29,20 +29,26 @@ private slots:
     void theUpdateQuestion_data() {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<QString>("name");
-        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720");
-        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768");
-        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080");
+        QTest::addColumn<QString>("textSize");
+        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720") << QString();
+        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768") << QString();
+        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080") << QString();
+        // the largest text at the smallest size: the wider, tighter card of usb_prompt.cpp computeLayout
+        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720-x-large") << QStringLiteral("x-large");
     }
     void theUpdateQuestion() {
         QFETCH(QSize, size);
         QFETCH(QString, name);
+        QFETCH(QString, textSize);
         testutil::ShellFixture f;
         f.start();
+        if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
         UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody());
         p.resize(size);
         // everything inside the window: the card, both buttons and the key names under them
         QVERIFY(p.rect().contains(p.yesButton()));
         QVERIFY(p.rect().contains(p.noButton()));
+        QVERIFY(p.rect().contains(p.cardRect()));
         const QString why = testutil::compareGolden(p.grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);
         QVERIFY2(why.isEmpty(), qPrintable(why));
     }

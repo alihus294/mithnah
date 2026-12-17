@@ -12,6 +12,7 @@
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
 #include "shell/overlay_manager.h"
+#include "text/arabic_digits.h"
 #include "wall/prayer_instants.h"
 #include "../update/update_test_support.h"
 
@@ -236,20 +237,23 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QElapsedTimer shown;
         shown.start();
-        UsbPrompt* p = prompt(a);
-        QSignalSpy spy(p, &UsbPrompt::answered);
+        QPointer<UsbPrompt> p = prompt(a);
+        QSignalSpy spy(p.data(), &UsbPrompt::answered);
         QVERIFY(!p->yesButton().isEmpty() && !p->noButton().isEmpty());
         QVERIFY(p->yesButton().left() > p->noButton().left());   // right to left: «نعم» at the right
         QVERIFY(p->rect().contains(p->yesButton()) && p->rect().contains(p->noButton()));
         if (yes) {
-            QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->yesButton().center());
+            QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, p->yesButton().center());
             if (shown.elapsed() < UsbPrompt::kClickGuardMs - 200) {
-                QCOMPARE(prompt(a), p);   // too soon: the click is ignored
+                QCOMPARE(prompt(a), p.data());   // too soon: the click is ignored
                 QVERIFY(spy.isEmpty());
             }
             QTest::qWait(UsbPrompt::kClickGuardMs + 100);
         }
-        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, (yes ? p->yesButton() : p->noButton()).center());
+        if (spy.isEmpty()) {   // a very slow run may have taken the first click already
+            QVERIFY(p);
+            QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, (yes ? p->yesButton() : p->noButton()).center());
+        }
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), yes);
@@ -385,6 +389,33 @@ private slots:
         QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريبًا")), !inside);
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
+    }
+    /// The whole card (the buttons and the key names under them included) stays inside the window at every text size the settings offer, at
+    /// the two smallest sizes of the order, with each of the three texts.
+    void theCardFitsAtEveryTextSize() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));   // the bundled fonts, as on the wall
+        QVERIFY(a.settled());
+        const QVector<QPair<QString, QString>> texts = {
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true)},
+            {strings::usbResetTitle(), strings::usbResetBody()}};
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            theme::ThemeController theme;
+            theme.setTextSize(textSize);
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768)}) {
+                for (const auto& t : texts) {
+                    UsbPrompt p(&theme, t.first, t.second);
+                    p.resize(size);
+                    const QString what = textSize + QLatin1Char(' ') + QString::number(size.width());
+                    QVERIFY2(p.rect().contains(p.cardRect()), qPrintable(what));
+                    QVERIFY2(p.cardRect().contains(p.yesButton()) && p.cardRect().contains(p.noButton()), qPrintable(what));
+                    QVERIFY2(p.yesButton().height() >= 44 && p.noButton().height() >= 44, qPrintable(what));   // large targets
+                }
+            }
+        }
     }
 };
 
