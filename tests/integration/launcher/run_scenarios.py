@@ -7,7 +7,8 @@ install folder. Runs natively on Windows (ctest on the Windows CI runner) or und
 Scenarios: normal run + argument forwarding + exit code, crash restart with backoff, hang kill + restart, single instance, full update
 confirmed, update rolled back (config snapshot restored, version marked bad), delta update, stop request, splash timing hook, staged but
 not armed, older version staged, rollback blocked at either rename (the old version runs from app.old\\),
-a trial with an unwritable journal, an unreadable tree file, a build cut by a power failure, a delta whose base does not match.
+a trial with an unwritable journal, an unreadable tree file, a build cut by a power failure, a delta whose base does not match,
+a data folder the launcher refuses (not drive-absolute, or an app --data-dir forwarded): exit code 2, nothing started.
 
 An update is applied the way the real app does it: the running version finds update\\staging, writes update\\armed and exits 75.
 """
@@ -37,10 +38,11 @@ def winpath(p):
     return p
 
 
-def run_launcher(root, extra, timeout=60, background=False):
-    cmd = ([ARGS.wine_bin] if ARGS.wine else []) + [os.path.join(root, "launcher.exe"),
-                                                     "--launcher-data-dir=" + winpath(os.path.join(root, "data")),
-                                                     "--launcher-backoff-scale=10"] + extra
+def run_launcher(root, extra, timeout=60, background=False, data_flag=None):
+    """data_flag: the whole data-folder argument, in place of the absolute <root>\\data (s21 passes the forms the launcher must refuse)."""
+    if data_flag is None:
+        data_flag = "--launcher-data-dir=" + winpath(os.path.join(root, "data"))
+    cmd = ([ARGS.wine_bin] if ARGS.wine else []) + [os.path.join(root, "launcher.exe"), data_flag, "--launcher-backoff-scale=10"] + extra
     if background:
         return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.monotonic()
@@ -165,6 +167,7 @@ def main():
     check(len(r) == 1 and "launcher=1" in r[0], "s1 one start, contract env present: %s" % r)
     check(len(r) == 1 and r[0].endswith('args=--size 800x600 --tick-log "C:\\a b\\log.csv"'), "s1 arguments forwarded verbatim")
     check("event=launcher.exit code=0" in read(os.path.join(root, "update", "launcher.log")), "s1 launcher.log written")
+    check("event=launcher.data_dir source=flag" in read(os.path.join(root, "update", "launcher.log")), "s1 the absolute --launcher-data-dir is used")
 
     # 2. crash restart with backoff: first 2 starts crash, the third runs and quits
     root = fresh_install("s2-crash", version_files("1.0.0", run_ms="800", bad_first="2"), "1.0.0")
@@ -439,6 +442,48 @@ def main():
     stage(root, v2, "2.0.0")
     rc, _ = run_launcher(root, [])
     check(rc == 0 and tree_ok(os.path.join(root, "app"), v2) and not os.path.exists(os.path.join(root, "update", "discards.txt")), "s20 staged again and applied")
+
+    # 21. a data folder the launcher cannot honour (rulings 229, 230, 411): exit code 2 and one log line, before the splash; no app, no
+    #     snapshot, no update applied, and no fallback to the default folder. The launcher and the app must use the same folder, so a forwarded
+    #     app --data-dir is refused the same way. A staged, armed update waits beside it: nothing may touch it.
+    elsewhere = os.path.join(ARGS.work, "s21-elsewhere")
+    data = winpath(os.path.join(elsewhere, "data"))
+    refused = [("relative", "--launcher-data-dir=data", [], "data_dir_not_absolute"),
+               ("relative dot", "--launcher-data-dir=.\\data", [], "data_dir_not_absolute"),
+               ("drive-relative", "--launcher-data-dir=C:foo", [], "data_dir_not_absolute"),
+               ("root-relative", "--launcher-data-dir=\\foo", [], "data_dir_not_absolute"),
+               ("UNC", "--launcher-data-dir=\\\\server\\share\\Mithnah", [], "data_dir_not_absolute"),
+               ("extended", "--launcher-data-dir=\\\\?\\" + data, [], "data_dir_not_absolute"),
+               ("device", "--launcher-data-dir=\\\\.\\" + data, [], "data_dir_not_absolute"),
+               ("dot-dot", "--launcher-data-dir=" + data + "\\..\\data", [], "data_dir_not_absolute"),
+               ("empty", "--launcher-data-dir=", [], "data_dir_not_absolute"),
+               ("no value", "--launcher-data-dir", [], "data_dir_not_absolute"),
+               ("too long", "--launcher-data-dir=" + data + "\\" + "a" * 200, [], "data_dir_not_absolute"),
+               ("forwarded --data-dir X", None, ["--size", "800x600", "--data-dir", data], "data_dir_forwarded"),
+               ("forwarded --data-dir=X", None, ["--data-dir=" + data], "data_dir_forwarded"),
+               ("forwarded, quoted for a space", None, ["--data-dir=" + data + " x"], "data_dir_forwarded")]
+    for i, (what, flag, extra, reason) in enumerate(refused):
+        root = fresh_install("s21-refused-%d" % i, v1, "1.0.0")
+        shutil.rmtree(elsewhere, ignore_errors=True)
+        stage(root, v2, "2.0.0")
+        with open(os.path.join(root, "update", "armed"), "w", newline="\n") as f:
+            f.write("mithnah-armed 1\nversion 2.0.0\nutc_ms %d\nuptime_ms 1000\n" % (int(time.time() * 1000) - 1000))
+        try:
+            rc, secs = run_launcher(root, extra, timeout=30, data_flag=flag)
+        except subprocess.TimeoutExpired:
+            rc, secs = "timeout", 30.0
+            subprocess.run((["wineserver", "-k"] if ARGS.wine else ["taskkill", "/F", "/IM", "launcher.exe", "/IM", "mithnah.exe"]), timeout=30)
+        log = read(os.path.join(root, "update", "launcher.log"))
+        apps = [os.path.join(dp, f) for top in (root, elsewhere) for dp, _, fns in os.walk(top) for f in fns if f == "runs.log"]
+        check(rc == 2 and secs < 15, "s21 %s: exit code 2 at once (rc=%s, %.1fs)" % (what, rc, secs))
+        events = [l.split(" ", 1)[-1] for l in log.splitlines()]  # each line is "<timestamp> event=..."
+        check(events == ["event=launcher.refused reason=" + reason], "s21 %s: only the refused line, reason %s: %r" % (what, reason, log))
+        check(not apps, "s21 %s: the app never started: %s" % (what, apps))
+        check(tree_version(os.path.join(root, "app")) == "1.0.0" and os.path.exists(os.path.join(root, "update", "staging", "staging.txt")) and
+              os.path.exists(os.path.join(root, "update", "armed")) and not os.path.exists(os.path.join(root, "update", "snapshot.tmp")) and
+              not os.path.exists(os.path.join(root, "update", "snapshot")) and not os.path.exists(os.path.join(root, "app.old")),
+              "s21 %s: no snapshot, nothing applied, the update still staged and armed" % what)
+        check(read(os.path.join(root, "data", "config.json")) == '{"original": true}', "s21 %s: the data folder untouched" % what)
 
     # 9. splash timing hook
     root = fresh_install("s9-splash", v1, "1.0.0")

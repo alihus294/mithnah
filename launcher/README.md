@@ -190,6 +190,17 @@ the app and exits 0. The installer should then wait for `launcher.exe` to end.
 ## 5. Data-folder snapshot (config rollback)
 
 Data folder = `MITHNAH_DATA_DIR` as passed to the app: `%APPDATA%\Mithnah` unless `--launcher-data-dir=` says otherwise.
+It must be a plain drive-absolute folder (`core/data_dir.h`, `isAcceptableDataDir`): `X:\` then folder names, at most 200 UTF-16 units; no
+relative, drive-relative (`C:x`), root-relative (`\x`), UNC or `\\?\` / `\\.\` path, no `.`/`..` or dot-only segment, no empty segment, no name
+Win32 would change (trailing `.` or space) or map to a device (CON, NUL, COM1 ...), no control character, `*?"<>|`, or `:` after the drive.
+The app and the launcher start in different folders, so anything else could name two different folders (rulings 229, 230).
+- A `--launcher-data-dir` that fails the rule (also empty, or without `=`), or an app `--data-dir` among the forwarded arguments (the app
+  would then use another folder than the one snapshotted), is refused: no splash, no app, no snapshot, no fallback; one line
+  `event=launcher.refused reason=data_dir_not_absolute` (or `reason=data_dir_forwarded`) in `update\launcher.log`, never the value; exit
+  code 2. Only tests pass these flags; the shipped product passes none.
+- With no flag, `%APPDATA%\Mithnah` is used when it passes the same rule; else (APPDATA empty or unusable) `<root>\data`, so the wall
+  still starts. `event=launcher.data_dir source=flag|appdata|fallback` says which.
+
 Before the swap the launcher copies every **top-level regular file** of the data folder (config.json, secrets.json, session.json, custom
 content ...; not the `logs\` / `backups\` subfolders) into `update\snapshot.tmp\`, adds `.mithnah-trial` (the version it is taken for, nothing else in
 it; never copied back), then renames it to `update\snapshot\`. A rollback
@@ -340,13 +351,14 @@ That does not make it healthy: a trial still ends after its 60 s. An app that en
 
 ## 9. Flags
 
-Flags starting with `--launcher-` are the launcher's own; every other argument is forwarded to `mithnah.exe` unchanged.
+Flags starting with `--launcher-` are the launcher's own; every other argument is forwarded to `mithnah.exe` unchanged, except that an
+app `--data-dir` (or `-data-dir`) is refused with exit code 2 (section 5).
 
 | Flag | |
 |---|---|
 | `--launcher-splash-timing=<file>` | once the splash is painted, append three lines, each a whole number of ms from the creation of the launcher process: `main_entry_ms=` (first statement of `wWinMain`), `window_created_ms=`, `splash_painted_ms=`. A phase that could not be measured has no line. The format is owned by the contract at the top of `tools/ci/coldstart.ps1` (start gates). Env `MITHNAH_SPLASH_TIMING=<file>` does the same. |
-| `--launcher-splash-only` | paint the splash, write the timing, exit 0 (measures the splash without starting the app) |
-| `--launcher-data-dir=<dir>` | data folder override |
+| `--launcher-splash-only` | paint the splash, write the timing, exit 0 (measures the splash without starting the app); exit 2 if it did not paint (a refused data folder also exits 2: the log line tells them apart) |
+| `--launcher-data-dir=<dir>` | data folder override; must pass the rule of section 5, else exit code 2 with nothing started. An app `--data-dir` is never forwarded: exit code 2 too |
 | `--launcher-no-restart` | run the app once and return its exit code (CI and diagnostics) |
 | `--launcher-hang-ms=`, `--launcher-grace-ms=`, `--launcher-trial-ms=`, `--launcher-backoff-scale=<percent>` | timing overrides for tests |
 

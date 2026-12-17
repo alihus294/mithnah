@@ -1,5 +1,6 @@
 // launcher.exe (work order 6A, launcher/README.md): single instance, instant splash, then the portable Supervisor drives everything.
-// Win32 only, no Qt. Flags starting with --launcher- are the launcher's own; everything else is forwarded to app\mithnah.exe as typed.
+// Win32 only, no Qt. Flags starting with --launcher- are the launcher's own; everything else is forwarded to app\mithnah.exe as typed, except an app
+// --data-dir, which is refused (exit code 2, README section 5): the launcher must snapshot the folder the app uses.
 #include <windows.h>
 
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/core/data_dir.h"
 #include "launcher/core/supervisor.h"
 #include "launcher/core/update_applier.h"
 #include "launcher/win/splash.h"
@@ -23,6 +25,8 @@ struct Options {
     std::wstring forwarded;
     std::wstring splashTiming;
     std::wstring dataDir;
+    bool dataDirGiven = false;     // --launcher-data-dir in any form, also empty or without '=': then it must pass the rule
+    bool forwardsDataDir = false;  // an app --data-dir among the forwarded arguments
     bool splashOnly = false;
     bool noRestart = false;
     long long hangMs = -1, graceMs = -1, trialMs = -1, backoffPercent = -1;
@@ -69,6 +73,10 @@ std::wstring unquote(const std::wstring& s) {
     return out;
 }
 
+static_assert(sizeof(wchar_t) == sizeof(char16_t), "Win32 wide strings are UTF-16");
+std::u16string u16(const std::wstring& w) { return std::u16string(w.begin(), w.end()); }
+std::wstring wide(const std::u16string& u) { return std::wstring(u.begin(), u.end()); }
+
 bool flagValue(const std::wstring& token, const wchar_t* name, std::wstring* value) {
     const std::wstring prefix = std::wstring(name) + L"=";
     if (token.compare(0, prefix.size(), prefix) != 0) return false;
@@ -81,6 +89,7 @@ Options parse() {
     for (const std::wstring& raw : rawTokens(GetCommandLineW())) {
         const std::wstring t = unquote(raw);
         if (t.compare(0, 11, L"--launcher-") != 0) {
+            if (isAppDataDirArgument(u16(t))) o.forwardsDataDir = true;
             if (!o.forwarded.empty()) o.forwarded += L" ";
             o.forwarded += raw;
             continue;
@@ -89,7 +98,10 @@ Options parse() {
         if (t == L"--launcher-splash-only") o.splashOnly = true;
         else if (t == L"--launcher-no-restart") o.noRestart = true;
         else if (flagValue(t, L"--launcher-splash-timing", &v)) o.splashTiming = v;
-        else if (flagValue(t, L"--launcher-data-dir", &v)) o.dataDir = v;
+        else if (flagValue(t, L"--launcher-data-dir", &v) || t == L"--launcher-data-dir") {
+            o.dataDir = v;  // the last one wins, and is checked
+            o.dataDirGiven = true;
+        }
         else if (flagValue(t, L"--launcher-hang-ms", &v)) o.hangMs = _wtoi64(v.c_str());
         else if (flagValue(t, L"--launcher-grace-ms", &v)) o.graceMs = _wtoi64(v.c_str());
         else if (flagValue(t, L"--launcher-trial-ms", &v)) o.trialMs = _wtoi64(v.c_str());
@@ -97,6 +109,17 @@ Options parse() {
         // unknown --launcher- flags are ignored (never forwarded: the app would refuse them)
     }
     return o;
+}
+
+// A data-folder flag the launcher cannot honour (rulings 229, 230, 411): no splash, no app, no snapshot, and no fallback to the default
+// folder (a test run would then use the runner's real %APPDATA%\Mithnah). One log line, without the value, then exit code 2.
+int refuse(const char* reason) {
+    const std::wstring root = exeDirectory();
+    CreateDirectoryW((root + L"\\update").c_str(), nullptr);
+    Log log;
+    log.open(root + L"\\update\\launcher.log");
+    log.line(std::string("event=launcher.refused reason=") + reason);
+    return 2;
 }
 
 }  // namespace
@@ -112,6 +135,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     DisableProcessWindowsGhosting();
 
     Options opt = parse();
+    if (opt.dataDirGiven && !isAcceptableDataDir(u16(opt.dataDir))) return refuse(kRefuseDataDir);
+    if (opt.forwardsDataDir) return refuse(kRefuseAppDataDir);
     if (opt.splashTiming.empty()) opt.splashTiming = envVar(L"MITHNAH_SPLASH_TIMING");
 
     // 1. The splash, before anything that can take time.
@@ -127,9 +152,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const std::wstring root = exeDirectory();
     SetCurrentDirectoryW(root.c_str());
     std::wstring dataDir = opt.dataDir;
-    if (dataDir.empty()) {
-        const std::wstring appData = envVar(L"APPDATA");
-        dataDir = appData.empty() ? root + L"\\data" : appData + L"\\Mithnah";
+    const char* dataDirSource = "flag";
+    if (!opt.dataDirGiven) {
+        const DataDirChoice choice = defaultDataDir(u16(envVar(L"APPDATA")), u16(root));
+        dataDir = wide(choice.dir);
+        dataDirSource = choice.source;
     }
 
     const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, L"Local\\MithnahLauncher.Stop");
@@ -139,6 +166,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     CreateDirectoryW((root + L"\\update").c_str(), nullptr);
     log.open(root + L"\\update\\launcher.log");
     log.line("event=launcher.start splash_painted_ms=" + std::to_string(splash.paintedMs()));
+    log.line(std::string("event=launcher.data_dir source=") + dataDirSource);  // never the value: it holds the user name
     auto logFn = [&log](const std::string& line) { log.line(line); };
 
     Win32FileSystem fs;

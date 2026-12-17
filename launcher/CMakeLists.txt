@@ -1,12 +1,13 @@
 # launcher (work order 6A, launcher/README.md). No Qt anywhere in this directory.
-#   mithnah_launcher_core  portable C++17 logic (update apply/rollback, supervisor, formats, SHA-512); built on every platform so the
+#   mithnah_launcher_core  portable C++17 logic (update apply/rollback, supervisor, formats, SHA-512, data-folder rule); built on every platform so the
 #                          unit tests (tests/unit/launcher) run on Linux too. Includes only the header-only core/common/result.h.
 #   mithnah-launcher       the Win32 exe (launcher.exe): fully static, imports only Windows 7 system DLLs. Windows only.
 add_library(mithnah_launcher_core STATIC
   core/sha512.cpp
   core/formats.cpp
   core/update_applier.cpp
-  core/supervisor.cpp)
+  core/supervisor.cpp
+  core/data_dir.cpp)
 # Include root is the repository root: "launcher/core/x.h" and the header-only "core/common/result.h".
 target_include_directories(mithnah_launcher_core PUBLIC "${PROJECT_SOURCE_DIR}")
 set_target_properties(mithnah_launcher_core PROPERTIES AUTOMOC OFF)
