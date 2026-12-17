@@ -651,6 +651,82 @@ class Evaluate(unittest.TestCase):
         quoted = "\n".join("\n".join(l) for _n, _o, l in res)
         for needle in ("result=staged package=delta", "armed 1.0.1 (window): exit 75", "local 02:11", "event=update.staged version=1.0.1 armed=1", "event=trial.confirmed"):
             self.assertIn(needle, quoted)
+        with_kind = self.kind_eval("delta")                                     # ruling 368: the same lines, and the kind is in the check name
+        self.assertEqual(self.failed(with_kind), [])
+        self.assertIn("package=delta", with_kind[0][0])
+        for needle in ("result=staged package=delta", "armed 1.0.1 (window): exit 75", "event=trial.confirmed"):
+            self.assertIn(needle, "\n".join("\n".join(l) for _n, _o, l in with_kind))
+
+    # ruling 368: the staged line carries the package kind and the evidence says which kind was staged
+    FALLBACK_APP = GOOD_APP.replace(
+        "2026-12-19T21:36:30.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=delta\n",
+        "2026-12-19T21:36:20.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=wrong_base package=delta code=update.wrong_base\n"
+        "2026-12-19T21:36:30.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=full\n")
+
+    def kind_eval(self, kind, app=GOOD_APP):
+        return rh.evaluate(GOOD_LAUNCHER, app, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind=kind)
+
+    def test_delta_expected_and_delta_staged_passes_and_the_name_and_evidence_carry_the_kind(self):
+        res = self.kind_eval("delta")
+        self.assertEqual(self.failed(res), [])
+        self.assertEqual(rh.findings_of(res), [])
+        self.assertTrue(res[0][0].endswith("package=delta for 1.0.0 -> 1.0.1"), res[0][0])
+        self.assertIn("result=staged package=delta", "\n".join(res[0][2]))
+
+    def test_delta_expected_but_full_staged_without_wrong_base_fails(self):
+        res = self.kind_eval("delta", GOOD_APP.replace("package=delta", "package=full"))
+        self.assertEqual(len(self.failed(res)), 1)
+        self.assertIn("package=delta EXPECTED", self.failed(res)[0])
+        self.assertIn("package=full", self.failed(res)[0])
+        self.assertEqual(rh.findings_of(res), [])
+        self.assertIn("result=staged package=full", "\n".join(res[0][2]))
+
+    def test_a_staged_line_without_a_package_field_fails_when_a_kind_is_expected(self):
+        res = self.kind_eval("delta", GOOD_APP.replace(" package=delta", ""))
+        self.assertEqual(len(self.failed(res)), 1)
+        self.assertIn("no package field", self.failed(res)[0])
+
+    def test_wrong_base_delta_then_full_staged_passes_with_a_finding(self):
+        res = self.kind_eval("delta", self.FALLBACK_APP)
+        self.assertEqual(self.failed(res), [])                                  # still a PASS
+        f = rh.findings_of(res)
+        self.assertEqual(len(f), 1)
+        self.assertIn("delta fell back to full after wrong_base", f[0])
+        self.assertIn("report to the director", f[0])
+        quoted = "\n".join("\n".join(l) for _n, _o, l in res)
+        self.assertIn("result=wrong_base package=delta", quoted)
+        self.assertIn("result=staged package=full", quoted)
+        self.assertIn("package=full", res[0][0])
+
+    def test_wrong_base_after_the_staged_line_or_a_wrong_base_full_is_not_a_fallback(self):
+        late = GOOD_APP.replace("package=delta", "package=full") + "2026-12-19T23:20:00.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=wrong_base package=delta\n"
+        self.assertEqual(len(self.failed(self.kind_eval("delta", late))), 1)
+        other = self.FALLBACK_APP.replace("result=wrong_base package=delta", "result=wrong_base package=full")
+        self.assertEqual(len(self.failed(self.kind_eval("delta", other))), 1)
+
+    def test_full_expected_and_full_staged_passes_and_full_expected_but_delta_staged_fails(self):
+        res = self.kind_eval("full", GOOD_APP.replace("package=delta", "package=full"))
+        self.assertEqual((self.failed(res), rh.findings_of(res)), ([], []))
+        self.assertTrue(res[0][0].endswith("package=full for 1.0.0 -> 1.0.1"))
+        self.assertEqual(len(self.failed(self.kind_eval("full", GOOD_APP))), 1)
+        self.assertEqual(len(self.failed(self.kind_eval("full", self.FALLBACK_APP.replace("result=wrong_base package=delta", "result=wrong_base package=full")))), 0)   # full expected, full staged
+
+    def test_refused_and_failed_checks_are_quoted_next_to_the_staged_line(self):
+        app = GOOD_APP.replace("2026-12-19T21:36:30", "2026-12-19T21:36:25.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=failed code=update.io\n2026-12-19T21:36:30")
+        quoted = "\n".join(self.kind_eval("delta", app)[0][2])
+        self.assertIn("result=failed", quoted)
+        self.assertIn("result=staged package=delta", quoted)
+
+    def test_the_evidence_marks_a_finding_and_the_run_still_passes(self):
+        res = self.kind_eval("delta", self.FALLBACK_APP)
+        with tempfile.TemporaryDirectory() as d:
+            rh.write_evidence(d, {"reason": "v1.0.1 over v1.0.0"}, res, "", "RESUME", [], datetime.datetime(2026, 12, 20, 0, 40), None, None)
+            with open(os.path.join(d, "evidence.md"), encoding="utf-8") as f:
+                text = f.read()
+        self.assertIn("**FINDING (the run still PASSES): delta fell back to full after wrong_base", text)
+        self.assertIn("## FINDING: " + rh.FINDING_PREFIX, text)
+        self.assertNotIn("## FAIL", text)
+        self.assertTrue(rh.passed(res, ""))
 
     def test_armed_outside_the_window_or_by_grace_fails(self):
         late = GOOD_APP.replace("T23:11:03", "T00:40:03").replace("2026-12-19T00:40", "2026-12-20T00:40")      # 03:40 local

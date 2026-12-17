@@ -566,8 +566,25 @@ def app_local_minutes(line, offset_s=RIYADH_OFFSET_S):
     return t.hour * 60 + t.minute
 
 
-def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_after, offset_s=RIYADH_OFFSET_S):
-    """[(name, ok, [quoted lines])] - every claim the rehearsal makes, with the log lines that carry it."""
+FINDING_PREFIX = "FINDING for the director: "
+FINDING_WARNING = "delta fell back to full after wrong_base: the installer tree differs from the full package - report to the director"
+
+
+def staged_rx(old, new):
+    """The app's staged line for this update, of EITHER package kind (app/integration/update_controller.cpp:295-298 appends ' package=delta|full')."""
+    return r"installed=%s offered=%s result=staged" % (re.escape(old), re.escape(new))
+
+
+def findings_of(checks):
+    """The names of the FINDING checks (ruling 368): passing checks that the director must still look at."""
+    return [n for n, _ok, _l in checks if n.startswith(FINDING_PREFIX)]
+
+
+def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_after, offset_s=RIYADH_OFFSET_S, expected_kind=None):
+    """[(name, ok, [quoted lines])] - every claim the rehearsal makes, with the log lines that carry it.
+    expected_kind (ruling 368): the package kind `prepare` placed the .part prefix for (package.json: delta or full). The staged line must carry
+    package=<that kind>. One exception: delta expected, an earlier `result=wrong_base package=delta` line, and full staged = the app's own base-mismatch
+    fallback; it still PASSES but adds a FINDING check (findings_of) for the director. Any other kind mismatch FAILS."""
     ll = launcher_text.splitlines()
     al = app_text.splitlines()
     out = []
@@ -582,9 +599,27 @@ def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_
         return -1
 
     chk = [l for l in al if "event=update.check" in l]
-    st = [l for l in chk if re.search(r"installed=%s offered=%s result=staged" % (re.escape(old), re.escape(new)), l)]
-    add("feed fetched, signature accepted, package downloaded, hash and signature accepted: update.check result=staged for %s -> %s" % (old, new), bool(st),
-        st or (chk[-3:] or ["(no event=update.check line in the app log)"]))
+    st = [l for l in chk if re.search(staged_rx(old, new), l)]
+    trouble = [l for l in chk if re.search(r"result=(wrong_base|refused|failed)", l)]      # always quoted: a fallback or a retry must be visible
+    base = "feed fetched, signature accepted, package downloaded, hash and signature accepted: update.check result=staged"
+    if expected_kind is None:
+        add("%s for %s -> %s" % (base, old, new), bool(st), (st or (chk[-3:] or ["(no event=update.check line in the app log)"])) + [l for l in trouble if l not in st])
+    else:
+        got = None
+        if st:
+            m = re.search(r"\bpackage=(\w+)", st[0])
+            got = m.group(1) if m else None
+        wb = [l for l in chk[:chk.index(st[0])] if re.search(r"result=wrong_base package=delta\b", l)] if st else []
+        quote = (st[:1] if st else (chk[-3:] or ["(no event=update.check line in the app log)"])) + [l for l in trouble if l not in st[:1]]
+        if not st:
+            add("%s package=%s for %s -> %s" % (base, expected_kind, old, new), False, quote)
+        elif got == expected_kind:
+            add("%s package=%s for %s -> %s" % (base, got, old, new), True, quote)
+        elif expected_kind == "delta" and got == "full" and wb:
+            add("%s package=full for %s -> %s (the expected delta was refused as wrong_base first; the full package was staged)" % (base, old, new), True, quote)
+            add(FINDING_PREFIX + FINDING_WARNING, True, wb[:1] + st[:1] + ["the .part prefix was placed for the delta, so the resume check below does not describe the package that was staged"])
+        else:
+            add("%s package=%s EXPECTED, staged line says package=%s, no wrong_base fallback, for %s -> %s" % (base, expected_kind, got or "(no package field)", old, new), False, quote)
     armed = [l for l in al if re.search(r"update.* armed %s \(" % re.escape(new), l)]
     ok_arm = False
     if armed:
@@ -917,7 +952,7 @@ def cmd_run(args):
     try:
         stage_by = time.monotonic() + STAGE_WAIT_S
         while time.monotonic() < stage_by:
-            if re.search(r"installed=%s offered=%s result=staged" % (re.escape(old), re.escape(new)), logs_text()):
+            if re.search(staged_rx(old, new), logs_text()):           # either kind: a wrong_base fallback to the full package is observed, not timed out
                 staged_at = datetime.datetime.now()
                 break
             if re.search(r"event=update\.check .*result=(failed|refused)", logs_text()):
@@ -972,11 +1007,13 @@ def cmd_run(args):
         with open(os.path.join(out, "logs", "app.log"), "w", encoding="utf-8") as f:
             f.write(logs_text())
     after = sha(cfg_path) if os.path.isfile(cfg_path) else ""
-    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after), pkg_ok, pkg_line, watcher, pk["prefix"])
+    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after, expected_kind=pk["package"]["kind"]), pkg_ok, pkg_line, watcher, pk["prefix"])
+    for f in findings_of(checks):
+        print("::warning title=rehearsal finding::%s" % f[len(FINDING_PREFIX):])
     write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"]), notes, started, staged_at, armed_at, cmdlines)
     ok = passed(checks, failure)
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
-        json.dump({"pass": ok, "failure": failure, "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
+        json.dump({"pass": ok, "failure": failure, "findings": findings_of(checks), "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
     print(open(os.path.join(out, "evidence.md"), encoding="utf-8").read())
     return 0 if ok else 1
 
@@ -987,8 +1024,10 @@ def write_evidence(out, p, checks, failure, resume, notes, started, staged_at, a
                                                                        armed_at.strftime("%H:%M:%S") if armed_at else "never")]
     if failure:
         L += ["", "**FAILURE: %s**" % failure]
+    for f in findings_of(checks):       # a passing run the director must still read (ruling 368); the artifact marker stays ok/failed
+        L += ["", "> **FINDING (the run still PASSES): %s**" % f[len(FINDING_PREFIX):]]
     for n, ok, lines in checks:
-        L += ["", "## %s: %s" % ("PASS" if ok else "FAIL", n), "```"] + lines + ["```"]
+        L += ["", "## %s: %s" % ("FINDING" if n.startswith(FINDING_PREFIX) else "PASS" if ok else "FAIL", n), "```"] + lines + ["```"]
     if cmdlines:        # the claim "no switch is passed" is made only when the command lines were actually read
         L += ["", "## Command lines of the running shipped exes (no switch is passed)", "```"] + ["%s (pid %s): %s" % c for c in cmdlines] + ["```"]
     else:
