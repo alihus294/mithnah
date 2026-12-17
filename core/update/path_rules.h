@@ -8,8 +8,9 @@
 //   - does not start with '/' (absolute; "//server/share" UNC);
 //   - has no empty segment ("a//b", trailing '/'), no "." or ".." segment;
 //   - has no segment ending in '.' or ' ' (Windows drops them, so "a." would alias "a"), no "~<digit>" (8.3 short-name aliases such
-//     as "MITHNA~1.EXE"), and no segment whose name before the first '.' is a DOS device (CON PRN AUX NUL CONIN$ CONOUT$ COM1-9
-//     LPT1-9 and COM/LPT with superscript 1-3, any case, spaces before the '.' ignored);
+//     as "MITHNA~1.EXE"), and no segment whose name before the first '.' is a DOS device (CON PRN AUX NUL CONIN$ CONOUT$ CLOCK$
+//     COM0-9 LPT0-9 and COM/LPT with superscript 1-3, any case, spaces before the '.' ignored): the same device rule as the
+//     launcher's isReservedDeviceName (launcher/core/formats.h), ruling 447;
 //   - is not ".mithnah-tree" (any case): the launcher's own tree manifest in app\ (launcher/README.md section 2).
 // These rules are a superset of the launcher's (launcher/core/formats.cpp isSafeRelativePath): every path accepted here is accepted
 // there (tests/unit/update/test_update_roundtrip.cpp checks it).

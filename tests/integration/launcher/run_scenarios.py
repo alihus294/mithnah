@@ -496,7 +496,10 @@ def main():
     # the refusal comes before the single-instance lock: with a wall running, a bad flag still exits 2 (a second good launcher exits 0, s4)
     root = fresh_install("s21-while-running", version_files("1.0.0", run_ms="5000"), "1.0.0")
     first = run_launcher(root, [], background=True)
-    time.sleep(2.0)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and not runs(root):
+        time.sleep(0.2)
+    check(len(runs(root)) == 1, "s21 the first wall has started before the second launch (starts=%d)" % len(runs(root)))
     rc, secs = run_launcher(root, [], timeout=30, data_flag="--launcher-data-dir=data")
     check(rc == 2 and secs < 10 and "event=launcher.refused reason=data_dir_not_absolute" in read(os.path.join(root, "update", "launcher.log")),
           "s21 refused with exit code 2 while a wall runs (rc=%s, %.1fs)" % (rc, secs))

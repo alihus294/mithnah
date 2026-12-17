@@ -272,7 +272,9 @@ private slots:
             QVERIFY2(launcher::isSafeRelativePath(p.toUtf8().toStdString()), qPrintable(p));
         }
         const QStringList refused{"../x", "/x", "C:/x", "//srv/share/x", "a\\b", "a:b", "a//b", "a.", "a ", "CON", "lpt1.txt",
-                                  ".mithnah-tree", QString(101, QChar(0x0639))};  // 202 bytes
+                                  ".mithnah-tree", QString(101, QChar(0x0639)),  // 202 bytes
+                                  // the device rule is the same on both sides (ruling 447)
+                                  "COM0", "lpt0.x", "Clock$", "CON .txt", QStringLiteral("COM¹"), "a/conin$", "CONOUT$.log", QStringLiteral("lpt³.dll")};
         for (const QString& p : refused) {
             QVERIFY2(!validatePackagePath(p).ok(), qPrintable(p));
             QVERIFY2(!launcher::isSafeRelativePath(p.toUtf8().toStdString()), qPrintable(p));
