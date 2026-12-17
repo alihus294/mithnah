@@ -163,6 +163,26 @@ private slots:
         }
     }
 
+    void keyedBuildAcceptsAPackageSignedWithItsKey() {
+        // Ruling 366: ci.yml keyed-release-config signs one small package (tools/update/mkupdate.py) with the fresh slot-A key it compiled in, and
+        // the same package with the committed test key; their paths come in MITHNAH_KEYED_MUP and MITHNAH_KEYED_MUP_TESTKEY. The product's
+        // verifier with the compiled-in keys (productionTrustedKeys) must accept the first, from slot A, and refuse the second.
+        const QString good = qEnvironmentVariable("MITHNAH_KEYED_MUP");
+        const QString testSigned = qEnvironmentVariable("MITHNAH_KEYED_MUP_TESTKEY");
+        if (good.isEmpty() && testSigned.isEmpty()) QSKIP("MITHNAH_KEYED_MUP is not set (only ci.yml keyed-release-config gives the packages)");
+        QVERIFY2(kKeyedBuild, "MITHNAH_KEYED_MUP is set, but this build has no update key compiled in");
+        QVERIFY2(QFile::exists(good), qPrintable(QStringLiteral("MITHNAH_KEYED_MUP: no file ") + good));
+        QVERIFY2(QFile::exists(testSigned), qPrintable(QStringLiteral("MITHNAH_KEYED_MUP_TESTKEY: no file ") + testSigned));
+        VerifyContext c = ctxFor("1.0.0");
+        c.trusted = productionTrustedKeys();
+        const auto accepted = verifyPackage(good, c);
+        QVERIFY2(accepted.ok(), accepted.ok() ? "" : (accepted.error().code + ": " + accepted.error().message).c_str());
+        QCOMPARE(accepted.value().keySlot, 0);
+        qInfo("MITHNAH-KEYED-PACKAGE: accepted");
+        QCOMPARE(codeOf(verifyPackage(testSigned, c)), std::string(errors::kBadSignature));
+        qInfo("MITHNAH-KEYED-PACKAGE: test key refused");
+    }
+
     void acceptsGoodFullPackage() {
         auto r = verifyPackage(goodFull(), ctxFor("1.0.0"));
         QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());

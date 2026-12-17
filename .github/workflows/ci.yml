@@ -22,7 +22,8 @@
 #                 "cold not achieved", so a problem there can never skip an earlier check
 #   keyed-release-config: (ruling 318) the release.yml configuration on the release toolchain: fresh Ed25519 keys for slots A and B made in the
 #                 job (public halves only reach the build, private halves deleted), a feed URL on the reserved .invalid host (ruling 323), full ctest; test_update_package must report
-#                 "MITHNAH-KEYED-BRANCH: keyed" (ruling 317)
+#                 "MITHNAH-KEYED-BRANCH: keyed" (ruling 317); a small package signed with the fresh slot-A key must be ACCEPTED by the keyed
+#                 build and the same package signed with the committed test key refused (ruling 366); the private keys go in an always() step
 #   wine-installer: the same installer (artifact of the windows job) installed / upgraded (over the previous successful CI installer, when there is
 #                 one) / uninstalled under Wine 6 (tools/ci/wine_installer_test.sh in the mithnah-wine image)
 #   acceptance:   (wave 4, ruling 115) the REAL installer + launcher + app on Windows, one workflow step per stage of tests/acceptance/acceptance.py:
@@ -871,7 +872,7 @@ jobs:
           & "$($mingw.FullName)\bin\g++.exe" --version
           cmake --version; ninja --version; python --version
 
-      - name: 'Fresh Ed25519 key pairs for slot A and slot B (tools/update/keygen.py, outside the work tree); public halves kept, private halves deleted'
+      - name: 'Fresh Ed25519 key pairs for slot A and slot B (tools/update/keygen.py, outside the work tree); public halves kept, private B deleted at once, private A kept only to sign the test package'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'keyed-release-config-keys'   # outside the work tree: keygen.py refuses to write a non-test key inside it
@@ -881,8 +882,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $a = (Get-Content (Join-Path $dir 'slot-a.pub') -Raw).Trim()
           $b = (Get-Content (Join-Path $dir 'slot-b.pub') -Raw).Trim()
-          Remove-Item -Force (Join-Path $dir 'slot-a.key'), (Join-Path $dir 'slot-b.key')
-          if (Test-Path (Join-Path $dir '*.key')) { throw 'a private key is still on disk' }
+          Remove-Item -Force (Join-Path $dir 'slot-b.key')   # slot B is never used to sign; slot A's private half goes in the always() step below
+          "KEYED_KEY_DIR=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           foreach ($k in $a, $b) { if ($k -cnotmatch '^[0-9a-f]{64}$') { throw "keygen.py gave a public key that is not 64 lowercase hex characters: '$k'" } }
           if ($a -eq $b) { throw 'slot A and slot B are the same key' }
           # the same gate release.yml applies: neither key may be a committed test key or an RFC 8032 vector
@@ -891,6 +892,36 @@ jobs:
           "KEYED_PUB_A=$a" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "KEYED_PUB_B=$b" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "slot A public key: $a"; "slot B public key: $b"
+
+      # Ruling 366: the keyed build must ACCEPT a package signed with the key it compiled in (test_update_package
+      # keyedBuildAcceptsAPackageSignedWithItsKey, through productionTrustedKeys), and refuse the same package signed with the committed test key.
+      # Signed before the build, so the private half lives only for this step; both packages stay in the runner's temp folder, never uploaded.
+      - name: 'Sign one small package with the fresh slot-A key and the same package with the committed test key (tools/update/mkupdate.py, the pattern of the windows job)'
+        id: sign
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'keyed-release-config-mup'
+          New-Item -ItemType Directory -Force (Join-Path $work 'app') | Out-Null
+          Set-Content -NoNewline -Encoding ascii (Join-Path $work 'app/keyed.txt') 'keyed-release-config test payload'
+          $good = Join-Path $work 'keyed-slot-a.mup'
+          $testSigned = Join-Path $work 'keyed-test-key.mup'
+          python tools/update/mkupdate.py full --app-dir (Join-Path $work 'app') --version 99.0.0 --out $good --key (Join-Path $env:KEYED_KEY_DIR 'slot-a.key')
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/mkupdate.py full --app-dir (Join-Path $work 'app') --version 99.0.0 --out $testSigned --key tools/update/test-keys/test-key-a.key
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/update/sign.py --verify --pub (Join-Path $env:KEYED_KEY_DIR 'slot-a.pub') --mup $good
+          if ($LASTEXITCODE) { exit 1 }
+          "MITHNAH_KEYED_MUP=$($good -replace '\\', '/')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "MITHNAH_KEYED_MUP_TESTKEY=$($testSigned -replace '\\', '/')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Private keys deleted (always, whatever happened above; nothing of the key folder is uploaded)
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'keyed-release-config-keys'
+          if (Test-Path $dir) { Get-ChildItem $dir -Filter *.key | Remove-Item -Force }
+          if (Test-Path (Join-Path $dir '*.key')) { throw 'a private key is still on disk' }
+          'no private key left in the key folder'
 
       # Ruling 323: the feed is a LITERAL on the reserved .invalid host (RFC 6761), never the repository variable and never the real feed, so a
       # non-empty feed is compiled in as in a release but nothing can ever be fetched from it. tools/ci/check_release_feed.py url would refuse
@@ -938,11 +969,16 @@ jobs:
           ctest --test-dir build -R '^test_update_package$' --output-on-failure -V | Tee-Object -FilePath keyed-ctest.txt
           $rc = $LASTEXITCODE
           $log = 'build/test-logs/test_update_package.txt'
-          if (Test-Path $log) { "===== $log"; Get-Content $log | Select-String -Pattern 'MITHNAH-KEYED-BRANCH|FAIL!|Totals:' | ForEach-Object Line }
+          if (Test-Path $log) { "===== $log"; Get-Content $log | Select-String -Pattern 'MITHNAH-KEYED-|FAIL!|SKIP|Totals:' | ForEach-Object Line }
           $hit = (Select-String -Path keyed-ctest.txt -SimpleMatch 'MITHNAH-KEYED-BRANCH: keyed' -Quiet) -or ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch 'MITHNAH-KEYED-BRANCH: keyed' -Quiet))
           if (-not $hit) { throw 'test_update_package did not report "MITHNAH-KEYED-BRANCH: keyed": the keyed configuration was not tested' }
+          # ruling 366: the package signed with the compiled-in key was accepted and the test-key copy refused (the slot QSKIPs without the packages)
+          foreach ($m in 'MITHNAH-KEYED-PACKAGE: accepted', 'MITHNAH-KEYED-PACKAGE: test key refused') {
+            $seen = (Select-String -Path keyed-ctest.txt -SimpleMatch $m -Quiet) -or ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch $m -Quiet))
+            if (-not $seen) { throw "test_update_package did not report '$m'" }
+          }
           if ($rc) { throw "test_update_package failed (exit $rc)" }
-          'test_update_package ran the keyed branch and passed'
+          'test_update_package ran the keyed branch, accepted the package signed with the compiled-in key, refused the test-key copy, and passed'
 
   acceptance:
     # Wave 4 (ruling 115): the real installer, launcher and app on Windows, stage by stage (tests/acceptance/acceptance.py). Each stage is its own step
