@@ -23,8 +23,9 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 
 ## One-time prerequisites
 
-1. **The repository is public** and Actions has **Read and write** workflow permissions (Settings, Actions, General), because the release
-   workflow creates the draft and uploads assets.
+1. **The repository is public.** `release.yml` declares `permissions: contents: write` itself (it creates the draft and uploads assets), so the
+   repository's default "Read and write" workflow setting is not needed. It matters only if an organisation or repository policy caps the token's
+   permissions below what the workflow asks for **(not verified: no such cap was looked for)**; then raise it for this workflow.
 2. **Signing keys** exist and are kept as `docs/KEYS-PROCEDURE.md` says (private keys never enter the repository or any cloud service).
 3. **Repository variables** (Settings, Secrets and variables, Variables). The release stops with an error when a required one is wrong:
    - `MITHNAH_UPDATE_PUBKEY_A`: the production public key, 64 lowercase hex characters (the `.pub` file from `tools/update/keygen.py`).
