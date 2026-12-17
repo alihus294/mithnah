@@ -639,6 +639,14 @@ jobs:
           .\tools\ci\build_installer.ps1 -StageDir stage -OutFile Mithnah-setup.exe -Makensis "$env:NSIS_DIR\makensis.exe"
           (Get-FileHash Mithnah-setup.exe -Algorithm SHA256).Hash
 
+      - name: 'Contention plan - self-test of tools/ci/contention_plan.ps1 under Windows PowerShell 5.1 (rulings 223, 231(a), 237, 363): hog window from the clock, rollover observations, verdict; any failed case fails the job'
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          # No skip condition on an earlier step: footprint.ps1 below is gated on the installer, this self-test needs nothing built.
+          .\tools\ci\test\contention_plan.tests.ps1
+          if ($LASTEXITCODE) { throw "contention_plan.tests.ps1: exit code $LASTEXITCODE" }
+
       - name: Footprint regression - install, run, measure, throttle, contention (tools/ci/footprint.ps1)
         if: ${{ !cancelled() && steps.installer.outcome == 'success' }}
         shell: powershell
