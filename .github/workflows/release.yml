@@ -368,6 +368,8 @@ jobs:
             echo "sha256sum Mithnah-* > SHA256SUMS"
             echo '```'
             echo
+            echo "Run the \`sha256sum Mithnah-* > SHA256SUMS\` line in a folder that holds EVERY Mithnah-* asset of this draft (the setup exe, the signed .mup files and the card), so SHA256SUMS lists them all."
+            echo
             echo "Then replace the .mup assets and SHA256SUMS of this draft with the signed ones, ATTACH latest.json and latest.json.sig (the two files a device fetches at"
             echo "${FEED_URL_SET:-the feed URL}), and only then publish. The package URLs in the feed name this tag ($base), never \`latest\`."
           } > release/notes.md

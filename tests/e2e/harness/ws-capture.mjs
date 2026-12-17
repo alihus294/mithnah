@@ -10,17 +10,20 @@
 //
 // Frames come from Playwright's passive websocket events; the close events (code, wasClean) exist only inside the page, so a WebSocket subclass in an
 // init script records them. The subclass keeps `instanceof WebSocket`, the constants and the page's own handlers intact and its listeners only read.
-// Tokens and the pairing code are blanked in everything stored.
+// Tokens and the pairing code are blanked in everything stored. The pairing code is a "code" member whose value is digits (any digit script) or the
+// "code" of an auth.pair frame; error codes such as "auth_failed" stay readable.
 
 const redact = (s) => String(s)
-  .replace(/"(deviceToken|pairToken|code)"\s*:\s*"[^"]*"/g, '"$1":"<redacted>"')
+  .replace(/"(deviceToken|pairToken)"\s*:\s*"[^"]*"/g, '"$1":"<redacted>"')
+  .replace(/"code"\s*:\s*"[\p{Nd}\s-]+"/gu, '"code":"<redacted>"')
   .replace(/#p=[A-Za-z0-9_-]{43}/g, '#p=<redacted>');
 
 function describeFrame(payload) {
   const text = typeof payload === 'string' ? payload : Buffer.from(payload).toString('latin1');
   let m = null;
   try { m = JSON.parse(text); } catch { /* not JSON: keep the redacted head only */ }
-  const clip = redact(text);
+  // an auth.pair frame: whatever its "code" holds is the pairing code
+  const clip = redact(m && m.type === 'auth.pair' ? text.replace(/"code"\s*:\s*"[^"]*"/g, '"code":"<redacted>"') : text);
   return {
     type: m && typeof m.type === 'string' ? m.type : null,
     id: m && typeof m.id === 'string' ? m.id : null,
