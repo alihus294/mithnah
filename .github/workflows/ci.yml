@@ -2,7 +2,7 @@
 # push with a paths filter. EXTEND the filter when a new top-level build input appears.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
-#   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone
+#   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone; test_remote_flood repeated 5 times (ruling 376)
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
 #                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh)
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
@@ -216,6 +216,12 @@ jobs:
           # ruling 124: the two heavy 7-INT tests run under ASan in the UTC leg only; the Release job (linux) runs them without ASan in all three zones
           CTEST_UTC_ONLY: 'test_int_config_guard|test_int_remote'
         run: tools/ci/ctest-tz.sh build-asan
+
+      # Ruling 376: the flood repeat under ASan too. Here one ctest pass is 20 flood runs (tests/integration/remote/CMakeLists.txt) and took
+      # 51-53 s in run 49587536374, so 5 passes are about 4.5 minutes; 8 leaves room for one slow pass.
+      - name: 'test_remote_flood repeated under ASan - ctest --repeat until-fail:5 (ruling 376)'
+        timeout-minutes: 8
+        run: ctest --test-dir build-asan -R '^test_remote_flood$' --repeat until-fail:5 --output-on-failure
 
   # Ruling 186: the region profile is a build option. This job builds the najaf profile (compile and unit tests only: no installer, no stage, no acceptance)
   # to prove the switch works: the generated defaults are Najaf's, the profile gate (test_config_profiles) passes for the option it was built with, and every

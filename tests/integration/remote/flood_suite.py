@@ -12,6 +12,7 @@ import time
 
 from wsraw import Host, frame, msg, wait_until
 
+NON_READERS = 2
 PINGS_DEADLINE_S = 25.0  # a non-reader's own deadline: inside the 30 s the run waits for the first ping, before the victim is revoked
 
 
@@ -105,6 +106,8 @@ def flood(h, run, rnd):
         w.reset()
 
     ping_why = {}  # why a non-reader's try did not get in (ruling 364): reported when the flood did not get in
+    ping_tries = {}  # tries per non-reader thread (ruling 376): printed on every run, no bound yet (1.0.2 sets it from these numbers)
+    ping_in = {}     # whether that thread got its auth.ok
 
     def why(reason):
         with lock:
@@ -120,6 +123,8 @@ def flood(h, run, rnd):
         attempt = 0
         while not stop.is_set() and time.time() < deadline:
             did("knocks")
+            with lock:
+                ping_tries[i] = ping_tries.get(i, 0) + 1
             sent = False
             w = None
             try:
@@ -132,6 +137,7 @@ def flood(h, run, rnd):
                     if code == "auth_failed":
                         return  # the victim was revoked: its token will never get in again
                     raise ConnectionError("not let in")
+                ping_in[i] = True
                 while not stop.is_set():
                     w.send(data)
                     sent = True
@@ -163,7 +169,7 @@ def flood(h, run, rnd):
             s.close()
 
     plan = [(idle, i) for i in range(60)] + [(auth, i) for i in range(120)] + [(churn, i) for i in range(300)] + [(garbage, i) for i in range(120)]
-    plan += [(pings, i) for i in range(2)] + [(served, i) for i in range(40)]
+    plan += [(pings, i) for i in range(NON_READERS)] + [(served, i) for i in range(40)]
     rnd.shuffle(plan)
     threads = [threading.Thread(target=f, args=(i,), daemon=True) for f, i in plan]
 
@@ -218,7 +224,9 @@ def flood(h, run, rnd):
         problems.append("no answer after the flood: %s" % r)
     w.close()
     h.cmd("device.revokeAll")
-    return problems, tally, len(answers)
+    tries = [ping_tries.get(i, 0) for i in range(NON_READERS)]
+    return problems, tally, len(answers), "max=%d spread=%d..%d threads=%s in=%d/%d" % (
+        max(tries), min(tries), max(tries), tries, sum(1 for i in range(NON_READERS) if ping_in.get(i)), len(tries))
 
 
 def main():
@@ -233,7 +241,7 @@ def main():
     try:
         for run in range(1, a.runs + 1):
             try:
-                problems, tally, answered = flood(h, run, random.Random(a.seed * 1000 + run))
+                problems, tally, answered, tries = flood(h, run, random.Random(a.seed * 1000 + run))
             except OSError as e:  # the control port is gone: the server died; its report follows below
                 print("run %2d  FAIL %s" % (run, e))
                 failed += 1
@@ -243,6 +251,7 @@ def main():
             print("run %2d  %s  clients %s  phone answers %d  rss %s KiB  total accepted %d, auth failures %d" % (
                 run, "FAIL " + "; ".join(problems) if problems else "ok", tally, answered, h.rss_kb(), stats["accepted"], stats["authFailures"]), flush=True)
             print("        server totals %s" % {k: v for k, v in stats.items() if v}, flush=True)
+            print("FLOOD-PINGS-TRIES: %s run=%d" % (tries, run), flush=True)  # ruling 376: stable line, grep for it
     finally:
         wait_until(lambda: h.p.poll() is not None, 5 if failed else 0)
         crashed = h.p.poll()
