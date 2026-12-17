@@ -20,9 +20,11 @@ li::marker { font-weight: bold; }
 .msg { margin-top: 2.5mm; border: 0.8mm solid #000; padding: 1.5mm 3mm; break-inside: avoid; }
 .msg h2 { margin: 0 0 1mm 0; padding: 0; background: none; border: 0; }
 .msg p { margin: 0; }
-.fill { margin-top: 3mm; display: flex; gap: 8mm; break-inside: avoid; }
-.fill p { margin: 0; font-size: 18pt; font-weight: bold; flex: 1; white-space: nowrap; display: flex; gap: 2mm; }
-.fill .line { display: block; flex: 1; border-bottom: 0.5mm solid #000; height: 1em; vertical-align: baseline; }
+.note { margin: 2.5mm 0 0 0; }
+.fill { margin-top: 3mm; display: flex; break-inside: avoid; }
+.fill p { margin: 0 0 0 8mm; font-size: 18pt; font-weight: bold; flex: 1; white-space: nowrap; display: flex; }
+.fill p:last-child { margin-left: 0; }
+.fill .line { display: block; margin-right: 2mm; flex: 1; border-bottom: 0.5mm solid #000; height: 1em; vertical-align: baseline; }
 @media screen { body { background: #ddd; } .page { background: #fff; padding: 8mm 10mm; margin: 4mm auto; min-height: 297mm; } }
 @media print { body { background: #fff; } }
 </style>
@@ -35,16 +37,16 @@ li::marker { font-weight: bold; }
 <ol>
 <li>انقر <b>نقراً مزدوجاً</b> على الملف الذي ينتهي بـ <bdi dir="ltr" class="k">setup.exe</bdi>.</li>
 <li>تحذير ويندوز: <b>«مزيد من المعلومات»</b> ثم <b>«تشغيل على أي حال»</b>. لا يظهر الزر؟ اتصل بالمسؤول.</li>
-<li>انتظر الشريط، ثم عند سؤال الجوال اضغط <b>«نعم»</b>.</li>
-<li>نافذة إذن ويندوز اسمها <bdi dir="ltr" class="k">Windows Command Processor</bdi>: <b>طبيعي وآمن</b>، اضغط <b>«نعم»</b>. طلبت كلمة سر المدير ولا تملكها؟ اضغط <b>«لا»</b>.</li>
-<li>يبدأ البرنامج وحده.</li>
+<li>انتظر الشريط، ثم عند السؤال عن <b>«الهاتف»</b> اضغط <b>«نعم»</b>.</li>
+<li>نافذة إذن ويندوز (اسمها في الغالب <bdi dir="ltr" class="k">Windows Command Processor</bdi>، وهذا <b>طبيعي وآمن</b>): اضغط <b>«نعم»</b>. طلبت كلمة سر المدير ولا تملكها؟ اضغط <b>«لا»</b>.</li>
+<li>يبدأ البرنامج وحده وتظهر <b>«مرحباً بكم في مئذنة»</b>. سؤال <b>«هل المسجد في الأحساء؟»</b>: <b>«نعم، المسجد هنا»</b> إن كان المسجد في الأحساء المدينة، وإلا <b>«لا، اختيار مكان آخر»</b> ثم قريتك.</li>
 </ol>
 </section>
 <section>
 <h2>٢. بعد التثبيت</h2>
 <ol>
-<li><b>أخرج الفلاشة.</b> إن بقيت في الحاسوب ظهر سؤال على الشاشة عند كل تشغيل.</li>
-<li>الإعدادات: <bdi dir="ltr" class="k">F3</bdi> أو <b>«القائمة»</b> (أسفل اليسار) ثم <b>«الإعدادات»</b>. في «الأساسية»: <b>«اسم المسجد»</b>. في «متقدّم»: <b>«جهة الدعم»</b>. الحروف إنجليزية؟ اضغط <bdi dir="ltr" class="k">Alt</bdi> + <bdi dir="ltr" class="k">Shift</bdi>.</li>
+<li><b>أخرج الفلاشة.</b> إن بقيت ظهر سؤال عن الفلاشة عند كل تشغيل ولا يُغلق وحده. ظهر السؤال؟ اضغط <bdi dir="ltr" class="k">Esc</bdi> على لوحة مفاتيح الحاسوب، أو أخرج الفلاشة وأعد تشغيل الحاسوب.</li>
+<li>الإعدادات: <bdi dir="ltr" class="k">F3</bdi> أو <b>«القائمة»</b> (أسفل اليسار) ثم <b>«الإعدادات»</b>. في «الأساسية»: <b>«اسم المسجد»</b>. في «متقدّم»: <b>«جهة الدعم»</b> (رقم المسؤول). الحروف إنجليزية؟ اضغط <bdi dir="ltr" class="k">Alt</bdi> + <bdi dir="ltr" class="k">Shift</bdi>.</li>
 </ol>
 </section>
 <section>
@@ -58,15 +60,16 @@ li::marker { font-weight: bold; }
 <section>
 <h2>٤. بعد انقطاع الكهرباء</h2>
 <ol>
-<li>المفروض: الحاسوب يشتغل وحده، ويدخل ويندوز وحده، وتظهر الشاشة.</li>
-<li>بقي عند <b>شاشة دخول ويندوز</b>؟ اتصل بالمسؤول: المُثبِّت يضبط الدخول التلقائي.</li>
-<li>ظهرت <b>«مرحباً بكم في مئذنة»</b> من جديد؟ اختر <b>«نعم، المسجد هنا»</b> إن كان المسجد في الأحساء المدينة، وإلا <b>«لا، اختيار مكان آخر»</b> ثم قريتك. أو اتصل بالمسؤول.</li>
+<li>المفروض: يشتغل الحاسوب ويدخل ويندوز وتظهر الشاشة، كل ذلك وحده.</li>
+<li>بقي عند <b>شاشة دخول ويندوز</b>؟ اتصل بالمسؤول: من ثبّت الجهاز يضبط الدخول التلقائي.</li>
+<li>ظهرت <b>«مرحباً بكم في مئذنة»</b> من جديد؟ أجب كما في الخطوة ٥ من التثبيت، أو اتصل بالمسؤول.</li>
 </ol>
 </section>
 <section class="msg">
 <h2>إن ظهرت رسالة</h2>
 <p>اقرأها <b>إلى آخرها</b>، ثم اتصل بالمسؤول. وإن كان فيها <b>«رمز الدعم»</b> فاقرأ له الرقم <b>كما هو</b>.</p>
 </section>
+<p class="note">خطوات ويندوز لم تُجرَّب على كل جهاز.</p>
 <section class="fill">
 <p>اسم المسؤول: <span class="line"></span></p>
 <p>رقم المسؤول: <span class="line"></span></p>

@@ -1,75 +1,88 @@
 # Release playbook
 
-How to cut a release of Mithnah that auto-update clients will consume.
+How to cut a release of Mithnah (the Qt rebuild) that installed screens will accept as an update.
+This replaces the Electron-era playbook (electron-builder, `latest.yml`, `npm`), which is obsolete.
 
-## Prerequisites (one-time)
+Sources: `.github/workflows/release.yml`, `.github/workflows/rehearsal.yml`, `docs/KEYS-PROCEDURE.md`, `tools/update/README.md`.
+Anything marked **(not verified)** was written from reading those files or from general GitHub behaviour, not from running it.
 
-1. **Create the GitHub repo.** Public. Name it `mithnah` (matching
-   `build.publish.repo` in `package.json`).
-2. **No code signing yet.** The first installation will show a
-   SmartScreen warning until the app accumulates reputation (or a
-   SignPath Foundation cert is granted — see
-   `docs/SIGNPATH-APPLICATION.md`). `docs/FOR-MOSQUE-OPERATORS.md`
-   already explains the "unknown publisher" dialog to caretakers.
-3. **GitHub Actions permissions.** In the repo Settings → Actions →
-   General → Workflow permissions, set **Read and write**. The release
-   workflow needs this to create releases and upload assets.
+## What a release is
+
+A tag `v<major>.<minor>.<patch>` makes `release.yml` build a **draft** GitHub release with:
+
+| File | What |
+|---|---|
+| `Mithnah-<ver>-setup.exe` | the per-user installer (this is what an operator downloads) |
+| `Mithnah-<ver>-full.mup` | the full update package |
+| `Mithnah-<prev>-to-<ver>-delta.mup` | delta from the previous published release (absent when there is none; the first release of the rebuild has none, and the Electron-era releases v0.1.0 to v0.6.0 are skipped) |
+| `Mithnah-<ver>-card-ar.html` | the printable Arabic card (a copy of `docs/card/card-ar.html`; the release fails when that file is missing) |
+| `SHA256SUMS` | checksums of every `Mithnah-*` file |
+
+The `.mup` packages built by CI are **unsigned**: installed screens reject them. The owner signs them offline, builds the update feed
+(`latest.json` and `latest.json.sig`), and only then publishes. The workflow never publishes, pushes or tags by itself.
+
+## One-time prerequisites
+
+1. **The repository is public** and Actions has **Read and write** workflow permissions (Settings, Actions, General), because the release
+   workflow creates the draft and uploads assets.
+2. **Signing keys** exist and are kept as `docs/KEYS-PROCEDURE.md` says (private keys never enter the repository or any cloud service).
+3. **Repository variables** (Settings, Secrets and variables, Variables). The release stops with an error when a required one is wrong:
+   - `MITHNAH_UPDATE_PUBKEY_A`: the production public key, 64 lowercase hex characters (the `.pub` file from `tools/update/keygen.py`).
+     Required. Test keys committed in the repository are refused (`tools/ci/check_release_keys.py`).
+   - `MITHNAH_UPDATE_PUBKEY_B`: the second (reserve) public key. Optional.
+   - `MITHNAH_UPDATE_FEED_URL`: `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. Required.
+   - `MITHNAH_REGION_PROFILE`: the region profile id (a file in `content/profiles/`). Default `ahsa`. A place still marked `"proposed": true`
+     in the profile stops the release.
+   - `MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true`: lets a release be built with no update key. Such a release can **never** accept an update. Do not set it
+     for a real release.
+4. **No code signing certificate yet.** Windows SmartScreen shows an "unknown publisher" warning on first install (see
+   `docs/SIGNPATH-APPLICATION.md`). `docs/FOR-MOSQUE-OPERATORS.md` explains the two buttons to the operator.
 
 ## Per-release procedure
 
-All commands run from `project/`.
+1. **Bump the version** in `CMakeLists.txt` (`project(Mithnah VERSION x.y.z ...)`, line 3; it was `1.0.1` when this was written). Semver. Never reuse a version
+   number: go forward, not back. Commit and push the branch.
+2. **Wait for `ci.yml` to go green on exactly that commit.** `release.yml` refuses a SHA with no successful `ci.yml` run.
+3. **Tag and push the tag**, `v<version>` (it must equal the version in `CMakeLists.txt`, or the workflow stops):
+   ```sh
+   git tag -a v<version> -m "Mithnah v<version>"
+   git push origin v<version>
+   ```
+4. **Watch the `release` workflow.** In order, it checks the tag against `CMakeLists.txt`, the card, the region profile, the green `ci.yml`, the update key and
+   feed variables; builds with Qt 5.15.2 and MinGW 8.1 (32-bit); runs the full ctest; checks that the release exe holds no acceptance switch and no test key;
+   stages the tree; runs the Qt provenance check (W1) and the PE audit (W3); builds the installer with the pinned NSIS; builds the full package and the delta;
+   writes `SHA256SUMS` and the release notes; creates (or refreshes) the **draft**. It also uploads the files as a workflow artifact.
+5. **Sign offline, on the owner's machine** (`docs/KEYS-PROCEDURE.md`, section 3, is the checklist; the draft's notes print the same commands with the real names).
+   Download the draft's files into one folder, then, in this order:
+   ```sh
+   python tools/update/sign.py --key key-a.key --mup Mithnah-<ver>-full.mup
+   python tools/update/sign.py --key key-a.key --mup Mithnah-<prev>-to-<ver>-delta.mup          # only when there is a delta
+   python tools/update/mkupdate.py latest --full Mithnah-<ver>-full.mup --full-url <tag URL>/Mithnah-<ver>-full.mup \
+       [--delta ... --delta-url ...] --out latest.json --key key-a.key
+   python tools/ci/check_release_feed.py feed latest.json <owner>/<repo> v<ver> --assets Mithnah-<ver>-full.mup[,<delta>]
+   python tools/update/sign.py --verify --pub key-a.pub latest.json
+   sha256sum Mithnah-* > SHA256SUMS      # in the folder holding EVERY Mithnah-* file (setup.exe, signed .mup files, the card)
+   ```
+   The order matters: signing rewrites the `.mup`, and `latest.json` pins that file's size and SHA-512. Package URLs in the feed name the release tag
+   (`releases/download/v<ver>/`), never `latest`. If `check_release_feed.py` fails, do not publish.
+6. **Replace** the draft's `.mup` files and `SHA256SUMS` with the signed ones, **attach** `latest.json` and `latest.json.sig`, and write the human release
+   notes (the generated notes are instructions for the owner; editing them is optional **(not verified: re-running the workflow refreshes the notes)**).
+7. **Publish** the release. From then on `releases/latest/download/latest.json` serves the new feed.
+8. **Rehearsal.** `rehearsal.yml` runs every night at 00:30 Riyadh time. For the latest published release that has not been rehearsed it installs the
+   previous release's installer, lets the shipped wall find, download, verify, stage and apply the update at its quiet hour, and quotes the logs as
+   evidence. Check its run (step summary, artifact `rehearsal-<tag>-ok` or `-failed`). A run can be started by hand (`workflow_dispatch`, input `force`)
+   between 22:30 and 02:15 Riyadh time. It needs a previous published release of the rebuild; with none it ends green and does nothing.
 
-```powershell
-# 1. Make sure the working tree is clean and tests pass locally.
-git status    # expect "nothing to commit, working tree clean"
-npm test
+## If a release is bad
 
-# 2. Bump the version. Follow semver:
-#    - patch (0.5.0 -> 0.5.1): bug fixes only
-#    - minor (0.5.x -> 0.6.0): new features, no breaking changes
-#    - major (0.x.y -> 1.0.0): breaking changes
-$newVersion = '0.5.1'  # ← edit this
-npm version $newVersion --no-git-tag-version
-git add package.json package-lock.json
-git commit -m "chore(release): v$newVersion"
+- Never reuse the version. Cut the next patch version with the fix and publish it; screens update from the feed.
+- A screen whose update fails its trial rolls back by itself to the earlier version (`launcher/README.md`).
+- To stop new screens fetching a bad published release, remove it from the "latest" slot: mark it pre-release or delete the release, so
+  `releases/latest/download/latest.json` no longer resolves to it **(not verified: relies on GitHub's "latest release" excluding drafts and pre-releases)**.
+- Keys lost or leaked: `docs/KEYS-PROCEDURE.md`, section 4.
 
-# 3. Local dry-run build. Catches electron-builder config problems
-#    before CI wastes 10 minutes on the same failure.
-npm run dist:win
-# Produces dist/electron-builder/Mithnah Setup $newVersion.exe plus
-# .blockmap and latest.yml. Install the .exe locally once and verify:
-#   - The app opens with the new version in the title / about box.
-#   - Console shows [Mithnah] init + [updater] initialized on startup.
-# Then uninstall.
+## Not verified when this was written
 
-# 4. Tag and push.
-git tag -a v$newVersion -m "Mithnah v$newVersion"
-git push origin main
-git push origin v$newVersion
-
-# 5. Watch the Actions tab. The release workflow will:
-#    - npm ci
-#    - run tests
-#    - electron-builder --publish always
-#    - attach .exe + .exe.blockmap + latest.yml to the Release.
-
-# 6. On the GitHub Releases page, the release starts as a draft. Edit
-#    its description (changelog) and publish. Clients running Mithnah
-#    will see the update within 6 hours of the next periodic check, or
-#    immediately on the next launch.
-```
-
-## Rollback
-
-If a release ships a broken build:
-
-1. Delete or mark-as-pre-release the GitHub Release (don't just delete
-   the tag; clients may have already cached `latest.yml`).
-2. Cut a `v$newVersion+1` with the fix ASAP. electron-updater always
-   prefers the newest release, so a higher-numbered fix supersedes the
-   broken one on every client's next check.
-3. For clients who already installed the broken build, ship a hotfix
-   release ≥ their installed version. Auto-install on app quit will
-   pick it up.
-
-Never reuse a version number. Go forward, not back.
+- Nothing in this file was run. The workflow steps are described from `release.yml` and `rehearsal.yml` as they were committed.
+- The GitHub behaviours marked above, and the exact page layout of the Releases UI.
+- That `rehearsal.yml` has completed a real run (its comments say the first meaningful run is 1.0.1 over 1.0.0).

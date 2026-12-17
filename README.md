@@ -107,10 +107,9 @@ tools/ci/ctest-tz.sh build        # ctest under several time zones
 
 A version tag runs `.github/workflows/release.yml`, which builds the installer
 (`Mithnah-<version>-setup.exe`) and the update packages and attaches them to a
-**draft** release. The procedure and the signing/keys notes are in
-[`docs/RELEASE.md`](./docs/RELEASE.md) and
+**draft** release. The procedure is in [`docs/RELEASE.md`](./docs/RELEASE.md)
+and the signing-key notes are in
 [`docs/KEYS-PROCEDURE.md`](./docs/KEYS-PROCEDURE.md).
-(Parts of `docs/RELEASE.md` still describe the Electron-era procedure.)
 
 ## Contributing
 
