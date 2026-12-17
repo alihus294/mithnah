@@ -13,6 +13,7 @@
 
 #include "errors/catalogue.h"
 #include "settings/file_chooser.h"
+#include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::settings {
@@ -262,7 +263,7 @@ void SettingsOverlay::present(const common::Error& e) {
             t.key = QString::fromStdString(e.code);
             t.kind = shell::ToastSpec::Kind::Error;
             t.title = str(l.text);
-            t.durationMs = 8000;
+            t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, QString(), QString());   // D2: long enough to read
             host_.toasts().post(t);
             return;
         }
