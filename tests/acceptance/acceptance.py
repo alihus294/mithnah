@@ -288,6 +288,35 @@ def open_pairing_screen(ctx, st, pf, timeout=60, wait_s=8.0):
     return layout is not None
 
 
+def search_cities_retrying(ph, query, limit=10, wait_s=60.0, request_timeout=60, clock=time.monotonic, sleep=time.sleep):
+    """location.searchCities; while the wall answers `busy` (the city list is still being read in the background, plan 3 of 1.0.2) it asks again after
+    the wall's own retryAfterSec, for at most `wait_s`. Returns (reply, busy) where `busy` lists the retryAfterSec of every Busy the phone was shown."""
+    start = clock()
+    busy = []
+    while True:
+        r = ph.request("location.searchCities", {"query": query, "limit": limit}, timeout=request_timeout)
+        p = r.get("payload", {}) if r.get("type") == "error" else {}
+        if p.get("code") != "busy":
+            return r, busy
+        busy.append(p.get("retryAfterSec"))
+        if clock() - start >= wait_s:
+            return r, busy
+        sleep(max(1, min(int(p.get("retryAfterSec") or 2), 10)))
+
+
+def longest_unanswered_ms(stamps, t0, t1, interval=0.02):
+    """`stamps` = [(sent, answered or None)] of a probe that asks the wall every `interval` seconds on a second connection. The longest stretch inside
+    [t0-0.2, t1+0.5] in which the probe got no answer: how long the wall's UI thread could not serve it (ms, 0 when there are no answers)."""
+    done = [(a, b) for a, b in stamps if b is not None]
+    win = [(a, b) for a, b in done if b >= t0 - 0.2 and a <= t1 + 0.5]
+    blocked, prev = 0.0, None
+    for _a, b in win:
+        if prev is not None:
+            blocked = max(blocked, (b - prev) - interval)
+        prev = b
+    return round(max(blocked, 0) * 1000)
+
+
 def pair_phone(ctx, st, data, timeout=60, open_wait=8.0):
     """Opens the pairing screen, learns the code from the pairing file (ruling 116; 7-INT writes it only while that screen is open) and pairs.
     Returns a Phone, or None after st.waits() / a failed check."""
@@ -327,9 +356,9 @@ def phone_checks(ctx, st, data):
         st.check(isinstance(d.get("eventsToday"), list) and isinstance(d.get("upcoming"), list), "events are listed (today %d, upcoming %d)" %
                  (len(d.get("eventsToday") or []), len(d.get("upcoming") or [])))
         t0 = time.monotonic()
-        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10})
+        r, busy = search_cities_retrying(ph, "القطيف", 10)   # the list is read in the background since the pairing: the first tap may be told to wait
         items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
-        st.check(len(items) > 0, "city search answers (%d result(s), %.0f ms)" % (len(items), (time.monotonic() - t0) * 1000))
+        st.check(len(items) > 0, "city search answers (%d result(s), %.0f ms, %d busy answer(s) first)" % (len(items), (time.monotonic() - t0) * 1000, len(busy)))
         # one command that changes the wall: the announcement, then the wall's own dashboard says so
         text = "اختبار القبول %d" % int(time.time())
         r = ph.request("announcement.set", {"text": text, "enabled": True})
@@ -449,6 +478,7 @@ def step_city_weak(ctx, st):
         ph = pair_phone(ctx, st, data, timeout=120, open_wait=60.0)     # under the cap every click takes its time: wait up to a minute per menu layout
         if ph is None:
             return
+        pair_done = time.monotonic()
         probe = phone.Phone(ph.host, ph.port)           # a second connection of the same device: it measures how long the wall's thread is busy
         probe.resume(ph.device_token)
         gaps, stamps, stop = [], [], [False]
@@ -471,28 +501,31 @@ def step_city_weak(ctx, st):
         th.start()
         time.sleep(1.0)
         t0 = time.monotonic()
-        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10}, timeout=60)
+        r, busy = search_cities_retrying(ph, "القطيف", 10)
         t1 = time.monotonic()
+        time.sleep(0.5)
+        t2 = time.monotonic()
+        r2, busy2 = search_cities_retrying(ph, "القطيف", 10)    # the same search again, the list now in memory
+        t3 = time.monotonic()
         time.sleep(1.0)
         stop[0] = True
         th.join(timeout=10)
-        done = [(a, b) for a, b in stamps if b is not None]
-        # the longest stretch inside [t0-0.2, t1+0.2] in which the probe got no answer: how long the wall's thread could not serve it
-        win = [(a, b) for a, b in done if b >= t0 - 0.2 and a <= t1 + 0.5]
-        blocked = 0.0
-        prev = None
-        for a, b in win:
-            if prev is not None:
-                blocked = max(blocked, (b - prev) - 0.02)
-            prev = b
-        blocked_ms = round(max(blocked, 0) * 1000)
+        blocked_ms = longest_unanswered_ms(stamps, t0, t1)
+        warm_blocked_ms = longest_unanswered_ms(stamps, t2, t3)
         items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
+        warm_items = r2.get("payload", {}).get("items", []) if r2.get("type") == "location.cities" else []
         st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %.0f ms" % (len(items), (t1 - t0) * 1000))
-        st.data.update({"city_search_ms": round((t1 - t0) * 1000), "ui_thread_blocked_ms": blocked_ms, "probe_replies": len(done)})
-        st.note("RULING 126: first city search under the weak-PC cap: answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t1 - t0) * 1000, blocked_ms))
-        if blocked_ms > 250:
-            st.note("OVER 250 ms: ruling 126 says 7-INT then loads the city list off the UI thread")
-            print("::warning title=ruling 126::the UI thread was blocked about %d ms by the first city search under the weak-PC cap (limit 250 ms)" % blocked_ms)
+        st.data.update({"city_search_ms": round((t1 - t0) * 1000), "ui_thread_blocked_ms": blocked_ms, "probe_replies": len([1 for _a, b in stamps if b is not None]),
+                        "busy_shown": len(busy), "busy_retry_after_sec": busy, "warm_search_ms": round((t3 - t2) * 1000), "warm_ui_thread_blocked_ms": warm_blocked_ms,
+                        "warm_busy_shown": len(busy2)})
+        st.note("RULING 126 / plan 3: first city search under the weak-PC cap: answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t1 - t0) * 1000, blocked_ms))
+        st.note("a Busy was %s in the normal flow (pairing, then a search %.1f s later): %d busy answer(s) before the list was ready"
+                % ("SHOWN" if busy else "never shown", t0 - pair_done, len(busy)))
+        # The wall's thread must never wait for the city list, and must never take long to search it (ruling 126): not a warning any more.
+        st.check(blocked_ms <= 250, "the UI thread was blocked at most 250 ms by the first city search under the weak-PC cap (about %d ms)" % blocked_ms)
+        st.check(len(warm_items) > 0 and not busy2, "the second city search answered at once (%d result(s), %d busy answer(s))" % (len(warm_items), len(busy2)))
+        st.note("warm city search under the cap (34,277 rows): answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t3 - t2) * 1000, warm_blocked_ms))
+        st.check(warm_blocked_ms <= 250, "the UI thread was blocked at most 250 ms by a warm city search under the cap (about %d ms; the limit is not raised, plan 3 Q3c)" % warm_blocked_ms)
         probe.close()
         ph.close()
     finally:

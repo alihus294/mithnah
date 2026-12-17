@@ -40,6 +40,7 @@ struct WallOptions {
     QString contentDir;
     remote::RemoteOptions remote;
     storage::FileOps* fileOps = nullptr;  ///< what the stores write through; null: the real one (a test can put a lock in between)
+    const remote::CityDirectory* cities = nullptr;  ///< what the server searches; null: the real cities.json, always ready. Must outlive the wall.
 };
 
 class FakeWall final : public remote::WallBridge {

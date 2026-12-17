@@ -775,6 +775,7 @@ private slots:
         QVERIFY(phoneOf(a));
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone, QStringLiteral("جوال المؤذن")), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const config::Config before = a.rt->config().config();
 
         // a profile place that the city table does not have, 300 m off
@@ -861,6 +862,7 @@ private slots:
         QCOMPARE(ov.open(other), static_cast<shell::Overlay*>(other));
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const config::Location from = a.rt->config().config().location;
         const auto confirmWidgets = [] {   // every live ConfirmOverlay, parented or not
             int n = 0;
@@ -890,6 +892,7 @@ private slots:
         ov.setIdleClock([clock] { return *clock; });
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const QString deviceId = a.rt->secrets().devices().first().id;
         QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
         const config::Location from = a.rt->config().config().location;
@@ -1307,7 +1310,8 @@ private slots:
 
             QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "مجلس عزاء الليلة"}}), QStringLiteral("ack"));
             QCOMPARE(a.wall().state().announcement, QStringLiteral("مجلس عزاء الليلة"));   // painted from this state
-            // the city table is read for this, and only now
+            // the city table has been read in the background since the pairing; until it is ready the search answers busy (retryAfterSec 2)
+            QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
             QJsonObject found;
             QCOMPARE(phone.ask(QStringLiteral("location.searchCities"), {{"query", "كربلاء"}, {"limit", 5}}, &found), QStringLiteral("location.cities"));
             QVERIFY(a.integration->phone()->cities().isLoaded());

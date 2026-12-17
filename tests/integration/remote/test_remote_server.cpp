@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <utility>
 
 #include <QDir>
 #include <QJsonArray>
@@ -154,18 +155,45 @@ private:
     storage::FileOps& real_ = storage::platformFileOps();
 };
 
+/// A city list that is still being read (the app's CityTable at first, plan 3 of 1.0.2) or whose read failed. It counts every question.
+class UnreadyCities final : public CityDirectory {
+public:
+    QVector<City> search(const QString&, int) const override {
+        ++searched;
+        return {};
+    }
+    std::optional<City> byId(int) const override {
+        ++looked;
+        return std::nullopt;
+    }
+    /// Only the question of the test's own setCoords point counts: the fake wall's dashboard asks for the wall's place at every snapshot.
+    std::optional<City> nearest(double lat, double lng) const override {
+        if (lat == kAskedLat && lng == kAskedLng) ++nearestAsked;
+        return std::nullopt;
+    }
+    static constexpr double kAskedLat = 35.6892, kAskedLng = 51.389;
+    bool ready() const override { return isReady; }
+    bool failed() const override { return isFailed; }
+    void warm() const override { ++warmed; }
+
+    bool isReady = false, isFailed = false;
+    mutable int searched = 0, looked = 0, nearestAsked = 0, warmed = 0;
+};
+
 struct Wall {
     QTemporaryDir dir;
     std::unique_ptr<FakeWall> wall;
     QVector<QHostAddress> addresses;
 
-    explicit Wall(const RemoteLimits& limits = RemoteLimits(), storage::FileOps* fileOps = nullptr) : limits_(limits), fileOps_(fileOps) { start(); }
+    explicit Wall(const RemoteLimits& limits = RemoteLimits(), storage::FileOps* fileOps = nullptr, const CityDirectory* cities = nullptr)
+        : limits_(limits), fileOps_(fileOps), cities_(cities) { start(); }
     void start(quint16 port = 0) {
         wall.reset();
         testhost::WallOptions o;
         o.dataDir = dir.path();
         o.contentDir = QStringLiteral(MITHNAH_CONTENT_DIR);
         o.fileOps = fileOps_;
+        o.cities = cities_;
         o.remote.port = port;
         o.remote.limits = limits_;
         o.remote.addresses = [this] { return addresses; };
@@ -179,6 +207,7 @@ struct Wall {
 private:
     RemoteLimits limits_;
     storage::FileOps* fileOps_;
+    const CityDirectory* cities_;
 };
 
 /// A paired phone, snapshot received. Opens the pairing screen when needed.
@@ -267,6 +296,57 @@ private slots:
         QCOMPARE(payloadOf(reply).value(QStringLiteral("deviceId")).toString(), p.deviceId);
         QVERIFY(payloadOf(reply).value(QStringLiteral("epoch")).toString() != epoch);
         QVERIFY(!payloadOf(reply).contains(QStringLiteral("deviceToken")));
+        OK_OUTGOING(w);
+    }
+
+    /// Plan 3 of 1.0.2: while the city list is read in the background the three city commands answer busy with retryAfterSec, ask it to start,
+    /// and touch nothing; a list that could not be read answers internal; a ready one answers as before.
+    void searchWhileNotReadyIsBusy() {
+        UnreadyCities cities;
+        Wall w(RemoteLimits(), nullptr, &cities);
+        const Paired p = pair(w);
+        const config::Location before = w->config().config().location;
+        const QString sourceBefore = w->config().config().locationSource;
+        QSignalSpy applied(&w->server(), &RemoteServer::commandApplied);
+        const QJsonObject search{{"query", "كربلاء"}, {"limit", 5}};
+        const QJsonObject setCity{{"cityId", 1}, {"confirmFar", true}};
+        const QJsonObject setCoords{{"lat", UnreadyCities::kAskedLat}, {"lng", UnreadyCities::kAskedLng}, {"source", "manual"}, {"confirmFar", true}};
+        const auto expectBusy = [&](const QString& type, const QJsonObject& payload) {
+            w->advance(10000);   // the per-session buckets
+            const QJsonObject r = p.phone->ask(type, payload);
+            QCOMPARE(codeOf(r), QStringLiteral("busy"));
+            QCOMPARE(payloadOf(r).value(QStringLiteral("retryAfterSec")).toInt(), 2);
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("reason")));
+        };
+        expectBusy(QStringLiteral("location.searchCities"), search);
+        expectBusy(QStringLiteral("location.setCity"), setCity);
+        expectBusy(QStringLiteral("location.setCoords"), setCoords);
+        QCOMPARE(cities.warmed, 3);   // each one asked the list to start
+        QCOMPARE(cities.searched + cities.looked + cities.nearestAsked, 0);
+        QCOMPARE(applied.size(), 0);
+        QVERIFY(!w->server().locationProposal().has_value());
+        QVERIFY(w->config().config().location.lat == before.lat && w->config().config().location.lng == before.lng);
+        QCOMPARE(w->config().config().locationSource, sourceBefore);
+
+        cities.isFailed = true;   // the one read failed: not busy for ever
+        const QVector<std::pair<QString, QJsonObject>> asked{{QStringLiteral("location.searchCities"), search}, {QStringLiteral("location.setCity"), setCity}, {QStringLiteral("location.setCoords"), setCoords}};
+        for (const auto& a : asked) {
+            w->advance(10000);
+            const QJsonObject r = p.phone->ask(a.first, a.second);
+            QCOMPARE(codeOf(r), QStringLiteral("internal"));
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("retryAfterSec")));
+        }
+        QCOMPARE(cities.warmed, 3);   // and nothing starts it again
+        QCOMPARE(cities.searched + cities.looked + cities.nearestAsked, 0);
+
+        cities.isFailed = false;
+        cities.isReady = true;
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.searchCities"), search)), QStringLiteral("location.cities"));
+        QCOMPARE(cities.searched, 1);
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), setCity)), QStringLiteral("not_found"));
+        QCOMPARE(cities.warmed, 3);
         OK_OUTGOING(w);
     }
 

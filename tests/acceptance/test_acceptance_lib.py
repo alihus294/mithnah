@@ -342,6 +342,79 @@ class Seed(unittest.TestCase):
         self.assertTrue(seed.config()["onboardingCompleted"])
 
 
+class CitySearchHelpers(unittest.TestCase):
+    """The pieces of the city-weak step that can run anywhere (plan 3 of 1.0.2): asking again after `busy`, and measuring how long the wall's thread
+    could not answer."""
+
+    class Ph:
+        def __init__(self, replies):
+            self.replies, self.calls = list(replies), []
+
+        def request(self, type_, payload=None, timeout=None):
+            self.calls.append((type_, payload))
+            return self.replies.pop(0)
+
+    @staticmethod
+    def busy(sec=2):
+        return {"type": "error", "payload": {"code": "busy", "retryAfterSec": sec}}
+
+    def test_busy_is_asked_again_after_the_walls_own_retry_time_and_counted(self):
+        import acceptance
+        ok = {"type": "location.cities", "payload": {"items": [{"cityId": 1}]}}
+        ph = self.Ph([self.busy(2), self.busy(3), ok])
+        slept = []
+        r, busy = acceptance.search_cities_retrying(ph, "q", 10, sleep=slept.append)
+        self.assertEqual(r, ok)
+        self.assertEqual(busy, [2, 3])
+        self.assertEqual(slept, [2, 3])
+        self.assertEqual([c[0] for c in ph.calls], ["location.searchCities"] * 3)
+        self.assertEqual(ph.calls[0][1], {"query": "q", "limit": 10})
+
+    def test_no_busy_means_one_request_and_nothing_slept(self):
+        import acceptance
+        ok = {"type": "location.cities", "payload": {"items": []}}
+        slept = []
+        r, busy = acceptance.search_cities_retrying(self.Ph([ok]), "q", sleep=slept.append)
+        self.assertEqual((r, busy, slept), (ok, [], []))
+
+    def test_other_errors_are_not_retried(self):
+        import acceptance
+        err = {"type": "error", "payload": {"code": "internal"}}
+        ph = self.Ph([err])
+        r, busy = acceptance.search_cities_retrying(ph, "q", sleep=lambda s: self.fail("slept"))
+        self.assertEqual((r, busy, len(ph.calls)), (err, [], 1))
+
+    def test_a_list_that_never_gets_ready_gives_up_with_the_last_busy(self):
+        import acceptance
+        now = [0.0]
+
+        def sleep(s):
+            now[0] += s
+        ph = self.Ph([self.busy(2) for _ in range(50)])
+        r, busy = acceptance.search_cities_retrying(ph, "q", wait_s=10, clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(r["payload"]["code"], "busy")
+        self.assertEqual(len(busy), 6)   # t = 0, 2, 4, 6, 8, 10: the sixth is the last one asked
+
+    def test_the_longest_stretch_without_an_answer_is_the_gap_between_two_answers_minus_the_interval(self):
+        import acceptance
+        # answers at 0.00, 0.02, 0.04, then nothing until 1.10 (a wall busy for a second), then regular again
+        stamps = [(0.0, 0.00), (0.02, 0.02), (0.04, 0.04), (0.06, None), (0.08, 1.10), (1.12, 1.12), (1.14, 1.14)]
+        self.assertEqual(acceptance.longest_unanswered_ms(stamps, 0.0, 1.2), round((1.10 - 0.04 - 0.02) * 1000))
+        self.assertEqual(acceptance.longest_unanswered_ms(stamps, 0.0, 1.2), 1040)
+
+    def test_a_regular_probe_shows_no_block_and_a_probe_without_answers_shows_none(self):
+        import acceptance
+        stamps = [(i * 0.03, i * 0.03 + 0.005) for i in range(100)]
+        self.assertLessEqual(acceptance.longest_unanswered_ms(stamps, 0.5, 2.0), 20)
+        self.assertEqual(acceptance.longest_unanswered_ms([], 0, 1), 0)
+        self.assertEqual(acceptance.longest_unanswered_ms([(0.0, None), (0.1, None)], 0, 1), 0)
+
+    def test_a_block_before_the_window_is_not_counted(self):
+        import acceptance
+        stamps = [(0.0, 0.0), (0.02, 3.0), (3.02, 3.02), (3.04, 3.04), (3.06, 3.06)]
+        self.assertEqual(acceptance.longest_unanswered_ms(stamps, 3.5, 3.6), 0)
+
+
 class Steps(unittest.TestCase):
     def test_every_step_has_a_function_and_a_title(self):
         import acceptance
