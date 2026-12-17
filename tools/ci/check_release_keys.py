@@ -61,6 +61,8 @@ def check(keys_given, update_dir=UPDATE):
             problems.append("%s is a TEST key (%s): its private key is public, so anyone could sign an update this release would accept" % (name, known[k]))
         if k == "0" * 64:
             problems.append("%s is all zeros" % name)
+    if len(keys_given) == 2 and keys_given[0][1] and keys_given[0][1] == keys_given[1][1]:
+        problems.append("%s and %s are the same key: B must be the separate recovery key (ruling 440)" % (keys_given[0][0], keys_given[1][0]))
     return problems
 
 
