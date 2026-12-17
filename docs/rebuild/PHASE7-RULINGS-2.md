@@ -986,3 +986,6 @@ VIS and R-3 continued pick up the regenerated onboarding and wall goldens with t
      - set MITHNAH_UPDATE_FEED_URL;
      - tag be723fe;
      - before the first rehearsal, make rebuild the default branch and set the outside-collaborator approval.
+
+---
+Rulings 316 onward: [PHASE8-RULINGS.md](PHASE8-RULINGS.md).
