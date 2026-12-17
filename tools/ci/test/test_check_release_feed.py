@@ -254,6 +254,22 @@ class ReleaseWorkflow(unittest.TestCase):
         for needle in ("mkupdate.py latest", "--full-url", "--delta-url", "latest.json.sig", "check_release_feed.py feed latest.json"):
             self.assertIn(needle, notes)
 
+    def test_the_card_is_attached_covered_by_sha256sums_and_its_absence_fails_the_release(self):
+        # Ruling 367. Text-level only: the card file itself (docs/card/card-ar.html) is written by another work order and is NOT required to exist here;
+        # release.yml checks it at tag time, before anything is built.
+        s = self.step("The card (ruling 367)")
+        self.assertIn("docs/card/card-ar.html", s["run"])
+        self.assertIn("exit 1", s["run"])
+        self.assertIn('"release/Mithnah-$VERSION-card-ar.html"', s["run"])
+        self.assertLess(self.steps.index(s), self.steps.index(self.step("Full update package")))
+        # the name starts with Mithnah-: `sha256sum Mithnah-* > SHA256SUMS` (the step, and the owner's re-run after signing) covers it
+        sums = [x for x in self.steps if x.get("name") == "SHA256SUMS"]
+        self.assertEqual(len(sums), 1)
+        self.assertIn("sha256sum Mithnah-* > SHA256SUMS", sums[0]["run"])
+        self.assertLess(self.steps.index(s), self.steps.index(sums[0]))
+        self.assertIn('"release/Mithnah-$VERSION-card-ar.html"', self.step("Create (or refresh) the DRAFT release")["run"])
+        self.assertIn("Mithnah-$VERSION-card-ar.html", self.step("Release notes")["run"])
+
     def test_the_ci_workflow_keeps_the_feed_empty(self):
         # Ruling 253, narrowed by ruling 323: only the keyed-release-config job compiles a feed in, and only a literal on the reserved .invalid host.
         with open(os.path.join(REPO, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
