@@ -1,0 +1,141 @@
+# Usability audit 1.0.0: disposition table of all 80 findings
+
+Source: the 1.0.0 usability audit (workflow run wf_278ba521-e93), 80 findings in four reviews (A installer and first run, B power cut and the wall, C the phone page, D settings and errors), with refuter verdicts for the 30 Blocker and Major ones.
+Release assignment: director rulings 349 and 350. Test convention: ruling 359.
+Status of every row: open. This file is the plan of record for the 1.0.1 to 1.0.4 releases; it is updated as rows close.
+
+## How to read the table
+
+- Severity is the severity after the refuter (`severity_should_be`); when it differs from the audit's, the audit's value is shown as "was".
+- Refuter verdict: CONFIRMED, REFUTED or UNCERTAIN. Minor findings were not sent to the refuter ("not refuted (Minor)"). No finding was REFUTED.
+- Release: D0 means documentation now, no release. "(also: ...)" marks a second part in another release; the count section counts each row once, under its first-named release.
+- Test column (ruling 359): phone page = Playwright at 360 px, 130 % and 200 % font; wall = goldens at 1080p, 1366x768 and 720p; documentation and installer text = "source read only".
+- Assignment of rows not named in ruling 349 follows the files they touch: phone page and pairing-message quick fixes next to C1/C3/C20 go to 1.0.2; settings, time, update, USB, error catalogue and launcher recovery to 1.0.3; wall layout, contrast, fonts, onboarding screens, installer text and naming to 1.0.4; README and guide-only fixes to D0.
+- B2 source correction: the auditors wrote that the USB prompt has no timer. It does close itself after 10 minutes: `OverlayManager::idleTimeoutFor` returns `policy_.panelMs` (10 minutes) for any overlay without its own value (app/shell/overlay_manager.cpp:45-52), and `UsbPrompt` has no override (app/integration/usb_prompt.cpp:27-33). The finding stands as "re-asks at every start while the stick stays in, keyboard only"; the "no timer" detail is withdrawn.
+- 1.0.1 carries no audit finding. Its only item is that release.yml attaches the printable card (the card part of A1).
+
+## Table
+
+| id | severity | refuter verdict | short problem | main files | release | status | test or golden that will prove it |
+|---|---|---|---|---|---|---|---|
+| A1 | Major | CONFIRMED | Operator guide is a 496-line .md in git only; not shipped or printable; fill-in blank needs paper. | docs/FOR-MOSQUE-OPERATORS.md, README.md, release.yml, packaging/nsis | D0 (also: 1.0.1 release.yml attaches the card; 1.0.4 guide shipped inside the installer) | open | source read only (card); CI asset list for 1.0.1 |
+| A2 | Major | CONFIRMED | Guide never says to set Windows auto-login; autostart is per-user Run value (merge with B1). | docs/FOR-MOSQUE-OPERATORS.md, packaging/nsis/mithnah.nsi | D0 | open | source read only |
+| A3 | Major | CONFIRMED | Firewall asks two questions in a row (NSIS Yes/No, then UAC naming cmd.exe); guide does not explain. | docs/FOR-MOSQUE-OPERATORS.md, packaging/nsis/mithnah.nsi | D0 | open | source read only |
+| A4 | Major | CONFIRMED | Unsigned installer: SmartScreen needs two clicks the operator may fear; explained only in the .md. | docs/FOR-MOSQUE-OPERATORS.md, OWNER-HANDOVER.md | D0 | open | source read only |
+| A5 | Minor | not refuted (Minor) | Guide names screen elements and labels that do not exist on the onboarding screens. | docs/FOR-MOSQUE-OPERATORS.md, app/onboarding/strings_ar.cpp | D0 | open | source read only (guide checked against onboarding goldens) |
+| A6 | Minor | not refuted (Minor) | No first-run screen says how to answer (Enter, arrows, Esc); ChooseHint string exists but is never drawn. | app/onboarding/location_overlay.cpp, strings_ar.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (onboarding screens) |
+| A7 | Minor | not refuted (Minor) | No ignore period after a card appears; a second Enter on a pre-selected tile saves a wrong village. | app/onboarding/location_overlay.cpp, key_router.cpp | 1.0.4 | open | unit test (key repeat/second Enter) + wall goldens 1080p, 1366x768, 720p |
+| A8 | Minor | not refuted (Minor) | Onboarding hint, subtitle and error text are small; 20 px (2.6 % of height) at 1024x768. | app/theme/tokens.h, tokens.cpp, app/place_confirm | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| A9 | Minor | not refuted (Minor) | Mixed names: Mithnah vs مئذنة, الهاتف vs الجوال, التطبيق vs البرنامج across installer and app. | packaging/nsis/mithnah.nsi, app/onboarding/strings_ar.cpp | 1.0.4 | open | source read only (strings grep) + wall goldens 1080p, 1366x768, 720p |
+| A10 | Minor | not refuted (Minor) | No 'installation done' message; installer closes and shows a wordless splash for up to ~10 s. | packaging/nsis/mithnah.nsi, launcher splash, guide | 1.0.4 | open | source read only |
+| A11 | Minor | not refuted (Minor) | Guide says firewall prompt shows once; installer re-asks on every interactive install, even when rules exist. | packaging/nsis/mithnah.nsi, guide | 1.0.4 (also: guide wording could be fixed in D0) | open | source read only |
+| A12 | Minor | not refuted (Minor) | First run never asks for the mosque name; guide has no step for it; wall shows default 'مئذنة'. | app/onboarding/feature.cpp, location_logic.cpp, guide | 1.0.4 (also: D0 docs-only part (guide step)) | open | wall goldens 1080p, 1366x768, 720p + source read only (guide) |
+| A13 | Minor | not refuted (Minor) | Default-location warning names only F3; a mouse-only wall PC is not told to use القائمة. | app/wall/wall_strings.cpp, wall_format.cpp, guide | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| A14 | Minor | not refuted (Minor) | Coordinates path wording is technical (خط العرض/الطول) and error 'تعذّر حفظ الموقع' gives no next step. | app/onboarding/strings_ar.cpp, location_overlay.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (onboarding error state) |
+| A15 | Minor | not refuted (Minor) | README, RELEASE.md, ROADMAP describe the old Electron app; contradict the guide; no Qt installer pointer. | README.md, docs/RELEASE.md, ROADMAP.md, SUSTAINABILITY.md | D0 | open | source read only |
+| B1 | Major (was Blocker) | CONFIRMED | Spec promises the guide covers BIOS power-on-after-AC-loss and Windows auto-login; the guide covers neither. | docs/FOR-MOSQUE-OPERATORS.md, spec/DIRECTOR-VERDICT.md:88, mithnah.nsi | D0 | open | source read only |
+| B2 | Major | CONFIRMED | USB stick left in PC re-asks the full-screen question every start, keyboard only (source note below). | app/integration/integration.cpp, usb_prompt.cpp, overlay_manager.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (prompt with on-screen buttons) + unit test |
+| B3 | Major | CONFIRMED | Dead CMOS battery and no internet: every power cut returns the wall with wrong date and no self-correction. | core/time/time_source.h, app/wall/wall_strings.cpp, guide | 1.0.3 | open | unit test (time_source) + wall goldens 1080p, 1366x768, 720p |
+| B4 | Minor | not refuted (Minor) | A deck open under 30 min before a power cut reopens at start and hides the wall until Esc. | app/slideshow/slideshow_wiring.cpp, core/session/session_store.h | 1.0.3 | open | unit test (session restore) + wall goldens 1080p, 1366x768, 720p |
+| B5 | Minor | not refuted (Minor) | If settings and all backups are unreadable, defaults reset and first-run screen opens over the wall at start. | app/onboarding/feature.cpp, core/config/config_store.cpp | 1.0.3 | open | unit test (config_store) + wall goldens 1080p, 1366x768, 720p |
+| B6 | Minor | not refuted (Minor) | Start-up load problems show as an 8 s toast only; a PIN-store failure leaves no persistent row. | app/shell/app_runtime.cpp, error_presenter.h | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (persistent row) + unit test |
+| B7 | Minor | not refuted (Minor) | In a crash loop the launcher waits up to 300 s showing a wordless splash; no text or contact. | launcher/core/supervisor.cpp, launcher/splash/make_splash.py | 1.0.3 (also: depends on the D25 ruling) | open | source read only + launcher unit test |
+| B8 | Major | CONFIRMED | Daily prayer times are small: digit ink 3.3 % of height at 1080p, 3.1 % at 768p. | app/wall/wall_layout.cpp, tests/visual/wall/golden | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| B9 | Major | CONFIRMED | Text-size setting is capped by the layout: 'كبير' and 'كبير جداً' give the same effective scale. | app/wall/wall_layout.cpp, app/theme/tokens.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| B10 | Major | CONFIRMED | Warning rows and banner take space first; at 720p the date row shrinks to 2.0 % of height. | app/wall/wall_layout.cpp:16,176-199 | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| B11 | Major | CONFIRMED | Windows narrower than 1440 px drop the sunrise cell, though room exists; no sign that it is hidden. | app/wall/wall_format.h, wall_layout.cpp, wall_painter.cpp | 1.0.2 | open | wall goldens 1080p, 1366x768, 720p |
+| B12 | Minor (was Major) | CONFIRMED | Every on-wall instruction names only the F3 key in Latin; no mouse route; technical time-zone terms. | app/wall/wall_strings.cpp | 1.0.4 (also: D0 docs-only part (guide wording)) | open | wall goldens 1080p, 1366x768, 720p + source read only (guide) |
+| B13 | Minor | not refuted (Minor) | Contrast: 'الصلاة القادمة' label 4.07:1 in normal theme and 2.48:1 in the shahadah theme. | app/theme/tokens.cpp, tests/visual/wall/golden | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (contrast measured on goldens) |
+| B14 | Minor | not refuted (Minor) | Arabic-Indic zero in Noto Naskh is a small diamond like the colon dots; 10:00 hard to read. | app/wall/wall_format.cpp, app/fonts | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| B15 | Minor | not refuted (Minor) | القائمة button is always visible on the wall, fades only to 45 %, and covers the corner ornament. | app/shell/floating_menu.cpp, main_window.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (add a golden with the button) |
+| B16 | Minor | not refuted (Minor) | Block labelled 'الصلاة القادمة' can name الشروق or الليل, which are not prayers. | app/wall/wall_model.cpp, wall_strings.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
+| B17 | Minor | not refuted (Minor) | Only Regular-weight fonts bundled, hinting off; small labels are thin at distance (inferred). | app/text/text_style.cpp, app/fonts/data | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (Windows TV render not measured) |
+| B18 | Minor | not refuted (Minor) | Reading-screen instruction is small muted footer with Latin 'Esc'; buttons appear only after mouse move. | app/slideshow/strings_ar.cpp, slideshow_overlay.h | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (slideshow goldens) |
+| C1 | Major | CONFIRMED | Announcement checkbox starts unticked: saved text sends enabled:false and nothing appears on the wall. | remote/web/index.html, remote/web/app.js | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font |
+| C2 | Minor (was Major) | CONFIRMED | One tap on a search-result city changes the mosque location at once; generic toast; no undo. | remote/web/app.js, index.html | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C3 | Major | CONFIRMED | After pairing screen closes, phone says 'scan the code now shown' but no code is shown. | remote/server/remote_server.cpp, protocol.cpp, app/pairing | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font + server unit test |
+| C4 | Minor (was Major) | CONFIRMED | A mistyped or rotated code says 'open the pairing screen' though it is open; no rotation hint. | remote/server/protocol.cpp, pairing.cpp, remote_server.cpp | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font + server unit test |
+| C5 | Minor (was Major) | CONFIRMED | QR fallback is a 24-character Latin address plus code, about 30 keystrokes, error-prone. | app/pairing/pairing_overlay.cpp, strings_ar.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (pairing golden) |
+| C6 | Minor (was Major) | UNCERTAIN | Hotspot or router without internet: Android may route traffic via mobile data; page fails; undocumented (untested). | docs/FOR-MOSQUE-OPERATORS.md, app/pairing/strings_ar.cpp | D0 | open | source read only (no real device) |
+| C7 | Major | CONFIRMED | At 200 % text scale the tab bar overflows; settings tab (forget phone, location) unreachable. | remote/web/app.css, index.html | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C8 | Minor | not refuted (Minor) | Auth-timeout close without retryAfterSec shows the cut-off sentence 'تعذّر الدخول، حاول.'. | remote/web/app.js:196-197 | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font |
+| C9 | Minor | not refuted (Minor) | Connection-loss texts say what happened, not what to do; 13.6 px muted banner. | remote/web/app.js, app.css | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C10 | Minor | not refuted (Minor) | Four messages say 'حدّث الصفحة' but the ⟳ button does not reload the page and has no word. | remote/server/protocol.cpp, remote/web/app.js, index.html | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C11 | Minor | not refuted (Minor) | Error says 'فاتصل بالدعم' but nothing on phone or wall says who or how. | remote/server/protocol.cpp:41 | 1.0.2 (also: likely closed together with D3; re-check after D3) | open | Playwright 360 px, 130 %, 200 % font |
+| C12 | Minor | not refuted (Minor) | Error toasts last 5 s; 70-90 character messages vanish before an elderly reader finishes (mirror of D2). | remote/web/app.js:50-56 | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font |
+| C13 | Minor | not refuted (Minor) | One concept, three names: ربط, إقران, اقتران; الهاتف vs الجوال across phone and wall. | remote/web/index.html, app.js, app/shell, app/pairing strings | 1.0.4 | open | Playwright 360 px, 130 %, 200 % font + wall goldens 1080p, 1366x768, 720p |
+| C14 | Minor | not refuted (Minor) | Phone says 'امسح رمز QR' (Latin); wall says 'الرمز' for both picture and six digits. | remote/web/index.html, app/pairing/strings_ar.cpp | 1.0.4 | open | Playwright 360 px, 130 %, 200 % font + wall goldens 1080p, 1366x768, 720p |
+| C15 | Minor | not refuted (Minor) | QR route never shows the name field; phone gets a random name the operator cannot match. | remote/web/app.js, index.html | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C16 | Minor | not refuted (Minor) | Clock warning promises 'tap to propose time' but only opens settings tab; time card 1054 px down. | remote/web/app.js:101-103,152 | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font |
+| C17 | Minor | not refuted (Minor) | After opening a dua the page stays on the library; turning pages needs 4 taps via التحكم tab. | remote/web/app.js:647-648 | 1.0.4 | open | Playwright 360 px, 130 %, 200 % font |
+| C18 | Minor | not refuted (Minor) | Controls tab: slideshow card first pushes the prayer tracker below the fold; disabled buttons low contrast. | remote/web/index.html, app.css | 1.0.4 | open | Playwright 360 px, 130 %, 200 % font |
+| C19 | Minor | not refuted (Minor) | Phone help lines, status and tab labels are 13.6 px against 20 px body text. | remote/web/app.css (rem sizes) | 1.0.4 | open | Playwright 360 px, 130 %, 200 % font |
+| C20 | Minor | not refuted (Minor) | Previous/next arrows point toward each other in the right-to-left layout. | remote/web/index.html:79-105 | 1.0.2 | open | Playwright 360 px, 130 %, 200 % font |
+| C21 | Minor | not refuted (Minor) | Evicted phone sees 'reconnect' button, then a contradicting 'pair again' screen. | remote/web/app.js:201-206, remote_server.cpp | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font + server unit test |
+| D1 | Major | CONFIRMED | Most error surfaces show only the error title; the hint (what to do) is dropped. | app/library/library_dialogs.cpp, location_overlay.cpp, settings_model.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (error states) + unit test (describe) |
+| D2 | Major | CONFIRMED | Error toast disappears after 8 s; hint plus title is up to 29 words. | app/shell/error_presenter.h, toast_host.cpp | 1.0.2 | open | wall goldens 1080p, 1366x768, 720p (toast golden) |
+| D3 | Major | CONFIRMED | Toast says contact support but never shows who; support number empty by default. | core/errors/messages_ar.cpp, app/help, error_presenter | 1.0.2 (also: D0 docs-only part (guide/handover)) | open | wall goldens 1080p, 1366x768, 720p + unit test |
+| D4 | Major | CONFIRMED | Zone-only warning shows the same two-step repair as a wrong clock; false 'confirmed' state. | app/settings/settings_model.cpp, strings_ar.cpp, wall_strings.cpp | 1.0.3 (also: 1.0.2 for the false 'confirmed' if size S, else 1.0.3) | open | unit test (settings_model) + wall goldens 1080p, 1366x768, 720p |
+| D5 | Major | CONFIRMED | Repair route is 'Windows key, type التاريخ والوقت' (14 characters) on a frameless full-screen app. | app/settings/strings_ar.cpp, core/time/time_source.h, main_window.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p + unit test |
+| D6 | Major | CONFIRMED | Clock warning fires only before build time or last-seen; a wrong-but-plausible date passes silently. | core/time/time_source.cpp, onboarding | 1.0.3 | open | unit test (time_source) + wall goldens 1080p, 1366x768, 720p |
+| D7 | Major | CONFIRMED | A corrupt, unsigned, not-newer or foreign update stick produces no prompt and no message. | app/integration/integration.cpp:345-392 | 1.0.3 | open | unit test (integration) + wall goldens 1080p, 1366x768, 720p |
+| D8 | Major | CONFIRMED | After update or rollback the screen returns with no message saying which happened. | app/integration/update_controller.cpp | 1.0.3 | open | unit test + wall goldens 1080p, 1366x768, 720p |
+| D9 | Major | CONFIRMED | Name, announcement and support texts need a physical keyboard; no on-screen keyboard or alternative. | app/settings/settings_model.cpp, dialogs.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p + unit test |
+| D10 | Major | CONFIRMED | Forgotten PIN is fixed by creating an empty file with an exact name; no on-screen route. | docs/FOR-MOSQUE-OPERATORS.md s.7, app/integration/integration.cpp:366 | 1.0.3 | open | source read only + unit test (reset marker) |
+| D11 | Minor (was Major) | CONFIRMED | About 52 of 177 error entries say reinstall (unhelpful for a table-driven data fault). | core/errors/messages_ar.cpp | 1.0.3 | open | unit test (messages catalogue) |
+| D12 | Minor | not refuted (Minor) | 'Update now' pressed inside settings only sets a flag (mayExit); no feedback that it waits. | app/integration/update_controller.cpp, integration.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p + unit test |
+| D13 | Minor | not refuted (Minor) | USB question answerable only by Enter/Esc; no on-screen buttons; Latin 'Enter'. | app/integration/usb_prompt.cpp, strings_ar.cpp | 1.0.3 | open | unit test + wall goldens 1080p, 1366x768, 720p |
+| D14 | Minor | not refuted (Minor) | Offline with auto-update on, Advanced shows 'تعذّر فحص التحديث — انقطع الاتصال'; reads as a fault. | app/settings/settings_model.cpp, core/errors/messages_ar.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (settings golden) |
+| D15 | Minor | not refuted (Minor) | Phone time panel gives 60 s with no countdown and closes silently on timeout. | core/time/time_source.h, app/settings/time_confirm.cpp | 1.0.3 | open | unit test + wall goldens 1080p, 1366x768, 720p; Playwright 360 px, 130 %, 200 % font if the phone page is touched |
+| D16 | Minor | not refuted (Minor) | Time tab prints Levantine month names (تشرين الأول); the wall and phone use another set. | app/settings/strings_ar.cpp, wall_strings.cpp | 1.0.4 | open | unit test (month names) + wall goldens 1080p, 1366x768, 720p |
+| D17 | Minor | not refuted (Minor) | One concept named several ways: التطبيق vs البرنامج across settings, help and wall. | app/settings, app/help, app/shell strings | 1.0.4 | open | source read only (strings grep) + wall goldens 1080p, 1366x768, 720p |
+| D18 | Minor | not refuted (Minor) | Support number is the only Latin-digit item ('رمز الدعم: 1004') among Arabic-Indic digits. | app/shell/error_presenter.cpp, core/errors/catalogue.h | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (toast golden) |
+| D19 | Minor | not refuted (Minor) | Selected library row: muted page count and unfilled star at 2.26:1 contrast. | app/library/library_overlay.cpp, app/theme/tokens.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (library golden) |
+| D20 | Minor | not refuted (Minor) | The only mouse entry to settings is a 45 %-opacity pill after idle; cursor hides after 10 s. | app/shell/floating_menu.cpp:170, guide s.2 | 1.0.4 (also: D0 docs-only part (guide says how to bring it back)) | open | wall goldens 1080p, 1366x768, 720p + source read only (guide) |
+| D21 | Minor | not refuted (Minor) | Selected settings tab differs only by fill (1.63:1), same label colour. | app/settings/settings_overlay.cpp, tokens | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (settings golden) |
+| D22 | Minor | not refuted (Minor) | The 15 s 'تراجع' undo works by mouse click only; no key binding. | app/settings/feature.cpp, toast_host.cpp | 1.0.3 | open | unit test (key route) + wall goldens 1080p, 1366x768, 720p |
+| D23 | Minor | not refuted (Minor) | At 720p the settings viewport shows 5.4 rows; Advanced holds ~25 rows. | app/settings/settings_model.cpp, settings_overlay.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (settings-advanced golden) |
+| D24 | Minor | not refuted (Minor) | Switching off settings backup greys out export/import with no message saying why. | app/settings/settings_model.cpp:584, strings_ar.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (settings golden) |
+| D25 | Minor | not refuted (Minor) | Whenever the app is not running the wall shows a wordless minaret splash (deliberate; size L). | launcher/README.md, launcher/splash/make_splash.py | 1.0.3 (also: pending judgement (see list)) | open | source read only + launcher test if changed |
+| D26 | Minor | not refuted (Minor) | Lost or damaged saved-time file prints 'تاريخ الجهاز قديم' although the date may be correct. | core/time/time_source.cpp:81, app/wall/wall_state.cpp | 1.0.3 | open | unit test (time_source) + wall goldens 1080p, 1366x768, 720p |
+
+## Needs a director judgement
+
+Rows with a tentative release above that might instead be "no change" or are unclear:
+
+1. D25 (tentative 1.0.3): the wordless minaret splash is a deliberate launcher choice and the fix is size L; decide between no change, a short text line, or deferral.
+2. D18 (tentative 1.0.3): Latin digits for the support number may be deliberate (matches what the operator dials or what staff read back); decide no change or Arabic-Indic digits.
+3. B7 (1.0.3): depends on the D25 ruling, because the crash-loop splash is the same wordless picture.
+4. B14 (1.0.4): the diamond-shaped Arabic-Indic zero is the font's convention; decide between a Western-digit option, a different zero glyph, or no change (read from a golden, not a distance test).
+5. B17 (1.0.4): bundling a bold weight changes licence and size, and the benefit at distance is inferred, not measured; decide whether to measure on a real TV first.
+6. C2 (1.0.3): refuter lowered it to Minor and the size is M; one-tap city change may be intended for speed, so choose confirm, undo, or no change.
+7. C5 (1.0.4): the typed-address fallback is the only route without a scanner, size M; decide between a shorter address, a name-based address, or no change.
+8. B5 (1.0.3): RESIDUAL-RISKS.md rates this "very low"; decide whether to fix or keep the accepted risk.
+9. C6 (D0): refuter verdict UNCERTAIN (never tested on a real phone); decide whether a guide paragraph is enough or a device test must come first.
+10. A11 (1.0.4): the guide's "once only" statement is wrong now and could be corrected in D0 at no cost; the installer re-ask itself is 1.0.4.
+
+## Counts per release
+
+Each of the 80 rows is counted once, under the release named first.
+
+| release | rows (first-named) | rows with a further part here |
+|---|---|---|
+| D0 | 8 | 4 (A12, B12, D3, D20 docs-only parts) |
+| 1.0.1 | 0 | 1 (A1, release.yml attaches the card) |
+| 1.0.2 | 10 | 1 (D4 false "confirmed", if size S) |
+| 1.0.3 | 30 | 0 |
+| 1.0.4 | 32 | 1 (A1, guide inside the installer) |
+| total | 80 | |
+
+## Check: every audit id appears exactly once
+
+Script output (python3 -I, comparing the ids in the audit result JSON with the first column of the table above):
+
+```
+audit ids: 80 unique 80
+table ids: 80 unique 80
+missing from table: []
+extra in table: []
+duplicates in table: []
+OK
+```
