@@ -24,7 +24,7 @@ QString words(int n) {
 }
 }  // namespace
 
-class TestWallErrorToast : public QObject {
+class TestAppErrorToast : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { QVERIFY(fonts::loadUiFont().ok()); }
@@ -112,5 +112,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestWallErrorToast)
-#include "test_wall_error_toast.moc"
+QTEST_MAIN(TestAppErrorToast)
+#include "test_app_error_toast.moc"

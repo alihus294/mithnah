@@ -25,15 +25,14 @@ private slots:
 
     void fajrIsOnTheRightAndTheNightOnTheLeft_data() {
         QTest::addColumn<QSize>("size");
-        QTest::addColumn<int>("cells");
-        QTest::newRow("1280x720, 5 cards") << QSize(1280, 720) << 5;
-        QTest::newRow("1366x768, 5 cards") << QSize(1366, 768) << 5;
-        QTest::newRow("1024x768, 5 cards") << QSize(1024, 768) << 5;
-        QTest::newRow("1920x1080, 5 cards") << QSize(1920, 1080) << 5;
+        QTest::newRow("1280x720") << QSize(1280, 720);
+        QTest::newRow("1366x768") << QSize(1366, 768);
+        QTest::newRow("1024x768") << QSize(1024, 768);
+        QTest::newRow("1920x1080") << QSize(1920, 1080);
     }
     void fajrIsOnTheRightAndTheNightOnTheLeft() {
         QFETCH(QSize, size);
-        QFETCH(int, cells);
+        const int cells = 5;   // B11: five cards at every width
         theme::ThemeController theme;
         const WallContext ctx = walltest::contextFor(walltest::najafConfig());
         const WallState s = computeWall(ctx, walltest::momentAt(walltest::baghdadUtc(2027, 3, 15, 10, 0))).state;   // before dhuhr
