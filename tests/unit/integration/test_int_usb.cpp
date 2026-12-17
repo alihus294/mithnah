@@ -1,7 +1,10 @@
 // The USB stick at the wall (decision 1; rulings 76, 132): the forgotten-PIN marker and update packages, each a question answered by the
-// wall's own keyboard only. Nothing is ever written to the stick.
+// wall's own keyboard or mouse only, and "no" by itself after five minutes without input (rulings 373, 374). Nothing is ever written to the
+// stick.
 #include <QtTest>
 
+#include <QElapsedTimer>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
@@ -104,9 +107,10 @@ private slots:
             QTRY_VERIFY(prompt(a));
         }
     }
-    /// Ruling 146: nothing closes for lack of input while a USB question is open (neither the question nor the panel under it); once it
-    /// is answered, the panel's own idle time runs again.
-    void noIdleCloseDuringAQuestion() {
+    /// Rulings 373, 374 (they amend ruling 146 for the USB question): a key or a mouse movement keeps the question open, however long the
+    /// operator takes; after five minutes with neither it answers "no", exactly once, and closes. It never answers "yes" by itself, the panel
+    /// under it keeps its own idle time, and the same stick asks again only when it is put in again.
+    void aQuestionAnswersNoAfterFiveMinutesWithoutInput() {
         QTemporaryDir data, stick;
         seedConfig(data.path());
         writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
@@ -121,20 +125,155 @@ private slots:
         QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        const qint64 panel = ov.idlePolicy().panelMs;
-        for (int i = 0; i < 3; ++i) {   // hours go by with the question on the screen
-            *clock += panel + ov.idlePolicy().retryMs;
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        QCOMPARE(ov.idleTimeoutFor(prompt(a)), UsbPrompt::kCloseAfterMs);
+        // twenty minutes at the question, with a key or a mouse movement every four: it stays
+        for (int i = 0; i < 5; ++i) {
+            *clock += UsbPrompt::kCloseAfterMs - 60 * 1000;
+            if (i % 2 == 0) {
+                key(a, Qt::Key_A);   // swallowed by the question, counted as input
+            } else {
+                QMouseEvent move(QEvent::MouseMove, QPointF(40 + i, 40), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(prompt(a), &move);
+            }
             ov.idleCheck();
             QVERIFY(prompt(a));
-            QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
+            QVERIFY(spy.isEmpty());
         }
-        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);   // not answered by the idle close either way
-        key(a, Qt::Key_Escape);
-        QTRY_VERIFY(!prompt(a));
-        QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));
-        *clock += panel + ov.idlePolicy().retryMs;
+        // then nobody touches anything
+        *clock += UsbPrompt::kCloseAfterMs - 1;
         ov.idleCheck();
-        QTRY_COMPARE(ov.count(), 0);
+        QVERIFY(prompt(a));
+        QVERIFY(spy.isEmpty());
+        *clock += 1;
+        ov.idleCheck();
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);   // "no": the PIN stays
+        QVERIFY(ov.isOpen(QString::fromLatin1(shell::ids::kSettings)));   // the panel's own ten minutes are not up
+        // hours later: nothing more is answered and the stick left in asks nothing
+        for (int i = 0; i < 3; ++i) {
+            *clock += ov.idlePolicy().panelMs + ov.idlePolicy().retryMs;
+            ov.idleCheck();
+        }
+        QTest::qWait(150);
+        QVERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+        QCOMPARE(a.exits, std::vector<int>());
+        // taken out and put in again, it asks again
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+    }
+    /// Two questions from one stick (the PIN marker and a package): each gets its own five minutes from the moment it is on the screen, each
+    /// answers "no" once, and nothing says "yes" without a person.
+    void queuedQuestionsEachGetTheirOwnTime() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        const QByteArray exe("new mithnah.exe");
+        const QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
+        update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), m, {{QStringLiteral("app/mithnah.exe"), exe}});
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        auto answers = std::make_shared<QList<bool>>();
+        QStringList titles;
+        *s.roots << stick.path();
+        for (int n = 0; n < 2; ++n) {
+            QTRY_VERIFY(prompt(a));
+            QPointer<UsbPrompt> p = prompt(a);
+            QVERIFY(!titles.contains(p->title()));
+            titles << p->title();
+            connect(p, &UsbPrompt::answered, this, [answers](bool yes) { answers->append(yes); });
+            *clock += 2 * 60 * 1000;   // the time the earlier question took does not count for this one
+            ov.idleCheck();
+            *clock += UsbPrompt::kCloseAfterMs - 2 * 60 * 1000 - 1;
+            ov.idleCheck();
+            QCOMPARE(prompt(a), p.data());
+            QCOMPARE(answers->size(), n);
+            *clock += 1;
+            ov.idleCheck();
+            QCOMPARE(answers->size(), n + 1);
+            QVERIFY(!ov.isOpen(QString::fromLatin1(UsbPrompt::kId)) || prompt(a) != p.data());
+            QTRY_VERIFY(p.isNull());
+        }
+        QTest::qWait(150);
+        QVERIFY(!prompt(a));
+        QCOMPARE(*answers, (QList<bool>{false, false}));
+        QVERIFY(titles.at(1).contains(QStringLiteral("99.0.0")));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+        QVERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Ready);
+    }
+    /// The large «نعم» and «لا» buttons take the mouse; the keys stand beside them by their Arabic names. A click on «نعم» in the first second
+    /// after the card appeared is not taken as an answer.
+    void eachButtonAnswersWithTheMouse_data() {
+        QTest::addColumn<bool>("yes");
+        QTest::newRow("نعم") << true;
+        QTest::newRow("لا") << false;
+    }
+    void eachButtonAnswersWithTheMouse() {
+        QFETCH(bool, yes);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QElapsedTimer shown;
+        shown.start();
+        UsbPrompt* p = prompt(a);
+        QSignalSpy spy(p, &UsbPrompt::answered);
+        QVERIFY(!p->yesButton().isEmpty() && !p->noButton().isEmpty());
+        QVERIFY(p->yesButton().left() > p->noButton().left());   // right to left: «نعم» at the right
+        QVERIFY(p->rect().contains(p->yesButton()) && p->rect().contains(p->noButton()));
+        if (yes) {
+            QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->yesButton().center());
+            if (shown.elapsed() < UsbPrompt::kClickGuardMs - 200) {
+                QCOMPARE(prompt(a), p);   // too soon: the click is ignored
+                QVERIFY(spy.isEmpty());
+            }
+            QTest::qWait(UsbPrompt::kClickGuardMs + 100);
+        }
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, (yes ? p->yesButton() : p->noButton()).center());
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), yes);
+        QCOMPARE(a.rt->secrets().pinState(), yes ? security::PinState::NotSet : security::PinState::Set);
+    }
+    /// Ruling 144's bound: quitting while a USB question is on the screen ends within 2 s and answers nothing.
+    void quittingDuringAQuestionDoesNotWait() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        auto a = std::make_unique<App>(full_.path(), data.path(), options(s));
+        QVERIFY(a->settled());
+        QVERIFY(a->rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(*a));
+        QSignalSpy spy(prompt(*a), &UsbPrompt::answered);
+        QElapsedTimer t;
+        t.start();
+        a->win().quitNow(0);
+        QCOMPARE(a->exits, std::vector<int>{0});
+        QCOMPARE(a->rt->secrets().pinState(), security::PinState::Set);
+        a.reset();   // the runtime and the integration go, as at the end of main()
+        QVERIFY2(t.elapsed() < 2000, qPrintable(QString::number(t.elapsed())));
+        for (const QList<QVariant>& args : spy) QVERIFY(!args.at(0).toBool());   // never "yes" on the way out
     }
     /// Ruling 76: a secrets store that cannot be read (every gate denied) is reset from the stick too; the wall then has no PIN.
     void anUnreadableStoreIsResetToo() {

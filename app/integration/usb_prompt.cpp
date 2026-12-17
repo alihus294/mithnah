@@ -1,30 +1,56 @@
 #include "integration/usb_prompt.h"
 
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 
 #include <algorithm>
 
 #include "integration/strings_ar.h"
+#include "shell/key_map.h"
 #include "shell/paint_util.h"
 
 namespace mithnah::integration {
 
+namespace {
+
+QString keyName(int key) {
+    shell::KeyBinding b;
+    b.key = key;
+    return shell::KeyMap::keyNameAr(b);   // «زر الإدخال (Enter)», «زر الخروج (Esc)»: the names of the help screen (rulings 154, 208)
+}
+
+}  // namespace
+
 UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body, QWidget* parent)
-    : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)) {}
+    : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)) {
+    setMouseTracking(true);   // a mouse movement over the card is input for the idle time too (the manager's application filter sees it)
+    shownFor_.start();
+}
+
+QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(static_cast<int>(kCloseAfterMs / 60000)); }
+
+void UsbPrompt::answerYes() {
+    if (answered_) return;
+    answered_ = true;
+    emit answered(true);
+    emit closeRequested();
+}
+
+void UsbPrompt::answerNo() {
+    if (answered_) return;
+    emit closeRequested();   // the manager closes it through requestClose(), which answers "no" (the same path as Esc and the idle close)
+}
 
 bool UsbPrompt::handleKey(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
-        if (!answered_) {
-            answered_ = true;
-            emit answered(true);
-        }
-        emit closeRequested();
+        answerYes();
         return true;
     }
-    return true;   // every other key stays here (Esc goes through requestClose)
+    return true;   // every other key stays here (Esc goes through requestClose); the manager counts it as input all the same
 }
 
+// Esc, the «لا» button and the idle close (rulings 373, 374) all come here: "no", exactly once.
 bool UsbPrompt::requestClose() {
     if (!answered_) {
         answered_ = true;
@@ -33,12 +59,22 @@ bool UsbPrompt::requestClose() {
     return true;
 }
 
-void UsbPrompt::paintEvent(QPaintEvent*) {
+void UsbPrompt::showEvent(QShowEvent*) { shownFor_.restart(); }
+
+void UsbPrompt::mousePressEvent(QMouseEvent* e) {
+    const Layout l = computeLayout();
+    if (l.no.contains(e->pos())) {
+        answerNo();
+    } else if (l.yes.contains(e->pos())) {
+        if (shownFor_.elapsed() < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
+        answerYes();
+    }
+}
+
+UsbPrompt::Layout UsbPrompt::computeLayout() const {
     const theme::Palette& pal = theme_->palette();
     const theme::Metrics m = theme_->metrics(size());
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), pal.scrim);
+    Layout l;
     const int pad = static_cast<int>(m.px(theme::space::k6));
     const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1300)));
     const int inner = cardW - 2 * pad;
@@ -47,19 +83,60 @@ void UsbPrompt::paintEvent(QPaintEvent*) {
         s.align = Qt::AlignHCenter;
         return s;
     };
-    const QString keys = strings::usbKeys();
-    const double h1 = shell::measureTextBlock(title_, st(theme::type::kTitle, pal.textPrimary), inner);
-    const double h2 = shell::measureTextBlock(body_, st(theme::type::kBody, pal.textSecondary), inner);
-    const double h3 = shell::measureTextBlock(keys, st(theme::type::kBody, pal.textPrimary), inner);
-    const int cardH = static_cast<int>(h1 + h2 + h3) + 4 * pad;
-    const QRect card((width() - cardW) / 2, std::max(0, (height() - cardH) / 2), cardW, cardH);
+    int y = pad;
+    auto place = [&](QRect* r, const QString& s, double design, QColor c, int after) {
+        const int h = static_cast<int>(shell::measureTextBlock(s, st(design, c), inner));
+        *r = QRect(pad, y, inner, h);
+        y += h + after;
+    };
+    place(&l.title, title_, theme::type::kTitle, pal.textPrimary, pad);
+    place(&l.body, body_, theme::type::kBody, pal.textSecondary, pad / 2);
+    place(&l.notice, closingNotice(), theme::type::kSmall, pal.textMuted, pad);
+    const int bh = static_cast<int>(m.px(110));
+    const int bw = (inner - pad) / 2;
+    // right to left: «نعم» first, at the right (as the place confirmation)
+    l.yes = QRect(pad + inner - bw, y, bw, bh);
+    l.no = QRect(pad, y, bw, bh);
+    y += bh + pad / 4;
+    const int kh = static_cast<int>(std::max(shell::measureTextBlock(keyName(Qt::Key_Return), st(theme::type::kSmall, pal.textSecondary), bw),
+                                             shell::measureTextBlock(keyName(Qt::Key_Escape), st(theme::type::kSmall, pal.textSecondary), bw)));
+    l.yesKey = QRect(l.yes.left(), y, bw, kh);
+    l.noKey = QRect(l.no.left(), y, bw, kh);
+    y += kh + pad;
+    const QPoint o((width() - cardW) / 2, std::max(0, (height() - y) / 2));
+    l.card = QRect(0, 0, cardW, y).translated(o);
+    for (QRect* r : {&l.title, &l.body, &l.notice, &l.yes, &l.no, &l.yesKey, &l.noKey}) r->translate(o);
+    return l;
+}
+
+void UsbPrompt::paintEvent(QPaintEvent*) {
+    const theme::Palette& pal = theme_->palette();
+    const theme::Metrics m = theme_->metrics(size());
+    const Layout l = computeLayout();
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), pal.scrim);
     p.setBrush(pal.bgRaised);
     p.setPen(QPen(pal.hairlineBright, 2));
-    p.drawRoundedRect(card, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
-    double y = card.top() + pad;
-    y += shell::drawTextBlock(&p, title_, st(theme::type::kTitle, pal.textPrimary), QRectF(card.left() + pad, y, inner, h1)) + pad;
-    y += shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(card.left() + pad, y, inner, h2)) + pad;
-    shell::drawTextBlock(&p, keys, st(theme::type::kBody, pal.textPrimary), QRectF(card.left() + pad, y, inner, h3));
+    p.drawRoundedRect(l.card, m.px(theme::radius::kXl), m.px(theme::radius::kXl));
+    auto st = [&](double design, QColor c) {
+        text::TextStyle s = text::uiStyle(static_cast<int>(m.textPx(design)), c);
+        s.align = Qt::AlignHCenter;
+        return s;
+    };
+    shell::drawTextBlock(&p, title_, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title));
+    shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(l.body));
+    shell::drawTextBlock(&p, closingNotice(), st(theme::type::kSmall, pal.textMuted), QRectF(l.notice));
+    auto button = [&](const QRect& r, const QString& label, bool primary) {
+        p.setPen(QPen(primary ? pal.accentBright : pal.hairline, primary ? 4 : 2));
+        p.setBrush(primary ? pal.primaryDeep : pal.bgSurface);   // the light text stays readable on both
+        p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(r));
+    };
+    button(l.yes, strings::usbYes(), true);
+    button(l.no, strings::usbNo(), false);
+    shell::drawTextBlock(&p, keyName(Qt::Key_Return), st(theme::type::kSmall, pal.textSecondary), QRectF(l.yesKey));
+    shell::drawTextBlock(&p, keyName(Qt::Key_Escape), st(theme::type::kSmall, pal.textSecondary), QRectF(l.noKey));
 }
 
 }  // namespace mithnah::integration

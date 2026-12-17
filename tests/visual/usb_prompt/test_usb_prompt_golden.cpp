@@ -1,0 +1,52 @@
+// Screenshot goldens of the USB question at the three sizes of the order (1280x720, 1366x768, 1920x1080): the title, the text, the line that
+// says it closes by itself after five minutes without input (rulings 373, 374), and the large «نعم» / «لا» buttons with the keys named beside
+// them. Compared exactly only where the pixels are reproducible (the dev image: /.dockerenv, or MITHNAH_GOLDENS=1); elsewhere the test SKIPS.
+#include <QTest>
+
+#include "fonts/font_set.h"
+#include "golden_compare.h"
+#include "integration/strings_ar.h"
+#include "integration/usb_prompt.h"
+#include "shell_fixture.h"
+#include "text/arabic_digits.h"
+
+using namespace mithnah;
+using namespace mithnah::integration;
+
+namespace {
+bool goldensEnabled() { return qEnvironmentVariableIntValue("MITHNAH_GOLDENS") == 1 || QFile::exists(QStringLiteral("/.dockerenv")); }
+}  // namespace
+
+class TestUsbPromptGolden : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        if (!goldensEnabled()) QSKIP("goldens are compared only in the pinned Linux environment (/.dockerenv) or with MITHNAH_GOLDENS=1; Windows pixels are unverified");
+        QVERIFY(fonts::loadUiFont().ok());
+        QVERIFY(fonts::loadReadingFont().ok());
+    }
+
+    void theUpdateQuestion_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QString>("name");
+        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720");
+        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768");
+        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080");
+    }
+    void theUpdateQuestion() {
+        QFETCH(QSize, size);
+        QFETCH(QString, name);
+        testutil::ShellFixture f;
+        f.start();
+        UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody());
+        p.resize(size);
+        // everything inside the window: the card, both buttons and the key names under them
+        QVERIFY(p.rect().contains(p.yesButton()));
+        QVERIFY(p.rect().contains(p.noButton()));
+        const QString why = testutil::compareGolden(p.grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+    }
+};
+
+QTEST_MAIN(TestUsbPromptGolden)
+#include "test_usb_prompt_golden.moc"

@@ -1,5 +1,7 @@
 #include "integration/strings_ar.h"
 
+#include "text/arabic_digits.h"
+
 namespace mithnah::integration::strings {
 
 QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من النسخة السابقة"); }
@@ -7,7 +9,16 @@ QString importedHintAllFine() { return QStringLiteral("يمكنك مراجعته
 QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي اقتران الجوال «%1»").arg(deviceName); }
 QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخدامًا. يمكن إقرانه من جديد."); }
 
-QString usbKeys() { return QStringLiteral("اضغط Enter للموافقة، أو Esc للإلغاء"); }
+QString usbYes() { return QStringLiteral("نعم"); }
+QString usbNo() { return QStringLiteral("لا"); }
+QString usbClosesBy(int minutes) {
+    QString span;
+    if (minutes == 1) span = QStringLiteral("دقيقة واحدة");
+    else if (minutes == 2) span = QStringLiteral("دقيقتين");
+    else if (minutes >= 3 && minutes <= 10) span = QStringLiteral("%1 دقائق").arg(text::arabicIndicNumber(minutes));
+    else span = QStringLiteral("%1 دقيقة").arg(text::arabicIndicNumber(minutes));
+    return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة الفلاش أو عند التشغيل التالي.").arg(span);
+}
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
 QString usbUpdateBody() { return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا."); }
 QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }
@@ -21,7 +32,7 @@ QString phoneLocationName() { return QStringLiteral("موقع من الجوال"
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbKeys(), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
+    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
             usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 

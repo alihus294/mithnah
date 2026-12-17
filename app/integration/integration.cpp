@@ -86,13 +86,14 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
     host_ = h;
     shell::MainWindow* window = &host.window;
-    // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs or a USB question is open (the
-    // operator is answering something). Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only).
-    // The same for the wall's confirmation of a location a phone sent (rulings 193, 202): it counts like a consent prompt for its 60 s.
+    // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs (the operator is answering something).
+    // Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only). The same for the wall's confirmation of a
+    // location a phone sent (rulings 193, 202): it counts like a consent prompt for its 60 s. A USB question no longer blocks (rulings 373,
+    // 374 amend 146 for it): it closes by itself as "no" after UsbPrompt::kCloseAfterMs without input, through this same idle close.
     host.overlays().setIdleBlocker([d = detached_, ov = &host.overlays()] {
         if (ov->isOpen(QString::fromLatin1(place_confirm::ids::kPlaceConfirm))) return true;
         QMutexLocker lock(&d->m);
-        return d->owner && (d->owner->asking_ || d->owner->askingFirewall_);
+        return d->owner && d->owner->askingFirewall_;
     });
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
@@ -363,8 +364,9 @@ void Integration::watchUsb() {
 }
 
 // Decision 1 and rulings 76, 132: the forgotten-PIN marker in a drive's root, only when a PIN is set or the store cannot be read; then any
-// update package on it. Each is a question on the wall, answered by its keyboard only; nothing is ever written to the drive. Looking at a
-// drive (it may have no medium, or be slow) and verifying a package happen on a worker.
+// update package on it. Each is a question on the wall, answered by its keyboard or mouse only (after 5 minutes without input: "no", rulings
+// 373, 374); nothing is ever written to the drive. Looking at a drive (it may have no medium, or be slow) and verifying a package happen on
+// a worker.
 void Integration::onUsb(const QStringList& roots, bool marker) {
     shell::FeatureHost* h = host_;
     if (!h || options_.besideAnotherWall || roots.isEmpty()) return;

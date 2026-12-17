@@ -13,7 +13,10 @@ QString importedHintAllFine();
 QString evictedTitle(const QString& deviceName);
 QString evictedHint();
 /// The USB question (usb_prompt.h) and its answers.
-QString usbKeys();
+QString usbYes();
+QString usbNo();
+/// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
+QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);
 QString usbUpdateBody();
 QString usbResetTitle();
