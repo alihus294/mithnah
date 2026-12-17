@@ -361,11 +361,7 @@ update::VerifyContext UpdateController::verifyContext() const {
     return ctx;
 }
 
-bool insidePrayerWindow(const update::QuietInputs& in) {
-    for (const common::UtcMs p : in.prayers)
-        if (in.now.ms >= p.ms - update::kBeforePrayerMs && in.now.ms <= p.ms + update::kAfterPrayerMs) return true;
-    return false;
-}
+bool insidePrayerWindow(const update::QuietInputs& in) { return update::nearPrayer(in.now, in.prayers); }
 
 bool UpdateController::insidePrayerWindowNow() const {
     if (!d_.quietNow) return false;

@@ -33,7 +33,8 @@ private slots:
         QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720") << QString();
         QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768") << QString();
         QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080") << QString();
-        // the largest text at the smallest size: the wider, tighter card of usb_prompt.cpp computeLayout
+        // the largest text at the smallest size; with this text the card still fits at the first layout step (the design width), so this
+        // golden shows that step, not the wider or tighter card of usb_prompt.cpp computeLayout (theCardFitsAtEveryTextSize covers those)
         QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720-x-large") << QStringLiteral("x-large");
     }
     void theUpdateQuestion() {

@@ -26,7 +26,13 @@ QString keyName(int key) {
 UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body, QWidget* parent)
     : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)) {
     setMouseTracking(true);   // a mouse movement over the card is input for the idle time too (the manager's application filter sees it)
-    shownFor_.start();
+    steady_.start();
+    shownAtMs_ = nowMs();
+}
+
+void UsbPrompt::setGuardClock(std::function<qint64()> nowMs) {
+    clock_ = std::move(nowMs);
+    shownAtMs_ = this->nowMs();
 }
 
 QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(static_cast<int>(kCloseAfterMs / 60000)); }
@@ -60,14 +66,14 @@ bool UsbPrompt::requestClose() {
     return true;
 }
 
-void UsbPrompt::showEvent(QShowEvent*) { shownFor_.restart(); }
+void UsbPrompt::showEvent(QShowEvent*) { shownAtMs_ = nowMs(); }
 
 void UsbPrompt::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     if (l.no.contains(e->pos())) {
         answerNo();
     } else if (l.yes.contains(e->pos())) {
-        if (shownFor_.elapsed() < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
+        if (nowMs() - shownAtMs_ < kClickGuardMs) return;   // too soon after the card appeared: not an answer to this card
         answerYes();
     }
 }

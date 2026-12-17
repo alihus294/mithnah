@@ -703,7 +703,7 @@ private slots:
         qint64 now = 0;
         bool consent = true;
         f.ov().setIdleClock([&] { return now; });
-        f.ov().setIdleBlocker([&] { return consent; });   // a running Windows consent prompt or a USB question
+        f.ov().setIdleBlocker([&] { return consent; });   // a running Windows consent prompt or the place confirmation
         f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
         f.ov().open(new Panel(QStringLiteral("dialog"), level::kModal, &f.win(), /*modal=*/true, /*refuseClose=*/true));
         now = 11 * 60 * 1000;

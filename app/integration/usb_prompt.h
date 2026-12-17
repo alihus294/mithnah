@@ -12,6 +12,8 @@
 #include <QElapsedTimer>
 #include <QRect>
 
+#include <functional>
+
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
 
@@ -40,6 +42,8 @@ public:
     QRect noButton() const { return computeLayout().no; }
     /// The card: title, text, the closing line, both buttons and the key names under them.
     QRect cardRect() const { return computeLayout().card; }
+    /// Tests: the clock of the one-second guard (milliseconds, monotonic); the guard counts again from now. Default: a steady clock.
+    void setGuardClock(std::function<qint64()> nowMs);
 
 signals:
     /// Exactly once per question: true only from Enter or the «نعم» button.
@@ -63,7 +67,10 @@ private:
     QString title_;
     QString body_;
     bool answered_ = false;
-    QElapsedTimer shownFor_;
+    qint64 nowMs() const { return clock_ ? clock_() : steady_.elapsed(); }
+    std::function<qint64()> clock_;
+    QElapsedTimer steady_;
+    qint64 shownAtMs_ = 0;   ///< when the card came on the screen (the guard counts from here)
 };
 
 }  // namespace mithnah::integration

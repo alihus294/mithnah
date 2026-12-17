@@ -68,7 +68,7 @@ struct UpdateDeps {
     std::function<void(std::function<void()> work)> runAsync;
 };
 
-/// Ruling 231b: `in.now` lies inside a prayer window exactly as rule 2 of core/update/quiet_time.h counts it (from kBeforePrayerMs before to
+/// Ruling 231b: `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
 /// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
 bool insidePrayerWindow(const update::QuietInputs& in);
 

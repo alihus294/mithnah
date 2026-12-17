@@ -9,6 +9,7 @@
 
 #include "app_fixture.h"
 #include "integration/strings_ar.h"
+#include "place_confirm/confirm_overlay.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
 #include "shell/overlay_manager.h"
@@ -235,25 +236,24 @@ private slots:
         QTest::qWait(100);
         *s.roots << stick.path();
         QTRY_VERIFY(prompt(a));
-        QElapsedTimer shown;
-        shown.start();
         QPointer<UsbPrompt> p = prompt(a);
+        auto clock = std::make_shared<qint64>(5000);
+        p->setGuardClock([clock] { return *clock; });   // the guard counts from now, on the test's clock
         QSignalSpy spy(p.data(), &UsbPrompt::answered);
         QVERIFY(!p->yesButton().isEmpty() && !p->noButton().isEmpty());
         QVERIFY(p->yesButton().left() > p->noButton().left());   // right to left: «نعم» at the right
         QVERIFY(p->rect().contains(p->yesButton()) && p->rect().contains(p->noButton()));
-        if (yes) {
+        if (yes) {   // too soon after the card appeared: the click is ignored, up to the last millisecond of the guard
             QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, p->yesButton().center());
-            if (shown.elapsed() < UsbPrompt::kClickGuardMs - 200) {
-                QCOMPARE(prompt(a), p.data());   // too soon: the click is ignored
-                QVERIFY(spy.isEmpty());
-            }
-            QTest::qWait(UsbPrompt::kClickGuardMs + 100);
-        }
-        if (spy.isEmpty()) {   // a very slow run may have taken the first click already
+            *clock += UsbPrompt::kClickGuardMs - 1;
+            QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, p->yesButton().center());
+            QCoreApplication::processEvents();
             QVERIFY(p);
-            QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, (yes ? p->yesButton() : p->noButton()).center());
+            QCOMPARE(prompt(a), p.data());
+            QVERIFY(spy.isEmpty());
+            *clock += 1;
         }
+        QTest::mouseClick(p.data(), Qt::LeftButton, Qt::NoModifier, (yes ? p->yesButton() : p->noButton()).center());
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), yes);
@@ -416,6 +416,48 @@ private slots:
                 }
             }
         }
+    }
+    /// The place confirmation (rulings 193, 202) holds every idle close, the USB question's too: while it is open the question does not answer
+    /// by itself, however long; once it goes, the question answers "no" five minutes later (not at once).
+    void thePlaceConfirmationHoldsTheQuestion() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QTest::qWait(100);
+        // a stand-in under the confirmation's id: the integration's blocker looks at the id only
+        QVERIFY(ov.open(new shell::Overlay(QString::fromLatin1(place_confirm::ids::kPlaceConfirm), shell::level::kModal, &a.win())));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        for (int i = 0; i < 3; ++i) {   // fifteen minutes and more with nobody at the keyboard
+            *clock += UsbPrompt::kCloseAfterMs + ov.idlePolicy().retryMs;
+            ov.idleCheck();
+            QVERIFY(prompt(a));
+            QVERIFY(spy.isEmpty());
+        }
+        ov.forceClose(QString::fromLatin1(place_confirm::ids::kPlaceConfirm));   // its 60 s expiry: no input
+        QVERIFY(!ov.isOpen(QString::fromLatin1(place_confirm::ids::kPlaceConfirm)));
+        *clock += ov.idlePolicy().retryMs;   // the retry a minute later finds the question's own time not up
+        ov.idleCheck();
+        QVERIFY(prompt(a));
+        QVERIFY(spy.isEmpty());
+        *clock += UsbPrompt::kCloseAfterMs - ov.idlePolicy().retryMs - 1;
+        ov.idleCheck();
+        QVERIFY(prompt(a));
+        QVERIFY(spy.isEmpty());
+        *clock += 1;
+        ov.idleCheck();
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
     }
 };
 

@@ -7,7 +7,7 @@ set -eu
 src="${1:-/src}"
 build="${2:-/tmp/goldens-build}"
 out="${3:-}"
-MIN_SUITES=8   # pairing, slideshow, onboarding, wall, settings, tracker, help, library
+MIN_SUITES=10   # pairing, slideshow, onboarding, wall, settings, tracker, help, library, place_confirm, usb_prompt
 export MITHNAH_GOLDENS=1
 names="$(grep -ho 'mithnah_add_unit_test(test_[a-z0-9_]*_golden' "$src"/tests/visual/*/CMakeLists.txt | sed 's/.*(//' | sort -u)"
 n="$(echo "$names" | grep -c . || true)"
