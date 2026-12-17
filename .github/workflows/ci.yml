@@ -115,7 +115,7 @@ jobs:
       - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
-            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py
+            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/check_link_cycles.py
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
@@ -155,6 +155,11 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           cmake --build build -j 4
 
+      - name: 'The target graph has no link cycle and no module links mithnah_core (cmake --graphviz + tools/ci/check_link_cycles.py)'
+        run: |
+          mkdir -p build/graph
+          cmake -S . -B build --graphviz=build/graph/deps.dot
+          python3 tools/ci/check_link_cycles.py build/graph/deps.dot --source-root .
 
       - name: 'The phone server library does not depend on the secrets or the PIN (ruling 150) - ninja -t deps over every object of mithnah_remote_server'
         run: python3 tools/ci/check_remote_deps.py build --target mithnah_remote_server
