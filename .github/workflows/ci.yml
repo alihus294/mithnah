@@ -4,7 +4,9 @@
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
 #   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone; test_remote_flood repeated 5 times (ruling 376)
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
-#                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh)
+#                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh).
+#                 A manual run with update_goldens=true regenerates instead (tools/ci/goldens.sh --update): nothing is compared, the changed or new
+#                 PNGs are uploaded as the artifact goldens-regenerated, and any skip other than the wall's "golden written" still fails
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
 #                 round-trip + tests/content, glyph coverage with both cmap engines, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
 #   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
@@ -65,6 +67,11 @@ on:
       - '.gitattributes'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
+    inputs:
+      update_goldens:
+        description: 'Regenerate the screenshot goldens (goldens job only): the suites run with MITHNAH_UPDATE_GOLDENS=1 and the changed or new PNGs are uploaded as the artifact goldens-regenerated (ruling 384)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -302,7 +309,20 @@ jobs:
         run: docker build -t mithnah-qt-dev tools/env
 
       - name: 'Golden-image suites inside the image with MITHNAH_GOLDENS=1; a skip fails (tools/ci/goldens.sh)'
+        if: ${{ !inputs.update_goldens }}
         run: sh tools/ci/goldens.sh out-goldens
+
+      - name: 'Regenerate the goldens inside the image (update_goldens=true; tools/ci/goldens.sh --update); any skip but "golden written" fails'
+        if: ${{ inputs.update_goldens }}
+        run: sh tools/ci/goldens.sh out-goldens --update
+
+      - name: Upload the regenerated goldens (changed or new PNGs, repo-relative paths; unzip over a checkout and look at them before committing)
+        if: ${{ always() && inputs.update_goldens }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: goldens-regenerated
+          path: out-goldens/goldens-regenerated/
+          if-no-files-found: warn
 
       - name: Upload golden evidence (test logs)
         if: always()
