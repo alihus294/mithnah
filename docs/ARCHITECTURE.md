@@ -1,3 +1,5 @@
+> **Note:** this file describes the old Electron application (kept on `main` and the tag `legacy-electron`). The rebuilt Qt application is described in docs/rebuild/CONVENTIONS.md; this file will be rewritten at the end of the coherence pass.
+
 # Architecture
 
 > High-level guide to how Mithnah is built, how data flows, and where to look when something breaks.
