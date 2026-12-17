@@ -71,7 +71,7 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 7. **Publish** the release. From then on `releases/latest/download/latest.json` serves the new feed.
 8. **Rehearsal.** `rehearsal.yml` runs every night at 00:30 Riyadh time. For the latest published release that has not been rehearsed it installs the
    previous release's installer, lets the shipped wall find, download, verify, stage and apply the update at its quiet hour, and quotes the logs as
-   evidence. Check its run (step summary, artifact `rehearsal-<tag>-ok` or `-failed`). A run can be started by hand (`workflow_dispatch`, input `force`)
+   evidence. Check its run (step summary; two jobs, `previous` by the delta and `two-back` by the full package; artifacts `rehearsal-<tag>-from-<base>-ok` or `-failed`; input `only` runs one job). A run can be started by hand (`workflow_dispatch`, input `force`)
    between 22:30 and 02:15 Riyadh time. It needs a previous published release of the rebuild; with none it ends green and does nothing.
 
 ## If a release is bad
