@@ -46,6 +46,27 @@ DIGITS = frozenset(
 )
 
 
+MAX_DECK_ID = 80
+CUSTOM_PREFIX = "custom-"   # reserved by the phone protocol for operator-added custom decks (remote-protocol.schema.json DeckKindIdRule)
+
+
+def deck_id_problem(did):
+    """-> None when `did` is acceptable, else why not. At least as strict as the device's reader (core/content/pack_reader.cpp validId: at most
+    80 characters, [A-Za-z0-9-], no leading or trailing '-': ONE bad record fails the open of the WHOLE pack) and the protocol's DeckId, plus the
+    'custom-' prefix the protocol reserves. content/schema/deck.schema.json carries the same rule (lowercase subset); tests/content keep them equal."""
+    if not isinstance(did, str) or not did:
+        return "id is not a non-empty string"
+    if len(did) > MAX_DECK_ID:
+        return "id has %d characters, at most %d (the pack reader refuses the whole pack)" % (len(did), MAX_DECK_ID)
+    if not all(c.isascii() and (c.isalnum() or c == "-") for c in did):
+        return "id has a character outside [A-Za-z0-9-] (the pack reader refuses the whole pack)"
+    if did[0] == "-" or did[-1] == "-":
+        return "id starts or ends with '-' (the pack reader refuses the whole pack)"
+    if did.startswith(CUSTOM_PREFIX):
+        return "id starts with '%s', reserved for custom decks by the phone protocol" % CUSTOM_PREFIX
+    return None
+
+
 def dump_deck(deck):
     return (json.dumps(deck, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 

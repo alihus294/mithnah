@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["id", "title", "source", "fiqh", "category", "review", "slides"],
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Equals the file name without .json. Unique across all categories."},
+    "id": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^(?!custom-)[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$", "description": "Equals the file name without .json. Unique across all categories. At most 80 characters, lowercase letters, digits and '-', no leading or trailing '-' (the pack reader refuses the WHOLE pack for one bad id: core/content/pack_reader.cpp validId), and never the 'custom-' prefix (reserved for custom decks by the phone protocol). tools/content/deckio.py deck_id_problem() is the same rule in code."},
     "title": {"type": "string", "minLength": 1},
     "subtitle": {"type": "string"},
     "occasion": {"type": "string", "description": "Ziyarat only: when the ziyarah is read."},

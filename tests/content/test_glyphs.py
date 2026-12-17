@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import unittest
+from pathlib import Path
 
 import _path  # noqa: F401
 import autohide
@@ -16,11 +17,24 @@ HIDDEN_BY_GLYPH = {"samat": {0x2735}}
 
 class FontTests(unittest.TestCase):
     def test_font_is_the_recorded_scheherazade(self):
+        """The gate reads the font the app ships (app/fonts/data), whose hash is the one in app/fonts/README.md and in test_app_fonts.cpp."""
+        self.assertEqual(G.DEFAULT_FONT, D.REPO / "app" / "fonts" / "data" / "ScheherazadeNew-Regular.ttf")
         self.assertTrue(G.DEFAULT_FONT.exists())
         sha = hashlib.sha256(G.DEFAULT_FONT.read_bytes()).hexdigest()
         self.assertEqual(sha, G.FONT_SHA256)
-        sums = (G.DEFAULT_FONT.parent / "SHA256SUMS").read_text()
-        self.assertIn(sha + "  ScheherazadeNew-Regular.ttf", sums)
+        cpp = (D.REPO / "tests" / "unit" / "app_shell" / "test_app_fonts.cpp").read_text(encoding="utf-8")
+        self.assertIn(sha, cpp, "the hash in test_app_fonts.cpp no longer matches the font the gate reads")
+        self.assertNotIn("spikes", G.DEFAULT_FONT.parts, "the gate must not read a spike copy")
+
+    def test_the_gate_reads_the_hash_from_the_readme_table(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            readme = Path(td) / "README.md"
+            readme.write_text("| `data/ScheherazadeNew-Regular.ttf` | r | 4.500 | https://x | `" + "a" * 64 + "` (c) | `" + "b" * 64 + "` | `l` |\n", encoding="utf-8")
+            self.assertEqual(G._recorded_font_sha256(readme), "b" * 64)
+            readme.write_text("| other |\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                G._recorded_font_sha256(readme)
 
     def test_builtin_cmap_reader_sanity_and_agrees_with_fonttools(self):
         have = G.cmap_builtin(G.DEFAULT_FONT.read_bytes())

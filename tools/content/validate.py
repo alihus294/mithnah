@@ -58,6 +58,9 @@ def validate_dir(directory, schema_path=D.SCHEMA_PATH):
         if not isinstance(deck, dict):
             continue
         did = deck.get("id")
+        problem = D.deck_id_problem(did)
+        if problem:
+            errors.append("%s: %s: %r" % (p.name, problem, did))
         if did != p.stem:
             errors.append("%s: id %r does not match file name" % (p.name, did))
         if did in seen:

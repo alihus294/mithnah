@@ -42,6 +42,59 @@ class ValidateTests(unittest.TestCase):
         errors, _ = self.run_decks([mk("a")], names=["zzz"])
         self.assertTrue(any("file name" in e for e in errors))
 
+    # ---- deck id grammar: as strict as the device's reader (core/content/pack_reader.cpp validId) and the protocol (ruling 441) ----
+    BAD_IDS = {
+        "trailing hyphen": "dua-x-",
+        "leading hyphen": "-dua-x",
+        "custom- prefix (reserved by the protocol)": "custom-x",
+        "custom- prefix, digits": "custom-1766000000000",
+        "81 characters": "a" * 81,
+        "space": "dua x",
+        "dot": "dua.x",
+        "slash": "dua/x",
+        "underscore": "dua_x",
+        "non-ASCII letter": "dua-\u0627",
+        "uppercase (the schema is the lowercase subset)": "Dua-x",
+    }
+
+    def test_bad_ids_are_refused_by_validate(self):
+        for why, did in self.BAD_IDS.items():
+            errors, _ = self.run_decks([mk(did)], names=["file"])
+            self.assertTrue(errors, why)
+            self.assertTrue(any(("id" in e or "pattern" in e or "long" in e) and e.startswith("file.json") for e in errors), (why, errors))
+
+    def test_bad_ids_fail_in_the_code_check_alone(self):
+        # deck_id_problem() is the second, independent line (a loosened schema cannot let these through); uppercase is the reader's own grammar
+        for why, did in self.BAD_IDS.items():
+            if did == "Dua-x":
+                self.assertIsNone(D.deck_id_problem(did), why)
+            else:
+                self.assertIsNotNone(D.deck_id_problem(did), why)
+
+    def test_80_characters_and_inner_hyphens_are_fine(self):
+        for did in ("a" * 80, "a" + "-" * 78 + "a", "dua-x", "0", "a1"):
+            self.assertIsNone(D.deck_id_problem(did), did)
+            errors, _ = self.run_decks([mk(did)])
+            self.assertEqual(errors, [], did)
+
+    def test_pack_refuses_a_bad_id_too(self):
+        import pack
+        for did in ("dua-x-", "custom-x", "a" * 81):
+            with tempfile.TemporaryDirectory() as td:
+                (Path(td) / (did + ".json")).write_bytes(D.dump_deck(mk(did)))
+                with self.assertRaises(ValueError, msg=did):
+                    pack.build_pack(td)
+
+    def test_schema_and_code_grammar_agree_on_every_probe(self):
+        import jsonschema
+        schema = json.loads(D.SCHEMA_PATH.read_text(encoding="utf-8"))
+        idschema = {"$schema": "http://json-schema.org/draft-07/schema#", **schema["properties"]["id"]}
+        v = jsonschema.Draft7Validator(idschema)
+        probes = list(self.BAD_IDS.values()) + ["a" * 80, "a-b", "a", "ab-", "-ab", "custom", "customs-x", "custom-"]
+        for did in probes:
+            code_ok = D.deck_id_problem(did) is None and did == did.lower()
+            self.assertEqual(v.is_valid(did), code_ok, did)
+
     def test_forbidden_persian_heh(self):
         errors, _ = self.run_decks([mk("a", "اھ")])
         self.assertTrue(any("U+06BE" in e for e in errors))
