@@ -27,4 +27,3 @@ set_property(TEST test_wall_prayer_order APPEND PROPERTY ENVIRONMENT
 
 # ruling 125: the prayer instants app/integration reads are the wall's own (prayer_instants.h)
 mithnah_add_unit_test(test_wall_prayer_instants LIBRARIES mithnah_app_wall)
-
