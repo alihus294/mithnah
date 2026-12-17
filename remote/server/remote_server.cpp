@@ -264,7 +264,7 @@ void RemoteServer::acceptSome(Listener* listener) {
         const QHostAddress ip = socket->peerAddress();
         int fromIp = 0;
         for (const Connection* c : qAsConst(connections_)) {
-            if (c->phase() != Connection::Phase::Authed && c->peer() == ip) ++fromIp;
+            if (!c->closing() && c->phase() != Connection::Phase::Authed && c->peer() == ip) ++fromIp;  // closing: no place (ruling 412)
         }
         if (fromIp >= options_.limits.maxPreAuthPerIp) {
             ++stats_.refusedPerIp;
@@ -285,7 +285,7 @@ void RemoteServer::enforcePreAuthTotal() {
         QHash<QHostAddress, QVector<ConnectionId>> byIp;
         int total = 0;
         for (const Connection* c : qAsConst(connections_)) {
-            if (c->phase() == Connection::Phase::Authed) continue;
+            if (c->closing() || c->phase() == Connection::Phase::Authed) continue;  // closing ones are bounded by maxClosing instead
             byIp[c->peer()].append(c->id());
             ++total;
         }
@@ -343,7 +343,21 @@ void RemoteServer::connectionWritable(ConnectionId id) {
     if (holdPushes_ == 0) flushPushes(id);
 }
 
+void RemoteServer::connectionClosing(ConnectionId id) {
+    // Ruling 412: a connection in its close handshake holds no pre-auth or authenticated place, so a peer that provokes closes and never
+    // answers could pile them up; at most maxClosing linger, and the oldest goes first.
+    closingOrder_.append(id);
+    while (closingOrder_.size() > options_.limits.maxClosing) {
+        const ConnectionId oldest = closingOrder_.takeFirst();
+        if (Connection* c = connections_.value(oldest, nullptr)) {
+            ++stats_.abortedClosing;
+            c->abortNow();  // connectionGone follows at once
+        }
+    }
+}
+
 void RemoteServer::connectionGone(ConnectionId id) {
+    closingOrder_.removeOne(id);
     if (Connection* c = connections_.take(id)) c->deleteLater();
 }
 

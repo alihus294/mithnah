@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import socket
+import struct
 import sys
 import time
 
@@ -293,6 +294,168 @@ def slow(h):
     w.close()
 
 
+def read_to_close(w):
+    """Every message up to the server's close frame: (types, close code). The code is None when the connection ended without one (a
+    reset makes the kernel drop the close frame before it is read: the phone's 1006)."""
+    types = []
+    while True:
+        r = w.recv()
+        if r is None:
+            return types, w.code
+        types.append(r["type"] if r["type"] != "error" else "error:" + r["payload"]["code"])
+
+
+def tcp_end(w, seconds):
+    """How the server ends the TCP connection after its close frame: ('fin' | 'rst' | 'open', seconds waited)."""
+    start = time.time()
+    w.s.settimeout(seconds)
+    try:
+        while True:
+            if not w.s.recv(65536):
+                return "fin", time.time() - start
+    except ConnectionError:
+        return "rst", time.time() - start
+    except socket.timeout:
+        return "open", time.time() - start
+
+
+def close_handshake(h):
+    """Rulings 301, 305, 314: the server's close code reaches the phone, and the TCP connection ends with a FIN after the close handshake,
+    never with a reset. A frame that arrives after the server's close used to be left unread, so closing the socket reset the connection
+    and the phone's kernel threw the close frame away (1006, wasClean false). Run with the real timers: the linger is 2 s."""
+    linger = 2.0
+    answer = frame(8, struct.pack("!H", 1000))
+    late = frame(1, msg("state.get", id_="late"))
+    pad = frame(1, msg("state.get", id_="p" + "x" * 3800)) * 24  # about 92 KiB: more than the server reads at once (64 KiB)
+
+    def case(name, w, want_types, want_code, answered=True, sent_ok=True, closed_at=None):
+        """sent_ok: every send of the phone after the server's close went through. A send that fails means the server had already closed
+        the socket and its kernel answered with a reset (the browser's 1006 on Windows; Linux keeps the read data, so the reset is seen here)."""
+        types, code = read_to_close(w)
+        check("close handshake %s: told why, then %s" % (name, want_code), code == want_code and all(t in types for t in want_types), (types, code))
+        end = None
+        if answered:
+            try:
+                w.send(answer)
+            except OSError as e:
+                end, took = "rst (%s on the phone's close)" % type(e).__name__, 0.0
+        if end is None:
+            end, took = tcp_end(w, linger + 2)
+        check("close handshake %s: no reset while the phone was still sending" % name, sent_ok, "a send failed: the server had reset the connection")
+        if answered:
+            check("close handshake %s: FIN soon after the phone's close" % name, end == "fin" and took < linger / 2, "%s after %.2f s" % (end, took))
+        else:
+            took = time.time() - closed_at  # the linger runs from the server's close
+            check("close handshake %s: FIN after the linger, not a reset" % name, end == "fin" and linger - 0.3 < took < linger + 1.0, "%s %.2f s after the close" % (end, took))
+        w.close()
+
+    def keep_sending(w, data, seconds):
+        """Sends `data` again and again for `seconds`; False when a send failed."""
+        end = time.time() + seconds
+        try:
+            while time.time() < end:
+                w.send(data)
+                time.sleep(0.01)
+        except OSError:
+            return False
+        return True
+
+    # Before auth: refused, and the phone's next frame arrives after the server closed (it has not read anything yet).
+    for answered in (True, False):
+        w = h.ws(new_ip())
+        w.text("{")
+        closed_at = time.time()
+        time.sleep(0.2)
+        ok = keep_sending(w, late, 0.3)
+        case("pre-auth, frames after the refusal%s" % ("" if answered else ", never answered"), w, ["error:bad_json"], 4400, answered, ok, closed_at)
+    # Before auth: the refused frame and more than one read's worth behind it in the same send.
+    w = h.ws(new_ip())
+    try:
+        w.send(frame(1, "{") + pad)
+    except OSError:
+        pass
+    case("pre-auth, 92 KiB behind the refused frame", w, ["error:bad_json"], 4400)
+    # Before auth: the phone's own close frame right behind the refused one (the close is seen at once; no wait for the linger).
+    w = h.ws(new_ip())
+    w.send(frame(1, "{") + answer)
+    types, code = read_to_close(w)
+    end, took = tcp_end(w, linger + 2)
+    check("close handshake pre-auth, the phone's close in the same send", code == 4400 and end == "fin" and took < linger / 2, (types, code, end, "%.2f s" % took))
+    w.close()
+
+    # After auth: the tenth bad message, then a command and more in the same send: 4400, then FIN.
+    w, _, _ = h.pair(new_ip())
+    try:
+        w.send(frame(1, "{") * 10 + late + pad)
+    except OSError:
+        pass
+    case("authed, the tenth bad message with frames behind it", w, ["error:bad_json"], 4400)
+    h.cmd("device.revokeAll")
+
+    # After auth: revoked while frames of the phone are in flight, and it goes on sending for a moment (ruling 311, made deterministic: the
+    # server used to close at once, so the frames that followed met a closed socket and the connection was reset).
+    w, device, _ = h.pair(new_ip())
+    w.send(frame(1, msg("state.get", id_="inflight")))
+    h.cmd("device.revoke", id=device)
+    ok = keep_sending(w, frame(9, "still here"), 0.4)
+    case("revoked with frames in flight", w, ["session.closing"], 4403, sent_ok=ok)
+
+    # After the close frame the server parses nothing more: a ping is not answered, a command is not run.
+    w, device, _ = h.pair(new_ip())
+    before = h.cmd("status")["stats"]["commandsRun"]
+    h.cmd("device.revoke", id=device)
+    time.sleep(0.2)
+    try:
+        w.send(frame(9, "after") + frame(1, msg("tracker.open", {"rakahs": 3}, id_="after")))
+    except OSError:
+        pass
+    types, code = read_to_close(w)
+    rest = b""
+    w.s.settimeout(0.5)
+    try:
+        rest = w.buf + w.s.recv(65536)
+    except (OSError, socket.timeout):
+        rest = w.buf
+    check("close handshake: nothing answered after the close frame", code == 4403 and rest == b"" and h.cmd("status")["stats"]["commandsRun"] == before, (types, code, rest[:40]))
+    try:
+        w.send(answer)
+    except OSError:
+        pass
+    w.close()
+
+
+def closing_bound(h):
+    """Condition 3 of ruling 412: a connection in its close handshake holds no pre-auth or authed place, and at most maxClosing (16) of them
+    linger at once; beyond that the oldest is aborted. A peer that provokes closes and never answers cannot hold sockets."""
+    cap = 16
+    base = h.cmd("status")["connections"]
+    aborted = h.cmd("status")["stats"].get("abortedClosing", 0)
+    stuck, peak = [], 0
+    start = time.time()
+    for i in range(40):  # 8 addresses: the per-address limit (4) does not stop them, and two of them go into the failure backoff
+        try:
+            w = h.ws("127.2.1.%d" % (i % 8 + 1))
+            w.text("{")
+            stuck.append(w)
+        except OSError:
+            pass
+        peak = max(peak, h.cmd("status")["connections"] - base)
+    opened = time.time() - start
+    check("closing: none refused, closers hold no pre-auth place", len(stuck) == 40, "%d of 40 let in" % len(stuck))
+    check("closing: at most %d linger at once" % cap, peak <= cap + 1, "peak %d" % peak)
+    check("closing: the oldest are aborted", h.cmd("status")["stats"].get("abortedClosing", 0) - aborted >= len(stuck) - cap - 1, h.cmd("status")["stats"])
+    end, took = tcp_end(stuck[0], 3)
+    check("closing: the oldest was cut before its linger", end in ("fin", "rst") and opened + took < 1.8, "%s, opened in %.2f s, then %.2f s" % (end, opened, took))
+    w, _, _ = h.pair(new_ip())
+    r = w.ask("state.get")
+    check("closing: a phone still pairs and works meanwhile", r and r["type"] == "state.snapshot", r)
+    w.close()
+    h.cmd("device.revokeAll")
+    check("closing: all gone after the linger", wait_until(lambda: h.cmd("status")["connections"] == base, 4), h.cmd("status")["connections"])
+    for w in stuck:
+        w.close()
+
+
 def secrets(h):
     """No token, code or PIN in the log; no pair secret in anything a phone receives."""
     w, _, token = h.pair(new_ip())
@@ -309,7 +472,7 @@ def secrets(h):
 
 def main():
     exe = sys.argv[1]
-    for args, groups in ((("--fast",), (http, frames, messages, slow, secrets)), ((), (nonreaders,))):
+    for args, groups in ((("--fast",), (http, frames, messages, slow, secrets)), ((), (close_handshake, closing_bound, nonreaders))):
         h = Host(exe, *args)
         try:
             for group in groups:

@@ -63,7 +63,7 @@ struct RemoteOptions {
 struct RemoteStats {
     quint64 accepted = 0, acceptErrors = 0, refusedPerIp = 0, evictedPreAuth = 0, httpResponses = 0, upgrades = 0;
     quint64 authOk = 0, authFailures = 0, authTimeouts = 0, ipBackoffs = 0;
-    quint64 evictedAuthed = 0, replacedAuthed = 0, serverFull = 0;
+    quint64 evictedAuthed = 0, replacedAuthed = 0, serverFull = 0, abortedClosing = 0;
     quint64 commandsRun = 0, refusedMessages = 0, outgoingInvalid = 0;
 };
 
@@ -170,6 +170,7 @@ private:
     void connectionAuthTimeout(ConnectionId id) override;
     void connectionViolation(ConnectionId id) override;
     void connectionWritable(ConnectionId id) override;
+    void connectionClosing(ConnectionId id) override;
     void connectionGone(ConnectionId id) override;
 
     // listening
@@ -314,6 +315,7 @@ private:
     QTimer addressTimer_;
 
     QHash<ConnectionId, Connection*> connections_;
+    QVector<ConnectionId> closingOrder_;  ///< the connections in their close handshake, oldest first (at most limits.maxClosing)
     ConnectionId nextId_ = 1;
     quint64 nextMessageId_ = 1;
     int holdPushes_ = 0;

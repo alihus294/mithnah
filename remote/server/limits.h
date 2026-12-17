@@ -24,6 +24,7 @@ struct RemoteLimits {
     qint64 maxQueuedBytes = 512 * 1024; ///< S6: bytesToWrite() above this aborts the connection
     qint64 pushWatermarkBytes = 32 * 1024;  ///< a state push waits (and is coalesced) while more than this is still unsent
     int closeLingerMs = 2000;           ///< a closing socket that does not finish by then is aborted
+    int maxClosing = 16;                ///< connections in their close handshake at once (no other place held); beyond it the oldest is aborted
     // 7.2 rates (per authenticated connection)
     double allRatePerSec = 10, allBurst = 20;
     double searchRatePerSec = 3, searchBurst = 5;

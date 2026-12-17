@@ -180,6 +180,7 @@
       return;
     }
 
+    code = C.effectiveClose(code, closingReason, authReplyErr);  // a lost close frame does not hide the reason already heard
     var action = C.closeAction(code);
     if (action === 'pair') {
       if (code === 4403 || (authReplyErr && authReplyErr.code === 'auth_failed')) {

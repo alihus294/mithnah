@@ -206,7 +206,7 @@ QJsonObject Control::status() const {
              QJsonObject{{QStringLiteral("accepted"), n(s.accepted)}, {QStringLiteral("acceptErrors"), n(s.acceptErrors)}, {QStringLiteral("longestStallMs"), longestStallMs_}, {QStringLiteral("peakObjects"), peakObjects_}, {QStringLiteral("refusedPerIp"), n(s.refusedPerIp)}, {QStringLiteral("evictedPreAuth"), n(s.evictedPreAuth)},
                          {QStringLiteral("httpResponses"), n(s.httpResponses)}, {QStringLiteral("upgrades"), n(s.upgrades)}, {QStringLiteral("authOk"), n(s.authOk)},
                          {QStringLiteral("authFailures"), n(s.authFailures)}, {QStringLiteral("authTimeouts"), n(s.authTimeouts)}, {QStringLiteral("ipBackoffs"), n(s.ipBackoffs)},
-                         {QStringLiteral("evictedAuthed"), n(s.evictedAuthed)}, {QStringLiteral("replacedAuthed"), n(s.replacedAuthed)}, {QStringLiteral("serverFull"), n(s.serverFull)},
+                         {QStringLiteral("evictedAuthed"), n(s.evictedAuthed)}, {QStringLiteral("replacedAuthed"), n(s.replacedAuthed)}, {QStringLiteral("serverFull"), n(s.serverFull)}, {QStringLiteral("abortedClosing"), n(s.abortedClosing)},
                          {QStringLiteral("commandsRun"), n(s.commandsRun)}, {QStringLiteral("refusedMessages"), n(s.refusedMessages)}, {QStringLiteral("outgoingInvalid"), n(s.outgoingInvalid)}});
     return o;
 }

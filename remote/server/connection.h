@@ -12,6 +12,12 @@
 //
 // The WebSocket handshake is done by a private QWebSocketServer per connection, so the resulting QWebSocket can belong to no other
 // connection and the pair dies together.
+//
+// The close handshake is ours, not QWebSocket's (rulings 301, 305, 314, 412). QWebSocket::close() writes the close frame and closes the TCP
+// socket at once; a frame of the phone that is still unread, or arrives later, then makes the kernel reset the connection, and the phone
+// loses the close frame (1006). So closeWith() unhooks the QWebSocket from its socket (it reads, parses and answers nothing more), writes
+// the close frame itself and enters Phase::Closing: everything that arrives is read and skipped, frame by frame, until the phone's close
+// frame or EOF; only then is the socket closed, with nothing unread, so it ends with a FIN. The linger (closeLingerMs) bounds the wait.
 #pragma once
 
 #include <QElapsedTimer>
@@ -45,6 +51,9 @@ public:
     virtual void connectionViolation(ConnectionId id) = 0;
     /// Everything up to the low watermark has been sent: coalesced pushes may go out.
     virtual void connectionWritable(ConnectionId id) = 0;
+    /// The connection sent its close frame and waits for the peer's (Phase::Closing, at most closeLingerMs). It holds no pre-auth or
+    /// authenticated place any more; the host bounds how many may linger at once. connectionGone follows later.
+    virtual void connectionClosing(ConnectionId id) = 0;
     /// Last call for this id. The host removes it from its table and schedules the deletion.
     virtual void connectionGone(ConnectionId id) = 0;
 };
@@ -52,7 +61,8 @@ public:
 class Connection final : public QObject {
     Q_OBJECT
 public:
-    enum class Phase { Head, Served, Handshake, PreAuth, Authed };
+    /// Closing: our close frame is out; what the peer still sends is read and skipped until its close frame, EOF or the linger.
+    enum class Phase { Head, Served, Handshake, PreAuth, Authed, Closing };
 
     /// Takes the socket over. `host` outlives the connection.
     Connection(ConnectionId id, QTcpSocket* socket, ConnectionHost& host, const RemoteLimits& limits, QObject* parent);
@@ -67,7 +77,7 @@ public:
     /// Sends one text frame. Nothing happens when closing. Aborts the connection when more than maxQueuedBytes are unsent (S6).
     void sendText(const QString& text);
     bool canPush() const { return !closing_ && queuedBytes() <= limits_.pushWatermarkBytes; }
-    /// Terminal: sends the close frame and lets the socket drain for at most closeLingerMs.
+    /// Terminal: sends the close frame, then reads until the peer's close frame or EOF (at most closeLingerMs) and closes with a FIN.
     void closeWith(int closeCode);
     /// Terminal, at once, without a close frame.
     void abortNow();
@@ -100,6 +110,12 @@ private:
     void stopTimers();
     void checkQueue();
     qint64 queuedBytes() const;
+    // the close handshake (Phase::Closing)
+    void unhookWebSocket();
+    bool webSocketHoldsPartOfAFrame() const;
+    void drainClosing();
+    void skipClientFrames(QByteArray in);
+    void finishClose();
 
     const ConnectionId id_;
     ConnectionHost& host_;
@@ -119,6 +135,13 @@ private:
     bool heard_ = true;  ///< a message or a pong since the last ping tick
     bool tookBytes_ = false;  ///< the socket passed some of our bytes on since the last ping tick
     int silentIntervals_ = 0;
+    bool inMessage_ = false;  ///< inside the host's handling of a whole message: QWebSocket stands at a frame boundary
+    // Phase::Closing: the client frames still arriving are skipped one by one, to find the client's close frame
+    QByteArray closeHead_;    ///< the header (and mask) of the next client frame, as far as it has arrived; a close frame also its payload
+    quint64 closeSkip_ = 0;   ///< payload bytes of the current client frame still to skip
+    bool closeInSync_ = false;  ///< false: the frame boundaries are unknown, so only EOF or the linger can end the wait
+    bool peerClosed_ = false;   ///< the client's close frame has been read
+    bool finishing_ = false;    ///< disconnectFromHost() was called
 };
 
 }  // namespace mithnah::remote
