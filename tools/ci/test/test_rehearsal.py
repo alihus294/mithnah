@@ -704,6 +704,14 @@ class Evaluate(unittest.TestCase):
         other = self.FALLBACK_APP.replace("result=wrong_base package=delta", "result=wrong_base package=full")
         self.assertEqual(len(self.failed(self.kind_eval("delta", other))), 1)
 
+    def test_a_wrong_base_for_another_version_pair_does_not_license_a_full_staged_line(self):
+        for pair in ("installed=0.9.0 offered=1.0.1", "installed=1.0.0 offered=1.0.2", "installed=0.9.0 offered=1.0.2"):
+            other = self.FALLBACK_APP.replace("installed=1.0.0 offered=1.0.1 result=wrong_base", pair + " result=wrong_base")
+            res = self.kind_eval("delta", other)
+            self.assertEqual(len(self.failed(res)), 1, pair)
+            self.assertIn("no wrong_base fallback", self.failed(res)[0])
+            self.assertEqual(rh.findings_of(res), [], pair)
+
     def test_full_expected_and_full_staged_passes_and_full_expected_but_delta_staged_fails(self):
         res = self.kind_eval("full", GOOD_APP.replace("package=delta", "package=full"))
         self.assertEqual((self.failed(res), rh.findings_of(res)), ([], []))
@@ -784,6 +792,57 @@ class PartSummary(unittest.TestCase):
     def checks(self, samples):
         good = rh.evaluate(GOOD_LAUNCHER, GOOD_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1")
         return rh.final_checks(good, True, "pkg line", self.watcher(samples), 100)
+
+    DELTA = "1.0.1-delta.mup.part"
+    FULL = "1.0.1-full.mup.part"
+
+    def test_the_resume_is_judged_on_the_placed_part_only(self):
+        # B1: after a wrong_base the full package downloads from 0; the delta .part (the placed prefix) never shrank
+        samples = [(0.0, self.DELTA, 100), (0.02, self.FULL, 0), (0.1, self.FULL, 5000), (0.2, self.DELTA, -1), (0.9, self.FULL, -1)]
+        w = self.watcher(samples)
+        self.assertTrue(w.shrank(100))                                  # unfiltered: the old behaviour would have failed the valid fallback
+        self.assertFalse(w.shrank(100, self.DELTA))
+        self.assertTrue(w.shrank(100, self.FULL))                       # and the filter really looks at the named file
+        s = w.summary(100, self.DELTA)
+        self.assertIn("never shrank", s)
+        self.assertIn(self.FULL, s)                                     # named as seen and not judged
+        name, ok, _ = rh.resume_check(w, 100, self.DELTA)
+        self.assertTrue(ok)
+        self.assertIn(self.DELTA, name)
+        self.assertFalse(rh.resume_check(self.watcher([(0.0, self.DELTA, 100), (0.1, self.DELTA, 0)]), 100, self.DELTA)[1])      # a real restart still fails
+        self.assertIn("no .part sample of " + self.DELTA, self.watcher([(0.0, self.FULL, 0)]).summary(100, self.DELTA))
+
+    def test_a_valid_fallback_passes_the_whole_verdict_and_hashes_the_staged_full_package(self):
+        # B1 + B3 through final_checks
+        res = rh.evaluate(GOOD_LAUNCHER, self.FALLBACK, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind="delta")
+        samples = [(0.0, self.DELTA, 100), (0.02, self.FULL, 0), (0.1, self.FULL, 5000), (0.9, self.FULL, -1)]
+        checks = rh.final_checks(res, False, "1.0.1-delta.mup is not in update\\downloads any more", self.watcher(samples), 100, self.DELTA, True, "1.0.1-full.mup: sha512 abcd... == the feed's abcd...")
+        self.assertTrue(rh.passed(checks, ""), [n for n, o, _ in checks if not o])
+        self.assertEqual(len(rh.findings_of(checks)), 1)
+        pkg = checks[1]
+        self.assertIn("FULL package", pkg[0])
+        text = "\n".join(pkg[2])
+        self.assertIn("1.0.1-full.mup: sha512", text)                    # both are named in the evidence
+        self.assertIn("1.0.1-delta.mup is not in update", text)
+        bad = rh.final_checks(res, False, "delta line", self.watcher(samples), 100, self.DELTA, False, "1.0.1-full.mup: sha512 abcd... != the feed's ffff...")
+        self.assertFalse(rh.passed(bad, ""))                            # a wrong full hash still fails
+        self.assertFalse(rh.passed(rh.final_checks(res, False, "delta line", self.watcher(samples), 100, self.DELTA), ""))   # full not hashed: fails
+        plain = rh.final_checks(rh.evaluate(GOOD_LAUNCHER, GOOD_APP, "1.0.0", "1.0.1", "1.0.1", "h1", "h1", expected_kind="delta"), True, "delta ok", self.watcher(samples), 100, self.DELTA)
+        self.assertEqual(plain[1][0], "the package file in update\\downloads has the sha512 of the signed feed")          # no finding: unchanged
+
+    FALLBACK = Evaluate.FALLBACK_APP
+
+    def test_hash_check_names_the_file_and_compares_the_sha512(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "1.0.1-full.mup"), "wb") as f:
+                f.write(b"abc")
+            good = hashlib.sha512(b"abc").hexdigest()
+            self.assertEqual(rh.hash_check(d, "1.0.1-full.mup", {"sha512": good})[0], True)
+            ok, line = rh.hash_check(d, "1.0.1-full.mup", {"sha512": "0" * 128})
+            self.assertFalse(ok)
+            self.assertIn("!=", line)
+            ok, line = rh.hash_check(d, "1.0.1-delta.mup", {"sha512": good})
+            self.assertEqual((ok, "1.0.1-delta.mup is not in update" in line), (False, True))
 
     def test_a_shrinking_part_is_a_failing_check_of_the_verdict(self):
         ok = self.checks([(0.0, "a.part", 100), (0.4, "a.part", 160), (0.9, "a.part", -1)])

@@ -609,7 +609,8 @@ def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_
         if st:
             m = re.search(r"\bpackage=(\w+)", st[0])
             got = m.group(1) if m else None
-        wb = [l for l in chk[:chk.index(st[0])] if re.search(r"result=wrong_base package=delta\b", l)] if st else []
+        wb_rx = r"installed=%s offered=%s result=wrong_base package=delta\b" % (re.escape(old), re.escape(new))       # the SAME pair as the staged line
+        wb = [l for l in chk[:chk.index(st[0])] if re.search(wb_rx, l)] if st else []
         quote = (st[:1] if st else (chk[-3:] or ["(no event=update.check line in the app log)"])) + [l for l in trouble if l not in st[:1]]
         if not st:
             add("%s package=%s for %s -> %s" % (base, expected_kind, old, new), False, quote)
@@ -888,34 +889,58 @@ class PartWatcher(threading.Thread):
                 pass
             time.sleep(0.02)
 
-    def shrank(self, prefix):
-        """True when a sampled .part size fell below the placed prefix: the download restarted from zero instead of resuming."""
-        return any(0 <= s[2] < prefix for s in self.samples)
+    def _mine(self, part_name):
+        """The samples of the file the prefix was placed in (a base-mismatch fallback downloads <ver>-full.mup.part from zero: that is not a restart of the resume)."""
+        return [s for s in self.samples if part_name is None or s[1] == part_name]
 
-    def summary(self, prefix):
-        part = [s for s in self.samples if s[2] >= 0]
+    def shrank(self, prefix, part_name=None):
+        """True when a sampled .part size fell below the placed prefix: the download restarted from zero instead of resuming. part_name: only that file."""
+        return any(0 <= s[2] < prefix for s in self._mine(part_name))
+
+    def summary(self, prefix, part_name=None):
+        mine = self._mine(part_name)
+        part = [s for s in mine if s[2] >= 0]
         if not part:
-            return "no .part sample: the download finished between two samples or never started"
+            return "no .part sample%s: the download finished between two samples or never started" % (" of %s" % part_name if part_name else "")
         first, low, high = part[0][2], min(s[2] for s in part), max(s[2] for s in part)
-        done = any(s[2] == -1 for s in self.samples)
-        txt = "first .part size seen %d (placed %d), smallest %d, largest %d, %d changes, completed by rename: %s" % (first, prefix, low, high, len(part), done)
-        if self.shrank(prefix):
+        done = any(s[2] == -1 for s in mine)
+        txt = "%sfirst .part size seen %d (placed %d), smallest %d, largest %d, %d changes, completed by rename: %s" % (part_name + ": " if part_name else "", first, prefix, low, high, len(part), done)
+        others = sorted({s[1] for s in self.samples} - {s[1] for s in mine})
+        if others:
+            txt += "; other .part files seen and not judged here: %s" % ", ".join(others)
+        if self.shrank(prefix, part_name):
             txt += "; the file SHRANK below the prefix: the download restarted from zero (the offset was not used)"
         else:
             txt += "; it never shrank below the prefix: consistent with a resume from the offset (the exe logs no resume line, so this is the evidence there is)"
         return txt
 
 
-def resume_check(watcher, prefix):
-    """The resume as a check of the verdict (ruling 277): a .part that falls below the placed prefix means the download restarted from zero."""
-    return ("resume: the .part never shrank below the placed prefix of %d bytes" % prefix, not watcher.shrank(prefix), [watcher.summary(prefix)])
+def resume_check(watcher, prefix, part_name=None):
+    """The resume as a check of the verdict (ruling 277): the placed .part falling below the placed prefix means the download restarted from zero."""
+    return ("resume: %s never shrank below the placed prefix of %d bytes" % (part_name or "the .part", prefix), not watcher.shrank(prefix, part_name), [watcher.summary(prefix, part_name)])
 
 
-def final_checks(evaluated, pkg_ok, pkg_line, watcher, prefix):
-    """Every check of the verdict, in the order of the evidence: the log checks, the package hash second, the resume last."""
+def hash_check(folder, name, entry):
+    """(ok, line): the file `name` in `folder` against the sha512 of its feed entry."""
+    path = os.path.join(folder, name)
+    if not os.path.isfile(path):
+        return False, "%s is not in update\\downloads any more" % name
+    got = sha(path, "sha512")
+    ok = got == entry["sha512"]
+    return ok, "%s: sha512 %s... %s the feed's %s..." % (name, got[:16], "==" if ok else "!=", entry["sha512"][:16])
+
+
+def final_checks(evaluated, pkg_ok, pkg_line, watcher, prefix, part_name=None, full_ok=None, full_line=None):
+    """Every check of the verdict, in the order of the evidence: the log checks, the package hash second, the resume last.
+    part_name: the .part the prefix was placed in (the resume is judged on that file only). full_ok / full_line: the hash of <ver>-full.mup against the feed's
+    full entry; used when the run carries a FINDING (delta fell back to full): the full package is the one that was staged and applied, the delta is only quoted."""
     checks = list(evaluated)
-    checks.insert(1, ("the package file in update\\downloads has the sha512 of the signed feed", pkg_ok, [pkg_line or "(not staged)"]))
-    checks.append(resume_check(watcher, prefix))
+    if findings_of(checks):
+        checks.insert(1, ("the staged FULL package in update\\downloads has the sha512 of the signed feed (the expected delta was refused as wrong_base and is not judged)", bool(full_ok),
+                          [full_line or "(the full package was not hashed)", "expected delta, quoted only: " + (pkg_line or "(not staged)")]))
+    else:
+        checks.insert(1, ("the package file in update\\downloads has the sha512 of the signed feed", pkg_ok, [pkg_line or "(not staged)"]))
+    checks.append(resume_check(watcher, prefix, part_name))
     return checks
 
 
@@ -939,6 +964,8 @@ def cmd_run(args):
     watcher.start()
     proc = subprocess.Popen([os.path.join(inst, "launcher.exe")], cwd=inst, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)     # NO flags: the shipped launcher, as a user starts it
     notes, pkg_ok, pkg_line, failure = [], None, "", ""
+    full_ok, full_line = None, ""
+    part_name = pk["name"] + ".part"
     staged_at = armed_at = None
     cmdlines = []
 
@@ -965,13 +992,13 @@ def cmd_run(args):
         if not failure and not staged_at:
             failure = "no 'result=staged' within %d min of the start" % (STAGE_WAIT_S // 60)
         if staged_at:
-            final = os.path.join(downloads, pk["name"])
-            if os.path.isfile(final):
-                got = sha(final, "sha512")
-                pkg_ok = got == pk["package"]["sha512"]
-                pkg_line = "%s: sha512 %s... %s the feed's %s..." % (pk["name"], got[:16], "==" if pkg_ok else "!=", pk["package"]["sha512"][:16])
-            else:
-                pkg_line = "%s is not in update\\downloads any more" % pk["name"]
+            pkg_ok, pkg_line = hash_check(downloads, pk["name"], pk["package"])
+            if pk["package"]["kind"] == "delta":      # a base-mismatch fallback stages the full package: hash that one too (judged only when the run carries a FINDING)
+                try:
+                    full = next(x for x in _load(os.path.join(out, "feed.json"))["packages"] if x.get("kind") == "full")
+                    full_ok, full_line = hash_check(downloads, "%s-full.mup" % new, full)
+                except (OSError, ValueError, StopIteration, KeyError):
+                    full_ok, full_line = False, "the feed's full package entry could not be read from feed.json"
             watcher.stop_ev.set()
             cmdlines = command_lines()
             print("staged at %s; the wall idles until its window (deadline for 'armed': %s)" % (staged_at.strftime("%H:%M:%S"), deadline.strftime("%Y-%m-%d %H:%M")), flush=True)
@@ -1007,10 +1034,10 @@ def cmd_run(args):
         with open(os.path.join(out, "logs", "app.log"), "w", encoding="utf-8") as f:
             f.write(logs_text())
     after = sha(cfg_path) if os.path.isfile(cfg_path) else ""
-    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after, expected_kind=pk["package"]["kind"]), pkg_ok, pkg_line, watcher, pk["prefix"])
+    checks = final_checks(evaluate(launcher_text(), logs_text(), old, new, tree_version(inst), before, after, expected_kind=pk["package"]["kind"]), pkg_ok, pkg_line, watcher, pk["prefix"], part_name, full_ok, full_line)
     for f in findings_of(checks):
         print("::warning title=rehearsal finding::%s" % f[len(FINDING_PREFIX):])
-    write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"]), notes, started, staged_at, armed_at, cmdlines)
+    write_evidence(out, p, checks, failure, watcher.summary(pk["prefix"], part_name), notes, started, staged_at, armed_at, cmdlines)
     ok = passed(checks, failure)
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump({"pass": ok, "failure": failure, "findings": findings_of(checks), "checks": [[n, o] for n, o, _ in checks]}, f, indent=1)
