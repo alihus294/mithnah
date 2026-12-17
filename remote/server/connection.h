@@ -58,6 +58,12 @@ public:
     virtual void connectionGone(ConnectionId id) = 0;
 };
 
+/// One step of the client-frame scan used while closing (RFC 6455 5.2, client to server). Frame: a non-close frame whose header is
+/// `head` bytes and whose payload is `length` bytes. Close: a valid close frame, whole. Lost: something a client may not send, so the
+/// frame boundaries are unknown. NeedMore: `avail` is too short to say. Exposed for the test of the scan.
+enum class ClientScan { NeedMore, Frame, Close, Lost };
+ClientScan scanClientFrame(const quint8* bytes, int avail, quint64 maxFrameBytes, int& head, quint64& length);
+
 class Connection final : public QObject {
     Q_OBJECT
 public:
@@ -114,7 +120,7 @@ private:
     void unhookWebSocket();
     bool webSocketHoldsPartOfAFrame() const;
     void drainClosing();
-    void skipClientFrames(QByteArray in);
+    void skipClientFrames(const QByteArray& data);
     void finishClose();
 
     const ConnectionId id_;
@@ -137,7 +143,7 @@ private:
     int silentIntervals_ = 0;
     bool inMessage_ = false;  ///< inside the host's handling of a whole message: QWebSocket stands at a frame boundary
     // Phase::Closing: the client frames still arriving are skipped one by one, to find the client's close frame
-    QByteArray closeHead_;    ///< the header (and mask) of the next client frame, as far as it has arrived; a close frame also its payload
+    QByteArray closeHead_;    ///< only the start of a frame a scan could not finish yet (at most 131 bytes: a close frame's header and payload)
     quint64 closeSkip_ = 0;   ///< payload bytes of the current client frame still to skip
     bool closeInSync_ = false;  ///< false: the frame boundaries are unknown, so only EOF or the linger can end the wait
     bool peerClosed_ = false;   ///< the client's close frame has been read

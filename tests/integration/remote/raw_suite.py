@@ -138,8 +138,10 @@ def frames(h):
             except OSError:
                 pass
             codes, code = w.ended()
-            # None: the close frame was lost because the server closed with our bytes still unread (a TCP reset). Still closed.
-            check("%s: %s" % (where, name), code in want + (None,), "close %s, errors %s" % (code, codes))
+            # None: QWebSocket closes by itself on the frames it refuses (1002, 1007, 1009), with our bytes maybe still unread (a TCP reset):
+            # still closed. The binary frame (1003) is the server's own close since 1.0.2 (closeWith, ruling 412): its code must arrive.
+            tolerated = want if want == (1003,) else want + (None,)
+            check("%s: %s" % (where, name), code in tolerated, "close %s, errors %s" % (code, codes))
             w.close()
             check("%s: %s ran nothing" % (where, name), h.cmd("status")["stats"]["commandsRun"] == before)
             if where == "authed":
@@ -431,7 +433,6 @@ def closing_bound(h):
     base = h.cmd("status")["connections"]
     aborted = h.cmd("status")["stats"].get("abortedClosing", 0)
     stuck, peak = [], 0
-    start = time.time()
     for i in range(40):  # 8 addresses: the per-address limit (4) does not stop them, and two of them go into the failure backoff
         try:
             w = h.ws("127.2.1.%d" % (i % 8 + 1))
@@ -440,12 +441,9 @@ def closing_bound(h):
         except OSError:
             pass
         peak = max(peak, h.cmd("status")["connections"] - base)
-    opened = time.time() - start
     check("closing: none refused, closers hold no pre-auth place", len(stuck) == 40, "%d of 40 let in" % len(stuck))
     check("closing: at most %d linger at once" % cap, peak <= cap + 1, "peak %d" % peak)
     check("closing: the oldest are aborted", h.cmd("status")["stats"].get("abortedClosing", 0) - aborted >= len(stuck) - cap - 1, h.cmd("status")["stats"])
-    end, took = tcp_end(stuck[0], 3)
-    check("closing: the oldest was cut before its linger", end in ("fin", "rst") and opened + took < 1.8, "%s, opened in %.2f s, then %.2f s" % (end, opened, took))
     w, _, _ = h.pair(new_ip())
     r = w.ask("state.get")
     check("closing: a phone still pairs and works meanwhile", r and r["type"] == "state.snapshot", r)
@@ -454,6 +452,33 @@ def closing_bound(h):
     check("closing: all gone after the linger", wait_until(lambda: h.cmd("status")["connections"] == base, 4), h.cmd("status")["connections"])
     for w in stuck:
         w.close()
+
+    # Ruling 452: the eviction takes the oldest closing connection of the address holding the most. Host X fills the cap with closes it
+    # never answers and keeps provoking more; the close handshake of host Y (a revoked phone) still completes: 4403, then a FIN.
+    wait_until(lambda: h.cmd("status")["connections"] == base, 4)
+    aborted = h.cmd("status")["stats"].get("abortedClosing", 0)
+    x = []
+    for _ in range(cap):
+        w = h.ws("127.2.2.1")
+        w.text("{")
+        x.append(w)
+    phone, device, _ = h.pair(new_ip())
+    h.cmd("device.revoke", id=device)
+    for _ in range(cap):
+        w = h.ws("127.2.2.1")
+        w.text("{")
+        x.append(w)
+    types, code = read_to_close(phone)
+    phone.send(frame(8, struct.pack("!H", 1000)))
+    end, took = tcp_end(phone, 4)
+    check("closing: a revoked phone's close handshake survives another host's flood of closes",
+          code == 4403 and "session.closing" in types and end == "fin" and took < 1.0, (types, code, end, "%.2f s" % took))
+    check("closing: the flooding host's own closes were evicted", h.cmd("status")["stats"].get("abortedClosing", 0) - aborted >= cap, h.cmd("status")["stats"])
+    phone.close()
+    h.cmd("device.revokeAll")
+    for w in x:
+        w.close()
+    check("closing: all gone after the flood of closes", wait_until(lambda: h.cmd("status")["connections"] == base, 4), h.cmd("status")["connections"])
 
 
 def secrets(h):

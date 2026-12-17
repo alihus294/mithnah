@@ -3,6 +3,10 @@
 #include <QtTest>
 
 #include <QElapsedTimer>
+#include <QTimer>
+#include <QWebSocket>
+
+#include <algorithm>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -196,10 +200,19 @@ private slots:
         QVERIFY(p.open(limits));
         const QByteArray text = clientFrame(1, "0123456789");
         p.client.write(text.left(9));  // header, mask and 3 of 10 payload bytes
-        p.spin(200);                   // QWebSocket reads the header and waits for the rest
+        // QWebSocket has read the header and waits for the rest: its frame parser's wait timer runs (not left to timing).
+        const auto qtWaits = [&p] {
+            const QWebSocket* ws = p.host.connection->findChild<QWebSocket*>();
+            if (ws == nullptr) return false;
+            const QList<QTimer*> timers = ws->findChildren<QTimer*>();
+            return std::any_of(timers.begin(), timers.end(), [](const QTimer* t) { return t->isActive(); });
+        };
+        QTRY_VERIFY(qtWaits());
         p.host.connection->closeWith(4403);
         QTRY_COMPARE(p.got, serverClose(4403));
-        p.client.write(text.mid(9) + clientFrame(9, "x"));
+        // The rest of the frame, then a real close frame: the server does not know where the frames begin, so it must not take this
+        // (or anything that looks like one) for the phone's close; it waits for EOF or the linger.
+        p.client.write(text.mid(9) + clientFrame(8, closePayload(1000)));
         p.spin(5600);  // past QWebSocket's 5 s wait
         QCOMPARE(p.got, serverClose(4403));
         QCOMPARE(p.client.state(), QAbstractSocket::ConnectedState);
@@ -210,6 +223,86 @@ private slots:
         p.client.disconnectFromHost();  // EOF ends the wait
         QTRY_COMPARE_WITH_TIMEOUT(p.host.gone, 1, 2000);
         QVERIFY2(t.elapsed() < 2000, qPrintable(QString::number(t.elapsed())));
+    }
+
+    /// The server goes away (app exit) while a connection is in its close handshake, socket still open: no second close frame (1001 from
+    /// ~QWebSocket), no crash (the sanitizer build runs this too).
+    void destroyedWhileClosingWritesNoSecondCloseFrame() {
+        WsPair p;
+        RemoteLimits limits;
+        limits.closeLingerMs = 5000;
+        QVERIFY(p.open(limits));
+        p.client.write(clientFrame(1, "hello"));
+        QTRY_COMPARE(p.got, serverClose(4403));
+        QCOMPARE(p.host.connection->phase(), Connection::Phase::Closing);
+        delete p.host.connection;  // as ~RemoteServer does with the connections left
+        p.host.connection = nullptr;
+        QTRY_COMPARE(p.client.state(), QAbstractSocket::UnconnectedState);
+        p.got += p.client.readAll();
+        QCOMPARE(p.got, serverClose(4403));
+        QCOMPARE(p.host.gone, 0);  // destruction is not a goodbye: the host is not called back from the destructor
+    }
+
+    /// A read full of tiny frames is skipped in time proportional to its size (the first version copied the rest of the read for every
+    /// frame: about 350 MB of copying per 64 KiB read of 6-byte frames, on the GUI thread).
+    void skippingTinyFramesIsLinear() {
+        WsPair p;
+        RemoteLimits limits;
+        limits.closeLingerMs = 60000;
+        QVERIFY(p.open(limits));
+        p.client.write(clientFrame(1, "hello"));
+        QTRY_COMPARE(p.got, serverClose(4403));
+        QByteArray tiny;
+        const QByteArray pong = clientFrame(10, QByteArray());  // 6 bytes
+        while (tiny.size() < 16 * 1024 * 1024) tiny += pong;
+        QElapsedTimer t;
+        t.start();
+        p.client.write(tiny + clientFrame(8, closePayload(1000)));
+        QTRY_COMPARE_WITH_TIMEOUT(p.host.gone, 1, 20000);
+        // Linear: well under a second here even in a debug build; the copying version took tens of seconds for these 16 MiB.
+        QVERIFY2(t.elapsed() < 8000, qPrintable(QString::number(t.elapsed())));
+    }
+
+    /// The scan of one client frame (RFC 6455 5.2), as used while closing.
+    void scanClientFrameReadsHeadersStrictly() {
+        const auto scan = [](const QByteArray& b, int* headOut = nullptr, quint64* lengthOut = nullptr) {
+            int head = 0;
+            quint64 length = 0;
+            const ClientScan r = scanClientFrame(reinterpret_cast<const quint8*>(b.constData()), b.size(), 8192, head, length);
+            if (headOut) *headOut = head;
+            if (lengthOut) *lengthOut = length;
+            return r;
+        };
+        int head = 0;
+        quint64 length = 0;
+        QVERIFY(scan(clientFrame(1, "abc"), &head, &length) == ClientScan::Frame);
+        QCOMPARE(head, 6);
+        QCOMPARE(length, quint64(3));
+        QVERIFY(scan(clientFrame(1, "abc").left(5)) == ClientScan::NeedMore);
+        QVERIFY(scan(QByteArray(1, static_cast<char>(0x81))) == ClientScan::NeedMore);
+        QVERIFY(scan(clientFrame(8, closePayload(1000))) == ClientScan::Close);
+        QVERIFY(scan(clientFrame(8, QByteArray())) == ClientScan::Close);
+        QVERIFY(scan(clientFrame(8, closePayload(1000)).left(7)) == ClientScan::NeedMore);   // its payload is still coming
+        QVERIFY(scan(clientFrame(8, closePayload(768))) == ClientScan::Lost);                 // not a close code
+        QVERIFY(scan(clientFrame(8, "x")) == ClientScan::Lost);                               // one byte of payload
+        QVERIFY(scan(clientFrame(3, "x")) == ClientScan::Lost);                               // reserved opcode
+        QByteArray unmasked = clientFrame(1, "x");
+        unmasked[1] = 1;
+        QVERIFY(scan(unmasked) == ClientScan::Lost);
+        QByteArray rsv = clientFrame(1, "x");
+        rsv[0] = static_cast<char>(0xC1);
+        QVERIFY(scan(rsv) == ClientScan::Lost);
+        QByteArray fragmentedPing = clientFrame(9, "x");
+        fragmentedPing[0] = 0x09;
+        QVERIFY(scan(fragmentedPing) == ClientScan::Lost);
+        QByteArray big;  // 16-bit length 9000: over the frame limit
+        big.append(static_cast<char>(0x81)).append(static_cast<char>(0x80 | 126)).append(static_cast<char>(9000 >> 8)).append(static_cast<char>(9000 & 0xFF)).append("abcd");
+        QVERIFY(scan(big) == ClientScan::Lost);
+        QByteArray mid;  // 16-bit length 200: a frame
+        mid.append(static_cast<char>(0x81)).append(static_cast<char>(0x80 | 126)).append(static_cast<char>(0)).append(static_cast<char>(200)).append("abcd");
+        QVERIFY(scan(mid, &head, &length) == ClientScan::Frame);
+        QCOMPARE(head, 8);
+        QCOMPARE(length, quint64(200));
     }
 
     /// A phone that never answers: the linger ends it, by itself, with nothing left unread.

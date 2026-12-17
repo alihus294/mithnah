@@ -11,8 +11,37 @@ namespace {
 constexpr int kSendBufferBytes = 128 * 1024;        // keep the kernel's share of a slow phone's queue small too
 constexpr int kWsReadBufferBytes = 64 * 1024;       // several maximal messages; more stays in the kernel until we have read these
 constexpr int kErrorDrainMs = 250;
+/// The most a frame scan ever needs: a close frame's header (2 + 4) and payload (at most 125); any other header is at most 2 + 8 + 4.
+constexpr int kMaxKeptHeader = 2 + 4 + 125;
 
 }  // namespace
+
+ClientScan scanClientFrame(const quint8* b, int avail, quint64 maxFrameBytes, int& head, quint64& length) {
+    if (avail < 2) return ClientScan::NeedMore;
+    const int opcode = b[0] & 0x0F;
+    const bool fin = (b[0] & 0x80) != 0;
+    const bool known = opcode <= 2 || (opcode >= 8 && opcode <= 10);
+    if ((b[0] & 0x70) != 0 || !known || (b[1] & 0x80) == 0) return ClientScan::Lost;
+    length = b[1] & 0x7F;
+    const int lengthBytes = length == 126 ? 2 : (length == 127 ? 8 : 0);
+    head = 2 + lengthBytes + 4;
+    if (avail < head) return ClientScan::NeedMore;
+    if (lengthBytes > 0) {
+        length = 0;
+        for (int k = 0; k < lengthBytes; ++k) length = (length << 8) | b[2 + k];
+    }
+    // QWebSocket refuses larger frames itself (setMaxAllowedIncomingFrameSize), so a phone in step never sends one.
+    if (length > maxFrameBytes || (opcode >= 8 && (!fin || length > 125))) return ClientScan::Lost;
+    if (opcode != 8) return ClientScan::Frame;
+    if (static_cast<quint64>(avail) < static_cast<quint64>(head) + length) return ClientScan::NeedMore;  // the payload is still coming
+    if (length == 1) return ClientScan::Lost;
+    if (length >= 2) {
+        const int code = ((b[head] ^ b[head - 4]) << 8) | (b[head + 1] ^ b[head - 3]);
+        const bool valid = (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999);
+        if (!valid) return ClientScan::Lost;
+    }
+    return ClientScan::Close;
+}
 
 Connection::Connection(ConnectionId id, QTcpSocket* socket, ConnectionHost& host, const RemoteLimits& limits, QObject* parent)
     : QObject(parent), session(limits), id_(id), host_(host), limits_(limits), socket_(socket), peer_(socket->peerAddress()), local_(socket->localAddress()) {
@@ -152,7 +181,9 @@ void Connection::onWebSocket() {
 void Connection::onDeadline() {
     if (closing_) {  // the close handshake or the last bytes did not get through in time
         if (gone_) return;
-        if (phase_ == Phase::Closing && socket_ != nullptr) socket_->readAll();  // nothing left unread: even the abort ends with a FIN
+        // Drain what has arrived, so that the abort is a FIN as far as possible: readAll() takes what Qt and one kernel read hold, and bytes
+        // still in the kernel, or arriving now, make it a reset. Accepted: the close frame went out at least 2 s ago.
+        if (phase_ == Phase::Closing && socket_ != nullptr) socket_->readAll();
         abortNow();
         return;
     }
@@ -268,55 +299,68 @@ void Connection::drainClosing() {
     if (peerClosed_) finishClose();
 }
 
-void Connection::skipClientFrames(QByteArray in) {
-    // RFC 6455 5.2, client to server: FIN, RSV = 0, opcode, MASK = 1, length (7, 16 or 64 bit), 4-byte mask, payload. Only the headers are
-    // kept; payloads are skipped as they arrive. A close frame (opcode 8) is the end. Anything a client may not send means the boundaries
-    // are lost: from then on only EOF or the linger ends the wait.
-    const auto outOfSync = [this] {
-        closeInSync_ = false;
-        closeHead_.clear();
-        closeSkip_ = 0;
-    };
-    while (closeInSync_ && !peerClosed_) {
+void Connection::skipClientFrames(const QByteArray& data) {
+    // RFC 6455 5.2, client to server: FIN, RSV = 0, opcode, MASK = 1, length (7, 16 or 64 bit), 4-byte mask, payload. The read is walked
+    // with an index, never copied: only the tail of a header that is not complete yet is kept (closeHead_, at most kMaxKeptHeader bytes),
+    // and payloads are skipped by count. A close frame (opcode 8) is the end. Anything a client may not send means the boundaries are
+    // lost: from then on only EOF or the linger ends the wait.
+    const char* const p = data.constData();
+    const int n = data.size();
+    int i = 0;
+    while (closeInSync_ && !peerClosed_ && i < n) {
         if (closeSkip_ > 0) {
-            if (in.isEmpty()) return;
-            const int k = static_cast<int>(qMin<quint64>(closeSkip_, static_cast<quint64>(in.size())));
-            in.remove(0, k);
+            const int k = static_cast<int>(qMin<quint64>(closeSkip_, static_cast<quint64>(n - i)));
+            i += k;
             closeSkip_ -= static_cast<quint64>(k);
             continue;
         }
-        closeHead_ += in;
-        in.clear();
-        if (closeHead_.size() < 2) return;
-        const auto byte = [this](int i) { return static_cast<quint8>(closeHead_.at(i)); };
-        const int opcode = byte(0) & 0x0F;
-        const bool fin = (byte(0) & 0x80) != 0;
-        const bool known = opcode <= 2 || (opcode >= 8 && opcode <= 10);
-        if ((byte(0) & 0x70) != 0 || !known || (byte(1) & 0x80) == 0) return outOfSync();
-        quint64 length = byte(1) & 0x7F;
-        const int lengthBytes = length == 126 ? 2 : (length == 127 ? 8 : 0);
-        const int head = 2 + lengthBytes + 4;
-        if (closeHead_.size() < head) return;
-        if (lengthBytes > 0) {
-            length = 0;
-            for (int i = 0; i < lengthBytes; ++i) length = (length << 8) | byte(2 + i);
-        }
-        // QWebSocket refuses larger frames itself (setMaxAllowedIncomingFrameSize), so a phone in step never sends one.
-        if (length > limits_.maxMessageBytes || (opcode >= 8 && (!fin || length > 125))) return outOfSync();
-        if (opcode == 8) {
-            if (static_cast<quint64>(closeHead_.size()) < static_cast<quint64>(head) + length) return;  // the payload is still coming
-            if (length == 1) return outOfSync();
-            if (length >= 2) {
-                const int code = ((byte(head) ^ byte(head - 4)) << 8) | (byte(head + 1) ^ byte(head - 3));
-                const bool valid = (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999);
-                if (!valid) return outOfSync();
+        int head = 0;
+        quint64 length = 0;
+        if (closeHead_.isEmpty()) {
+            const ClientScan scan = scanClientFrame(reinterpret_cast<const quint8*>(p + i), n - i, limits_.maxMessageBytes, head, length);
+            if (scan == ClientScan::NeedMore) {
+                closeHead_ = QByteArray(p + i, n - i);  // shorter than kMaxKeptHeader: a scan needs no more than that
+                return;
             }
-            peerClosed_ = true;
-            return;
+            if (scan == ClientScan::Lost) {
+                closeInSync_ = false;
+                break;
+            }
+            if (scan == ClientScan::Close) {
+                peerClosed_ = true;
+                return;
+            }
+            i += head;
+        } else {
+            const int kept = closeHead_.size();
+            const int take = qMin(n - i, kMaxKeptHeader - kept);
+            closeHead_.append(p + i, take);
+            const ClientScan scan =
+                scanClientFrame(reinterpret_cast<const quint8*>(closeHead_.constData()), closeHead_.size(), limits_.maxMessageBytes, head, length);
+            if (scan == ClientScan::NeedMore) {
+                if (take == 0) {  // cannot happen: kMaxKeptHeader bytes always complete a scan; never spin
+                    closeInSync_ = false;
+                    break;
+                }
+                i += take;
+                continue;
+            }
+            if (scan == ClientScan::Lost) {
+                closeInSync_ = false;
+                break;
+            }
+            if (scan == ClientScan::Close) {
+                peerClosed_ = true;
+                return;
+            }
+            closeHead_.clear();
+            i += head - kept;  // the rest of the header came from this read (kept bytes were too few for a header, so head > kept)
         }
-        in = closeHead_.mid(head);  // what already arrived of the payload, and maybe of the frames after it
-        closeHead_.clear();
         closeSkip_ = length;
+    }
+    if (!closeInSync_) {
+        closeHead_.clear();
+        closeSkip_ = 0;
     }
 }
 

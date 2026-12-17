@@ -14,7 +14,8 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
   await pairedPage(page, wall);
   await openDeckViaLibrary(page, D.tawassul);
   // openDeckViaLibrary ends with page.fill('#lib-search', ''), which arms the page's 350 ms debounce (remote/web/app.js) that sends library.browse.
-  // That frame, racing the server's close, made the server reset the TCP connection (the old 1006 failure). Revoke only after it was sent and answered.
+  // Before 1.0.2 that frame, racing the server's close, made the server reset the TCP connection (the old 1006 failure). The server now waits for
+  // the phone's close frame; revoking only after it was sent and answered keeps the timeline of this test unambiguous.
   const idle = await cap.libraryIdle();
   console.log(`revoke test: the debounced library request was sent at ${idle.sentAtMs} ms and answered (id ${idle.repliedToId}); revoking now`);
   await wall.revoke();
