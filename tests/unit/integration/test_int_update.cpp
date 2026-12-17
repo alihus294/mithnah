@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 
 #include "common/clock.h"
+#include "log/logger.h"
 #include "integration/update_controller.h"
 #include "update/update_errors.h"
 #include "update/http_client.h"
@@ -50,6 +51,7 @@ struct Start {
     int hour = 2;   // 02:30, inside the window
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
     std::int64_t uptime = 0;
+    log::Logger* logger = nullptr;
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
@@ -62,6 +64,7 @@ struct Start {
         d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
         d.installed = Version{1, 0, 0};
         d.files = &files;
+        d.logger = logger;
         d.osClock = &clock;
         d.uptimeMs = [] { return std::int64_t(1000); };
         d.monotonicMs = [this] { return uptime; };
@@ -337,6 +340,50 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});   // and goes the first minute after it
         s.prayers.clear();
         QVERIFY(!s.c->insidePrayerWindowNow());
+    }
+    /// Ruling 231c: why a staged update waits is in the log, one line per version, trigger and reason (not one a minute), and the arming
+    /// line follows when it goes.
+    void waitDecisionsAreLogged() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        auto lines = [&] {
+            QFile f(logs.filePath(QStringLiteral("mithnah.log")));
+            QStringList out;
+            if (f.open(QIODevice::ReadOnly))
+                for (const QByteArray& l : f.readAll().split('\n'))
+                    if (l.contains("waiting") || l.contains("armed")) out << QString::fromUtf8(l);
+            return out;
+        };
+        s.hour = 14;   // outside 02:00-03:30, staged just now
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines().size(), 1);
+        QVERIFY2(lines().at(0).contains(QStringLiteral("WARN")) && lines().at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")), qPrintable(lines().join('\n')));
+        s.idle.slideshow = true;
+        for (int i = 0; i < 3; ++i) s.c->tick();
+        s.idle.slideshow = false;
+        s.c->tick();
+        QCOMPARE(lines().size(), 3);
+        QVERIFY(lines().at(1).contains(QStringLiteral("waiting 2.0.0 (scheduled): slideshow_open")));
+        QVERIFY(lines().at(2).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")));
+        // the operator asks near a prayer: the trigger and the reason change
+        s.prayers = {common::UtcMs{s.clock.nowUtc().ms + 5 * 60 * 1000}};
+        s.c->installNow();
+        s.c->tick();
+        QCOMPARE(lines().size(), 4);
+        QVERIFY(lines().at(3).contains(QStringLiteral("waiting 2.0.0 (operator): near_prayer")));
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(lines().size(), 5);
+        QVERIFY(lines().at(4).contains(QStringLiteral("armed 2.0.0 (operator)")));
+        s.c.reset();   // before the logger it writes to
     }
     /// Decision 4: exit 76 after 7 days, in the window, once per night; never without a launcher.
     void theWeeklyRestart() {

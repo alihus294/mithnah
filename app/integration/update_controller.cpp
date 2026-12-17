@@ -392,7 +392,18 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     in->trigger = trigger;
     if (ledger_.stagedAtMs >= 0) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
-    if (q.verdict != update::QuietVerdict::ApplyNow) return;
+    if (q.verdict != update::QuietVerdict::ApplyNow) {
+        // Ruling 231c: support must see why a staged update has not gone yet. This runs every minute, so a line is written only when the
+        // version, the trigger or the reason changes (warning: the app log keeps warnings and above only).
+        const QString line = QStringLiteral("waiting %1 (%2): %3")
+                                 .arg(*stagedVersion_, byOperator ? QStringLiteral("operator") : QStringLiteral("scheduled"), QString::fromStdString(q.reason));
+        if (line != lastWait_) {
+            lastWait_ = line;
+            if (d_.logger) d_.logger->warning(QStringLiteral("update"), line);
+        }
+        return;
+    }
+    lastWait_.clear();
     // the night first: a start that comes back without applying must not arm again tonight
     ledger_.lastArmNight = night;
     save();

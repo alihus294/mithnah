@@ -8,7 +8,8 @@
 //                              integration.cpp); it lifts the back-off
 //   arming                     once a minute: something staged, not stopped, update.auto on (or the operator asked), at most once per night
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
-//                              exit 75. Never without a launcher to apply it, never beside another wall
+//                              exit 75. Never without a launcher to apply it, never beside another wall. A Wait verdict is logged once
+//                              per version, trigger and reason (ruling 231c)
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
 //
 // Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
@@ -147,6 +148,7 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
+    QString lastWait_;            ///< ruling 231c: the last "waiting" line written (version, trigger, reason); a repeat is not written again
     std::atomic<bool> cancel_{false};
     QThreadPool pool_;
 };
