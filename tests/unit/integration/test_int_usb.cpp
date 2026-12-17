@@ -428,7 +428,7 @@ private slots:
         }
     }
     /// The place confirmation (rulings 193, 202) holds every idle close, the USB question's too: while it is open the question does not answer
-    /// by itself, however long; once it goes, the question answers "no" five minutes later (not at once).
+    /// by itself, however long; once it goes, the question answers "no" at the manager's first retry (within a minute), not five minutes on.
     void thePlaceConfirmationHoldsTheQuestion() {
         QTemporaryDir data, stick;
         seedConfig(data.path());
@@ -454,19 +454,67 @@ private slots:
         }
         ov.forceClose(QString::fromLatin1(place_confirm::ids::kPlaceConfirm));   // its 60 s expiry: no input
         QVERIFY(!ov.isOpen(QString::fromLatin1(place_confirm::ids::kPlaceConfirm)));
-        *clock += ov.idlePolicy().retryMs;   // the retry a minute later finds the question's own time not up
+        *clock += ov.idlePolicy().retryMs - 1;   // the last blocked check asked again a minute after it
         ov.idleCheck();
         QVERIFY(prompt(a));
         QVERIFY(spy.isEmpty());
-        *clock += UsbPrompt::kCloseAfterMs - ov.idlePolicy().retryMs - 1;
-        ov.idleCheck();
-        QVERIFY(prompt(a));
-        QVERIFY(spy.isEmpty());
-        *clock += 1;
+        *clock += 1;   // that retry: the question's own five minutes are long over
         ov.idleCheck();
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+    /// A paired phone that proposes a location again and again (60 s on the wall, then 60 s suppressed, ruling 202) cannot keep the USB
+    /// question: it answers "no" at most five minutes plus one retry after the last real input, even when the deadline falls inside a proposal.
+    void aPhoneProposingAgainAndAgainDoesNotHoldTheQuestion() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        *clock += 20 * 1000;
+        key(a, Qt::Key_A);   // the last real input
+        const qint64 last = *clock;
+        constexpr qint64 sec = 1000;
+        const QString id = QString::fromLatin1(place_confirm::ids::kPlaceConfirm);
+        // the proposals: from last + 30 s, 60 s open and 60 s closed, over and over; one of them covers last + 5 minutes
+        const auto openAt = [&](qint64 t) {
+            const qint64 r = t - (last + 30 * sec);
+            return r >= 0 && r % (120 * sec) < 60 * sec;
+        };
+        const auto at = [&](qint64 t) {
+            *clock = t;
+            const bool want = openAt(t);
+            if (want && !ov.isOpen(id)) ov.open(new shell::Overlay(id, shell::level::kModal, &a.win()));
+            if (!want && ov.isOpen(id)) ov.forceClose(id);   // its expiry: no input
+            ov.idleCheck();
+        };
+        const qint64 deadline = last + UsbPrompt::kCloseAfterMs;
+        QVERIFY(openAt(deadline));
+        int opened = 0;
+        for (qint64 t = last + 10 * sec; t <= deadline; t += 10 * sec) {
+            const bool wasOpen = ov.isOpen(id);
+            at(t);
+            if (!wasOpen && ov.isOpen(id)) ++opened;
+            QVERIFY(prompt(a));
+            QVERIFY(spy.isEmpty());
+        }
+        QVERIFY(opened >= 2);   // the question did see the phone's proposals come and go
+        QVERIFY(ov.isOpen(id));   // held at its deadline
+        for (qint64 t = deadline + 10 * sec; spy.isEmpty() && t <= deadline + ov.idlePolicy().retryMs; t += 10 * sec) at(t);
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
     }
     /// Ruling 435: Enter answers on its release, after a fresh press that came a second or more after the card appeared; auto-repeat never

@@ -370,7 +370,7 @@ private slots:
         QTest::addColumn<QString>("part");
         QTest::addColumn<QString>("reason");
         QTest::newRow("content/data") << QStringLiteral("data") << QStringLiteral("regions.read_failed");
-        for (const char* f : {"regions", "events", "cities", "marjas", "display-order", "aliases", "tasbih", "auto-content"})
+        for (const char* f : {"regions", "events", "cities", "marjas", "display-order", "aliases", "countries-ar", "tasbih", "auto-content"})
             QTest::newRow(f) << QStringLiteral("data/%1.json").arg(QLatin1String(f)) << QStringLiteral("data.missing:%1.json").arg(QLatin1String(f));
         QTest::newRow("content/tz") << QStringLiteral("tz") << QStringLiteral("tz.zone_unreadable");
         QTest::newRow("content.pack") << QStringLiteral("content.pack") << QStringLiteral("content.pack_io");

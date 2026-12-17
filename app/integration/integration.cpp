@@ -95,11 +95,9 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         QMutexLocker lock(&d->m);
         return d->owner && d->owner->askingFirewall_;
     });
-    // A USB question held open by the place confirmation gets its five minutes again from the moment that confirmation goes (it may go by
-    // its own 60 s expiry, with no input that would start them again).
-    connect(&host.overlays(), &shell::OverlayManager::closed, this, [this, ov = &host.overlays()](const QString& id) {
-        if (asking_ && id == QLatin1String(place_confirm::ids::kPlaceConfirm)) ov->noteActivity();
-    });
+    // A USB question whose five minutes ran out while the place confirmation held it answers "no" at the manager's first retry after the
+    // confirmation goes (within a minute). Its close is not counted as input: that would let a phone proposing again and again keep the
+    // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
     time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
