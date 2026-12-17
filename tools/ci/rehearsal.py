@@ -679,6 +679,9 @@ def fallback_rule(p):
 # each name decided once. Any failure event in launcher.log fails "launcher: no rollback, rejection or failed step", even when a later attempt
 # went on to confirm the update. A name in neither table also fails it (fail closed, quoted with UNKNOWN_EVENT_MARK).
 # tools/ci/test/test_rehearsal_launcher_events.py extracts every event= from the launcher sources and fails until a new one is put in one table.
+# When the launcher stops writing an event, KEEP its entry and start its reason with LEGACY_MARK ("legacy: no longer written since vX; ..."): the
+# rehearsal installs an older release first, and that base launcher may still write it. The test accepts an unwritten name only when so marked.
+LEGACY_MARK = "legacy:"
 LAUNCHER_FAILURE_EVENTS = {
     "app.failed": "the wall crashed, hung or stopped beating (supervisor.cpp); a restart that later succeeds still hides a crash",
     "app.start_failed": "the wall could not be started at all",

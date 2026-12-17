@@ -23,6 +23,13 @@ try:
     import yaml
 except ImportError:
     yaml = None
+UNDER_CI = bool(os.environ.get("CI"))          # GitHub Actions sets CI=true: there a missing tool fails these tests instead of skipping them
+
+
+class ToolsUnderCI(unittest.TestCase):
+    @unittest.skipUnless(UNDER_CI, "only under CI")
+    def test_the_tools_these_tests_need_are_there(self):
+        self.assertIsNotNone(yaml, "PyYAML is missing under CI: the release.yml tests of this file would not run")
 
 
 def rel(tag, assets=(), draft=False, pre=False):
@@ -1240,7 +1247,7 @@ class Seed(unittest.TestCase):
                 self.assertEqual(f.read(), rh.sha(os.path.join(data, "config.json")))
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class Workflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1462,7 +1469,7 @@ def gh_value(text, ctx):
     return eval(_gh_py(m.group(1), ctx, fns=True), {"__builtins__": {}}, {"fromJSON": json.loads})
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class Nights(unittest.TestCase):
     """Nights in a row, through the real pieces: the marker filter, plan(), finish's outcome and rehearsal.yml's own upload conditions and names."""
 

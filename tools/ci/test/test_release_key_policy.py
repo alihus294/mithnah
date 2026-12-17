@@ -22,6 +22,14 @@ try:
     import yaml
 except ImportError:
     yaml = None
+UNDER_CI = bool(os.environ.get("CI"))          # GitHub Actions sets CI=true: there a missing tool fails these tests instead of skipping them
+
+
+class ToolsUnderCI(unittest.TestCase):
+    @unittest.skipUnless(UNDER_CI, "only under CI")
+    def test_the_tools_these_tests_need_are_there(self):
+        self.assertIsNotNone(yaml, "PyYAML is missing under CI: the release.yml tests of this file would not run")
+        self.assertIsNotNone(shutil.which("pwsh"), "pwsh is missing under CI: the header-step tests of this file would not run")
 
 KEY_A = "1f" * 32          # not test keys (tools/update/test-keys), not all zeros
 KEY_B = "2e" * 32
@@ -51,7 +59,7 @@ def env_for(s, variables):
     return out
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class KeyStep(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -143,7 +151,7 @@ class KeyStep(unittest.TestCase):
                 self.assertNotIn("KEY_FLAGS", exp)
 
 
-@unittest.skipIf(yaml is None or shutil.which("pwsh") is None, "PyYAML or pwsh is not installed")
+@unittest.skipIf((yaml is None or shutil.which("pwsh") is None) and not UNDER_CI, "PyYAML or pwsh is not installed (under CI this fails instead)")
 class HeaderStep(unittest.TestCase):
     def run_step(self, mode, flags, a_hdr, b_hdr, **variables):
         s = step("generated key header")
@@ -180,7 +188,7 @@ class HeaderStep(unittest.TestCase):
         self.assertNotEqual(self.run_step("", "", "", "")[0], 0)
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class Wiring(unittest.TestCase):
     def test_the_overrides_are_repository_variables_of_the_key_step(self):
         env = step("Update public key")["env"]

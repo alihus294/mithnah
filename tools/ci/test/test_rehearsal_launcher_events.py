@@ -22,8 +22,10 @@ CHECK = "launcher: no rollback, rejection or failed step"
 
 
 def launcher_events():
-    """{name: [path:line]} of every event the launcher's C++ sources write. A name built from two pieces (`"event=app." + (x ? "a" : "b")`)
-    is expanded with the string literals that follow it on the same line; a piece with no literal after it is an error."""
+    """{name: [path:line]} of every event the launcher's C++ sources write, read with the rehearsal's own pattern (rh.LAUNCHER_EVENT).
+    A name built from two pieces (`"event=app." + (x ? "a" : "b")`) is expanded with the string literals that follow it on the same line; a
+    piece with no literal after it is an error. So is any `event=` not followed by a lowercase letter (a name from a variable, or uppercase):
+    no launcher line may escape the classification."""
     found = {}
     for root, _dirs, files in os.walk(LAUNCHER):
         for f in sorted(files):
@@ -32,9 +34,12 @@ def launcher_events():
             path = os.path.join(root, f)
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for no, line in enumerate(fh, 1):
-                    for m in re.finditer(r"event=([a-z_][a-z0-9_.]*)", line):
+                    where = "%s:%d" % (os.path.relpath(path, REPO), no)
+                    for m in re.finditer(r"event=", line):
+                        if not re.match(r"[a-z]", line[m.end():m.end() + 1]):
+                            raise AssertionError("%s: `event=` is not followed by a lowercase event name: %s" % (where, line.strip()))
+                    for m in rh.LAUNCHER_EVENT.finditer(line):
                         name = m.group(1)
-                        where = "%s:%d" % (os.path.relpath(path, REPO), no)
                         if name.endswith("."):
                             tails = re.findall(r'"([a-z_][a-z0-9_]*)"', line[m.end():])
                             if not tails:
@@ -44,6 +49,11 @@ def launcher_events():
                         else:
                             found.setdefault(name, []).append(where)
     return found
+
+
+def is_legacy(name):
+    why = rh.LAUNCHER_FAILURE_EVENTS.get(name) or rh.LAUNCHER_BENIGN_EVENTS.get(name) or ""
+    return why.startswith(rh.LEGACY_MARK)
 
 
 def check(res):
@@ -64,16 +74,23 @@ GOOD_APP = """2026-12-19T21:36:30.000Z WARN  update event=update.check by=auto i
 2026-12-19T23:11:03.500Z WARN  update armed 1.0.1 (window): exit 75
 """
 
-# The whole launcher.log of the v1.0.1 rehearsal (scratchpad reh-1.0.1.log lines 297-303, the runner's timestamp prefix removed), with the
-# two app lines that evidence quoted for the same run (lines 282 and 292).
+# The full launcher.log of the v1.0.1 rehearsal, run 50178688125, copied verbatim from the run artifact rehearsal-v1.0.1-ok (logs/launcher.log),
+# CRLF line ends included (the launcher writes them on Windows). The order check quotes 7 of its 13 lines; the other 6 (update.space, journal x3,
+# stop, launcher.exit) are benign. The app lines are the two that the same run's evidence quoted.
 REAL_1_0_1_LAUNCHER = """2026-12-18T02:01:08.919 event=launcher.start splash_painted_ms=544
 2026-12-18T02:01:08.932 event=app.started trial=0
 2026-12-18T02:02:09.910 event=app.apply_update
 2026-12-18T02:02:09.925 event=update.staged version=1.0.1 armed=1
+2026-12-18T02:02:09.925 event=update.space need=87935238 free=82701168640
+2026-12-18T02:02:09.925 event=journal phase=build version=1.0.1 attempts=1
+2026-12-18T02:02:14.955 event=journal phase=swap version=1.0.1 attempts=1
+2026-12-18T02:02:14.971 event=journal phase=trial version=1.0.1 attempts=1
 2026-12-18T02:02:15.002 event=app.started trial=1
 2026-12-18T02:02:15.104 event=update.confirmed version=1.0.1
 2026-12-18T02:02:15.121 event=trial.confirmed
-"""
+2026-12-18T02:02:16.472 event=stop
+2026-12-18T02:02:16.472 event=launcher.exit code=0
+""".replace("\n", "\r\n")
 REAL_1_0_1_APP = """2026-12-17T23:01:11.350Z WARN  update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=delta
 2026-12-17T23:02:09.865Z WARN  update armed 1.0.1 (window): exit 75
 """
@@ -92,9 +109,12 @@ class Classification(unittest.TestCase):
         self.assertEqual(missing, {}, "classify each new launcher event in tools/ci/rehearsal.py as failure or benign")
 
     def test_every_classified_event_is_written_by_the_launcher(self):
+        # A name the launcher stopped writing stays classified, marked legacy: an older base launcher in the rehearsal may still write it.
         ev = launcher_events()
-        stale = sorted(n for n in list(rh.LAUNCHER_FAILURE_EVENTS) + list(rh.LAUNCHER_BENIGN_EVENTS) if n not in ev)
-        self.assertEqual(stale, [], "these names are classified but no launcher source writes them")
+        stale = sorted(n for n in list(rh.LAUNCHER_FAILURE_EVENTS) + list(rh.LAUNCHER_BENIGN_EVENTS) if n not in ev and not is_legacy(n))
+        self.assertEqual(stale, [], "these names are classified but no launcher source writes them: mark them %r or remove them" % rh.LEGACY_MARK)
+        wrongly = sorted(n for n in ev if is_legacy(n))
+        self.assertEqual(wrongly, [], "these names are marked legacy but the launcher still writes them")
 
     def test_no_event_is_both_and_every_one_has_a_reason(self):
         self.assertEqual(set(rh.LAUNCHER_FAILURE_EVENTS) & set(rh.LAUNCHER_BENIGN_EVENTS), set())

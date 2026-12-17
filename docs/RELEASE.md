@@ -30,12 +30,16 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 3. **Repository variables** (Settings, Secrets and variables, Variables). The release stops with an error when a required one is wrong:
    - `MITHNAH_UPDATE_PUBKEY_A`: the production public key, 64 lowercase hex characters (the `.pub` file from `tools/update/keygen.py`).
      Required. Test keys committed in the repository are refused (`tools/ci/check_release_keys.py`).
-   - `MITHNAH_UPDATE_PUBKEY_B`: the second (reserve) public key. Optional.
+   - `MITHNAH_UPDATE_PUBKEY_B`: the second (reserve) public key, 64 lowercase hex characters, different from A. Required (ruling 440): it is the
+     only way to update the installed screens if key A is lost or leaked.
    - `MITHNAH_UPDATE_FEED_URL`: `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. Required.
    - `MITHNAH_REGION_PROFILE`: the region profile id (a file in `content/profiles/`). Default `ahsa`. A place still marked `"proposed": true`
      in the profile stops the release.
    - `MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true`: lets a release be built with no update key. Such a release can **never** accept an update. Do not set it
      for a real release.
+   - `MITHNAH_RELEASE_SINGLE_KEY=true`: lets a release be built with key A only (B unset). If A is lost or leaked, such installs can never be updated
+     again. Do not set it for a real release. Each override must be exactly lowercase `true` and prints a warning in the release log
+     (`docs/KEYS-PROCEDURE.md` section 6).
 4. **No code signing certificate yet.** Windows SmartScreen shows an "unknown publisher" warning on first install (see
    `docs/SIGNPATH-APPLICATION.md`). `docs/FOR-MOSQUE-OPERATORS.md` explains the two buttons to the operator.
 
