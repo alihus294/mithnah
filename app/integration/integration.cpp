@@ -397,10 +397,12 @@ void Integration::askAboutUsb(bool marker, const QString& package, const QString
     shell::FeatureHost* h = host_;
     if (!h) return;
     if (marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), strings::usbResetBody(), [this] { resetPinFromUsb(); }};
+        questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
     }
     if (!package.isEmpty() && updates_) {
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), strings::usbUpdateBody(), [this, package] {
+        // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
+        const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package] {
                                    if (!updates_) return;
                                    usbStaging_ = true;
                                    updates_->stageFromUsb(package);
@@ -438,7 +440,7 @@ void Integration::askNext() {
         QTimer::singleShot(0, this, [this] { askNext(); });
         return;
     }
-    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body, &h->window);
+    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body ? q.body() : QString(), &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;

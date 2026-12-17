@@ -361,6 +361,18 @@ update::VerifyContext UpdateController::verifyContext() const {
     return ctx;
 }
 
+bool insidePrayerWindow(const update::QuietInputs& in) {
+    for (const common::UtcMs p : in.prayers)
+        if (in.now.ms >= p.ms - update::kBeforePrayerMs && in.now.ms <= p.ms + update::kAfterPrayerMs) return true;
+    return false;
+}
+
+bool UpdateController::insidePrayerWindowNow() const {
+    if (!d_.quietNow) return false;
+    const auto in = d_.quietNow();
+    return in && insidePrayerWindow(*in);
+}
+
 std::optional<std::int64_t> UpdateController::tonight() const {
     if (!d_.quietNow) return std::nullopt;
     const auto in = d_.quietNow();

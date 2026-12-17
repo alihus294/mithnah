@@ -18,7 +18,9 @@ QString usbNo();
 /// Under the question (rulings 373, 374): it closes by itself after `minutes` without a key or mouse input, and the answer is then "no".
 QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);
-QString usbUpdateBody();
+/// Ruling 231b: outside a prayer window the update is applied in a quiet moment and the screen is back in about a minute; inside one
+/// (update_controller.h insidePrayerWindow: 10 minutes before to 30 after a prayer) it waits until after the prayer.
+QString usbUpdateBody(bool insidePrayerWindow = false);
 QString usbResetTitle();
 QString usbResetBody();
 QString resetDoneTitle();

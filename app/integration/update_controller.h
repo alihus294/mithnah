@@ -67,6 +67,10 @@ struct UpdateDeps {
     std::function<void(std::function<void()> work)> runAsync;
 };
 
+/// Ruling 231b: `in.now` lies inside a prayer window exactly as rule 2 of core/update/quiet_time.h counts it (from kBeforePrayerMs before to
+/// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
+bool insidePrayerWindow(const update::QuietInputs& in);
+
 class UpdateController final : public settings::UpdateBackend {
     Q_OBJECT
 public:
@@ -99,6 +103,9 @@ public:
     update::VerifyContext verifyContext() const;
     /// Something is staged and waits for a quiet moment.
     bool staged() const { return stagedVersion_.has_value(); }
+    /// Ruling 231b: the wall's time now is inside a prayer window (insidePrayerWindow); an update confirmed now waits until after the prayer.
+    /// False without a time source.
+    bool insidePrayerWindowNow() const;
 
 private:
     /// What the worker found; handled on the UI thread.

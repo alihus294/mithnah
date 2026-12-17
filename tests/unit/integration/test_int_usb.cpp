@@ -8,9 +8,11 @@
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
+#include "integration/strings_ar.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
 #include "shell/overlay_manager.h"
+#include "wall/prayer_instants.h"
 #include "../update/update_test_support.h"
 
 using namespace mithnah;
@@ -339,6 +341,50 @@ private slots:
         }
         QCOMPARE(stickFiles(stick.path()), before);
         QCOMPARE(a.exits, std::vector<int>());   // staged, armed only at a quiet moment under the launcher
+    }
+    /// Ruling 231b: inside a prayer window (10 minutes before to 30 after a prayer, the rule the update waits by) the question says the update
+    /// comes after the prayer; outside it keeps «بعد دقيقة تقريبًا». Both sides of both edges of dhuhr's window, a minute away from each edge.
+    void theUpdateTextFollowsThePrayerWindow_data() {
+        QTest::addColumn<qint64>("fromDhuhrMs");
+        QTest::addColumn<bool>("inside");
+        constexpr qint64 min = 60 * 1000;
+        QTest::newRow("11 minutes before dhuhr") << -11 * min << false;
+        QTest::newRow("9 minutes before dhuhr") << -9 * min << true;
+        QTest::newRow("29 minutes after dhuhr") << 29 * min << true;
+        QTest::newRow("31 minutes after dhuhr") << 31 * min << false;
+    }
+    void theUpdateTextFollowsThePrayerWindow() {
+        QFETCH(qint64, fromDhuhrMs);
+        QFETCH(bool, inside);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        // the wall's own dhuhr on the test's day, read from a first start
+        std::int64_t dhuhr = 0;
+        {
+            Sticks none;
+            App first(full_.path(), data.path(), options(none));
+            QVERIFY(first.settled());
+            const auto day = wall::prayerDayFor(first.rt->config().config(), first.wall().data(), common::CivilDate{2026, 12, 12}).day;
+            QVERIFY(day);
+            dhuhr = day->dhuhr.ms;
+        }
+        const QByteArray exe("new mithnah.exe");
+        const QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), exe)});
+        update::test::writePackage(stick.filePath(QStringLiteral("mithnah-99.0.0.mup")), m, {{QStringLiteral("app/mithnah.exe"), exe}});
+        Sticks s;
+        App::Options o = options(s);
+        o.now = dhuhr + fromDhuhrMs;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->updates()->insidePrayerWindowNow(), inside);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(inside));
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد الصلاة")), inside);
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("بعد دقيقة تقريبًا")), !inside);
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
     }
 };
 
