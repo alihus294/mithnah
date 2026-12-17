@@ -12,6 +12,8 @@ import time
 
 from wsraw import Host, frame, msg, wait_until
 
+PINGS_DEADLINE_S = 25.0  # a non-reader's own deadline: inside the 30 s the run waits for the first ping, before the victim is revoked
+
 
 def flood(h, run, rnd):
     problems = []
@@ -102,16 +104,52 @@ def flood(h, run, rnd):
             w.recv()
         w.reset()
 
-    @quiet
-    def pings(i):  # authenticated, never reads
-        w = knock("127.8.0.%d" % (i + 1), frame(1, msg("auth.resume", {"deviceToken": victim_token})), rcvbuf=4096, timeout=3)
+    ping_why = {}  # why a non-reader's try did not get in (ruling 364): reported when the flood did not get in
+
+    def why(reason):
+        with lock:
+            ping_why[reason] = ping_why.get(reason, 0) + 1
+
+    def pings(i):  # authenticated (auth.ok read), then never reads again
+        """Ruling 364: before, each non-reader had ONE connection after its knock; when the server closed it before the first send (pre-auth
+        eviction under the flood, or the victim's token resumed elsewhere), the thread ended with pings 0 and the run failed after the 30 s
+        wait. Now it comes back until it is in: enough tries, a growing random pause, a deadline of its own inside that wait, and the
+        reason of every failed try is kept for the report. Once a ping went out, a later close ends it, as before."""
+        deadline = time.time() + PINGS_DEADLINE_S
         data = frame(9, "x" * 125) * 100
-        try:
-            while not stop.is_set():
-                w.send(data)
-                did("pings")
-        finally:
-            w.reset()
+        attempt = 0
+        while not stop.is_set() and time.time() < deadline:
+            did("knocks")
+            sent = False
+            w = None
+            try:
+                w = h.ws("127.8.0.%d" % (i + 1), rcvbuf=4096, timeout=3)
+                w.send(frame(1, msg("auth.resume", {"deviceToken": victim_token})))
+                r = w.recv()
+                if r is None or r.get("type") != "auth.ok":
+                    code = r and r.get("type") == "error" and r["payload"].get("code")
+                    why("auth reply %s" % (code or (r and r.get("type")) or "none (close %s)" % w.code))
+                    if code == "auth_failed":
+                        return  # the victim was revoked: its token will never get in again
+                    raise ConnectionError("not let in")
+                while not stop.is_set():
+                    w.send(data)
+                    sent = True
+                    did("pings")
+                return
+            except (OSError, ValueError) as e:
+                if sent:
+                    return  # in, pinged, then cut off (replaced, or a non-reader the server let go): that is the server's right
+                if not isinstance(e, ConnectionError) or str(e) != "not let in":
+                    why(type(e).__name__)
+            finally:
+                if w is not None:
+                    try:
+                        w.reset()
+                    except OSError:
+                        pass
+            attempt += 1
+            time.sleep(0.02 + 0.02 * min(attempt, 20) * rnd.random())
 
     @quiet
     def served(i):  # asks for the page and leaves without reading it
@@ -164,7 +202,7 @@ def flood(h, run, rnd):
     if any(t.is_alive() for t in threads) or phone.is_alive():
         problems.append("a client thread hangs")
     if tally["auth"] < 120 or tally["garbage"] < 120 or not tally["pings"]:
-        problems.append("the flood did not get in: %s" % tally)
+        problems.append("the flood did not get in: %s; non-reader tries that did not get in: %s" % (tally, ping_why or "none"))
     if len(answers) < 5 or any(a not in ("ack", "state.snapshot") for a in answers):
         problems.append("the working phone got %s" % answers[-3:])
     victim.close()

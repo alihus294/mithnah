@@ -1,14 +1,15 @@
 # Mithnah CI (work orders 1A, F-A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on
 # push with a paths filter. EXTEND the filter when a new top-level build input appears.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
-#                 ctest under TZ=UTC / Asia/Baghdad / America/New_York
+#                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
 #   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone
 #   goldens:      the golden-image suites (tests/visual/*, test_*_golden) INSIDE the repo's docker image (tools/env/Dockerfile) with MITHNAH_GOLDENS=1 -
 #                 the comparison is exact and the suites skip silently on a bare runner, so the step FAILS on any skip (tools/ci/goldens.sh)
 #   content:      pip install --require-hashes (tools/content/requirements.txt), content validate (+ auto-content ids, glyph gate) / migrate --check / pack
 #                 round-trip + tests/content, glyph coverage with both cmap engines, tests/data (npm ci in tools/golden), protocol schema check; uploads the pack report
 #   pack-windows: a FRESH Windows clone packs the decks and must reproduce Linux's pack SHA-256 (line endings: .gitattributes)
-#   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, MinGW no-libm check
+#   windows:      Qt 5.15.2 win32_mingw81 + MinGW 8.1 (32-bit) -> build with the W2 flags (compile lines + PE headers), full ctest, test_remote_flood
+#                 repeated 30 times (ruling 364), MinGW no-libm check
 #                 (+ negative control), PBKDF2 timing, content pack, tools/ci/stage.ps1 (windeployqt + prune + content/data + content/tz + licence
 #                 notices; the SAME script release.yml runs) and tools/ci/check_stage.py on the staged tree (fails when a file the app needs is missing),
 #                 font-engine probe in the staged tree, W1 against Qt's PUBLISHED archive hashes, W3 PE audit, NSIS installer, install + footprint
@@ -161,6 +162,11 @@ jobs:
         run: ctest --test-dir build -N | grep -E 'test_config_profiles' || { echo "::error::test_config_profiles is not registered"; exit 1; }
       - name: ctest (Release) under TZ=UTC, Asia/Baghdad, America/New_York
         run: tools/ci/ctest-tz.sh build
+      # Ruling 364: test_remote_flood failed three times on Linux with one signature (the non-readers never got in, pings: 0); the test was
+      # hardened, and this repeat stays as its evidence. One pass is about 5 s here, so 30 passes stay well under 5 minutes.
+      - name: 'test_remote_flood repeated - ctest --repeat until-fail:30 (ruling 364)'
+        timeout-minutes: 8
+        run: ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure
 
       - name: No platform libm in core/prayer (GNU nm on the ELF archives) + negative control
         run: bash tools/ci/nolibm_check.sh build
@@ -502,6 +508,19 @@ jobs:
         run: |
           Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
 
+      # Ruling 364: the hardened test_remote_flood, repeated as its standing evidence. One pass is about 7 s on this runner, so 30 passes are
+      # about 3.5 minutes. Like the ctest step it must not hide the later steps: the job's last steps fail it.
+      - name: 'test_remote_flood repeated - ctest --repeat until-fail:30 (ruling 364)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: flood_repeat
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build -R '^test_remote_flood$' --repeat until-fail:30 --output-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Collect smoke-test outputs
         if: always()
         shell: pwsh
@@ -828,6 +847,11 @@ jobs:
         if: ${{ !cancelled() && steps.ctest.outcome != 'success' }}
         shell: pwsh
         run: throw "ctest did not pass (${{ steps.ctest.outcome }}); see the ctest step above"
+
+      - name: The repeated test_remote_flood step of this run must have passed (ruling 364)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.flood_repeat.outcome != 'success' }}
+        shell: pwsh
+        run: throw 'test_remote_flood failed within 30 repeats (or did not run); see the repeated test_remote_flood step above'
 
   keyed-release-config:
     # Ruling 318: the configuration release.yml builds (production update key(s) and the feed URL compiled in) never ran in this workflow, so
