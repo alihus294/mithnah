@@ -37,4 +37,10 @@ carry no query string (the server answers a query string with 400). Size: about 
   «أكّد الموقع على الشاشة» (`#wall-box`) and says nothing was changed; only `location.decided` ends it (`confirmed`: «تم تغيير الموقع», `declined`, `expired`,
   `replaced`, `failed`: each with its own sentence). `ack {outcome:"suppressed"}` (a decline less than a minute ago) says to try again later. Waits are counted, so a
   `replaced` for an earlier proposal of this phone does not hide the box of the newer one; a 75 s timer clears a wait whose answer never came. `location.setCity` is unchanged.
+- City commands and `busy` (plan 3 of 1.0.2, ruling 473): the wall reads its city list in the background, and until it is ready `location.searchCities`,
+  `location.setCity` and `location.setCoords` answer `busy` with `retryAfterSec` and no `reason`. Only for that answer the page asks again by itself,
+  after the wall's own wait clamped to 1-10 s, with a neutral toast «جارٍ تجهيز قائمة المدن…» that stays until the answer and the control shown busy
+  (`aria-busy`); at most 5 sends in all, then the usual red error. One run at a time: the same command again does nothing, another city command or
+  a new search text replaces it, leaving the location screen or a dropped connection ends it (nothing is sent after reconnecting). `busy` with a
+  `reason` (`restarting`) or without `retryAfterSec` is not retried. No protocol change. Tests: `tests/e2e/specs/city-busy.spec.mjs` (mock only).
 - No geolocation, no wake lock, no `fetch`/XHR, no inline script. ES2015 only (no `?.`, `??`, `async`, modules) so older phone browsers work.

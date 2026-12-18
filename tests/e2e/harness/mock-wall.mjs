@@ -291,6 +291,23 @@ export class MockWall {
 
   _error(c, re, code, messageAr, extra = {}) { this._send(c, 'error', { code, messageAr, ...extra }, re); }
 
+  /**
+   * Test hook: while `this.cityBusy.left` > 0 the three city commands answer `busy`, as the wall does while it reads its city list in the
+   * background (plan 3 of 1.0.2). `cityBusy = { left, retryAfterSec, reason }`: retryAfterSec undefined sends none, reason undefined none.
+   * Counts every busy answer in `cityBusySent`. Returns true when it answered.
+   */
+  _cityListBusy(c, m) {
+    const b = this.cityBusy;
+    if (!b || b.left <= 0) return false;
+    b.left--;
+    this.cityBusySent = (this.cityBusySent || 0) + 1;
+    const extra = {};
+    if (b.retryAfterSec !== undefined) extra.retryAfterSec = b.retryAfterSec;
+    if (b.reason !== undefined) extra.reason = b.reason;
+    this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', extra);
+    return true;
+  }
+
   _failure(ip) {
     const f = this.ipFailures.get(ip) || { n: 0, until: 0 };
     f.n++;
@@ -554,11 +571,13 @@ export class MockWall {
         T._apply(c, m, 'dashboard', () => { T.hijri = { ...T.hijri, correction: p.delta }; });
       },
       'location.searchCities'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const q = fold(p.query);
         const items = CITIES.filter((x) => fold(x.nameAr).includes(q) || x.nameEn.toLowerCase().includes(p.query.toLowerCase())).slice(0, p.limit);
         T._send(c, 'location.cities', { items }, m.id);
       },
       'location.setCity'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const city = CITIES.find((x) => x.cityId === p.cityId);
         if (!city) return T._error(c, m.id, 'not_found', 'المدينة غير موجودة');
         const km = distanceKm(T.location, city);
@@ -566,6 +585,7 @@ export class MockWall {
         T._apply(c, m, 'dashboard', () => { T.location = { nameAr: city.nameAr, lat: city.lat, lng: city.lng, cityId: city.cityId }; });
       },
       'location.setCoords'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const km = distanceKm(T.location, p);
         if (km > 50 && !p.confirmFar) return T._error(c, m.id, 'confirm_required', `الموقع الجديد يبعد ${arDigits(Math.round(km))} كم — هل أنت متأكد؟`, { distanceKm: Math.round(km * 10) / 10 });
         // never saved by the phone alone: the wall asks first (README 4.4)

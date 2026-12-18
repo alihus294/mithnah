@@ -349,14 +349,21 @@ private slots:
         seedConfig(data.path());
         App a(full_.path(), data.path());
         QVERIFY(phoneOf(a));
+        // The exact point of a row of content/data/cities.json (Najaf, id 98860: 32.02594, 44.34625, Asia/Baghdad), set before any phone is
+        // on its way, so the test never depends on where the build region's default point is.
+        constexpr int kNajaf = 98860;
+        QVERIFY(a.rt->config().update([](config::Config& c) {
+            c.location.lat = 32.02594;
+            c.location.lng = 44.34625;
+            c.zone = QStringLiteral("Asia/Baghdad");
+        }).ok());
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
         const config::Location at = a.rt->config().config().location;
-        const std::optional<int> city = a.integration->phone()->cities().cityAt(at.lat, at.lng);
-        if (!city) QSKIP("the build region's point is not a row of the city list: cityId stays null before and after");
+        QCOMPARE(a.integration->phone()->cities().cityAt(at.lat, at.lng).value_or(0), kNajaf);
         const auto cityOnPhone = [&] { return phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")).toInt(-1); };
-        QTRY_COMPARE(cityOnPhone(), *city);   // no config change, no tick: only the list becoming ready can have sent it
+        QTRY_COMPARE(cityOnPhone(), kNajaf);   // no further config change, no tick: only the list becoming ready can have sent it
         const int pushes = phone.received(QStringLiteral("state.dashboard"));
         QTest::qWait(300);
         QCOMPARE(phone.received(QStringLiteral("state.dashboard")), pushes);   // once, not a stream
