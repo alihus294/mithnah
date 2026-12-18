@@ -11,8 +11,23 @@ import unicodedata
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SRC_CONTENT = REPO / "src" / "main" / "shia-content"
+# The old Electron app's content, frozen in tests/fixtures/legacy-src (a byte-for-byte copy, hashed in its MANIFEST.sha256; see its README.md).
+# The rebuild never reads the Electron-era src/ tree: deleting it must not change anything here.
+LEGACY_SRC = REPO / "tests" / "fixtures" / "legacy-src"
+SRC_CONTENT = LEGACY_SRC / "main" / "shia-content"
 SRC_DATA = SRC_CONTENT / "data"
+LEGACY_DECK_COUNT = 542   # data/*.json; the 12 ziyarah + 6 taqib decks come from ziyarat.js / taqibat.js
+
+
+def require_legacy_fixture():
+    """A missing or short fixture FAILS (never a skip, never an empty corpus that happens to pass)."""
+    n = len(list(SRC_DATA.glob("*.json"))) if SRC_DATA.is_dir() else 0
+    if n != LEGACY_DECK_COUNT:
+        raise SystemExit("legacy fixture incomplete: %s holds %d decks, expected %d (tests/fixtures/legacy-src/README.md)"
+                         % (SRC_DATA, n, LEGACY_DECK_COUNT))
+    for js in ("ziyarat.js", "taqibat.js"):
+        if not (SRC_CONTENT / js).is_file():
+            raise SystemExit("legacy fixture incomplete: %s is missing" % (SRC_CONTENT / js))
 DECKS_DIR = REPO / "content" / "decks"
 REVIEW_DIR = REPO / "content" / "review"
 SCHEMA_PATH = REPO / "content" / "schema" / "deck.schema.json"
@@ -29,6 +44,27 @@ DIGITS = frozenset(
     + [chr(c) for c in range(0x06F0, 0x06FA)]
     + list("0123456789")
 )
+
+
+MAX_DECK_ID = 80
+CUSTOM_PREFIX = "custom-"   # reserved by the phone protocol for operator-added custom decks (remote-protocol.schema.json DeckKindIdRule)
+
+
+def deck_id_problem(did):
+    """-> None when `did` is acceptable, else why not. At least as strict as the device's reader (core/content/pack_reader.cpp validId: at most
+    80 characters, [A-Za-z0-9-], no leading or trailing '-': ONE bad record fails the open of the WHOLE pack) and the protocol's DeckId, plus the
+    'custom-' prefix the protocol reserves. content/schema/deck.schema.json carries the same rule (lowercase subset); tests/content keep them equal."""
+    if not isinstance(did, str) or not did:
+        return "id is not a non-empty string"
+    if len(did) > MAX_DECK_ID:
+        return "id has %d characters, at most %d (the pack reader refuses the whole pack)" % (len(did), MAX_DECK_ID)
+    if not all(c.isascii() and (c.isalnum() or c == "-") for c in did):
+        return "id has a character outside [A-Za-z0-9-] (the pack reader refuses the whole pack)"
+    if did[0] == "-" or did[-1] == "-":
+        return "id starts or ends with '-' (the pack reader refuses the whole pack)"
+    if did.startswith(CUSTOM_PREFIX):
+        return "id starts with '%s', reserved for custom decks by the phone protocol" % CUSTOM_PREFIX
+    return None
 
 
 def dump_deck(deck):

@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           n="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId -q 'length')" || { echo "::error::could not ask GitHub for the ci.yml runs of $GITHUB_SHA"; exit 1; }
-          if [ "$n" = 0 ]; then echo "::error title=release::no successful ci.yml run for $GITHUB_SHA: this commit was not verified on the Windows runner, so it is not released. Let ci.yml go green on it (push it to a branch, or re-run) and push the tag again."; exit 1; fi
+          if [ "$n" = 0 ]; then echo "::error title=release::no successful ci.yml run for $GITHUB_SHA: this commit was not verified on the Windows runner, so it is not released. Re-run the ci run for this SHA (Actions > ci > the run of this commit > Re-run all jobs), wait for it to go green, and push the tag again."; exit 1; fi
           echo "ci.yml was green for $GITHUB_SHA"
 
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)

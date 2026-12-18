@@ -1,5 +1,7 @@
-# Mithnah CI (work orders 1A, F-A). Branch `rebuild` only; workflow_dispatch works only for workflows on the default branch, so this triggers on
-# push with a paths filter. EXTEND the filter when a new top-level build input appears.
+# Mithnah CI (work orders 1A, F-A). Branch `rebuild` only. It triggers on EVERY push to `rebuild`, with NO paths filter (ruling 422): release.yml
+# requires a successful ci.yml run for the exact SHA a tag points at, so any SHA that can be tagged (a docs-only or card-only commit included, the
+# card is a release asset) must get a run. tools/ci/test/test_ci_triggers.py fails if a `paths:` / `paths-ignore:` filter comes back on the push
+# trigger. workflow_dispatch works only for workflows on the default branch, so a tag push cannot be answered by a dispatch: do not rely on it.
 #   linux:        Qt 5.15.2 gcc_64 -> hygiene greps (tools/ci/hygiene.sh, self-tested), tool self-tests (coldstart.ps1 under pwsh), configure, build,
 #                 ctest under TZ=UTC / Asia/Baghdad / America/New_York, test_remote_flood repeated 30 times (ruling 364)
 #   linux-asan:   ASan + UBSan build and the full ctest, one job per time zone; test_remote_flood repeated 5 times (ruling 376)
@@ -43,27 +45,6 @@ name: ci
 on:
   push:
     branches: [rebuild]
-    paths:
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - 'core/**'
-      - 'app/**'
-      - 'launcher/**'
-      - 'tests/**'
-      - 'content/**'
-      - 'remote/**'
-      - 'tools/content/**'
-      - 'tools/golden/**'
-      - 'tools/protocol/**'
-      - 'tools/env/**'
-      - 'tools/pe-audit/**'
-      - 'tools/ci/**'
-      - 'tools/update/**'
-      - 'packaging/nsis/**'
-      - 'packaging/licenses/**'
-      - 'spikes/env/Dockerfile.wine'
-      - '.gitattributes'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:
@@ -71,7 +52,10 @@ permissions:
   actions: read   # the wine-installer job downloads the previous successful run's installer
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ruling 436: a run on `rebuild` is never cancelled or replaced by a later push, so every SHA on rebuild ends with a result (release.yml needs it
+  # for the tagged SHA). Pending runs in one group replace each other, and cancel-in-progress=false would not stop that, so on `rebuild` the
+  # group is the SHA: no other push shares it (cancel-in-progress then only affects a re-run of the very same SHA). Other refs keep one group per ref.
+  group: ci-${{ github.ref == 'refs/heads/rebuild' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -86,6 +70,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
@@ -184,6 +173,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       # Same system libraries as tools/env/Dockerfile (the official Qt 5.15.2 gcc_64 build needs them at runtime).
       - name: System packages
         run: |
@@ -233,6 +227,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       - name: System packages
         run: |
           sudo apt-get update
@@ -297,6 +296,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
 
       - name: 'Build the mithnah-qt-dev image (tools/env/Dockerfile - Ubuntu 22.04, gcc 11, official Qt 5.15.2 gcc_64)'
         run: docker build -t mithnah-qt-dev tools/env
@@ -318,6 +322,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
@@ -422,6 +431,11 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: 'Delete the Electron-era trees src/ and build-output/ (ruling 422) - nothing below may read them, so a path built from joined strings fails here'
+        shell: bash
+        run: |
+          rm -rf src build-output
+          test ! -e src && test ! -e build-output
       - name: Install Qt 5.15.2 win32_mingw81 + MinGW 8.1.0 (32-bit)
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:

@@ -75,6 +75,10 @@ def build_pack(directory):
         deck = json.loads(raw.decode("utf-8"))
         entries.append((deck["id"], deck, raw))
     entries.sort(key=lambda e: e[0])
+    for did, _deck, _raw in entries:
+        problem = D.deck_id_problem(did)
+        if problem:
+            raise ValueError("deck %r: %s" % (did, problem))
     ids = [e[0] for e in entries]
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate deck ids")

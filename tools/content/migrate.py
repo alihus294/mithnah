@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One-time (but idempotent) migration of the legacy Mithnah decks to content/decks/*.json.
 
-Inputs (never modified):
+Inputs (never modified; read from the frozen copy tests/fixtures/legacy-src/main/..., NOT from the Electron-era src/ tree; the
+paths below are the provenance names recorded in the decks, the tag legacy-electron holds them):
   src/main/shia-content/data/*.json   542 dua decks
   src/main/shia-content/ziyarat.js    12 ziyarah decks   (evaluated with node)
   src/main/shia-content/taqibat.js     6 taqib decks     (evaluated with node)
@@ -66,6 +67,7 @@ def load_js_decks():
 
 def load_sources():
     """-> list of (category, id, origin_path, deck dict), sorted by (category order, id)."""
+    D.require_legacy_fixture()
     items = []
     for p in D.deck_files(D.SRC_DATA):
         deck = D.load_deck(p)

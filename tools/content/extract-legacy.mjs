@@ -5,7 +5,9 @@
 //   node tools/content/extract-legacy.mjs --check  re-extract in memory, compare with the committed files, exit 1 on any difference
 //
 // Nothing is corrected here: values, order and wording (including known-wrong descriptions) are copied as they are.
-// Exported values are read by require()-ing the unmodified old modules (src/ is never edited). Values the old
+// Exported values are read by require()-ing the unmodified old modules, which are read from the frozen copy
+// tests/fixtures/legacy-src (byte for byte what the tag legacy-electron has under src/; the Electron-era src/ tree itself is never read).
+// The `path` strings recorded in the output ("src/main/...") are provenance names, not paths this script opens. Values the old
 // modules keep private (REGION_PRIORITY, LEGACY_ORDER, DUA_ID_ALIASES, the 16 settings presets) are read from the
 // source text by locating the `const NAME = <literal>` and evaluating only that literal in an empty vm context.
 //
@@ -21,7 +23,8 @@ import crypto from 'node:crypto';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '..', '..');
-const OLD = path.join(REPO, 'src', 'main');
+const LEGACY = path.join(REPO, 'tests', 'fixtures', 'legacy-src');
+const OLD = path.join(LEGACY, 'main');
 const OUT = path.join(REPO, 'content', 'data');
 const PLACES_OUT = path.join(HERE, 'legacy-places.json');
 const require = createRequire(import.meta.url);
@@ -41,7 +44,8 @@ if (adhanPkg.version !== '4.4.3') throw new Error(`adhan ${adhanPkg.version} fou
 }
 
 // ---- helpers ----------------------------------------------------------------------------------
-const rd = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
+// rel is a provenance name ("src/main/x.js"); the bytes come from the frozen copy ("main/x.js" under LEGACY). A missing file throws (hard requirement).
+const rd = (rel) => fs.readFileSync(path.join(LEGACY, rel.replace(/^src\//, '')), 'utf8');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
