@@ -1,0 +1,21 @@
+{
+  "note": "هاتف: a key that is not named is never read",
+  "methods": [
+    {
+      "id": "A",
+      "en": "Phone method",
+      "ar": "طريقة الهاتف",
+      "description": "هاتف: an English description key is not named either"
+    },
+    {
+      "id": "B",
+      "ar": "طريقة الجوال"
+    }
+  ],
+  "madhabs": [
+    {
+      "id": "C",
+      "ar": "مذهب الهاتف"
+    }
+  ]
+}
