@@ -318,6 +318,16 @@ private slots:
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         QVERIFY(a.rt->config().update([](config::Config& c) { c.mosqueName = QStringLiteral("حسينية الزهراء"); }).ok());
         QTRY_COMPARE(phone.dashboard().value(QStringLiteral("mosque")).toObject().value(QStringLiteral("nameAr")).toString(), QStringLiteral("حسينية الزهراء"));
+        // The city list is read in the background from the pairing on. When it is ready location.cityId changes from null to the city's id
+        // (when the wall's point is a city) and that is pushed once, at that moment (PhoneRemote's onReady). Count the quiet minutes after it,
+        // or a slow machine would finish the read inside them.
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
+        const config::Location at = a.rt->config().config().location;
+        const std::optional<int> city = a.integration->phone()->cities().cityAt(at.lat, at.lng);
+        if (city) {
+            QTRY_COMPARE(phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")).toInt(-1), *city);
+        }
+        QTest::qWait(200);
         const int before = phone.received(QStringLiteral("state.dashboard"));
         for (int i = 0; i < 5; ++i) {   // five quiet minutes: the phone counts by itself
             a.clock.advanceMs(60000);
@@ -329,6 +339,27 @@ private slots:
         a.wall().tick();
         QTRY_COMPARE(phone.received(QStringLiteral("state.dashboard")), before + 1);
         QVERIFY(phone.dashboard().value(QStringLiteral("hijri")).toObject().value(QStringLiteral("nightOf")).toBool());
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
+    /// Plan 3 of 1.0.2: the city list is read after the phone is on its way, so the dashboard's location.cityId is null at first and becomes the
+    /// city's id when the list is ready. Nothing else is done to the wall: the phone must get that on its own, and get it once.
+    void theDashboardGainsItsCityWhenTheListIsReadAndIsPushedOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
+        const config::Location at = a.rt->config().config().location;
+        const std::optional<int> city = a.integration->phone()->cities().cityAt(at.lat, at.lng);
+        if (!city) QSKIP("the build region's point is not a row of the city list: cityId stays null before and after");
+        const auto cityOnPhone = [&] { return phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")).toInt(-1); };
+        QTRY_COMPARE(cityOnPhone(), *city);   // no config change, no tick: only the list becoming ready can have sent it
+        const int pushes = phone.received(QStringLiteral("state.dashboard"));
+        QTest::qWait(300);
+        QCOMPARE(phone.received(QStringLiteral("state.dashboard")), pushes);   // once, not a stream
         QCOMPARE(phone.schemaErrors, QStringList());
     }
 

@@ -165,6 +165,60 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(job.isNull(), 10000);
     }
 
+    /// setOnReady: called once, on the table's own thread, with the list already usable; not for a failed read; not after the table is gone.
+    void onReadyIsCalledOnceOnTheUiThreadAndOnlyForASuccessfulRead() {
+        common::FakeClock clock(common::UtcMs{1797000000000LL}, 0);
+        log::Logger logger(clock, quiet());
+        {
+            auto probe = std::make_shared<Probe>();
+            probe->ui = QThread::currentThread();
+            CityTable table(reader(probe, 0), logger);
+            int calls = 0;
+            bool onUi = false, usable = false;
+            table.setOnReady([&] {
+                ++calls;
+                onUi = QThread::currentThread() == probe->ui;
+                usable = table.ready() && table.byId(101).has_value();
+            });
+            table.preload();
+            QVERIFY(seen(probe->started));
+            QCOMPARE(calls, 0);   // not from the worker
+            QTRY_VERIFY_WITH_TIMEOUT(table.ready(), 20000);
+            QCOMPARE(calls, 1);
+            QVERIFY(onUi && usable);
+            table.preload();
+            QTest::qWait(100);
+            QCOMPARE(calls, 1);
+        }
+        {
+            auto probe = std::make_shared<Probe>();
+            probe->ui = QThread::currentThread();
+            CityTable table(reader(probe, 0, true), logger);
+            int calls = 0;
+            table.setOnReady([&] { ++calls; });
+            table.preload();
+            QTRY_VERIFY_WITH_TIMEOUT(table.failed(), 10000);
+            QTest::qWait(100);
+            QCOMPARE(calls, 0);
+        }
+        {
+            auto probe = std::make_shared<Probe>();
+            probe->ui = QThread::currentThread();
+            probe->hold.storeRelease(1);
+            int calls = 0;   // outlives the table, so a call after destruction would show here (and as a use after free in the table)
+            auto table = std::make_unique<CityTable>(reader(probe, 0), logger);
+            table->setOnReady([&calls] { ++calls; });
+            table->preload();
+            QVERIFY(seen(probe->started));
+            QPointer<QThread> job = probe->thread.loadAcquire();
+            table.reset();
+            probe->hold.storeRelease(0);
+            QVERIFY(seen(probe->ended));
+            QTRY_VERIFY_WITH_TIMEOUT(job.isNull(), 10000);
+            QCOMPARE(calls, 0);
+        }
+    }
+
     /// A read that fails is final: failed() is true and ready() stays false (the commands then answer internal, not busy for ever), and
     /// another preload() does not read again.
     void failedLoadIsNotBusyForEver() {

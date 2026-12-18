@@ -121,6 +121,11 @@ PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObjec
     });
     connect(server_.get(), &remote::RemoteServer::devicePaired, this, [this] { cities_.preload(); });
     connect(server_.get(), &remote::RemoteServer::commandApplied, this, [this] { cities_.preload(); });
+    // The dashboard's location.cityId is null until the list is read and the city's id after it (inputs() below). Push that change as soon as it
+    // happens, once: left alone it would ride on whatever refresh comes next and reach the phones at a time nobody chose.
+    cities_.setOnReady([this] {
+        if (server_) server_->refreshDashboard();
+    });
     connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
     connect(server_.get(), &remote::RemoteServer::locationProposalChanged, this, &PhoneRemote::showLocationProposal);
     // Ruling 146: a phone driving the open slideshow or tracker (a lecture from the phone) is input for the idle close; no other phone

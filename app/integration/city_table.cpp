@@ -58,6 +58,7 @@ void CityTable::preload() const {
 void CityTable::finish(const Outcome& outcome) const {
     if (outcome.table) {
         table_ = outcome.table;
+        if (onReady_) onReady_();
         return;
     }
     failed_ = true;

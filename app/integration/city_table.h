@@ -44,6 +44,10 @@ public:
     /// Starts the one read on a background thread unless it was started before (loading, loaded or failed: nothing happens). Does not block.
     void preload() const;
 
+    /// Called once on the table's thread when the list has just become ready (never when the read failed, never after destruction). The phone
+    /// remote uses it to push the dashboard: location.cityId is null until then and the city's id after it, the same for every phone.
+    void setOnReady(std::function<void()> onReady) { onReady_ = std::move(onReady); }
+
     bool isLoaded() const { return ready(); }
     /// The city exactly at this point; nothing while the list is not loaded (it is never loaded for this).
     std::optional<int> cityAt(double lat, double lng) const;
@@ -65,6 +69,7 @@ private:
     void finish(const Outcome& outcome) const;
 
     Loader loader_;
+    std::function<void()> onReady_;
     log::Logger& logger_;
     std::shared_ptr<Guard> guard_;
     mutable bool started_ = false;
