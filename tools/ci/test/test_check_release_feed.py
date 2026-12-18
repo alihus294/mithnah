@@ -317,11 +317,11 @@ class ReleaseWorkflow(unittest.TestCase):
 class VersionLine(unittest.TestCase):
     """Ruling 254: the one version line is CMakeLists.txt project(Mithnah VERSION x.y.z); release.yml, build_installer.ps1 and the exe read it from there."""
 
-    def test_the_single_source_says_1_0_1_and_the_release_regex_reads_it(self):
+    def test_the_single_source_says_1_0_2_and_the_release_regex_reads_it(self):
         with open(os.path.join(REPO, "CMakeLists.txt"), encoding="utf-8") as f:
             text = f.read()
         lines = [l for l in text.splitlines() if re.match(r"^project\(Mithnah VERSION ", l)]
-        self.assertEqual(lines, ["project(Mithnah VERSION 1.0.1 LANGUAGES C CXX)"])
+        self.assertEqual(lines, ["project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)"])
         with open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             self.assertIn("project(Mithnah VERSION", f.read())
         with open(os.path.join(REPO, "tools", "ci", "build_installer.ps1"), encoding="utf-8") as f:
