@@ -124,34 +124,52 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           (Get-FileHash content.pack -Algorithm SHA256).Hash
 
-      - name: 'Update public key (repository variable MITHNAH_UPDATE_PUBKEY_A, 64 lowercase hex chars; optional _B for a rotation key)'
+      - name: 'Update public keys (repository variables MITHNAH_UPDATE_PUBKEY_A and MITHNAH_UPDATE_PUBKEY_B, both required, ruling 440)'
         shell: bash
         env:
           KEY_A: ${{ vars.MITHNAH_UPDATE_PUBKEY_A }}
           KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
           ALLOW_UNKEYED: ${{ vars.MITHNAH_RELEASE_WITHOUT_UPDATE_KEY }}
+          ALLOW_SINGLE_KEY: ${{ vars.MITHNAH_RELEASE_SINGLE_KEY }}
         run: |
           # core/update trusts ONLY keys compiled in at configure time; with none, a device built from this release rejects every package forever
-          # (core/update/crypto.h). The key is public (the owner's .pub from tools/update/keygen.py); the private key never enters CI (ruling 14).
-          if [ -z "$KEY_A" ]; then
+          # (core/update/crypto.h). The keys are public (the owner's .pub files from tools/update/keygen.py); the private keys never enter CI (ruling 14).
+          # Ruling 239 / 440: BOTH keys are built in. B is the recovery key: if A is lost or leaked, only a release signed with B can still reach the
+          # installed screens (docs/KEYS-PROCEDURE.md section 4). A release without B is built only behind MITHNAH_RELEASE_SINGLE_KEY=true, a release
+          # without any key only behind MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true; each prints a ::warning. Pinned by tools/ci/test/test_release_key_policy.py.
+          if [ -z "$KEY_A" ] && [ -z "$KEY_B" ]; then
             if [ "$ALLOW_UNKEYED" = true ]; then
-              echo "::warning title=release without update key::MITHNAH_UPDATE_PUBKEY_A is not set: installs from this release can NEVER accept an update (variable MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true allows it)"
-              echo "KEY_FLAGS=" >> "$GITHUB_ENV"; exit 0
+              echo "::warning title=release without update keys::MITHNAH_UPDATE_PUBKEY_A and _B are not set: installs from this release can NEVER accept an update (variable MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true allows it)"
+              { echo "KEY_FLAGS="; echo "KEY_MODE=none"; } >> "$GITHUB_ENV"; exit 0
             fi
-            echo "::error title=update public key missing::set the repository variable MITHNAH_UPDATE_PUBKEY_A to the owner's production public key (64 lowercase hex chars from keygen.py's .pub). Without it every device built from this release rejects every update."
+            echo "::error title=update public keys missing::set the repository variables MITHNAH_UPDATE_PUBKEY_A and MITHNAH_UPDATE_PUBKEY_B to the owner's production public keys (64 lowercase hex chars each, from keygen.py's .pub files). Without them every device built from this release rejects every update."
+            exit 1
+          fi
+          if [ -z "$KEY_A" ]; then
+            echo "::error title=update public key A missing::MITHNAH_UPDATE_PUBKEY_B is set but MITHNAH_UPDATE_PUBKEY_A is not: set A to key-a.pub (no override builds a release with B alone)"
             exit 1
           fi
           echo "$KEY_A" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_A is not 64 lowercase hex characters"; exit 1; }
-          if [ -n "$KEY_B" ]; then
+          if [ -z "$KEY_B" ]; then
+            if [ "$ALLOW_SINGLE_KEY" != true ]; then
+              echo "::error title=update public key B missing::set the repository variable MITHNAH_UPDATE_PUBKEY_B to key-b.pub (64 lowercase hex chars). Without B, losing or leaking key A leaves no way to update the installed screens (docs/KEYS-PROCEDURE.md section 4)."
+              exit 1
+            fi
+            echo "::warning title=release with key A only::MITHNAH_UPDATE_PUBKEY_B is not set: installs from this release trust key A only, and if A is lost or leaked they can never be updated again (variable MITHNAH_RELEASE_SINGLE_KEY=true allows it)"
+            mode=single
+          else
             echo "$KEY_B" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::MITHNAH_UPDATE_PUBKEY_B is not 64 lowercase hex characters"; exit 1; }
+            [ "$KEY_A" != "$KEY_B" ] || { echo "::error::MITHNAH_UPDATE_PUBKEY_A and MITHNAH_UPDATE_PUBKEY_B are the same key: B must be the separate recovery key"; exit 1; }
+            mode=two
           fi
           # The test keys committed in tools/update/test-keys (and the RFC 8032 vectors the tests use) are public (private halves committed or published): a release that
           # trusted one would accept an update signed by anybody (tools/ci/check_release_keys.py, self-tested in tools/ci/test).
           python tools/ci/check_release_keys.py "$KEY_A" "$KEY_B" || exit 1
           flags="-DMITHNAH_UPDATE_PUBKEY_A=$KEY_A"
-          if [ -n "$KEY_B" ]; then flags="$flags -DMITHNAH_UPDATE_PUBKEY_B=$KEY_B"; fi
-          echo "KEY_FLAGS=$flags" >> "$GITHUB_ENV"
+          if [ "$mode" = two ]; then flags="$flags -DMITHNAH_UPDATE_PUBKEY_B=$KEY_B"; fi
+          { echo "KEY_FLAGS=$flags"; echo "KEY_MODE=$mode"; } >> "$GITHUB_ENV"
           echo "update public key slot A compiled in: $KEY_A"
+          if [ "$mode" = two ]; then echo "update public key slot B compiled in: $KEY_B"; fi
 
       - name: 'Update feed URL (repository variable MITHNAH_UPDATE_FEED_URL, ruling 253) - the configure-time feed of ruling 129'
         shell: bash
@@ -183,15 +201,20 @@ jobs:
           python tools/ci/assert_pe_floor.py build
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'The generated key header holds exactly the keys given (ruling 327) - slot A = MITHNAH_UPDATE_PUBKEY_A, slot B = MITHNAH_UPDATE_PUBKEY_B or empty; both empty for an unkeyed release'
+      - name: 'The generated key header holds exactly the keys given (ruling 327) - slot A = MITHNAH_UPDATE_PUBKEY_A, slot B = MITHNAH_UPDATE_PUBKEY_B (ruling 440); B empty only for MITHNAH_RELEASE_SINGLE_KEY, both empty only for MITHNAH_RELEASE_WITHOUT_UPDATE_KEY'
         shell: pwsh
         env:
           KEY_A: ${{ vars.MITHNAH_UPDATE_PUBKEY_A }}
           KEY_B: ${{ vars.MITHNAH_UPDATE_PUBKEY_B }}
         run: |
           # The #define lines core/update/crypto.cpp compiles (core/update/trusted_keys_config.h.in), matched whole, not as a substring.
-          $wantA = ''; $wantB = ''
-          if ($env:KEY_FLAGS) { $wantA = "$env:KEY_A"; $wantB = "$env:KEY_B" }   # KEY_FLAGS empty = the allowed unkeyed release: both slots must be ""
+          # KEY_MODE comes from the key step: two = both keys, single = A only (override), none = unkeyed (override).
+          switch -CaseSensitive ("$env:KEY_MODE") {
+            'two'    { $wantA = "$env:KEY_A"; $wantB = "$env:KEY_B"; if (-not $wantA -or -not $wantB) { throw "KEY_MODE=two but a key variable is empty now: slot B must hold MITHNAH_UPDATE_PUBKEY_B (ruling 440)" } }
+            'single' { $wantA = "$env:KEY_A"; $wantB = '' }
+            'none'   { $wantA = ''; $wantB = '' }
+            default  { throw "KEY_MODE is '$env:KEY_MODE': the key step did not run or did not decide" }
+          }
           $hdr = 'build/core/update/generated/update_trusted_keys_config.h'
           if (-not (Test-Path $hdr)) { throw "$hdr is missing" }
           $lines = Get-Content $hdr

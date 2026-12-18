@@ -171,8 +171,15 @@ class FeedFile(unittest.TestCase):
 
 try:
     import yaml
-except ImportError:      # the CI image of tools/ci/test may not carry PyYAML: the wiring tests are then skipped, the checker tests still run
+except ImportError:      # without PyYAML the wiring tests are skipped locally (the checker tests still run); under CI they fail (ToolsUnderCI)
     yaml = None
+UNDER_CI = bool(os.environ.get("CI"))          # GitHub Actions sets CI=true: there a missing tool fails these tests instead of skipping them
+
+
+class ToolsUnderCI(unittest.TestCase):
+    @unittest.skipUnless(UNDER_CI, "only under CI")
+    def test_the_tools_these_tests_need_are_there(self):
+        self.assertIsNotNone(yaml, "PyYAML is missing under CI: the release.yml tests of this file would not run")
 
 KEYED_JOB = "keyed-release-config"
 FEED_FLAG = "MITHNAH_UPDATE_FEED_URL"
@@ -217,7 +224,7 @@ def ci_feed_problems(text):
     return problems
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class ReleaseWorkflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

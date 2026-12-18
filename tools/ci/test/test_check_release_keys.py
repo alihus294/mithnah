@@ -71,6 +71,14 @@ class ReleaseKeyGate(unittest.TestCase):
             self.assertEqual(crk.main([a, ""]), 0)
         self.assertIn("MITHNAH_UPDATE_PUBKEY_B", buf.getvalue())
 
+    def test_the_same_key_in_both_slots_is_refused(self):
+        # Ruling 440: B is the separate recovery key. (Whether B may be empty is release.yml's decision: test_release_key_policy.py.)
+        a = ed25519.public_key(os.urandom(32)).hex()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(crk.main([a, a]), 1)
+        self.assertIn("same key", buf.getvalue())
+
 
 class ReleaseWorkflowUsesTheGate(unittest.TestCase):
     def test_gate_runs_before_the_key_reaches_the_build(self):
