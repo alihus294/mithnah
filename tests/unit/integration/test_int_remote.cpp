@@ -1233,6 +1233,7 @@ private slots:
         for (const char* type : {"pin", "reset", "app.restart", "update.arm", "update.apply", "session.reset", "settings.open", "time.confirm", "overlay.open", "__proto__", "state.set"})
             QCOMPARE(phone.ask(QString::fromLatin1(type)), QStringLiteral("unknown_type"));
         // the whole allowed protocol, with the examples of the schema
+        // this loop sends about 50 requests with no pause: safe only because this test lifts every limit in its options above (allRatePerSec, the bursts, maxRefusedPer10Sec at 1e6)
         QStringList sent;
         QDirIterator it(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/examples/valid"), {QStringLiteral("c-*.json")}, QDir::Files);
         while (it.hasNext()) {

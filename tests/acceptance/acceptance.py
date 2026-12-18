@@ -41,6 +41,8 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
+from lib import citycheck  # noqa: E402
+from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_retrying, stamps_ms  # noqa: E402,F401
 
 SIZE = ["--size", "1920x1080"]
 SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
@@ -288,35 +290,6 @@ def open_pairing_screen(ctx, st, pf, timeout=60, wait_s=8.0):
     return layout is not None
 
 
-def search_cities_retrying(ph, query, limit=10, wait_s=60.0, request_timeout=60, clock=time.monotonic, sleep=time.sleep):
-    """location.searchCities; while the wall answers `busy` (the city list is still being read in the background, plan 3 of 1.0.2) it asks again after
-    the wall's own retryAfterSec, for at most `wait_s`. Returns (reply, busy) where `busy` lists the retryAfterSec of every Busy the phone was shown."""
-    start = clock()
-    busy = []
-    while True:
-        r = ph.request("location.searchCities", {"query": query, "limit": limit}, timeout=request_timeout)
-        p = r.get("payload", {}) if r.get("type") == "error" else {}
-        if p.get("code") != "busy":
-            return r, busy
-        busy.append(p.get("retryAfterSec"))
-        if clock() - start >= wait_s:
-            return r, busy
-        sleep(max(1, min(int(p.get("retryAfterSec") or 2), 10)))
-
-
-def longest_unanswered_ms(stamps, t0, t1, interval=0.02):
-    """`stamps` = [(sent, answered or None)] of a probe that asks the wall every `interval` seconds on a second connection. The longest stretch inside
-    [t0-0.2, t1+0.5] in which the probe got no answer: how long the wall's UI thread could not serve it (ms, 0 when there are no answers)."""
-    done = [(a, b) for a, b in stamps if b is not None]
-    win = [(a, b) for a, b in done if b >= t0 - 0.2 and a <= t1 + 0.5]
-    blocked, prev = 0.0, None
-    for _a, b in win:
-        if prev is not None:
-            blocked = max(blocked, (b - prev) - interval)
-        prev = b
-    return round(max(blocked, 0) * 1000)
-
-
 def pair_phone(ctx, st, data, timeout=60, open_wait=8.0):
     """Opens the pairing screen, learns the code from the pairing file (ruling 116; 7-INT writes it only while that screen is open) and pairs.
     Returns a Phone, or None after st.waits() / a failed check."""
@@ -450,6 +423,44 @@ def step_ten_minutes(ctx, st):
         st.check(os.path.exists(tick + ".startup"), "the app wrote its .startup file (first paint reached)")
 
 
+def _cold_connections(host, port, token, seconds):
+    """Two connections of the paired device, each authenticated with auth.resume (the app was just restarted, so its server may need a moment)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        opened = []
+        try:
+            for _ in range(2):
+                ph = phone.Phone(host, port)
+                opened.append(ph)
+                ph.resume(token)
+            return opened
+        except (OSError, phone.PhoneError):
+            for ph in opened:
+                ph.close()
+            time.sleep(0.5)
+    return None
+
+
+def _report_window(st, label, probe, w0, w1, first_busy_at, gate):
+    """Judges one probe window and puts it in the report. `gate`: a hard check (a pass that is not measured fails and says so), else notes only.
+    Returns the judged dict."""
+    j = judge_window(probe.stamps, w0, w1, probe.error, first_busy_at)
+    if j["measured"]:
+        text = "%s: the longest silence of the wall's UI thread was about %d ms (%d answered probes in a %d ms window; limit %d ms)" % (
+            label, j["gap_ms"], j["answers"], j["window_ms"], citycheck.MAX_GAP_MS)
+        if gate:
+            st.check(j["gap_ms"] <= citycheck.MAX_GAP_MS, text)
+        else:
+            st.note(text)
+    else:
+        text = "%s: NOT MEASURED, %s" % (label, j["reason"])
+        if gate:
+            st.check(False, text)
+        else:
+            st.note(text)
+    return j
+
+
 def step_city_weak(ctx, st):
     if not (osx.IS_WINDOWS and not ctx.wine):
         return st.skip("needs the Windows Job Object cap of tools/ci/capped-run.ps1 (real Windows only)")
@@ -462,13 +473,27 @@ def step_city_weak(ctx, st):
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
     stop_file, pid_file = os.path.join(ctx.work, "weak.stop"), os.path.join(ctx.work, "weak.pid")
-    for p in (stop_file, pid_file):
-        if os.path.exists(p):
-            os.remove(p)
     tick = os.path.join(data, "tick.csv")
     argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + CLICK_SIZE + ["--tick-log", tick] + ctx.caps.test_args())
-    ps = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
-                           "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
+
+    def launch():
+        for p in (stop_file, pid_file, tick + ".startup", tick + ".exit"):
+            if os.path.exists(p):
+                os.remove(p)
+        return subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
+                                 "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
+
+    def shut_down(proc):
+        open(stop_file, "w").close()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        subprocess.run(["taskkill", "/F", "/IM", "mithnah.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/IM", "launcher.exe"], capture_output=True)
+
+    perf = time.perf_counter   # Windows' time.monotonic() ticks every 15.6 ms
+    ps = launch()
     try:
         st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs inside the cap (one core, 10% of it, 512 MB)")
         if not os.path.exists(pid_file):
@@ -478,67 +503,85 @@ def step_city_weak(ctx, st):
         ph = pair_phone(ctx, st, data, timeout=120, open_wait=60.0)     # under the cap every click takes its time: wait up to a minute per menu layout
         if ph is None:
             return
-        pair_done = time.monotonic()
-        probe = phone.Phone(ph.host, ph.port)           # a second connection of the same device: it measures how long the wall's thread is busy
-        probe.resume(ph.device_token)
-        gaps, stamps, stop = [], [], [False]
-        import threading
+        host, port, token = ph.host, ph.port, ph.device_token
+        pair_done = perf()
 
-        def pinger():
-            probe.sock.settimeout(5)
-            while not stop[0]:
-                t = time.monotonic()
-                try:
-                    probe.request("state.get", {}, timeout=5)
-                except Exception:
-                    stamps.append((t, None))
-                    time.sleep(0.05)
-                    continue
-                stamps.append((t, time.monotonic()))
-                time.sleep(0.02)
-
-        th = threading.Thread(target=pinger, daemon=True)
-        th.start()
+        # ---- normal pass (ruling 470): pairing, then the first search a second later
+        probe_ph = phone.Phone(host, port)               # a second connection of the same device: it measures how long the wall's thread is busy
+        probe_ph.resume(token)
+        probe = Probe(probe_ph)
+        probe.start()
+        st.check(probe.first_sent.wait(10), "the probe on its own connection started asking (at most 8 a second)")
         time.sleep(1.0)
-        t0 = time.monotonic()
-        r, busy = search_cities_retrying(ph, "القطيف", 10)
-        t1 = time.monotonic()
+        t0 = perf()
+        busy_at = []
+        r, busy = search_cities_retrying(ph, "القطيف", 10, on_busy=lambda t, sec: busy_at.append(t))
+        t1 = perf()
         time.sleep(0.5)
-        t2 = time.monotonic()
+        t2 = perf()
         r2, busy2 = search_cities_retrying(ph, "القطيف", 10)    # the same search again, the list now in memory
-        t3 = time.monotonic()
+        t3 = perf()
         time.sleep(1.0)
-        stop[0] = True
-        th.join(timeout=10)
-        blocked_ms = longest_unanswered_ms(stamps, t0, t1)
-        warm_blocked_ms = longest_unanswered_ms(stamps, t2, t3)
+        probe.stop()
+        probe.join(timeout=15)
         items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
         warm_items = r2.get("payload", {}).get("items", []) if r2.get("type") == "location.cities" else []
-        st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %.0f ms" % (len(items), (t1 - t0) * 1000))
-        st.data.update({"city_search_ms": round((t1 - t0) * 1000), "ui_thread_blocked_ms": blocked_ms, "probe_replies": len([1 for _a, b in stamps if b is not None]),
-                        "busy_shown": len(busy), "busy_retry_after_sec": busy, "warm_search_ms": round((t3 - t2) * 1000), "warm_ui_thread_blocked_ms": warm_blocked_ms,
-                        "warm_busy_shown": len(busy2)})
-        st.note("RULING 126 / plan 3: first city search under the weak-PC cap: answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t1 - t0) * 1000, blocked_ms))
-        st.note("a Busy was %s in the normal flow (pairing, then a search %.1f s later): %d busy answer(s) before the list was ready"
-                % ("SHOWN" if busy else "never shown", t0 - pair_done, len(busy)))
-        # TODO(plan 3 of 1.0.2): these two become hard checks (st.check(... <= 250)) once a real Windows number under the cap exists; until then
-        # they are recorded as measurements and a warning, never a failure. The limit is not raised (Q3c).
+        search_ms, warm_ms = round((t1 - t0) * 1000), round((t3 - t2) * 1000)
+        j1 = judge_window(probe.stamps, t0, t1, probe.error, busy_at[0] if busy_at else None)
+        j2 = judge_window(probe.stamps, t2, t3, probe.error)
+        st.data["city_normal"] = {"city_search_ms": search_ms, "warm_search_ms": warm_ms, "busy_shown": len(busy), "busy_retry_after_sec": busy,
+                                  "probe_interval_ms": round(probe.interval * 1000), "probe_error": probe.error, "first_search": j1, "warm_search": j2,
+                                  "window_first_ms": [0, search_ms], "window_warm_ms": [round((t2 - t0) * 1000), round((t3 - t0) * 1000)],
+                                  "stamps_ms_after_first_search_sent": stamps_ms(probe.stamps, t0)}
+        st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %d ms" % (len(items), search_ms))
+        st.check(search_ms <= 3000, "the first city search (pairing, then the search a second later; Busy retries included) took at most 3000 ms (%d ms)" % search_ms)
+        st.note("a Busy was %s in the normal flow (pairing, then a search %.1f s later): %d busy answer(s), retryAfterSec %s"
+                % ("SHOWN" if busy else "never shown", t0 - pair_done, len(busy), busy))
         st.check(len(warm_items) > 0 and not busy2, "the second city search answered at once (%d result(s), %d busy answer(s))" % (len(warm_items), len(busy2)))
-        st.note("warm city search under the cap (34,277 rows): answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t3 - t2) * 1000, warm_blocked_ms))
-        for what, ms in (("the first city search", blocked_ms), ("a warm city search", warm_blocked_ms)):
-            if ms > 250:
-                st.note("OVER 250 ms: the UI thread was blocked about %d ms by %s under the weak-PC cap (limit 250 ms, plan 3)" % (ms, what))
-                print("::warning title=plan 3::the UI thread was blocked about %d ms by %s under the weak-PC cap (limit 250 ms)" % (ms, what))
-        probe.close()
+        st.check(warm_ms <= 250, "a warm city search (34,277 rows, under the cap) took at most 250 ms from send to its own reply (%d ms; the limit is not raised)" % warm_ms)
+        for label, j in (("first city search", j1), ("warm city search", j2)):   # notes, not gates (ruling 470)
+            if j["measured"]:
+                st.note("normal pass, %s: the wall's UI thread was silent at most %d ms (%d answered probes in %d ms)" % (label, j["gap_ms"], j["answers"], j["window_ms"]))
+            else:
+                st.note("normal pass, %s: NOT MEASURED, %s" % (label, j["reason"]))
+        probe_ph.close()
         ph.close()
+
+        # ---- cold pass (ruling 469): the app is stopped and started again, no pairing screen is opened, the phone and the probe come back with
+        # auth.resume, and the search goes out at once with nothing in the list yet
+        shut_down(ps)
+        ps = launch()
+        st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs again inside the cap (cold pass)")
+        st.check(poll(lambda: os.path.exists(tick + ".startup"), 120, 0.5), "the app reached its first paint again under the cap (cold pass)")
+        conns = _cold_connections(host, port, token, 120)
+        if not st.check(conns is not None, "the phone and the probe came back with auth.resume (cold pass)"):
+            return
+        phone2, probe_ph2 = conns
+        probe2 = Probe(probe_ph2)
+        probe2.start()
+        st.check(probe2.first_sent.wait(10), "the cold probe started asking")
+        s0 = perf()
+        busy_at2 = []
+        rc, busyc = search_cities_retrying(phone2, "القطيف", 10, on_busy=lambda t, sec: busy_at2.append(t))
+        w1 = perf()
+        probe2.stop()
+        probe2.join(timeout=15)
+        w0 = probe2.first_sent_at if probe2.first_sent_at is not None else s0
+        cold_items = rc.get("payload", {}).get("items", []) if rc.get("type") == "location.cities" else []
+        cold_ms = round((w1 - s0) * 1000)
+        jc = judge_window(probe2.stamps, w0, w1, probe2.error, busy_at2[0] if busy_at2 else None)
+        st.data["city_cold"] = {"city_search_ms": cold_ms, "busy_shown": len(busyc), "busy_retry_after_sec": busyc, "probe_interval_ms": round(probe2.interval * 1000),
+                                "probe_error": probe2.error, "window": jc, "stamps_ms_after_window_start": stamps_ms(probe2.stamps, w0),
+                                "window_ms": [0, round((w1 - w0) * 1000)], "search_sent_at_ms": round((s0 - w0) * 1000)}
+        st.check(len(cold_items) > 0, "the cold city search answered with items (%d)" % len(cold_items))
+        st.check(cold_ms <= 5000, "the cold city search (Busy retries included) took at most 5000 ms (%d ms)" % cold_ms)
+        st.check(len(busyc) <= 2, "the cold city search was told Busy at most twice (%d time(s))" % len(busyc))
+        st.note("cold pass: %d Busy answer(s), retryAfterSec %s, city search %d ms" % (len(busyc), busyc, cold_ms))
+        _report_window(st, "cold pass", probe2, w0, w1, busy_at2[0] if busy_at2 else None, True)
+        probe_ph2.close()
+        phone2.close()
     finally:
-        open(stop_file, "w").close()
-        try:
-            ps.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            ps.kill()
-        subprocess.run(["taskkill", "/F", "/IM", "mithnah.exe"], capture_output=True)
-        subprocess.run(["taskkill", "/F", "/IM", "launcher.exe"], capture_output=True)
+        shut_down(ps)
 
 
 def step_kill_hang(ctx, st):
