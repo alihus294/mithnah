@@ -65,7 +65,9 @@ file <sha512> <size> <path>
 - `<sha512>`: 128 lowercase hex digits of the SHA-512 of the file's bytes. `<size>`: decimal byte count, no sign, at most 12 digits.
 - `<path>`: the rest of the line, relative to the tree root, `/` separators, UTF-8. The launcher refuses the whole manifest if any path:
   is empty, starts with `/`, contains `\`, `:`, a control char (< 0x20 or 0x7F), `*?"<>|`, an empty, `.` or `..` segment, a segment that ends
-  in `.` or space, a Windows reserved device name as a segment's base name (`CON PRN AUX NUL COM1-9 LPT1-9`, any case, any extension),
+  in `.` or space, a Windows reserved device name as a segment's base name (`CON PRN AUX NUL CONIN$ CONOUT$ CLOCK$ COM0-9 LPT0-9`, COM/LPT with
+  the superscripts `¹²³`, any case, any extension, spaces before the dot ignored: `isReservedDeviceName` in `core/formats.h`, the same rule
+  as 6B's `core/update/path_rules.h`),
   is longer than 200 bytes, equals `.mithnah-tree`, equals another path case-insensitively (ASCII folding), is also a directory of another
   path, or spells a directory differently from another path (`Plugins/a` and `plugins/b` are one folder on Windows).
 - `version`: 1-32 chars of `[0-9A-Za-z.+-]`. Only `N.N.N` (what 6B stages) has an order; see the refusals in section 3.
@@ -190,6 +192,20 @@ the app and exits 0. The installer should then wait for `launcher.exe` to end.
 ## 5. Data-folder snapshot (config rollback)
 
 Data folder = `MITHNAH_DATA_DIR` as passed to the app: `%APPDATA%\Mithnah` unless `--launcher-data-dir=` says otherwise.
+A `--launcher-data-dir` must be a plain drive-absolute folder (`core/data_dir.h`, `isAcceptableDataDir`): `X:\` then folder names, at most 200 UTF-16 units; no
+relative, drive-relative (`C:x`), root-relative (`\x`), UNC or `\\?\` / `\\.\` path, no `.`/`..` or dot-only segment, no empty segment, no name
+Win32 would change (trailing `.` or space) or map to a device (`isReservedDeviceName` in `core/formats.h`, the rule section 2 uses too:
+CON, NUL, CONIN$, CLOCK$, COM0-9, LPT0-9 ..., also `CON .txt`), no control character, `*?"<>|`, or `:` after the drive.
+The app and the launcher start in different folders, so anything else could name two different folders (rulings 229, 230).
+- A `--launcher-data-dir` that fails the rule (also empty, or without `=`), or an app `--data-dir` among the forwarded arguments (the app
+  would then use another folder than the one snapshotted), is refused: no splash, no app, no snapshot, no fallback; one line
+  `event=launcher.refused reason=data_dir_not_absolute` (or `reason=data_dir_forwarded`) in `update\launcher.log`, never the value; exit
+  code 2. This is checked before the single-instance lock, so it also happens while a wall is running. Only tests pass these flags;
+  the shipped product passes none.
+- With no flag, `%APPDATA%\Mithnah` is used whenever APPDATA is absolute (drive-absolute, or UNC and other `\\` forms, of any length:
+  the strict rule is the flag's only, ruling 436); `<root>\data` only when APPDATA is empty or relative, so the wall still starts.
+  `event=launcher.data_dir source=flag|appdata|fallback` says which.
+
 Before the swap the launcher copies every **top-level regular file** of the data folder (config.json, secrets.json, session.json, custom
 content ...; not the `logs\` / `backups\` subfolders) into `update\snapshot.tmp\`, adds `.mithnah-trial` (the version it is taken for, nothing else in
 it; never copied back), then renames it to `update\snapshot\`. A rollback
@@ -340,13 +356,14 @@ That does not make it healthy: a trial still ends after its 60 s. An app that en
 
 ## 9. Flags
 
-Flags starting with `--launcher-` are the launcher's own; every other argument is forwarded to `mithnah.exe` unchanged.
+Flags starting with `--launcher-` are the launcher's own; every other argument is forwarded to `mithnah.exe` unchanged, except that an
+app `--data-dir` (or `-data-dir`) is refused with exit code 2 (section 5).
 
 | Flag | |
 |---|---|
 | `--launcher-splash-timing=<file>` | once the splash is painted, append three lines, each a whole number of ms from the creation of the launcher process: `main_entry_ms=` (first statement of `wWinMain`), `window_created_ms=`, `splash_painted_ms=`. A phase that could not be measured has no line. The format is owned by the contract at the top of `tools/ci/coldstart.ps1` (start gates). Env `MITHNAH_SPLASH_TIMING=<file>` does the same. |
-| `--launcher-splash-only` | paint the splash, write the timing, exit 0 (measures the splash without starting the app) |
-| `--launcher-data-dir=<dir>` | data folder override |
+| `--launcher-splash-only` | paint the splash, write the timing, exit 0 (measures the splash without starting the app); exit 2 if it did not paint (a refused data folder also exits 2: the log line tells them apart) |
+| `--launcher-data-dir=<dir>` | data folder override; must pass the rule of section 5, else exit code 2 with nothing started. An app `--data-dir` is never forwarded: exit code 2 too |
 | `--launcher-no-restart` | run the app once and return its exit code (CI and diagnostics) |
 | `--launcher-hang-ms=`, `--launcher-grace-ms=`, `--launcher-trial-ms=`, `--launcher-backoff-scale=<percent>` | timing overrides for tests |
 
@@ -379,7 +396,7 @@ priority. The thread is cancelled and joined before any update step touches `app
   rolled back like the first time.
 - **A rollback whose journal is lost at once.** If the journal vanishes before anything else of the rollback was done, the version that failed looks like
   one that was still on trial and gets one more start.
-- **Odd file names.** The path rules of section 2 accept a few names Windows treats specially (`CON .txt`, `CONIN$`, 8.3 aliases like `MITHNA~1.EXE`).
-  6B refuses them before anything is staged (`core/update/path_rules.h`).
+- **Odd file names.** The path rules of section 2 accept 8.3 aliases like `MITHNA~1.EXE`, which Windows treats specially. 6B refuses them
+  before anything is staged (`core/update/path_rules.h`). The device names (`CON .txt`, `CONIN$`, `CLOCK$`, `COM0`, `COM¹` ...) are refused by both.
 - **Long paths.** No `\\?\` support: a path over 259 characters cannot be built. `mkupdate.py` keeps package paths short enough (section 2).
 - **Marker and a dead battery**: the last sentence of "Why two clocks" in section 3b.

@@ -51,16 +51,6 @@ bool isLowerHex(const std::string& s, std::size_t n) {
     return true;
 }
 
-bool isReservedDeviceName(const std::string& segment) {
-    std::string base = foldCase(segment.substr(0, segment.find('.')));
-    // Trailing spaces before the dot are ignored by Win32 too ("CON .txt"); segments ending in space are refused anyway.
-    static const char* const kNames[] = {"con", "prn", "aux", "nul"};
-    for (const char* n : kNames)
-        if (base == n) return true;
-    if (base.size() == 4 && (base.compare(0, 3, "com") == 0 || base.compare(0, 3, "lpt") == 0) && base[3] >= '1' && base[3] <= '9')
-        return true;
-    return false;
-}
 
 // "N.N.N", 1-9 digits each (the same rule as core/src/version.cpp, which the Qt-free launcher does not link).
 bool parseOrdered(const std::string& v, std::array<long, 3>* out) {
@@ -95,6 +85,18 @@ std::string foldCase(const std::string& s) {
     for (char& c : out)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return out;
+}
+
+bool isReservedDeviceName(const std::string& segment) {
+    // The name before the first dot, without the spaces before that dot: Win32 ignores them ("CON .txt" is CON).
+    std::string base = foldCase(segment.substr(0, segment.find('.')));
+    while (!base.empty() && base.back() == ' ') base.pop_back();
+    for (const char* n : {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"})
+        if (base == n) return true;
+    if (base.compare(0, 3, "com") != 0 && base.compare(0, 3, "lpt") != 0) return false;
+    const std::string digit = base.substr(3);
+    // COM0-COM9 and LPT0-LPT9, also with the superscript digits Win32 accepts there (U+00B9, U+00B2, U+00B3 in UTF-8)
+    return (digit.size() == 1 && digit[0] >= '0' && digit[0] <= '9') || digit == "\xC2\xB9" || digit == "\xC2\xB2" || digit == "\xC2\xB3";
 }
 
 bool isSafeRelativePath(const std::string& path) {
