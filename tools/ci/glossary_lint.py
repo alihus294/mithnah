@@ -89,9 +89,12 @@ def literals(text, single_quote):
             j = i + 1
             buf = []
             ln = line
+            spliced = 0   # a backslash-newline continues the literal on the next line: the lines it eats still count
             while j < n and text[j] != q and text[j] != "\n":
                 if text[j] == "\\" and j + 1 < n:
                     buf.append(text[j:j + 2])
+                    if text[j + 1] == "\n":
+                        spliced += 1
                     j += 2
                     continue
                 buf.append(text[j])
@@ -100,6 +103,7 @@ def literals(text, single_quote):
                 s = "".join(buf)
                 if ARABIC.search(s):
                     res.append((ln, s))
+                line += spliced
                 i = j + 1
                 continue
             i += 1
@@ -138,15 +142,33 @@ def scope_files(root):
     return sorted(fs)
 
 
+class DecodeError(Exception):
+    """A file in scope is not UTF-8."""
+
+
+def warn(msg):
+    sys.stderr.write("glossary-lint: warning: %s\n" % msg)
+
+
 def read(root, rel):
-    with open(os.path.join(root, rel), encoding="utf-8") as f:
-        return f.read()
+    try:
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        raise DecodeError(rel)
 
 
 def collect_units(root):
     """[(kind, path, line, text)]: kind S = a string of a shipped source file, D = a line of one of the two docs."""
+    return collect(root)[0]
+
+
+def collect(root):
+    """(units, number of files read). Raises DecodeError for a file that is not UTF-8; a missing doc is a warning."""
     units = []
+    nfiles = 0
     for p in scope_files(root):
+        nfiles += 1
         t = read(root, p)
         if p.endswith(".cpp"):
             found = literals(strip_comments_cpp(t), False)
@@ -160,11 +182,13 @@ def collect_units(root):
             units.append(("S", p, ln, s))
     for p in DOCS:
         if not os.path.isfile(os.path.join(root, p)):
+            warn("%s not found under %s, its lines are not checked" % (p, root))
             continue
+        nfiles += 1
         for ln, l in enumerate(read(root, p).split("\n"), 1):
             if ARABIC.search(l):
                 units.append(("D", p, ln, l))
-    return units
+    return units, nfiles
 
 
 def is_phone(p):
@@ -183,6 +207,7 @@ def parse_block(md_text):
         raise ValueError("no TSV block (a ``` fence whose first line starts with %r) in the glossary" % HEADER)
     rules = []
     for l in lines[start:]:
+        l = l.rstrip("\r")
         if l.startswith("```"):
             break
         if not l.strip() or l.startswith("#"):
@@ -315,7 +340,14 @@ def main(argv):
         print("glossary-lint: cannot read the rules: %s" % e)
         return 2
     terms = chosen_terms(md)
-    units = collect_units(root)
+    try:
+        units, nfiles = collect(root)
+    except DecodeError as e:
+        print("glossary-lint: cannot decode %s (not UTF-8)" % e)
+        return 2
+    if nfiles == 0:
+        print("glossary-lint: no file to scan under %s (is --root the repository root?)" % root)
+        return 2
     results = scan(rules, units)
     entries = []
     for idx, (rule, hits, _ex) in enumerate(results):
@@ -330,7 +362,10 @@ def main(argv):
     print(line)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary and path:
-        write_step_summary(path, results, lines, line)
+        try:
+            write_step_summary(path, results, lines, line)
+        except OSError as e:
+            warn("cannot write the job summary %s: %s" % (path, e))
     return 1 if strict and lines else 0
 
 

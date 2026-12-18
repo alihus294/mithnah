@@ -417,7 +417,7 @@ The lint regexes of section 6 were also run over the string set (a script that e
 
 - Whether Arabic Windows names the setting «المنطقة الزمنية» (G14) and the SmartScreen buttons as the docs quote them: not checked on a real Arabic Windows.
 - Whether any test compares `messageAr` bytes (G01-G03, G32, G39 touch protocol messages and the e2e mock); the mock's own Arabic copy and the vectors exist, a byte-for-byte assertion was not found.
-- The lint regexes were run in Python `re` only, not as a CI job and not in PCRE2. `R-DIG` uses an inline `(?s)` flag and a lookbehind class; both are PCRE2-valid.
+- The lint now runs in CI (`tools/ci/glossary_lint.py`, a step of the linux job), report-only until 1.0.4. Its regexes run in Python `re`, not in PCRE2. `R-DIG` uses an inline `(?s)` flag and a lookbehind class; both are PCRE2-valid.
 - The day-count strings (G48) were derived from the grammar rules stated there and not reviewed by a second Arabic reader; the agreement above 100 follows ruling 466 (r = n mod 100).
 - The installer reading of G30 (nsi:93 follows the screens) is a reading of ruling 456, not its text.
 - The label «قفل الشاشة» for `features.kioskLock` and the variant «مواعيد اليوم» in G46 are additions to the rulings; the director may drop either.

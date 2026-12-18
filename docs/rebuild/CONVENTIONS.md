@@ -157,7 +157,7 @@ builds its own copy with `tools/content/pack.py pack content/decks -o <build dir
 
 ## 7. Arabic text rules
 - Every new or touched Arabic string (app, phone page, errors catalogue, installer, guide, card) follows `docs/rebuild/GLOSSARY.md` (ruling 460). `tools/ci/glossary_lint.py`
-  checks it from the glossary's own rule block; it is report-only until 1.0.4 (`--strict` fails on any hit).
+  flags retired words from the glossary's own rule block (run it locally: `python3 tools/ci/glossary_lint.py`); it is report-only until 1.0.4 (`--strict` fails on any hit).
 - Source files are UTF-8 **without BOM**. Arabic literals are written directly as `QStringLiteral("...")` (the compiler's input and execution
   charset is UTF-8). Never `QString::fromLatin1`, `tr()`, or locale-dependent conversions on Arabic. Test fixtures may contain literal Arabic.
 - UI strings live in one table per module (Phase 4 defines it), not inline in logic. One language, one direction: the application layout

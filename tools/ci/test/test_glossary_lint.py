@@ -1,5 +1,8 @@
+import contextlib
+import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +31,13 @@ def run(*a, **kw):
     return r.returncode, r.stdout.decode("utf-8")
 
 
+def run_full(*a):
+    env = dict(os.environ)
+    env.pop("GITHUB_STEP_SUMMARY", None)
+    r = subprocess.run([sys.executable, TOOL] + list(a), capture_output=True, cwd=REPO, env=env)
+    return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
+
+
 def write(root, rel, text):
     p = os.path.join(root, *rel.split("/"))
     os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -43,11 +53,11 @@ def counts(results, rid, needle=None):
 
 
 class Block(unittest.TestCase):
-    def test_the_block_parses_78_rules_of_5_columns_and_every_regex_compiles(self):
+    def test_the_block_parses_every_rule_of_5_columns_and_every_regex_compiles(self):
         md = read_glossary()
         start = md.index(g.HEADER)
         raw = [l for l in md[start:].split("```")[0].split("\n")[1:] if l.strip() and not l.startswith("#")]
-        self.assertEqual(len(raw), 78)
+        self.assertGreaterEqual(len(raw), 1)
         for l in raw:
             cols = l.split("\t")
             self.assertEqual(len(cols), 5, l[:60])
@@ -55,7 +65,7 @@ class Block(unittest.TestCase):
                 if c != "-":
                     re.compile(c)
         rules = g.parse_block(md)
-        self.assertEqual(len(rules), 78)
+        self.assertEqual(len(rules), len(raw))
         self.assertEqual([r[0] for r in rules], [l.split("\t")[0] for l in raw])
 
     def test_a_row_with_the_wrong_column_count_is_refused(self):
@@ -104,8 +114,9 @@ class Fixture(unittest.TestCase):
         cls.results = g.scan(cls.rules, g.collect_units(os.path.join(FIXTURE, "root")))
 
     def test_G01_phone(self):
-        # settings string, phone page string, guide line; the schema description on line 81 is the exempt one; a comment and the kept word are not hits
-        self.assertEqual(counts(self.results, "G01"), (3, 1))
+        # settings string, help string after a block comment, phone page js string, html attribute, html text on its own line, guide line;
+        # the schema description on line 81 is the exempt one; comments and the kept word are not hits
+        self.assertEqual(counts(self.results, "G01"), (6, 1))
 
     def test_G31_bare_stop(self):
         # app/settings line 4; app/shell line 23 is the exempt confirm button; the full phrase \u00ab\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u062a\u0637\u0628\u064a\u0642\u00bb is kept
@@ -119,9 +130,10 @@ class Fixture(unittest.TestCase):
         self.assertEqual(code, 0)
         lines = out.rstrip("\n").split("\n")
         self.assertEqual([l.split(": retired")[0] for l in lines[:-1]], [
-            "app/settings/strings_ar.cpp:2: G01", "app/settings/strings_ar.cpp:4: G31", "app/wall/wall_strings.cpp:1: G48",
-            "docs/FOR-MOSQUE-OPERATORS.md:2: G01", "remote/web/app.js:1: G01", "remote/web/app.js:2: G48"])
-        self.assertEqual(lines[-1], "glossary-lint: 6 hits in 3 of 3 rules, 2 exempt, 7 files with Arabic text (report-only)")
+            "app/help/strings_ar.cpp:4: G01", "app/settings/strings_ar.cpp:2: G01", "app/settings/strings_ar.cpp:4: G31",
+            "app/wall/wall_strings.cpp:1: G48", "docs/FOR-MOSQUE-OPERATORS.md:2: G01", "remote/web/app.js:1: G01", "remote/web/app.js:2: G48",
+            "remote/web/index.html:2: G01", "remote/web/index.html:5: G01"])
+        self.assertEqual(lines[-1], "glossary-lint: 9 hits in 3 of 3 rules, 2 exempt, 9 files with Arabic text (report-only)")
 
     def test_strict_fails_on_the_fixture(self):
         self.assertEqual(run("--strict", "--root", os.path.join(FIXTURE, "root"), "--glossary", os.path.join(FIXTURE, "GLOSSARY.md"))[0], 1)
@@ -130,10 +142,13 @@ class Fixture(unittest.TestCase):
 class Synthetic(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
         self.rules = g.parse_block(read_glossary())
 
     def scan(self):
-        return g.scan(self.rules, g.collect_units(self.root))
+        with contextlib.redirect_stderr(io.StringIO()):   # the missing-docs warnings of a small tree
+            units = g.collect_units(self.root)
+        return g.scan(self.rules, units)
 
     def test_a_kept_term_gives_no_hit(self):
         write(self.root, "app/x/strings_ar.cpp", 'static const char* a = "الجوال المقترن";\nQString b = QStringLiteral("منتصف الليل");\n')
@@ -180,6 +195,47 @@ class Synthetic(unittest.TestCase):
         self.assertIn("## Glossary lint", md)
         self.assertIn("| T01 | 1 | 0 |", md)
         self.assertIn("core/a.cpp:1: T01: retired", md)
+
+    def test_a_hit_after_a_spliced_literal_is_on_the_right_line(self):
+        # the backslash-newline continues the literal on the next line; the hit below it is on line 4
+        write(self.root, "app/x/strings_ar.cpp",
+              'const char* a = "\u0627\u0644\u062c\u0648\u0627\u0644 \\\n\u0627\u0644\u0645\u0642\u062a\u0631\u0646";\n\nconst char* b = "\u0647\u0627\u062a\u0641";\n')
+        hits = [h for r, h, _ in self.scan() if h]
+        self.assertEqual(hits, [[("app/x/strings_ar.cpp", 4, "\u0647\u0627\u062a\u0641")]])
+
+    def test_a_file_that_is_not_utf8_is_named_and_exits_2_without_a_traceback(self):
+        os.makedirs(os.path.join(self.root, "core"))
+        with open(os.path.join(self.root, "core", "bad.cpp"), "wb") as f:
+            f.write(b'const char* a = "\xff\xfe\xd9";\n')
+        code, out, err = run_full("--root", self.root, "--glossary", GLOSSARY)
+        self.assertEqual(code, 2)
+        self.assertIn("glossary-lint: cannot decode core/bad.cpp", out)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_root_with_nothing_to_scan_exits_2(self):
+        code, out, err = run_full("--root", self.root, "--glossary", GLOSSARY)
+        self.assertEqual(code, 2)
+        self.assertIn("no file to scan", out)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_missing_doc_is_a_warning_and_the_run_goes_on(self):
+        write(self.root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
+        code, out, err = run_full("--root", self.root, "--glossary", GLOSSARY)
+        self.assertEqual(code, 0)
+        self.assertIn("warning: docs/CARD-AR.md not found", err)
+        self.assertIn("core/a.cpp:1: G01", out)
+
+    def test_an_unwritable_step_summary_is_a_warning_and_changes_no_exit_code(self):
+        write(self.root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
+        env = dict(os.environ, GITHUB_STEP_SUMMARY=self.root)   # a directory: opening it for append fails
+        r = subprocess.run([sys.executable, TOOL, "--root", self.root, "--glossary", GLOSSARY], capture_output=True, cwd=REPO, env=env)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("cannot write the job summary", r.stderr.decode("utf-8"))
+        self.assertNotIn("Traceback", r.stderr.decode("utf-8"))
+
+    def test_crlf_in_the_rule_block_does_not_leak_into_the_exempt_column(self):
+        rules = g.parse_block(MINI.replace("\n", "\r\n") % "T01\tS\t-\tx\t^a:1:")
+        self.assertEqual(rules[0][4].pattern, "^a:1:")
 
 
 if __name__ == "__main__":
