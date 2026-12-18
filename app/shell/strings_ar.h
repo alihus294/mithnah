@@ -38,6 +38,8 @@ QString pinCheckBusy();             // هناك تحقق آخر جارٍ، ان�
 QString pinChecking();               // جارٍ التحقق من الرمز (shown while the PIN is being checked)
 QString backspaceLabel();
 QString supportCodeLabel();          // رمز الدعم
+QString supportContactLine(const QString& contact);   // للمساعدة اتصل بالدعم: <contact> (D3; glossary G04, G45)
+QString supportContactNone();        // لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم (D3; no arrow: the UI font has no glyph for it)
 QString toastDismiss();
 QString placeholderTitle();
 

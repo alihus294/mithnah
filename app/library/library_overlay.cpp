@@ -482,7 +482,7 @@ void LibraryOverlay::toast(const QString& key, const QString& title) {
 }
 
 void LibraryOverlay::show(const common::Error& e) {
-    if (ui_.errors) ui_.errors->show(e);
+    if (ui_.errors) ui_.errors->show(e, ui_.config ? ui_.config->config().supportContact : QString());
 }
 
 void LibraryOverlay::openRow(int d) {

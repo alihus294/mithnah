@@ -1,5 +1,5 @@
 // The ink of every text the painter draws stays inside the box the layout gave it: all scenes x sizes (the order's three, a 4:3 panel, a
-// 1440 / 1439 pair around the narrow rule, a 4K) x the three text sizes x with and without banner and logo.
+// 1440 / 1439 pair around the old narrow breakpoint (now five cells everywhere), a 4K) x the three text sizes x with and without banner and logo.
 #include <QtTest>
 
 #include "fonts/font_set.h"

@@ -426,7 +426,7 @@ void LocationOverlay::regionYes() {
     const common::Status s = confirmDefaultLocation(host_.config, host_.clock);
     if (!s.ok()) {
         error_ = str(Str::SaveFailed);
-        host_.errors().show(s.error());
+        host_.errors().show(s.error(), host_.config.config().supportContact);
         update();
         return;
     }
@@ -515,7 +515,7 @@ void LocationOverlay::skipYes() {
     const common::Status s = skipOnboarding(host_.config);
     if (!s.ok()) {
         error_ = str(Str::SaveFailed);
-        host_.errors().show(s.error());
+        host_.errors().show(s.error(), host_.config.config().supportContact);
         update();
         return;
     }
@@ -543,7 +543,7 @@ void LocationOverlay::save(const LocationChoice& choice) {
                                               first && hub_ && !pendingFromProfile_ ? hub_->regions() : nullptr);
     if (!s.ok()) {
         error_ = str(Str::SaveFailed);
-        host_.errors().show(s.error());
+        host_.errors().show(s.error(), host_.config.config().supportContact);
         update();
         return;
     }

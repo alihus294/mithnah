@@ -16,6 +16,7 @@
 
 #include <functional>
 
+#include "config/config_store.h"
 #include "library/library_service.h"
 #include "shell/error_presenter.h"
 #include "shell/overlay.h"
@@ -31,6 +32,7 @@ struct LibraryUi {
     shell::OverlayManager* overlays = nullptr;
     shell::ToastHost* toasts = nullptr;
     shell::ErrorPresenter* errors = nullptr;
+    config::ConfigStore* config = nullptr;   ///< where the support contact the error toasts name is read (null: none)
 };
 
 class LibraryOverlay : public shell::Overlay {

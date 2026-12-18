@@ -453,7 +453,7 @@ private slots:
     }
 
     void friendlyErrorsComeFromTheCatalogue() {
-        const ToastSpec s = ErrorPresenter::specFor("security.pin_wrong");
+        const ToastSpec s = ErrorPresenter::specFor("security.pin_wrong", -1, QString());
         const errors::ErrorInfo info = errors::describe("security.pin_wrong");
         QVERIFY(!info.title.isEmpty());
         QCOMPARE(s.title, info.title);
@@ -462,7 +462,7 @@ private slots:
         QVERIFY(s.footer.contains(errors::supportNumberText(info.supportNumber)));
         QVERIFY2(s.footer.contains(QChar(0x2066)) && s.footer.contains(QChar(0x2069)), "the Latin support number is an LTR isolate");
         // an unknown code still gives a friendly toast (9000), never a developer message
-        const ToastSpec u = ErrorPresenter::specFor("nope.unknown");
+        const ToastSpec u = ErrorPresenter::specFor("nope.unknown", -1, QString());
         QVERIFY(!u.title.isEmpty());
         QVERIFY(u.footer.contains(QStringLiteral("9000")));
     }

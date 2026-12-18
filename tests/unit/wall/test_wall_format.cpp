@@ -1,4 +1,4 @@
-// Pure rules of the wall: clock text, countdown wording and its change times, honorific, dates, marquee, the narrow rule, drift, and the
+// Pure rules of the wall: clock text, countdown wording and its change times, honorific, dates, marquee, drift, and the
 // default-location provenance rule.
 #include <QtTest>
 
@@ -93,14 +93,6 @@ private slots:
         QCOMPARE(marqueeSeconds(60), 20);
         QCOMPARE(marqueeSeconds(240), 60);   // 240 / 3 = 80, clamped at 60
         QCOMPARE(marqueeSeconds(1000), 60);
-    }
-
-    void narrowRule() {
-        QVERIFY(isNarrow(1280));
-        QVERIFY(isNarrow(1366));
-        QVERIFY(isNarrow(1439));
-        QVERIFY(!isNarrow(1440));
-        QVERIFY(!isNarrow(1920));
     }
 
     void driftStaysInRangeAndMoves() {
