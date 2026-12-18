@@ -1222,6 +1222,9 @@ private slots:
         const QByteArray secrets = readAll(data.filePath(QStringLiteral("secrets.json")));
         const QByteArray session = readAll(data.filePath(QStringLiteral("session.json")));
         const config::Config before = a.rt->config().config();
+        // The city list's read logs one WARNING line (event=city.list, CONVENTIONS section 5), which creates logs/mithnah.log. It is written on the
+        // worker before isLoaded() turns true, so wait for it here: the files are taken after it, and no phone message is blamed for it.
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
         const QStringList files = contents(data.path()).keys();
         const QByteArray ledger = readAll(data.filePath(QStringLiteral("update-state.json")));
         const auto updateFiles = contents(updateDir);
