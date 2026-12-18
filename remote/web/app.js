@@ -58,7 +58,6 @@
   }
   /** A neutral toast with no timeout, until releaseToast() or any other toast replaces it. */
   function holdToast(text) {
-    var t = $('toast');
     toast(text, false);
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     toastHeld = true;
@@ -152,6 +151,7 @@
     detach(sock);
     sock = null;
     authed = false;
+    cancelCityRun();   // a retry waiting on the old socket must not go out on the new one
     authReplyErr = null;
     closingReason = null;
     authMode = authMsg.type === 'auth.resume' ? 'resume' : 'pair';
@@ -187,8 +187,11 @@
     sock = null;
     authed = false;
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    var lostText = 'انقطع الاتصال قبل وصول الرد';
+    var betweenRetries = !!(cityRun && cityRun.active && cityRun.timer);   // no request is pending then, so failPending has nothing to say
     cancelCityRun();   // a retry waiting for the city list is not re-sent on the next connection
-    failPending(wasAuthed ? 'انقطع الاتصال قبل وصول الرد' : null);
+    failPending(wasAuthed ? lostText : null);
+    if (betweenRetries && wasAuthed) toast(lostText, true);   // else the person thinks the city was set
 
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
@@ -381,6 +384,7 @@
     detach(sock);
     sock = null;
     authed = false;
+    cancelCityRun();
     $('pair-submit').disabled = false;
     $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
     if (message) pairStatus(message, true); else pairStatus('', false);
@@ -795,7 +799,7 @@
     if (run.timer) { clearTimeout(run.timer); run.timer = null; }
     var wasActive = run.active;
     run.active = false;
-    setCityBusyUi(run, false);
+    if (wasActive) setCityBusyUi(run, false);   // a replaced run's late reply must not strip aria-busy from the run that replaced it
     if (cityRun === run) cityRun = null;
     if (wasActive && run.held) { run.held = false; releaseToast(); }
   }
@@ -816,8 +820,9 @@
     function answered(m) {
       if (run.cancelled) {
         if (isCityBusy(m)) return;   // replaced or left behind by the person: its busy is nobody's news
+        if (m.type === 'location.cities') return;   // nor does its list replace the one the person asked for last; a setCity/setCoords result still shows
       } else if (isCityBusy(m) && run.sends < CITY_BUSY_SENDS) {
-        if (!run.held) { run.held = true; holdToast('جارٍ تجهيز قائمة المدن…'); }
+        if (!toastHeld) { run.held = true; holdToast('جارٍ تجهيز قائمة المدن…'); }
         var wait = Math.min(10, Math.max(1, m.payload.retryAfterSec));
         run.timer = setTimeout(function () { run.timer = null; if (!run.cancelled) attempt(); }, wait * 1000);
         return;
@@ -860,7 +865,7 @@
       }
       if (m.type !== 'error') hideFar();
       return false;
-    });
+    }, owner, el);
   }
   onTap('far-yes', function () {
     if (!farPending) return;

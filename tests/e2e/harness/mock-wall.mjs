@@ -282,6 +282,13 @@ export class MockWall {
   }
 
   _send(c, type, payload, re) {
+    // test hook `delayNext = { type, ms }`: the next frame of that type is sent that late, once (a slow wall; the person has asked for something else meanwhile)
+    if (this.delayNext && this.delayNext.type === type) {
+      const d = this.delayNext.ms;
+      this.delayNext = null;
+      setTimeout(() => this._send(c, type, payload, re), d);
+      return;
+    }
     if (c.closing && type !== 'session.closing' && type !== 'error') return;
     const msg = { v: 1, type, id: `s${++this._seq}`, payload };
     if (re) msg.re = re;
@@ -293,7 +300,8 @@ export class MockWall {
 
   /**
    * Test hook: while `this.cityBusy.left` > 0 the three city commands answer `busy`, as the wall does while it reads its city list in the
-   * background (plan 3 of 1.0.2). `cityBusy = { left, retryAfterSec, reason }`: retryAfterSec undefined sends none, reason undefined none.
+   * background (plan 3 of 1.0.2). `cityBusy = { left, retryAfterSec, reason, delayMs }`: retryAfterSec undefined sends none, reason undefined none,
+   * delayMs answers the next busy that long after its command, once (a late busy for a request the page has already replaced); offSchema sends retryAfterSec unvalidated.
    * Counts every busy answer in `cityBusySent`. Returns true when it answered.
    */
   _cityListBusy(c, m) {
@@ -304,7 +312,13 @@ export class MockWall {
     const extra = {};
     if (b.retryAfterSec !== undefined) extra.retryAfterSec = b.retryAfterSec;
     if (b.reason !== undefined) extra.reason = b.reason;
-    this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', extra);
+    const answer = () => {
+      if (!b.offSchema) return this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', extra);
+      // offSchema: a retryAfterSec the schema forbids (0, a string, a fraction), sent as it is: the page's own clamp is under test, not the wall's
+      const msg = { v: 1, type: 'error', id: `s${++this._seq}`, payload: { code: 'busy', messageAr: 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', ...extra }, re: m.id };
+      try { c.ws.send(JSON.stringify(msg)); } catch { /* ignore */ }
+    };
+    if (b.delayMs) { const d = b.delayMs; delete b.delayMs; setTimeout(answer, d); } else answer();   // only the first busy is late
     return true;
   }
 
