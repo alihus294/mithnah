@@ -10,6 +10,9 @@
 /remote/protocol/**          text eol=lf
 /tests/content/**            text eol=lf
 /tests/data/**               text eol=lf
+# The glossary lint (tools/ci/glossary_lint.py) reads the tab-separated rule block of the glossary; its test fixtures assert line numbers.
+/docs/rebuild/GLOSSARY.md    text eol=lf
+/tools/ci/test/fixtures/**   text eol=lf
 
 # Binary members of the trees above (listed AFTER them so they win). TZif files have no extension: they are binary.
 /content/tz/**               binary
