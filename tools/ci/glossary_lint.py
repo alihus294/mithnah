@@ -5,12 +5,13 @@
 
 The rules are NOT kept here. They are the tab-separated block in section 6 of docs/rebuild/GLOSSARY.md (the ```text fence whose first line starts
 with "# id<TAB>scope"), read at every run: one source, no second copy. Five columns per rule:
-  id | scope (S = string literals of app core remote packaging/nsis; D = the two docs; P = only the phone page and its protocol messages)
+  id | scope (S = string literals of app core remote packaging/nsis, and the NAMED KEYS of content/data/methods.json; D = the three docs; P = only the phone page and its protocol messages)
      | path filter (regex on the file path, applies to S units only, - = all) | regex (Python re) | exempt (regex on "path:line:text", - = none)
 What is read, by file type:
   .cpp  string literals "..." with the comments removed          .js    "..." and '...' with the comments removed
   .html attribute values (placeholder title aria-label alt value content) and the text between tags, comments removed
-  .json .nsi  "..." as they stand                                docs/FOR-MOSQUE-OPERATORS.md and docs/CARD-AR.md  every line with an Arabic letter
+  .json .nsi  "..." as they stand                                docs/FOR-MOSQUE-OPERATORS.md, docs/CARD-AR.md and docs/card/card-ar.html  every line with an Arabic letter
+  content/data/methods.json  only the values of the keys in NAMED_KEYS (ruling 493), never every string of the file
 Only a literal or line that holds an Arabic-script character is looked at. A line is reported once per rule; a line a rule's exempt regex matches is
 counted as exempt and not printed.
 
@@ -20,6 +21,7 @@ When GITHUB_STEP_SUMMARY is set a markdown summary is appended to that file.
 Python 3.8+, standard library only.
 """
 import html
+import json
 import os
 import re
 import sys
@@ -27,7 +29,11 @@ import sys
 ARABIC = re.compile("[؀-ۿ]")
 ROOTS = ("app", "core", "remote", "packaging/nsis")
 EXTS = (".cpp", ".js", ".html", ".json", ".nsi")
-DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md")
+DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md", "docs/card/card-ar.html")
+# Scope S also reads these keys of these content files, and nothing else in them (ruling 493). methods.json: "ar" is the Arabic label of a
+# calculation method and of a madhab (the Settings screen shows it); its "description" is English developer text with two Arabic quotes, not shown.
+# cities.json, countries-ar.json, marjas.json, the region profiles and content/decks/* are out (proper nouns, religious text: GLOSSARY section 6).
+NAMED_KEYS = {"content/data/methods.json": ("ar",)}
 GLOSSARY = "docs/rebuild/GLOSSARY.md"
 HEADER = "# id\tscope\t"
 COLUMNS = 5
@@ -128,6 +134,21 @@ def html_units(text):
     return res
 
 
+def named_key_units(text, keys):
+    """(line, value) of every "key": "value" pair of the named keys that holds an Arabic letter (one pair per line as the content files are written)."""
+    res = []
+    rx = re.compile(r'"(?:%s)"\s*:\s*("(?:[^"\\]|\\.)*")' % "|".join(re.escape(k) for k in keys))
+    for ln, l in enumerate(text.split("\n"), 1):
+        for m in rx.finditer(l):
+            try:
+                v = json.loads(m.group(1))
+            except ValueError:
+                v = m.group(1)[1:-1]
+            if ARABIC.search(v):
+                res.append((ln, v))
+    return res
+
+
 def scope_files(root):
     fs = []
     for top in ROOTS:
@@ -159,7 +180,7 @@ def read(root, rel):
 
 
 def collect_units(root):
-    """[(kind, path, line, text)]: kind S = a string of a shipped source file, D = a line of one of the two docs."""
+    """[(kind, path, line, text)]: kind S = a string of a shipped source file or a named key of a content file, D = a line of one of the three docs."""
     return collect(root)[0]
 
 
@@ -180,6 +201,13 @@ def collect(root):
             found = literals(t, False)
         for ln, s in found:
             units.append(("S", p, ln, s))
+    for p, keys in sorted(NAMED_KEYS.items()):
+        if not os.path.isfile(os.path.join(root, p)):
+            warn("%s not found under %s, its named keys are not checked" % (p, root))
+            continue
+        nfiles += 1
+        for ln, v in named_key_units(read(root, p), keys):
+            units.append(("S", p, ln, v))
     for p in DOCS:
         if not os.path.isfile(os.path.join(root, p)):
             warn("%s not found under %s, its lines are not checked" % (p, root))

@@ -114,9 +114,10 @@ class Fixture(unittest.TestCase):
         cls.results = g.scan(cls.rules, g.collect_units(os.path.join(FIXTURE, "root")))
 
     def test_G01_phone(self):
-        # settings string, help string after a block comment, phone page js string, html attribute, html text on its own line, guide line;
-        # the schema description on line 81 is the exempt one; comments and the kept word are not hits
-        self.assertEqual(counts(self.results, "G01"), (6, 1))
+        # settings string, help string after a block comment, phone page js string, html attribute, html text on its own line, guide line,
+        # the printable card html (ruling 488) and the two named "ar" values of content/data/methods.json (ruling 493: not "note", "en" or
+        # "description"); the schema description on line 81 is the exempt one; comments and the kept word are not hits
+        self.assertEqual(counts(self.results, "G01"), (9, 1))
 
     def test_G31_bare_stop(self):
         # app/settings line 4; app/shell line 23 is the exempt confirm button; the full phrase \u00ab\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u062a\u0637\u0628\u064a\u0642\u00bb is kept
@@ -131,12 +132,38 @@ class Fixture(unittest.TestCase):
         lines = out.rstrip("\n").split("\n")
         self.assertEqual([l.split(": retired")[0] for l in lines[:-1]], [
             "app/help/strings_ar.cpp:4: G01", "app/settings/strings_ar.cpp:2: G01", "app/settings/strings_ar.cpp:4: G31",
-            "app/wall/wall_strings.cpp:1: G48", "docs/FOR-MOSQUE-OPERATORS.md:2: G01", "remote/web/app.js:1: G01", "remote/web/app.js:2: G48",
+            "app/wall/wall_strings.cpp:1: G48", "content/data/methods.json:7: G01", "content/data/methods.json:18: G01", "docs/FOR-MOSQUE-OPERATORS.md:2: G01",
+            "docs/card/card-ar.html:11: G01", "remote/web/app.js:1: G01", "remote/web/app.js:2: G48",
             "remote/web/index.html:2: G01", "remote/web/index.html:5: G01"])
-        self.assertEqual(lines[-1], "glossary-lint: 9 hits in 3 of 3 rules, 2 exempt, 9 files with Arabic text (report-only)")
+        self.assertEqual(lines[-1], "glossary-lint: 12 hits in 3 of 3 rules, 2 exempt, 11 files with Arabic text (report-only)")
 
     def test_strict_fails_on_the_fixture(self):
         self.assertEqual(run("--strict", "--root", os.path.join(FIXTURE, "root"), "--glossary", os.path.join(FIXTURE, "GLOSSARY.md"))[0], 1)
+
+
+class Scope(unittest.TestCase):
+    """What the lint reads is written in two places that must agree: the code (DOCS, NAMED_KEYS) and the scope paragraph of GLOSSARY section 6."""
+
+    def test_the_card_html_is_a_doc_and_methods_json_reads_named_keys_only(self):
+        self.assertIn("docs/card/card-ar.html", g.DOCS)
+        self.assertEqual(g.NAMED_KEYS, {"content/data/methods.json": ("ar",)})
+
+    def test_the_glossary_scope_paragraph_names_them(self):
+        md = read_glossary()
+        for needle in g.DOCS + tuple(g.NAMED_KEYS):
+            self.assertIn(needle, md.split("```text")[0].split("## 6.")[1], needle)
+
+    def test_a_missing_named_key_file_is_a_warning(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        write(root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
+        code, out, err = run_full("--root", root, "--glossary", GLOSSARY)
+        self.assertEqual(code, 0)
+        self.assertIn("warning: content/data/methods.json not found", err)
+        self.assertIn("warning: docs/card/card-ar.html not found", err)
+
+    def test_a_named_key_with_a_json_escape_is_decoded(self):
+        self.assertEqual(g.named_key_units('{\n "ar": "\\u0647\\u0627\\u062a\\u0641", "en": "x"\n}', ("ar",)), [(2, "\u0647\u0627\u062a\u0641")])
 
 
 class Synthetic(unittest.TestCase):
