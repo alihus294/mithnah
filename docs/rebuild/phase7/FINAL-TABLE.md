@@ -546,7 +546,7 @@ test_remote_flood failed three times after the event-loop fix 0769883, all on Li
 
 Note on the earlier scan: it missed attempt-1 and cancelled runs (the scan read only the latest attempt of each job and did not list cancelled runs). Checked in this pass: `fin2/flood2/j151092858147.log` (ccd4d15: `phone answers 290`, `pings: 0`, `longestStallMs 31`, `flood: 2 runs, 1 failed, ... 0 sanitizer lines`); `fin2/flood2/j151253690514.log` (najaf attempt 1: `phone answers 289`, `pings: 0`, `longestStallMs 61`, same flood summary); `flood/asan.log` (asan UTC run 13: `phone answers 288`, `pings: 0`, `longestStallMs 19`, `flood: 20 runs, 1 failed, ... 0 sanitizer lines`).
 
-e2e-testhost reconnect.spec.mjs:4, R attempt 1: a lost close frame (server reset after the close), same symptom; the mechanism was proven on one captured case in the diagnostic (run 49490450578, index 13); product fix in 1.0.2
+e2e-testhost reconnect.spec.mjs:4, R attempt 1: a lost close frame (server reset after the close), same symptom; the mechanism was proven on one captured case in the diagnostic (run 49490450578, index 13); product fix in 1.0.2. Update: 1.0.2 does it (the server completes the close handshake, Lane R; `remote/protocol/README.md` section 7.3, rulings 301, 305, 412, 452).
 
 ### Z..N diff stat (ruling 251 item 8)
 

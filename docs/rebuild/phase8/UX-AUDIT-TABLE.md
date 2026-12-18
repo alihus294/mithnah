@@ -2,7 +2,7 @@
 
 Source: the 1.0.0 usability audit (workflow run wf_278ba521-e93), 80 findings in four reviews (A installer and first run, B power cut and the wall, C the phone page, D settings and errors), with refuter verdicts for the 30 Blocker and Major ones.
 Release assignment: director rulings 349, 350 and 371. Test convention: ruling 359.
-Status: open for every row except the four closed with a reason (D18, B14, B17, B5). This file is the plan of record for the 1.0.1 to 1.0.4 releases; it is updated as rows close.
+Status: open for every row except the four closed with a reason (D18, B14, B17, B5) and D13, done in 1.0.2 on `rebuild` (release pending). This file is the plan of record for the 1.0.1 to 1.0.4 releases; it is updated as rows close.
 
 ## How to read the table
 
@@ -74,7 +74,7 @@ Status: open for every row except the four closed with a reason (D18, B14, B17, 
 | C21 | Minor | not refuted (Minor) | Evicted phone sees 'reconnect' button, then a contradicting 'pair again' screen. | remote/web/app.js:201-206, remote_server.cpp | 1.0.3 | open | Playwright 360 px, 130 %, 200 % font + server unit test |
 | D1 | Major | CONFIRMED | Most error surfaces show only the error title; the hint (what to do) is dropped. | app/library/library_dialogs.cpp, location_overlay.cpp, settings_model.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (error states) + unit test (describe) |
 | D2 | Major | CONFIRMED | Error toast disappears after 8 s; hint plus title is up to 29 words. | app/shell/error_presenter.h, toast_host.cpp | 1.0.2 | fixed in 1.0.2 (e9f0911, 4f7eab1) | wall goldens 1080p, 1366x768, 720p (toast golden) |
-| D3 | Major | CONFIRMED | Toast says contact support but never shows who; support number empty by default. | core/errors/messages_ar.cpp, app/help, error_presenter | 1.0.2 (also: D0 docs-only part (guide/handover)) | code part fixed in 1.0.2 (Lane W, D3); D0 guide/handover part and the toast golden open; a config-load-failure toast shows the none line because the defaults are loaded (accepted) | wall goldens 1080p, 1366x768, 720p + unit test |
+| D3 | Major | CONFIRMED | Toast says contact support but never shows who; support number empty by default. | core/errors/messages_ar.cpp, app/help, error_presenter | 1.0.2 (also: D0 docs-only part (guide/handover), done: the contact is registered in Settings (F3), tab «متقدّم», row «جهة الدعم (رقم أو اسم)»; written in the guide, section 1-b step 3 and the error-message item, and in OWNER-HANDOVER, «قبل تركيب أول مسجد»; the toast part is still open) | fixed in 1.0.2 (Lane W, D3: the error toast footer now says «للمساعدة اتصل بالدعم: <الرقم أو الاسم>», or «لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم» when none is registered); the guide/handover part is written (above); the toast golden is open; a config-load-failure toast shows the none line because the defaults are loaded (accepted) | wall goldens 1080p, 1366x768, 720p + unit test |
 | D4 | Major | CONFIRMED | Zone-only warning shows the same two-step repair as a wrong clock; false 'confirmed' state. | app/settings/settings_model.cpp, strings_ar.cpp, wall_strings.cpp | 1.0.3 (also: 1.0.2 for the false 'confirmed' if size S, else 1.0.3) | open | unit test (settings_model) + wall goldens 1080p, 1366x768, 720p |
 | D5 | Major | CONFIRMED | Repair route is 'Windows key, type التاريخ والوقت' (14 characters) on a frameless full-screen app. | app/settings/strings_ar.cpp, core/time/time_source.h, main_window.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p + unit test |
 | D6 | Major | CONFIRMED | Clock warning fires only before build time or last-seen; a wrong-but-plausible date passes silently. | core/time/time_source.cpp, onboarding | 1.0.3 | open | unit test (time_source) + wall goldens 1080p, 1366x768, 720p |
@@ -84,7 +84,7 @@ Status: open for every row except the four closed with a reason (D18, B14, B17, 
 | D10 | Major | CONFIRMED | Forgotten PIN is fixed by creating an empty file with an exact name; no on-screen route. | docs/FOR-MOSQUE-OPERATORS.md s.7, app/integration/integration.cpp:366 | 1.0.3 | open | source read only + unit test (reset marker) |
 | D11 | Minor (was Major) | CONFIRMED | About 52 of 177 error entries say reinstall (unhelpful for a table-driven data fault). | core/errors/messages_ar.cpp | 1.0.3 | open | unit test (messages catalogue) |
 | D12 | Minor | not refuted (Minor) | 'Update now' pressed inside settings only sets a flag (mayExit); no feedback that it waits. | app/integration/update_controller.cpp, integration.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p + unit test |
-| D13 | Minor | not refuted (Minor) | USB question answerable only by Enter/Esc; no on-screen buttons; Latin 'Enter'. | app/integration/usb_prompt.cpp, strings_ar.cpp | 1.0.3 | open | unit test + wall goldens 1080p, 1366x768, 720p |
+| D13 | Minor | not refuted (Minor) | USB question answerable only by Enter/Esc; no on-screen buttons; Latin 'Enter'. | app/integration/usb_prompt.cpp, strings_ar.cpp | 1.0.2 (moved from 1.0.3: built with B2, rulings 373, 374; the question has large «نعم» / «لا» buttons and the keys named in Arabic words, «زر الإدخال (Enter)» and «زر الخروج (Esc)») | done in 1.0.2 on `rebuild` (not released yet); the guide and the card describe it | unit test + wall goldens 1080p, 1366x768, 720p |
 | D14 | Minor | not refuted (Minor) | Offline with auto-update on, Advanced shows 'تعذّر فحص التحديث — انقطع الاتصال'; reads as a fault. | app/settings/settings_model.cpp, core/errors/messages_ar.cpp | 1.0.3 | open | wall goldens 1080p, 1366x768, 720p (settings golden) |
 | D15 | Minor | not refuted (Minor) | Phone time panel gives 60 s with no countdown and closes silently on timeout. | core/time/time_source.h, app/settings/time_confirm.cpp | 1.0.3 | open | unit test + wall goldens 1080p, 1366x768, 720p; Playwright 360 px, 130 %, 200 % font if the phone page is touched |
 | D16 | Minor | not refuted (Minor) | Time tab prints Levantine month names (تشرين الأول); the wall and phone use another set. | app/settings/strings_ar.cpp, wall_strings.cpp | 1.0.4 | open | unit test (month names) + wall goldens 1080p, 1366x768, 720p |
@@ -123,8 +123,8 @@ Each of the 80 rows is counted once, under the release or disposition named firs
 |---|---|---|
 | D0 | 9 | 4 (A12, B12, D3, D20 docs-only parts) |
 | 1.0.1 | 0 | 1 (A1, release.yml attaches the card) |
-| 1.0.2 | 11 | 1 (D4 false "confirmed", if size S); includes B2 as a candidate pending confirmation |
-| 1.0.3 | 27 | 0 |
+| 1.0.2 | 12 | 1 (D4 false "confirmed", if size S); includes B2 as a candidate pending confirmation, and D13 (moved here from 1.0.3, built with B2) |
+| 1.0.3 | 26 | 0 |
 | 1.0.4 | 29 | 2 (A1, guide inside the installer; A11, installer keeps the earlier answer) |
 | closed | 4 | 1 (B5, one card line in D0) |
 | total | 80 | |
