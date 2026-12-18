@@ -353,6 +353,8 @@ def close_handshake(h):
 
     def keep_sending(w, data, seconds):
         """Sends `data` again and again for `seconds`; False when a send failed."""
+        # Above the 10/s burst-20 bucket on purpose: it runs after a pre-auth refusal on a connection the server is closing and reads no
+        # replies, so the per-connection bucket cannot change what it checks (ruling 483; tests/README.md polling rule).
         end = time.time() + seconds
         try:
             while time.time() < end:
