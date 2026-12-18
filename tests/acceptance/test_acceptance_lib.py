@@ -747,7 +747,9 @@ class CityDiagnostics(unittest.TestCase):
                 lines = open(request, encoding="ascii").read().splitlines()
                 os.remove(request)
                 seen["lines"] = lines
-                subprocess.run([lines[0]] + shlex.split(lines[1]), check=True, timeout=30)
+                # the argument line is a Windows command line (list2cmdline), as AddProcess passes it to CreateProcess; shlex would eat its backslashes
+                cmd = '"%s" %s' % (lines[0], lines[1]) if os.name == "nt" else [lines[0]] + shlex.split(lines[1])
+                subprocess.run(cmd, check=True, timeout=30)
 
             t = threading.Thread(target=servicer)
             t.start()
