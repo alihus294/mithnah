@@ -63,7 +63,7 @@ private slots:
         int longest = 0;
         int checked = 0;
         for (const errors::Entry& e : errors::allEntries()) {
-            const ToastSpec s = ErrorPresenter::specFor(e.code);
+            const ToastSpec s = ErrorPresenter::specFor(e.code, -1, QString());
             QVERIFY2(s.durationMs >= ErrorPresenter::kReadMinMs, e.code.c_str());
             QVERIFY2(s.durationMs > 8000, e.code.c_str());
             QVERIFY2(s.durationMs <= ErrorPresenter::kReadMaxMs, e.code.c_str());
@@ -77,10 +77,10 @@ private slots:
         QVERIFY(checked > 10);
         QVERIFY2(longest > ErrorPresenter::kReadMinMs, "the long messages get more than the floor");
         // an unknown code is a friendly toast too, and gets the same rule
-        QVERIFY(ErrorPresenter::specFor("nope.unknown").durationMs >= ErrorPresenter::kReadMinMs);
+        QVERIFY(ErrorPresenter::specFor("nope.unknown", -1, QString()).durationMs >= ErrorPresenter::kReadMinMs);
         // an explicit duration is still honoured (0 = until tapped)
-        QCOMPARE(ErrorPresenter::specFor("nope.unknown", 1234).durationMs, 1234);
-        QCOMPARE(ErrorPresenter::specFor("nope.unknown", 0).durationMs, 0);
+        QCOMPARE(ErrorPresenter::specFor("nope.unknown", 1234, QString()).durationMs, 1234);
+        QCOMPARE(ErrorPresenter::specFor("nope.unknown", 0, QString()).durationMs, 0);
     }
 
     /// D3: the footer names the support contact (digits in the wall's script, inside an LTR isolate), next to the support code; with none
@@ -102,7 +102,14 @@ private slots:
             QVERIFY(!spec.footer.contains(strings::supportContactLine(QString())));
             QVERIFY(spec.footer.contains(text::ltrIsolate(errors::supportNumberText(info.supportNumber))));
         }
-        QCOMPARE(ErrorPresenter::specFor("security.pin_wrong").footer, ErrorPresenter::specFor("security.pin_wrong", -1, QString()).footer);
+        // the contact is the second line of the footer, under the support code
+        const QStringList lines = with.footer.split(QLatin1Char('\n'));
+        QCOMPARE(lines.size(), 2);
+        QVERIFY(lines[0].contains(strings::supportCodeLabel()));
+        QCOMPARE(lines[1], strings::supportContactLine(contact));
+        const QStringList noneLines = ErrorPresenter::specFor("security.pin_wrong", -1, QString()).footer.split(QLatin1Char('\n'));
+        QCOMPARE(noneLines.size(), 2);
+        QCOMPARE(noneLines[1], strings::supportContactNone());
         // the title and the hint are the catalogue's, untouched
         QCOMPARE(with.title, info.title);
         QCOMPARE(with.hint, info.hint);
@@ -111,32 +118,33 @@ private slots:
         QVERIFY(with.durationMs >= ErrorPresenter::kReadMinMs && with.durationMs <= ErrorPresenter::kReadMaxMs);
     }
 
-    /// The presenter reads the contact when the toast is made: the settings changing it shows on the next toast, and a presenter that was
-    /// given no source says "none registered".
-    void thePresenterNamesTheContactItWasGiven() {
+    /// Ruling 414: the contact is a parameter of every call, not state of the presenter. Each call names the contact it is given: set, changed,
+    /// cleared, and the call without one says "none registered".
+    void theContactIsPassedPerCall() {
         theme::ThemeController theme;
         QWidget parent;
         parent.resize(1366, 768);
         parent.show();
         ToastHost host(&theme, &parent);
         ErrorPresenter presenter(&host);
-        presenter.show(std::string("security.pin_wrong"));
+        presenter.show(std::string("security.pin_wrong"), QString());
         QVERIFY(host.current() != nullptr);
         QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
         host.dismissCurrent();
-        QString registered = QStringLiteral("المكتب 0500");
-        presenter.setSupportContact([&registered] { return registered; });
-        presenter.show(std::string("security.pin_wrong"));
-        QVERIFY(host.current()->footer.contains(strings::supportContactLine(registered)));
-        host.dismissCurrent();
-        registered = QStringLiteral("0555");
-        presenter.show(std::string("security.pin_wrong"));
-        QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0555"))));
+        presenter.show(std::string("security.pin_wrong"), QStringLiteral("المكتب 0500"));
+        QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("المكتب 0500"))));
         QVERIFY(!host.current()->footer.contains(strings::supportContactNone()));
         host.dismissCurrent();
-        registered.clear();   // cleared in the settings: back to "none registered"
-        presenter.show(std::string("security.pin_wrong"));
+        presenter.show(std::string("security.pin_wrong"), QStringLiteral("0555"));   // changed
+        QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0555"))));
+        QVERIFY(!host.current()->footer.contains(QStringLiteral("0500")));
+        host.dismissCurrent();
+        presenter.show(common::Error{"security.pin_wrong", {}}, QStringLiteral("0777"));   // the Error overload passes it too
+        QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0777"))));
+        host.dismissCurrent();
+        presenter.show(std::string("security.pin_wrong"), QString());   // cleared: back to "none registered"
         QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(!host.current()->footer.contains(QStringLiteral("0777")));
     }
 
     /// On the wall: an error posted to the real toast host is still on screen well past 8 s (remainingMs is the clock the host runs on),
@@ -150,7 +158,7 @@ private slots:
         const errors::Entry* longestEntry = nullptr;
         int mostWords = -1;
         for (const errors::Entry& e : errors::allEntries()) {
-            const ToastSpec s = ErrorPresenter::specFor(e.code);
+            const ToastSpec s = ErrorPresenter::specFor(e.code, -1, QString());
             const int w = ErrorPresenter::wordCount(s.title) + ErrorPresenter::wordCount(s.hint);
             if (w > mostWords) {
                 mostWords = w;
@@ -159,7 +167,7 @@ private slots:
         }
         QVERIFY(longestEntry != nullptr);
         ErrorPresenter presenter(&host);
-        presenter.show(longestEntry->code);
+        presenter.show(longestEntry->code, QString());
         QVERIFY(host.isShowing());
         QVERIFY2(host.remainingMs() > 8000, qPrintable(QString::number(host.remainingMs())));
         QVERIFY(host.remainingMs() <= ErrorPresenter::kReadMaxMs);

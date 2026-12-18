@@ -200,7 +200,7 @@ private slots:
             if (!dir.isEmpty()) img.save(dir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
         };
         shot("wall");
-        ToastSpec t = ErrorPresenter::specFor("storage.corrupt");
+        ToastSpec t = ErrorPresenter::specFor("storage.corrupt", -1, QString());
         f.win().toasts()->post(t);
         shot("wall-error-toast");
         f.win().toasts()->dismissCurrent();

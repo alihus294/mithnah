@@ -70,7 +70,6 @@ void AppRuntime::start() {
     }
 
     window_ = std::make_unique<MainWindow>(&theme_, clock_, secrets_.get());
-    window_->errors()->setSupportContact([this] { return config_->config().supportContact; });   // D3: the toasts say who to call
     host_ = std::make_unique<FeatureHost>(*clock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
@@ -85,7 +84,7 @@ void AppRuntime::start() {
         const common::Status reading = fonts::loadReadingFont();
         if (!reading.ok()) {
             logger_->warning(QStringLiteral("fonts"), QStringLiteral("reading font: %1").arg(QString::fromStdString(reading.error().code)));
-            window_->errors()->show(reading.error());
+            window_->errors()->show(reading.error(), config_->config().supportContact);
         }
     });
     connect(window_.get(), &MainWindow::quitRequested, this, [this](int) { session_->flush(); });
@@ -106,10 +105,10 @@ void AppRuntime::reportLoadProblems(const config::LoadReport& report, const comm
                                report.state == S::ReadOnlyNewerSchema;
     if (configProblem && !report.errorCode.isEmpty()) {
         logger_->warning(QStringLiteral("config"), QStringLiteral("load state=%1 code=%2").arg(static_cast<int>(report.state)).arg(report.errorCode));
-        window_->errors()->show(report.errorCode.toStdString());
+        window_->errors()->show(report.errorCode.toStdString(), config_->config().supportContact);
     } else if (!secretsStatus.ok()) {
         logger_->warning(QStringLiteral("secrets"), QStringLiteral("load: %1").arg(QString::fromStdString(secretsStatus.error().code)));
-        window_->errors()->show(secretsStatus.error());
+        window_->errors()->show(secretsStatus.error(), config_->config().supportContact);
     }
 }
 

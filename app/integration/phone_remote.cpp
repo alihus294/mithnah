@@ -213,7 +213,7 @@ void PhoneRemote::showLocationProposal() {
     connect(overlay, &place_confirm::ConfirmOverlay::accepted, this, [this] {
         const common::Result<bool> kept = server_->confirmLocationProposal(confirmId_);
         if (!kept.ok()) {
-            d_.host->errors().show(kept.error());
+            d_.host->errors().show(kept.error(), d_.host->config.config().supportContact);
         } else if (kept.value()) {
             shell::ToastSpec t;
             t.key = QStringLiteral("phone.location.saved");

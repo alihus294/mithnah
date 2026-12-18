@@ -268,7 +268,7 @@ void SettingsOverlay::present(const common::Error& e) {
             return;
         }
     }
-    host_.errors().show(e);
+    host_.errors().show(e, host_.config.config().supportContact);
 }
 
 void SettingsOverlay::report(const common::Status& status, const QString& okMessage) {

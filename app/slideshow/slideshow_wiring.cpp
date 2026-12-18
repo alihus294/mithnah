@@ -95,7 +95,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     if (auto* lib = library::LibraryService::find(window)) {
         settings->setPersist([&host, lib](double v) {
             const common::Status st = lib->saveFontScale(v);
-            if (!st.ok()) host.errors().show(st.error());
+            if (!st.ok()) host.errors().show(st.error(), host.config.config().supportContact);
         });
         auto resumed = std::make_shared<bool>(false);
         auto onLoaded = [&host, settings, lib, resumed] {

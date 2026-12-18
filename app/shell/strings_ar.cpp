@@ -38,12 +38,12 @@ QString pinCheckBusy() { return QStringLiteral("هناك تحقق آخر جار�
 QString pinChecking() { return QStringLiteral("جارٍ التحقق من الرقم السري، انتظر قليلاً"); }
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
-// D3: the toast says who to call. The same two sentences as the help screen (app/help/strings_ar.cpp SupportTitle / SupportNone): one wording
-// wherever the contact is named. The contact is typed by the operator, so it sits in an LTR isolate with its digits in the wall's script.
+// D3: the toast says who to call. Glossary G04 (the party is «الدعم») and G45 (the singular address of the app). The contact is typed by the
+// operator, so it sits in an LTR isolate with its digits in the wall's script.
 QString supportContactLine(const QString& contact) {
-    return QStringLiteral("للمساعدة الفنية اتصلوا بـ ") + text::ltrIsolate(text::toArabicIndic(contact));
+    return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::ltrIsolate(text::toArabicIndic(contact));
 }
-QString supportContactNone() { return QStringLiteral("لم تُسجَّل جهة للدعم الفني. يمكنكم كتابتها في الإعدادات"); }
+QString supportContactNone() { return QStringLiteral("لم يُسجَّل رقم الدعم بعد. اكتبه في الإعدادات ← متقدمة"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 

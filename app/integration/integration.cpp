@@ -413,7 +413,7 @@ void Integration::resetPinFromUsb() {
     const common::Status s = security::UsbPinReset::run(h->secrets);
     h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin reset: %1").arg(s.ok() ? QStringLiteral("ok") : QString::fromStdString(s.error().code)));
     if (!s.ok()) {
-        h->errors().show(s.error().code);
+        h->errors().show(s.error().code, h->config.config().supportContact);
         return;
     }
     // a settings gate that was asking for the old PIN goes away; opened again it needs none
@@ -472,7 +472,7 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
 
         switch (legacy_->result()) {
             case LegacyMigration::Result::Imported: tellAboutImport(*h); break;
-            case LegacyMigration::Result::Failed: h->errors().show(legacy_->errorCode().toStdString()); break;
+            case LegacyMigration::Result::Failed: h->errors().show(legacy_->errorCode().toStdString(), h->config.config().supportContact); break;
             case LegacyMigration::Result::Retry:
                 connect(legacy_, &LegacyMigration::importedLate, &h->window, [this, h] {
                     // the first-run screen was opened because there were no settings; now there are
@@ -505,7 +505,7 @@ void Integration::tellAboutImport(shell::FeatureHost& host) {
     if (codes.isEmpty()) {
         t.hint = strings::importedHintAllFine();
     } else {
-        const shell::ToastSpec first = shell::ErrorPresenter::specFor(codes.first().toStdString());
+        const shell::ToastSpec first = shell::ErrorPresenter::specFor(codes.first().toStdString(), -1, QString());   // only the title and the hint are used here
         t.hint = first.title + QStringLiteral(". ") + first.hint;
     }
     t.durationMs = 30000;   // one time only, and the reader may be slow

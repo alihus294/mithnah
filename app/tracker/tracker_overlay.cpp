@@ -184,7 +184,7 @@ void TrackerOverlay::chooseImam(const QString& name) {
         return;
     }
     const auto r = d_.config->update([&](config::Config& c) { c.imamName = name; });
-    if (!r.ok() && d_.errors) d_.errors->show(r.error());
+    if (!r.ok() && d_.errors) d_.errors->show(r.error(), d_.config->config().supportContact);
     refreshImam();   // on failure this puts the saved choice back
     setFocus();
     showChrome();

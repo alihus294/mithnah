@@ -27,9 +27,9 @@ ToastSpec ErrorPresenter::specFor(const std::string& code, int durationMs, const
     s.hint = info.hint;
     // The support number stays in Latin digits (the catalogue's rule) inside an LTR isolate so it reads as one number in RTL text.
     s.footer = strings::supportCodeLabel() + QStringLiteral(": ") + text::ltrIsolate(errors::supportNumberText(info.supportNumber));
-    // D3: and who to call (an empty or blank contact is "none registered", as on the help screen)
+    // D3: and, on a second line, who to call (an empty or blank contact is "none registered")
     const QString contact = supportContact.trimmed();
-    s.footer += QStringLiteral(" - ") + (contact.isEmpty() ? strings::supportContactNone() : strings::supportContactLine(contact));
+    s.footer += QLatin1Char('\n') + (contact.isEmpty() ? strings::supportContactNone() : strings::supportContactLine(contact));
     s.durationMs = durationMs >= 0 ? durationMs : readingTimeMs(s.title, s.hint, s.footer);
     return s;
 }
