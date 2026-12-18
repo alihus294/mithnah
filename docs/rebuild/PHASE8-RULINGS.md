@@ -927,5 +927,6 @@ Open:
 - **After the tag:** the Electron tree is removed from `rebuild` in two commits (rulings 407, 408); it stays on `main` and under the tag `legacy-electron`.
 - **1.0.3 "recovery" (ruling 423), items 1 and 2:** the path and size rules (rank 1) and W2, R3, W1, R4 (rank 2), with M-G5 Phases 1-4 on `r103`.
 - **1.0.4 "reading" (ruling 424):** the shipped strings in the glossary's words (the lint becomes failing here), the content-data rewording (ruling 497), and the goldens redone once; M-G2 on `g2-layout`.
+- **Coherence round 3 (rulings 429, 444):** runs after the fixes land, over the changed areas and those where a Major was found; not started.
 - **1.0.5 "coherence" (ruling 425):** the city table, R2, S6, S2, the one source for the card (ruling 488) and the rest.
 - With the owner: the real-PC check and watching elderly operators (rulings 346, 360); the six pictures (ruling 385).
