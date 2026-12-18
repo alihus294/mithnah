@@ -303,3 +303,27 @@ test('a QR opened in the loaded page ends the wait: the retry is not sent on the
   await page.waitForTimeout(3200);
   expect(count(wall, 'location.searchCities')).toBe(1);
 });
+
+// README 4.4 item 8: nothing is promised between the ack of setCoords and location.decided; a dashboard may arrive there (the city list becoming ready
+// makes location.cityId non-null and the wall pushes it; the clock warning stands for any other change). The page must read on to the decision.
+test('the confirm flow survives a dashboard between the ack and the decision, also after a busy and a retry', async ({ page, wall }) => {
+  await openLocation(page, wall);
+  wall.mock.cityBusy = { left: 1, retryAfterSec: 1 };
+  await page.locator('#coords-box summary').click();
+  await page.fill('#coord-lat', '26.43');
+  await page.fill('#coord-lng', '50.09');
+  await page.fill('#coord-name', 'حي قريب');
+  await page.click('#coord-save');
+  await expect(waiting(page)).toBeVisible();
+  await expect.poll(() => count(wall, 'location.setCoords'), { timeout: 5_000 }).toBe(2);
+  await expect(page.locator('#wall-box')).toBeVisible();          // wall_confirm: the wall asks
+  await expect(page.locator('#warn')).toHaveAttribute('hidden', '');   // (on the home tab, which is not the one shown now)
+  wall.mock.setDashboard({ location: { cityId: 109436 }, clockWarning: 'clock_behind' });   // a dashboard in between
+  await expect(page.locator('#warn')).not.toHaveAttribute('hidden', '');   // it arrived and was drawn ...
+  await expect(page.locator('#wall-box')).toBeVisible();          // ... and the wait went on
+  await expect(page.locator('#set-loc')).not.toHaveText('حي قريب');
+  await wall.wallDo('locationDecide', { outcome: 'confirmed' });
+  await expect(page.locator('#set-loc')).toHaveText('حي قريب');
+  await expect(page.locator('#wall-box')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
+});

@@ -262,15 +262,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(job.isNull(), 10000);
     }
 
-    /// The diagnostic line of 1.0.2: a successful read logs "event=city.list result=ready ms=<wall clock of the read> cpu_ms=<its CPU time or -1>" once;
-    /// a failed one logs no such line. Nothing here asserts how long the read took.
+    /// The support line of 1.0.2: a successful read logs "event=city.list result=ready ms=<wall clock of the read> cpu_ms=<its CPU time or -1>" once;
+    /// a failed one logs no such line. The logger here keeps what the app's keeps (warnings and above, AppRuntime's default logLevel): at INFO the
+    /// line was written and never reached the file, and the acceptance run could not find it. Nothing here asserts how long the read took.
     void theReadLogsItsOwnDurationOnce() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         common::FakeClock clock(common::UtcMs{1797000000000LL}, 0);
         log::LoggerOptions o;
         o.directory = dir.path();
-        o.minLevel = log::Level::Info;
+        o.minLevel = log::Level::Warning;   // the app's own level
         log::Logger logger(clock, o);
         QVERIFY(logger.open().ok());
         {

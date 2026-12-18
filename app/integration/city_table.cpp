@@ -85,9 +85,11 @@ void CityTable::preload() const {
     };
     // `post` is called only under the guard and only while the table exists, so the pointer in it is never used after the destructor
     auto post = [this](Outcome out) {
-        // for support (and the cap diagnosis of 1.0.2): how long the read itself took, on the worker, wall clock and CPU. The logger is thread-safe and
-        // outlives the table; this runs under the guard, so the table (and with it the logger reference) exists.
-        if (out.table) logger_.info(QStringLiteral("phone"), QStringLiteral("event=city.list result=ready ms=%1 cpu_ms=%2").arg(out.ms).arg(out.cpuMs));
+        // for support and for the weak-PC acceptance: how long the read itself took, on the worker, wall clock and CPU. A WARNING on purpose: the
+        // app's log keeps warnings and above only (AppRuntime's logLevel; update_controller.cpp does the same for its update.check line). It was
+        // an INFO line first and the acceptance run 50292183779 never found it. One line per run. The logger is thread-safe and outlives the
+        // table; this runs under the guard, so the table (and with it the logger reference) exists.
+        if (out.table) logger_.warning(QStringLiteral("phone"), QStringLiteral("event=city.list result=ready ms=%1 cpu_ms=%2").arg(out.ms).arg(out.cpuMs));
         QMetaObject::invokeMethod(const_cast<CityTable*>(this), [this, out = std::move(out)] { finish(out); }, Qt::QueuedConnection);
     };
     auto* t = new Job(guard_, loader_, std::move(post));
