@@ -86,10 +86,14 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
     custom.source = QStringLiteral("مضاف");
     w->library_.setCustomItems({{{custom}, {}, {}}});
 
-    // Parsed once per process: the tests create many walls.
-    static const common::Result<remote::JsonCityDirectory> cities = remote::JsonCityDirectory::fromJson(readAll(options.contentDir + QStringLiteral("/data/cities.json")));
-    if (!cities.ok()) return fail(QStringLiteral("cities"), cities.error().message);
-    w->cities_ = &cities.value();
+    if (options.cities != nullptr) {
+        w->cities_ = options.cities;
+    } else {
+        // Parsed once per process: the tests create many walls.
+        static const common::Result<remote::JsonCityDirectory> cities = remote::JsonCityDirectory::fromJson(readAll(options.contentDir + QStringLiteral("/data/cities.json")));
+        if (!cities.ok()) return fail(QStringLiteral("cities"), cities.error().message);
+        w->cities_ = &cities.value();
+    }
 
     if (!QDir().mkpath(options.dataDir)) return fail(QStringLiteral("data dir"));
     w->files_ = std::make_unique<storage::DurableFiles>(options.fileOps != nullptr ? *options.fileOps : storage::platformFileOps());

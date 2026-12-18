@@ -41,6 +41,8 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
+from lib import citycheck  # noqa: E402
+from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_retrying, stamps_ms  # noqa: E402,F401
 
 SIZE = ["--size", "1920x1080"]
 SHOT_SIZE = ["--size", "1280x720"]       # the screens stage: full-size window shots (ruling 157)
@@ -327,9 +329,9 @@ def phone_checks(ctx, st, data):
         st.check(isinstance(d.get("eventsToday"), list) and isinstance(d.get("upcoming"), list), "events are listed (today %d, upcoming %d)" %
                  (len(d.get("eventsToday") or []), len(d.get("upcoming") or [])))
         t0 = time.monotonic()
-        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10})
+        r, busy = search_cities_retrying(ph, "القطيف", 10)   # the list is read in the background since the pairing: the first tap may be told to wait
         items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
-        st.check(len(items) > 0, "city search answers (%d result(s), %.0f ms)" % (len(items), (time.monotonic() - t0) * 1000))
+        st.check(len(items) > 0, "city search answers (%d result(s), %.0f ms, %d busy answer(s) first)" % (len(items), (time.monotonic() - t0) * 1000, len(busy)))
         # one command that changes the wall: the announcement, then the wall's own dashboard says so
         text = "اختبار القبول %d" % int(time.time())
         r = ph.request("announcement.set", {"text": text, "enabled": True})
@@ -421,6 +423,140 @@ def step_ten_minutes(ctx, st):
         st.check(os.path.exists(tick + ".startup"), "the app wrote its .startup file (first paint reached)")
 
 
+APP_PORTS = tuple(range(3100, 3110))   # the app's own range: RemoteServer tries 3100 and the next nine when a port is taken
+
+
+def _cold_connections(host, port, token, seconds):
+    """Two connections of the paired device, each authenticated with auth.resume (the app was just restarted, so its server may need a moment, and it may
+    come back on another port of its own range 3100-3109 when the old one was still taken). The old port is tried first. Both connections use one port."""
+    ports = [port] + [p for p in APP_PORTS if p != port]
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        for p in ports:
+            if time.monotonic() >= end:
+                break
+            opened = []
+            try:
+                for _ in range(2):
+                    ph = phone.Phone(host, p)
+                    opened.append(ph)
+                    ph.resume(token)
+                return opened
+            except (OSError, phone.PhoneError):
+                for ph in opened:
+                    ph.close()
+        time.sleep(0.5)
+    return None
+
+
+CITY_LIST_READY = re.compile(r"^(\S+)\s.*event=city\.list result=ready ms=(\d+) cpu_ms=(-?\d+)")
+
+
+def city_list_reads(data_dir):
+    """What the wall logged about reading its city list: [(utc stamp, ms, cpu_ms)] oldest first, from every mithnah*.log under `data_dir`. `ms` is
+    the read's own wall-clock time on its worker thread, `cpu_ms` its CPU time (-1: the platform could not say)."""
+    out = []
+    for root, _dirs, files in os.walk(data_dir):
+        for name in files:
+            if not (name.startswith("mithnah") and name.endswith(".log")):
+                continue
+            try:
+                with open(os.path.join(root, name), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        m = CITY_LIST_READY.match(line)
+                        if m:
+                            out.append((m.group(1), int(m.group(2)), int(m.group(3))))
+            except OSError:
+                pass
+    return sorted(out)
+
+
+def _cold_search_pass(host, port, token, perf=time.perf_counter, connect_s=120, probe_kwargs=None, min_window_s=0.0):
+    """The app has just been (re)started: the phone and the probe come back with auth.resume and the city search goes out at once, nothing in the list
+    yet. Returns None when the connections did not come back, else a dict: first_sent_ok, items (the search's result list), search_ms, busy (the
+    retryAfterSec of every Busy), busy_at (the first Busy's time or None), probe, w0, w1, s0 (all perf_counter)."""
+    conns = _cold_connections(host, port, token, connect_s)
+    if conns is None:
+        return None
+    phone2, probe_ph2 = conns
+    probe2 = Probe(probe_ph2, **(probe_kwargs or {}))
+    probe2.start()
+    first_sent_ok = probe2.first_sent.wait(10)
+    s0 = perf()
+    busy_at = []
+    rc, busyc = search_cities_retrying(phone2, "القطيف", 10, on_busy=lambda t, sec: busy_at.append(t))
+    rs_end = perf()
+    w0 = probe2.first_sent_at if probe2.first_sent_at is not None else s0
+    if perf() - w0 < min_window_s:      # a search answered at once still leaves a window long enough to judge
+        time.sleep(min_window_s - (perf() - w0))
+    w1 = perf()
+    probe2.stop()
+    probe2.join(timeout=15)
+    probe_ph2.close()
+    phone2.close()
+    items = rc.get("payload", {}).get("items", []) if rc.get("type") == "location.cities" else []
+    return {"first_sent_ok": first_sent_ok, "items": items, "search_ms": round((rs_end - s0) * 1000), "busy": busyc, "busy_at": busy_at[0] if busy_at else None,
+            "probe": probe2, "w0": w0, "w1": w1, "s0": s0}
+
+
+def _cold_data(r, j):
+    """The artifact of one cold pass."""
+    probe, w0 = r["probe"], r["w0"]
+    return {"city_search_ms": r["search_ms"], "busy_shown": len(r["busy"]), "busy_retry_after_sec": r["busy"], "probe_interval_ms": round(probe.interval * 1000),
+            "probe_error": probe.error, "window": j, "stamps_ms_after_window_start": stamps_ms(probe.stamps, w0),
+            "window_ms": [0, round((r["w1"] - w0) * 1000)], "search_sent_at_ms": round((r["s0"] - w0) * 1000)}
+
+
+def _report_window(st, label, probe, w0, w1, first_busy_at, gate):
+    """Judges one probe window and puts it in the report. `gate`: a hard check (a pass that is not measured fails and says so), else notes only.
+    Returns the judged dict."""
+    j = judge_window(probe.stamps, w0, w1, probe.error, first_busy_at)
+    if j["measured"]:
+        text = "%s: the longest silence of the wall's UI thread was about %d ms (%d answered probes in a %d ms window; limit %d ms)" % (
+            label, j["gap_ms"], j["answers"], j["window_ms"], citycheck.MAX_GAP_MS)
+        if gate:
+            st.check(j["gap_ms"] <= citycheck.MAX_GAP_MS, text)
+        else:
+            st.note(text)
+    else:
+        text = "%s: NOT MEASURED, %s" % (label, j["reason"])
+        if gate:
+            st.check(False, text)
+        else:
+            st.note(text)
+    return j
+
+
+def _reads_text(reads):
+    """city_list_reads lines as one sentence for a note."""
+    if not reads:
+        return "(no 'event=city.list result=ready' line in the wall's log)"
+    return "; ".join("%d ms wall clock%s" % (ms, "" if cpu < 0 else ", %d ms CPU" % cpu) for _stamp, ms, cpu in reads)
+
+
+def _judge_uncapped(r, reads, clocks):
+    """The uncapped cold pass: `r` from _cold_search_pass, `reads` the wall's logged reads of this run (city_list_reads), `clocks` one (epoch, perf) pair
+    from citycheck.sync_clocks(). The read is the last logged one; its end is its log stamp and its length the logged ms (citycheck.place_read)."""
+    probe = r["probe"]
+    if reads:
+        stamp, ms, _cpu = reads[-1]
+        start, end = citycheck.place_read(stamp, ms, clocks[0], clocks[1])
+    else:
+        ms, start, end = None, 0.0, 0.0
+    return citycheck.judge_read(probe.stamps, probe.intervals, r["w0"], r["w1"], ms, start, end, probe.error, r["busy_at"])
+
+
+def _check_uncapped(st, j):
+    """The hard checks of the uncapped cold pass (ruling 506). Not measured fails, and says why."""
+    if not st.check(j["measured"], "uncapped cold pass: measured (%s)" % (j["reason"] or "%d probe(s) sent inside the read of %d ms, %d answers in %d ms" % (
+            j["probes_inside_read"], j["read_ms"], j["answers"], j["window_ms"]))):
+        return
+    st.check(not j["slow"], "uncapped cold pass: every probe sent inside the read (%d, the slowest answered in %s ms) was answered within %d ms%s" % (
+        j["probes_inside_read"], j["max_latency_ms"], citycheck.READ_ANSWER_MS, "" if not j["slow"] else "; late: %s" % j["slow"]))
+    st.check(j["gap_ms"] <= citycheck.MAX_GAP_MS, "uncapped cold pass: the longest silence of the wall's UI thread was about %d ms in a %d ms window (limit %d ms)" % (
+        j["gap_ms"], j["window_ms"], citycheck.MAX_GAP_MS))
+
+
 def step_city_weak(ctx, st):
     if not (osx.IS_WINDOWS and not ctx.wine):
         return st.skip("needs the Windows Job Object cap of tools/ci/capped-run.ps1 (real Windows only)")
@@ -433,13 +569,29 @@ def step_city_weak(ctx, st):
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
     stop_file, pid_file = os.path.join(ctx.work, "weak.stop"), os.path.join(ctx.work, "weak.pid")
-    for p in (stop_file, pid_file):
-        if os.path.exists(p):
-            os.remove(p)
     tick = os.path.join(data, "tick.csv")
     argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + CLICK_SIZE + ["--tick-log", tick] + ctx.caps.test_args())
-    ps = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
-                           "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
+
+    def launch(uncapped=False):
+        for p in (stop_file, pid_file, tick + ".startup", tick + ".exit"):
+            if os.path.exists(p):
+                os.remove(p)
+        # uncapped: the same job, one core and 512 MB, but no hard CPU cap (-CpuPercentOfOneCore 0)
+        return subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
+                                 "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file]
+                                + (["-CpuPercentOfOneCore", "0"] if uncapped else []))
+
+    def shut_down(proc):
+        open(stop_file, "w").close()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        subprocess.run(["taskkill", "/F", "/IM", "mithnah.exe"], capture_output=True)
+        subprocess.run(["taskkill", "/F", "/IM", "launcher.exe"], capture_output=True)
+
+    perf = time.perf_counter   # Windows' time.monotonic() ticks every 15.6 ms
+    ps = launch()
     try:
         st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs inside the cap (one core, 10% of it, 512 MB)")
         if not os.path.exists(pid_file):
@@ -449,60 +601,105 @@ def step_city_weak(ctx, st):
         ph = pair_phone(ctx, st, data, timeout=120, open_wait=60.0)     # under the cap every click takes its time: wait up to a minute per menu layout
         if ph is None:
             return
-        probe = phone.Phone(ph.host, ph.port)           # a second connection of the same device: it measures how long the wall's thread is busy
-        probe.resume(ph.device_token)
-        gaps, stamps, stop = [], [], [False]
-        import threading
+        host, port, token = ph.host, ph.port, ph.device_token
+        pair_done = perf()
 
-        def pinger():
-            probe.sock.settimeout(5)
-            while not stop[0]:
-                t = time.monotonic()
-                try:
-                    probe.request("state.get", {}, timeout=5)
-                except Exception:
-                    stamps.append((t, None))
-                    time.sleep(0.05)
-                    continue
-                stamps.append((t, time.monotonic()))
-                time.sleep(0.02)
-
-        th = threading.Thread(target=pinger, daemon=True)
-        th.start()
+        # ---- normal pass (ruling 470): pairing, then the first search a second later
+        probe_ph = phone.Phone(host, port)               # a second connection of the same device: it measures how long the wall's thread is busy
+        probe_ph.resume(token)
+        probe = Probe(probe_ph)
+        probe.start()
+        st.check(probe.first_sent.wait(10), "the probe on its own connection started asking (at most 8 a second)")
         time.sleep(1.0)
-        t0 = time.monotonic()
-        r = ph.request("location.searchCities", {"query": "القطيف", "limit": 10}, timeout=60)
-        t1 = time.monotonic()
+        t0 = perf()
+        busy_at = []
+        r, busy = search_cities_retrying(ph, "القطيف", 10, on_busy=lambda t, sec: busy_at.append(t))
+        t1 = perf()
+        time.sleep(0.5)
+        t2 = perf()
+        r2, busy2 = search_cities_retrying(ph, "القطيف", 10)    # the same search again, the list now in memory
+        t3 = perf()
         time.sleep(1.0)
-        stop[0] = True
-        th.join(timeout=10)
-        done = [(a, b) for a, b in stamps if b is not None]
-        # the longest stretch inside [t0-0.2, t1+0.2] in which the probe got no answer: how long the wall's thread could not serve it
-        win = [(a, b) for a, b in done if b >= t0 - 0.2 and a <= t1 + 0.5]
-        blocked = 0.0
-        prev = None
-        for a, b in win:
-            if prev is not None:
-                blocked = max(blocked, (b - prev) - 0.02)
-            prev = b
-        blocked_ms = round(max(blocked, 0) * 1000)
+        probe.stop()
+        probe.join(timeout=15)
         items = r.get("payload", {}).get("items", []) if r.get("type") == "location.cities" else []
-        st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %.0f ms" % (len(items), (t1 - t0) * 1000))
-        st.data.update({"city_search_ms": round((t1 - t0) * 1000), "ui_thread_blocked_ms": blocked_ms, "probe_replies": len(done)})
-        st.note("RULING 126: first city search under the weak-PC cap: answered in %.0f ms; the wall's thread was blocked about %d ms" % ((t1 - t0) * 1000, blocked_ms))
-        if blocked_ms > 250:
-            st.note("OVER 250 ms: ruling 126 says 7-INT then loads the city list off the UI thread")
-            print("::warning title=ruling 126::the UI thread was blocked about %d ms by the first city search under the weak-PC cap (limit 250 ms)" % blocked_ms)
-        probe.close()
+        warm_items = r2.get("payload", {}).get("items", []) if r2.get("type") == "location.cities" else []
+        search_ms, warm_ms = round((t1 - t0) * 1000), round((t3 - t2) * 1000)
+        j1 = judge_window(probe.stamps, t0, t1, probe.error, busy_at[0] if busy_at else None)
+        j2 = judge_window(probe.stamps, t2, t3, probe.error)
+        st.data["city_normal"] = {"city_search_ms": search_ms, "warm_search_ms": warm_ms, "busy_shown": len(busy), "busy_retry_after_sec": busy,
+                                  "probe_interval_ms": round(probe.interval * 1000), "probe_error": probe.error, "first_search": j1, "warm_search": j2,
+                                  "window_first_ms": [0, search_ms], "window_warm_ms": [round((t2 - t0) * 1000), round((t3 - t0) * 1000)],
+                                  "stamps_ms_after_first_search_sent": stamps_ms(probe.stamps, t0)}
+        st.check(len(items) > 0, "the first city search under the cap answered (%d result(s)) in %d ms" % (len(items), search_ms))
+        st.check(search_ms <= 3000, "the first city search (pairing, then the search a second later; Busy retries included) took at most 3000 ms (%d ms)" % search_ms)
+        st.note("a Busy was %s in the normal flow (pairing, then a search %.1f s later): %d busy answer(s), retryAfterSec %s"
+                % ("SHOWN" if busy else "never shown", t0 - pair_done, len(busy), busy))
+        st.check(len(warm_items) > 0 and not busy2, "the second city search answered at once (%d result(s), %d busy answer(s))" % (len(warm_items), len(busy2)))
+        st.check(warm_ms <= 250, "a warm city search (34,277 rows, under the cap) took at most 250 ms from send to its own reply (%d ms; the limit is not raised)" % warm_ms)
+        for label, j in (("first city search", j1), ("warm city search", j2)):   # notes, not gates (ruling 470)
+            if j["measured"]:
+                st.note("normal pass, %s: the wall's UI thread was silent at most %d ms (%d answered probes in %d ms)" % (label, j["gap_ms"], j["answers"], j["window_ms"]))
+            else:
+                st.note("normal pass, %s: NOT MEASURED, %s" % (label, j["reason"]))
+        probe_ph.close()
         ph.close()
+
+        # ---- cold pass (ruling 469): the app is stopped and started again, no pairing screen is opened, the phone and the probe come back with
+        # auth.resume, and the search goes out at once with nothing in the list yet.
+        # What this pass can and cannot say (ruling 505, CI run 50292183779 on f814995): under this cap the whole process stands still whenever its CPU
+        # budget for the interval is spent, so the read of the list silenced the wall for 0.8 s here (798 ms; its CPU time is an estimate until the
+        # city.list line of the wall's log is read), and a process of ours in the same job that burned 109 ms of CPU silenced the IDLE wall twice, for
+        # 490 and 469 ms. With the cap removed the probe saw 0-1 ms. The probe's silence under the cap is therefore the cap's, not the UI thread's, and is
+        # recorded as a note; no latency under about 1 s can be measured under this cap, by any step. (The 1078 ms of 1.0.0 was measured under the same
+        # cap: that it was mostly this standstill is an inference, not measured on 1.0.0; what a real weak PC shows is unknown from CI.) The hard
+        # limits here are the total time and the number of Busy answers. The UI thread itself is judged by the uncapped pass below.
+        reads_before = len(city_list_reads(data))
+        shut_down(ps)
+        ps = launch()
+        st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs again inside the cap (cold pass)")
+        st.check(poll(lambda: os.path.exists(tick + ".startup"), 120, 0.5), "the app reached its first paint again under the cap (cold pass)")
+        r = _cold_search_pass(host, port, token, perf)
+        if not st.check(r is not None, "the phone and the probe came back with auth.resume (cold pass)"):
+            return
+        st.check(r["first_sent_ok"], "the cold probe started asking")
+        cold_items, cold_ms, busyc, probe2, w0, w1 = r["items"], r["search_ms"], r["busy"], r["probe"], r["w0"], r["w1"]
+        jc = judge_window(probe2.stamps, w0, w1, probe2.error, r["busy_at"])
+        st.data["city_cold"] = _cold_data(r, jc)
+        reads = city_list_reads(data)[reads_before:]
+        st.data["city_cold"]["city_list_read_logged"] = reads
+        st.check(len(cold_items) > 0, "the cold city search answered with items (%d)" % len(cold_items))
+        st.check(cold_ms <= 5000, "the cold city search (Busy retries included) took at most 5000 ms (%d ms)" % cold_ms)
+        st.check(len(busyc) <= 2, "the cold city search was told Busy at most twice (%d time(s))" % len(busyc))
+        st.note("cold pass: %d Busy answer(s), retryAfterSec %s, city search %d ms" % (len(busyc), busyc, cold_ms))
+        st.note("cold pass (capped): the wall's log says the city list read took %s" % _reads_text(reads))
+        jcap = _report_window(st, "cold pass (capped)", probe2, w0, w1, r["busy_at"], False)
+        st.note("cold pass (capped): the probe's longest silence%s is the cap's standstill, not the UI thread's; recorded, not a gate (ruling 505; run 50292183779 on "
+                "f814995 measured 798 ms here and 0-1 ms with the cap off)" % (" (%d ms)" % jcap["gap_ms"] if jcap["measured"] else ""))
+
+        # ---- cold pass with no CPU cap (ruling 505/506): the same job (one core, 512 MB), the same restart and auth.resume and search at once, only the
+        # hard CPU cap is gone. This is where the UI thread is judged: the read's own duration and time come from the wall's log, the probe asks every
+        # 60 ms for the first 2.4 s, every probe sent inside the read must be answered within 20 ms, and no silence over 250 ms anywhere.
+        reads_before = len(city_list_reads(data))
+        shut_down(ps)
+        ps = launch(True)
+        st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs again with no CPU cap (one core, 512 MB; uncapped cold pass)")
+        st.check(poll(lambda: os.path.exists(tick + ".startup"), 90, 0.5), "the app reached its first paint again with no CPU cap (uncapped cold pass)")
+        r = _cold_search_pass(host, port, token, perf, connect_s=60, min_window_s=1.0,
+                              probe_kwargs={"fast_interval": citycheck.FAST_INTERVAL_S, "fast_s": citycheck.FAST_PHASE_S})
+        if not st.check(r is not None, "the phone and the probe came back with auth.resume (uncapped cold pass)"):
+            return
+        clocks = citycheck.sync_clocks()
+        reads = city_list_reads(data)[reads_before:]
+        ju = _judge_uncapped(r, reads, clocks)
+        st.data["city_cold_uncapped"] = _cold_data(r, ju)
+        st.data["city_cold_uncapped"].update({"city_list_read_logged": reads, "judged": ju, "probe_intervals_ms": [round(x * 1000) for x in r["probe"].intervals]})
+        st.check(len(r["items"]) > 0, "the uncapped cold city search answered with items (%d)" % len(r["items"]))
+        st.note("uncapped cold pass: city search %d ms, %d Busy answer(s) %s; the wall's log says the city list read took %s"
+                % (r["search_ms"], len(r["busy"]), r["busy"], _reads_text(reads)))
+        _check_uncapped(st, ju)
     finally:
-        open(stop_file, "w").close()
-        try:
-            ps.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            ps.kill()
-        subprocess.run(["taskkill", "/F", "/IM", "mithnah.exe"], capture_output=True)
-        subprocess.run(["taskkill", "/F", "/IM", "launcher.exe"], capture_output=True)
+        shut_down(ps)
 
 
 def step_kill_hang(ctx, st):

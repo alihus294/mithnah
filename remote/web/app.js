@@ -47,12 +47,25 @@
 
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
+  var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
   function toast(text, isErr) {
     var t = $('toast');
+    toastHeld = false;
     t.textContent = text;
     t.className = 'toast show' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
+  }
+  /** A neutral toast with no timeout, until releaseToast() or any other toast replaces it. */
+  function holdToast(text) {
+    toast(text, false);
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    toastHeld = true;
+  }
+  function releaseToast() {
+    if (!toastHeld) return;
+    toastHeld = false;
+    $('toast').className = 'toast';
   }
 
   function showScreen(name) {
@@ -76,11 +89,13 @@
 
   // A button ignores taps while its own request is still in flight (a double tap sends once).
   var busy = {};
-  function inFlight(key) { return !!(busy[key] && pending[busy[key]]); }
-  function onTap(id, fn) {
+  function inFlight(key) { return !!(busy[key] && pending[busy[key]]) || !!(cityRun && cityRun.owner === key); }
+  // decides: the handler itself ignores the same command again and replaces a different one (cityCmd, whose typed text or numbers may have
+  // changed since the tap that is still waiting), so the in-flight check does not stand in front of it.
+  function onTap(id, fn, decides) {
     var el = $(id);
     el.addEventListener('click', function () {
-      if (inFlight(id)) return;
+      if (!decides && inFlight(id)) return;
       var rid = fn(el);
       if (typeof rid === 'string') busy[id] = rid;
     });
@@ -136,6 +151,7 @@
     detach(sock);
     sock = null;
     authed = false;
+    cancelCityRun();   // a retry waiting on the old socket must not go out on the new one
     authReplyErr = null;
     closingReason = null;
     authMode = authMsg.type === 'auth.resume' ? 'resume' : 'pair';
@@ -171,7 +187,11 @@
     sock = null;
     authed = false;
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
-    failPending(wasAuthed ? 'انقطع الاتصال قبل وصول الرد' : null);
+    var lostText = 'انقطع الاتصال قبل وصول الرد';
+    var betweenRetries = !!(cityRun && cityRun.active && cityRun.timer);   // no request is pending then, so failPending has nothing to say
+    cancelCityRun();   // a retry waiting for the city list is not re-sent on the next connection
+    failPending(wasAuthed ? lostText : null);
+    if (betweenRetries && wasAuthed) toast(lostText, true);   // else the person thinks the city was set
 
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
@@ -232,7 +252,7 @@
   }
 
   /** Sends a command; cb(msg) gets the direct reply (ack, error or a typed result). */
-  function send(type, payload, cb) {
+  function send(type, payload, cb, onTimeout) {
     if (!authed) { toast('لا يوجد اتصال بالشاشة', true); return null; }
     var id = C.newId('c');
     var msg = { v: 1, type: type, id: id, payload: payload || {} };
@@ -240,6 +260,7 @@
     var timer = setTimeout(function () {
       if (pending[id]) {
         delete pending[id];
+        if (onTimeout) onTimeout();
         toast('لم تصل استجابة من الشاشة', true);
       }
     }, REQUEST_TIMEOUT_MS);
@@ -364,6 +385,7 @@
     detach(sock);
     sock = null;
     authed = false;
+    cancelCityRun();
     $('pair-submit').disabled = false;
     $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
     if (message) pairStatus(message, true); else pairStatus('', false);
@@ -421,6 +443,7 @@
   // ---------------------------------------------------------------- tabs
   var currentTab = 'home';
   function switchTab(name) {
+    if (name !== 'set') cancelCityRun();   // leaving the location screen
     currentTab = name;
     var tabs = ['home', 'ctrl', 'lib', 'set'];
     for (var i = 0; i < tabs.length; i++) {
@@ -758,9 +781,75 @@
     if (t) toast(t[0], t[1]);
   }
 
-  function sendLocation(type, payload) {
+  // ruling 473: the wall reads its city list in the background after a phone pairs or is first used, and until it is ready the three city
+  // commands answer `busy` with retryAfterSec (and no `reason`). Only then does the page ask again by itself: after the wall's own wait
+  // (clamped to 1-10 s), at most 5 sends in all, with a neutral toast until the answer. One run at a time: the same command again does
+  // nothing, another one replaces it, leaving the location screen or a dropped connection ends it, and nothing is sent after a reconnect.
+  var CITY_BUSY_SENDS = 5;
+  var cityRun = null;          // the latest city command from the tap to its final answer: {key, owner, el, sends, timer, active, cancelled, token}
+  var cityTokenSeq = 0;
+  function isCityBusy(m) {
+    var p = m.payload;
+    return m.type === 'error' && p.code === 'busy' && typeof p.retryAfterSec === 'number' && isFinite(p.retryAfterSec) && p.reason === undefined;
+  }
+  function setCityBusyUi(run, on) {
+    if (!run.el) return;
+    if (on) run.el.setAttribute('aria-busy', 'true'); else run.el.removeAttribute('aria-busy');
+  }
+  function endCityRun(run) {
+    if (run.timer) { clearTimeout(run.timer); run.timer = null; }
+    var wasActive = run.active;
+    run.active = false;
+    if (wasActive) setCityBusyUi(run, false);   // a replaced run's late reply must not strip aria-busy from the run that replaced it
+    if (cityRun === run) cityRun = null;
+    if (wasActive && run.held) { run.held = false; releaseToast(); }
+  }
+  function cancelCityRun() {
+    if (!cityRun) return;
+    var run = cityRun;
+    run.cancelled = true;
+    endCityRun(run);
+  }
+  /** type + payload as one command; owner: the id of the button (for inFlight), el: what is shown as busy. Returns the pending id or a token. */
+  function cityCmd(type, payload, okText, onResult, owner, el) {
+    var key = type + '|' + JSON.stringify(payload);
+    if (cityRun && cityRun.active && cityRun.key === key) return cityRun.token;   // the same control again: nothing
+    cancelCityRun();                                                                // another one replaces it
+    var run = { key: key, owner: owner || null, el: el || null, sends: 0, timer: null, active: true, cancelled: false, held: false, token: 'city-run-' + (++cityTokenSeq) };
+    cityRun = run;
+    setCityBusyUi(run, true);
+    function answered(m) {
+      if (run.cancelled) {
+        if (isCityBusy(m)) return;   // replaced or left behind by the person: its busy is nobody's news
+        if (m.type === 'location.cities') return;   // nor does its list replace the one the person asked for last; a setCity/setCoords result still shows
+      } else if (isCityBusy(m) && run.sends < CITY_BUSY_SENDS) {
+        if (!toastHeld) { run.held = true; holdToast('جارٍ تجهيز قائمة المدن…'); }
+        var wait = Math.min(10, Math.max(1, m.payload.retryAfterSec));
+        run.timer = setTimeout(function () { run.timer = null; if (!run.cancelled) attempt(); }, wait * 1000);
+        return;
+      }
+      endCityRun(run);
+      if (m.type === 'error') {
+        if (onResult && onResult(m) === true) return;
+        toast(errorText(m), true);
+      } else {
+        if (okText) toast(okText, false);
+        if (onResult) onResult(m);
+      }
+    }
+    function attempt() {
+      run.sends++;
+      var rid = send(type, payload, answered, function () { endCityRun(run); });
+      if (rid === null) { endCityRun(run); return null; }   // no connection: send() said so
+      return rid;
+    }
+    var first = attempt();
+    return first === null ? undefined : first;
+  }
+
+  function sendLocation(type, payload, owner, el) {
     var coords = type === 'location.setCoords';
-    cmd(type, payload, coords ? null : 'تم تغيير الموقع', function (m) {
+    return cityCmd(type, payload, coords ? null : 'تم تغيير الموقع', function (m) {
       if (m.type !== 'error' && coords) {
         hideFar();
         var o = m.payload.outcome;
@@ -777,7 +866,7 @@
       }
       if (m.type !== 'error') hideFar();
       return false;
-    });
+    }, owner, el);
   }
   onTap('far-yes', function () {
     if (!farPending) return;
@@ -786,14 +875,14 @@
     p.confirmFar = true;
     var t = farPending.type;
     hideFar();
-    sendLocation(t, p);
+    return sendLocation(t, p, 'far-yes', $('far-yes'));
   });
   onTap('far-no', hideFar);
 
   function searchCities() {
     var q = C.sanitizeWallText($('city-q').value);
     if (!q || !C.hasLetterOrDigit(q)) { toast('اكتب اسم المدينة', true); return; }
-    cmd('location.searchCities', { query: C.clipCodePoints(q, 60), limit: 20 }, null, function (m) {
+    return cityCmd('location.searchCities', { query: C.clipCodePoints(q, 60), limit: 20 }, null, function (m) {
       if (m.type === 'error') return false;
       var ul = $('city-list');
       clear(ul);
@@ -812,16 +901,16 @@
         ul.appendChild(li);
       }
       return false;
-    });
+    }, 'city-search', $('city-search'));
   }
-  onTap('city-search', searchCities);
+  onTap('city-search', searchCities, true);
   $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
   $('city-list').addEventListener('click', function (ev) {
     var b = ev.target;
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-city-id'))) b = b.parentNode;
     if (!b || b === this) return;
     hideFar();
-    sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) });
+    sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);
   });
 
   function parseCoord(s) {
@@ -857,8 +946,8 @@
     var nm = C.sanitizeWallText($('coord-name').value);
     if (nm && C.hasLetterOrDigit(nm)) p.nameAr = C.clipCodePoints(nm, 60);
     hideFar();
-    sendLocation('location.setCoords', p);
-  });
+    return sendLocation('location.setCoords', p, 'coord-save', $('coord-save'));
+  }, true);
 
   onTap('time-sync', function () {
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {

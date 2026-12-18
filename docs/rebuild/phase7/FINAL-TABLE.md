@@ -594,3 +594,11 @@ The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.j
   - tests: diag/request-revoke.txt, e2e/diag/*, unit/update/CMakeLists.txt, unit/update/test_update_package.cpp;
   - tools/ci: rehearsal.py, test/test_check_release_feed.py, test/test_rehearsal.py.
 - Tag v1.0.0 moved from be723fe to 4312785 with the owner's yes (ruling 321).
+- 1.0.2 plan 3, the weak-PC cap measured (ci run 50292183779 on f814995, acceptance `city-weak`; rulings 498-511): the cap is a Job Object with a hard CPU cap, so the
+  whole process stops when its budget for the interval is spent.
+  - E2, a process of ours burning 109 ms of CPU inside the same job while the wall idled: the wall went silent twice, for 490 ms and 469 ms.
+  - Cold city search, capped: the probe's longest silence 798 ms (search 2004 ms, one Busy with retryAfterSec 2). The same search with the cap removed (one core and 512 MB kept):
+    every probe answered within 0-1 ms, longest gap 1 ms. The normal pass under the cap: 4 ms and 3 ms.
+  - Rule: under this cap no latency under about 1 s can be measured, by any step.
+  - Inference, not measured on 1.0.0: the 1078 ms of 1.0.0 was measured under the same cap, so part or most of it may have been the cap's standstill; the cap acts like a CPU
+    about 10x slower, so a real weak PC may show a similar time. What a real weak PC shows is unknown from CI.

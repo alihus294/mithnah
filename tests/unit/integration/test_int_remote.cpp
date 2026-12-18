@@ -318,6 +318,16 @@ private slots:
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         QVERIFY(a.rt->config().update([](config::Config& c) { c.mosqueName = QStringLiteral("حسينية الزهراء"); }).ok());
         QTRY_COMPARE(phone.dashboard().value(QStringLiteral("mosque")).toObject().value(QStringLiteral("nameAr")).toString(), QStringLiteral("حسينية الزهراء"));
+        // The city list is read in the background from the pairing on. When it is ready location.cityId changes from null to the city's id
+        // (when the wall's point is a city) and that is pushed once, at that moment (PhoneRemote's onReady). Count the quiet minutes after it,
+        // or a slow machine would finish the read inside them.
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
+        const config::Location at = a.rt->config().config().location;
+        const std::optional<int> city = a.integration->phone()->cities().cityAt(at.lat, at.lng);
+        if (city) {
+            QTRY_COMPARE(phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")).toInt(-1), *city);
+        }
+        QTest::qWait(200);
         const int before = phone.received(QStringLiteral("state.dashboard"));
         for (int i = 0; i < 5; ++i) {   // five quiet minutes: the phone counts by itself
             a.clock.advanceMs(60000);
@@ -329,6 +339,34 @@ private slots:
         a.wall().tick();
         QTRY_COMPARE(phone.received(QStringLiteral("state.dashboard")), before + 1);
         QVERIFY(phone.dashboard().value(QStringLiteral("hijri")).toObject().value(QStringLiteral("nightOf")).toBool());
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
+    /// Plan 3 of 1.0.2: the city list is read after the phone is on its way, so the dashboard's location.cityId is null at first and becomes the
+    /// city's id when the list is ready. Nothing else is done to the wall: the phone must get that on its own, and get it once.
+    void theDashboardGainsItsCityWhenTheListIsReadAndIsPushedOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        // The exact point of a row of content/data/cities.json (Najaf, id 98860: 32.02594, 44.34625, Asia/Baghdad), set before any phone is
+        // on its way, so the test never depends on where the build region's default point is.
+        constexpr int kNajaf = 98860;
+        QVERIFY(a.rt->config().update([](config::Config& c) {
+            c.location.lat = 32.02594;
+            c.location.lng = 44.34625;
+            c.zone = QStringLiteral("Asia/Baghdad");
+        }).ok());
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
+        const config::Location at = a.rt->config().config().location;
+        QCOMPARE(a.integration->phone()->cities().cityAt(at.lat, at.lng).value_or(0), kNajaf);
+        const auto cityOnPhone = [&] { return phone.dashboard().value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")).toInt(-1); };
+        QTRY_COMPARE(cityOnPhone(), kNajaf);   // no further config change, no tick: only the list becoming ready can have sent it
+        const int pushes = phone.received(QStringLiteral("state.dashboard"));
+        QTest::qWait(300);
+        QCOMPARE(phone.received(QStringLiteral("state.dashboard")), pushes);   // once, not a stream
         QCOMPARE(phone.schemaErrors, QStringList());
     }
 
@@ -775,6 +813,7 @@ private slots:
         QVERIFY(phoneOf(a));
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone, QStringLiteral("جوال المؤذن")), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const config::Config before = a.rt->config().config();
 
         // a profile place that the city table does not have, 300 m off
@@ -861,6 +900,7 @@ private slots:
         QCOMPARE(ov.open(other), static_cast<shell::Overlay*>(other));
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const config::Location from = a.rt->config().config().location;
         const auto confirmWidgets = [] {   // every live ConfirmOverlay, parented or not
             int n = 0;
@@ -890,6 +930,7 @@ private slots:
         ov.setIdleClock([clock] { return *clock; });
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);   // read in the background from the pairing on (plan 3 of 1.0.2); until then a city command answers busy
         const QString deviceId = a.rt->secrets().devices().first().id;
         QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
         const config::Location from = a.rt->config().config().location;
@@ -1157,6 +1198,9 @@ private slots:
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         pairingHub(a)->backend()->close();
+        // The city list's read logs one WARNING line (event=city.list, CONVENTIONS section 5), which creates logs/mithnah.log. It is written on the
+        // worker before isLoaded() turns true, so wait for it right after pairing, before the screen under test is set up: the files are taken after it, and no phone message is blamed for it.
+        QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
         if (screen.startsWith(QLatin1String("usb-"))) {   // the question is on the wall, waiting for its keyboard or mouse
             QTRY_VERIFY(a.integration->updates());
             *sticks << stick.path();
@@ -1192,6 +1236,7 @@ private slots:
         for (const char* type : {"pin", "reset", "app.restart", "update.arm", "update.apply", "session.reset", "settings.open", "time.confirm", "overlay.open", "__proto__", "state.set"})
             QCOMPARE(phone.ask(QString::fromLatin1(type)), QStringLiteral("unknown_type"));
         // the whole allowed protocol, with the examples of the schema
+        // this loop sends about 50 requests with no pause: safe only because this test lifts every limit in its options above (allRatePerSec, the bursts, maxRefusedPer10Sec at 1e6)
         QStringList sent;
         QDirIterator it(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/examples/valid"), {QStringLiteral("c-*.json")}, QDir::Files);
         while (it.hasNext()) {
@@ -1307,7 +1352,8 @@ private slots:
 
             QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "مجلس عزاء الليلة"}}), QStringLiteral("ack"));
             QCOMPARE(a.wall().state().announcement, QStringLiteral("مجلس عزاء الليلة"));   // painted from this state
-            // the city table is read for this, and only now
+            // the city table has been read in the background since the pairing; until it is ready the search answers busy (retryAfterSec 2)
+            QTRY_VERIFY_WITH_TIMEOUT(a.integration->phone()->cities().isLoaded(), 120000);
             QJsonObject found;
             QCOMPARE(phone.ask(QStringLiteral("location.searchCities"), {{"query", "كربلاء"}, {"limit", 5}}, &found), QStringLiteral("location.cities"));
             QVERIFY(a.integration->phone()->cities().isLoaded());

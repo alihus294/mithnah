@@ -1,4 +1,4 @@
-# Rulings 316–497 (after 1.0.0's first release run; phase 8)
+# Rulings 316–511 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -915,6 +915,54 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 
 ---
 
+### 2026-12-18 — plan 3: the first cold-pass numbers (run 50266729332, 045782a)
+
+498. **The stamps are valid and the silence is real; its cause is not known, and the stamps cannot tell two causes apart.** One silence of 983 ms that begins when the read begins and ends when it ends, with 1-2 ms answers after it, says "the wall did not answer while the list was being read". It does not say why.
+     - **Cause B, blocked:** part of the read, its hand-off, or other work after the restart still runs on the wall's thread.
+     - **Cause C, frozen by the cap:** the read is off the wall's thread, but the hard cap stops every thread of the process once the interval's budget is spent. A read that costs about 100 ms of processor time spends one interval's whole budget, and the process then stands still until the next interval, whichever thread wants to run. The synchronous 1078 ms of 1.0.0 fits the same picture. Ruling 469 named this possibility.
+     - **Plain starvation by an equal-priority worker is ruled out by the code:** `city_table.cpp:55` already starts the worker at `QThread::LowPriority`, the worker touches nothing of the table, and `finish()` on the wall's thread only stores a pointer (read at 045782a). That reading favours C. It is a reading, not proof.
+499. **One diagnostic round, one ci run, before anything else is decided. The plan 3 builder (sonnet/high), on a branch off `l102-city`, nothing merged, no change to shipped behaviour except one log line.**
+     - **E1, the cold pass without the cap,** same runner, same probe at 8/s. A worker line in the log gives the read's own duration ("city list: ready in N ms"; it stays afterwards, support can use it). If the longest gap is about the read's duration, it is B. If the gaps stay at the 1-2 ms of the other stamps while the read took tens of ms or more, the wall's thread is free.
+     - **E2, a control for the cap itself, test-side only:** under the same cap, with the city list already loaded and the wall idle, a second process inside the same job burns about 100 ms of processor time while the probe runs. If the wall goes silent for about a second because a foreign process spent the budget, the gap measures the cap and not the wall's thread.
+     - Both save their stamps. The numbers come to the director whatever they are.
+500. **What follows from each result.**
+     - **E1 shows the gap (B):** plan 3 has not done its job on the cold path. The fix goes to a critical-builder (opus/medium): a sonnet builder and two reviews have missed it, which is the evidence the routing rule asks for. Verdict by the same reviewer.
+     - **E1 clean and E2 shows the foreign silence (C):** the capped gap gate cannot be passed by any correct program, so it is a question about the gate's validity conditions and comes back to the director with both sets of stamps. The builder edits no gate. The director's expected direction, not yet a ruling: the proof that the wall's thread is free moves to the uncapped pass (gap against the logged read time), and the capped pass keeps its total-time and busy-count checks.
+     - **E1 clean and E2 clean:** unexplained. One diagnosis pass by a critical-builder (opus/medium) with the three sets of stamps, before any fix.
+501. **The 250 ms cold gate stands as a hard check** (Q3c). It is not raised and not turned into a note by anyone but the director, after the numbers of ruling 499. `l102-city` does not merge with it failing.
+502. **1.0.2 and plan 3.**
+     - Plan 3 is not a regression against 1.0.1 in any outcome: the normal path is clean (4 ms, 3 ms), and the cold path is no worse than the synchronous second of 1.0.0 and 1.0.1.
+     - **Time box:** the diagnostic round plus at most one fix round. If `l102-city` is not green by then, 1.0.2 is tagged without it: `rebuild` at 0dc9d86 is green in every job, the lane moves to 1.0.3, and `RESIDUAL-RISKS` row 96 keeps its present wording with "1.0.3". Ruling 491 applies: no document says plan 3 is done unless it is merged.
+     - Meanwhile the parts of ruling 396's gate that do not need the final SHA go on (the `FINAL-TABLE` draft, the docs, the M2/D1 attempts of ruling 467). Soak B, the acceptance run of record, signing and publishing wait for the final SHA.
+     - **Schedule in words the owner can be given:** 1.0.2 is the nearest release. It is two to three full ci runs away from its tag (the diagnostic, one fix at most, the run of record on the final SHA), then soak B once, signing and publishing; the two rehearsal walls then run in their real night window (ruling 389). No step waits on a person.
+503. **Two notes from the same run.** The normal pass's probe windows (4 ms and 3 ms) are "not measured" by design and stay notes (ruling 470). The page bug the new specs found (`setCity`/`setCoords` without `owner`/`el`) is recorded as found by the tests of ruling 473.
+
+### 2026-12-18 — plan 3: the diagnostic numbers (run 50292183779, f814995)
+
+504. **Case C is established: the capped gap measures the cap.** E2 shows a foreign 109 ms of processor time in the job silencing an idle wall twice for about half a second, and E1 shows every probe answered within 0-1 ms through the whole cold window without the cap. Cause B is not shown anywhere. Plan 3's C++ core is not reopened and no critical-builder is needed.
+505. **The gate changes, by this ruling and nobody else's hand (ruling 501).**
+     - **Capped cold pass:** keeps its hard checks on total time (<= 5000 ms) and busy answers (<= 2). Its probe gap becomes a recorded note that names the cap as the reason and cites this run.
+     - **Capped normal pass:** unchanged (ruling 470: 3000 ms, warm 250 ms).
+     - **Uncapped cold pass (E1 becomes a permanent part of the step): this is where "the wall's thread is free during the read" is proven.** One core and 512 MB kept, only the processor cap removed.
+506. **The uncapped proof needs the read's own time, so E0 must work before the merge.** With 16 probes 125 ms apart and a read of unknown length, a short block on the wall's thread could fall between two probes; "longest gap 1 ms" is strong but not yet a proof.
+     - The worker's line gives the read's duration D, and its log time gives the end; the start is the end minus D. The step takes one pair of wall-clock and `perf_counter` readings to place the probe stamps on the log's clock.
+     - The probe runs every 60 ms for the first 3 s of this pass (inside the bucket: 20 burst plus 10/s), then 125 ms as now.
+     - **Valid only if** D >= 80 ms and at least one probe was sent inside the read. Otherwise "not measured", and it comes to the director with the numbers. With a blocked thread the first probe inside the read would wait at least D minus 60 ms, so:
+     - **Hard:** every probe sent inside the read is answered within 20 ms, and the longest gap in the whole window is <= 250 ms.
+     - Why E0 was not found is diagnosed in this round (wrong file, or the line not emitted at that level). A line that the step cannot find is not a line support can use either.
+507. **E2 does not stay in the suite.** Its numbers go into the step's own comment, the acceptance README and `FINAL-TABLE.md`, with one rule: under this cap no latency under about a second can be measured, for any step.
+508. **Documents corrected with the same commit.** `RESIDUAL-RISKS.md:24` and row 96: the 1078 ms of 1.0.0 was measured under the same cap, so most of it was the cap's standstill and not the read; what a real weak PC shows is not known from ci. That stays an owner action already on the list (the hour on a real PC, rulings 346 and 360), now with "the first city search" added to what he watches.
+509. **`coordinatesWaitForTheWall` (test_remote_server.cpp:669): the protocol document decides, and the builder shows the line.**
+     - `state.dashboard` is a push. If `remote/protocol/README.md` promises nothing about what may arrive between the ack of `location.setCoords` and `location.decided`, the product order is right and the test's assumption is wrong: the test reads on to `location.decided`, tolerating `state.dashboard` only, and the README gains one sentence that a dashboard may arrive at any moment, between those two included.
+     - If the README does promise that order, it is a product question and comes back before any change.
+     - Either way the fix is proven, not hoped: one test forces the interleaving with the injectable loader (the list becomes ready between the command and its decision) and passes; and one page spec (mock e2e) shows the confirm flow survives a dashboard in between.
+     - The builder also confirms that the ready-push is sent only when the dashboard really differs (`location.cityId` changed), not on every load.
+     - This is the second time plan 3's ready-push has surprised a test (the Windows-only extra `state.dashboard` before). The reviewer greps the suites for other "next message is X" assumptions after a city command and lists them.
+510. **Tier and box.** One fix round: the plan 3 builder (sonnet/high) for 505-509; the same two reviewers read the diff. It is the fix round of ruling 502's time box. If `l102-city` is not green in every job after it, 1.0.2 is tagged without the lane from `rebuild`, as 502 says. A "not measured" under 506 counts as not green for the box and comes to the director.
+511. **Recorded:** the diagnostic branch carried a test fix by the coordinator (the fake servicer used `shlex` on a Windows command line). It goes to `l102-city` through the reviewer like any other change.
+
+---
+
 ## Open at the time of writing (2026-12-18, refreshed at ruling 497; `rebuild` at 5fd8bf2)
 
 Merged on `rebuild`, not released yet (in 1.0.2): the launcher lane (a data folder that is not drive-absolute is refused with exit 2, and so is a forwarded app `--data-dir`), the USB question lane (it answers «لا» by itself after 5 minutes, the Enter guard, "after the prayer" inside a prayer window, the wait log), the phone close handshake (plan 2), the CI and gate lanes, the wall lane (B11 five cells at every width, D2 reading time, D3 the toast says who to call), the `update_goldens` CI mode, and the approved glossary with its report-only lint (ruling 461, step 3).
@@ -922,7 +970,7 @@ Merged on `rebuild`, not released yet (in 1.0.2): the launcher lane (a data fold
 Open:
 
 - **The v1.0.2 gate and the tag:** the docs commits of this batch (rulings 486-497) land first; the card is the file the release attaches (ruling 488).
-- **Plan 3, the city list off the UI thread** (ruling 413): not merged; the residual-risk row stays open until it is.
+- **Plan 3, the city list off the UI thread** (rulings 413, 465-511): merged on `rebuild`, in 1.0.2, not released yet. The capped cold pass records its probe gap as a note (the cap's standstill, ruling 505); the uncapped cold pass is the hard proof (ruling 506).
 - **The goldens:** the D3 toast golden and the regeneration of the goldens through the `update_goldens` mode, read by the reviewer picture by picture.
 - **After the tag:** the Electron tree is removed from `rebuild` in two commits (rulings 407, 408); it stays on `main` and under the tag `legacy-electron`.
 - **1.0.3 "recovery" (ruling 423), items 1 and 2:** the path and size rules (rank 1) and W2, R3, W1, R4 (rank 2), with M-G5 Phases 1-4 on `r103`.

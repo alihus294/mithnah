@@ -51,7 +51,10 @@ logo copy and the exports of the settings screen (all need the operator).
   correction month is the month of the current Hijri day (after maghrib: the next one's) BEFORE the correction. On the one day at a
   month's edge where an active correction moves the shown day into the neighbouring month, the phone sends that month and gets `conflict`.
 - The dashboard is rebuilt when the wall's dates, prayers, names or look change, not every minute. `location.cityId` stays null until the
-  city list is loaded, and that happens when a phone first searches or sets a place (`city_table.h`).
+  city list is loaded, and that happens on a background thread once a phone is on its way (pairing opened, a phone paired, or a paired one
+  sends a command) or when a city command asks for it; until it is ready those commands answer `busy` with `retryAfterSec: 2` (`city_table.h`).
+  The worker logs one line when a read succeeds (at WARNING, because the app log keeps warnings and above only), for support and for the weak-PC acceptance: `event=city.list result=ready ms=<wall clock of the read>
+  cpu_ms=<its CPU time, -1 when unknown>` (on Windows the CPU time ticks at 15.6 ms). A failed read logs `city list: <code>` as before.
 - Changes from a phone are answered `busy` while the first-run screen is open (`PhoneRemote::acceptsRemoteChanges`).
 - No network: the server listens on 127.0.0.1 only, no toast, no log line, no file. A taken port: ten are tried; if none works one line is
   logged, the pairing screen says "stopped", and it is tried again every 8 s.
