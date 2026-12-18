@@ -1,10 +1,41 @@
 #include "integration/city_table.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QMutexLocker>
 #include <QThread>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <time.h>
+#endif
+
 namespace mithnah::integration {
+
+namespace {
+
+/// CPU time (user + kernel) of the calling thread in ms, or -1 when the platform cannot say. On Windows it ticks at the scheduler's 15.6 ms.
+qint64 threadCpuMs() {
+#ifdef Q_OS_WIN
+    FILETIME created, exited, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return -1;
+    const auto ticks = [](const FILETIME& f) { return (static_cast<quint64>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };   // 100 ns
+    return static_cast<qint64>((ticks(kernel) + ticks(user)) / 10000);
+#else
+    timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return -1;
+    return static_cast<qint64>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+}  // namespace
 
 CityTable::Loader CityTable::fileLoader(QString file) {
     return [file = std::move(file)] {
@@ -36,7 +67,13 @@ void CityTable::preload() const {
     private:
         void run() override {
             Outcome out;
+            QElapsedTimer wall;
+            wall.start();
+            const qint64 cpuBefore = threadCpuMs();
             common::Result<remote::JsonCityDirectory> r = load_();
+            out.ms = wall.elapsed();
+            const qint64 cpuAfter = threadCpuMs();
+            out.cpuMs = cpuBefore < 0 || cpuAfter < 0 ? -1 : cpuAfter - cpuBefore;
             if (r.ok()) out.table = std::make_shared<const remote::JsonCityDirectory>(std::move(r).value());
             else out.error = QString::fromStdString(r.error().code);
             QMutexLocker lock(&g_->m);
@@ -48,6 +85,9 @@ void CityTable::preload() const {
     };
     // `post` is called only under the guard and only while the table exists, so the pointer in it is never used after the destructor
     auto post = [this](Outcome out) {
+        // for support (and the cap diagnosis of 1.0.2): how long the read itself took, on the worker, wall clock and CPU. The logger is thread-safe and
+        // outlives the table; this runs under the guard, so the table (and with it the logger reference) exists.
+        if (out.table) logger_.info(QStringLiteral("phone"), QStringLiteral("event=city.list result=ready ms=%1 cpu_ms=%2").arg(out.ms).arg(out.cpuMs));
         QMetaObject::invokeMethod(const_cast<CityTable*>(this), [this, out = std::move(out)] { finish(out); }, Qt::QueuedConnection);
     };
     auto* t = new Job(guard_, loader_, std::move(post));

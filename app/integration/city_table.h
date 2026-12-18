@@ -11,6 +11,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QString>
+#include <QtGlobal>
 
 #include <functional>
 #include <memory>
@@ -64,6 +65,8 @@ private:
     struct Outcome {
         std::shared_ptr<const remote::JsonCityDirectory> table;   // null: the read failed
         QString error;
+        qint64 ms = 0;      // the read's own wall-clock time on the worker
+        qint64 cpuMs = -1;  // its CPU time (-1: unknown)
     };
     /// On the table's thread, from the worker's queued call.
     void finish(const Outcome& outcome) const;

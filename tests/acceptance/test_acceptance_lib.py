@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -688,6 +689,127 @@ class CitySearchHelpers(unittest.TestCase):
     def test_the_artifact_stamps_are_milliseconds_after_the_origin(self):
         from lib import citycheck
         self.assertEqual(citycheck.stamps_ms([(10.0, 10.004), (10.125, None)], 10.0), [[0, 4], [125, None]])
+
+
+class CityDiagnostics(unittest.TestCase):
+    """The diagnostic of 1.0.2 (rulings 498-503): the wall's log line about the city list read, the CPU spinner inside the job, the uncapped cold pass."""
+
+    class FakeProbe:
+        interval = 0.125
+
+        def __init__(self, stamps, error=None):
+            self.stamps, self.error = stamps, error
+
+    def test_city_list_reads_come_from_the_wall_logs_oldest_first(self):
+        import acceptance
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "logs"))
+            with open(os.path.join(d, "logs", "mithnah.log"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T10:00:05.100Z INFO  mithnah.phone event=city.list result=ready ms=983 cpu_ms=120\n"
+                        "2026-12-20T10:00:00.000Z INFO  mithnah.config event=config.write result=ok bytes=1\n"
+                        "2026-12-20T10:00:06.000Z WARN  mithnah.phone city list: city.read_failed\n")
+            with open(os.path.join(d, "logs", "mithnah.1.log"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T09:00:05.100Z INFO  mithnah.phone event=city.list result=ready ms=1078 cpu_ms=-1\n")
+            with open(os.path.join(d, "logs", "other.txt"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T11:00:00.000Z INFO  mithnah.phone event=city.list result=ready ms=1 cpu_ms=1\n")
+            self.assertEqual(acceptance.city_list_reads(d), [("2026-12-20T09:00:05.100Z", 1078, -1), ("2026-12-20T10:00:05.100Z", 983, 120)])
+            self.assertEqual(acceptance.city_list_reads(os.path.join(d, "nothing")), [])
+
+    def test_the_reads_sentence(self):
+        import acceptance
+        self.assertIn("no 'event=city.list", acceptance._reads_text([]))
+        self.assertEqual(acceptance._reads_text([("t", 983, 120), ("u", 900, -1)]), "983 ms wall clock, 120 ms CPU; 900 ms wall clock")
+
+    def test_the_spinner_burns_the_cpu_time_asked_and_reports_its_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            script, done = os.path.join(d, "spin.py"), os.path.join(d, "done.json")
+            import acceptance
+            with open(script, "w", encoding="utf-8") as f:
+                f.write(acceptance.SPIN_SCRIPT)
+            subprocess.run([sys.executable, script, "100", done], check=True, timeout=30)
+            r = json.load(open(done, encoding="utf-8"))
+            self.assertGreaterEqual(r["spin_cpu_ms"], 100)
+            self.assertLess(r["spin_cpu_ms"], 400)
+            self.assertGreaterEqual(r["end"] - r["start"], 0.09)
+            self.assertFalse(os.path.exists(done + ".tmp"))
+
+    def test_the_spin_request_is_a_two_line_file_a_servicer_turns_into_a_process(self):
+        import acceptance
+        import shlex
+        with tempfile.TemporaryDirectory() as d:
+            request = os.path.join(d, "weak.spin")
+            seen = {}
+
+            def servicer():   # what capped-run.ps1 does with the file: read, delete, start the program in its job
+                end = time.time() + 20
+                while time.time() < end and not os.path.exists(request):
+                    time.sleep(0.02)
+                lines = open(request, encoding="ascii").read().splitlines()
+                os.remove(request)
+                seen["lines"] = lines
+                subprocess.run([lines[0]] + shlex.split(lines[1]), check=True, timeout=30)
+
+            t = threading.Thread(target=servicer)
+            t.start()
+            r = acceptance.request_spin_in_job(d, request, 50, wait_s=30)
+            t.join()
+            self.assertIsNotNone(r)
+            self.assertGreaterEqual(r["spin_cpu_ms"], 50)
+            self.assertEqual(len(seen["lines"]), 2)
+            self.assertEqual(seen["lines"][0], sys.executable)
+            self.assertTrue(seen["lines"][1].endswith("spin.done.json") or seen["lines"][1].endswith('spin.done.json"'))
+            self.assertFalse(os.path.exists(request + ".tmp"))
+
+    def test_no_servicer_means_none_after_the_wait(self):
+        import acceptance
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(acceptance.request_spin_in_job(d, os.path.join(d, "weak.spin"), 50, wait_s=0.3))
+
+    def test_the_cap_control_finds_the_silence_around_the_spin(self):
+        import acceptance
+        # asked every 125 ms, answered at once, except that nothing is answered between 0.75 s and 1.75 s (the spin runs 0.8 s to 1.6 s)
+        stamps = [(t / 8, t / 8 + 0.002) for t in range(0, 7)] + [(1.75, 1.752)] + [(1.75 + i / 8, 1.752 + i / 8) for i in range(1, 6)]
+        spin = {"start": 0.8, "end": 1.6, "spin_cpu_ms": 101, "process_cpu_ms": 140}
+        c = acceptance.cap_control_summary(self.FakeProbe(stamps), spin, 0.0, 2.4)
+        self.assertEqual(c["spin"], {"start_ms": 800, "end_ms": 1600, "wall_ms": 800, "cpu_ms": 101, "process_cpu_ms": 140})
+        self.assertEqual(c["gap_ms_around_spin"], round((1.752 - 0.752 - 0.125) * 1000))
+        self.assertEqual(c["gap_ms_whole_window"], c["gap_ms_around_spin"])
+        self.assertEqual(c["stamps_ms_after_window_start"][0], [0, 2])
+        json.dumps(c)   # the artifact
+
+    def test_the_cap_control_without_a_spin_has_no_gap_around_it(self):
+        import acceptance
+        c = acceptance.cap_control_summary(self.FakeProbe([(t / 8, t / 8 + 0.002) for t in range(0, 17)]), None, 0.0, 2.0)
+        self.assertIsNone(c["spin"])
+        self.assertIsNone(c["gap_ms_around_spin"])
+        self.assertLessEqual(c["gap_ms_whole_window"], 10)
+
+    def test_a_cold_pass_that_finds_no_connection_returns_none(self):
+        import acceptance
+        with mock.patch.object(acceptance, "_cold_connections", return_value=None) as cc:
+            self.assertIsNone(acceptance._cold_search_pass("127.0.0.1", 3100, "tok", connect_s=7))
+        cc.assert_called_once_with("127.0.0.1", 3100, "tok", 7)
+
+    def test_the_cold_data_is_json(self):
+        import acceptance
+        probe = self.FakeProbe([(0.0, 0.002), (0.125, 0.127)])
+        probe.interval = 0.125
+        r = {"search_ms": 2004, "busy": [2], "busy_at": 1.1, "probe": probe, "w0": 0.0, "w1": 2.0, "s0": 0.1}
+        d = acceptance._cold_data(r, {"measured": True})
+        self.assertEqual((d["city_search_ms"], d["busy_shown"], d["busy_retry_after_sec"], d["search_sent_at_ms"], d["window_ms"]), (2004, 1, [2], 100, [0, 2000]))
+        json.dumps(d)
+
+    def test_the_diagnostics_never_touch_the_hard_gates(self):
+        import acceptance
+        import inspect
+        src = inspect.getsource(acceptance.step_city_weak)
+        # the capped cold pass keeps its gates; the uncapped pass and the control are reported through notes and st.data only
+        self.assertIn("_report_window(st, \"cold pass\", probe2, w0, w1, r[\"busy_at\"], True)", src)
+        self.assertIn("r[\"busy_at\"], False)", src)
+        self.assertIn('st.data["city_cold_uncapped"]', src)
+        self.assertIn("diag_cap_control(", src)
+        self.assertIn("cold_ms <= 5000", src)
+        self.assertIn("len(busyc) <= 2", src)
 
 
 def citycheck_judge(probe):

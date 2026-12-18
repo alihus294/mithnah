@@ -8,7 +8,10 @@
 #include <QJsonObject>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QTemporaryDir>
 #include <QThread>
 
 #include <memory>
@@ -257,6 +260,44 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(table.ready(), 120000);
         QVERIFY(!table.search(QStringLiteral("النجف"), 5).isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(job.isNull(), 10000);
+    }
+
+    /// The diagnostic line of 1.0.2: a successful read logs "event=city.list result=ready ms=<wall clock of the read> cpu_ms=<its CPU time or -1>" once;
+    /// a failed one logs no such line. Nothing here asserts how long the read took.
+    void theReadLogsItsOwnDurationOnce() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        common::FakeClock clock(common::UtcMs{1797000000000LL}, 0);
+        log::LoggerOptions o;
+        o.directory = dir.path();
+        o.minLevel = log::Level::Info;
+        log::Logger logger(clock, o);
+        QVERIFY(logger.open().ok());
+        {
+            auto probe = std::make_shared<Probe>();
+            probe->ui = QThread::currentThread();
+            CityTable table(reader(probe, 20), logger);
+            table.preload();
+            QTRY_VERIFY_WITH_TIMEOUT(table.ready(), 20000);
+        }
+        {
+            auto probe = std::make_shared<Probe>();
+            probe->ui = QThread::currentThread();
+            CityTable table(reader(probe, 0, true), logger);
+            table.preload();
+            QTRY_VERIFY_WITH_TIMEOUT(table.failed(), 20000);
+        }
+        const QString path = logger.currentFilePath();
+        logger.close();
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QCOMPARE(text.count(QStringLiteral("event=city.list result=ready")), 1);
+        const QRegularExpression line(QStringLiteral("event=city\\.list result=ready ms=(\\d+) cpu_ms=(-?\\d+)"));
+        const QRegularExpressionMatch m = line.match(text);
+        QVERIFY2(m.hasMatch(), qPrintable(text));
+        QVERIFY(m.captured(1).toLongLong() >= 0);
+        QVERIFY(m.captured(2).toLongLong() >= -1);
     }
 
     /// A missing file is a failed read, not a hang.

@@ -449,6 +449,117 @@ def _cold_connections(host, port, token, seconds):
     return None
 
 
+CITY_LIST_READY = re.compile(r"^(\S+)\s.*event=city\.list result=ready ms=(\d+) cpu_ms=(-?\d+)")
+
+
+def city_list_reads(data_dir):
+    """What the wall logged about reading its city list: [(utc stamp, ms, cpu_ms)] oldest first, from every mithnah*.log under `data_dir`. `ms` is
+    the read's own wall-clock time on its worker thread, `cpu_ms` its CPU time (-1: the platform could not say)."""
+    out = []
+    for root, _dirs, files in os.walk(data_dir):
+        for name in files:
+            if not (name.startswith("mithnah") and name.endswith(".log")):
+                continue
+            try:
+                with open(os.path.join(root, name), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        m = CITY_LIST_READY.match(line)
+                        if m:
+                            out.append((m.group(1), int(m.group(2)), int(m.group(3))))
+            except OSError:
+                pass
+    return sorted(out)
+
+
+def _cold_search_pass(host, port, token, perf=time.perf_counter, connect_s=120):
+    """The app has just been (re)started: the phone and the probe come back with auth.resume and the city search goes out at once, nothing in the list
+    yet. Returns None when the connections did not come back, else a dict: first_sent_ok, items (the search's result list), search_ms, busy (the
+    retryAfterSec of every Busy), busy_at (the first Busy's time or None), probe, w0, w1, s0 (all perf_counter)."""
+    conns = _cold_connections(host, port, token, connect_s)
+    if conns is None:
+        return None
+    phone2, probe_ph2 = conns
+    probe2 = Probe(probe_ph2)
+    probe2.start()
+    first_sent_ok = probe2.first_sent.wait(10)
+    s0 = perf()
+    busy_at = []
+    rc, busyc = search_cities_retrying(phone2, "القطيف", 10, on_busy=lambda t, sec: busy_at.append(t))
+    w1 = perf()
+    probe2.stop()
+    probe2.join(timeout=15)
+    w0 = probe2.first_sent_at if probe2.first_sent_at is not None else s0
+    probe_ph2.close()
+    phone2.close()
+    items = rc.get("payload", {}).get("items", []) if rc.get("type") == "location.cities" else []
+    return {"first_sent_ok": first_sent_ok, "items": items, "search_ms": round((w1 - s0) * 1000), "busy": busyc, "busy_at": busy_at[0] if busy_at else None,
+            "probe": probe2, "w0": w0, "w1": w1, "s0": s0}
+
+
+def _cold_data(r, j):
+    """The artifact of one cold pass."""
+    probe, w0 = r["probe"], r["w0"]
+    return {"city_search_ms": r["search_ms"], "busy_shown": len(r["busy"]), "busy_retry_after_sec": r["busy"], "probe_interval_ms": round(probe.interval * 1000),
+            "probe_error": probe.error, "window": j, "stamps_ms_after_window_start": stamps_ms(probe.stamps, w0),
+            "window_ms": [0, round((r["w1"] - w0) * 1000)], "search_sent_at_ms": round((r["s0"] - w0) * 1000)}
+
+
+# Diagnostic of 1.0.2 (plan 3, rulings 498-503). A process inside the SAME Job Object as the wall (capped-run.ps1 starts it on request) that burns
+# a given CPU time, to see whether the job's hard CPU cap alone silences the wall's UI thread. It writes when it started and ended (perf_counter:
+# the same clock in every process of the machine) and the CPU time it used.
+SPIN_SCRIPT = """import json, sys, time
+ms, done = int(sys.argv[1]), sys.argv[2]
+t0, c0 = time.perf_counter(), time.process_time()
+while (time.process_time() - c0) * 1000 < ms:
+    pass
+t1, c1 = time.perf_counter(), time.process_time()
+tmp = done + ".tmp"
+with open(tmp, "w") as f:
+    json.dump({"start": t0, "end": t1, "spin_cpu_ms": round((c1 - c0) * 1000), "process_cpu_ms": round(c1 * 1000)}, f)
+import os
+os.replace(tmp, done)
+"""
+
+
+def request_spin_in_job(work, request_file, ms, wait_s=40.0):
+    """Asks capped-run.ps1 (started with -SpinRequestFile <request_file>) to start `python spin.py <ms> <done>` inside its Job Object: it calls
+    [JobRun]::AddProcess, which CreateProcess-es suspended, AssignProcessToJobObject-s into the capped job and resumes. The request file is written
+    whole and renamed into place (two lines: the program, its argument line). Returns the spin's own report {start, end, spin_cpu_ms, process_cpu_ms}
+    or None when it did not finish in `wait_s`."""
+    script, done = os.path.join(work, "spin.py"), os.path.join(work, "spin.done.json")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(SPIN_SCRIPT)
+    for p in (done, done + ".tmp", request_file + ".error"):
+        if os.path.exists(p):
+            os.remove(p)
+    tmp = request_file + ".tmp"
+    with open(tmp, "w", encoding="ascii") as f:
+        f.write(sys.executable + "\n" + subprocess.list2cmdline([script, str(ms), done]) + "\n")
+    os.replace(tmp, request_file)
+    if not poll(lambda: os.path.exists(done), wait_s, 0.05):
+        return None
+    with open(done, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def cap_control_summary(probe, spin, w0, w1):
+    """What the probe saw around the spin: the longest silence of the whole window (raw, whatever the validity rules say), the longest one that overlaps the
+    spin's run, and the judged window. `spin` is request_spin_in_job's report or None."""
+    answers = [b for _a, b in probe.stamps if b is not None]
+    out = {"judged": judge_window(probe.stamps, w0, w1, probe.error), "gap_ms_whole_window": longest_gap_ms(answers, w0, w1, probe.interval),
+           "probe_error": probe.error, "stamps_ms_after_window_start": stamps_ms(probe.stamps, w0), "window_ms": [0, round((w1 - w0) * 1000)], "spin": None,
+           "gap_ms_around_spin": None}
+    if spin:
+        s0, s1 = spin["start"], spin["end"]
+        out["spin"] = {"start_ms": round((s0 - w0) * 1000), "end_ms": round((s1 - w0) * 1000), "wall_ms": round((s1 - s0) * 1000), "cpu_ms": spin["spin_cpu_ms"],
+                       "process_cpu_ms": spin["process_cpu_ms"]}
+        # the longest silence between two answers that overlaps the spin's run (the interval of the probe taken off, as everywhere)
+        pairs = [(a, b) for a, b in zip(answers, answers[1:]) if b >= s0 and a <= s1]
+        if pairs:
+            out["gap_ms_around_spin"] = round(max(0, max(b - a for a, b in pairs) - probe.interval) * 1000)
+    return out
+
+
 def _report_window(st, label, probe, w0, w1, first_busy_at, gate):
     """Judges one probe window and puts it in the report. `gate`: a hard check (a pass that is not measured fails and says so), else notes only.
     Returns the judged dict."""
@@ -469,6 +580,45 @@ def _report_window(st, label, probe, w0, w1, first_busy_at, gate):
     return j
 
 
+def _reads_text(reads):
+    """city_list_reads lines as one sentence for a note."""
+    if not reads:
+        return "(no 'event=city.list result=ready' line in the wall's log)"
+    return "; ".join("%d ms wall clock%s" % (ms, "" if cpu < 0 else ", %d ms CPU" % cpu) for _stamp, ms, cpu in reads)
+
+
+def diag_cap_control(st, host, port, token, work, spin_request, spin_ms=100, perf=time.perf_counter):
+    """Diagnostic E2 (notes only, data under st.data["city_cap_control"]). Needs the wall running inside capped-run.ps1 started with -SpinRequestFile."""
+    ph = phone.Phone(host, port)
+    try:
+        ph.resume(token)
+        probe = Probe(ph)
+        probe.start()
+        if not probe.first_sent.wait(10):
+            st.note("cap control (diagnostic): the probe did not start")
+            return
+        time.sleep(1.0)                                    # the wall idle, the probe alone
+        spin = request_spin_in_job(work, spin_request, spin_ms)
+        time.sleep(1.0)
+        probe.stop()
+        probe.join(timeout=15)
+        w0, w1 = probe.first_sent_at, perf()
+    finally:
+        ph.close()
+    err = os.path.join(os.path.dirname(spin_request), os.path.basename(spin_request) + ".error")
+    if spin is None:
+        why = open(err, encoding="utf-8", errors="replace").read().strip() if os.path.exists(err) else "no answer from capped-run.ps1 in 40 s"
+        st.data["city_cap_control"] = {"spin": None, "why": why}
+        st.note("cap control (diagnostic): the CPU spinner did not run inside the job (%s)" % why)
+        return
+    c = cap_control_summary(probe, spin, w0, w1)
+    st.data["city_cap_control"] = c
+    st.note("cap control (diagnostic): a process in the same job burned %d ms of CPU (%d ms of wall clock, from %d to %d ms of the window); the longest silence of the "
+            "idle wall's UI thread was %s ms around it, %d ms in the whole %d ms window (%d answered probes). A gap near a second here measures the cap, "
+            "not the UI thread." % (c["spin"]["cpu_ms"], c["spin"]["wall_ms"], c["spin"]["start_ms"], c["spin"]["end_ms"], c["gap_ms_around_spin"],
+                                    c["gap_ms_whole_window"], c["window_ms"][1], c["judged"]["answers"]))
+
+
 def step_city_weak(ctx, st):
     if not (osx.IS_WINDOWS and not ctx.wine):
         return st.skip("needs the Windows Job Object cap of tools/ci/capped-run.ps1 (real Windows only)")
@@ -481,15 +631,19 @@ def step_city_weak(ctx, st):
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
     stop_file, pid_file = os.path.join(ctx.work, "weak.stop"), os.path.join(ctx.work, "weak.pid")
+    spin_request = os.path.join(ctx.work, "weak.spin")      # diagnostic E2: capped-run.ps1 starts a CPU spinner inside its job when this file appears
+    step_start = time.monotonic()
     tick = os.path.join(data, "tick.csv")
     argline = subprocess.list2cmdline(["--launcher-data-dir=" + data] + CLICK_SIZE + ["--tick-log", tick] + ctx.caps.test_args())
 
-    def launch():
-        for p in (stop_file, pid_file, tick + ".startup", tick + ".exit"):
+    def launch(uncapped=False):
+        for p in (stop_file, pid_file, spin_request, tick + ".startup", tick + ".exit"):
             if os.path.exists(p):
                 os.remove(p)
+        # uncapped (diagnostic E1): the same job, one core and 512 MB, but no hard CPU cap (-CpuPercentOfOneCore 0)
         return subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(REPO, "tools", "ci", "capped-run.ps1"),
-                                 "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file])
+                                 "-Exe", os.path.join(ctx.inst, "launcher.exe"), "-ArgumentLine", argline, "-StopFile", stop_file, "-PidFile", pid_file,
+                                 "-SpinRequestFile", spin_request] + (["-CpuPercentOfOneCore", "0"] if uncapped else []))
 
     def shut_down(proc):
         open(stop_file, "w").close()
@@ -555,39 +709,60 @@ def step_city_weak(ctx, st):
         probe_ph.close()
         ph.close()
 
+        # ---- diagnostic E2 (1.0.2 plan 3, rulings 498-503), notes only: does the job's hard CPU cap alone silence the wall? The list is loaded and the wall
+        # idle; a process INSIDE THE SAME JOB burns about 100 ms of CPU while the probe asks at 8/s. A gap of about a second here measures the cap,
+        # not the wall's UI thread.
+        try:
+            diag_cap_control(st, host, port, token, ctx.work, spin_request)
+        except Exception as e:   # a diagnostic never fails the step
+            st.note("cap control (diagnostic): not run, %r" % (e,))
+
         # ---- cold pass (ruling 469): the app is stopped and started again, no pairing screen is opened, the phone and the probe come back with
         # auth.resume, and the search goes out at once with nothing in the list yet
+        reads_before = len(city_list_reads(data))
         shut_down(ps)
         ps = launch()
         st.check(poll(lambda: os.path.exists(pid_file), 60, 0.25), "the launcher runs again inside the cap (cold pass)")
         st.check(poll(lambda: os.path.exists(tick + ".startup"), 120, 0.5), "the app reached its first paint again under the cap (cold pass)")
-        conns = _cold_connections(host, port, token, 120)
-        if not st.check(conns is not None, "the phone and the probe came back with auth.resume (cold pass)"):
+        r = _cold_search_pass(host, port, token, perf)
+        if not st.check(r is not None, "the phone and the probe came back with auth.resume (cold pass)"):
             return
-        phone2, probe_ph2 = conns
-        probe2 = Probe(probe_ph2)
-        probe2.start()
-        st.check(probe2.first_sent.wait(10), "the cold probe started asking")
-        s0 = perf()
-        busy_at2 = []
-        rc, busyc = search_cities_retrying(phone2, "القطيف", 10, on_busy=lambda t, sec: busy_at2.append(t))
-        w1 = perf()
-        probe2.stop()
-        probe2.join(timeout=15)
-        w0 = probe2.first_sent_at if probe2.first_sent_at is not None else s0
-        cold_items = rc.get("payload", {}).get("items", []) if rc.get("type") == "location.cities" else []
-        cold_ms = round((w1 - s0) * 1000)
-        jc = judge_window(probe2.stamps, w0, w1, probe2.error, busy_at2[0] if busy_at2 else None)
-        st.data["city_cold"] = {"city_search_ms": cold_ms, "busy_shown": len(busyc), "busy_retry_after_sec": busyc, "probe_interval_ms": round(probe2.interval * 1000),
-                                "probe_error": probe2.error, "window": jc, "stamps_ms_after_window_start": stamps_ms(probe2.stamps, w0),
-                                "window_ms": [0, round((w1 - w0) * 1000)], "search_sent_at_ms": round((s0 - w0) * 1000)}
+        st.check(r["first_sent_ok"], "the cold probe started asking")
+        cold_items, cold_ms, busyc, probe2, w0, w1 = r["items"], r["search_ms"], r["busy"], r["probe"], r["w0"], r["w1"]
+        jc = judge_window(probe2.stamps, w0, w1, probe2.error, r["busy_at"])
+        st.data["city_cold"] = _cold_data(r, jc)
+        reads = city_list_reads(data)[reads_before:]
+        st.data["city_cold"]["city_list_read_logged"] = reads
         st.check(len(cold_items) > 0, "the cold city search answered with items (%d)" % len(cold_items))
         st.check(cold_ms <= 5000, "the cold city search (Busy retries included) took at most 5000 ms (%d ms)" % cold_ms)
         st.check(len(busyc) <= 2, "the cold city search was told Busy at most twice (%d time(s))" % len(busyc))
         st.note("cold pass: %d Busy answer(s), retryAfterSec %s, city search %d ms" % (len(busyc), busyc, cold_ms))
-        _report_window(st, "cold pass", probe2, w0, w1, busy_at2[0] if busy_at2 else None, True)
-        probe_ph2.close()
-        phone2.close()
+        st.note("cold pass (capped): the wall's log says the city list read took %s" % _reads_text(reads))
+        _report_window(st, "cold pass", probe2, w0, w1, r["busy_at"], True)
+
+        # ---- diagnostic E1, notes only: the same cold pass with no hard CPU cap (the same job, one core, 512 MB). If the gap is gone here the cap
+        # (cause C) and not the work on the UI thread (cause B) was the silence.
+        if time.monotonic() - step_start > 9 * 60:
+            st.note("cold pass uncapped (diagnostic): skipped, %d s of the step's 15 minutes are used" % round(time.monotonic() - step_start))
+        else:
+            try:
+                reads_before = len(city_list_reads(data))
+                shut_down(ps)
+                ps = launch(True)
+                ok = poll(lambda: os.path.exists(pid_file), 60, 0.25) and poll(lambda: os.path.exists(tick + ".startup"), 90, 0.5)
+                r = _cold_search_pass(host, port, token, perf, connect_s=40) if ok else None
+                if r is None:
+                    st.note("cold pass uncapped (diagnostic): the app or its phone connections did not come back")
+                else:
+                    ju = judge_window(r["probe"].stamps, r["w0"], r["w1"], r["probe"].error, r["busy_at"])
+                    reads = city_list_reads(data)[reads_before:]
+                    st.data["city_cold_uncapped"] = _cold_data(r, ju)
+                    st.data["city_cold_uncapped"]["city_list_read_logged"] = reads
+                    st.note("cold pass (uncapped, diagnostic): city search %d ms, %d Busy answer(s) %s; the wall's log says the city list read took %s"
+                            % (r["search_ms"], len(r["busy"]), r["busy"], _reads_text(reads)))
+                    _report_window(st, "cold pass (uncapped, diagnostic)", r["probe"], r["w0"], r["w1"], r["busy_at"], False)
+            except Exception as e:   # a diagnostic never fails the step
+                st.note("cold pass uncapped (diagnostic): not run, %r" % (e,))
     finally:
         shut_down(ps)
 
