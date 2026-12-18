@@ -43,7 +43,7 @@ QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 QString supportContactLine(const QString& contact) {
     return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::ltrIsolate(text::toArabicIndic(contact));
 }
-QString supportContactNone() { return QStringLiteral("لم يُسجَّل رقم الدعم بعد. اكتبه في الإعدادات ← متقدمة"); }
+QString supportContactNone() { return QStringLiteral("لم يُسجَّل رقم الدعم بعد. اكتبه في الإعدادات ← متقدّم"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 
