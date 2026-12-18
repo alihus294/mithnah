@@ -38,6 +38,12 @@ QString pinCheckBusy() { return QStringLiteral("هناك تحقق آخر جار�
 QString pinChecking() { return QStringLiteral("جارٍ التحقق من الرقم السري، انتظر قليلاً"); }
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
+// D3: the toast says who to call. The same two sentences as the help screen (app/help/strings_ar.cpp SupportTitle / SupportNone): one wording
+// wherever the contact is named. The contact is typed by the operator, so it sits in an LTR isolate with its digits in the wall's script.
+QString supportContactLine(const QString& contact) {
+    return QStringLiteral("للمساعدة الفنية اتصلوا بـ ") + text::ltrIsolate(text::toArabicIndic(contact));
+}
+QString supportContactNone() { return QStringLiteral("لم تُسجَّل جهة للدعم الفني. يمكنكم كتابتها في الإعدادات"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }
 QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 
@@ -45,7 +51,7 @@ QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
             quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
-            toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
+            supportContactLine(QStringLiteral("0123456789")), supportContactNone(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 
 }  // namespace mithnah::shell::strings

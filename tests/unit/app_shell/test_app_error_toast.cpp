@@ -1,5 +1,6 @@
 // D2: an error toast stays long enough to be read, or until it is tapped. The catalogue's longest title plus hint is about thirty words;
 // the old fixed 8 s took the message off the wall before an elderly reader had finished it. The time is now a function of the words.
+// D3: the toast says who to call: the registered support contact, or where to register one.
 #include <QtTest>
 
 #include <QWidget>
@@ -9,7 +10,9 @@
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "shell/error_presenter.h"
+#include "shell/strings_ar.h"
 #include "shell/toast_host.h"
+#include "text/arabic_digits.h"
 #include "theme/theme_controller.h"
 
 using namespace mithnah;
@@ -78,6 +81,62 @@ private slots:
         // an explicit duration is still honoured (0 = until tapped)
         QCOMPARE(ErrorPresenter::specFor("nope.unknown", 1234).durationMs, 1234);
         QCOMPARE(ErrorPresenter::specFor("nope.unknown", 0).durationMs, 0);
+    }
+
+    /// D3: the footer names the support contact (digits in the wall's script, inside an LTR isolate), next to the support code; with none
+    /// registered (the default) it says where to register one instead, so the toast never says "contact support" without saying who.
+    void theFooterSaysWhoToCall() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        const ToastSpec with = ErrorPresenter::specFor("security.pin_wrong", -1, contact);
+        QVERIFY2(with.footer.contains(text::ltrIsolate(text::toArabicIndic(contact))), qPrintable(with.footer));
+        QVERIFY(with.footer.contains(strings::supportContactLine(contact)));
+        QVERIFY(!with.footer.contains(strings::supportContactNone()));
+        // the support code is still there, in the Latin isolate it always had
+        const errors::ErrorInfo info = errors::describe("security.pin_wrong");
+        QVERIFY(with.footer.contains(strings::supportCodeLabel()));
+        QVERIFY(with.footer.contains(text::ltrIsolate(errors::supportNumberText(info.supportNumber))));
+        // none registered: the default, and a contact of blanks
+        for (const QString& none : {QString(), QStringLiteral("   ")}) {
+            const ToastSpec spec = ErrorPresenter::specFor("security.pin_wrong", -1, none);
+            QVERIFY(spec.footer.contains(strings::supportContactNone()));
+            QVERIFY(!spec.footer.contains(strings::supportContactLine(QString())));
+            QVERIFY(spec.footer.contains(text::ltrIsolate(errors::supportNumberText(info.supportNumber))));
+        }
+        QCOMPARE(ErrorPresenter::specFor("security.pin_wrong").footer, ErrorPresenter::specFor("security.pin_wrong", -1, QString()).footer);
+        // the title and the hint are the catalogue's, untouched
+        QCOMPARE(with.title, info.title);
+        QCOMPARE(with.hint, info.hint);
+        // the reading time still follows the words (D2) and stays within its bounds
+        QCOMPARE(with.durationMs, ErrorPresenter::readingTimeMs(with.title, with.hint, with.footer));
+        QVERIFY(with.durationMs >= ErrorPresenter::kReadMinMs && with.durationMs <= ErrorPresenter::kReadMaxMs);
+    }
+
+    /// The presenter reads the contact when the toast is made: the settings changing it shows on the next toast, and a presenter that was
+    /// given no source says "none registered".
+    void thePresenterNamesTheContactItWasGiven() {
+        theme::ThemeController theme;
+        QWidget parent;
+        parent.resize(1366, 768);
+        parent.show();
+        ToastHost host(&theme, &parent);
+        ErrorPresenter presenter(&host);
+        presenter.show(std::string("security.pin_wrong"));
+        QVERIFY(host.current() != nullptr);
+        QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
+        host.dismissCurrent();
+        QString registered = QStringLiteral("المكتب 0500");
+        presenter.setSupportContact([&registered] { return registered; });
+        presenter.show(std::string("security.pin_wrong"));
+        QVERIFY(host.current()->footer.contains(strings::supportContactLine(registered)));
+        host.dismissCurrent();
+        registered = QStringLiteral("0555");
+        presenter.show(std::string("security.pin_wrong"));
+        QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0555"))));
+        QVERIFY(!host.current()->footer.contains(strings::supportContactNone()));
+        host.dismissCurrent();
+        registered.clear();   // cleared in the settings: back to "none registered"
+        presenter.show(std::string("security.pin_wrong"));
+        QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
     }
 
     /// On the wall: an error posted to the real toast host is still on screen well past 8 s (remainingMs is the clock the host runs on),

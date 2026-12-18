@@ -5,6 +5,7 @@
 
 #include <QString>
 
+#include <functional>
 #include <string>
 
 #include "common/result.h"
@@ -29,14 +30,20 @@ public:
     static int readingTimeMs(const QString& title, const QString& hint, const QString& footer);
 
     /// The toast for an error (the same code refreshes the visible toast instead of stacking another). `durationMs` < 0: the reading time.
-    static ToastSpec specFor(const std::string& code, int durationMs = -1);
-    void show(const common::Error& error) { toasts_->post(specFor(error.code)); }
-    void show(const std::string& code) { toasts_->post(specFor(code)); }
+    /// D3: the footer says who to call: the operator's support contact when one is registered (`supportContact`, passed in so this stays a
+    /// pure function of its arguments), else where to register one, next to the support code.
+    static ToastSpec specFor(const std::string& code, int durationMs = -1, const QString& supportContact = QString());
+    /// The contact the toasts of this presenter name (read when a toast is made, so a change in the settings shows at once). None set: empty.
+    void setSupportContact(std::function<QString()> provider) { contact_ = std::move(provider); }
+    QString supportContact() const { return contact_ ? contact_() : QString(); }
+    void show(const common::Error& error) { toasts_->post(specFor(error.code, -1, supportContact())); }
+    void show(const std::string& code) { toasts_->post(specFor(code, -1, supportContact())); }
     /// The problem is gone (a retry worked): removes its toast if it is the visible one.
     void recovered(const std::string& code) { toasts_->dismiss(QString::fromStdString(code)); }
 
 private:
     ToastHost* toasts_;
+    std::function<QString()> contact_;
 };
 
 }  // namespace mithnah::shell

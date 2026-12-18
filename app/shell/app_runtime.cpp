@@ -70,6 +70,7 @@ void AppRuntime::start() {
     }
 
     window_ = std::make_unique<MainWindow>(&theme_, clock_, secrets_.get());
+    window_->errors()->setSupportContact([this] { return config_->config().supportContact; });   // D3: the toasts say who to call
     host_ = std::make_unique<FeatureHost>(*clock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
