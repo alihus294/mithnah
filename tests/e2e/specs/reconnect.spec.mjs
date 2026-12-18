@@ -3,18 +3,19 @@ import { D, pageText } from '../harness/data.mjs';
 import { captureSockets } from '../harness/ws-capture.mjs';
 
 // Wording after a revoke (rulings 302, 365). The wall tells the phone session.closing{revoked} and closes 4403; the page then shows
-// «أُلغي ربط هذا الهاتف…». KNOWN ISSUE until 1.0.2's server fix lands: against the real server the close frame can be lost (Chromium reports 1006 /
-// wasClean=false after the page already received session.closing{revoked}); the page then falls to its auth_failed path and shows the "expired"
-// text. That one case, and only when the capture proves it, accepts the expired text. Every other outcome requires the revoked text.
+// «أُلغي ربط هذا الهاتف…». Strict again since 1.0.2 (ruling 302): the server now waits for the phone's close frame before it closes TCP, so the
+// close frame is no longer lost (rulings 301, 314), and the test asserts the clean 4403 itself, so that the page's own rule (a received reason
+// stands for a lost close code, ruling 305) cannot hide a server regression. That page rule has its own test below, with the frame dropped.
 const REVOKED_TEXT = 'أُلغي ربط هذا الهاتف';
-const EXPIRED_TEXT = 'انتهت صلاحية الربط. اربط الهاتف من جديد.';
+const ELSEWHERE_TEXT = 'فُتحت الصفحة من مكان آخر';
 
 test('revoked on the wall: the phone returns to pairing at once and does not retry', async ({ page, wall }, testInfo) => {
   const cap = await captureSockets(page);
   await pairedPage(page, wall);
   await openDeckViaLibrary(page, D.tawassul);
   // openDeckViaLibrary ends with page.fill('#lib-search', ''), which arms the page's 350 ms debounce (remote/web/app.js) that sends library.browse.
-  // That frame, racing the server's close, made the server reset the TCP connection (the old 1006 failure). Revoke only after it was sent and answered.
+  // Before 1.0.2 that frame, racing the server's close, made the server reset the TCP connection (the old 1006 failure). The server now waits for
+  // the phone's close frame; revoking only after it was sent and answered keeps the timeline of this test unambiguous.
   const idle = await cap.libraryIdle();
   console.log(`revoke test: the debounced library request was sent at ${idle.sentAtMs} ms and answered (id ${idle.repliedToId}); revoking now`);
   await wall.revoke();
@@ -22,14 +23,11 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
   await expect(page.locator('#pair-status')).not.toHaveText('');
   const outcome = await cap.revokeOutcome();
   await cap.attach(testInfo);
-  const accepted = outcome.lostCloseFrame ? [REVOKED_TEXT, EXPIRED_TEXT] : [REVOKED_TEXT];
-  console.log(`revoke test: capture ${JSON.stringify({ closingRevoked: outcome.closingRevoked, closeCode: outcome.closeCode, wasClean: outcome.wasClean, lostCloseFrame: outcome.lostCloseFrame })}; `
-    + (outcome.lostCloseFrame
-      ? `LOST CLOSE FRAME (session.closing{revoked} received, close 1006 / wasClean false): the "expired" wording is accepted for this run (known issue, fix in 1.0.2)`
-      : 'close frame arrived: only the revoked wording is accepted'));
-  testInfo.annotations.push({ type: 'revoke-wording', description: outcome.lostCloseFrame ? 'lost close frame: expired text accepted' : 'revoked text required' });
-  const shown = (await page.locator('#pair-status').textContent()) || '';
-  expect(accepted.some((t) => shown.includes(t)), `pair-status was "${shown}"; accepted: ${accepted.join(' | ')}; capture: ${JSON.stringify(outcome)}`).toBe(true);
+  console.log(`revoke test: capture ${JSON.stringify({ closingRevoked: outcome.closingRevoked, closeCode: outcome.closeCode, wasClean: outcome.wasClean })}`);
+  expect(outcome.closingRevoked, `capture: ${JSON.stringify(outcome)}`).toBe(true);
+  expect({ closeCode: outcome.closeCode, wasClean: outcome.wasClean }, `the close frame must arrive (rulings 302, 314); capture: ${JSON.stringify(outcome)}`)
+    .toEqual({ closeCode: 4403, wasClean: true });
+  await expect(page.locator('#pair-status')).toContainText(REVOKED_TEXT);
   expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).toBeNull();
   expect(await wall.deviceCount()).toBe(0);
   if (wall.kind === 'mock') {
@@ -43,6 +41,52 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
   await page.fill('#pair-code', code);
   await page.click('#pair-submit');
   await expect(page.locator('#screen-app')).toBeVisible();
+});
+
+test('revoked with the close frame dropped still shows the revoked wording', async ({ page, wall }, testInfo) => {
+  requireMock(test);
+  const cap = await captureSockets(page);
+  await pairedPage(page, wall);
+  wall.mock.dropCloseFrame = true;                 // session.closing{revoked} arrives, the 4403 frame does not
+  await wall.revoke();
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  const outcome = await cap.revokeOutcome();
+  await cap.attach(testInfo);
+  expect({ closingRevoked: outcome.closingRevoked, closeCode: outcome.closeCode, wasClean: outcome.wasClean }, JSON.stringify(outcome))
+    .toEqual({ closingRevoked: true, closeCode: 1006, wasClean: false });
+  await expect(page.locator('#pair-status')).toContainText(REVOKED_TEXT);
+  expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).toBeNull();
+  const n = wall.mock.frames.length;
+  await page.waitForTimeout(3500);                 // longer than the first backoff step: no reconnect
+  expect(wall.mock.frames.length).toBe(n);
+});
+
+test('replaced with the close frame dropped (three tabs, ruling 305): each says so, and nothing loops', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  const ctx = page.context();
+  const p2 = await ctx.newPage();
+  await p2.goto(wall.url);
+  await expect(p2.locator('#conn')).toHaveText('متصل');
+  wall.mock.dropCloseFrame = true;                 // every 4409 from here on reaches the page as 1006, after session.closing{replaced}
+  const p3 = await ctx.newPage();
+  await p3.goto(wall.url);
+  await expect(p3.locator('#conn')).toHaveText('متصل');
+  await expect(page.locator('#conn')).toContainText(ELSEWHERE_TEXT);   // the first tab was replaced
+  await expect(page.locator('#btn-reconnect')).toBeVisible();
+  await page.click('#btn-reconnect');                                // it takes its place back: now the second tab is replaced
+  await expect(page.locator('#conn')).toHaveText('متصل');
+  await expect(p2.locator('#conn')).toContainText(ELSEWHERE_TEXT);
+  await expect(p2.locator('#btn-reconnect')).toBeVisible();
+  const n = wall.mock.frames.length;
+  await page.waitForTimeout(5000);                 // no loop: a page that reconnected by itself would replace another in turn
+  expect(wall.mock.frames.length).toBe(n);
+  expect(wall.mock.authedConnections).toHaveLength(2);
+  await expect(p2.locator('#conn')).toContainText(ELSEWHERE_TEXT);
+  await expect(page.locator('#conn')).toHaveText('متصل');
+  await expect(p3.locator('#conn')).toHaveText('متصل');
+  await p2.close();
+  await p3.close();
 });
 
 test('wall restart: the phone reconnects by itself, resumes, and follows the new epoch', async ({ page, wall }) => {

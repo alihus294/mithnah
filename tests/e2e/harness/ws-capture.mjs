@@ -5,7 +5,7 @@
 //   cap.frames                                   // every frame, both directions, seen by Playwright: {t, ws, dir: 'sent'|'recv', type, id, re, reason}
 //   await cap.libraryIdle()                      // waits for the debounced library request armed by the page's last #lib-search input, and its reply
 //   cap.pageView()                               // the page's own view: {opened, closes: [{n, code, wasClean, reason}], closing: [{n, revoked}]}
-//   await cap.revokeOutcome()                    // {closingRevoked, closeCode, wasClean, lostCloseFrame, ...}: what happened to the socket that was told "revoked"
+//   await cap.revokeOutcome()                    // {closingRevoked, closeCode, wasClean, ...}: what happened to the socket that was told "revoked"
 //   cap.attach(testInfo)                         // the whole capture as an attachment of the test (a failure then carries it)
 //
 // Frames come from Playwright's passive websocket events; the close events (code, wasClean) exist only inside the page, so a WebSocket subclass in an
@@ -70,8 +70,10 @@ export async function captureSockets(page) {
     frames,
 
     /**
-     * The page's last #lib-search input armed a 350 ms debounce that sends library.browse / library.search. If the revoke runs before that frame
-     * is sent, the frame races the server's close and the server resets the TCP connection (the 1006 / wasClean=false seen once in CI; rulings 302, 365). So: wait until a library request was SENT after the last input and its reply (frame with `re` = its id) was RECEIVED.
+     * The page's last #lib-search input armed a 350 ms debounce that sends library.browse / library.search. Until 1.0.2 such a frame, sent just
+     * after the server's close, made the server reset the TCP connection (the 1006 / wasClean=false seen once in CI; rulings 302, 365). The server
+     * now waits for the phone's close frame (rulings 314, 412), so this only keeps the revoke test's timeline unambiguous: wait until a library
+     * request was SENT after the last input and its reply (frame with `re` = its id) was RECEIVED.
      */
     async libraryIdle(timeoutMs = 10_000) {
       const deadline = Date.now() + timeoutMs;
@@ -90,7 +92,7 @@ export async function captureSockets(page) {
 
     async pageView() { return read(); },
 
-    /** What happened to the socket that was told session.closing{revoked}. lostCloseFrame: told "revoked", but closed 1006 / wasClean false. */
+    /** What happened to the socket that was told session.closing{revoked}: its close code and wasClean as the page saw them. */
     async revokeOutcome() {
       const st = await read();
       const told = st.closing.filter((c) => c.revoked);
@@ -100,7 +102,6 @@ export async function captureSockets(page) {
         closingRevoked: told.length > 0,
         closeCode: first ? first.code : null,
         wasClean: first ? first.wasClean : null,
-        lostCloseFrame: !!(first && first.code === 1006 && first.wasClean === false),
         socketsOpened: st.opened.length,
         closes: st.closes.map(({ n, code, wasClean, reason }) => ({ n, code, wasClean, reason })),
       };

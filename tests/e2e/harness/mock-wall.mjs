@@ -97,6 +97,9 @@ export class MockWall {
     this.httpRequests = [];          // {method, url}
     this.timeProposals = [];
     this.suppressTime = false;
+    // Test switch (rulings 301, 305): every close loses its close frame on the way, as when the wall's kernel reset the connection. What
+    // was sent before it (session.closing, the refusal) still arrives; then the TCP connection ends and the page sees 1006, wasClean false.
+    this.dropCloseFrame = false;
     this.decks = buildDecks();
     this.location = { nameAr: 'القطيف', lat: 26.5196, lng: 50.0115, cityId: 109435 };
     this.pendingLoc = null;                // the location.setCoords prompt waiting at the wall (one at most)
@@ -277,7 +280,12 @@ export class MockWall {
     if (c.closing) return;
     c.closing = true;
     clearTimeout(c.timer);
-    try { c.ws.close(code); } catch { /* ignore */ }
+    if (this.dropCloseFrame) {
+      // end() sends what is queued (session.closing, the error), then a FIN; no close frame. The terminate() below is the backstop.
+      try { c.ws._socket.end(); } catch { /* ignore */ }
+    } else {
+      try { c.ws.close(code); } catch { /* ignore */ }
+    }
     setTimeout(() => { try { c.ws.terminate(); } catch { /* ignore */ } }, 1000).unref();
   }
 

@@ -272,6 +272,26 @@
     return 'backoff';
   }
 
+  // Rulings 301(i), 305: the close code to act on. A close frame can be lost on the way (1006, wasClean false) after the page already heard
+  // why: session.closing's reason (authenticated) or the refusal (before auth). That reason then stands for the code the wall sends with it
+  // (README 3.3 and 6). A code the wall sent itself is never overridden.
+  var WALL_CLOSE_CODES = [1001, 1002, 1003, 1007, 1009, 4400, 4401, 4403, 4409, 4429, 4503];
+  var CLOSING_REASON_CODES = { revoked: 4403, forgotten: 4403, evicted: 4409, replaced: 4409, server_shutdown: 1001 };
+  var REFUSAL_CODES = {
+    bad_json: 4400, bad_envelope: 4400, unsupported_version: 4400, unknown_type: 4400, invalid_payload: 4400,
+    auth_required: 4401, auth_failed: 4401, pair_expired: 4401, pair_code_locked: 4401, rate_limited: 4401, busy: 4401,
+    token_revoked: 4403, server_full: 4503
+  };
+  function ownCode(table, key) {
+    return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null;
+  }
+  function effectiveClose(code, closingReason, authReplyErr) {
+    if (WALL_CLOSE_CODES.indexOf(code) >= 0) return code;
+    var heard = ownCode(CLOSING_REASON_CODES, closingReason);
+    if (heard === null && authReplyErr) heard = ownCode(REFUSAL_CODES, authReplyErr.code);
+    return heard === null ? code : heard;
+  }
+
   /** Delay in ms before reconnect attempt n (0-based): 1,2,4,8,16,30 s capped, +-20 % jitter. */
   function backoffDelay(attempt, rand) {
     var base = Math.min(30000, 1000 * Math.pow(2, attempt));
@@ -540,6 +560,7 @@
     formatCountdown: formatCountdown,
     formatRetry: formatRetry,
     closeAction: closeAction,
+    effectiveClose: effectiveClose,
     backoffDelay: backoffDelay,
     newId: newId,
     parseCoordinateText: parseCoordinateText
