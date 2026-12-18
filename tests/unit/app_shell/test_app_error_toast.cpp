@@ -13,6 +13,8 @@
 #include "shell/strings_ar.h"
 #include "shell/toast_host.h"
 #include "text/arabic_digits.h"
+#include "text/text_layout.h"
+#include "text/text_style.h"
 #include "theme/theme_controller.h"
 
 using namespace mithnah;
@@ -116,6 +118,32 @@ private slots:
         // the reading time still follows the words (D2) and stays within its bounds
         QCOMPARE(with.durationMs, ErrorPresenter::readingTimeMs(with.title, with.hint, with.footer));
         QVERIFY(with.durationMs >= ErrorPresenter::kReadMinMs && with.durationMs <= ErrorPresenter::kReadMaxMs);
+    }
+
+    /// The contact line is drawn with glyphs the UI font has (an arrow had none), in both variants.
+    void theContactLinesHaveTheirGlyphs() {
+        for (const QString& s : {strings::supportContactLine(QStringLiteral("0770123456")), strings::supportContactNone()})
+            QCOMPARE(text::layoutText(s, text::uiStyle(30), 2000).stats().missing, 0);
+        QVERIFY2(!strings::supportContactNone().contains(QChar(0x2190)), "no arrow: the UI font has no glyph for it");
+    }
+
+    /// The wall shows the contact's digits in the wall's script: line 2 has an Arabic-Indic digit (U+0660..U+0669) and no ASCII digit; a contact
+    /// with blanks around it is trimmed.
+    void theContactLineUsesTheWallsDigits() {
+        for (const QString& contact : {QStringLiteral("0770123456"), QStringLiteral(" 0770 ")}) {
+            const ToastSpec spec = ErrorPresenter::specFor("security.pin_wrong", -1, contact);
+            const QStringList lines = spec.footer.split(QLatin1Char('\n'));
+            QCOMPARE(lines.size(), 2);
+            bool indic = false, ascii = false;
+            for (const QChar c : lines[1]) {
+                if (c.unicode() >= 0x0660 && c.unicode() <= 0x0669) indic = true;
+                if (c.unicode() >= '0' && c.unicode() <= '9') ascii = true;
+            }
+            QVERIFY2(indic, qPrintable(lines[1]));
+            QVERIFY2(!ascii, qPrintable(lines[1]));
+        }
+        // " 0770 " is trimmed: the same line as "0770"
+        QCOMPARE(ErrorPresenter::specFor("security.pin_wrong", -1, QStringLiteral(" 0770 ")).footer, ErrorPresenter::specFor("security.pin_wrong", -1, QStringLiteral("0770")).footer);
     }
 
     /// Ruling 414: the contact is a parameter of every call, not state of the presenter. Each call names the contact it is given: set, changed,

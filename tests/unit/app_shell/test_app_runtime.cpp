@@ -6,7 +6,9 @@
 
 #include "fonts/font_set.h"
 #include "shell/cli_options.h"
+#include "shell/error_presenter.h"
 #include "shell/run_probe.h"
+#include "shell/strings_ar.h"
 #include "shell_fixture.h"
 
 using namespace mithnah;
@@ -217,6 +219,23 @@ private slots:
         f.typeAscii(QStringLiteral("57"));
         f.key(Qt::Key_Return);
         shot("quit-pin-wrong");
+    }
+
+    /// D3 end to end: the support contact set through the real config shows in the footer of an error toast the runtime raises, and a runtime
+    /// with none says where to write it (the call sites pass config.supportContact; there is no other source).
+    void anErrorToastNamesTheSupportContactOfTheConfig() {
+        ShellFixture f;
+        f.start();
+        auto& toasts = *f.win().toasts();
+        f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
+        QVERIFY(toasts.isShowing());
+        QVERIFY(toasts.current()->footer.contains(strings::supportContactNone()));
+        toasts.dismissCurrent();
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.supportContact = QStringLiteral("0770123456"); }).ok());
+        f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
+        QVERIFY(toasts.isShowing());
+        QVERIFY2(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))), qPrintable(toasts.current()->footer));
+        QVERIFY(!toasts.current()->footer.contains(strings::supportContactNone()));
     }
 
     // ---- CLI and probe -----------------------------------------------------------------------------------------------------------
