@@ -239,7 +239,7 @@ test('a tap on the same city row during the wait does nothing', async ({ page, w
 test('a late busy for a replaced request is swallowed: no toast of its own, no retry, the new request stays busy', async ({ page, wall }) => {
   await openLocation(page, wall);
   // the first busy (for the first search) is answered 1.5 s late; the second search's busy comes at once
-  wall.mock.cityBusy = { left: 2, retryAfterSec: 3, delayMs: 1500 };
+  wall.mock.cityBusy = { left: 2, retryAfterSec: 6, delayMs: 1500 };   // a wide margin: the check at 1.8 s is far from the 6 s retry
   await search(page, 'القطيف');
   await search(page, 'الدمام');
   await expect(waiting(page)).toBeVisible();
@@ -249,7 +249,7 @@ test('a late busy for a replaced request is swallowed: no toast of its own, no r
   await expect(page.locator('#city-search')).toHaveAttribute('aria-busy', 'true');   // not stripped by the replaced run's reply
   expect(count(wall, 'location.searchCities')).toBe(2);                              // the late busy started no retry
   wall.mock.cityBusy.left = 0;
-  await expect(page.locator('#city-list .item').first()).toContainText('الدمام', { timeout: 6_000 });
+  await expect(page.locator('#city-list .item').first()).toContainText('الدمام', { timeout: 9_000 });
   expect(wall.mock.commands.filter((c) => c.type === 'location.searchCities').map((c) => c.payload.query)).toEqual(['القطيف', 'الدمام', 'الدمام']);
   await expect(page.locator('#city-search')).not.toHaveAttribute('aria-busy', 'true');
 });
@@ -289,6 +289,7 @@ test('a late busy for a replaced setCity starts no retry', async ({ page, wall }
   await page.waitForTimeout(2200);
   expect(count(wall, 'location.setCity')).toBe(1);          // its late busy was swallowed, and the retry time has passed
   await expect(waiting(page)).toHaveCount(0);
+  await expect(page.locator('#toast.err.show')).toHaveCount(0);   // swallowed, not turned into a red error
 });
 
 test('a QR opened in the loaded page ends the wait: the retry is not sent on the new connection', async ({ page, wall }) => {
