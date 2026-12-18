@@ -63,9 +63,6 @@ on:
       - 'packaging/nsis/**'
       - 'packaging/licenses/**'
       - 'spikes/env/Dockerfile.wine'
-      - 'docs/rebuild/GLOSSARY.md'          # the glossary lint (tools/ci/glossary_lint.py) reads its rule block and the two docs below
-      - 'docs/FOR-MOSQUE-OPERATORS.md'
-      - 'docs/CARD-AR.md'
       - '.gitattributes'
       - '.github/workflows/ci.yml'
   workflow_dispatch:

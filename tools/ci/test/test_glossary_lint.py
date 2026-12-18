@@ -77,28 +77,54 @@ class Block(unittest.TestCase):
 
 
 class RealTree(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.results = g.scan(g.parse_block(read_glossary()), g.collect_units(REPO))
+    """Against the repo as it is: no count is pinned, so the 1.0.4 rewording of strings never breaks these."""
 
-    def test_G01_phone_counts_match_the_reference_checker(self):
-        self.assertEqual(counts(self.results, "G01", "هاتف|"), (37, 1))
-
-    def test_G31_bare_stop_counts_match_the_reference_checker(self):
-        # the rule whose regex starts with the lookbehind on Arabic letters (the bare "stop" word, not the three full phrases)
-        self.assertEqual(counts(self.results, "G31", "(?<![\u0621-\u064a])"), (5, 2))
-
-    def test_G48_day_count_fragments_are_two_lines(self):
-        self.assertEqual(counts(self.results, "G48")[0], 2)
-
-    def test_the_cli_prints_one_line_per_hit_and_a_summary_and_exits_0(self):
+    def test_the_lint_runs_exits_0_and_has_no_parse_error(self):
         code, out = run()
         self.assertEqual(code, 0)
         lines = out.rstrip("\n").split("\n")
-        self.assertRegex(lines[-1], r"^glossary-lint: \d+ hits in \d+ of 78 rules, \d+ exempt, \d+ files with Arabic text \(report-only\)$")
-        hit = re.compile(r"^[^ :]+:\d+: (G\d+|R-[A-Z]+): retired «.+»")
+        self.assertNotIn("cannot read the rules", out)
+        self.assertRegex(lines[-1], r"^glossary-lint: \d+ hits in \d+ of \d+ rules, \d+ exempt, \d+ files with Arabic text \(report-only\)$")
+        hit = re.compile(r"^[^ :]+:\d+: (G\d+|R-[A-Z]+): retired \u00ab.+\u00bb")
         self.assertTrue(all(hit.match(l) for l in lines[:-1]))
-        self.assertEqual(len(lines) - 1, sum(len(h) for _, h, _ in self.results))
+        self.assertEqual(lines[-1].split()[1], str(len(lines) - 1))
+
+
+FIXTURE = os.path.join(HERE, "fixtures", "glossary")
+
+
+class Fixture(unittest.TestCase):
+    """A small pinned tree (fixtures/glossary/root) and a pinned copy of the rules G01, bare G31 and G48 (fixtures/glossary/GLOSSARY.md):
+    the hits and exempts are exactly what the files say, whatever happens to the real strings or the real glossary."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(FIXTURE, "GLOSSARY.md"), encoding="utf-8") as f:
+            cls.rules = g.parse_block(f.read())
+        cls.results = g.scan(cls.rules, g.collect_units(os.path.join(FIXTURE, "root")))
+
+    def test_G01_phone(self):
+        # settings string, phone page string, guide line; the schema description on line 81 is the exempt one; a comment and the kept word are not hits
+        self.assertEqual(counts(self.results, "G01"), (3, 1))
+
+    def test_G31_bare_stop(self):
+        # app/settings line 4; app/shell line 23 is the exempt confirm button; the full phrase \u00ab\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u062a\u0637\u0628\u064a\u0642\u00bb is kept
+        self.assertEqual(counts(self.results, "G31"), (1, 1))
+
+    def test_G48_day_count_fragments(self):
+        self.assertEqual(counts(self.results, "G48"), (2, 0))
+
+    def test_the_cli_prints_exactly_the_fixture_hits_in_path_and_line_order(self):
+        code, out = run("--root", os.path.join(FIXTURE, "root"), "--glossary", os.path.join(FIXTURE, "GLOSSARY.md"))
+        self.assertEqual(code, 0)
+        lines = out.rstrip("\n").split("\n")
+        self.assertEqual([l.split(": retired")[0] for l in lines[:-1]], [
+            "app/settings/strings_ar.cpp:2: G01", "app/settings/strings_ar.cpp:4: G31", "app/wall/wall_strings.cpp:1: G48",
+            "docs/FOR-MOSQUE-OPERATORS.md:2: G01", "remote/web/app.js:1: G01", "remote/web/app.js:2: G48"])
+        self.assertEqual(lines[-1], "glossary-lint: 6 hits in 3 of 3 rules, 2 exempt, 7 files with Arabic text (report-only)")
+
+    def test_strict_fails_on_the_fixture(self):
+        self.assertEqual(run("--strict", "--root", os.path.join(FIXTURE, "root"), "--glossary", os.path.join(FIXTURE, "GLOSSARY.md"))[0], 1)
 
 
 class Synthetic(unittest.TestCase):
