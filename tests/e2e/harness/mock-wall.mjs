@@ -192,11 +192,12 @@ export class MockWall {
     this.pendingLoc = null;
     if (outcome === 'confirmed') {
       this.location = { nameAr: pend.point.nameAr || 'موقع مخصص', lat: pend.point.lat, lng: pend.point.lng, cityId: null };
-      this._commit('dashboard');
     } else if (outcome === 'declined' || outcome === 'expired') {
       this.locSuppressUntil.set(pend.deviceId, Date.now() + 60000);
     }
+    // the outcome first, then the dashboard it caused, as the real wall does (remote_server.cpp confirmLocationProposal holds the pushes; README 4.4 items 3 and 8, S14)
     this._decided(pend.deviceId, outcome, outcome === 'failed' ? 'internal' : undefined);
+    if (outcome === 'confirmed') this._commit('dashboard');
     return true;
   }
   /** Ends the quiet period of every device (a test then asks again without waiting 60 s). */

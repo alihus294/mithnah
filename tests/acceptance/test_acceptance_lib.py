@@ -773,6 +773,18 @@ class CityUncapped(unittest.TestCase):
         self.assertFalse(j["measured"])
         self.assertIn("no probe was sent inside the read", j["reason"])
 
+    def test_a_read_placed_outside_the_window_is_not_measured(self):
+        # after the window: the log stamp says the read ended at 3.5 s, the window ends at 2.65 s
+        j = self.judge(self.stamps(), read_ms=300, end=3.5)
+        self.assertFalse(j["measured"])
+        self.assertIn("outside the probe's window", j["reason"])
+        # well before it: the read ended at 0.1 s, started before the first probe by more than the slack
+        j = self.judge(self.stamps(), read_ms=300, end=0.1)
+        self.assertFalse(j["measured"])
+        self.assertIn("outside the probe's window", j["reason"])
+        # a read that began a little before the first probe (within 150 ms) is fine
+        self.assertTrue(self.judge(self.stamps(), read_ms=300, end=0.3)["measured"])
+
     def test_a_probe_error_or_a_short_window_is_not_measured(self):
         self.assertFalse(self.judge(self.stamps(), error="error rate_limited on the probe's connection (re=None)")["measured"])
         self.assertFalse(self.judge(self.stamps(last=0.5), w1=0.6)["measured"])

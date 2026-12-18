@@ -192,13 +192,14 @@ public:
         City c;
         c.id = cityId;
         c.name = QStringLiteral("Late");
-        c.lat = lat;   // exactly the asked point: the fake wall then reports it as a city
+        c.lat = exact ? lat : lat + 1.0;   // exactly the asked point: the fake wall then reports it as a city; one degree away it is the nearest city, not the place
         c.lng = lng;
         c.zone = QStringLiteral("Asia/Riyadh");
         return c;
     }
     bool ready() const override { return isReady; }
     bool isReady = false;
+    bool exact = true;
     int cityId = 777;
 };
 
@@ -698,6 +699,24 @@ private slots:
         QCOMPARE(dashboards().last().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), before.location.lat + 0.01);
         QVERIFY(p.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);
+    }
+
+    /// The list becoming ready pushes a dashboard only when the wall's place really is a city (location.cityId changes from null to its id): for a place that is
+    /// no city the dashboard is the same and nothing is sent (the fingerprint in AppState::dashboardChanged).
+    void theListBecomingReadyPushesNothingWhenTheWallIsNoCity() {
+        LateCities cities;
+        cities.exact = false;
+        Wall w(RemoteLimits(), nullptr, &cities);
+        const Paired p = pair(w);
+        p.phone->inbox.clear();
+        cities.isReady = true;
+        w->server().refreshDashboard();
+        QTest::qWait(200);
+        QCOMPARE(p.phone->received(QStringLiteral("state.dashboard")), 0);
+        cities.exact = true;   // the same list, now at the wall's own point: that is a change
+        w->server().refreshDashboard();
+        QVERIFY(QTest::qWaitFor([&] { return p.phone->received(QStringLiteral("state.dashboard")) == 1; }, 5000));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("state.dashboard")).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("cityId")].toInt(), 777);
     }
 
     /// Phase 7 rulings 193 and 200-202 (README 4.4): typed coordinates wait for a key press at the wall; the phone hears "wall_confirm" and

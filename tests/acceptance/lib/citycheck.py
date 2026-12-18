@@ -25,6 +25,7 @@ FAST_INTERVAL_S = 0.06            # a probe every 60 ms while the read runs ...
 FAST_PHASE_S = 2.4                # ... for this long: 40 probes + the auth.resume = 41 messages, against a bucket of 20 + 10/s (README 7.2) that holds 44 at 2.4 s (see Probe)
 READ_MIN_MS = 80                  # a read shorter than this is not measured
 READ_ANSWER_MS = 20               # every probe sent inside the read is answered within this
+READ_PLACE_SLACK_S = 0.15         # the read may begin a little before the first probe (it starts when the app is up), not more
 CLOCK_TICK_S = 0.016              # the coarsest clock a log stamp can come from (Windows: 15.6 ms); the stamp is truncated to its tick
 
 
@@ -187,7 +188,8 @@ def place_read(log_stamp, read_ms, wall0, perf0):
 
 def judge_read(stamps, intervals, w0, w1, read_ms, sure_start, sure_end, error=None, first_busy_at=None):
     """The uncapped cold pass (ruling 506). Not measured (reason says why) unless: the probe's connection had no error and the window passes `judge_window`'s
-    rules; the wall logged the read (read_ms not None) and it took at least 80 ms; and at least one probe was sent inside the read (sure_start..sure_end).
+    rules; the wall logged the read (read_ms not None) and it took at least 80 ms; its placed span lies in the window (sure_start no earlier than 150 ms before w0,
+    sure_end no later than w1: otherwise the placement is wrong); and at least one probe was sent inside the read (sure_start..sure_end).
     Measured: `slow` = the probes sent inside the read that were not answered within 20 ms (None counted as slow), `gap_ms` the longest silence of the whole
     window, the cadence of the probe taken off. The hard rules: no `slow`, `gap_ms` <= 250. Returns a dict (all JSON)."""
     base = judge_window(stamps, w0, w1, error, first_busy_at)
@@ -201,6 +203,8 @@ def judge_read(stamps, intervals, w0, w1, read_ms, sure_start, sure_end, error=N
         out["reason"] = "the wall's log has no 'event=city.list result=ready' line for this read"
     elif read_ms < READ_MIN_MS:
         out["reason"] = "the read took %d ms, under %d ms: too short to see anything" % (read_ms, READ_MIN_MS)
+    elif sure_start < w0 - READ_PLACE_SLACK_S or sure_end > w1:
+        out["reason"] = "the read, placed from its log stamp, falls outside the probe's window (a wrong placement, not a measurement)"
     elif not inside:
         out["reason"] = "no probe was sent inside the read (%d ms, placed from its log stamp)" % read_ms
     else:

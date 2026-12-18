@@ -648,9 +648,11 @@ def step_city_weak(ctx, st):
         # ---- cold pass (ruling 469): the app is stopped and started again, no pairing screen is opened, the phone and the probe come back with
         # auth.resume, and the search goes out at once with nothing in the list yet.
         # What this pass can and cannot say (ruling 505, CI run 50292183779 on f814995): under this cap the whole process stands still whenever its CPU
-        # budget for the interval is spent, so a read of the list of about 100 ms CPU silenced the wall for 0.8 s here (798 ms), and a process of ours
-        # in the same job that burned 109 ms of CPU silenced the IDLE wall twice, for 490 and 469 ms. The probe's silence under the cap is therefore
-        # the cap, not the UI thread, and is recorded as a note; no latency under about 1 s can be measured under this cap, by any step. The hard
+        # budget for the interval is spent, so the read of the list silenced the wall for 0.8 s here (798 ms; its CPU time is an estimate until the
+        # city.list line of the wall's log is read), and a process of ours in the same job that burned 109 ms of CPU silenced the IDLE wall twice, for
+        # 490 and 469 ms. With the cap removed the probe saw 0-1 ms. The probe's silence under the cap is therefore the cap's, not the UI thread's, and is
+        # recorded as a note; no latency under about 1 s can be measured under this cap, by any step. (The 1078 ms of 1.0.0 was measured under the same
+        # cap: that it was mostly this standstill is an inference, not measured on 1.0.0; what a real weak PC shows is unknown from CI.) The hard
         # limits here are the total time and the number of Busy answers. The UI thread itself is judged by the uncapped pass below.
         reads_before = len(city_list_reads(data))
         shut_down(ps)
