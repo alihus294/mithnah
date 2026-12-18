@@ -708,10 +708,12 @@ LAUNCHER_FAILURE_EVENTS = {
     "cleanup.failed": "a leftover folder could not be deleted; harmless for the user, but on a fresh runner it means a file is held, which a gate must see",
     "discards.failed": "the notice of a rejected update could not be written",
     "last_result.failed": "last-result.txt (what the app shows the user about the update) could not be written",
+    "launcher.refused": "the launcher refused its data folder (a bad launcher data-dir flag or a forwarded app data-dir flag) and exited 2 without starting the wall",
 }
 LAUNCHER_BENIGN_EVENTS = {
     "launcher.start": "the launcher started (the order check needs it)",
     "launcher.exit": "the launcher ended; written when the rehearsal stops it",
+    "launcher.data_dir": "where the data folder came from (source=appdata or flag); the folder itself is never logged",
     "app.started": "a wall started, trial=0 or trial=1 (the order check needs both)",
     "app.apply_update": "the wall exited 75 to have the staged update applied (the order check needs it)",
     "app.restart": "the wall asked for a plain restart; not a failure",
