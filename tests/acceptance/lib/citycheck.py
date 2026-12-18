@@ -103,7 +103,9 @@ def judge_window(stamps, w0, w1, error=None, first_busy_at=None, interval=PROBE_
     measured (bool), reason (why not, else ""), gap_ms (or None), answers (inside the window), unanswered (questions sent inside the window that never
     got their answer), window_ms.
     Not measured when: the probe's connection had an error (rate_limited above all); the window is under 700 ms; fewer than 5 answers fall inside it;
-    a question sent inside it was never answered; or (when `first_busy_at` is given) no answer came before the first Busy."""
+    a question sent inside it was never answered; or (when `first_busy_at` is given) no probe sent before the first Busy was answered.
+    The Busy rule judges on SEND time: the probe stamps its answers on its own thread after parsing a large snapshot, the main thread stamps the Busy after a
+    tiny error frame, so on a capped wall the Busy stamp can come first although the probe was alive from the start (ruling 471's intent)."""
     answers = [b for _a, b in stamps if b is not None]
     inside = [b for b in answers if w0 <= b <= w1]
     unanswered = sum(1 for a, b in stamps if b is None and w0 <= a <= w1)
@@ -116,8 +118,8 @@ def judge_window(stamps, w0, w1, error=None, first_busy_at=None, interval=PROBE_
         out["reason"] = "only %d answered probes inside the window (at least %d needed)" % (len(inside), MIN_ANSWERS)
     elif unanswered:
         out["reason"] = "%d probe(s) sent inside the window never got their answer" % unanswered
-    elif first_busy_at is not None and not any(w0 <= b < first_busy_at for b in answers):
-        out["reason"] = "no probe was answered before the first Busy"
+    elif first_busy_at is not None and not any(w0 <= a < first_busy_at and b is not None for a, b in stamps):
+        out["reason"] = "no probe sent before the first Busy was answered"
     else:
         out["measured"] = True
         out["gap_ms"] = longest_gap_ms(answers, w0, w1, interval)

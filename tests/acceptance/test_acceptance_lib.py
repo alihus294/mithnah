@@ -473,10 +473,126 @@ class CitySearchHelpers(unittest.TestCase):
     def test_with_a_busy_some_answer_must_have_come_before_it(self):
         from lib import citycheck
         stamps = self.regular(0.5, 2.5)
-        self.assertFalse(citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.4)["measured"])   # the first answer is at 0.504
+        self.assertFalse(citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.4)["measured"])   # the first probe is sent at 0.5
         j = citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.6)
         self.assertTrue(j["measured"], j)
         self.assertTrue(citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=None)["measured"])
+
+    def test_the_busy_rule_judges_on_send_time_not_on_the_two_threads_stamps(self):
+        """The probe stamps its answer after parsing a big snapshot, the main thread stamps the Busy after a tiny error: the answer's stamp can be the later
+        one although the probe was sent, and alive, before the Busy."""
+        from lib import citycheck
+        stamps = self.regular(0.5, 2.5)                       # the first probe: sent 0.500, answered 0.504
+        j = citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.502)   # the Busy is stamped between the send and the answer
+        self.assertTrue(j["measured"], j)
+        self.assertEqual(j["reason"], "")
+        # a probe sent before the Busy that never got its answer does not count as alive (and a question left unanswered fails the pass anyway)
+        gone = [(0.5, None)] + [(t, t + 0.004) for t, _ in self.regular(0.625, 2.5)]
+        j = citycheck.judge_window(gone, 0.0, 2.5, first_busy_at=0.6)
+        self.assertFalse(j["measured"])
+        # the send must be at or after the window start
+        self.assertFalse(citycheck.judge_window(self.regular(0.5, 2.5), 0.5001, 2.5, first_busy_at=0.6)["measured"])
+
+    # -- the report of a pass: what the step turns into checks ------------------------------------------------------------------------------
+    class FakeSt:
+        def __init__(self):
+            self.checks, self.notes = [], []
+
+        def check(self, ok, text):
+            self.checks.append((bool(ok), text))
+            return bool(ok)
+
+        def note(self, text):
+            self.notes.append(text)
+
+    class FakeProbe:
+        def __init__(self, stamps, error=None):
+            self.stamps, self.error = stamps, error
+
+    def test_a_cold_gap_over_250_ms_fails_a_check(self):
+        import acceptance
+        st = self.FakeSt()
+        stamps = [(t, t + 0.004) for t in (0.0, 0.125, 0.25, 0.375, 0.5)] + [(1.2, 1.204)] + [(1.2 + 0.125 * i, 1.204 + 0.125 * i) for i in range(1, 6)]
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(stamps), 0.0, 1.9, None, True)
+        self.assertTrue(j["measured"], j)
+        self.assertGreater(j["gap_ms"], 250)
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("cold pass", st.checks[0][1])
+        self.assertEqual(st.notes, [])
+
+    def test_a_cold_gap_within_250_ms_passes_the_check(self):
+        import acceptance
+        st = self.FakeSt()
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 2.0)), 0.0, 2.0, None, True)
+        self.assertTrue(j["measured"], j)
+        self.assertLessEqual(j["gap_ms"], 250)
+        self.assertEqual([ok for ok, _ in st.checks], [True])
+
+    def test_not_measured_fails_a_check_when_gated(self):
+        import acceptance
+        st = self.FakeSt()
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 2.0), error="rate_limited"), 0.0, 2.0, None, True)
+        self.assertFalse(j["measured"])
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("NOT MEASURED", st.checks[0][1])
+        self.assertIn("rate_limited", st.checks[0][1])
+        # a window that is too short or an answer missing is the same: a failed check, never a quiet pass
+        st = self.FakeSt()
+        acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 0.3)), 0.0, 0.3, None, True)
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("NOT MEASURED", st.checks[0][1])
+
+    def test_not_measured_is_only_a_note_when_not_gated(self):
+        import acceptance
+        st = self.FakeSt()
+        acceptance._report_window(st, "normal pass", self.FakeProbe([], error="boom"), 0.0, 2.0, None, False)
+        self.assertEqual(st.checks, [])
+        self.assertIn("NOT MEASURED", st.notes[0])
+
+    # -- the cold pass finds the app again on any port of its own range -------------------------------------------------------------------------
+    def test_cold_connections_try_the_whole_port_range_of_the_app(self):
+        import acceptance
+        tried, opened = [], []
+
+        class Ph:
+            def __init__(self, host, port):
+                tried.append(port)
+                if port != 3103:
+                    raise ConnectionRefusedError(port)
+                self.port = port
+                opened.append(self)
+
+            def resume(self, token):
+                pass
+
+            def close(self):
+                pass
+
+        with mock.patch.object(acceptance.phone, "Phone", Ph), mock.patch.object(acceptance.time, "sleep"):
+            conns = acceptance._cold_connections("127.0.0.1", 3100, "tok", 5)
+        self.assertEqual(len(conns), 2)
+        self.assertEqual({c.port for c in conns}, {3103})
+        self.assertEqual(tried[:5], [3100, 3101, 3102, 3103, 3103])    # the old port first, then the rest of 3100-3109, both connections on the one port
+        self.assertEqual(acceptance.APP_PORTS, tuple(range(3100, 3110)))
+
+    def test_cold_connections_give_up_after_the_bounded_time(self):
+        import acceptance
+
+        class Ph:
+            def __init__(self, host, port):
+                raise ConnectionRefusedError(port)
+
+        clock = [0.0]
+
+        def mono():
+            clock[0] += 0.3
+            return clock[0]
+
+        def nap(_s):
+            clock[0] += 0.5
+
+        with mock.patch.object(acceptance.phone, "Phone", Ph), mock.patch.object(acceptance.time, "sleep", nap), mock.patch.object(acceptance.time, "monotonic", mono):
+            self.assertIsNone(acceptance._cold_connections("127.0.0.1", 3100, "tok", 5))
 
     # -- the probe itself ----------------------------------------------------------------------------------------------------------------
     class FakeClock:

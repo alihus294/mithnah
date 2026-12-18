@@ -423,21 +423,29 @@ def step_ten_minutes(ctx, st):
         st.check(os.path.exists(tick + ".startup"), "the app wrote its .startup file (first paint reached)")
 
 
+APP_PORTS = tuple(range(3100, 3110))   # the app's own range: RemoteServer tries 3100 and the next nine when a port is taken
+
+
 def _cold_connections(host, port, token, seconds):
-    """Two connections of the paired device, each authenticated with auth.resume (the app was just restarted, so its server may need a moment)."""
+    """Two connections of the paired device, each authenticated with auth.resume (the app was just restarted, so its server may need a moment, and it may
+    come back on another port of its own range 3100-3109 when the old one was still taken). The old port is tried first. Both connections use one port."""
+    ports = [port] + [p for p in APP_PORTS if p != port]
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        opened = []
-        try:
-            for _ in range(2):
-                ph = phone.Phone(host, port)
-                opened.append(ph)
-                ph.resume(token)
-            return opened
-        except (OSError, phone.PhoneError):
-            for ph in opened:
-                ph.close()
-            time.sleep(0.5)
+        for p in ports:
+            if time.monotonic() >= end:
+                break
+            opened = []
+            try:
+                for _ in range(2):
+                    ph = phone.Phone(host, p)
+                    opened.append(ph)
+                    ph.resume(token)
+                return opened
+            except (OSError, phone.PhoneError):
+                for ph in opened:
+                    ph.close()
+        time.sleep(0.5)
     return None
 
 
