@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 
 #include "common/clock.h"
+#include "log/logger.h"
 #include "integration/update_controller.h"
 #include "update/update_errors.h"
 #include "update/http_client.h"
@@ -46,9 +47,12 @@ struct Start {
     Idle idle;
     std::vector<int> exits;
     bool launcher = true;
+    QString holder;   // what holds the screen (ruling 432); not empty: mayExit says no
     bool autoOn = true;
     int hour = 2;   // 02:30, inside the window
+    std::vector<common::UtcMs> prayers;   // empty: the times are unknown
     std::int64_t uptime = 0;
+    log::Logger* logger = nullptr;
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
@@ -61,6 +65,7 @@ struct Start {
         d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
         d.installed = Version{1, 0, 0};
         d.files = &files;
+        d.logger = logger;
         d.osClock = &clock;
         d.uptimeMs = [] { return std::int64_t(1000); };
         d.monotonicMs = [this] { return uptime; };
@@ -69,10 +74,12 @@ struct Start {
             update::QuietInputs in;
             in.now = clock.nowUtc();
             in.localNow = common::CivilDateTime{common::CivilDate{2026, 12, 13}, hour, 30, 0};
+            in.prayers = prayers;
             return std::optional<update::QuietInputs>(in);
         };
         d.activity = &idle;
-        d.mayExit = [this] { return launcher; };
+        d.mayExit = [this] { return launcher && holder.isEmpty(); };
+        d.screenHolder = [this] { return holder; };
         d.exit = [this](int code) { exits.push_back(code); };
         d.runAsync = [](std::function<void()> work) { work(); };
         QDir().mkpath(root.filePath(QStringLiteral("data")));
@@ -84,6 +91,16 @@ struct Start {
     void lastResult(const QByteArray& b) { write(updateDir() + QStringLiteral("/last-result.txt"), b); }
     void settle() { QCoreApplication::processEvents(); QCoreApplication::processEvents(); }
 };
+
+/// The "update" lines of the log in `dir` that contain `needle`.
+QStringList logLines(const QString& dir, const char* needle) {
+    QFile f(QDir(dir).filePath(QStringLiteral("mithnah.log")));
+    QStringList out;
+    if (f.open(QIODevice::ReadOnly))
+        for (const QByteArray& l : f.readAll().split('\n'))
+            if (l.contains(needle)) out << QString::fromUtf8(l);
+    return out;
+}
 
 }  // namespace
 
@@ -302,6 +319,182 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
 
+    /// Ruling 231b: the prayer window of the USB text is the one the arming waits by (quiet_time.h rule 2), both bounds included, to the
+    /// millisecond; no prayer times: never inside (that rule is skipped then).
+    void thePrayerWindowOfTheUsbText() {
+        constexpr std::int64_t P = 1797240000000LL;
+        update::QuietInputs in;
+        in.prayers = {common::UtcMs{P - 6LL * 3600 * 1000}, common::UtcMs{P}};
+        auto at = [&](std::int64_t ms) {
+            in.now = common::UtcMs{ms};
+            return insidePrayerWindow(in);
+        };
+        QVERIFY(!at(P - update::kBeforePrayerMs - 1));
+        QVERIFY(at(P - update::kBeforePrayerMs));
+        QVERIFY(at(P));
+        QVERIFY(at(P + update::kAfterPrayerMs));
+        QVERIFY(!at(P + update::kAfterPrayerMs + 1));
+        in.prayers.clear();
+        QVERIFY(!at(P));
+        // the controller reads the same through its time source, and the arming agrees with it
+        QTemporaryDir root;
+        Start s(root);
+        s.clock.setUtc(common::UtcMs{P + update::kAfterPrayerMs});
+        s.prayers = {common::UtcMs{P}};
+        s.stage("2.0.0");
+        s.make().start();
+        QVERIFY(s.c->insidePrayerWindowNow());
+        s.c->installNow();
+        QVERIFY(s.exits.empty());   // waits until after the prayer, as the text says
+        s.clock.setUtc(common::UtcMs{P + update::kAfterPrayerMs + 1});
+        QVERIFY(!s.c->insidePrayerWindowNow());
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});   // and goes the first minute after it
+        s.prayers.clear();
+        QVERIFY(!s.c->insidePrayerWindowNow());
+    }
+    /// Ruling 231c: why a staged update waits is in the log, one line per version, trigger and reason (not one a minute), and the arming
+    /// line follows when it goes.
+    void waitDecisionsAreLogged() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        auto lines = [&] {
+            QFile f(logs.filePath(QStringLiteral("mithnah.log")));
+            QStringList out;
+            if (f.open(QIODevice::ReadOnly))
+                for (const QByteArray& l : f.readAll().split('\n'))
+                    if (l.contains("waiting") || l.contains("armed")) out << QString::fromUtf8(l);
+            return out;
+        };
+        s.hour = 14;   // outside 02:00-03:30, staged just now
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines().size(), 1);
+        QVERIFY2(lines().at(0).contains(QStringLiteral("WARN")) && lines().at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")), qPrintable(lines().join('\n')));
+        s.idle.slideshow = true;
+        for (int i = 0; i < 3; ++i) s.c->tick();
+        s.idle.slideshow = false;
+        s.c->tick();
+        QCOMPARE(lines().size(), 3);
+        QVERIFY(lines().at(1).contains(QStringLiteral("waiting 2.0.0 (scheduled): slideshow_open")));
+        QVERIFY(lines().at(2).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")));
+        // the operator asks near a prayer: the trigger and the reason change
+        s.prayers = {common::UtcMs{s.clock.nowUtc().ms + 5 * 60 * 1000}};
+        s.c->installNow();
+        s.c->tick();
+        QCOMPARE(lines().size(), 4);
+        QVERIFY(lines().at(3).contains(QStringLiteral("waiting 2.0.0 (operator): near_prayer")));
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(lines().size(), 5);
+        QVERIFY(lines().at(4).contains(QStringLiteral("armed 2.0.0 (operator)")));
+        s.c.reset();   // before the logger it writes to
+    }
+    /// Ruling 432: a tick held at the screen gate says what holds the screen, once per change; the missing launcher is not the screen and
+    /// writes nothing.
+    void theScreenGateIsLogged() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        s.holder = QStringLiteral("settings");
+        for (int i = 0; i < 3; ++i) s.c->tick();
+        QCOMPARE(logLines(logs.path(), "waiting").size(), 1);
+        QVERIFY(logLines(logs.path(), "waiting").at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): screen_in_use settings")));
+        s.holder = QStringLiteral("usb_question");
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(logLines(logs.path(), "waiting").size(), 2);
+        QVERIFY(logLines(logs.path(), "waiting").at(1).contains(QStringLiteral("screen_in_use usb_question")));
+        s.holder.clear();
+        s.launcher = false;
+        s.c->tick();
+        QCOMPARE(logLines(logs.path(), "waiting").size(), 2);
+        QVERIFY(s.exits.empty());
+        s.launcher = true;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
+    /// Ruling 432 on the scheduled path: "already armed tonight" once per night (not per tick), "auto-update off" once per start.
+    void alreadyArmedAndAutoOffAreLoggedOnce() {
+        QTemporaryDir root, logs;
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        { Start s(root); s.stage("2.0.0"); s.make().start(); s.c->tick(); QCOMPARE(s.exits.size(), size_t(1)); }
+        QFile::remove(root.filePath(QStringLiteral("update/armed")));   // the launcher did not apply it and started the app again
+        {
+            Start s(root);
+            log::Logger logger(s.clock, lo);
+            QVERIFY(logger.open().ok());
+            s.logger = &logger;
+            s.make().start();
+            for (int i = 0; i < 4; ++i) s.c->tick();
+            QVERIFY(s.exits.empty());
+            QCOMPARE(logLines(logs.path(), "waiting").size(), 1);
+            QVERIFY(logLines(logs.path(), "waiting").at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): already armed tonight")));
+            s.c.reset();
+        }
+        QTemporaryDir root2, logs2;
+        lo.directory = logs2.path();
+        Start s(root2);
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.autoOn = false;
+        s.stage("2.0.0");
+        s.make().start();
+        for (int i = 0; i < 4; ++i) s.c->tick();
+        QCOMPARE(logLines(logs2.path(), "waiting").size(), 1);
+        QVERIFY(logLines(logs2.path(), "waiting").at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): auto-update off")));
+        s.c->installNow();   // the operator still can
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(logLines(logs2.path(), "auto-update off").size(), 1);
+        s.c.reset();
+    }
+    /// Ruling 433: the previous-line rule holds, but a package discarded and staged again (the same version) logs its wait again.
+    void aRestagedPackageLogsItsWaitAgain() {
+        QTemporaryDir root, logs, usb;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        s.hour = 14;
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(logLines(logs.path(), "waiting").size(), 1);
+        const QString missing = usb.filePath(QStringLiteral("gone.mup"));   // a stick taken out: the stage fails and the staged state is read again
+        QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());   // the launcher threw the staged package away
+        s.c->stageFromUsb(missing);
+        s.settle();
+        QVERIFY(!s.c->staged());
+        s.stage("2.0.0");   // staged again, the same version
+        s.c->stageFromUsb(missing);
+        s.settle();
+        QVERIFY(s.c->staged());
+        s.c->tick();
+        const QStringList lines = logLines(logs.path(), "waiting");
+        QCOMPARE(lines.size(), 2);
+        QVERIFY(lines.at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")));
+        QVERIFY(lines.at(1).contains(QStringLiteral("waiting 2.0.0 (scheduled): outside_window")));
+        s.c.reset();
+    }
     /// Decision 4: exit 76 after 7 days, in the window, once per night; never without a launcher.
     void theWeeklyRestart() {
         QTemporaryDir root;

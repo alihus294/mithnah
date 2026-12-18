@@ -86,14 +86,18 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
     host_ = h;
     shell::MainWindow* window = &host.window;
-    // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs or a USB question is open (the
-    // operator is answering something). Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only).
-    // The same for the wall's confirmation of a location a phone sent (rulings 193, 202): it counts like a consent prompt for its 60 s.
+    // Ruling 146: nothing at the wall closes for lack of input while a Windows consent prompt runs (the operator is answering something).
+    // Phone input for the idle close: phone_remote.cpp (the slideshow and tracker commands only). The same for the wall's confirmation of a
+    // location a phone sent (rulings 193, 202): it counts like a consent prompt for its 60 s. A USB question no longer blocks (rulings 373,
+    // 374 amend 146 for it): it closes by itself as "no" after UsbPrompt::kCloseAfterMs without input, through this same idle close.
     host.overlays().setIdleBlocker([d = detached_, ov = &host.overlays()] {
         if (ov->isOpen(QString::fromLatin1(place_confirm::ids::kPlaceConfirm))) return true;
         QMutexLocker lock(&d->m);
-        return d->owner && (d->owner->asking_ || d->owner->askingFirewall_);
+        return d->owner && d->owner->askingFirewall_;
     });
+    // A USB question whose five minutes ran out while the place confirmation held it answers "no" at the manager's first retry after the
+    // confirmation goes (within a minute). Its close is not counted as input: that would let a phone proposing again and again keep the
+    // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
     time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
@@ -335,6 +339,14 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_ && h->overlays().count() == 0 &&
                !h->state.slideshow().active();
     };
+    d.screenHolder = [this, h]() -> QString {   // ruling 432: for the log line only
+        if (!launcher_->underLauncher() || options_.besideAnotherWall) return QString();   // then the screen is not the reason
+        if (asking_) return QStringLiteral("usb_question");
+        if (askingFirewall_) return QStringLiteral("consent_prompt");
+        if (shell::Overlay* top = h->overlays().top()) return top->overlayId();
+        if (h->state.slideshow().active()) return QStringLiteral("slideshow");
+        return QString();
+    };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
@@ -363,8 +375,9 @@ void Integration::watchUsb() {
 }
 
 // Decision 1 and rulings 76, 132: the forgotten-PIN marker in a drive's root, only when a PIN is set or the store cannot be read; then any
-// update package on it. Each is a question on the wall, answered by its keyboard only; nothing is ever written to the drive. Looking at a
-// drive (it may have no medium, or be slow) and verifying a package happen on a worker.
+// update package on it. Each is a question on the wall, answered by its keyboard or mouse only (after 5 minutes without input: "no", rulings
+// 373, 374); nothing is ever written to the drive. Looking at a drive (it may have no medium, or be slow) and verifying a package happen on
+// a worker.
 void Integration::onUsb(const QStringList& roots, bool marker) {
     shell::FeatureHost* h = host_;
     if (!h || options_.besideAnotherWall || roots.isEmpty()) return;
@@ -395,10 +408,12 @@ void Integration::askAboutUsb(bool marker, const QString& package, const QString
     shell::FeatureHost* h = host_;
     if (!h) return;
     if (marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), strings::usbResetBody(), [this] { resetPinFromUsb(); }};
+        questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
     }
     if (!package.isEmpty() && updates_) {
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), strings::usbUpdateBody(), [this, package] {
+        // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
+        const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package] {
                                    if (!updates_) return;
                                    usbStaging_ = true;
                                    updates_->stageFromUsb(package);
@@ -436,7 +451,7 @@ void Integration::askNext() {
         QTimer::singleShot(0, this, [this] { askNext(); });
         return;
     }
-    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body, &h->window);
+    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body ? q.body() : QString(), &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;

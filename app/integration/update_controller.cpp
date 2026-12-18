@@ -88,9 +88,21 @@ void UpdateController::save() {
 }
 
 void UpdateController::readStaged() {
+    const std::optional<QString> before = stagedVersion_;
     const auto r = update::readStaged(d_.updateDir);
     stagedVersion_.reset();
     if (r.ok() && r.value()) stagedVersion_ = versionText(r.value()->version);
+    if (stagedVersion_ != before) lastWait_.clear();   // ruling 433: a package staged or discarded: its wait is logged afresh
+}
+
+// Rulings 231c, 432, 433: support must see why a staged update has not gone yet. armIfQuiet runs every minute, so a line is written only when
+// it differs from the previous one (warning: the app log keeps warnings and above only).
+void UpdateController::logWait(bool byOperator, const QString& reason) {
+    const QString line = QStringLiteral("waiting %1 (%2): %3")
+                             .arg(stagedVersion_.value_or(QString()), byOperator ? QStringLiteral("operator") : QStringLiteral("scheduled"), reason);
+    if (line == lastWait_) return;
+    lastWait_ = line;
+    if (d_.logger) d_.logger->warning(QStringLiteral("update"), line);
 }
 
 void UpdateController::start() {
@@ -314,6 +326,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             break;
         case K::Staged:
             readStaged();
+            lastWait_.clear();   // ruling 433: the same version staged again logs its wait again
             if (ledger_.version != out.version) {
                 ledger_.version = out.version;
                 ledger_.buildsCut = ledger_.discards = ledger_.badDownloads = 0;
@@ -361,6 +374,14 @@ update::VerifyContext UpdateController::verifyContext() const {
     return ctx;
 }
 
+bool insidePrayerWindow(const update::QuietInputs& in) { return update::nearPrayer(in.now, in.prayers); }
+
+bool UpdateController::insidePrayerWindowNow() const {
+    if (!d_.quietNow) return false;
+    const auto in = d_.quietNow();
+    return in && insidePrayerWindow(*in);
+}
+
 std::optional<std::int64_t> UpdateController::tonight() const {
     if (!d_.quietNow) return std::nullopt;
     const auto in = d_.quietNow();
@@ -371,16 +392,40 @@ std::optional<std::int64_t> UpdateController::tonight() const {
 void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     if (!stagedVersion_ || busy_ || exiting_) return;
     const bool byOperator = trigger == update::ApplyTrigger::OperatorRequest;
-    if (!byOperator && (ledger_.stopArming() || !d_.autoEnabled || !d_.autoEnabled())) return;
-    if (!d_.mayExit || !d_.mayExit() || !d_.quietNow || !d_.activity) return;
+    if (!byOperator && ledger_.stopArming()) return;
+    if (!byOperator && (!d_.autoEnabled || !d_.autoEnabled())) {
+        // ruling 432: once per start, never per tick
+        if (!autoOffLogged_) {
+            autoOffLogged_ = true;
+            logWait(false, QStringLiteral("auto-update off"));
+        }
+        return;
+    }
+    if (!d_.mayExit || !d_.mayExit()) {
+        // ruling 432: the operator (or the slideshow) holds the screen; no line when it is only the missing launcher or another wall
+        const QString holder = d_.screenHolder ? d_.screenHolder() : QString();
+        if (!holder.isEmpty()) logWait(byOperator, QStringLiteral("screen_in_use ") + holder);
+        return;
+    }
+    if (!d_.quietNow || !d_.activity) return;
     std::optional<update::QuietInputs> in = d_.quietNow();
     if (!in) return;
     const std::int64_t night = nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
-    if (!byOperator && night == ledger_.lastArmNight) return;   // one arming per quiet window
+    if (!byOperator && night == ledger_.lastArmNight) {   // one arming per quiet window
+        if (armedNightLogged_ != night) {   // ruling 432: once per night
+            armedNightLogged_ = night;
+            logWait(false, QStringLiteral("already armed tonight"));
+        }
+        return;
+    }
     in->trigger = trigger;
     if (ledger_.stagedAtMs >= 0) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
-    if (q.verdict != update::QuietVerdict::ApplyNow) return;
+    if (q.verdict != update::QuietVerdict::ApplyNow) {
+        logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
+        return;
+    }
+    lastWait_.clear();
     // the night first: a start that comes back without applying must not arm again tonight
     ledger_.lastArmNight = night;
     save();

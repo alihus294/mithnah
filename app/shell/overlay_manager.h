@@ -11,8 +11,8 @@
 // Idle close (ruling 146): a panel left open would block updates and the weekly restart for ever, so every overlay closes itself (through
 // requestClose(), like Esc) after 10 minutes without a key press or mouse input; slideshow and tracker (wall content, not panels) after 3 hours.
 // An unfinished PIN entry goes with its overlay. One timer, set to the earliest deadline and re-set when it wakes (input only moves a time stamp,
-// so there is no per-event timer work). Never while Overlay::idleCloseBlocked() or the global blocker (a Windows consent prompt, a USB question:
-// installed by the integration) says no; then, or when requestClose() refuses, the overlay is asked again a minute later.
+// so there is no per-event timer work). Never while Overlay::idleCloseBlocked() or the global blocker (a Windows consent prompt, the place
+// confirmation: installed by the integration) says no; then, or when requestClose() refuses, the overlay is asked again a minute later.
 #pragma once
 
 #include <QObject>
@@ -75,7 +75,7 @@ public:
     IdlePolicy idlePolicy() const { return policy_; }
     /// The clock the deadlines use (milliseconds, monotonic). Default: a steady clock. Tests inject a fake one and call idleCheck().
     void setIdleClock(std::function<qint64()> nowMs);
-    /// A reason not to close anything now (a running Windows consent prompt, a USB question). Called from the idle timer only.
+    /// A reason not to close anything now (a running Windows consent prompt, the place confirmation). Called from the idle timer only.
     void setIdleBlocker(std::function<bool()> blocked);
     /// Counts as input now (key, mouse and touch events are noticed by themselves; only the phone commands that act on the open slideshow or tracker call this; other phone commands do not).
     void noteActivity();

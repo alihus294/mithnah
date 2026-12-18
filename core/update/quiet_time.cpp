@@ -5,14 +5,18 @@ namespace mithnah::update {
 QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity) {
     if (activity.slideshowOpen()) return {QuietVerdict::Wait, "slideshow_open"};
     if (activity.trackerOpen()) return {QuietVerdict::Wait, "tracker_open"};
-    for (const common::UtcMs p : in.prayers) {
-        if (in.now.ms >= p.ms - kBeforePrayerMs && in.now.ms <= p.ms + kAfterPrayerMs) return {QuietVerdict::Wait, "near_prayer"};
-    }
+    if (nearPrayer(in.now, in.prayers)) return {QuietVerdict::Wait, "near_prayer"};
     if (in.trigger == ApplyTrigger::OperatorRequest) return {QuietVerdict::ApplyNow, "operator"};
     const int minute = in.localNow.hour * 60 + in.localNow.minute;
     if (minute >= kWindowStartMinute && minute < kWindowEndMinute) return {QuietVerdict::ApplyNow, "window"};
     if (in.stagedAt && in.now.ms - in.stagedAt->ms >= kPreferredWindowGraceMs) return {QuietVerdict::ApplyNow, "grace"};
     return {QuietVerdict::Wait, "outside_window"};
+}
+
+bool nearPrayer(common::UtcMs now, const std::vector<common::UtcMs>& prayers) {
+    for (const common::UtcMs p : prayers)
+        if (now.ms >= p.ms - kBeforePrayerMs && now.ms <= p.ms + kAfterPrayerMs) return true;
+    return false;
 }
 
 std::vector<common::UtcMs> prayerInstantsAround(const prayer::DayRequest& request, const prayer::RegionTable& regions) {

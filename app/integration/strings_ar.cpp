@@ -1,5 +1,7 @@
 #include "integration/strings_ar.h"
 
+#include "text/arabic_digits.h"
+
 namespace mithnah::integration::strings {
 
 QString importedTitle() { return QStringLiteral("نُقلت إعداداتك من النسخة السابقة"); }
@@ -7,9 +9,22 @@ QString importedHintAllFine() { return QStringLiteral("يمكنك مراجعته
 QString evictedTitle(const QString& deviceName) { return QStringLiteral("أُلغي اقتران الجوال «%1»").arg(deviceName); }
 QString evictedHint() { return QStringLiteral("بلغ عدد الجوالات المقترنة حدّه، فحلّ الجوال الجديد محلّ الأقل استخدامًا. يمكن إقرانه من جديد."); }
 
-QString usbKeys() { return QStringLiteral("اضغط Enter للموافقة، أو Esc للإلغاء"); }
+QString usbYes() { return QStringLiteral("نعم"); }
+QString usbNo() { return QStringLiteral("لا"); }
+QString usbClosesBy(int minutes) {
+    QString span;
+    if (minutes == 1) span = QStringLiteral("دقيقة واحدة");
+    else if (minutes == 2) span = QStringLiteral("دقيقتين");
+    else if (minutes >= 3 && minutes <= 10) span = QStringLiteral("%1 دقائق").arg(text::arabicIndicNumber(minutes));
+    else span = QStringLiteral("%1 دقيقة").arg(text::arabicIndicNumber(minutes));
+    return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
+}
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
-QString usbUpdateBody() { return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا."); }
+QString usbUpdateBody(bool insidePrayerWindow) {
+    // ruling 434: what happens and when, true from 10 minutes before the adhan to 30 after it
+    if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ويُثبَّت بعد الصلاة. تبقى الشاشة تعمل كالمعتاد إلى ذلك الحين، ثم تتوقف نحو دقيقة أثناء التثبيت.");
+    return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
+}
 QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }
 QString usbResetBody() { return QStringLiteral("على الفلاش ملف إعادة تعيين الرقم السري. سيُلغى الرقم السري وتبقى الجوالات المقترنة."); }
 QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
@@ -21,7 +36,8 @@ QString phoneLocationName() { return QStringLiteral("موقع من الجوال"
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
-    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbKeys(), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(),
+    return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
+            usbUpdateBody(true),
             usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 

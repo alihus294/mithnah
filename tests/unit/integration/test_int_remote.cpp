@@ -1157,7 +1157,7 @@ private slots:
         Phone phone(localUrl(a));
         QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
         pairingHub(a)->backend()->close();
-        if (screen.startsWith(QLatin1String("usb-"))) {   // the question is on the wall, waiting for its keyboard
+        if (screen.startsWith(QLatin1String("usb-"))) {   // the question is on the wall, waiting for its keyboard or mouse
             QTRY_VERIFY(a.integration->updates());
             *sticks << stick.path();
             QTRY_VERIFY(a.win().overlays()->isOpen(QStringLiteral("usb-prompt")));

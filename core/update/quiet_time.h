@@ -58,6 +58,10 @@ struct QuietDecision {
 
 QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity);
 
+/// Rule 2 alone: `now` lies within [prayer - kBeforePrayerMs, prayer + kAfterPrayerMs] of any of `prayers` (both bounds included). An empty
+/// list (times unknown) is never near. decideQuiet uses it, and so does the USB question's text (app/integration, ruling 231b).
+bool nearPrayer(common::UtcMs now, const std::vector<common::UtcMs>& prayers);
+
 /// Fajr, dhuhr, asr, maghrib and isha of request.date - 1, request.date and request.date + 1 (request.date = today's local civil
 /// date). Days the service cannot compute (polar guard, invalid result, out of range) are skipped; all three failing gives an empty
 /// list (= unknown).
