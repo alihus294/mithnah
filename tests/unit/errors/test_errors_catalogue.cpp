@@ -352,6 +352,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"time.no_pending_proposal", 2001},
         {"time.proposal_mismatch", 2002},
         {"time.proposal_expired", 2003},
+        {"time.clock_before_build", 2004},
         {"zone.bad_name", 2010},
         {"zone.not_found", 2011},
         {"zone.read_failed", 2012},

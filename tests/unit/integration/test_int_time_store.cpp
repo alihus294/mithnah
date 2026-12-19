@@ -93,13 +93,235 @@ private slots:
             FileTimeStore next(r.df, kPath);
             QVERIFY(next.load().ok());
             QCOMPARE(next.correctionMs(), std::int64_t(600000));
-            QCOMPARE(next.lastSeen()->ms, kT0);   // moving forward waits for flush(); the older stamp does no harm
+            QCOMPARE(next.lastSeen()->ms, kT0 + 600000);   // the stamp goes with it, in the same write (M-G5 Phase 1)
         }
         r.clock.setUtc(common::UtcMs{kT0 - 3600000});
         QVERIFY(source.acknowledgeClock().ok());
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.lastSeen()->ms, kT0 - 3600000 + 600000);
+    }
+
+    // ---- M-G5 Phase 1: what a confirmed correction is worth after a restart ---------------------------------------------------------
+
+    // Dead battery, the phone's time confirmed 30 minutes after the start, power cut 20 minutes later, before the hourly flush. The PC starts at the
+    // BIOS date again: the old correction gave a time 49 minutes behind, and nothing on the disk could tell.
+    void deadCmosPowerCutBeforeFlushIsNotSilent() {
+        constexpr common::UtcMs kBios{1230768000000LL};   // 2009-01-01
+        constexpr std::int64_t kMin = 60000;
+        Rig r;
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            r.clock.setUtc(common::plusMs(kBios, 30 * kMin));
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.read().warnings & kTimeWarningBeforeBuild);
+            const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0});
+            QVERIFY(source.confirmProposal(p.id).ok());
+            r.clock.advanceMs(20 * kMin);
+            QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+            QCOMPARE(source.read().utc.ms, kT0 + 20 * kMin);
+        }
+        r.clock.setUtc(common::plusMs(kBios, kMin));
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        const TimeReading shown = source.read();
+        QVERIFY2(shown.warnings & kTimeWarningBeforeBuild, qPrintable(QString::number(qlonglong(shown.utc.ms - kT0))));
+        QCOMPARE(shown.correctionMs, std::int64_t(0));
+        QVERIFY(!(shown.warnings & kTimeWarningCorrectionUnconfirmed));   // no question: the date before the build speaks for itself
+        // the next flush saves the drop, and a start after that finds the same
+        QVERIFY(store.flush().ok());
+        QVERIFY(!r.fs.readAll(kPath).value().contains("perRun"));
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        QCOMPARE(next.correctionMs(), std::int64_t(0));
+        QVERIFY(!next.correctionUnconfirmed());
+    }
+
+    // Ruling 378: a correction of a day or more comes back, with the question, whether the clock was behind (but after the build) or ahead. Without
+    // the question a PC whose clock jumped meanwhile would show a wrong date as right.
+    void largeCorrectionReloadIsDoubtNeverSilent() {
+        constexpr std::int64_t kDay = 24LL * 3600 * 1000;
+        for (const std::int64_t off : {-2 * kDay, 2 * kDay, -kDay, kDay}) {   // Windows' clock against the right time
+            Rig r;
+            const common::UtcMs right{kBuild.ms + 10 * kDay};
+            r.clock.setUtc(common::plusMs(right, off));
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                const TimeProposal p = source.proposeFromPhone(right);
+                QVERIFY(source.confirmProposal(p.id).ok());
+                QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));   // in the run that confirmed it: no question
+                QVERIFY(store.flush().ok());
+            }
+            r.clock.advanceMs(60000);
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QCOMPARE(source.read().warnings, kDoubt);
+                QCOMPARE(source.read().correctionMs, -off);             // kept: the times show
+                QCOMPARE(source.read().utc.ms, right.ms + 60000);
+                QVERIFY(source.acknowledgeClock().ok());                 // one «نعم»
+                QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+                QCOMPARE(source.read().correctionMs, -off);
+            }
+            FileTimeStore again(r.df, kPath);   // and it asks at every start
+            QVERIFY(again.load().ok());
+            QVERIFY(again.correctionUnconfirmed());
+        }
+    }
+
+    // The same for a file that 1.0.2 wrote (it knows nothing of either rule).
+    void aLargeCorrectionOfAnOlderVersionIsDoubtToo() {
+        Rig r;
+        r.fs.putDurable(kPath, timeJson(6000LL * 24 * 3600 * 1000));
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        QVERIFY(store.correctionUnconfirmed());
+        QCOMPARE(store.correctionMs(), std::int64_t(6000LL * 24 * 3600 * 1000));
+    }
+
+    // ... and when Windows is still before the build, the «نعم» to it holds for that run only, like a phone's time confirmed there.
+    void anAcknowledgedCorrectionOverADeadBatteryHoldsForThatRunOnly() {
+        Rig r;
+        const common::UtcMs bios{1230768000000LL};
+        r.clock.setUtc(bios);
+        r.fs.putDurable(kPath, timeJson(kT0 - bios.ms));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QCOMPARE(source.read().warnings, kDoubt);
+            QVERIFY(source.acknowledgeClock().ok());
+            QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+            QCOMPARE(source.read().utc.ms, kT0);
+        }
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().warnings & kTimeWarningBeforeBuild);
+        QCOMPARE(source.read().correctionMs, std::int64_t(0));
+    }
+
+    // A newer app's file cannot be written: the phone's time confirmed at the wall holds for this run, as «نعم» always did, and the next start asks.
+    void aPhoneTimeConfirmedOverANewerAppsFileHoldsForThisRun() {
+        Rig r;
+        r.fs.putDurable(kPath, kNewer);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + 600000});
+        QVERIFY(source.confirmProposal(p.id).ok());
+        QCOMPARE(source.read().correctionMs, std::int64_t(600000));
+        QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        QVERIFY(next.correctionUnconfirmed());
+    }
+
+    void aSmallCorrectionConfirmedAfterTheBuildSurvivesReload() {
+        Rig r;
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + 24LL * 3600 * 1000 - 1});
+            QVERIFY(source.confirmProposal(p.id).ok());
+        }
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QCOMPARE(source.read().correctionMs, std::int64_t(24LL * 3600 * 1000 - 1));
+        QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+    }
+
+    // One write: whatever step the power cut hits, the file holds the old pair or the new pair, never the new correction with the old stamp.
+    void confirmationWritesStampAndCorrectionTogether() {
+        const auto confirm = [](MemoryFileOps& fs) {
+            storage::DurableFiles df(fs, storage::RetryPolicy::noWait());
+            FileTimeStore store(df, kPath);
+            if (!store.load().ok()) return false;
+            common::FakeClock clock(common::UtcMs{kT0}, 10800);
+            TimeSource source(clock, loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad")).value(), kBuild, store);
+            return source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 600000}).id).ok();   // no flush()
+        };
+        MemoryFileOps ref;
+        ref.putDurable(kPath, timeJson(0));
+        ref.resetCounters();
+        QVERIFY(confirm(ref));
+        const int total = ref.steps();
+        int states = 0;
+        for (int k = 0; k <= total; ++k) {
+            MemoryFileOps fs;
+            fs.putDurable(kPath, timeJson(0));
+            fs.resetCounters();
+            if (k < total) fs.failAfterSteps(k);
+            (void)confirm(fs);
+            for (const auto& d : fs.powerCutStates()) {
+                ++states;
+                storage::DurableFiles df(*d, storage::RetryPolicy::noWait());
+                FileTimeStore store(df, kPath);
+                QVERIFY(store.load().ok());
+                QVERIFY(store.lastSeen().has_value());
+                if (store.correctionMs() == 0) QCOMPARE(store.lastSeen()->ms, kT0 - 1000);
+                else QCOMPARE(store.lastSeen()->ms, kT0 + 600000);
+                if (k == total) QCOMPARE(store.correctionMs(), std::int64_t(600000));
+            }
+        }
+        QVERIFY(states > total);
+    }
+
+    // The mark of a correction that held for one run, in every place it can be read from.
+    void aPerRunCorrectionIsDroppedWhereverItIsReadFrom() {
+        const QByteArray perRun = "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(kT0 - 1000)) + ",\"correctionMs\":600000,\"perRun\":true}";
+        {   // main lost, last-good holds it: 0, with the question (something was lost)
+            Rig r;
+            r.fs.putDurable(kPath, "garbage");
+            r.fs.putDurable(kLastGood, perRun);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QCOMPARE(store.correctionMs(), std::int64_t(0));
+            QVERIFY(store.correctionUnconfirmed());
+        }
+        {   // main locked at first, read later: 0 in use all the time, no question
+            Rig r;
+            r.fs.putDurable(kPath, perRun);
+            r.fs.putDurable(kLastGood, perRun);
+            r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(!store.load().ok());
+            QCOMPARE(store.correctionMs(), std::int64_t(0));
+            r.fs.clearFailures();
+            QVERIFY(store.load().ok());
+            QCOMPARE(store.correctionMs(), std::int64_t(0));
+            QVERIFY(!store.correctionUnconfirmed());
+        }
+        {   // a mark that is neither true nor false asks the operator
+            Rig r;
+            r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":5,\"correctionMs\":600000,\"perRun\":7}");
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.correctionUnconfirmed());
+        }
+        {   // the hourly flush of the run keeps the mark
+            Rig r;
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.confirmTime(600000, common::UtcMs{kT0}, true).ok());
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 3600000}).ok());
+            QVERIFY(store.flush().ok());
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
+            QCOMPARE(store.correctionMs(), std::int64_t(600000));   // in this run it holds
+            r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+            QVERIFY(!store.confirmTime(0, common::UtcMs{kT0}, false).ok());   // refused: the mark stays with its correction
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 7200000}).ok());
+            QVERIFY(store.flush().ok());
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
+        }
     }
 
     void aRefusedWriteLeavesTheCorrectionAlone() {

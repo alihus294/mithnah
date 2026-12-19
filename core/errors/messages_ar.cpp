@@ -45,6 +45,8 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اقترح تصحيح الوقت من الجوال مرة أخرى."));
     add("time.proposal_expired", 2003, QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت"),
         QStringLiteral("اقترح تصحيح الوقت من الجوال مرة أخرى."));
+    add("time.clock_before_build", 2004, QStringLiteral("تاريخ الجهاز أقدم من إصدار التطبيق فلا يمكن تأكيده"),
+        QStringLiteral("اضبط الوقت من الجوال أو من ويندوز."));
 
     const QString zoneTitle = QStringLiteral("بيانات المنطقة الزمنية غير صالحة");
     add("zone.bad_name", 2010, QStringLiteral("اسم المنطقة الزمنية غير صالح"), QStringLiteral("اختر مدينتك من القائمة في الإعدادات."));

@@ -19,6 +19,8 @@ UtcMs validRangeHigh() {
     return common::utcMsFromUtcFields(common::CivilDateTime{common::CivilDate{common::kMaxYear, 12, 31}, 23, 59, 59, 999});
 }
 
+Error clockBeforeBuild() { return Error{"time.clock_before_build", "a time before the build cannot be right"}; }
+
 }  // namespace
 
 std::int64_t TimeSource::storedCorrection() const {
@@ -56,8 +58,7 @@ TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
     return d;
 }
 
-TimeReading TimeSource::read() {
-    const ClockReading r = clock_.read();
+TimeReading TimeSource::evaluate(const ClockReading& r) const {
     const Derived d = deriveFromOs(r);
     TimeReading out;
     out.osWall = r.wall;
@@ -74,10 +75,15 @@ TimeReading TimeSource::read() {
     const std::optional<UtcMs> seen = storedLastSeen();
     if (seen && common::diffMs(*seen, out.utc) > kLastSeenToleranceMs) out.warnings |= kTimeWarningBeforeLastSeen;
     if (correctionInDoubt()) out.warnings |= kTimeWarningCorrectionUnconfirmed | kTimeWarningBeforeLastSeen;
+    return out;
+}
 
-    // Never let a suspect clock move the stamp; otherwise advance it, throttled to limit writes.
-    const bool suspect = (out.warnings & (kTimeWarningBeforeBuild | kTimeWarningBeforeLastSeen)) != 0;
-    if (!suspect && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
+TimeReading TimeSource::read() {
+    const TimeReading out = evaluate(clock_.read());
+    // Never let a suspect clock move the stamp, a zone mismatch included (it may run hours ahead, and the right time would look "too early"
+    // once the zone is fixed); otherwise advance it, throttled to limit writes.
+    const std::optional<UtcMs> seen = storedLastSeen();
+    if (out.warnings == kTimeWarningNone && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
         (void)store_.setLastSeen(out.utc);  // best effort: a failed write only weakens the next check
     }
     return out;
@@ -95,29 +101,32 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
     }
     p.proposedWall = zone_.wallAt(phoneUtc);
     const ClockReading r = clock_.read();
-    const std::int64_t correction = storedCorrection();
-    const UtcMs current = common::plusMs(deriveFromOs(r).osDerivedUtc, correction);
-    p.deltaMs = common::diffMs(phoneUtc, current);
+    const TimeReading current = evaluate(r);
+    const std::int64_t correction = current.correctionMs;
+    p.deltaMs = common::diffMs(phoneUtc, current.utc);
     const std::int64_t resulting = correction + p.deltaMs;
     if (resulting < -kMaxAbsCorrectionMs || resulting > kMaxAbsCorrectionMs) {
         p.outcome = ProposalOutcome::RejectedOutOfRange;  // more than 400 years off: not a clock to correct
         return p;
     }
-    if (p.deltaMs > -kIgnoreBelowMs && p.deltaMs < kIgnoreBelowMs) {
+    const bool agrees = p.deltaMs > -kIgnoreBelowMs && p.deltaMs < kIgnoreBelowMs;
+    const bool doubt = (current.warnings & (kTimeWarningBeforeLastSeen | kTimeWarningCorrectionUnconfirmed)) != 0;
+    if (agrees && !doubt) {
         p.outcome = ProposalOutcome::IgnoredSmall;
         return p;
     }
     // A pending proposal older than its lifetime was never answered at the wall: it timed out, which is a decline (README 4.3).
     if (pending_) {
         const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
-        if (age > kProposalLifetimeMs) decline(common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs));
+        if (age > kProposalLifetimeMs) decline(common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs), current);
     }
-    // No nagging (protocol README 4.3 point 4): for 10 minutes after a decline or timeout, every proposal of 2 minutes or more is
-    // suppressed, whatever time it proposes and from whichever device. A clock that stepped back before the decline does not
-    // suppress (since < 0): the quiet window never outlives a clock change.
+    // No nagging (protocol README 4.3 point 4): for 10 minutes after a decline or timeout (1 minute when the time was not trusted then: the
+    // phone may be the only way to put it right), every proposal that would ask at the wall is suppressed, whatever time it proposes and from
+    // whichever device. A clock that stepped back before the decline does not suppress (since < 0): the quiet window never outlives a clock
+    // change.
     if (declined_) {
         const std::int64_t since = common::diffMs(r.utc, declined_->atOsUtc);
-        if (since >= 0 && since <= kDeclineQuietMs) {
+        if (since >= 0 && since <= (declined_->trusted ? kDeclineQuietMs : kDeclineQuietUntrustedMs)) {
             p.outcome = ProposalOutcome::Suppressed;
             return p;
         }
@@ -125,7 +134,8 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
     }
     p.outcome = ProposalOutcome::NeedsConfirmation;
     p.id = nextProposalId_++;
-    pending_ = Pending{p.id, p.deltaMs, correction, r.utc};
+    p.ackOnly = agrees;
+    pending_ = Pending{p.id, p.deltaMs, correction, r.utc, p.ackOnly};
     return p;
 }
 
@@ -136,34 +146,61 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     const std::int64_t age = common::diffMs(r.utc, pending_->receivedOsUtc);
     if (age < 0 || age > kProposalLifetimeMs) {
         // timed out at receipt + 60 s (README 4.3); after a backwards clock step the decline is dated now
-        decline(age < 0 ? r.utc : common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs));
+        decline(age < 0 ? r.utc : common::plusMs(pending_->receivedOsUtc, kProposalLifetimeMs), evaluate(r));
         return Error{"time.proposal_expired", "proposal too old to apply"};
     }
+    if (pending_->ackOnly) {   // the phone agreed with the time shown: that time is confirmed, not the phone's
+        const Status saved = saveShownTime(r);
+        if (!saved.ok()) return saved;  // the proposal stays pending
+        pending_.reset();
+        declined_.reset();
+        return {};
+    }
     const std::int64_t newCorrection = pending_->correctionAtProposal + pending_->deltaMs;
-    const Status saved = store_.setCorrectionMs(newCorrection);
+    // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
+    // future must not leave every correct time looking "too early" forever), in the same write as the correction.
+    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
+    const Status saved = store_.confirmTime(newCorrection, common::plusMs(windows, newCorrection), windows < buildTime_);
     if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
     pending_.reset();
     declined_.reset();
-    // The confirmed time is trusted from now on: reset the last-seen stamp to it, even backwards (a clock that ran far into the
-    // future must not leave every correct time looking "too early" forever).
-    const UtcMs now = common::plusMs(deriveFromOs(r).osDerivedUtc, newCorrection);
-    (void)store_.setLastSeen(now);
     return {};
 }
 
-void TimeSource::decline(UtcMs osUtcAt) {
-    if (pending_) declined_ = Declined{osUtcAt};
+void TimeSource::decline(UtcMs osUtcAt, const TimeReading& now) {
+    if (pending_) declined_ = Declined{osUtcAt, now.warnings == kTimeWarningNone};
     pending_.reset();
 }
 
-void TimeSource::discardProposal() { decline(clock_.read().utc); }
+void TimeSource::discardProposal() {
+    const ClockReading r = clock_.read();
+    decline(r.utc, evaluate(r));
+}
+
+Status TimeSource::saveShownTime(const ClockReading& r) {
+    const std::int64_t correction = storedCorrection();
+    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
+    const UtcMs now = common::plusMs(windows, correction);
+    if (now < buildTime_) return clockBeforeBuild();
+    return correctionInDoubt() ? store_.confirmTime(correction, now, windows < buildTime_) : store_.setLastSeen(now);
+}
 
 Status TimeSource::acknowledgeClock() {
+    const ClockReading r = clock_.read();
+    if (evaluate(r).utc < buildTime_) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
-    const std::int64_t correction = storedCorrection();
-    const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, correction);
-    return correctionInDoubt() ? store_.confirmTime(correction, now) : store_.setLastSeen(now);
+    return saveShownTime(r);
+}
+
+Status TimeSource::useWindowsTime() {
+    const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
+    if (windows < buildTime_) return clockBeforeBuild();
+    const Status saved = store_.confirmTime(0, windows, false);
+    if (!saved.ok()) return saved;
+    pending_.reset();
+    declined_.reset();
+    return {};
 }
 
 }  // namespace mithnah::time

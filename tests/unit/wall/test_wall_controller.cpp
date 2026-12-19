@@ -219,9 +219,9 @@ private slots:
         QVERIFY(c->state().utcMs != utcBefore);   // 10:00 in New York is another instant
         QCOMPARE(c->state().utcMs - utcBefore, qint64(7) * 3600 * 1000);
         QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());
-        // back in the OS's own zone the offset agrees again; the instant went back 7 h behind the stamp the earlier reading left, which the
-        // time source reports as a date problem (ClockDate), never as the offset warning
-        QVERIFY(c->state().timeWarning != TimeWarning::ZoneOffset);
+        // back in the OS's own zone the offset agrees again; the instant went back 7 h, but the reading under the mismatch left no stamp behind
+        // (M-G5 Phase 1), so the right time is not called old
+        QCOMPARE(c->state().timeWarning, TimeWarning::None);
         QCOMPARE(c->state().utcMs, utcBefore);
     }
 
