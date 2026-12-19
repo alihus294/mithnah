@@ -130,6 +130,15 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
     }
 
+    if (auto* hub = window->findChild<settings::SettingsHub*>()) {
+        // the settings correct the Hijri month the wall shows, which turns at the wall's maghrib (COH-R3)
+        hub->services.maghribOn = [this, h](const common::CivilDate& date) -> std::optional<common::UtcMs> {
+            if (!controller_) return std::nullopt;
+            const auto day = wall::prayerDayFor(h->config.config(), controller_->data(), date).day;
+            return day ? std::optional<common::UtcMs>(day->maghrib) : std::nullopt;
+        };
+    }
+
     connect(guard_, &ConfigGuard::noticeChanged, window, [this](bool on) {
         if (controller_) controller_->setRestoreWarning(on);
     });

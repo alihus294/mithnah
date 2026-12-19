@@ -95,6 +95,8 @@ struct SettingsServices {
     std::function<QStringList()> fileRoots;
     /// Phones with an open connection right now (RemoteServer::connectedDevices()); empty without a server.
     std::function<QSet<QString>()> connectedDevices;
+    /// The maghrib of a civil date as the wall shows it (wall::prayerDayFor), for the Hijri month a correction belongs to; none without a wall.
+    std::function<std::optional<common::UtcMs>(const common::CivilDate&)> maghribOn;
 };
 
 }  // namespace mithnah::settings
