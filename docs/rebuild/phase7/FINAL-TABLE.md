@@ -605,7 +605,7 @@ The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.j
 
 ## 1.0.2 gate: SHA of record
 
-SHA of record: to be filled at the tag; candidate bd8f063 plus 8ed9984 (version line), 34b9fbc (this section), 79df845 (the strings of ruling 520) and the commits after it named at the tag.
+SHA of record: `4a4cff93fcad9bec6468c1acd9a4fc5d30553bb0`, the commit the tag `v1.0.2` points at. It is bd8f063 plus 8ed9984 (version line), 34b9fbc (this section), 79df845 (the strings of ruling 520) and 4a4cff9 (docs only: the G14/G20 note, rulings 512-526; ruling 526). `git diff --name-only 79df845 v1.0.2` prints three files: `docs/rebuild/GLOSSARY.md`, `docs/rebuild/PHASE8-RULINGS.md`, `docs/rebuild/phase7/FINAL-TABLE.md`. No compiled file changed after 79df845 (ruling 526).
 
 Every number below is quoted from the job logs of the ci runs named (`gh api .../actions/jobs/<job>/logs`, timestamp prefix stripped), not from memory. Where a start gate failed and the windows job was rerun, both attempts are listed as they happened (rulings 467, 514); no gate was loosened and no limit changed.
 
@@ -671,10 +671,90 @@ The E2 numbers (the cap's standstill) and the rule of ruling 507 are in the plan
 
 Three lanes failed a start gate on a first attempt in one day (items 1, 2 and 4; item 2 on a quiet control, items 1 and 4 on a noisy one). Items 2 and 4 passed on the rerun; item 1 failed a different gate on its rerun and was accepted by ruling 467 on the proof that no compiled code changed, not by a passing rerun. The failing gates differed each time (cold app, warm splash, phase, cold app with warm splash). This is a finding about the measurement, not about the product. Candidates (not decided here): more runs with a median, or a warm-up before the timed runs. The plan goes to the director; nothing is changed inside the 1.0.2 gate.
 
-### Pre-tag greps (ruling 513), run at 8ed9984, to be re-run on the SHA of record
+### Pre-tag greps (ruling 513)
 
-- (a) the version line: `grep -n VERSION CMakeLists.txt` prints `3:project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)`. Holds.
-- (b) ruling 460's strings: NOT satisfied at 8ed9984. `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) still say «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flags `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). `:225` (TimeStillWarn) has no hit. Open at 8ed9984; it blocked the tag under ruling 513. **Satisfied at 79df845** (rulings 519-521): the lint falls from 296 to 291 hits, exactly these four and the guide's quote at OPS:354, and «منطقة الوقت» is in no shipped string. ci run 50371050846 on 79df845: all 16 jobs green.
-- (c) `docs/card/card-ar.html` is in `DOCS` of `tools/ci/glossary_lint.py` (line 32). The lint reports three lines in the card (40, 42, 49), each a quotation of a shipped on-screen string that changes in 1.0.4 (ruling 461).
-- (d) the "done" claims: the rows saying "fixed in 1.0.2" or «أُصلح / صار في 1.0.2» (UX-AUDIT-TABLE B2, B11, D2, D3, D13; RESIDUAL-RISKS rows 91-97; OWNER-HANDOVER 1.0.2 list) all name commits or the words "merged on `rebuild`" and all those commits are ancestors of 8ed9984. The 1.0.3 items (launcher rules, splash pictures B7/D25, the event table, the r103 link cycle) are not described as done in any of the four documents; the rows assigned to 1.0.3 in the UX table (for example B3, B4, B6, B7, D1, D25) read "open". No line was changed.
-- (e) the path check of ruling 269: a grep of the added lines of `git diff 0dc9d86..HEAD` for a home-directory path, a scratch-directory path or a personal mail address prints nothing, and this section contains no local path. (The command is not written out here, because its own pattern would match the line that quotes it.)
+Run first at 8ed9984, then re-run on the SHA of record `4a4cff9` from a `git archive` export of exactly that commit (not from the working tree).
+
+- (a) the version line: `grep -n VERSION CMakeLists.txt` on 4a4cff9 prints `3:project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)` (the first line is `cmake_minimum_required(VERSION 3.16)`). Holds.
+- (b) ruling 460's strings. At 8ed9984 NOT satisfied: `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) said «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flagged `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). It blocked the tag under ruling 513. Satisfied at 79df845 (rulings 519-521). **Re-run on 4a4cff9:** `grep -rn 'منطقة الوقت' app core remote launcher packaging docs/FOR-MOSQUE-OPERATORS.md docs/card` prints nothing; `strings_ar.cpp:215` reads «المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات» and `:224` «المنطقة الزمنية في ويندوز ما زالت تختلف عن منطقة المسجد»; `python3 tools/ci/glossary_lint.py | tail -1` prints `glossary-lint: 291 hits in 67 of 78 rules, 25 exempt, 42 files with Arabic text (report-only)` (296 before; the five hits removed are G14 twice, G09 and R-TAN in the three strings, and the guide's quote at OPS:354). «منطقة المسجد» in these two lines is the short second mention allowed by the rule written into G14 (rulings 523-524).
+- (c) `docs/card/card-ar.html` is in `DOCS` of `tools/ci/glossary_lint.py` (line 32 on 4a4cff9: `DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md", "docs/card/card-ar.html")`). The lint reports three lines in the card (40, 42, 49), each a quotation of a shipped on-screen string that changes in 1.0.4 (ruling 461). The release attached `Mithnah-1.0.2-card-ar.html`, 5054 bytes, sha256 d66a4402eeabe4cf4f6424bdeed63780caaddb1b4fd8265962cb616eb8b8191c.
+- (d) the "done" claims: every commit named in a "fixed in 1.0.2" row of `UX-AUDIT-TABLE.md` (983b388, 1000234, 423c2b6, e9f0911, 4f7eab1) is an ancestor of 4a4cff9 (`git merge-base --is-ancestor <sha> 4a4cff9` succeeds for each). The 1.0.3 items (launcher rules, splash pictures B7/D25, the event table, the r103 link cycle) are not described as done in the four documents. The post-release docs commit (rulings 527-530) states which rows shipped and which did not.
+- (e) the path check of ruling 269: a count of the added lines of `git diff 0dc9d86..4a4cff9` that hold a home-directory path, a scratch-directory path or a personal mail address prints `0`. (The command is not written out here, because its own pattern would match the line that quotes it.)
+- (f) ruling 526: `git diff --stat 79df845..v1.0.2` shows 3 files changed, 52 insertions, 12 deletions, all under `docs/`.
+
+### Item 5. The SHA of record: ci run 50505131447 on 4a4cff9 (ruling 513, 515)
+
+All 16 jobs green on attempt 1 (no rerun; the start gates passed the first time): e2e-app, keyed-release-config, content, e2e-testhost, goldens, e2e-mock, linux-asan (Asia/Baghdad), linux-asan (America/New_York), linux-asan (UTC), windows (job 155836903445), linux-najaf, linux, pack-windows, wine-ten-minutes (155854634617), acceptance (155854634648), wine-installer (155854634667).
+
+- Start gates, `windows` job 155836903445, first attempt:
+  - `COLD APP GATE: PASS - uncapped cold first paint median = 2652 ms (limit 10000 ms)`
+  - `WARM APP GATE: PASS - warm first paint median = 283 ms (limit 1000 ms)`
+  - `WARM SPLASH GATE: PASS - slowest warm launcher splash 37 ms (limit 100 ms)`
+  - `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -58 ms over 10 pairs` (runner quiet: control cold median 611 ms; slowest pair 97 ms, limit 100 ms; warm launcher slowest run 24 ms)
+  - `SPLASH ALARM: PASS - median difference launcher - control = -82 ms over 10 pairs` (slowest pair 164 ms)
+  - `LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only` (launcher.exe 530944 bytes, baseline 460800, cap 576000).
+- Acceptance job 155854634648, the acceptance run of record: 13 stages, each `PASS`: install (5.2 s), mup-check (3.6 s), phone (600.3 s), ten-minutes (600.3 s), city-weak (25.2 s), kill-hang (39.3 s), mid-apply (259.9 s), unarmed (6.8 s), bad-version (108.6 s), usb-full (187.2 s), feed-delta (185.1 s), no-firewall (31.5 s), screens (94.2 s). Every stage line of the log reads `0 failed, 0 waiting for commit 3, 0 not run here`, and the run had `ACCEPTANCE_REQUIRE_ALL: 1`, so the final step (which throws on any waiting or not-run stage) did not throw: acceptance of record is 0 failed / 0 waiting / 0 not run. (The totals line itself goes to the step summary, which the job log does not hold.)
+- `city-weak` on the SHA of record (plan 3, rulings 504-512): normal pass `took at most 3000 ms (3 ms)`, `0 busy answer(s)`; capped cold pass `city list read took 587 ms wall clock, 93 ms CPU`, `the longest silence of the wall's UI thread was about 476 ms (11 answered probes in a 2004 ms window; limit 250 ms)` (recorded as the cap's standstill, not a gate, ruling 505), `1 Busy answer(s), retryAfterSec [2], city search 2004 ms`; uncapped cold pass `city list read took 114 ms wall clock, 109 ms CPU` and `the longest silence of the wall's UI thread was about 4 ms in a 2004 ms window (limit 250 ms)` (PASS, the UI-thread gate).
+
+### Soak B on the SHA of record: run 50513636323, job 155863265875 (ruling 515.2)
+
+Started 2026-12-19 16:52:35 UTC, finished 21:53:50 UTC; installer of ci run 50505131447 (commit 4a4cff9); `SOAK_HOURS: 5`; job `soak-a` skipped, as intended. Run conclusion `success`, attempt 1. All lines `PASS`:
+- the launcher and the app ran for the whole time; 0 kills and 0 restarts in launcher.log (starts: 1);
+- ws_mb grew by 0.41 MB after the first 30 minutes (baseline median 20.41, last 10 samples median 20.82; limit 5.0); gdi grew by 0.0 (limit 5); user grew by 0.5 (limit 5);
+- phone_commands rose by 16 in every cycle: 299 cycles done, 4784 commands sent (4784 expected); the longest hole between cycle starts 60 s (limit 180 s);
+- no scripted phone command went unanswered (0 lost in 0 resumes, 0 errors); the connection was resumed 0 times (limit 3).
+
+### Signing and publication (ruling 515.3)
+
+- Release run 50544586306: event `push` of the tag `v1.0.2` on 4a4cff9, one job `release` (155959796354), conclusion `success`, attempt 1. From its log: `KEY_MODE: two` (both production keys compiled in), the feed URL variable set, "update public key(s) are not known test keys (7 known test keys checked)"; ctest `100% tests passed, 0 tests failed out of 138`; `test_update_package reported 'MITHNAH-KEYED-BRANCH: keyed'`; `PASS  stage/app/mithnah.exe holds none of the 4 acceptance switches and none of the 7 test public keys`.
+- Signed locally by the owner's procedure (no key in GitHub), then published: `publishedAt` 2026-12-19T22:16:21Z, `isDraft` false, `isPrerelease` false. Assets (name, bytes, sha256), as listed by `gh release view v1.0.2` after the release notes were edited:
+  - `latest.json` 625, ed06b9e6d6686dcd980292be916ed605542ad3e97c33aaea3becf54f3e787504
+  - `latest.json.sig` 64, 27a46fb5cab6756639ffa2728212e11399242c2aef1b148cbb957a0925c57eb1
+  - `Mithnah-1.0.1-to-1.0.2-delta.mup` 1978211, 732a680ded7d3a585c8658bb346ea2281601831a7f79ed20aaef5656e27942a2
+  - `Mithnah-1.0.2-card-ar.html` 5054, d66a4402eeabe4cf4f6424bdeed63780caaddb1b4fd8265962cb616eb8b8191c
+  - `Mithnah-1.0.2-full.mup` 16926211, 96b2575223b9fff5a413e8a9090a9d23434ddeb3e9c9ef7f2762969b3bf0910c
+  - `Mithnah-1.0.2-setup.exe` 12778520, ae47952c8c183453be8a6a67400a8da2e097f86dadaa9505559cfd6fe20a6cbb
+  - `SHA256SUMS` 371, f697f5f3fd704b326ea6c53a2c3843fdb5ea875838354eb77c43d1ab850bceb0
+
+### The two confirmations of ruling 527
+
+Re-run for this table, on the coordinator's saved copies of the signed files (the saved copies of the four `Mithnah-*` assets and of `SHA256SUMS` carry the digests listed above; nothing was downloaded for this table).
+
+1. The public assets' digests, listed again after the notes were edited, equal `SHA256SUMS`: the digests of the four `Mithnah-*` assets from `gh release view v1.0.2` match, line by line, the four lines of the saved `SHA256SUMS`, and `sha256sum` of that saved `SHA256SUMS` is f697f5f3fd70...0bceb0 (equal to the published asset's digest). `sha256sum -c SHA256SUMS` prints `OK` for `Mithnah-1.0.1-to-1.0.2-delta.mup`, `Mithnah-1.0.2-card-ar.html`, `Mithnah-1.0.2-full.mup`, `Mithnah-1.0.2-setup.exe`.
+2. Both releases were signed with key A alone. With the public keys read from the repository variables `MITHNAH_UPDATE_PUBKEY_A` and `MITHNAH_UPDATE_PUBKEY_B`, `python3 -I tools/update/sign.py --verify --pub <key> ...` exits 0 with key A and 1 with key B for each of: 1.0.1's `latest.json` and `Mithnah-1.0.0-to-1.0.1-delta.mup`, and 1.0.2's `latest.json` and `Mithnah-1.0.1-to-1.0.2-delta.mup`. The release notes say slot A; ruling 515 said "exactly as for 1.0.1", and this shows it. (The saved files of 1.0.1 are the coordinator's copy; they were not downloaded again. Only public keys were read.)
+
+### Published-release review (ruling 515.4, 516)
+
+By the critical-reviewer (opus/medium, read-only), before the rehearsal. The verdict, verbatim: "VERDICT: ACCEPTED. Nothing found that should stop the v1.0.2 link being given to the owner. The notes have minor wording points only." The wording points were corrected in the release notes afterwards; no asset changed (the digests above are those listed after the edit). Not checked by it: a real Windows installation or update, a USB stick, a phone. (The verdict text is copied from the coordinator's report; it is not among the saved files, ruling 527.)
+
+### Rehearsal of 1.0.2 on the real feed (rulings 242, 515.5, 517, 527)
+
+Run 50546805389, `workflow_dispatch`, created 2026-12-19 22:17:09 UTC = 01:17 Riyadh on 2026-12-20, inside the start window of ruling 389 (22:30-02:15 Riyadh; correction to ruling 515.5 in ruling 527), no force. Conclusion `success`, attempt 1; both jobs passed. The signed feed is `https://github.com/alihus294/mithnah/releases/latest/download/latest.json`, verified with production key A. Both walls armed by the window rule (02:00-03:30 Riyadh), not by the 48 h grace, and the clock was not touched (ruling 259). Read from the two saved `evidence.md` files, the points of ruling 261:
+
+| | `rehearse (two-back)`, job 155966718120 | `rehearse (previous)`, job 155966718384 |
+|---|---|---|
+| wall | 1.0.0 (installer sha256 be910796ad70...c323f, equal to the release asset digest), full package | 1.0.1 (installer sha256 6eeb2c302a8c...ff83, equal to the release asset digest), delta package |
+| staged line | `update.check by=auto installed=1.0.0 offered=1.0.2 result=staged package=full` (22:17:43Z) | `update.check by=auto installed=1.0.1 offered=1.0.2 result=staged package=delta` (22:17:42Z) |
+| package | `1.0.2-full.mup`, 16926211 bytes; sha512 7ded16852d3c5cde... equal to the feed's | `1.0.2-delta.mup`, base 1.0.1, 1978211 bytes; sha512 20a0cefd80e8e3a2... equal to the feed's |
+| armed | `update armed 1.0.2 (window): exit 75   [local 02:00, UTC+3]` | the same line, at 23:00:40Z |
+| launcher order | `launcher.start` 01:17:38, `app.started trial=0`, `app.apply_update` 02:00:39, `update.staged version=1.0.2 armed=1`, `app.started trial=1` 02:00:43, `update.confirmed version=1.0.2`, `trial.confirmed` | the same seven events, 01:17:39 to 02:00:44 |
+| rollback, rejection, failed step | none | none |
+| version after | 1.0.2 (`app\.mithnah-tree`) | 1.0.2 |
+| `config.json` sha256 before and after | equal (cd92e583fd05...ace25a) | equal |
+| `.part` file | first size seen 8463105 (the placed prefix), never smaller, largest 16926211, completed by rename | first size seen 989105 (the placed prefix), never smaller, largest 1978211, completed by rename |
+
+- Resume is worded as the evidence words it: a true prefix was placed by the rehearsal, a range request to the real asset URL answered 206 with the Content-Range headers (`bytes 0-8463104/16926211` and the wall's own form `bytes=8463105-` answered 206 `8463105-16926210/16926211` for the full package; `bytes 0-989104/1978211` and `989105-1978210/1978211` for the delta), and the `.part` never shrank: "consistent with a resume from the offset" (the exe logs no resume line, so this is the evidence there is).
+- The rehearsal installs the previous release's launcher, so it never runs the new launcher code (ruling 451); the acceptance job above, which installs the current build, is where the 1.0.2 launcher is proven.
+- By ruling 528 these two walls, with the 1.0.0 to 1.0.1 delta wall (run 50178688125, ruling 419), are what "online update is proven by rehearsal" rests on: the delta package (1.0.0 to 1.0.1 and 1.0.1 to 1.0.2) and the full package (1.0.0 to 1.0.2).
+
+### Verdict of the 1.0.2 gate (ruling 527)
+
+Ruling 527 closes the gate of ruling 396: ci on the SHA of record green on the first attempt (start gates included), acceptance of record 0/0/0, soak B clean, the published-release check accepted, both walls read from their saved evidence. Nothing of rulings 513-517 is open. This table quotes and lists; the verdict is the ruling.
+
+### What is not shown
+
+- A real Windows installation or update on a physical PC, a USB stick, and a phone were not exercised by any check above (the walls are GitHub Windows runners; the published-release check did not cover them either).
+- On the real feed: a download cut in the middle, and the operator's «تثبيت التحديث الآن» button (rulings 262, 263). They stay in `RESIDUAL-RISKS.md`.
+- Online update on Windows 7.
+- The launcher fix of 1.0.2 (the data-folder rule) reaches an already installed wall only by a reinstall from a stick (ruling 451); the rehearsals do not run it.
+- The two start-gate findings of ruling 514 (the gate fails first and passes on rerun) are not fixed here; they go to 1.0.3 (ruling 532).

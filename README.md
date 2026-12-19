@@ -55,8 +55,12 @@ city list is inside the program, so no internet is needed for that.
   (F3, then "متقدّم").
 - **Update from a USB stick** is the dependable way for a mosque without
   internet: the program asks on the screen when a stick with an update
-  package is put in. The guide describes it. Online updates have not yet been
-  proven in the field, so the guide recommends the USB way.
+  package is put in. The guide describes it.
+- **What has been shown for online update.** It is proven by rehearsal on the
+  real feed: by the delta package (1.0.0 to 1.0.1, 1.0.1 to 1.0.2) and by the
+  full package (1.0.0 to 1.0.2). Not shown on the real feed: a download cut in
+  the middle, and "install now". Online update on Windows 7 is not proven, and
+  the USB stick is the way there.
 
 ### The phone
 

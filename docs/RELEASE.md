@@ -90,4 +90,4 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 
 - Nothing in this file was run. The workflow steps are described from `release.yml` and `rehearsal.yml` as they were committed.
 - The GitHub behaviours marked above, and the exact page layout of the Releases UI.
-- That `rehearsal.yml` has completed a real run (its comments say the first meaningful run is 1.0.1 over 1.0.0).
+- That the nightly schedule of `rehearsal.yml` has fired by itself. Its real runs known here are run 50178688125 (1.0.0 to 1.0.1, by the delta package) and run 50546805389 (1.0.2: job `previous` by the delta package from 1.0.1, job `two-back` by the full package from 1.0.0; started by hand), all green; their evidence is in `docs/rebuild/phase7/FINAL-TABLE.md`.
