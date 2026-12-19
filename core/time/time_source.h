@@ -11,8 +11,8 @@
 //    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
 //
 // How far a reading can be trusted (M-G5 plan 1.1, rulings 377 and 378). TimeReading::warnings says it, the first row that matches wins:
-//   Unset    kTimeWarningBeforeBuild                    certainly wrong. acknowledgeClock() and useWindowsTime() refuse ("time.clock_before_build");
-//                                                       only a phone time confirmed at the wall, or fixing Windows, ends it.
+//   Unset    kTimeWarningBeforeBuild                    certainly wrong. acknowledgeClock() refuses ("time.clock_before_build"), and so does
+//                                                       useWindowsTime() while Windows' own time is before the build; only a phone time confirmed at the wall, or fixing Windows, ends it.
 //   Doubt    kTimeWarningBeforeLastSeen and/or          perhaps wrong. acknowledgeClock(), or a phone proposal confirmed at the wall, ends it.
 //            kTimeWarningCorrectionUnconfirmed
 //   Zone     kTimeWarningOsOffsetDisagrees              Windows' zone is not the mosque's; only Windows can fix it.

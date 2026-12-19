@@ -184,6 +184,45 @@ private slots:
         QCOMPARE(store.correctionMs(), std::int64_t(6000LL * 24 * 3600 * 1000));
     }
 
+    // ... and when Windows is still before the build, the «نعم» to it holds for that run only, like a phone's time confirmed there.
+    void anAcknowledgedCorrectionOverADeadBatteryHoldsForThatRunOnly() {
+        Rig r;
+        const common::UtcMs bios{1230768000000LL};
+        r.clock.setUtc(bios);
+        r.fs.putDurable(kPath, timeJson(kT0 - bios.ms));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QCOMPARE(source.read().warnings, kDoubt);
+            QVERIFY(source.acknowledgeClock().ok());
+            QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+            QCOMPARE(source.read().utc.ms, kT0);
+        }
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().warnings & kTimeWarningBeforeBuild);
+        QCOMPARE(source.read().correctionMs, std::int64_t(0));
+    }
+
+    // A newer app's file cannot be written: the phone's time confirmed at the wall holds for this run, as «نعم» always did, and the next start asks.
+    void aPhoneTimeConfirmedOverANewerAppsFileHoldsForThisRun() {
+        Rig r;
+        r.fs.putDurable(kPath, kNewer);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + 600000});
+        QVERIFY(source.confirmProposal(p.id).ok());
+        QCOMPARE(source.read().correctionMs, std::int64_t(600000));
+        QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        QVERIFY(next.correctionUnconfirmed());
+    }
+
     void aSmallCorrectionConfirmedAfterTheBuildSurvivesReload() {
         Rig r;
         {
