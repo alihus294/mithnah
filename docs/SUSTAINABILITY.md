@@ -1,3 +1,5 @@
+> **Note:** this file was written for the old Electron application (kept on `main` and the tag `legacy-electron`). The files it names are not on this branch.
+
 # Sustainability plan for Mithnah
 
 Goal: keep Mithnah free, offline-first, and maintainable for a decade

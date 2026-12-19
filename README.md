@@ -71,15 +71,13 @@ thing: it protects the settings, pairing and quitting on the screen itself.
 ## For developers
 
 This branch (`rebuild`) is the native rewrite: C++17 and Qt 5.15.2 Widgets.
-The earlier Electron/JavaScript version (`src/`, `build-output/`,
-`package.json`, and the old Node tests under `tests/`) is not part of the CMake
-build, and nothing in the rebuild reads `src/` or `build-output/` (ruling 422:
-ci.yml deletes both before it builds and tests). `src/` is the old Electron tree,
-not built, kept only until it is removed right after 1.0.2.
+The earlier Electron/JavaScript version is no longer on this branch: it stays
+on `main` and under the tag `legacy-electron`.
 `tests/fixtures/legacy-src/` is a frozen copy of the old files that the
 content import tools, the golden generators and the comparison tests still
 need (its README lists them). The settings import (`app/integration/legacy_migration.cpp`)
-reads the old app's saved settings file on the computer, not `src/`.
+reads the old app's saved settings file on the computer, not any file of this
+repository.
 Do not use the old `npm run dist:win` or `MITHNAH_*` environment variables:
 they belong to that version.
 
