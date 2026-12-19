@@ -159,7 +159,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
     // future must not leave every correct time looking "too early" forever), in the same write as the correction.
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
-    const Status saved = store_.confirmTime(newCorrection, common::plusMs(windows, newCorrection), windows < buildTime_);
+    const Status saved = saveCorrection(newCorrection, windows);
     if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
     pending_.reset();
     declined_.reset();
@@ -176,12 +176,16 @@ void TimeSource::discardProposal() {
     decline(r.utc, evaluate(r));
 }
 
+Status TimeSource::saveCorrection(std::int64_t correctionMs, UtcMs windows) {
+    return store_.confirmTime(correctionMs, common::plusMs(windows, correctionMs), windows < buildTime_);
+}
+
 Status TimeSource::saveShownTime(const ClockReading& r) {
     const std::int64_t correction = storedCorrection();
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
     const UtcMs now = common::plusMs(windows, correction);
     if (now < buildTime_) return clockBeforeBuild();
-    return correctionInDoubt() ? store_.confirmTime(correction, now, windows < buildTime_) : store_.setLastSeen(now);
+    return correctionInDoubt() ? saveCorrection(correction, windows) : store_.setLastSeen(now);
 }
 
 Status TimeSource::acknowledgeClock() {
@@ -195,7 +199,7 @@ Status TimeSource::acknowledgeClock() {
 Status TimeSource::useWindowsTime() {
     const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
     if (windows < buildTime_) return clockBeforeBuild();
-    const Status saved = store_.confirmTime(0, windows, false);
+    const Status saved = saveCorrection(0, windows);
     if (!saved.ok()) return saved;
     pending_.reset();
     declined_.reset();

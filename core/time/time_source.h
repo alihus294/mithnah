@@ -103,6 +103,7 @@ public:
         unconfirmed_ = unconfirmed_ || c.unconfirmed;
         perRun_ = false;
     }
+    bool perRun() const { return perRun_; }   ///< the last correction was confirmed for this run only
     bool failWrites = false;
     int lastSeenWrites = 0;
 
@@ -214,6 +215,9 @@ private:
     Derived deriveFromOs(const common::ClockReading& r) const;
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
+    /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only
+    /// (perRun) follows from `windows`, never from who asked (ruling 546).
+    common::Status saveCorrection(std::int64_t correctionMs, common::UtcMs windows);
     /// The time shown at `r` is right: the stamp goes to it, and a correction in doubt is confirmed.
     common::Status saveShownTime(const common::ClockReading& r);
     std::int64_t storedCorrection() const;

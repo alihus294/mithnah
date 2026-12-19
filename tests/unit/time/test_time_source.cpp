@@ -37,6 +37,31 @@ const common::UtcMs kBuild = at(2026, 12, 1, 0, 0);
 
 class TestTimeSource : public QObject {
     Q_OBJECT
+
+    /// A correction of days is in doubt after a restart, and the time shown is right. Confirmed by the phone's agreement or by «نعم».
+    static void checkPerRunOfADoubtedCorrection(bool byPhone) {
+        for (const bool dead : {true, false}) {
+            const common::UtcMs windows = dead ? at(2010, 1, 1, 0, 0) : at(2027, 2, 1, 12, 0);
+            const common::UtcMs right = at(2027, 3, 1, 12, 0);
+            common::FakeClock clock(windows, 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setCorrectionMs(common::diffMs(right, windows)).ok());
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            if (byPhone) {
+                const TimeProposal p = ts.proposeFromPhone(right);
+                QVERIFY(p.ackOnly);
+                QVERIFY(ts.confirmProposal(p.id).ok());
+            } else {
+                QVERIFY(ts.acknowledgeClock().ok());
+            }
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+            store.reload();
+            QCOMPARE(store.correctionMs(), dead ? std::int64_t(0) : common::diffMs(right, windows));
+        }
+    }
+
 private slots:
     void healthyClockNoWarnings() {
         common::FakeClock clock(at(2026, 12, 11, 21, 30), 10800);
@@ -507,6 +532,40 @@ private slots:
         QVERIFY(ts.read().warnings & kTimeWarningBeforeBuild);
         QVERIFY(ts.confirmProposal(p.id).ok());   // the one way out, the phone's time, is still open
         QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
+    // Ruling 546: "for this run only" is a property of the write (Windows' own time is before the build), not of the caller. One test per caller;
+    // each looks at what the next start finds: nothing after a dead battery, the correction itself after a sound clock.
+    void perRunFollowsWindowsTimeForAPhoneTimeConfirmedAtTheWall() {
+        for (const bool dead : {true, false}) {
+            common::FakeClock clock(dead ? at(2010, 1, 1, 0, 0) : at(2027, 3, 1, 11, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 0));
+            QVERIFY(!p.ackOnly);
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            QCOMPARE(ts.read().utc.ms, at(2027, 3, 1, 12, 0).ms);
+            store.reload();
+            QCOMPARE(store.correctionMs(), dead ? std::int64_t(0) : common::kMsPerHour);
+        }
+    }
+
+    void perRunFollowsWindowsTimeForAnAckOnlyProposal() { checkPerRunOfADoubtedCorrection(true); }
+    void perRunFollowsWindowsTimeForTheOperatorsYes() { checkPerRunOfADoubtedCorrection(false); }
+
+    void perRunIsNeverSetByUseWindowsTime() {
+        // It needs no flag of its own: before the build it refuses, after it the correction is 0. A perRun mark left by an earlier write goes.
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(store.perRun());
+        QVERIFY(!ts.useWindowsTime().ok());
+        QVERIFY(store.perRun());   // refused: nothing changed
+        clock.setUtc(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.useWindowsTime().ok());
+        QVERIFY(!store.perRun());
+        QCOMPARE(store.correctionMs(), std::int64_t(0));
     }
 
     void zoneMismatchNeverMovesTheStamp() {
