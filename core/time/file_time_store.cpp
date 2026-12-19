@@ -212,7 +212,8 @@ common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<com
 
 common::Status FileTimeStore::setCorrectionMs(std::int64_t ms) { return commitConfirmed(ms, std::nullopt); }
 
-common::Status FileTimeStore::confirmTime(std::int64_t correctionMs, common::UtcMs now) {
+common::Status FileTimeStore::confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) {
+    (void)perRun;  // nobody passes true yet: saved and honoured together with the caller that does
     const common::Status s = commitConfirmed(correctionMs, now);
     if (s.ok() || s.error().code != storage::kErrReadOnly) return s;
     // A newer app's file: nothing can be saved, and nothing will be read later that could differ. The answer holds for this run.

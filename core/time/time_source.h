@@ -9,6 +9,16 @@
 //    earlier than the build time is rejected; otherwise it becomes a pending proposal that changes nothing until the wall
 //    confirms it (a key press at the wall, wired by the app). The confirmed correction is an app-level offset added to the
 //    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
+//
+// How far a reading can be trusted (M-G5 plan 1.1, rulings 377 and 378). TimeReading::warnings says it, the first row that matches wins:
+//   Unset    kTimeWarningBeforeBuild                    certainly wrong. acknowledgeClock() and useWindowsTime() refuse ("time.clock_before_build");
+//                                                       only a phone time confirmed at the wall, or fixing Windows, ends it.
+//   Doubt    kTimeWarningBeforeLastSeen and/or          perhaps wrong. acknowledgeClock(), or a phone proposal confirmed at the wall, ends it.
+//            kTimeWarningCorrectionUnconfirmed
+//   Zone     kTimeWarningOsOffsetDisagrees              Windows' zone is not the mosque's; only Windows can fix it.
+//   Trusted  none                                       the only state that may be called confirmed, and the only one that moves the last-seen stamp.
+// What a phone sees of it: in Doubt a phone time within 2 minutes is not "ignored" but asks at the wall (TimeProposal::ackOnly; on the wire
+// "wall_confirm"), and after a decline or timeout the wall stays quiet for 1 minute instead of 10 unless the reading was Trusted.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
 
@@ -22,7 +32,23 @@
 
 namespace mithnah::time {
 
-/// Persistence seam for the two values the time source keeps across restarts. Which file (and how it is written) is decided
+/// A correction of this size or more is kept at a restart, but never without asking (ruling 378): a PC clock that is a day or more off may be
+/// off by something else the next time it starts.
+inline constexpr std::int64_t kDoubtCorrectionMs = common::kMsPerDay;
+
+/// What a saved correction is worth at the next start. The one rule for every TimeStore.
+struct ReloadedCorrection {
+    std::int64_t ms = 0;
+    bool unconfirmed = false;   ///< the operator is asked (Doubt)
+};
+/// `perRun`: confirmed while Windows' own time was before the build (a dead clock battery). It held for that run only, because the battery
+/// resets the clock again: it is dropped without a question, and the date before the build speaks for itself (ruling 377, R-c).
+constexpr ReloadedCorrection correctionAfterReload(std::int64_t savedMs, bool perRun) {
+    if (perRun) return {0, false};
+    return {savedMs, savedMs >= kDoubtCorrectionMs || savedMs <= -kDoubtCorrectionMs};
+}
+
+/// Persistence seam for the values the time source keeps across restarts. Which file (and how it is written) is decided
 /// by the persistence module; this module only defines the interface.
 class TimeStore {
 public:
@@ -35,11 +61,10 @@ public:
     /// correctionMs() may not be the last confirmed one (the file was lost, damaged or cannot be read): the wall must say so until the
     /// operator confirms the time (phase 7 ruling 97). A successful setCorrectionMs() or confirmTime() ends it.
     virtual bool correctionUnconfirmed() const { return false; }
-    /// The operator confirmed the time `now`, shown with `correctionMs`.
-    virtual common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now) {
-        (void)correctionMs;
-        return setLastSeen(now);
-    }
+    /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
+    /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
+    /// lose it silently.
+    virtual common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) = 0;
 };
 
 /// In-memory store (tests; also a fallback when nothing is persisted).
@@ -56,7 +81,26 @@ public:
     common::Status setCorrectionMs(std::int64_t ms) override {
         if (failWrites) return common::Status::failure("store.write_failed", "simulated");
         correctionMs_ = ms;
+        perRun_ = false;
+        unconfirmed_ = false;
         return {};
+    }
+    bool correctionUnconfirmed() const override { return unconfirmed_; }
+    common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override {
+        if (failWrites) return common::Status::failure("store.write_failed", "simulated");
+        correctionMs_ = correctionMs;
+        lastSeen_ = now;
+        ++lastSeenWrites;
+        perRun_ = perRun;
+        unconfirmed_ = false;
+        return {};
+    }
+    /// What the next start of the app would find (the file store's rule).
+    void reload() {
+        const ReloadedCorrection c = correctionAfterReload(correctionMs_, perRun_);
+        correctionMs_ = c.ms;
+        unconfirmed_ = unconfirmed_ || c.unconfirmed;
+        perRun_ = false;
     }
     bool failWrites = false;
     int lastSeenWrites = 0;
@@ -64,6 +108,8 @@ public:
 private:
     std::optional<common::UtcMs> lastSeen_;
     std::int64_t correctionMs_ = 0;
+    bool perRun_ = false;
+    bool unconfirmed_ = false;
 };
 
 /// Warning bits of a TimeReading.
@@ -101,6 +147,8 @@ struct TimeProposal {
     std::uint64_t id = 0;                 ///< NeedsConfirmation only; pass to confirmProposal
     std::int64_t deltaMs = 0;             ///< phone time - current effective time, at the moment the proposal arrived (set for
                                           ///< IgnoredSmall, NeedsConfirmation and Suppressed)
+    bool ackOnly = false;                 ///< NeedsConfirmation only: the phone agrees (under 2 minutes) with a time in Doubt. Confirming it
+                                          ///< says "the time shown is right", like acknowledgeClock(), and leaves the correction alone
     common::CivilDateTime proposedWall;   ///< the phone's time in the mosque's zone (to show at the wall)
 };
 
@@ -109,6 +157,7 @@ public:
     static constexpr std::int64_t kIgnoreBelowMs = 2 * common::kMsPerMinute;          // ruling 12
     static constexpr std::int64_t kProposalLifetimeMs = 60 * common::kMsPerSecond;    // protocol README 4.3: panel times out after 60 s [P]
     static constexpr std::int64_t kDeclineQuietMs = 10 * common::kMsPerMinute;        // protocol README 4.3: no re-prompt for 10 min [P]
+    static constexpr std::int64_t kDeclineQuietUntrustedMs = common::kMsPerMinute;    // ... 1 min when the reading was not Trusted (ruling 377, R11)
     static constexpr std::int64_t kLastSeenWriteIntervalMs = 10 * common::kMsPerMinute;
     static constexpr std::int64_t kLastSeenToleranceMs = 10 * common::kMsPerMinute;   // small OS clock steps back are not a dead CMOS
 
@@ -138,6 +187,10 @@ public:
     /// "before last seen" or "correction unconfirmed" warning that no phone sync could clear (a sync within 2 minutes is ignored). Also drops a pending
     /// proposal and ends the quiet window of a declined one. Returns the store's status.
     common::Status acknowledgeClock();
+    /// Wall-only: Windows' clock is right, drop the app's correction (e.g. Windows was fixed while a correction was still added to it). Saves
+    /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing has changed:
+    /// "time.clock_before_build" (2004) when Windows' time is before the build, or the store's.
+    common::Status useWindowsTime();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
 private:

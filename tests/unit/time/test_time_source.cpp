@@ -362,6 +362,65 @@ private slots:
         QVERIFY(!(r.warnings & kTimeWarningBeforeBuild));
     }
 
+    // ---- M-G5 Phase 1: the interface -----------------------------------------------------------------------------------------------
+
+    // The store that tests run on must not drop the correction the real one saves (plan F5).
+    void confirmedCorrectionSurvivesInMemoryStore() {
+        MemoryTimeStore store;
+        QVERIFY(store.confirmTime(3600000, at(2027, 3, 1, 12, 0), false).ok());
+        QCOMPARE(store.correctionMs(), std::int64_t(3600000));
+        QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
+        store.failWrites = true;
+        QVERIFY(!store.confirmTime(5, at(2028, 1, 1, 0, 0), false).ok());
+        QCOMPARE(store.correctionMs(), std::int64_t(3600000));
+        QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
+    }
+
+    void whatASavedCorrectionIsWorthAtTheNextStart() {
+        struct Case { std::int64_t saved; bool perRun; std::int64_t ms; bool unconfirmed; };
+        for (const Case& c : {Case{0, false, 0, false}, Case{common::kMsPerDay - 1, false, common::kMsPerDay - 1, false},
+                              Case{1 - common::kMsPerDay, false, 1 - common::kMsPerDay, false}, Case{common::kMsPerDay, false, common::kMsPerDay, true},
+                              Case{-common::kMsPerDay, false, -common::kMsPerDay, true}, Case{INT64_MIN, false, INT64_MIN, true},
+                              Case{common::kMsPerHour, true, 0, false}, Case{6000 * common::kMsPerDay, true, 0, false}}) {
+            const ReloadedCorrection got = correctionAfterReload(c.saved, c.perRun);
+            QCOMPARE(got.ms, c.ms);
+            QCOMPARE(got.unconfirmed, c.unconfirmed);
+        }
+    }
+
+    void useWindowsTimeDropsTheCorrectionAndConfirms() {
+        // Windows was 3 hours behind and the phone corrected it; then somebody fixed Windows too: 3 hours ahead until the correction goes.
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 15, 0));
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        clock.setUtc(at(2027, 3, 1, 15, 1));
+        QCOMPARE(ts.read().utc.ms, at(2027, 3, 1, 18, 1).ms);
+        store.failWrites = true;   // refused by the disk: everything as before
+        QVERIFY(!ts.useWindowsTime().ok());
+        QCOMPARE(ts.read().correctionMs, 3 * common::kMsPerHour);
+        store.failWrites = false;
+        QVERIFY(ts.useWindowsTime().ok());
+        const TimeReading r = ts.read();
+        QCOMPARE(r.correctionMs, std::int64_t(0));
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 15, 1).ms);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));   // the stamp came back with it: no "before last seen"
+    }
+
+    void useWindowsTimeRefusedBeforeBuild() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 0));
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        const std::int64_t stamp = store.lastSeen()->ms;
+        QCOMPARE(QString::fromStdString(ts.useWindowsTime().error().code), QStringLiteral("time.clock_before_build"));
+        QCOMPARE(ts.read().correctionMs, p.deltaMs);
+        QCOMPARE(store.lastSeen()->ms, stamp);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
     void corruptStoreValuesAreIgnored() {
         // A corrupt persisted file must not overflow the arithmetic or shift the time (sanitizer build).
         class CorruptStore final : public TimeStore {
@@ -370,6 +429,7 @@ private slots:
             common::Status setLastSeen(common::UtcMs) override { return {}; }
             std::int64_t correctionMs() const override { return INT64_MAX; }
             common::Status setCorrectionMs(std::int64_t) override { return {}; }
+            common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);

@@ -163,7 +163,17 @@ Status TimeSource::acknowledgeClock() {
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
     const std::int64_t correction = storedCorrection();
     const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, correction);
-    return correctionInDoubt() ? store_.confirmTime(correction, now) : store_.setLastSeen(now);
+    return correctionInDoubt() ? store_.confirmTime(correction, now, false) : store_.setLastSeen(now);
+}
+
+Status TimeSource::useWindowsTime() {
+    const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
+    if (windows < buildTime_) return Error{"time.clock_before_build", "Windows' time is before the build"};
+    const Status saved = store_.confirmTime(0, windows, false);
+    if (!saved.ok()) return saved;
+    pending_.reset();
+    declined_.reset();
+    return {};
 }
 
 }  // namespace mithnah::time
