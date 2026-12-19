@@ -48,6 +48,10 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 1. **Bump the version** in `CMakeLists.txt` (`project(Mithnah VERSION x.y.z ...)`, line 3; it was `1.0.1` when this was written). Semver. Never reuse a version
    number: go forward, not back. Commit and push the branch.
 2. **Wait for `ci.yml` to go green on exactly that commit.** `release.yml` refuses a SHA with no successful `ci.yml` run.
+2a. **Reconcile the release's list with the commits (the gate, ruling 541; from 1.0.3 on).** Before the tag, list every row of
+   `docs/rebuild/phase8/UX-AUDIT-TABLE.md` and every coherence finding or ruled item that is assigned to this release, and beside each the commit that
+   closes it (check with `git merge-base --is-ancestor <sha> <the SHA of record>` and by reading what the commit changed). A row with no commit is built or moved
+   to a later release with a line in the table, by a ruling. Put the list in `docs/rebuild/phase7/FINAL-TABLE.md`, as it stands for 1.0.2 under "Reconciliation of 1.0.2 as shipped".
 3. **Tag and push the tag**, `v<version>` (it must equal the version in `CMakeLists.txt`, or the workflow stops):
    ```sh
    git tag -a v<version> -m "Mithnah v<version>"

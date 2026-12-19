@@ -613,7 +613,7 @@ Every number below is quoted from the job logs of the ci runs named (`gh api ...
 
 Gate lines are the `windows` job's `coldstart.ps1 -Gate` output. "Control" is the run's own splash control program; "NOISY" and "quiet" are the gate's own words for the phase control's cold median (noisy above 1000 ms).
 
-**1. M2/D1, branch l102-gate, b368fb8, ci run 50185215031 (ruling 467).** Every other job was green in both attempts (acceptance, wine-installer, wine-ten-minutes, linux, goldens, e2e).
+**1. COH-M2/COH-D1, branch l102-gate, b368fb8, ci run 50185215031 (ruling 467).** Every other job was green in both attempts (acceptance, wine-installer, wine-ten-minutes, linux, goldens, e2e).
 - Attempt 1, windows job 154768139757, FAILED:
   - `COLD APP GATE: FAIL - uncapped cold first paint median = 11981 ms (limit 10000 ms)`, cold max 23540 ms reported, purge proven on noexcl-uncapped and excl-uncapped;
   - `WARM APP GATE: PASS` 416 ms; `WARM SPLASH GATE: PASS` 42 ms; `PHASE GATE: PASS` -473 ms (runner NOISY, control cold median 1752 ms); `LAUNCHER STATIC GATE: PASS`;
@@ -678,7 +678,7 @@ Run first at 8ed9984, then re-run on the SHA of record `4a4cff9` from a `git arc
 - (a) the version line: `grep -n VERSION CMakeLists.txt` on 4a4cff9 prints `3:project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)` (the first line is `cmake_minimum_required(VERSION 3.16)`). Holds.
 - (b) ruling 460's strings. At 8ed9984 NOT satisfied: `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) said «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flagged `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). It blocked the tag under ruling 513. Satisfied at 79df845 (rulings 519-521). **Re-run on 4a4cff9:** `grep -rn 'منطقة الوقت' app core remote launcher packaging docs/FOR-MOSQUE-OPERATORS.md docs/card` prints nothing; `strings_ar.cpp:215` reads «المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات» and `:224` «المنطقة الزمنية في ويندوز ما زالت تختلف عن منطقة المسجد»; `python3 tools/ci/glossary_lint.py | tail -1` prints `glossary-lint: 291 hits in 67 of 78 rules, 25 exempt, 42 files with Arabic text (report-only)` (296 before; the five hits removed are G14 twice, G09 and R-TAN in the three strings, and the guide's quote at OPS:354). «منطقة المسجد» in these two lines is the short second mention allowed by the rule written into G14 (rulings 523-524).
 - (c) `docs/card/card-ar.html` is in `DOCS` of `tools/ci/glossary_lint.py` (line 32 on 4a4cff9: `DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md", "docs/card/card-ar.html")`). The lint reports three lines in the card (40, 42, 49), each a quotation of a shipped on-screen string that changes in 1.0.4 (ruling 461). The release attached `Mithnah-1.0.2-card-ar.html`, 5054 bytes, sha256 d66a4402eeabe4cf4f6424bdeed63780caaddb1b4fd8265962cb616eb8b8191c.
-- (d) the "done" claims: every commit named in a "fixed in 1.0.2" row of `UX-AUDIT-TABLE.md` (983b388, 1000234, 423c2b6, e9f0911, 4f7eab1) is an ancestor of 4a4cff9 (`git merge-base --is-ancestor <sha> 4a4cff9` succeeds for each). The 1.0.3 items (launcher rules, splash pictures B7/D25, the event table, the r103 link cycle) are not described as done in the four documents. The post-release docs commit (rulings 527-530) states which rows shipped and which did not.
+- (d) the "done" claims: every commit named in a "fixed in 1.0.2" row of `UX-AUDIT-TABLE.md` (983b388, 1000234, 423c2b6, e9f0911, 4f7eab1) is an ancestor of 4a4cff9 (`git merge-base --is-ancestor <sha> 4a4cff9` succeeds for each). The 1.0.3 items (launcher rules, splash pictures UX-B7/D25, the event table, the r103 link cycle) are not described as done in the four documents. The post-release docs commit (rulings 527-530) states which rows shipped and which did not.
 - (e) the path check of ruling 269: a count of the added lines of `git diff 0dc9d86..4a4cff9` that hold a home-directory path, a scratch-directory path or a personal mail address prints `0`. (The command is not written out here, because its own pattern would match the line that quotes it.)
 - (f) ruling 526: `git diff --stat 79df845..v1.0.2` shows 3 files changed, 52 insertions, 12 deletions, all under `docs/`.
 
@@ -758,3 +758,40 @@ Ruling 527 closes the gate of ruling 396: ci on the SHA of record green on the f
 - Online update on Windows 7.
 - The launcher fix of 1.0.2 (the data-folder rule) reaches an already installed wall only by a reinstall from a stick (ruling 451); the rehearsals do not run it.
 - The two start-gate findings of ruling 514 (the gate fails first and passes on rerun) are not fixed here; they go to 1.0.3 (ruling 532).
+
+### Reconciliation of 1.0.2 as shipped (ruling 541)
+
+Ids carry their family (ruling 538): `UX-` is a row of `UX-AUDIT-TABLE.md`, `COH-` a coherence finding. Every row of the table and every item or finding that the table or a ruling assigned to 1.0.2 is listed with the commit that closes it in `v1.0.1..v1.0.2`, or "none". Each commit was checked with `git merge-base --is-ancestor <sha> v1.0.2` (all succeed) and with `git merge-base --is-ancestor <sha> v1.0.1` (all fail, so each is new in 1.0.2), and its changed files and message were read. Made by the docs builder after the tag; this is the first run of the step, over the whole table and the coherence list.
+
+| item | assigned by | closing commit(s) in v1.0.1..v1.0.2, and what they changed |
+|---|---|---|
+| UX-B2 | table, rulings 372-374, 435 | 983b388 (`app/integration` usb prompt: «لا» after 5 minutes, on-screen buttons); 1000234 (rulings 432-435: Enter guard, wait-log fixes); 62b489a (the card stays on screen at every text size); 1f5640e (a closing place confirmation no longer restarts the question's time); goldens 0dc9d86 |
+| UX-B11 | table, ruling 354 | 423c2b6 (`app/wall`: five cells at every width); goldens 0dc9d86 |
+| UX-D2 | table, ruling 354 | e9f0911 (`app/shell` error toasts stay long enough, or until tapped); 4f7eab1 (settings' local toasts use the same time) |
+| UX-D3 | table, ruling 414 | 3adcd3d (toasts say who to call); 9be8523 (the contact is a parameter of every toast call); 8570cd4 (tab name spelled «متقدّم»); 2b7d261 (no arrow glyph, tests). No toast golden exists in v1.0.2 |
+| UX-D4, the false "confirmed" part | table, ruling 349, 380 | 79c8884 (M-G5 Phase 0, `settings_overlay.cpp`, test red before); strings reworded by 79df845 |
+| UX-D13 | table (moved from 1.0.3) | 983b388 (as UX-B2) |
+| UX-C1, UX-C3, UX-C4, UX-C8, UX-C11, UX-C12, UX-C20 | table, rulings 349, 355, 371, 393 | none (ruling 537; moved to 1.0.3 by ruling 539) |
+| the relative data folder (first-update list, ruling 230, plan 1, Lane L) | rulings 257, 393, 411, 436 | c5d01a9 (`launcher/core/data_dir.*`: a folder that is not plain drive-absolute and a forwarded `--data-dir` are refused, exit 2); f17cd95 (the environment's APPDATA keeps its folder unless empty or relative; one reserved-name rule); 39346a9 (the device's path rule equals the launcher's for COM0, LPT0 and CLOCK$, ruling 447, accepted in ruling 453; this part of ruling 447's package rules is thus in 1.0.2, the rest is 1.0.3) |
+| the USB wording near prayer time (ruling 231b) | ruling 393 | 0ba4378 |
+| the wait log (ruling 231c) | rulings 393, 432, 433 | a20af90; 1000234 |
+| the city list off the UI thread (ruling 126, plan 3) | rulings 393, 413, 465-511 | 368d34f, 59ff50a, c27eec0, 5e62757, 40ac2bb, 9197262 (code); 7859fc8, 4859a41 (acceptance measurement); bd8f063 (merge) |
+| the close handshake (item five, rulings 301, 305, 314, 412, 443, 452) | ruling 393 | bb30d9d (`remote/server` and the page's `effectiveClose`); f3898a1 (linear scan, per-IP eviction of Closing connections, README 7.3); c39719e (the ruling-452 test) |
+| the flood test's failing bound on tries (ruling 376: "set in 1.0.2 from the numbers of 1.0.1's ci runs") | rulings 376, 393 ("last, tests only") | **none.** `tests/integration/remote/flood_suite.py` still prints `FLOOD-PINGS-TRIES` and has no failing bound; nothing in the range touches it. Not one of the seven. Comes back to the director |
+| the time-persistence hole named in RESIDUAL-RISKS (ruling 380: "RESIDUAL-RISKS for 1.0.2 names the hole") | ruling 380 | **none.** `docs/rebuild/RESIDUAL-RISKS.md` has the CMOS-battery row (clock moved) but no row for the hole (a dead battery, a phone correction, and a power cut within about an hour). Not one of the seven. Comes back to the director |
+| COH-M2 (the rehearsal's failed-step check) | rulings 438, 439 | c727447 (`tools/ci/rehearsal.py` reads the launcher's real events, test added); b368fb8 (full 1.0.1 launcher.log fixture, guard); 07caba6 (launcher.refused and launcher.data_dir classified) |
+| COH-N2 (the health gate's file list) | rulings 438, 440 | f2ae17d (`app/integration/content_check.cpp` checks `countries-ar.json`, test added) |
+| COH-D1 (the key policy) | rulings 438, 440, 445 | 76310c2 (`release.yml` requires both keys A and B; KEYS-PROCEDURE, `check_release_keys.py`, tests). Slot B was already compiled in 1.0.0 and 1.0.1 (ruling 445), so no value was set |
+| COH-Q1 and the first half of COH-N1 | ruling 441 | 3a5e15c (glyph gate reads the shipped font; deck ids as strict as the reader) |
+| COH-P3 (every taggable SHA gets a ci run) | ruling 422 | 0b62deb; 6133b4c (runs on `rebuild` are never replaced, ruling 436) |
+| COH-P2 and COH-C17 (no dependence on `src/`) | ruling 422 | 7d33baf; 6133b4c |
+| M-G5 Phase 0 and ruling 460's strings | rulings 380, 460, 519-521 | 79c8884; 79df845 |
+| the rehearsal's two walls, markers per tag and base | rulings 395, 415 | 3ea3fdb; 47d329b |
+| `update_goldens` CI mode | ruling 384 | ee1e769 (its first use: 0dc9d86) |
+| the glossary and its report-only lint | rulings 455-461 | 459ee6a, fc34073, b1551dc; 5a0b46f (merge) |
+| the guide, handover, risks and the printable card | rulings 396, 486-497 | 72e71c6, 73ea2cf, 7356f40, db79118, 3508c9b; 1166974 (merge) |
+| `docs/ARCHITECTURE.md` marked old; `.claude/worktrees/` ignored | ruling 409 | d48ab3b |
+| the version line | ruling 513 | 8ed9984 |
+
+Result: every row and item has a closing commit except the seven known (UX-C1, UX-C3, UX-C4, UX-C8, UX-C11, UX-C12, UX-C20) and two more, found by this step: the flood test's failing bound (ruling 376) and the time-persistence hole's line in RESIDUAL-RISKS (ruling 380).
+
