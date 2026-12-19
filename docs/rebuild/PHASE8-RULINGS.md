@@ -1,4 +1,4 @@
-# Rulings 316–511 (after 1.0.0's first release run; phase 8)
+# Rulings 316–526 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -961,20 +961,60 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 510. **Tier and box.** One fix round: the plan 3 builder (sonnet/high) for 505-509; the same two reviewers read the diff. It is the fix round of ruling 502's time box. If `l102-city` is not green in every job after it, 1.0.2 is tagged without the lane from `rebuild`, as 502 says. A "not measured" under 506 counts as not green for the box and comes to the director.
 511. **Recorded:** the diagnostic branch carried a test fix by the coordinator (the fake servicer used `shlex` on a Windows command line). It goes to `l102-city` through the reviewer like any other change.
 
+### 2026-12-18 — plan 3 merged; the go for the 1.0.2 gate
+
+512. **Plan 3: accepted as merged, inside the box.** The uncapped proof is valid by ruling 506 (D = 146 ms, two probes inside the read, slowest 1.1 ms, gap 1 ms). The capped gap (477 ms) is a note. The log line at WARNING with its rule in CONVENTIONS §5 is accepted; so is the `isLoaded()` wait in place of tolerating `/logs/`.
+513. **Go for the 1.0.2 gate, on conditions that are all commands or artifacts.**
+     - ci 50355456323 on bd8f063 is green in every job, every start gate included (ruling 467: the merged `rebuild` is the start-gate record).
+     - **The SHA of record is the one that gets the tag.** If anything is committed after bd8f063 (the version line, `FINAL-TABLE`, a doc), full ci and the acceptance run of record are on that last SHA, and the diff from the last green SHA to the tag is shown and holds only what was named.
+     - Before the tag, confirmed by grep or diff and not by memory: the version line says 1.0.2; ruling 460's strings (M-G5 Phase 0's three "still" strings, «منطقة الوقت») follow the glossary; `docs/card/card-ar.html` is reworded and in the lint's scope (ruling 488); no document says "done" for anything not on this SHA (ruling 491); the path check of ruling 269 passes.
+514. **Start gates on erratic runners, so this does not come back each time.** Three lanes have now failed a start gate on a first attempt with the run's own control erratic. For the gate runs of 1.0.2: one rerun of the windows job is allowed without a call when the failed attempt's own numbers show the runner (a cold start several times the control's, or a spread like 112/28/25). Both attempts go into `FINAL-TABLE.md` as they happened. A second failure, or a failure with steady numbers, comes to the director. No gate is loosened. "Start gates that fail first and pass on rerun, three times in one day" goes on the 1.0.3 list as a finding about the measurement (candidates: more runs with a median, or a warm-up), with a plan to the director; it is not fixed inside this gate.
+515. **Order: yours, with two changes.**
+     1. `FINAL-TABLE.md` (both attempts of each flaky gate; the plan 3 numbers; E2's numbers and the rule of ruling 507).
+     2. The acceptance run of record **and soak B in parallel** on the SHA of record; neither waits for the other.
+     3. Tag v1.0.2, sign locally exactly as for 1.0.1 (no key ever in GitHub), publish.
+     4. **Before the rehearsal, a check of what was published** (critical-reviewer, opus/medium, read-only): the feed's signature verifies with the compiled-in keys; every asset's hash equals `SHA256SUMS`; the delta's base is 1.0.1; the full package is present; the card asset is the reworded one; the release notes are in the glossary's wording and say that the launcher fix reaches an already installed wall only by a reinstall from a stick (ruling 451).
+     5. The two rehearsal walls in their real window (1.0.1 → 1.0.2 by delta, 1.0.0 → 1.0.2 by the full package; ruling 389: publish before 22:30 Riyadh for tonight, otherwise tomorrow night). Then ruling 419's Q5c exception (the literal v1.0.1) is removed.
+     6. **Electron removal and `r103` do not wait for the night:** they start right after the tag (rulings 463 and 392), removal first in its two commits with ci green, then `r103` rebased onto it. If a rehearsal wall fails, a fix for 1.0.2 branches from the tag, so nothing merged meanwhile is in its way.
+516. **Tiers.** Runs and artifact collection: runner (haiku/medium). `FINAL-TABLE.md`: builder (sonnet/high), checked against the artifacts by a reviewer (sonnet/high). Signing and publishing: the coordinator's own step, as before. The published-release check and the reading of the rehearsal evidence: critical-reviewer (opus/medium). No other agent is needed for the gate.
+517. **What comes back to the director:** the acceptance and soak results with the SHA; the published-release check; both rehearsal walls' evidence (read from the run artifacts, ruling 454); and anything that fails twice. Until both walls are read, DOC keeps the wording of ruling 419 for the full-package path ("shown at 1.0.2" becomes "proven" only then), and 1.0.3 is not published.
+518. **For the owner's questions, the facts the coordinator may give:** the release he can install today is 1.0.1; 1.0.2 has no link until step 3 is done, and no link is given before the published-release check of step 4; 1.0.3 is the "recovery" release (rulings 349, 380) and is the one advised for the first mosque (ruling 391).
+
+### 2026-12-18 — the pre-tag grep: ruling 460's strings
+
+519. **`TimeWarnZone` changes now, with the other two.** Ruling 460 named «منطقة الوقت» itself, not only the new strings. The term has exactly three uses in what ships and what is documented (`strings_ar.cpp:215` and `:224`, and OPS:354; grep at bd8f063, the glossary's G14 row says the same), so one commit removes the old term everywhere. Leaving `:215` for 1.0.4 would put two names for one thing on one screen in a release whose own new string sits next to it. Ruling 461's "shipped strings change in 1.0.4" stays the rule for everything else.
+520. **The three texts: approved as proposed.**
+     - `TimeStillOld`: «هذا التاريخ أقدم من إصدار التطبيق فلا يمكن أن يكون صحيحاً. صحّحه أولاً»
+     - `TimeStillZone`: «المنطقة الزمنية في ويندوز ما زالت تختلف عن منطقة المسجد»
+     - `TimeWarnZone`: «المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات»
+     - `TimeStillWarn` stays. OPS:354 quotes the new line. The reviewer reads «منطقة المسجد» in the second half against G14 and says whether the glossary allows the short form; if not, it comes back before the tag.
+521. **Shown, not said:** the lint's count falls from 296 by exactly the hits removed (G09, R-TAN, G14 ×2 and OPS:354), and a grep for «منطقة الوقت» over the lint's scopes returns nothing. Tests that quote the old text change in the same commit. Any golden that shows these lines is regenerated on ci and looked at before it is accepted.
+522. **The gate after it (ruling 513).** This changes compiled strings after the green SHA, so the SHA of record is the commit that carries it, on top of 8ed9984 and 34b9fbc: full ci, the acceptance run of record and soak B are on that SHA. `FINAL-TABLE`'s 1.0.2 section names it. The coordinator applies the change; reviewer sonnet/high, as proposed.
+
+### 2026-12-19 — «منطقة المسجد» (ruling 520's question)
+
+523. **Option (a), with a rule that makes it narrow. No code change, no golden, and the tag does not wait on strings.** In these lines «منطقة المسجد» is not G20's "place": it is the second mention of the time zone in a sentence that has just named it. Spelling it out («…تختلف عن المنطقة الزمنية للمسجد») repeats the long term twice in one line on a settings screen and gains nothing for the reader.
+524. **The rule, written into G14 (and one cross-reference line in G20):** «منطقة المسجد» is allowed only as the short second mention of the mosque's time zone, in a sentence that has already said «المنطقة الزمنية». It is never used alone, never as the first mention, and never for the mosque's place (G20: «الموقع»).
+     - `strings_ar.cpp:215` and `:224` and OPS:354 meet the rule as they stand at 79df845.
+     - `wall_strings.cpp:44` and OPS:251 do not: the short form comes first there, after «فرق التوقيت», which G14 already lists as a loser. They change in 1.0.4 with the other shipped strings (ruling 461), to: «المنطقة الزمنية في ويندوز لا تطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز». G14's row stops citing `:44` as a kept example and lists it under 1.0.4.
+525. **The lint gets the matching rule in 1.0.4, when it becomes failing:** a line with «منطقة المسجد» and without «المنطقة الزمنية» is a hit. Not before the tag: the glossary text is enough for 1.0.2.
+526. **Before the tag:** the G14/G20 note rides in the same docs commit as the two `FINAL-TABLE` fixes and the other glossary notes. It touches no compiled file; the diff from 79df845 to the tag is shown and holds only `docs/` (ruling 513). The gate then goes on as ruled in 513-517 and 522.
+
 ---
 
-## Open at the time of writing (2026-12-18, refreshed at ruling 497; `rebuild` at 5fd8bf2)
+## Open at the time of writing (2026-12-19, refreshed at ruling 526; `rebuild` at 79df845 plus this docs commit)
 
 Merged on `rebuild`, not released yet (in 1.0.2): the launcher lane (a data folder that is not drive-absolute is refused with exit 2, and so is a forwarded app `--data-dir`), the USB question lane (it answers «لا» by itself after 5 minutes, the Enter guard, "after the prayer" inside a prayer window, the wait log), the phone close handshake (plan 2), the CI and gate lanes, the wall lane (B11 five cells at every width, D2 reading time, D3 the toast says who to call), the `update_goldens` CI mode, and the approved glossary with its report-only lint (ruling 461, step 3).
 
 Open:
 
-- **The v1.0.2 gate and the tag:** the docs commits of this batch (rulings 486-497) land first; the card is the file the release attaches (ruling 488).
+- **The v1.0.2 gate and the tag (rulings 513-517, 522, 526):** full ci, the acceptance run of record and soak B on the SHA of record; then the tag, the owner-side signing, the check of what was published, and the two rehearsal walls.
 - **Plan 3, the city list off the UI thread** (rulings 413, 465-511): merged on `rebuild`, in 1.0.2, not released yet. The capped cold pass records its probe gap as a note (the cap's standstill, ruling 505); the uncapped cold pass is the hard proof (ruling 506).
-- **The goldens:** the D3 toast golden and the regeneration of the goldens through the `update_goldens` mode, read by the reviewer picture by picture.
+- **The goldens:** regenerated on ci and committed at 0dc9d86; the D3 toast has no golden of its own yet.
+- **Start gates that fail first and pass on a rerun (ruling 514):** a finding about the measurement, on the 1.0.3 list; the plan goes to the director.
 - **After the tag:** the Electron tree is removed from `rebuild` in two commits (rulings 407, 408); it stays on `main` and under the tag `legacy-electron`.
 - **1.0.3 "recovery" (ruling 423), items 1 and 2:** the path and size rules (rank 1) and W2, R3, W1, R4 (rank 2), with M-G5 Phases 1-4 on `r103`.
-- **1.0.4 "reading" (ruling 424):** the shipped strings in the glossary's words (the lint becomes failing here), the content-data rewording (ruling 497), and the goldens redone once; M-G2 on `g2-layout`.
+- **1.0.4 "reading" (ruling 424):** the shipped strings in the glossary's words (the lint becomes failing here, with the «منطقة المسجد» rule of ruling 525), `wall_strings.cpp:44` and OPS:251 (ruling 524), the content-data rewording (ruling 497), and the goldens redone once; M-G2 on `g2-layout`.
 - **Coherence round 3 (rulings 429, 444):** runs after the fixes land, over the changed areas and those where a Major was found; not started.
 - **1.0.5 "coherence" (ruling 425):** the city table, R2, S6, S2, the one source for the card (ruling 488) and the rest.
 - With the owner: the real-PC check and watching elderly operators (rulings 346, 360); the six pictures (ruling 385).

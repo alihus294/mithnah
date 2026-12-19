@@ -605,7 +605,7 @@ The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.j
 
 ## 1.0.2 gate: SHA of record
 
-SHA of record: to be filled at the tag; candidate bd8f063 plus 8ed9984 (version line) plus this commit.
+SHA of record: to be filled at the tag; candidate bd8f063 plus 8ed9984 (version line), 34b9fbc (this section), 79df845 (the strings of ruling 520) and the commits after it named at the tag.
 
 Every number below is quoted from the job logs of the ci runs named (`gh api .../actions/jobs/<job>/logs`, timestamp prefix stripped), not from memory. Where a start gate failed and the windows job was rerun, both attempts are listed as they happened (rulings 467, 514); no gate was loosened and no limit changed.
 
@@ -669,12 +669,12 @@ The E2 numbers (the cap's standstill) and the rule of ruling 507 are in the plan
 
 ### Finding for the 1.0.3 list (ruling 514)
 
-Three lanes failed a start gate on a first attempt and passed on a rerun in one day (items 1, 2 and 4; item 2 on a quiet control, items 1 and 4 on a noisy one). The failing gates differed each time (cold app, warm splash, phase, cold app with warm splash). This is a finding about the measurement, not about the product. Candidates (not decided here): more runs with a median, or a warm-up before the timed runs. The plan goes to the director; nothing is changed inside the 1.0.2 gate.
+Three lanes failed a start gate on a first attempt in one day (items 1, 2 and 4; item 2 on a quiet control, items 1 and 4 on a noisy one). Items 2 and 4 passed on the rerun; item 1 failed a different gate on its rerun and was accepted by ruling 467 on the proof that no compiled code changed, not by a passing rerun. The failing gates differed each time (cold app, warm splash, phase, cold app with warm splash). This is a finding about the measurement, not about the product. Candidates (not decided here): more runs with a median, or a warm-up before the timed runs. The plan goes to the director; nothing is changed inside the 1.0.2 gate.
 
 ### Pre-tag greps (ruling 513), run at 8ed9984, to be re-run on the SHA of record
 
 - (a) the version line: `grep -n VERSION CMakeLists.txt` prints `3:project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)`. Holds.
-- (b) ruling 460's strings: NOT satisfied at 8ed9984. `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) still say «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flags `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). `:225` (TimeStillWarn) has no hit. Open until the strings are changed; it blocks the tag under ruling 513.
+- (b) ruling 460's strings: NOT satisfied at 8ed9984. `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) still say «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flags `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). `:225` (TimeStillWarn) has no hit. Open at 8ed9984; it blocked the tag under ruling 513. **Satisfied at 79df845** (rulings 519-521): the lint falls from 296 to 291 hits, exactly these four and the guide's quote at OPS:354, and «منطقة الوقت» is in no shipped string. ci run 50371050846 on 79df845: all 16 jobs green.
 - (c) `docs/card/card-ar.html` is in `DOCS` of `tools/ci/glossary_lint.py` (line 32). The lint reports three lines in the card (40, 42, 49), each a quotation of a shipped on-screen string that changes in 1.0.4 (ruling 461).
 - (d) the "done" claims: the rows saying "fixed in 1.0.2" or «أُصلح / صار في 1.0.2» (UX-AUDIT-TABLE B2, B11, D2, D3, D13; RESIDUAL-RISKS rows 91-97; OWNER-HANDOVER 1.0.2 list) all name commits or the words "merged on `rebuild`" and all those commits are ancestors of 8ed9984. The 1.0.3 items (launcher rules, splash pictures B7/D25, the event table, the r103 link cycle) are not described as done in any of the four documents; the rows assigned to 1.0.3 in the UX table (for example B3, B4, B6, B7, D1, D25) read "open". No line was changed.
 - (e) the path check of ruling 269: a grep of the added lines of `git diff 0dc9d86..HEAD` for a home-directory path, a scratch-directory path or a personal mail address prints nothing, and this section contains no local path. (The command is not written out here, because its own pattern would match the line that quotes it.)
