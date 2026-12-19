@@ -140,14 +140,13 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
         return Error{"time.proposal_expired", "proposal too old to apply"};
     }
     const std::int64_t newCorrection = pending_->correctionAtProposal + pending_->deltaMs;
-    const Status saved = store_.setCorrectionMs(newCorrection);
+    // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
+    // future must not leave every correct time looking "too early" forever), in the same write as the correction.
+    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
+    const Status saved = store_.confirmTime(newCorrection, common::plusMs(windows, newCorrection), windows < buildTime_);
     if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
     pending_.reset();
     declined_.reset();
-    // The confirmed time is trusted from now on: reset the last-seen stamp to it, even backwards (a clock that ran far into the
-    // future must not leave every correct time looking "too early" forever).
-    const UtcMs now = common::plusMs(deriveFromOs(r).osDerivedUtc, newCorrection);
-    (void)store_.setLastSeen(now);
     return {};
 }
 
@@ -162,8 +161,9 @@ Status TimeSource::acknowledgeClock() {
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
     const std::int64_t correction = storedCorrection();
-    const UtcMs now = common::plusMs(deriveFromOs(clock_.read()).osDerivedUtc, correction);
-    return correctionInDoubt() ? store_.confirmTime(correction, now, false) : store_.setLastSeen(now);
+    const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
+    const UtcMs now = common::plusMs(windows, correction);
+    return correctionInDoubt() ? store_.confirmTime(correction, now, windows < buildTime_) : store_.setLastSeen(now);
 }
 
 Status TimeSource::useWindowsTime() {

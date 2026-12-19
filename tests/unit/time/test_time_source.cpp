@@ -344,7 +344,8 @@ private slots:
 
     void deadCmosRebootAfterCorrectionIsDetected() {
         // Dead battery: corrected from the phone, ran an hour, then a power cut resets the PC clock to the same 2010 boot time.
-        // The stored app-level offset now yields a time 1 h stale; the last-seen stamp catches it.
+        // The correction belonged to that run (M-G5 R-c): it is gone, and the date before the build is shown for what it is, instead of a time 1 h
+        // stale that only the stamp could question.
         common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
@@ -355,11 +356,12 @@ private slots:
             QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
         }
         clock.setUtc(at(2010, 1, 1, 0, 0));  // power cut, CMOS reset
+        store.reload();
         TimeSource rebooted(clock, zone("Asia/Baghdad"), kBuild, store);
         const TimeReading r = rebooted.read();
-        QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
-        QVERIFY(r.warnings & kTimeWarningBeforeLastSeen);
-        QVERIFY(!(r.warnings & kTimeWarningBeforeBuild));
+        QVERIFY(r.warnings & kTimeWarningBeforeBuild);
+        QCOMPARE(r.correctionMs, std::int64_t(0));
+        QCOMPARE(r.utc.ms, at(2010, 1, 1, 0, 0).ms);
     }
 
     // ---- M-G5 Phase 1: the interface -----------------------------------------------------------------------------------------------
