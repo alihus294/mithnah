@@ -312,14 +312,14 @@ private slots:
 
     void acknowledgeClearsLatchedLastSeenWarning() {
         // Windows ran at 2031 and the stamp was written; the caretaker then fixed the Windows clock by hand. Every reading is now
-        // "before last seen", and a phone sync is within 2 minutes (ignored), so only the wall acknowledgement clears it.
+        // "before last seen". A phone that agrees can only ask at the wall (M-G5 R-b); the wall's own acknowledgement clears it too.
         common::FakeClock clock(at(2031, 1, 1, 0, 0), 10800);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         ts.read();
         clock.setUtc(at(2027, 3, 1, 12, 0));
         QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
-        QCOMPARE(int(ts.proposeFromPhone(clock.nowUtc()).outcome), int(ProposalOutcome::IgnoredSmall));
+        QCOMPARE(int(ts.proposeFromPhone(clock.nowUtc()).outcome), int(ProposalOutcome::NeedsConfirmation));
         QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
         QVERIFY(ts.acknowledgeClock().ok());
         QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
@@ -421,6 +421,137 @@ private slots:
         QCOMPARE(ts.read().correctionMs, p.deltaMs);
         QCOMPARE(store.lastSeen()->ms, stamp);
         QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
+    // ---- M-G5 Phase 1: a time in Doubt, the stamp, the quiet window ------------------------------------------------------------------
+
+    void phoneAgreeingWithDoubtedWallNeedsWallConfirmation() {
+        for (const bool lostCorrection : {false, true}) {   // the two ways into Doubt
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            if (lostCorrection) {
+                QVERIFY(store.confirmTime(-common::kMsPerDay, at(2027, 2, 1, 0, 0), false).ok());
+                store.reload();
+            } else {
+                QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+            }
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const common::UtcMs shown = ts.read().utc;
+            QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
+            for (const std::int64_t d : {0LL, 119999LL, -119999LL}) {
+                const TimeProposal p = ts.proposeFromPhone(common::plusMs(shown, d));
+                QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+                QVERIFY(p.ackOnly);
+                QVERIFY(p.id != 0);
+                QCOMPARE(p.deltaMs, std::int64_t(d));
+            }
+            QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);   // the phone alone changes nothing
+            // from 2 minutes on it is a correction, as ever
+            const TimeProposal p = ts.proposeFromPhone(common::plusMs(shown, TimeSource::kIgnoreBelowMs));
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            QVERIFY(!p.ackOnly);
+        }
+    }
+
+    void ackOnlyConfirmKeepsCorrectionAndClearsDoubt() {
+        common::FakeClock clock(at(2027, 3, 5, 12, 0), 10800);
+        MemoryTimeStore store;
+        const std::int64_t correction = -4 * common::kMsPerDay;   // Windows is 4 days ahead
+        QVERIFY(store.confirmTime(correction, at(2027, 3, 1, 11, 0), false).ok());
+        store.reload();
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().warnings & kTimeWarningCorrectionUnconfirmed);
+        const TimeProposal p = ts.proposeFromPhone(common::plusMs(at(2027, 3, 1, 12, 0), 90000));
+        QVERIFY(p.ackOnly);
+        clock.advanceMs(20 * common::kMsPerSecond);
+        store.failWrites = true;   // the disk refuses: the question stays, and so does the proposal
+        QVERIFY(!ts.confirmProposal(p.id).ok());
+        QVERIFY(ts.hasPendingProposal());
+        QVERIFY(ts.read().warnings & kTimeWarningCorrectionUnconfirmed);
+        store.failWrites = false;
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        QVERIFY(!ts.hasPendingProposal());
+        const TimeReading r = ts.read();
+        QCOMPARE(r.correctionMs, correction);   // not moved by the phone's 90 seconds
+        QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms + 20 * common::kMsPerSecond);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+        // trusted again: the same agreement is nothing to ask about
+        QCOMPARE(int(ts.proposeFromPhone(r.utc).outcome), int(ProposalOutcome::IgnoredSmall));
+    }
+
+    void anAckOnlyProposalExpiresAndIsSuppressedLikeAnyOther() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+        QVERIFY(p.ackOnly);
+        clock.advanceMs(TimeSource::kProposalLifetimeMs + 1);
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeLastSeen);
+        QCOMPARE(int(ts.proposeFromPhone(clock.nowUtc()).outcome), int(ProposalOutcome::Suppressed));   // a stolen token cannot keep the panel up
+    }
+
+    void zoneMismatchNeverMovesTheStamp() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        const std::int64_t stamp = store.lastSeen()->ms;
+        clock.setOsOffsetSeconds(18000);   // Windows moved to another zone
+        clock.advanceMs(common::kMsPerHour);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningOsOffsetDisagrees));
+        QCOMPARE(store.lastSeen()->ms, stamp);
+        clock.setOsOffsetSeconds(10800);
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+        QCOMPARE(store.lastSeen()->ms, stamp + common::kMsPerHour);
+    }
+
+    void zoneFixAfterAheadMismatchRaisesNoFalseBack() {
+        // Windows on +5 in Baghdad shows a wall 2 hours ahead. Somebody fixes the zone: the time goes back 2 hours and is right.
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        for (int i = 0; i < 6; ++i) {
+            QCOMPARE(ts.read().warnings, unsigned(kTimeWarningOsOffsetDisagrees));
+            clock.advanceMs(11 * common::kMsPerMinute);
+        }
+        clock.setOsOffsetSeconds(10800);
+        const TimeReading r = ts.read();
+        QCOMPARE(r.utc.ms, clock.nowUtc().ms);
+        QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
+    }
+
+    void quietWindowIsOneMinuteWhenNotTrusted() {
+        for (const bool timedOut : {false, true}) {
+            common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);   // Unset: the phone is the only way out without Windows
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+            QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::NeedsConfirmation));
+            if (timedOut) clock.advanceMs(TimeSource::kProposalLifetimeMs + 1);   // nobody came; the window runs from receipt + 60 s
+            else ts.discardProposal();                                           // a stray Enter on «لا»
+            QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::Suppressed));
+            clock.advanceMs(TimeSource::kDeclineQuietUntrustedMs - (timedOut ? 1 : 0));
+            QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::Suppressed));   // inclusive, like the 10 minutes
+            clock.advanceMs(1);
+            QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::NeedsConfirmation));
+        }
+    }
+
+    void quietWindowIsTenMinutesWhenTrusted() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const auto ask = [&] { return int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), common::kMsPerHour)).outcome); };
+        QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
+        ts.discardProposal();
+        clock.advanceMs(TimeSource::kDeclineQuietUntrustedMs + 1);
+        QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+        clock.advanceMs(TimeSource::kDeclineQuietMs - TimeSource::kDeclineQuietUntrustedMs - 1);
+        QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+        clock.advanceMs(1);
+        QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
     }
 
     void corruptStoreValuesAreIgnored() {

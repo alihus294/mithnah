@@ -5,7 +5,7 @@
 //    fall-back overlap, used only to choose between the two instants the bundled rules allow (otherwise the repeated hour would
 //    run backwards every autumn and raise false warnings).
 //  - Dead CMOS battery: a derived instant earlier than the build time, or earlier than the last-seen stamp, raises a warning.
-//  - A paired phone may propose a correction (time.sync). It never applies by itself: under 2 minutes it is ignored; phone time
+//  - A paired phone may propose a correction (time.sync). It never applies by itself: under 2 minutes it is ignored (in Doubt: see below); phone time
 //    earlier than the build time is rejected; otherwise it becomes a pending proposal that changes nothing until the wall
 //    confirms it (a key press at the wall, wired by the app). The confirmed correction is an app-level offset added to the
 //    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
@@ -135,11 +135,11 @@ struct TimeReading {
 };
 
 enum class ProposalOutcome {
-    IgnoredSmall,          ///< |phone - wall| < 2 minutes: nothing to do
+    IgnoredSmall,          ///< |phone - wall| < 2 minutes and the time is not in Doubt: nothing to do
     RejectedBeforeBuild,   ///< phone time earlier than the build time: the phone clock is wrong
     RejectedOutOfRange,    ///< phone time after year 9999, or a correction of more than 400 years
     NeedsConfirmation,     ///< pending: show `proposedWall` on the wall and wait for a key press there
-    Suppressed,            ///< >= 2 minutes, but within 10 minutes of a declined or timed-out proposal: no panel (README 4.3)
+    Suppressed,            ///< it would ask, but within 10 minutes (1 when the time was not Trusted) of a declined or timed-out one: no panel
 };
 
 struct TimeProposal {
@@ -164,7 +164,7 @@ public:
     /// `buildTime`: when this binary was built (supplied by the app from build metadata). `clock` and `store` must outlive this.
     TimeSource(const common::Clock& clock, Zone zone, common::UtcMs buildTime, TimeStore& store);
 
-    /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while a dead-CMOS warning is up).
+    /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while any warning is up).
     TimeReading read();
 
     /// The mosque's zone changed (settings).
@@ -172,19 +172,20 @@ public:
     const Zone& zone() const { return zone_; }
 
     /// A phone proposed its time (time.sync). Never changes the time by itself. Order (protocol README 4.3): out of range, before
-    /// the build time, under 2 minutes (IgnoredSmall), inside the quiet window (Suppressed), else NeedsConfirmation. A new
+    /// the build time, under 2 minutes (IgnoredSmall; in Doubt it goes on, as ackOnly), inside the quiet window (Suppressed), else NeedsConfirmation. A new
     /// proposal replaces a pending one that is still within its 60 s; a pending one older than that timed out (a decline at
     /// receipt + 60 s) and opens the quiet window, so the app need not call discardProposal on timeout for the window to hold.
     TimeProposal proposeFromPhone(common::UtcMs phoneUtc);
-    /// The wall confirmed the pending proposal `id` (key press at the wall). Errors: "time.no_pending_proposal",
+    /// The wall confirmed the pending proposal `id` (key press at the wall): the phone's time, or for an ackOnly one the time shown. Errors: "time.no_pending_proposal",
     /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
     common::Status confirmProposal(std::uint64_t id);
-    /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes (inclusive) every proposal of 2
-    /// minutes or more, for any time and from any device, is answered Suppressed (protocol README 4.3 "no nagging").
+    /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes (inclusive; 1 minute when
+    /// the reading is not Trusted at the decline) every proposal that would ask at the wall, for any time and from any device, is answered
+    /// Suppressed (protocol README 4.3 "no nagging").
     void discardProposal();
     /// Wall-only (settings, a key press at the wall): the operator states that the time now shown is right, e.g. after fixing the
     /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), and confirms the correction in effect, which clears a
-    /// "before last seen" or "correction unconfirmed" warning that no phone sync could clear (a sync within 2 minutes is ignored). Also drops a pending
+    /// "before last seen" or "correction unconfirmed" warning. Also drops a pending
     /// proposal and ends the quiet window of a declined one. Returns the store's status.
     common::Status acknowledgeClock();
     /// Wall-only: Windows' clock is right, drop the app's correction (e.g. Windows was fixed while a correction was still added to it). Saves
@@ -199,6 +200,10 @@ private:
         WallKind kind = WallKind::Unique;
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
+    /// One reading without touching the stamp.
+    TimeReading evaluate(const common::ClockReading& r) const;
+    /// The time shown at `r` is right: the stamp goes to it, and a correction in doubt is confirmed.
+    common::Status saveShownTime(const common::ClockReading& r);
     std::int64_t storedCorrection() const;
     bool correctionInDoubt() const;
     std::optional<common::UtcMs> storedLastSeen() const;
@@ -208,12 +213,14 @@ private:
         std::int64_t deltaMs = 0;
         std::int64_t correctionAtProposal = 0;
         common::UtcMs receivedOsUtc;  // the OS clock's own UTC when the proposal arrived (expiry)
+        bool ackOnly = false;
     };
 
     struct Declined {
         common::UtcMs atOsUtc;  // the OS clock's own UTC at the decline (or at the timeout)
+        bool trusted = true;    // the reading when the decline (or the timeout) was noticed
     };
-    void decline(common::UtcMs osUtcAt);
+    void decline(common::UtcMs osUtcAt, const TimeReading& now);
 
     const common::Clock& clock_;
     Zone zone_;
