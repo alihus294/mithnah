@@ -10,7 +10,8 @@
 //    confirms it (a key press at the wall, wired by the app). The confirmed correction is an app-level offset added to the
 //    derived UTC and persisted through the injected TimeStore; the Windows clock is not changed (that needs elevation).
 //
-// How far a reading can be trusted (M-G5 plan 1.1, rulings 377 and 378). TimeReading::warnings says it, the first row that matches wins:
+// How far a reading can be trusted (M-G5 plan 1.1, rulings 377, 378 and 549): trustOf(TimeReading::warnings), the one place that derives it. The
+// wall, the settings, the phone's page and the quiet window all take it from there. The first row that matches wins:
 //   Unset    kTimeWarningBeforeBuild                    certainly wrong. acknowledgeClock() refuses ("time.clock_before_build"), and so does
 //                                                       useWindowsTime() while Windows' own time is before the build; only a phone time confirmed at the wall, or fixing Windows, ends it.
 //   Doubt    kTimeWarningBeforeLastSeen and/or          perhaps wrong. acknowledgeClock(), or a phone proposal confirmed at the wall, ends it.
@@ -122,6 +123,16 @@ enum TimeWarning : unsigned {
     /// asks the operator to check the clock does so for this one too, whether or not it knows the bit.
     kTimeWarningCorrectionUnconfirmed = 1u << 3,
 };
+
+/// How far the time can be trusted: the table at the top of this file.
+enum class TimeTrust { Trusted, Zone, Doubt, Unset };
+
+/// A bit this function does not know counts as Doubt: a new warning is never taken for a confirmed time.
+constexpr TimeTrust trustOf(unsigned warnings) {
+    if (warnings & kTimeWarningBeforeBuild) return TimeTrust::Unset;
+    if (warnings & ~unsigned(kTimeWarningOsOffsetDisagrees)) return TimeTrust::Doubt;
+    return warnings != kTimeWarningNone ? TimeTrust::Zone : TimeTrust::Trusted;
+}
 
 struct TimeReading {
     common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction

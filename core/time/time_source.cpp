@@ -83,7 +83,7 @@ TimeReading TimeSource::read() {
     // Never let a suspect clock move the stamp, a zone mismatch included (it may run hours ahead, and the right time would look "too early"
     // once the zone is fixed); otherwise advance it, throttled to limit writes.
     const std::optional<UtcMs> seen = storedLastSeen();
-    if (out.warnings == kTimeWarningNone && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
+    if (trustOf(out.warnings) == TimeTrust::Trusted && (!seen || common::diffMs(out.utc, *seen) >= kLastSeenWriteIntervalMs)) {
         (void)store_.setLastSeen(out.utc);  // best effort: a failed write only weakens the next check
     }
     return out;
@@ -110,8 +110,7 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
         return p;
     }
     const bool agrees = p.deltaMs > -kIgnoreBelowMs && p.deltaMs < kIgnoreBelowMs;
-    const bool doubt = (current.warnings & (kTimeWarningBeforeLastSeen | kTimeWarningCorrectionUnconfirmed)) != 0;
-    if (agrees && !doubt) {
+    if (agrees && trustOf(current.warnings) != TimeTrust::Doubt) {
         p.outcome = ProposalOutcome::IgnoredSmall;
         return p;
     }
@@ -168,7 +167,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
 }
 
 void TimeSource::decline(UtcMs osUtcAt, const TimeReading& now) {
-    if (pending_) declined_ = Declined{osUtcAt, now.warnings == kTimeWarningNone};
+    if (pending_) declined_ = Declined{osUtcAt, trustOf(now.warnings) == TimeTrust::Trusted};
     pending_.reset();
 }
 
@@ -187,7 +186,7 @@ Status TimeSource::saveShownTime(const ClockReading& r) {
 
 Status TimeSource::acknowledgeClock() {
     const ClockReading r = clock_.read();
-    if (evaluate(r).utc < buildTime_) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
+    if (trustOf(evaluate(r).warnings) == TimeTrust::Unset) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
     return saveShownTime(r);

@@ -591,6 +591,17 @@ private slots:
         QCOMPARE(int(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).outcome), int(ProposalOutcome::NeedsConfirmation));
     }
 
+    // Ruling 549: one function says how far the time is trusted. All 16 combinations of the four bits, in the order of the header's table.
+    void everyCombinationOfWarningsHasItsTrust() {
+        using T = TimeTrust;
+        // index = bits: 1 zone, 2 before the build, 4 before last seen, 8 correction unconfirmed
+        const T expected[16] = {T::Trusted, T::Zone,  T::Unset, T::Unset, T::Doubt, T::Doubt, T::Unset, T::Unset,
+                                T::Doubt,   T::Doubt, T::Unset, T::Unset, T::Doubt, T::Doubt, T::Unset, T::Unset};
+        for (unsigned bits = 0; bits < 16; ++bits) QVERIFY2(trustOf(bits) == expected[bits], qPrintable(QString::number(int(bits))));
+        QVERIFY(trustOf(1u << 4) == T::Doubt);   // a bit added later is never read as a confirmed time
+        static_assert(trustOf(kTimeWarningNone) == T::Trusted, "usable at compile time");
+    }
+
     void gapWallIsReported() {
         // Windows shows 02:30 on the spring-forward night (a time the bundled rules say does not exist).
         common::CivilDateTime w;
