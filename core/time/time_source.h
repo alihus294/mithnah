@@ -186,7 +186,8 @@ public:
     /// Wall-only (settings, a key press at the wall): the operator states that the time now shown is right, e.g. after fixing the
     /// Windows clock by hand. Resets the last-seen stamp to the current effective time (even backwards), and confirms the correction in effect, which clears a
     /// "before last seen" or "correction unconfirmed" warning. Also drops a pending
-    /// proposal and ends the quiet window of a declined one. Returns the store's status.
+    /// proposal and ends the quiet window of a declined one. Errors: "time.clock_before_build" (2004) when the time shown is before the
+    /// build (nothing changes, the proposal and the window included), or the store's.
     common::Status acknowledgeClock();
     /// Wall-only: Windows' clock is right, drop the app's correction (e.g. Windows was fixed while a correction was still added to it). Saves
     /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing has changed:

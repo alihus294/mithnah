@@ -19,6 +19,8 @@ UtcMs validRangeHigh() {
     return common::utcMsFromUtcFields(common::CivilDateTime{common::CivilDate{common::kMaxYear, 12, 31}, 23, 59, 59, 999});
 }
 
+Error clockBeforeBuild() { return Error{"time.clock_before_build", "a time before the build cannot be right"}; }
+
 }  // namespace
 
 std::int64_t TimeSource::storedCorrection() const {
@@ -179,18 +181,21 @@ Status TimeSource::saveShownTime(const ClockReading& r) {
     const std::int64_t correction = storedCorrection();
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
     const UtcMs now = common::plusMs(windows, correction);
+    if (now < buildTime_) return clockBeforeBuild();
     return correctionInDoubt() ? store_.confirmTime(correction, now, windows < buildTime_) : store_.setLastSeen(now);
 }
 
 Status TimeSource::acknowledgeClock() {
+    const ClockReading r = clock_.read();
+    if (evaluate(r).utc < buildTime_) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
-    return saveShownTime(clock_.read());
+    return saveShownTime(r);
 }
 
 Status TimeSource::useWindowsTime() {
     const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
-    if (windows < buildTime_) return Error{"time.clock_before_build", "Windows' time is before the build"};
+    if (windows < buildTime_) return clockBeforeBuild();
     const Status saved = store_.confirmTime(0, windows, false);
     if (!saved.ok()) return saved;
     pending_.reset();

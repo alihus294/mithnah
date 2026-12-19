@@ -492,6 +492,23 @@ private slots:
         QCOMPARE(int(ts.proposeFromPhone(clock.nowUtc()).outcome), int(ProposalOutcome::Suppressed));   // a stolen token cannot keep the panel up
     }
 
+    void ackBeforeBuildIsRefusedAndKeepsTheStamp() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        ts.read();
+        clock.setUtc(at(2010, 1, 1, 0, 0));
+        const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 5));
+        QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+        const common::Status refused = ts.acknowledgeClock();
+        QVERIFY(!refused.ok());
+        QCOMPARE(QString::fromStdString(refused.error().code), QStringLiteral("time.clock_before_build"));
+        QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
+        QVERIFY(ts.read().warnings & kTimeWarningBeforeBuild);
+        QVERIFY(ts.confirmProposal(p.id).ok());   // the one way out, the phone's time, is still open
+        QCOMPARE(ts.read().warnings, unsigned(kTimeWarningNone));
+    }
+
     void zoneMismatchNeverMovesTheStamp() {
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;
