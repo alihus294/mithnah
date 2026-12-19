@@ -205,6 +205,24 @@ private slots:
         if (!vector.value(QStringLiteral("schemaAccepts")).toBool()) QCOMPARE(vector.value(QStringLiteral("reply")).toString(), QStringLiteral("invalid_payload"));
     }
 
+    /// X2: the schema refuses exactly the point (0, 0) and names the field (the same file is run against the real server and the page).
+    void coordinateVectorsAgainstTheSchema_data() {
+        QTest::addColumn<QJsonObject>("vector");
+        const QJsonArray vectors = protocolVectors().value(QStringLiteral("coordinates")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 5);
+        for (const QJsonValue& v : vectors) QTest::newRow(qPrintable(v.toObject().value(QStringLiteral("name")).toString())) << v.toObject();
+    }
+    void coordinateVectorsAgainstTheSchema() {
+        QFETCH(QJsonObject, vector);
+        const QJsonObject payload{{"lat", vector.value(QStringLiteral("lat")).toDouble()}, {"lng", vector.value(QStringLiteral("lng")).toDouble()}, {"source", "manual"}};
+        const bool accepts = vector.value(QStringLiteral("schemaAccepts")).toBool();
+        QCOMPARE(named(checkClientMessage(frame("location.setCoords", QJsonDocument(payload).toJson(QJsonDocument::Compact)))), QByteArray(accepts ? "ok" : "invalid_payload"));
+        const std::optional<QString> field = checkClientPayload(QStringLiteral("location.setCoords"), payload);
+        QCOMPARE(field.has_value(), !accepts);
+        if (field) QCOMPARE(*field, vector.value(QStringLiteral("field")).toString());
+        QCOMPARE(vector.value(QStringLiteral("reply")).toString(), QString::fromLatin1(accepts ? "ack" : "invalid_payload"));
+    }
+
     void fieldNames() {
         const auto field = [](const char* type, const QJsonObject& payload) { return checkClientPayload(QString::fromLatin1(type), payload).value_or(QStringLiteral("(valid)")); };
         QCOMPARE(field("slideshow.goto", {{"page", -1}}), QStringLiteral("page"));

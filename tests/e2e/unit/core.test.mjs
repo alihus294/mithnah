@@ -197,3 +197,10 @@ test('announcement length: the page counts and clips in UTF-16 units (remote/pro
     if (v.reply === 'ack') assert.equal(clipped, text, v.name);
   }
 });
+
+// X2 (ruling 442): the page does not propose (0, 0), the only point the wall can never keep.
+test('coordinates: the page proposes every point of the shared vectors except (0, 0)', () => {
+  const section = VECTORS.coordinates;
+  assert.ok(section.vectors.length >= 5);
+  for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
+});

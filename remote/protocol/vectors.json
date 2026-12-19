@@ -87,5 +87,54 @@
         "reply": "ack"
       }
     ]
+  },
+  "coordinates": {
+    "rule": "X2 (ruling 442). location.setCoords: the point (0, 0) is never a mosque (core/config validLatLng). A phone may not propose it: the schema refuses it (invalid_payload, field `lng`), so the wall never asks the operator about it and never ends in `internal`. The page does not send it. Any other point on either axis, however close, is accepted by the schema.",
+    "vectors": [
+      {
+        "name": "the null island point (0, 0)",
+        "lat": 0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "negative zero latitude and zero longitude",
+        "lat": -0.0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "zero latitude, real longitude",
+        "lat": 0,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "real latitude, zero longitude",
+        "lat": 26.5196,
+        "lng": 0,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "a point near (0, 0)",
+        "lat": 0.0001,
+        "lng": 0.0001,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "the mosque's own region",
+        "lat": 26.5196,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      }
+    ]
   }
 }

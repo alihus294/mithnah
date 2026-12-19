@@ -173,6 +173,23 @@ test('city search: no result message and the search is not sent for an empty que
   await expect(page.locator('#city-empty')).toBeVisible();
 });
 
+// X2 (ruling 442): (0, 0) is never a mosque; the page does not send it (the schema would refuse it, and so would the real wall).
+test('manual coordinates: the point (0, 0) is not sent, a point on the equator is', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await setBase(page);
+  const sent = () => (wall.kind === 'mock' ? wall.mock.commands.filter((c) => c.type === 'location.setCoords').length : 0);
+  await page.locator('#coords-box summary').click();
+  await page.fill('#coord-lat', '0');
+  await page.fill('#coord-lng', '٠');
+  await page.click('#coord-save');
+  await expect(page.locator('#toast.err')).toContainText('صفراً');
+  expect(sent()).toBe(0);
+  await page.fill('#coord-lng', '36.8219');
+  await page.click('#coord-save');
+  await expect(page.locator('#wall-box, #far-box').first()).toBeVisible();
+  if (wall.kind === 'mock') expect(sent()).toBe(1);
+});
+
 test('manual coordinates: Arabic digits accepted, range checked on the page, far move asks first', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await setBase(page);

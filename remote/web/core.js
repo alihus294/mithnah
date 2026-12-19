@@ -88,6 +88,12 @@
   /** The announcement bound of the wall, in UTF-16 units (core/config kMaxAnnouncement). */
   var ANNOUNCEMENT_MAX_UNITS = 240;
 
+  /**
+   * A point the wall can keep: (0, 0) is never a mosque (core/config validLatLng), so the schema refuses a phone that proposes it
+   * (ruling 442, X2). Range checks stay with the caller.
+   */
+  function isProposablePoint(lat, lng) { return !(lat === 0 && lng === 0); }
+
   /** Letter or number present (the schema needs at least one; server decides the rest). */
   function hasLetterOrDigit(s) {
     return /[A-Za-z0-9ء-يٮ-ە٠-٩۰-۹]/.test(s);
@@ -573,6 +579,7 @@
     utf16Length: utf16Length,
     clipUtf16: clipUtf16,
     ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
+    isProposablePoint: isProposablePoint,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
     strictParse: strictParse,

@@ -943,6 +943,7 @@
     var lng = parseCoord($('coord-lng').value);
     if (!isFinite(lat) || lat < -90 || lat > 90) { toast('خط العرض يجب أن يكون بين -٩٠ و ٩٠', true); return; }
     if (!isFinite(lng) || lng < -180 || lng > 180) { toast('خط الطول يجب أن يكون بين -١٨٠ و ١٨٠', true); return; }
+    if (!C.isProposablePoint(lat, lng)) { toast('خط العرض وخط الطول لا يكونان صفراً معًا. اكتب موقع المسجد', true); return; }
     var p = { lat: lat, lng: lng, source: 'manual' };
     var nm = C.sanitizeWallText($('coord-name').value);
     if (nm && C.hasLetterOrDigit(nm)) p.nameAr = C.clipCodePoints(nm, 60);

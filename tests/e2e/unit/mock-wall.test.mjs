@@ -128,3 +128,20 @@ test('announcement.set: the mock refuses what the wall refuses, by the shared ve
     phone.ws.close();
   } finally { await wall.stop(); }
 });
+
+test('location.setCoords: the point (0, 0) is refused with the field, every other point is asked at the wall, by the shared vectors (X2)', async () => {
+  const wall = await new MockWall().start();
+  try {
+    const phone = await pair(wall, 'هاتف 1');
+    let schemaRefused = 0;
+    for (const v of VECTORS.coordinates.vectors) {
+      const m = await ask(phone, 'location.setCoords', { lat: v.lat, lng: v.lng, source: 'manual', confirmFar: true });
+      assert.equal(codeOf(m), v.reply, v.name);
+      if (v.reply === 'ack') assert.equal(m.payload.outcome, 'wall_confirm', v.name);
+      else assert.equal(m.payload.field, v.field, v.name);
+      if (!v.schemaAccepts) schemaRefused++;
+    }
+    assert.equal(wall.violations.length, schemaRefused);
+    phone.ws.close();
+  } finally { await wall.stop(); }
+});

@@ -1182,7 +1182,27 @@
         "lat",
         "lng",
         "source"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "lat": {
+            "const": 0
+          }
+        },
+        "required": [
+          "lat"
+        ]
+      },
+      "then": {
+        "properties": {
+          "lng": {
+            "not": {
+              "const": 0
+            }
+          }
+        }
+      },
+      "description": "(0, 0) is refused (ruling 442, X2): the wall never keeps it as a mosque (core/config validLatLng), so a phone may not propose it and the operator is never asked. The error names the field lng."
     },
     "ClientPayload.time.sync": {
       "type": "object",

@@ -87,6 +87,30 @@ class Announcement(unittest.TestCase):
         self.assertEqual(schema["$defs"]["ClientPayload.announcement.set"]["properties"]["text"]["maxLength"], 240)
 
 
+class Coordinates(unittest.TestCase):
+    """X2: only the exact point (0, 0) is refused (core/config validLatLng), by the schema, with the field `lng`."""
+
+    def test_rule(self):
+        section = load()["coordinates"]
+        refused = 0
+        for v in section["vectors"]:
+            null_island = v["lat"] == 0 and v["lng"] == 0   # -0.0 == 0 in Python as in the config's C++ comparison
+            self.assertEqual(v["schemaAccepts"], not null_island, v["name"])
+            self.assertEqual(v["reply"], "invalid_payload" if null_island else "ack", v["name"])
+            self.assertEqual(v.get("field"), "lng" if null_island else None, v["name"])
+            self.assertTrue(-90 <= v["lat"] <= 90 and -180 <= v["lng"] <= 180, v["name"])
+            refused += null_island
+        self.assertGreaterEqual(refused, 2)                      # (0, 0) and negative zero
+        self.assertTrue(any(v["lat"] == 0 and v["lng"] != 0 for v in section["vectors"]))
+        self.assertTrue(any(v["lng"] == 0 and v["lat"] != 0 for v in section["vectors"]))
+
+    def test_the_schema_carries_the_rule(self):
+        with open(SCHEMA, encoding="utf-8") as f:
+            payload = json.load(f)["$defs"]["ClientPayload.location.setCoords"]
+        self.assertEqual(payload["if"]["properties"]["lat"], {"const": 0})
+        self.assertEqual(payload["then"]["properties"]["lng"], {"not": {"const": 0}})
+
+
 class Readers(unittest.TestCase):
     def test_every_reader_names_the_file(self):
         for rel in READERS:

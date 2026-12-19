@@ -694,6 +694,37 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// X2 (ruling 442): the point (0, 0) is never kept by the wall (core/config validLatLng). A phone that proposes it is refused at once with a
+    /// validation code and the field, nothing is shown to the operator, and no `location.decided` follows; before this the proposal was acked
+    /// `wall_confirm`, and the operator's «نعم» ended as `failed` with code `internal`. Every other point, as the shared vectors say, is asked.
+    void theNullIslandPointIsRefusedWherePhoneProposesIt() {
+        Wall w;
+        const Paired p = pair(w);
+        const QJsonArray vectors = protocolVectors().value(QStringLiteral("coordinates")).toObject().value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 5);
+        for (const QJsonValue& value : vectors) {
+            const QJsonObject v = value.toObject();
+            const QString name = v.value(QStringLiteral("name")).toString();
+            w->advance(10000);   // settings' bucket (7.2) refills on the wall's clock
+            const std::optional<LocationProposalView> before = w->server().locationProposal();
+            const QJsonObject reply = p.phone->ask(QStringLiteral("location.setCoords"),
+                                                   {{"lat", v.value(QStringLiteral("lat")).toDouble()}, {"lng", v.value(QStringLiteral("lng")).toDouble()}, {"source", "manual"}, {"confirmFar", true}});
+            const QString expected = v.value(QStringLiteral("reply")).toString();
+            QVERIFY2(codeOf(reply) == expected, qPrintable(name + QStringLiteral(": ") + codeOf(reply)));
+            const std::optional<LocationProposalView> after = w->server().locationProposal();
+            if (expected == QLatin1String("ack")) {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+                QVERIFY2(after.has_value(), qPrintable(name));
+            } else {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("field")).toString(), v.value(QStringLiteral("field")).toString());
+                QCOMPARE(after.has_value(), before.has_value());   // nothing new is asked at the wall
+                if (before) QCOMPARE(after->id, before->id);
+            }
+        }
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
     /// Plan 3 of 1.0.2 and README 4.4: the city list becomes ready while a phone is at work, and its dashboard (location.cityId null, then the city's id)
     /// is pushed at that moment, and any other dashboard may come at any moment too. The protocol promises nothing about what arrives between the ack of
     /// location.setCoords and location.decided, except that the dashboard the decision itself caused comes after it (S14). Forced here: busy, the list
