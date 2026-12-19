@@ -500,6 +500,7 @@ RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
         p.deviceName = deviceName(c.deviceId);
         p.phoneUtc = phone;
         p.offsetMs = proposal.deltaMs;
+        p.ackOnly = proposal.ackOnly;
         p.receivedMs = now();
         pendingTime_ = p;
         timeProposalTimer_.start(options_.limits.timeConfirmMs);

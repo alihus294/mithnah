@@ -771,6 +771,7 @@ std::optional<TimeProposalView> RemoteServer::timeProposal() const {
     v.deviceName = pendingTime_->deviceName;
     v.proposedUtc = common::plusMs(pendingTime_->phoneUtc, age);
     v.offsetMs = pendingTime_->offsetMs;
+    v.ackOnly = pendingTime_->ackOnly;
     v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - age);
     return v;
 }
@@ -793,7 +794,10 @@ common::Status RemoteServer::confirmTimeProposal(quint64 id) {
         if (applied.error().code == "time.proposal_expired") endTimeProposal();
         return applied;
     }
-    qCInfo(lcRemote).noquote().nospace() << "event=time.confirmed device=" << (pendingTime_ ? pendingTime_->deviceId : QString())
+    // An ackOnly proposal moved nothing (the operator said the time shown is right), so it is not `time.confirmed`: the log must never say the clock was
+    // set by a phone when it was not (ruling 545). Both change the dashboard (the warning ends), hence the same fingerprint step.
+    const bool ackOnly = pendingTime_ && pendingTime_->ackOnly;
+    qCInfo(lcRemote).noquote().nospace() << (ackOnly ? "event=time.acknowledged device=" : "event=time.confirmed device=") << (pendingTime_ ? pendingTime_->deviceId : QString())
                                          << " offset_ms=" << (pendingTime_ ? pendingTime_->offsetMs : 0);
     ++clockChanges_;
     endTimeProposal();

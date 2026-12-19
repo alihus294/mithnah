@@ -65,6 +65,7 @@ public:
     config::ConfigStore& config() { return *config_; }
     content::LibraryIndex& library() { return library_; }
     time::TimeSource& timeSource() { return *time_; }
+    time::MemoryTimeStore& timeStore() { return timeStore_; }   ///< a test puts the wall's time in Doubt through it (last seen in the future)
 
 private:
     explicit FakeWall(time::Zone zone) : zone_(std::move(zone)), clock_(zone_) {}

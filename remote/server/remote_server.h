@@ -75,6 +75,9 @@ struct TimeProposalView {
     common::UtcMs proposedUtc;   ///< the phone's time, running on since the message arrived
     qint64 offsetMs = 0;         ///< phone minus wall when it arrived
     qint64 expiresInMs = 0;
+    /// The phone agrees (within 2 minutes) with a wall time that is in Doubt (ruling 545, README 4.3): confirming this proposal moves no clock, it only
+    /// says that the time shown is right. The panel must ask that question, not "set the phone's time"; its sentence is Phase 3's.
+    bool ackOnly = false;
 };
 
 /// The location-confirmation prompt (README 4.4, phase 7 ruling 193): typed coordinates from a phone wait for a key press at the wall.
@@ -332,6 +335,7 @@ private:
         common::UtcMs phoneUtc;
         qint64 offsetMs = 0;
         qint64 receivedMs = 0;
+        bool ackOnly = false;   ///< from core/time: the phone agreed with a time in Doubt (ruling 545)
     };
     std::optional<PendingTime> pendingTime_;
     QTimer timeProposalTimer_;

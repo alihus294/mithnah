@@ -130,6 +130,19 @@ QString codeOf(const QJsonObject& reply) {
 }
 QJsonObject payloadOf(const QJsonObject& reply) { return reply.value(QStringLiteral("payload")).toObject(); }
 
+/// The log lines of the remote server's category while a test runs (message handler; restored by the destructor).
+class LogCapture {
+public:
+    LogCapture() { previous_ = qInstallMessageHandler(&LogCapture::handler); lines().clear(); }
+    ~LogCapture() { qInstallMessageHandler(previous_); }
+    static QStringList& lines() { static QStringList l; return l; }
+    int count(const QString& needle) const { int n = 0; for (const QString& l : lines()) n += l.contains(needle) ? 1 : 0; return n; }
+
+private:
+    static void handler(QtMsgType, const QMessageLogContext&, const QString& message) { lines() << message; }
+    QtMessageHandler previous_ = nullptr;
+};
+
 /// remote/protocol/vectors.json: the example data the page, the mock and this server are all held to (ruling 404).
 QJsonObject protocolVectors() {
     QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
@@ -1085,6 +1098,62 @@ private slots:
         QVERIFY(!w->server().timeProposal());
         QCOMPARE(outcome(sync(3600000)), QStringLiteral("suppressed"));
         OK_OUTGOING(w);
+    }
+
+    /// Ruling 544 (README 4.3): under 2 minutes the reply is `ignored` unless the wall's time is in Doubt; then it asks at the wall, and the pending
+    /// proposal says it is ackOnly (ruling 545): confirming it moves no clock, and is logged as `time.acknowledged`, never `time.confirmed`.
+    /// A confirmation of a phone time that does move the clock is still `time.confirmed`. The proposal and the quiet windows follow core/time.
+    void aTimeInDoubtAsksEvenWhenThePhoneAgrees() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto sync = [&](qint64 offset) {
+            w->advance(10000);
+            return p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}});
+        };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        LogCapture log;
+
+        // Not in Doubt: a small difference is ignored, as before.
+        QCOMPARE(w->timeSource().read().warnings, unsigned(mithnah::time::kTimeWarningNone));
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("ignored"));
+        QVERIFY(!w->server().timeProposal());
+
+        // In Doubt (the clock is earlier than the last time the wall saw): the same phone time asks, and the proposal is ackOnly.
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));
+        QVERIFY((w->timeSource().read().warnings & mithnah::time::kTimeWarningBeforeLastSeen) != 0);
+        const QJsonObject asked = sync(60000);
+        QCOMPARE(outcome(asked), QStringLiteral("wall_confirm"));
+        QVERIFY(qAbs(payloadOf(asked).value(QStringLiteral("offsetMs")).toDouble() - 60000) < 3000);
+        QVERIFY(w->server().timeProposal());
+        QVERIFY(w->server().timeProposal()->ackOnly);
+        const qint64 before = w->timeSource().read().utc.ms;
+        const qint64 correction = w->timeSource().read().correctionMs;
+        p.phone->inbox.clear();
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - before) < 3000);   // the clock did not move
+        QCOMPARE(w->timeSource().read().correctionMs, correction);
+        QCOMPARE(w->timeSource().read().warnings, unsigned(mithnah::time::kTimeWarningNone));   // the doubt ended
+        QVERIFY(!p.phone->waitFor(QStringLiteral("state.dashboard")).isEmpty());        // and the phones are told
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 1);
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("ignored"));                     // not in Doubt any more
+
+        // A phone time that does move the clock is a plain proposal, logged as before.
+        QCOMPARE(outcome(sync(3600000)), QStringLiteral("wall_confirm"));
+        QVERIFY(!w->server().timeProposal()->ackOnly);
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 1);
+        QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 1);
+
+        // Declined while in Doubt: the quiet window is a minute, not ten (README 4.3).
+        w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000));
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("wall_confirm"));
+        w->server().declineTimeProposal(w->server().timeProposal()->id);
+        QVERIFY(!w->server().timeProposal());
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("suppressed"));   // 10 s later: quiet, at a small offset too
+        w->advance(61000);
+        QCOMPARE(outcome(sync(60000)), QStringLiteral("wall_confirm"));
+        OK_OUTGOING(w);   // every reply, small offsets included, fits the relaxed schema
     }
 
     void afterAuthRefusals() {
