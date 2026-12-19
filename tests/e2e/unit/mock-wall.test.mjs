@@ -2,6 +2,9 @@
 // least recently used one. Driven through real sockets with the same frames the phone page sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { MockWall, MAX_DEVICES } from '../harness/mock-wall.mjs';
 
@@ -92,5 +95,36 @@ test('a failed pairing evicts nothing', async () => {
     assert.equal(bad.type, 'error');
     assert.equal(wall.devices.size, 8);
     assert.deepEqual(wall.evicted, []);
+  } finally { await wall.stop(); }
+});
+
+// remote/protocol/vectors.json: the mock answers the shared vectors as the real server does (ruling 404; the C++ side runs the same file).
+const VECTORS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
+const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
+/** One command on an authenticated socket; resolves with the direct reply. */
+function ask(r, type, payload) {
+  return new Promise((resolve) => {
+    const id = `q${Math.random().toString(36).slice(2, 10)}`;
+    const on = (d) => { const m = JSON.parse(d.toString('utf8')); if (m.re === id) { r.ws.off('message', on); resolve(m); } };
+    r.ws.on('message', on);
+    r.ws.send(JSON.stringify({ v: 1, type, id, payload }));
+  });
+}
+const codeOf = (m) => (m.type === 'error' ? m.payload.code : m.type);
+
+test('announcement.set: the mock refuses what the wall refuses, by the shared vectors (X1)', async () => {
+  const wall = await new MockWall().start();
+  try {
+    const phone = await pair(wall, 'هاتف 1');
+    let schemaRefused = 0;
+    for (const v of VECTORS.announcement.vectors) {
+      const m = await ask(phone, 'announcement.set', { text: expand(v.parts), enabled: true });
+      assert.equal(codeOf(m), v.reply === 'ack' ? 'ack' : 'invalid_payload', v.name);
+      if (v.reply !== 'ack') assert.equal(m.payload.field, 'text', v.name);
+      if (!v.schemaAccepts) schemaRefused++;
+    }
+    // only the texts that the schema itself refuses are protocol violations of the page; the others are the wall's own refusal
+    assert.equal(wall.violations.length, schemaRefused);
+    phone.ws.close();
   } finally { await wall.stop(); }
 });

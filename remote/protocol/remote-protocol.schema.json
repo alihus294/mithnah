@@ -1069,7 +1069,8 @@
         "text": {
           "type": "string",
           "$ref": "#/$defs/WallTextOrEmpty",
-          "maxLength": 240
+          "maxLength": 240,
+          "description": "maxLength counts code points, the outer bound. The wall stores at most 240 UTF-16 code units (README 2.1, ruling 442), so a text with emoji can pass here and be refused as invalid_payload field text; the phone page counts in UTF-16 units."
         },
         "enabled": {
           "type": "boolean"

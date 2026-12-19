@@ -4,10 +4,15 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const C = require(join(here, '..', '..', '..', 'remote', 'web', 'core.js'));
+
+// remote/protocol/vectors.json: the example data every side of the protocol is held to (ruling 404; README 8).
+const VECTORS = JSON.parse(readFileSync(join(here, '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
+const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
 
 test('digits', () => {
   assert.equal(C.toArabicDigits('2026'), '٢٠٢٦');
@@ -171,5 +176,24 @@ test('parseCoordinateText is total: odd input gives an answer, never an exceptio
   for (const s of ['', '   ', '%', '%E0%A4%A', 'geo:', 'http://', '????', '\u0000', 'x'.repeat(600), '+', '8FVC0000+', null, undefined, 42]) {
     const r = C.parseCoordinateText(s);
     assert.ok(r && (r.error || (typeof r.lat === 'number' && typeof r.lng === 'number')), JSON.stringify(s));
+  }
+});
+
+// X1 (ruling 442): the page counts an announcement as the wall's config does, in UTF-16 units, so what it lets through is never refused for length.
+test('announcement length: the page counts and clips in UTF-16 units (remote/protocol/vectors.json)', () => {
+  const section = VECTORS.announcement;
+  assert.equal(C.ANNOUNCEMENT_MAX_UNITS, section.maxUtf16Units);
+  assert.ok(section.vectors.length >= 8);
+  for (const v of section.vectors) {
+    const text = expand(v.parts);
+    assert.equal(C.utf16Length(text), v.utf16Units, v.name);
+    assert.equal(Array.from(text).length, v.codePoints, v.name);
+    const clipped = C.clipUtf16(text, C.ANNOUNCEMENT_MAX_UNITS);
+    assert.equal(C.utf16Length(clipped), v.pageClipUnits, v.name);
+    assert.ok(text.startsWith(clipped), v.name);
+    assert.doesNotMatch(clipped, /[\uD800-\uDBFF]$/, v.name + ': no half pair is left');
+    // what the page lets through is exactly what the wall answers ack to (the schema's code-point bound is the outer one)
+    assert.equal(C.utf16Length(clipped) === C.utf16Length(text), v.reply === 'ack', v.name);
+    if (v.reply === 'ack') assert.equal(clipped, text, v.name);
   }
 });

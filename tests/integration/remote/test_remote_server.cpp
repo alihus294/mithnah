@@ -130,6 +130,22 @@ QString codeOf(const QJsonObject& reply) {
 }
 QJsonObject payloadOf(const QJsonObject& reply) { return reply.value(QStringLiteral("payload")).toObject(); }
 
+/// remote/protocol/vectors.json: the example data the page, the mock and this server are all held to (ruling 404).
+QJsonObject protocolVectors() {
+    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"));
+    if (!f.open(QIODevice::ReadOnly)) qFatal("cannot read remote/protocol/vectors.json");
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+/// A vector's `parts` ([[text, repeat], ...]) as the text it stands for.
+QString expandParts(const QJsonArray& parts) {
+    QString out;
+    for (const QJsonValue& part : parts) {
+        const QJsonArray pair = part.toArray();
+        for (int i = 0; i < pair.at(1).toInt(); ++i) out += pair.at(0).toString();
+    }
+    return out;
+}
+
 /// The real disk, with a switch that makes every rename onto `target` fail as a lock or a full disk would.
 class GatedFileOps final : public storage::FileOps {
 public:
@@ -643,6 +659,38 @@ private slots:
         QCOMPARE(payloadOf(coords).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));   // README 4.4: the wall asks first
         QVERIFY(w->server().confirmLocationProposal(w->server().locationProposal()->id).value());
         QCOMPARE(w->config().config().zone, QStringLiteral("Asia/Tehran"));
+        OK_OUTGOING(w);
+    }
+
+    /// X1 (ruling 442): the wall stores an announcement of at most 240 UTF-16 units (QString::size, as the config counts), while the schema counts
+    /// code points. The shared vectors say which texts are acked and which are refused with the field; the numbers in them are checked here
+    /// with Qt's own counting, so the file cannot drift from the device's way of counting.
+    void announcementLengthFollowsTheSharedVectors() {
+        Wall w;
+        const Paired p = pair(w);
+        const QJsonObject section = protocolVectors().value(QStringLiteral("announcement")).toObject();
+        const QJsonArray vectors = section.value(QStringLiteral("vectors")).toArray();
+        QVERIFY(vectors.size() >= 8);
+        const int limit = section.value(QStringLiteral("maxUtf16Units")).toInt();
+        QCOMPARE(limit, 240);
+        for (const QJsonValue& value : vectors) {
+            const QJsonObject v = value.toObject();
+            const QString name = v.value(QStringLiteral("name")).toString();
+            const QString text = expandParts(v.value(QStringLiteral("parts")).toArray());
+            QVERIFY2(text.size() == v.value(QStringLiteral("utf16Units")).toInt(), qPrintable(name));
+            QVERIFY2(text.toUcs4().size() == v.value(QStringLiteral("codePoints")).toInt(), qPrintable(name));
+            w->advance(10000);   // settings' bucket (7.2) and the bad-message window (S12) refill on the wall's clock
+            const QJsonObject reply = p.phone->ask(QStringLiteral("announcement.set"), {{"text", text}, {"enabled", true}});
+            const QString expected = v.value(QStringLiteral("reply")).toString();
+            QVERIFY2(codeOf(reply) == expected, qPrintable(name + QStringLiteral(": ") + codeOf(reply)));
+            if (expected == QLatin1String("ack")) {
+                QCOMPARE(w->config().config().announcementText, text);
+                QVERIFY2(w->config().config().announcementText.size() <= limit, qPrintable(name));
+            } else {
+                QCOMPARE(payloadOf(reply).value(QStringLiteral("field")).toString(), QStringLiteral("text"));
+            }
+        }
+        QVERIFY(p.phone->schemaErrors.isEmpty());
         OK_OUTGOING(w);
     }
 

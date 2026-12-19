@@ -688,7 +688,8 @@
   var annDirty = false;
 
   function updateAnnCount() {
-    $('ann-count').textContent = C.toArabicDigits(C.codePointLength($('ann-text').value)) + ' / ' + C.toArabicDigits(240);
+    // UTF-16 units, as the wall counts them (ruling 442, X1): an emoji is two, so 240 of them would be refused
+    $('ann-count').textContent = C.toArabicDigits(C.utf16Length($('ann-text').value)) + ' / ' + C.toArabicDigits(C.ANNOUNCEMENT_MAX_UNITS);
   }
 
   function renderSettings() {
@@ -717,7 +718,7 @@
   $('ann-text').addEventListener('input', function () {
     annDirty = true;
     var t = $('ann-text');
-    if (C.codePointLength(t.value) > 240) t.value = C.clipCodePoints(t.value, 240);
+    if (C.utf16Length(t.value) > C.ANNOUNCEMENT_MAX_UNITS) t.value = C.clipUtf16(t.value, C.ANNOUNCEMENT_MAX_UNITS);
     updateAnnCount();
   });
   $('ann-enabled').addEventListener('change', function () { annDirty = true; });

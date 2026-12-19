@@ -69,6 +69,25 @@
     return s;
   }
 
+  /**
+   * Length in UTF-16 code units: how the wall's config counts the announcement (core/config kMaxAnnouncement, QString::size) and what
+   * JavaScript's String.length is. The schema's maxLength counts code points, which is the weaker bound for text with emoji (ruling 442, X1).
+   */
+  function utf16Length(s) { return String(s).length; }
+
+  /** Cut to at most max UTF-16 units; a surrogate pair is kept whole or dropped, as core/config's truncated() does. */
+  function clipUtf16(s, max) {
+    s = String(s);
+    if (s.length <= max) return s;
+    var out = s.slice(0, max);
+    var last = out.charCodeAt(out.length - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) out = out.slice(0, -1);
+    return out;
+  }
+
+  /** The announcement bound of the wall, in UTF-16 units (core/config kMaxAnnouncement). */
+  var ANNOUNCEMENT_MAX_UNITS = 240;
+
   /** Letter or number present (the schema needs at least one; server decides the rest). */
   function hasLetterOrDigit(s) {
     return /[A-Za-z0-9ء-يٮ-ە٠-٩۰-۹]/.test(s);
@@ -551,6 +570,9 @@
     sanitizeWallText: sanitizeWallText,
     codePointLength: codePointLength,
     clipCodePoints: clipCodePoints,
+    utf16Length: utf16Length,
+    clipUtf16: clipUtf16,
+    ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
     strictParse: strictParse,

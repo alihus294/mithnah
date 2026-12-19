@@ -5,6 +5,7 @@ This file and `remote-protocol.schema.json` together define the contract between
 - The **schema** (JSON Schema draft 2020-12) defines every message's shape. `$defs/ClientMessage` is phone to wall; `$defs/ServerMessage` is wall to phone.
 - This **README** defines everything a schema cannot: the auth state machine, the limits, the server rules and what each command does.
 - The **examples** in `examples/valid/` and `examples/invalid/` are executable: `cd tools/protocol && npm ci && node validate.mjs` checks them against the schema. It also checks the three tables in this file (wall-only, error codes, mapping).
+- The **vectors** in `vectors.json` (beside `examples/`) are example data for the rules that a schema cannot say alone: what the wall answers (`ack` or the error code and field), not only what the schema accepts. One file, read by every side that applies the rule, so the sides cannot drift (ruling 404): the C++ validator and the real server (`tests/integration/remote`), the phone page's `core.js` and the mock wall (`tests/e2e/unit`), `tools/protocol/validate.mjs` (the schema verdict of each vector) and `tools/ci/test/test_protocol_vectors.py`. Sections today: `announcement` (2.1, 4.1) and `coordinates` (4.1).
 
 Each number below is labelled with its source:
 - **[D]**: fixed by the director, in `docs/rebuild/spec/DIRECTOR-VERDICT.md` or decision 8 of `docs/rebuild/PHASE1-ORDERS.md`.
@@ -59,6 +60,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
   - `announcement.set.text` and `dashboard.announcement.text` use `WallTextOrEmpty`: the empty string (clear the announcement) or `WallText`. A text of spaces only is refused; the phone sends `""` to clear.
   - The schema expresses this with explicit code-point ranges only (no `\s`, `\p{..}`), generated from the table above. The wall's own editors (announcement, device names shown in settings) MUST apply the same rule (`common::isWallText`), so the server never has to emit text it would refuse.
   - Server-originated strings from content (deck titles, city names, `messageAr`) keep the older rule (no C0 controls and no U+007F). See open item 13 for city names.
+  - **Length is counted the way the wall stores the field, and the schema's `maxLength` is the outer bound (ruling 442, X1).** JSON Schema counts code points; the wall's config counts UTF-16 code units (`QString::size`, which is JavaScript's `String.length`) for the announcement: 240 units (`core/config` `kMaxAnnouncement`). Text with emoji or other characters outside the BMP therefore has more units than code points, and `announcement.set` with 240 code points of them passes the schema and is refused by the wall: `invalid_payload` with `field: "text"`, nothing changed. The phone page counts, shows and clips the announcement in UTF-16 units, never splitting a surrogate pair, so what it sends is never refused for length. The device name is stored in code points (`kDeviceNameMaxChars`) and the other limits of the "Strings" row of 7.1 are not stored, so for them the schema's count is the wall's. `vectors.json` section `announcement` holds the boundary cases (`schemaAccepts` against `reply`).
 
 ## 3. Pairing and authentication
 
@@ -202,7 +204,7 @@ Close codes (the server sends no other; no server path sends 1000): 1001 server 
 | `tracker.next` / `.prev` | `ifRev?` | Step: rakah 1..N, then tasbih | `ack` |
 | `tracker.reset` / `.close` | `ifRev?` | Destructive; the phone asks for a two-tap confirm first | `ack` |
 | `tracker.setRakahs` | `rakahs` | Change rakahs without opening | `ack` |
-| `announcement.set` | `text` ≤ 240 code points, `enabled?` | Goes through ConfigStore: validated, undoable, persisted. The server trims surrounding whitespace. Length is counted in Unicode code points, as JSON Schema `maxLength` counts it | `ack` |
+| `announcement.set` | `text` ≤ 240 code points, `enabled?` | Goes through ConfigStore: validated, undoable, persisted. The server trims surrounding whitespace. At most 240 UTF-16 code units after trimming (the wall's bound, 2.1); the schema counts code points, so a text of emoji can pass it and still get `invalid_payload` `field:"text"` | `ack` |
 | `hijri.correction.set` | `delta` -1/0/+1, `forMonth {year, month}` | Correction for the current Hijri month only; it expires at month end [D]. `forMonth.year` is 1356..1500, the years with month data (Phase 3 ruling 10; outside them the calendar is the civil arithmetic, which takes no correction). If `forMonth` is not the current base month: `conflict` | `ack` |
 | `location.searchCities` | `query`, `limit` ≤ 20 | Search the bundled offline city database [D] | `location.cities` |
 | `location.setCity` | `cityId`, `confirmFar?` | Set location and time zone from the city. Farther than 50 km from the current location without `confirmFar:true` gives `confirm_required` with `distanceKm`. It asks, never blocks [D] | `ack` |
@@ -326,7 +328,7 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | Client to server WebSocket message (frame and message) | 8 KiB. Largest schema-valid client message **measured** at 2,995 bytes (`announcement.set` with 240 four-byte code points, all `\u`-escaped, 36-char id). Whitespace padding beyond the cap is simply rejected. Set with `setMaxAllowedIncomingFrameSize/MessageSize` | [P] (0c used 64 KiB) |
 | JSON nesting depth of a client message | 4 levels or fewer (the schema needs 3); deeper gives `bad_envelope` | [P] |
 | Server to client message | 128 KiB or less. **Measured** worst cases of schema-valid messages (compact UTF-8, every string at its maximum with four-byte code points): `library.result` 105,592 bytes, `location.cities` 23,062, `state.snapshot` 18,153, `error` 1,143. A realistic snapshot (`examples/valid/s-state-snapshot.json`) is 1,866 bytes | [P] |
-| Strings | Per schema: announcement 240, device name 40, search 80, deck id 80, message id 36 | Must-keep (240) / [P] |
+| Strings | Per schema, in code points: announcement 240, device name 40, search 80, deck id 80, message id 36. The announcement is also bounded at 240 UTF-16 units by the wall (2.1) | Must-keep (240) / [P] |
 | Library page | 60 items | Old `LIB_PAGE_SIZE` |
 | Paired devices | 8, no expiry by time; a ninth evicts the least recently used | phase 7, decision 6 |
 

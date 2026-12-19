@@ -80,6 +80,9 @@ function buildDecks() {
 const deckRef = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 const pub = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr, review: d.review }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 
+/** core/config kMaxAnnouncement, counted in UTF-16 units. */
+const ANNOUNCEMENT_MAX_UNITS = 240;
+
 /** Decision 6 (phase 7): eight paired phones, no time-based expiry. */
 export const MAX_DEVICES = 8;
 
@@ -439,7 +442,10 @@ export class MockWall {
     const m = r.value;
     if (!validateClient(m)) {
       this.violations.push({ dir: 'client', type: m && m.type, errors: (validateClient.errors || []).map((e) => `${e.instancePath} ${e.message}`).slice(0, 4) });
-      return this._error(c, m && m.id, 'invalid_payload', 'بيانات غير صالحة');
+      // `field` as the real server names it: the member of the payload that breaks the schema, joined with dots (README 6)
+      const bad = (validateClient.errors || []).find((e) => /^\/payload\/[A-Za-z0-9_/-]+$/.test(e.instancePath));
+      const extra = bad ? { field: bad.instancePath.slice('/payload/'.length).replace(/\//g, '.') } : {};
+      return this._error(c, m && m.id, 'invalid_payload', 'بيانات غير صالحة', extra);
     }
     if (m.type.startsWith('auth.')) return this._error(c, m.id, 'already_authenticated', 'الهاتف مرتبط بالفعل');
     this.commands.push({ type: m.type, payload: m.payload });
@@ -585,6 +591,9 @@ export class MockWall {
       },
       'announcement.set'(c, m, p) {
         const text = p.text.trim();
+        // The wall's own bound (core/config kMaxAnnouncement): 240 UTF-16 units, which JavaScript's length is. The schema, counting code points, let
+        // more through; the real server answers invalid_payload with the field (ruling 442, X1; remote/protocol/vectors.json).
+        if (text.length > ANNOUNCEMENT_MAX_UNITS) return T._error(c, m.id, 'invalid_payload', 'القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة.', { field: 'text' });
         T._apply(c, m, 'dashboard', () => { T.announcement = { text, enabled: p.enabled !== undefined ? p.enabled : T.announcement.enabled }; });
       },
       'hijri.correction.set'(c, m, p) {

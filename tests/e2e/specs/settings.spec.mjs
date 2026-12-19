@@ -12,13 +12,31 @@ test('announcement: edit and save, text is cleaned and trimmed, and the wall sto
   await expect(page.locator('#ann-text')).toHaveValue('صلاة الجماعة بعد المغرب بعشر دقائق');
 });
 
-test('announcement: the counter and the 240 limit count code points', async ({ page, wall }) => {
+// X1 (ruling 442): the wall stores 240 UTF-16 units, an emoji is two of them; the page counts and clips the way the wall does
+// (remote/protocol/vectors.json; tests/e2e/unit/core.test.mjs holds the same numbers without a browser).
+test('announcement: the counter and the 240 limit count UTF-16 units, as the wall does', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'set');
   await page.locator('#ann-text').fill('ا'.repeat(250));
   await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
   await page.locator('#ann-text').fill('👍'.repeat(100) + 'ب');
-  await expect(page.locator('#ann-count')).toHaveText('١٠١ / ٢٤٠');
+  await expect(page.locator('#ann-count')).toHaveText('٢٠١ / ٢٤٠');
+  await page.locator('#ann-text').fill('👍'.repeat(150));
+  await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
+  expect(await page.locator('#ann-text').evaluate((el) => el.value.length)).toBe(240);
+  await page.locator('#ann-text').fill('a' + '👍'.repeat(120));   // 241 units: the half pair at the end is dropped, not left
+  await expect(page.locator('#ann-count')).toHaveText('٢٣٩ / ٢٤٠');
+});
+
+test('announcement: a text of exactly 240 units with emoji is saved by the wall', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  const text = 'a' + '👍'.repeat(119) + 'b';
+  await page.locator('#ann-text').fill(text);
+  await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
+  await page.click('#ann-save');
+  await expect(page.locator('#toast')).toContainText('تم حفظ نص الإعلان');
+  await expect.poll(async () => (await wall.state()).announcement.text).toBe(text);
 });
 
 test('announcement: a draft is not overwritten by a wall push, and clearing needs two taps', async ({ page, wall }) => {
