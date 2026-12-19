@@ -206,10 +206,15 @@ test('manual coordinates: the point (0, 0) is not sent, a point on the equator i
   await page.click('#coord-save');
   await expect(page.locator('#toast.err')).toContainText('صفراً');
   expect(sent()).toBe(0);
+  // (0, 36.8219) is on the equator and about 3,000 km from the base city, so the wall asks the 50 km question first (#far-box) and, after the
+  // operator's yes, asks at the screen (#wall-box). Both prove that only the exact point (0, 0) was refused.
   await page.fill('#coord-lng', '36.8219');
   await page.click('#coord-save');
-  await expect(page.locator('#wall-box, #far-box').first()).toBeVisible();
-  if (wall.kind === 'mock') expect(sent()).toBe(1);
+  await expect(page.locator('#far-box')).toBeVisible();
+  await settle(page);
+  await page.click('#far-yes');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  if (wall.kind === 'mock') expect(sent()).toBe(2);   // the question, then the confirmed send
 });
 
 test('manual coordinates: Arabic digits accepted, range checked on the page, far move asks first', async ({ page, wall }) => {
