@@ -1077,7 +1077,7 @@
           "type": "string",
           "$ref": "#/$defs/WallTextOrEmpty",
           "maxLength": 240,
-          "description": "maxLength counts code points, the outer bound. The wall stores at most 240 UTF-16 code units (README 2.1, ruling 442), so a text with emoji can pass here and be refused as invalid_payload field text; the phone page counts in UTF-16 units."
+          "$comment": "Annotation only; no validator enforces it (ruling 558, P1). maxLength counts code points and stays the outer bound: a string of 240 UTF-16 units never has more than 240 code points. The bound of the wall itself is 240 UTF-16 units (core/config kMaxAnnouncement), so a text of emoji can pass this schema and be refused by the server as invalid_payload with field text. The rows that pin it are in remote/protocol/vectors.json, section announcement: 'a, 119 emoji, b: 240 UTF-16 units but 121 code points' (accepted), 'two letters and 119 emoji: exactly 240 units' (accepted), 'a and 120 emoji: 241 units, 121 code points; the schema accepts, the wall refuses', 'two letters and 120 emoji: 242 units' and 'a and 239 emoji: 479 units, 240 code points (the old test row)' (refused by the wall). The phone page counts and clips in UTF-16 units (README 2.1)."
         },
         "enabled": {
           "type": "boolean"

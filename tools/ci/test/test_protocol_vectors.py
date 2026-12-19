@@ -114,6 +114,19 @@ class Coordinates(unittest.TestCase):
         self.assertEqual(payload["then"]["properties"]["lng"], {"not": {"const": 0}})
 
 
+class SchemaAnnotation(unittest.TestCase):
+    """Ruling 558, P1: the announcement bound is annotated in the schema ($comment, enforced by nothing) and the annotation names real vector rows."""
+
+    def test_comment_names_vector_rows(self):
+        with open(SCHEMA, encoding="utf-8") as f:
+            comment = json.load(f)["$defs"]["ClientPayload.announcement.set"]["properties"]["text"]["$comment"]
+        rows = re.findall(r"'([^']+)'", comment)
+        self.assertGreaterEqual(len(rows), 4)
+        names = [v["name"] for v in load()["announcement"]["vectors"]]
+        for row in rows:
+            self.assertTrue(any(n == row or n.startswith(row) for n in names), "the schema names a vector row that does not exist: " + row)
+
+
 class SupportContact(unittest.TestCase):
     """UX-C11: who to call travels in the dashboard; the page's line is the wall's D3 wording."""
 
