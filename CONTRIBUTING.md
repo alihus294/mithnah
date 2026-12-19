@@ -63,8 +63,8 @@ Standard GitHub flow:
 ### What CI checks
 
 `.github/workflows/ci.yml` builds the application for Windows and Linux and runs
-the unit, content, phone-page, installer and acceptance tests. Its header lists
-every job. A pull request needs all of them green.
+the unit, content, phone-page, installer and acceptance tests. A pull
+request needs every job green.
 
 ### Code style
 
