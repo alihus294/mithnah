@@ -78,7 +78,7 @@ QJsonObject prayerJson(const Day& day) {
     }
     out.insert(QStringLiteral("status"), QStringLiteral("ok"));
     out.insert(QStringLiteral("times"), times);
-    const auto next = prayer::nextPrayer(wall::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
+    const auto next = prayer::nextPrayer(config::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
     if (next.ok() && next.value().next && inRange(next.value().next->at)) {
         QJsonObject n = timeJson(*in.zone, next.value().next->at);
         n.insert(QStringLiteral("name"), QLatin1String(nameOf(next.value().next->name)));
