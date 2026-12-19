@@ -598,6 +598,51 @@ private slots:
         QCOMPARE(r.warnings, unsigned(kTimeWarningNone));
     }
 
+    // Ruling 550's question, answered YES: what happens today, not what is wanted. Windows is on +5 in Baghdad (its UTC is right, its wall is 2 hours
+    // ahead); the operator confirms the time while the zone warning is up, so the stamp goes 2 hours ahead. Once somebody fixes the zone the time
+    // is right, and it is called old. OPEN: with the director; whoever changes the rule changes this test.
+    void aStampConfirmedUnderAZoneWarningRaisesAFalseDoubtOnceTheZoneIsFixed() {
+        for (const bool useWindows : {false, true}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+            QVERIFY(!store.lastSeen());   // a reading writes no stamp here ...
+            QVERIFY((useWindows ? ts.useWindowsTime() : ts.acknowledgeClock()).ok());
+            QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 14, 0).ms);   // ... the confirmation does
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, clock.nowUtc().ms);   // right
+            QVERIFY(trustOf(r.warnings) == TimeTrust::Doubt);   // and doubted
+        }
+        // a Windows zone behind the mosque's leaves a stamp in the past: no false Doubt
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.acknowledgeClock().ok());
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+    }
+
+    // The same cause, the worse effect, also as it is today and OPEN: a phone's time confirmed under a zone warning makes a correction that
+    // carries the zone error. With the zone fixed the wall is off by it. Windows ahead: it says so (a true Doubt). Windows behind: it is silent.
+    void aPhoneTimeConfirmedUnderAZoneWarningIsWrongOnceTheZoneIsFixed() {
+        struct Case { int offset; std::int64_t wrongBy; TimeTrust trust; };
+        for (const Case& c : {Case{18000, -2 * common::kMsPerHour, TimeTrust::Doubt}, Case{0, 3 * common::kMsPerHour, TimeTrust::Trusted}}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), c.offset);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);   // right while the zone is wrong
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(common::diffMs(r.utc, clock.nowUtc()), c.wrongBy);
+            QVERIFY(trustOf(r.warnings) == c.trust);
+        }
+    }
+
     void quietWindowIsOneMinuteWhenNotTrusted() {
         for (const bool timedOut : {false, true}) {
             common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);   // Unset: the phone is the only way out without Windows
