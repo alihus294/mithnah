@@ -161,3 +161,20 @@ test('the dashboard carries supportContact in the snapshot and in every push, an
     assert.deepEqual(wall.violations, []);   // the schema requires the field, so a missing one would be a violation
   } finally { await wall.stop(); }
 });
+
+test('time.sync: under 2 minutes is ignored unless the wall\'s time is in doubt; then it asks, or is suppressed in the quiet window (ruling 544)', async () => {
+  const wall = await new MockWall().start();
+  try {
+    const phone = await pair(wall, 'هاتف 1');
+    const sync = async (deltaMs) => (await ask(phone, 'time.sync', { phoneUtcMs: Date.now() + deltaMs })).payload.outcome;
+    assert.equal(await sync(30000), 'ignored');
+    assert.equal(await sync(600000), 'wall_confirm');
+    wall.timeDoubt = true;
+    wall.suppressTime = false;
+    assert.equal(await sync(30000), 'wall_confirm');
+    wall.suppressTime = true;
+    assert.equal(await sync(30000), 'suppressed');
+    phone.ws.close();
+    assert.deepEqual(wall.violations, []);   // the relaxed schema accepts both answers at a small offset
+  } finally { await wall.stop(); }
+});

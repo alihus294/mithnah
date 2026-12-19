@@ -1577,7 +1577,7 @@
             "wall_confirm",
             "suppressed"
           ],
-          "description": "ignored: |offsetMs| < 120000, nothing changes. wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3). Never 'applied': time.sync never changes the clock by itself (ruling 12). suppressed: a proposal was declined or timed out in the last 10 min, so the panel is not shown again (README 4.3)."
+          "description": "ignored: |offsetMs| < 120000, nothing changes (the only outcome that needs the offset to be small; the wall's time is then not in doubt). wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3); it is allowed for any offset, because in Doubt a phone time that agrees within 2 minutes asks too (the panel then asks whether the time shown is right, ruling 544). Never 'applied': time.sync never changes the clock by itself (ruling 12). suppressed: a proposal was declined or timed out a short while ago (10 min, 1 min when the wall's time was not trusted), so the panel is not shown again (README 4.3); any offset, for the same reason. The schema cannot see the wall's state: README 4.3 carries the rule that decides between ignored and wall_confirm under 2 minutes, and a server test pins it."
         }
       },
       "required": [
@@ -1602,36 +1602,6 @@
                 "type": "integer",
                 "exclusiveMinimum": -120000,
                 "exclusiveMaximum": 120000
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "outcome": {
-                "enum": [
-                  "wall_confirm",
-                  "suppressed"
-                ]
-              }
-            },
-            "required": [
-              "outcome"
-            ]
-          },
-          "then": {
-            "properties": {
-              "offsetMs": {
-                "type": "integer",
-                "anyOf": [
-                  {
-                    "maximum": -120000
-                  },
-                  {
-                    "minimum": 120000
-                  }
-                ]
               }
             }
           }

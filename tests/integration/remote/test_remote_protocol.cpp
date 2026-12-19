@@ -304,6 +304,21 @@ private slots:
         for (const ProposalOutcome o : {ProposalOutcome::RejectedBeforeBuild, ProposalOutcome::RejectedOutOfRange}) QVERIFY(!timeSyncReply(o).synced);
     }
 
+    /// Ruling 544: the schema requires a small offset only for `ignored`. `wall_confirm` and `suppressed` are valid at any offset (the wall's time in
+    /// Doubt asks even under 2 minutes); what decides it is the wall's state, which the server test pins.
+    void timeSyncedOffsetsFollowRuling544() {
+        const auto check = [](const char* offset, const char* outcome) {
+            const QByteArray reply = QByteArray("{\"v\":1,\"type\":\"time.synced\",\"id\":\"s1\",\"re\":\"c1\",\"payload\":{\"offsetMs\":") + offset + ",\"outcome\":\"" + outcome + "\"}}";
+            return checkServerMessage(reply).value_or(QStringLiteral("ok"));
+        };
+        for (const char* offset : {"0", "-5", "119999", "-119999", "120000", "-120000", "3600000"}) {
+            QCOMPARE(check(offset, "wall_confirm"), QStringLiteral("ok"));
+            QCOMPARE(check(offset, "suppressed"), QStringLiteral("ok"));
+        }
+        for (const char* offset : {"0", "119999", "-119999"}) QCOMPARE(check(offset, "ignored"), QStringLiteral("ok"));
+        for (const char* offset : {"120000", "-120000", "3600000"}) QVERIFY2(check(offset, "ignored") != QStringLiteral("ok"), offset);
+    }
+
     void schemaCompilerRefusesWhatItDoesNotKnow() {
         QVERIFY(!SchemaValidator::compile("{").ok());
         QVERIFY(!SchemaValidator::compile("{\"$defs\":{\"A\":{\"type\":\"string\",\"contentMediaType\":\"x\"}}}").ok());

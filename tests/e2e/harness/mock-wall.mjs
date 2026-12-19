@@ -633,7 +633,10 @@ export class MockWall {
       'time.sync'(c, m, p) {
         const offsetMs = p.phoneUtcMs - (Date.now() + (T.wallClockOffset || 0));
         T.timeProposals.push(p.phoneUtcMs);
-        const outcome = Math.abs(offsetMs) < 120000 ? 'ignored' : (T.suppressTime ? 'suppressed' : 'wall_confirm');
+        // README 4.3 (ruling 544): under 2 minutes is `ignored` unless the wall's time is in Doubt (`timeDoubt`, a test hook): then it asks (the panel
+        // asks whether the time shown is right) or, in the quiet window, is suppressed like any other proposal.
+        const small = Math.abs(offsetMs) < 120000;
+        const outcome = small && !T.timeDoubt ? 'ignored' : (T.suppressTime ? 'suppressed' : 'wall_confirm');
         T._send(c, 'time.synced', { offsetMs, outcome }, m.id);
       },
       'device.forget'(c, m) {
