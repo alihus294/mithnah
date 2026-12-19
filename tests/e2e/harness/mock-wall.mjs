@@ -124,6 +124,7 @@ export class MockWall {
     this.tracker = { open: false, rakahs: 4, phase: 'rakah', rakah: 1, displayOnly: false, prayer: null };
     this.hijri = { year: 1447, month: 6, day: 20, monthNameAr: 'جمادى الآخرة', calendarNameAr: 'أم القرى', correction: 0, nightOf: false };
     this.announcement = { text: '', enabled: false };
+    this.supportContact = '';    // who to call, as the wall's settings hold it (UX-C11); '' = none registered
     this.clockFormat = '12';
     this.clockWarning = 'none';
     this.prayerStatus = 'ok';
@@ -183,7 +184,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -475,6 +476,7 @@ export class MockWall {
       location: this.location,
       method: { id: 'Jafari', nameAr: 'الجعفري (معهد الجيوفيزياء، قم)' },
       announcement: this.announcement,
+      supportContact: this.supportContact,
       connection: { url: this.url },
     };
   }
@@ -594,6 +596,8 @@ export class MockWall {
         // The wall's own bound (core/config kMaxAnnouncement): 240 UTF-16 units, which JavaScript's length is. The schema, counting code points, let
         // more through; the real server answers invalid_payload with the field (ruling 442, X1; remote/protocol/vectors.json).
         if (text.length > ANNOUNCEMENT_MAX_UNITS) return T._error(c, m.id, 'invalid_payload', 'القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة.', { field: 'text' });
+        // Test hook (UX-C11): `internalNext = true` makes the next announcement.set fail as the wall's catalogue text says an unexpected fault does.
+        if (T.internalNext) { T.internalNext = false; return T._error(c, m.id, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.'); }
         T._apply(c, m, 'dashboard', () => { T.announcement = { text, enabled: p.enabled !== undefined ? p.enabled : T.announcement.enabled }; });
       },
       'hijri.correction.set'(c, m, p) {

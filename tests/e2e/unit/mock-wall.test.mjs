@@ -145,3 +145,19 @@ test('location.setCoords: the point (0, 0) is refused with the field, every othe
     phone.ws.close();
   } finally { await wall.stop(); }
 });
+
+test('the dashboard carries supportContact in the snapshot and in every push, and the mock follows the schema (UX-C11)', async () => {
+  const wall = await new MockWall().start();
+  try {
+    const a = await pair(wall, 'هاتف 1');
+    const snap = a.frames.find((f) => f.type === 'state.snapshot');
+    assert.ok(snap, 'a snapshot follows the pairing');
+    assert.equal(snap.payload.dashboard.supportContact, '');   // none registered
+    wall.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
+    await settle();
+    const push = a.frames.filter((f) => f.type === 'state.dashboard').pop();
+    assert.equal(push.payload.dashboard.supportContact, 'أبو أحمد 0555123456');
+    a.ws.close();
+    assert.deepEqual(wall.violations, []);   // the schema requires the field, so a missing one would be a violation
+  } finally { await wall.stop(); }
+});

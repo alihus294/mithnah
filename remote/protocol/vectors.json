@@ -136,5 +136,63 @@
         "reply": "ack"
       }
     ]
+  },
+  "supportContact": {
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, the line in `none`. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing.",
+    "codesThatPointToSupport": [
+      "internal"
+    ],
+    "none": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "dashboard": [
+      {
+        "name": "no contact registered",
+        "config": "",
+        "dashboard": ""
+      },
+      {
+        "name": "a number",
+        "config": "0555123456",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "surrounding spaces are not sent",
+        "config": "  0555123456 ",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "a name and a number",
+        "config": "Office 0555123456",
+        "dashboard": "Office 0555123456"
+      },
+      {
+        "name": "200 letters, the config's bound",
+        "parts": [["م", 200]],
+        "dashboard": {
+          "parts": [["م", 200]]
+        }
+      }
+    ],
+    "lines": [
+      {
+        "name": "no contact registered",
+        "contact": "",
+        "line": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "a number",
+        "contact": "0555123456",
+        "line": "للمساعدة اتصل بالدعم: ⁦٠٥٥٥١٢٣٤٥٦⁩"
+      },
+      {
+        "name": "a name and a number",
+        "contact": "Office 0555123456",
+        "line": "للمساعدة اتصل بالدعم: ⁦Office ٠٥٥٥١٢٣٤٥٦⁩"
+      },
+      {
+        "name": "whitespace only (the page is defensive; the wall trims it away)",
+        "contact": "   ",
+        "line": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      }
+    ]
   }
 }

@@ -272,6 +272,11 @@
     var p = m.payload;
     var t = p.messageAr || 'حدث خطأ';
     if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (' + C.formatRetry(p.retryAfterSec) + ')';
+    // UX-C11: a message that says "call support" also says whom (the contact the wall's settings hold, from the dashboard)
+    if (C.pointsToSupport(p.code)) {
+      var who = C.supportLine(data.dashboard ? data.dashboard.supportContact : undefined);
+      if (who) t += '\n' + who;
+    }
     return t;
   }
 
@@ -700,6 +705,7 @@
     $('set-method').textContent = d.method.nameAr;
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
+    $('set-support').textContent = d.supportContact ? C.toArabicDigits(d.supportContact) : 'لم يُكتب بعد';
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;

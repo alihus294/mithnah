@@ -19,6 +19,7 @@ READERS = [
     "tests/e2e/unit/core.test.mjs",                        # the phone page's core.js
     "tests/e2e/unit/mock-wall.test.mjs",                   # the strict mock wall
     "tools/protocol/validate.mjs",                         # ajv on the schema
+    "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
 ]
 
 
@@ -54,8 +55,10 @@ class Shape(unittest.TestCase):
             if name in ("schema", "note"):
                 continue
             self.assertTrue(section["rule"].strip(), name)
-            names = [v["name"] for v in section["vectors"]]
-            self.assertEqual(len(names), len(set(names)), name + ": vector names must be unique")
+            for key in ("vectors", "dashboard", "lines"):   # the lists of a section (supportContact has three)
+                if key in section:
+                    names = [v["name"] for v in section[key]]
+                    self.assertEqual(len(names), len(set(names)), name + "." + key + ": vector names must be unique")
 
 
 class Announcement(unittest.TestCase):
@@ -109,6 +112,50 @@ class Coordinates(unittest.TestCase):
             payload = json.load(f)["$defs"]["ClientPayload.location.setCoords"]
         self.assertEqual(payload["if"]["properties"]["lat"], {"const": 0})
         self.assertEqual(payload["then"]["properties"]["lng"], {"not": {"const": 0}})
+
+
+class SupportContact(unittest.TestCase):
+    """UX-C11: who to call travels in the dashboard; the page's line is the wall's D3 wording."""
+
+    def test_lines_follow_the_wall_wording(self):
+        s = load()["supportContact"]
+        with open(os.path.join(ROOT, "app", "shell", "strings_ar.cpp"), encoding="utf-8") as f:
+            strings = f.read()
+        self.assertIn("للمساعدة اتصل بالدعم: ", strings)           # the wall's own line (D3); the page repeats its first half
+        eastern = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+        for v in s["lines"]:
+            c = v["contact"].strip()
+            if c:
+                self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: \u2066" + c.translate(eastern) + "\u2069", v["name"])
+            else:
+                self.assertEqual(v["line"], s["none"], v["name"])
+        self.assertTrue(any(v["contact"] == "" for v in s["lines"]))
+        self.assertTrue(any(v["contact"].strip() == "" and v["contact"] for v in s["lines"]))   # whitespace only counts as none
+
+    def test_dashboard_cases(self):
+        s = load()["supportContact"]
+        for v in s["dashboard"]:
+            config = expand(v["parts"]) if "parts" in v else v["config"]
+            wire = v["dashboard"]
+            wire = expand(wire["parts"]) if isinstance(wire, dict) else wire
+            self.assertEqual(wire, config.strip()[:200], v["name"])
+            self.assertLessEqual(utf16_units(wire), 200, v["name"])
+
+    def test_codes_are_catalogue_messages_that_say_support(self):
+        s = load()["supportContact"]
+        with open(os.path.join(ROOT, "remote", "server", "protocol.cpp"), encoding="utf-8") as f:
+            source = f.read()
+        found = sorted(re.findall(r'\{ErrorCode::\w+, "(\w+)", "[^"]*الدعم[^"]*"\}', source))
+        self.assertEqual(found, sorted(s["codesThatPointToSupport"]))
+
+    def test_every_dashboard_example_has_the_field(self):
+        for sub in ("valid", "invalid"):
+            folder = os.path.join(ROOT, "remote", "protocol", "examples", sub)
+            for name in os.listdir(folder):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                if '"eventsToday"' in text and name != "server-dashboard-no-support-contact.json":
+                    self.assertIn('"supportContact"', text, name)
 
 
 class Readers(unittest.TestCase):

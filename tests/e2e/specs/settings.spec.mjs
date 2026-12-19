@@ -39,6 +39,27 @@ test('announcement: a text of exactly 240 units with emoji is saved by the wall'
   await expect.poll(async () => (await wall.state()).announcement.text).toBe(text);
 });
 
+// UX-C11 (ruling 414 Q4b, 442): "call support" on the phone says whom, from the wall's settings; with none written it says that, truthfully.
+test('an internal error that says to call support names the contact the wall holds, or says none is written', async ({ page, wall }) => {
+  test.skip(wall.kind !== 'mock', 'needs the mock wall to force the fault');
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  await expect(page.locator('#set-support')).toHaveText('لم يُكتب بعد');
+  await page.locator('#ann-text').fill('إعلان');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
+  await expect(page.locator('#toast.err')).toContainText('لم يُكتب رقم أو اسم للدعم بعد');
+  await settle(page);
+  wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
+  await expect(page.locator('#set-support')).toHaveText('أبو أحمد ٠٥٥٥١٢٣٤٥٦');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+  await expect(page.locator('#toast.err')).toContainText('٠٥٥٥١٢٣٤٥٦');
+  await expect(page.locator('#toast.err')).not.toContainText('لم يُكتب');
+});
+
 test('announcement: a draft is not overwritten by a wall push, and clearing needs two taps', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'set');

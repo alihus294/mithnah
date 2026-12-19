@@ -204,3 +204,16 @@ test('coordinates: the page proposes every point of the shared vectors except (0
   assert.ok(section.vectors.length >= 5);
   for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
 });
+
+// UX-C11 (ruling 414 Q4b, 442): where a message says to call support the page adds whom, from the dashboard's supportContact.
+test('support contact: the page names the same codes and builds the same lines as remote/protocol/vectors.json', () => {
+  const s = VECTORS.supportContact;
+  assert.deepEqual([...C.SUPPORT_CODES].sort(), [...s.codesThatPointToSupport].sort());
+  for (const code of s.codesThatPointToSupport) assert.equal(C.pointsToSupport(code), true, code);
+  for (const code of ['busy', 'rate_limited', 'invalid_payload', 'unauthorized']) assert.equal(C.pointsToSupport(code), false, code);
+  for (const l of s.lines) assert.equal(C.supportLine(l.contact), l.line, l.name);
+  assert.equal(C.supportLine(undefined), '');   // the dashboard is not known yet: say nothing rather than something untrue
+  assert.equal(C.supportLine(null), '');
+  assert.ok(C.supportLine('0555123456').includes('\u2066\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u2069'));   // Eastern Arabic digits inside an LTR isolate
+  for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
+});

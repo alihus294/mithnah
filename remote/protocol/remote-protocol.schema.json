@@ -726,6 +726,12 @@
             "enabled"
           ]
         },
+        "supportContact": {
+          "type": "string",
+          "$ref": "#/$defs/WallTextOrEmpty",
+          "maxLength": 200,
+          "description": "Who to call, as the operator wrote it in the wall's settings (core/config supportContact, at most 200 UTF-16 units): a number or a name, or the empty string when none is registered. The phone page shows it where a message says to call support (UX-C11, ruling 414 Q4b, README 4.2)."
+        },
         "connection": {
           "type": "object",
           "additionalProperties": false,
@@ -755,6 +761,7 @@
         "location",
         "method",
         "announcement",
+        "supportContact",
         "connection"
       ]
     },

@@ -467,6 +467,32 @@ private slots:
         }
     }
 
+    /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the
+    /// wire cuts text, the empty string when none is set; the cases are remote/protocol/vectors.json, which the page and the mock read too.
+    void theDashboardCarriesTheSupportContact() {
+        const QJsonArray cases = QJsonDocument::fromJson(readAll(QStringLiteral(MITHNAH_SOURCE_DIR "/remote/protocol/vectors.json"))).object()
+                                     .value(QStringLiteral("supportContact")).toObject().value(QStringLiteral("dashboard")).toArray();
+        QVERIFY(cases.size() >= 4);
+        const wall::WallData noData;
+        for (const QJsonValue& value : cases) {
+            const QJsonObject v = value.toObject();
+            const auto text = [](const QJsonValue& x) {
+                if (x.isString()) return x.toString();
+                QString out;
+                for (const QJsonValue& part : x.toObject().value(QStringLiteral("parts")).toArray()) out += part.toArray().at(0).toString().repeated(part.toArray().at(1).toInt());
+                return out;
+            };
+            config::Config c = config::defaultConfig();
+            c.supportContact = v.contains(QStringLiteral("parts")) ? text(QJsonObject{{"parts", v.value(QStringLiteral("parts"))}}) : v.value(QStringLiteral("config")).toString();
+            DashboardInputs in;
+            in.config = &c;
+            in.data = &noData;
+            const QJsonObject d = phoneDashboard(in);
+            QVERIFY2(d.contains(QStringLiteral("supportContact")), qPrintable(v.value(QStringLiteral("name")).toString()));
+            QCOMPARE(d.value(QStringLiteral("supportContact")).toString(), text(v.value(QStringLiteral("dashboard"))));
+        }
+    }
+
     /// Ruling 112 (decision 3): the four removed toggles are nowhere in what the phone gets or in the page's settings.
     void theRemovedTogglesAreNotOnThePhone() {
         QTemporaryDir data;

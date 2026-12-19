@@ -89,6 +89,24 @@
   var ANNOUNCEMENT_MAX_UNITS = 240;
 
   /**
+   * UX-C11 (ruling 414 Q4b, 442): the error codes whose messageAr says to call support (remote/protocol/vectors.json `supportContact`; the C++ test
+   * proves the list against the server's messages). Today only `internal`.
+   */
+  var SUPPORT_CODES = ['internal'];
+  function pointsToSupport(code) { return SUPPORT_CODES.indexOf(code) >= 0; }
+
+  /**
+   * The line that says whom to call, from `dashboard.supportContact`: the wall's D3 wording with the contact's digits in Eastern Arabic inside an
+   * LTR isolate; with none registered (the empty string) the line says so, in words true on the phone. Not yet known (no dashboard): no line.
+   */
+  function supportLine(contact) {
+    if (typeof contact !== 'string') return '';
+    var c = contact.replace(/^\s+|\s+$/g, '');
+    if (!c) return 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
+    return 'للمساعدة اتصل بالدعم: \u2066' + toArabicDigits(c) + '\u2069';
+  }
+
+  /**
    * A point the wall can keep: (0, 0) is never a mosque (core/config validLatLng), so the schema refuses a phone that proposes it
    * (ruling 442, X2). Range checks stay with the caller.
    */
@@ -580,6 +598,9 @@
     clipUtf16: clipUtf16,
     ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
     isProposablePoint: isProposablePoint,
+    pointsToSupport: pointsToSupport,
+    supportLine: supportLine,
+    SUPPORT_CODES: SUPPORT_CODES,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
     strictParse: strictParse,

@@ -248,6 +248,24 @@ private slots:
         QCOMPARE(QSet<QString>(mine.begin(), mine.end()), QSet<QString>(wire.begin(), wire.end()));
     }
 
+    /// UX-C11 (rulings 414 Q4b, 442): the page adds the support contact to every message that says to call support, and it knows which those
+    /// are from vectors.json. This is the proof that the list is the server's: a messageAr that starts or stops saying «الدعم» fails here until the
+    /// vector list (and with it the page's `SUPPORT_CODES`) is changed in the same commit.
+    void theMessagesThatPointToSupportAreTheVectorsList() {
+        const QJsonArray listed = protocolVectors().value(QStringLiteral("supportContact")).toObject().value(QStringLiteral("codesThatPointToSupport")).toArray();
+        QSet<QString> expected;
+        for (const QJsonValue& v : listed) expected.insert(v.toString());
+        QVERIFY(!expected.isEmpty());
+        QSet<QString> mine;
+        for (int i = 0; i < kErrorCodeCount; ++i) {
+            const auto code = static_cast<ErrorCode>(i);
+            if (messageAr(code).contains(QStringLiteral("الدعم"))) mine.insert(QString::fromLatin1(codeName(code)));
+        }
+        QCOMPARE(mine, expected);
+        // a reason replaces the code's text (README section 6): none of those may point to support, the page would not add the contact to it
+        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
+    }
+
     /// S11: the dispatch table plus the two auth types are exactly $defs/ClientType.
     void dispatchTableMatchesTheSchema() {
         QStringList mine = RemoteServer::dispatchedTypes();

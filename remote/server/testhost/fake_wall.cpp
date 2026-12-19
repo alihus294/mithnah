@@ -206,6 +206,7 @@ QJsonObject FakeWall::dashboard() const {
                                                      {QStringLiteral("cityId"), isCity ? QJsonValue(city->id) : QJsonValue(QJsonValue::Null)}});
     d.insert(QStringLiteral("method"), QJsonObject{{QStringLiteral("id"), c.method}, {QStringLiteral("nameAr"), QStringLiteral("الجعفري")}});
     d.insert(QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}});
+    d.insert(QStringLiteral("supportContact"), remote::wireText(c.supportContact.trimmed(), 200));
     return d;
 }
 
