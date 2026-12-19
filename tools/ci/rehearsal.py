@@ -64,9 +64,6 @@ WALL_RAN = ("success", "failure", "cancelled")  # steps.wall.outcome when the wa
 SEMVER = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 BASES = ("previous", "two-back")                # the matrix of rehearsal.yml: one wall per base (Plan 5)
 EXPECT = {"previous": "delta", "two-back": "full"}
-# Q5c (director ruling 415): the one-job workflow wrote rehearsal-<tag>-ok without the base. That old name is honoured only for this literal tag and only in
-# the previous job (its wall was v1.0.1 over v1.0.0). LEGACY: deleted in the first commit after v1.0.2 is published, with its branch in marker_names and its tests.
-LEGACY_MARKER_TAG = "v1.0.1"                    # deleted in the first commit after v1.0.2 is published
 
 
 # ---------------------------------------------------------------------------------------------------------------- versions and the plan
@@ -135,14 +132,11 @@ def delta_name(prev_version, version):
 
 def marker_names(tag, base_tag, base):
     """[(artifact name, ok | failed)]: the marker names of `tag` rehearsed from `base_tag` in the job `base`. Empty when either is no vX.Y.Z tag (nothing is
-    looked up then). The previous job of the literal tag LEGACY_MARKER_TAG also honours the one-job workflow's rehearsal-<tag>-ok (Q5c)."""
+    looked up then)."""
     _job(base)
     if not semver(tag) or not semver(base_tag):
         return []
-    names = [("rehearsal-%s-from-%s-ok" % (tag, base_tag), "ok"), ("rehearsal-%s-from-%s-failed" % (tag, base_tag), "failed")]
-    if base == "previous" and tag == LEGACY_MARKER_TAG:          # LEGACY (Q5c): deleted in the first commit after v1.0.2 is published
-        names.append(("rehearsal-%s-ok" % tag, "ok"))
-    return names
+    return [("rehearsal-%s-from-%s-ok" % (tag, base_tag), "ok"), ("rehearsal-%s-from-%s-failed" % (tag, base_tag), "failed")]
 
 
 def names_for(releases, latest_tag, base):
