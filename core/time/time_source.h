@@ -20,6 +20,11 @@
 //   Trusted  none                                       the only state that may be called confirmed, and the only one that moves the last-seen stamp.
 // What a phone sees of it: in Doubt a phone time within 2 minutes is not "ignored" but asks at the wall (TimeProposal::ackOnly; on the wire
 // "wall_confirm"), and after a decline or timeout the wall stays quiet for 1 minute instead of 10 unless the reading was Trusted.
+//
+// The timers of a proposal (ruling 554). This file owns their lengths, kProposalLifetimeMs, kDeclineQuietMs and kDeclineQuietUntrustedMs: whoever
+// needs one (remote/server) takes it from here and never writes the number again. They run on Clock::monotonicMs(), never on the OS clock, which is
+// the thing being corrected: setting Windows forward or back neither ends nor prolongs them. A confirmed proposal sets the wall to the phone's
+// time plus the time that has passed since (what the panel shows), wherever Windows' clock went meanwhile.
 // QtCore-free logic; the clock and the store are injected. Namespace mithnah::time.
 #pragma once
 
@@ -188,8 +193,9 @@ public:
     /// proposal replaces a pending one that is still within its 60 s; a pending one older than that timed out (a decline at
     /// receipt + 60 s) and opens the quiet window, so the app need not call discardProposal on timeout for the window to hold.
     TimeProposal proposeFromPhone(common::UtcMs phoneUtc);
-    /// The wall confirmed the pending proposal `id` (key press at the wall): the phone's time, or for an ackOnly one the time shown. Errors: "time.no_pending_proposal",
-    /// "time.proposal_mismatch", "time.proposal_expired", or the store's error (then nothing changes).
+    /// The wall confirmed the pending proposal `id` (key press at the wall): the phone's time plus the time passed since, or for an ackOnly one the
+    /// time shown. Errors: "time.no_pending_proposal", "time.proposal_mismatch", "time.proposal_expired" (older than 60 s, or ackOnly and the
+    /// time shown has moved 2 minutes or more away from the phone's: the question no longer holds; a decline), or the store's (nothing changes).
     common::Status confirmProposal(std::uint64_t id);
     /// The wall declined the pending proposal (Esc / cancel / panel timeout). For 10 minutes (inclusive; 1 minute when
     /// the reading is not Trusted at the decline) every proposal that would ask at the wall, for any time and from any device, is answered
@@ -226,17 +232,16 @@ private:
 
     struct Pending {
         std::uint64_t id = 0;
-        std::int64_t deltaMs = 0;
-        std::int64_t correctionAtProposal = 0;
-        common::UtcMs receivedOsUtc;  // the OS clock's own UTC when the proposal arrived (expiry)
+        common::UtcMs phoneUtc;       // the phone's time when the proposal arrived
+        std::int64_t receivedMs = 0;  // Clock::monotonicMs() then
         bool ackOnly = false;
     };
 
     struct Declined {
-        common::UtcMs atOsUtc;  // the OS clock's own UTC at the decline (or at the timeout)
+        std::int64_t atMs = 0;  // Clock::monotonicMs() at the decline (or at the timeout)
         bool trusted = true;    // the reading when the decline (or the timeout) was noticed
     };
-    void decline(common::UtcMs osUtcAt, const TimeReading& now);
+    void decline(std::int64_t atMs, const TimeReading& now);
 
     const common::Clock& clock_;
     Zone zone_;

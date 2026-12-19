@@ -675,6 +675,63 @@ private slots:
         QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
     }
 
+    // Ruling 554: the timers of a proposal run on the monotonic clock. Somebody sets Windows' clock back or forward: they end on time.
+    void theQuietWindowEndsOnTimeWhateverHappensToWindowsClock() {
+        for (const std::int64_t step : {-common::kMsPerDay, -5 * common::kMsPerMinute, 5 * common::kMsPerMinute, common::kMsPerDay}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const auto ask = [&] { return int(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 3 * common::kMsPerHour)).outcome); };
+            QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
+            ts.discardProposal();
+            clock.setUtc(common::plusMs(clock.nowUtc(), step));
+            clock.advanceMs(1);
+            QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+            clock.advanceMs(TimeSource::kDeclineQuietMs - 1);
+            QCOMPARE(ask(), int(ProposalOutcome::Suppressed));
+            clock.advanceMs(1);
+            QCOMPARE(ask(), int(ProposalOutcome::NeedsConfirmation));
+        }
+    }
+
+    void theSixtySecondsEndOnTimeWhateverHappensToWindowsClock() {
+        for (const std::int64_t step : {-common::kMsPerDay, -30 * common::kMsPerSecond, 30 * common::kMsPerSecond, common::kMsPerDay}) {
+            for (const bool late : {false, true}) {
+                common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+                MemoryTimeStore store;
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const common::UtcMs phone = at(2027, 3, 1, 15, 0);
+                const TimeProposal p = ts.proposeFromPhone(phone);
+                clock.setUtc(common::plusMs(clock.nowUtc(), step));
+                clock.advanceMs(TimeSource::kProposalLifetimeMs + (late ? 1 : 0));
+                const common::Status s = ts.confirmProposal(p.id);
+                QCOMPARE(s.ok(), !late);
+                if (late) {
+                    QCOMPARE(QString::fromStdString(s.error().code), QStringLiteral("time.proposal_expired"));
+                    continue;
+                }
+                // what was confirmed is the phone's time, not the phone's time plus the step
+                QCOMPARE(ts.read().utc.ms, phone.ms + TimeSource::kProposalLifetimeMs);
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+            }
+        }
+    }
+
+    void anAckOnlyQuestionDoesNotOutliveTheTimeItWasAbout() {
+        // The phone agreed with 12:00; then Windows was set an hour on. «نعم» to the old question must not confirm 13:00.
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+        QVERIFY(p.ackOnly);
+        clock.setUtc(at(2027, 3, 1, 13, 0));
+        QCOMPARE(QString::fromStdString(ts.confirmProposal(p.id).error().code), QStringLiteral("time.proposal_expired"));
+        QVERIFY(!ts.hasPendingProposal());
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+        QCOMPARE(store.lastSeen()->ms, at(2027, 6, 1, 0, 0).ms);
+    }
+
     void corruptStoreValuesAreIgnored() {
         // A corrupt persisted file must not overflow the arithmetic or shift the time (sanitizer build).
         class CorruptStore final : public TimeStore {
