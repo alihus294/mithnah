@@ -133,3 +133,18 @@ test('a token the wall no longer knows sends the phone back to pairing, with no 
     expect(wall.mock.frames.length).toBe(before);
   }
 });
+
+// Ruling 558, P2: before pairing is done there is no dashboard, so no contact. The one pre-auth message that says to call support gets the card's line only,
+// never a promise of a contact (and never the "none written" line, which would be untrue when we simply do not know).
+test('an internal error on the pairing screen says to call support and then whom, without promising a contact', async ({ page, wall }) => {
+  requireMock(test);
+  wall.mock.internalOnPair = true;
+  const { code } = await wall.openPairing();
+  await page.goto(wall.url);
+  await page.fill('#pair-code', code);
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status.err')).toContainText('فاتصل بالدعم');
+  await expect(page.locator('#pair-status.err')).toContainText('اتصل بمن ثبّت الجهاز.');
+  await expect(page.locator('#pair-status')).not.toContainText('لم يُكتب');
+  await expect(page.locator('#pair-status')).not.toContainText('للمساعدة اتصل بالدعم:');
+});

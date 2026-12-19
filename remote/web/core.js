@@ -95,14 +95,22 @@
   var SUPPORT_CODES = ['internal'];
   function pointsToSupport(code) { return SUPPORT_CODES.indexOf(code) >= 0; }
 
+  /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md), so the phone and the paper in the operator's hand say the same (ruling 559). */
+  var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت الجهاز.';
+  /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
+  var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
+
   /**
-   * The line that says whom to call, from `dashboard.supportContact`: the wall's D3 wording with the contact's digits in Eastern Arabic inside an
-   * LTR isolate; with none registered (the empty string) the line says so, in words true on the phone. Not yet known (no dashboard): no line.
+   * What follows a message that says to call support, from `dashboard.supportContact` (ruling 559; lines are separated by "\n"):
+   *   a contact written: the wall's D3 wording with the digits in Eastern Arabic inside an LTR isolate;
+   *   none written (the empty string): «اتصل بمن ثبّت الجهاز.» and, muted, the detail line;
+   *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
+   *   promises a contact the page cannot show.
    */
   function supportLine(contact) {
-    if (typeof contact !== 'string') return '';
+    if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
     var c = contact.replace(/^\s+|\s+$/g, '');
-    if (!c) return 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
+    if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
     return 'للمساعدة اتصل بالدعم: \u2066' + toArabicDigits(c) + '\u2069';
   }
 
@@ -600,6 +608,8 @@
     isProposablePoint: isProposablePoint,
     pointsToSupport: pointsToSupport,
     supportLine: supportLine,
+    SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
+    SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
     SUPPORT_CODES: SUPPORT_CODES,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,

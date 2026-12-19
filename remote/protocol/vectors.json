@@ -138,11 +138,13 @@
     ]
   },
   "supportContact": {
-    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, the line in `none`. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing.",
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing.",
     "codesThatPointToSupport": [
       "internal"
     ],
-    "none": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "noneLine": "اتصل بمن ثبّت الجهاز.",
+    "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "preAuth": "Nothing before authentication carries the contact (ruling 558, P2). The one message that can reach the phone before it (auth.pair or auth.resume answered `internal`, shown on the pairing screen) says to call support; the page then adds only noneLine, which is true and promises no contact. `lines` row with a null contact is that case.",
     "dashboard": [
       {
         "name": "no contact registered",
@@ -176,7 +178,7 @@
       {
         "name": "no contact registered",
         "contact": "",
-        "line": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت الجهاز.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
       },
       {
         "name": "a number",
@@ -191,7 +193,12 @@
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",
         "contact": "   ",
-        "line": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت الجهاز.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "not known yet (no dashboard: before pairing is done)",
+        "contact": null,
+        "line": "اتصل بمن ثبّت الجهاز."
       }
     ]
   }

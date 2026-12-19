@@ -136,14 +136,21 @@ class SupportContact(unittest.TestCase):
             strings = f.read()
         self.assertIn("للمساعدة اتصل بالدعم: ", strings)           # the wall's own line (D3); the page repeats its first half
         eastern = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+        self.assertEqual(s["noneLine"], "اتصل بمن ثبّت الجهاز.")   # the card's sentence (ruling 559), CARD-AR.md
+        with open(os.path.join(ROOT, "docs", "CARD-AR.md"), encoding="utf-8") as f:
+            self.assertIn("ثبّت", f.read())
         for v in s["lines"]:
+            if v["contact"] is None:                      # not known (before the dashboard): the first line only, no promise of a contact
+                self.assertEqual(v["line"], s["noneLine"], v["name"])
+                continue
             c = v["contact"].strip()
             if c:
                 self.assertEqual(v["line"], "للمساعدة اتصل بالدعم: \u2066" + c.translate(eastern) + "\u2069", v["name"])
             else:
-                self.assertEqual(v["line"], s["none"], v["name"])
+                self.assertEqual(v["line"], s["noneLine"] + "\n" + s["noneDetail"], v["name"])
         self.assertTrue(any(v["contact"] == "" for v in s["lines"]))
-        self.assertTrue(any(v["contact"].strip() == "" and v["contact"] for v in s["lines"]))   # whitespace only counts as none
+        self.assertTrue(any(v["contact"] is None for v in s["lines"]))
+        self.assertTrue(any(v["contact"] and v["contact"].strip() == "" for v in s["lines"]))   # whitespace only counts as none
 
     def test_dashboard_cases(self):
         s = load()["supportContact"]

@@ -49,7 +49,8 @@ test('an internal error that says to call support names the contact the wall hol
   wall.mock.internalNext = true;
   await page.click('#ann-save');
   await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
-  await expect(page.locator('#toast.err')).toContainText('لم يُكتب رقم أو اسم للدعم بعد');
+  await expect(page.locator('#toast.err')).toContainText('اتصل بمن ثبّت الجهاز.');                  // ruling 559, line 1: the card's sentence
+  await expect(page.locator('#toast.err .muted')).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
   await settle(page);
   wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
   await expect(page.locator('#set-support')).toHaveText('أبو أحمد ٠٥٥٥١٢٣٤٥٦');

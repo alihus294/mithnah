@@ -48,10 +48,22 @@
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
+  /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
+  function fillLines(el, text) {
+    var lines = String(text).split('\n');
+    if (lines.length === 1) { el.textContent = text; return; }
+    el.textContent = '';
+    for (var i = 0; i < lines.length; i++) {
+      var d = document.createElement('div');
+      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted';
+      d.textContent = lines[i];
+      el.appendChild(d);
+    }
+  }
   function toast(text, isErr) {
     var t = $('toast');
     toastHeld = false;
-    t.textContent = text;
+    fillLines(t, text);
     t.className = 'toast show' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
@@ -83,7 +95,7 @@
 
   function pairStatus(text, isErr) {
     var s = $('pair-status');
-    s.textContent = text;
+    fillLines(s, text);
     s.className = 'status' + (isErr ? ' err' : '');
   }
 
@@ -398,6 +410,8 @@
 
   function onPairError(p) {
     var t = p.messageAr || 'تعذّر الربط';
+    // Before pairing is done there is no dashboard, so no contact: a message that says to call support gets only the card's line (ruling 558, P2)
+    if (C.pointsToSupport(p.code)) t += '\n' + C.supportLine(undefined);
     if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
       t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
     }

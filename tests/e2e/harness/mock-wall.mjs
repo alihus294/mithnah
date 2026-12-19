@@ -389,6 +389,8 @@ export class MockWall {
 
   _pair(c, m) {
     const p = this.pairing, pl = m.payload;
+    // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists.
+    if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
     if (!p) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
     if (pl.method === 'qr') {
       const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
