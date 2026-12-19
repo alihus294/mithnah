@@ -104,7 +104,7 @@ Status: open for every row except the four closed with a reason (UX-D18, UX-B14,
 
 The director ruled on the earlier judgement list. Nothing is left open on that list.
 
-- UX-C4, UX-C8, UX-C11, UX-C12: 1.0.2, in the phone batch. Each must be size S (all four are S in the audit), or it moves to 1.0.3. UX-C12 follows UX-D2's rule: an error stays long enough to read, or until tapped.
+- UX-C4, UX-C8, UX-C11, UX-C12: 1.0.2, in the phone batch (none of the four shipped in 1.0.2; see the rows). Each must be size S (all four are S in the audit), or it moves to 1.0.3. UX-C12 follows UX-D2's rule: an error stays long enough to read, or until tapped.
 - UX-A15, UX-C6: D0. UX-C6 is a conditional guide line («قد يظهر على بعض هواتف أندرويد ...»), marked unverified and placed on the owner's real-device list.
 - UX-D25: 1.0.3. Words are drawn into the splash image at build time; the launcher shapes no text.
 - UX-D18: closed, no change. The code is read to a supporter and searched in Latin logs and the catalogue. The card says «اقرأ الرقم كما هو».
