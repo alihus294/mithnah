@@ -165,6 +165,7 @@ const Entry kTable[] = {
     {Str::UpdReadyHeld, "التحديث %1 جاهز، لكنه لا يُثبَّت وحده"},
     {Str::UpdHeldUnset, "وقت الجهاز غير مضبوط. اضبطه من «الوقت»، أو اضغط الزر أدناه في غير وقت الصلاة"},
     {Str::UpdHeldLost, "الوقت المعروض الآن لا يبقى بعد إعادة التشغيل. صحّح التاريخ والوقت في ويندوز، أو اضغط الزر أدناه ثم اضبط الوقت من جديد"},
+    {Str::UpdHeldAutoOff, "«%1» %2. اضغط الزر أدناه لتثبيته."},   // the switch's own label and the word it shows
     {Str::UpdFailed, "تعذّر فحص التحديث"},
     {Str::UpdCheckNow, "افحص الآن"},
     {Str::UpdInstallNow, "تثبيت التحديث الآن"},

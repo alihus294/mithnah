@@ -392,6 +392,9 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
     updates_->start();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
+    connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
+        if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
+    });
     connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);

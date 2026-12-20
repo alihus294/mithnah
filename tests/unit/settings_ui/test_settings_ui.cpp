@@ -1067,8 +1067,10 @@ private slots:
             QVERIFY(line);
             QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
         }
-        // R9: the clock keeps it from going by itself: both lines say so, above a button that still works. Before: "installs in a quiet moment".
-        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart}) {
+        // R9, ruling 716: the clock, or the switch above, keeps it from going by itself: both lines say so, above a button that still
+        // works. Before: "installs in a quiet moment".
+        const QString autoOff = QStringLiteral("«%1» %2. اضغط الزر أدناه لتثبيته.").arg(str(Str::UpdAuto), str(Str::Off));
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart, UpdateStatus::Wait::AutoOff}) {
             fake.st.wait = wait;
             fake.set(UpdateStatus::Phase::Ready);
             const Row* status = rowOf(QStringLiteral("update.status"));   // findRow keeps one row: read each before the next
@@ -1076,7 +1078,7 @@ private slots:
             QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
             const Row* line = rowOf(QStringLiteral("update.wait"));
             QVERIFY(line);
-            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            QCOMPARE(line->hint, wait == UpdateStatus::Wait::AutoOff ? autoOff : str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
             const Row* button = rowOf(QStringLiteral("update.install"));
             QVERIFY(button && button->enabled);
             QCOMPARE(button->label, str(Str::UpdInstallNow));
@@ -1188,7 +1190,7 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(fake.installs, 1);
     }
-    /// Each of the four lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
     /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
     void theUpdateLinesFitAtEveryTextSize() {
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
@@ -1206,7 +1208,7 @@ private slots:
                 QCOMPARE(s->size(), size);
                 s->setTab(Tab::Advanced);
                 using W = UpdateStatus::Wait;
-                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart}) {
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
                     s->focusRow(QStringLiteral("update.install"));
                     fake.st.wait = W::None;
                     fake.set(UpdateStatus::Phase::Ready);

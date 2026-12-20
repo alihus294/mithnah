@@ -1622,7 +1622,7 @@ private slots:
         s.timeTrusted = true;
         s.c->tick();
         QVERIFY(s.exits.empty());
-        QCOMPARE(int(s.c->status().wait), int(W::None));
+        QCOMPARE(int(s.c->status().wait), int(s.autoOn ? W::None : W::AutoOff));
         if (then == QLatin1String("night")) {
             s.hour = 2;
             s.c->tick();
@@ -1653,7 +1653,7 @@ private slots:
             s.holder = QStringLiteral("slideshow");
             s.c->installNow();
         }
-        QCOMPARE(int(s.c->status().wait), int(W::None));
+        QCOMPARE(int(s.c->status().wait), int(askedBefore ? W::None : W::AutoOff));
         s.hold = update::ClockHold::Unset;   // and no tick yet
         s.timeTrusted = false;
         s.holder.clear();
@@ -1690,6 +1690,50 @@ private slots:
         s.c->tick();
         s.c->tick();
         QVERIFY(s.exits.empty());
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 716: with automatic updates off a prepared update never goes by itself, and the status says so until somebody asks for it. The clock's
+    /// reason comes first, and the switch is followed at once, not at the next minute.
+    /// On 626bbfa: None throughout, where the settings promise "a quiet moment".
+    void theStatusSaysThatAutomaticUpdatesAreOff() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        s.make().start();
+        const auto wait = [&] { return int(s.c->status().wait); };
+        QCOMPARE(wait(), int(W::AutoOff));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // 02:30, and it does not go
+        int told = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&] { ++told; });
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::None));
+        s.autoOn = false;
+        s.c->autoEnabledChanged();
+        s.c->autoEnabledChanged();
+        QCOMPARE(wait(), int(W::AutoOff));
+        QCOMPARE(told, 2);
+        s.hold = update::ClockHold::Unset;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockUnset));
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::AutoOff));
+        s.launcher = false;   // nothing can be installed here, so the button is not recommended
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.launcher = true;
+        s.holder = QStringLiteral("slideshow");
+        s.c->installNow();    // asked for: as before
+        QCOMPARE(wait(), int(W::None));
+        s.holder = QStringLiteral("settings");
+        s.c->tick();
+        QCOMPARE(wait(), int(W::CloseSettings));
         s.holder.clear();
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});

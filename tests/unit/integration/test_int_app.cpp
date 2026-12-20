@@ -746,6 +746,34 @@ private slots:
         QTest::qWait(500);   // 25 heartbeats
         QCOMPARE(counter.paints, 0);
     }
+
+    /// Ruling 716: with the advanced tab open, the line about a prepared update follows the switch of the automatic updates at once.
+    /// On 626bbfa: it promises "a quiet moment" with the switch off too.
+    void theUpdateLineFollowsTheSwitch() {
+        using S = settings::Str;
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const QString id = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(openScreen(a, id));
+        auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
+        QVERIFY(s);
+        s->setTab(settings::Tab::Advanced);
+        const QString version = text::ltrIsolate(QStringLiteral("99.0.0"));
+        for (const bool on : {true, false, true}) {
+            if (on != a.rt->config().config().updateAuto) s->activateRow(QStringLiteral("update.auto"));
+            QCOMPARE(a.rt->config().config().updateAuto, on);
+            const settings::Row* status = s->model()->findRow(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, settings::str(on ? S::UpdReady : S::UpdReadyHeld).arg(version));
+            QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) == nullptr, on);
+            QVERIFY(s->model()->findRow(QStringLiteral("update.install")));
+        }
+        QCOMPARE(a.exits, std::vector<int>());
+    }
 };
 
 QTEST_MAIN(TestIntApp)

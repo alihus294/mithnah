@@ -116,6 +116,8 @@ public:
     void start();
     /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
     void tick();
+    /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716).
+    void autoEnabledChanged();
 
     // settings::UpdateBackend
     settings::UpdateStatus status() const override { return status_; }

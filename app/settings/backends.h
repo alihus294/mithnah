@@ -32,11 +32,12 @@ struct UpdateStatus {
         Failed,       ///< `errorCode` is an update.* code (the panel shows its catalogue text)
     };
     /// Ready: what it still waits for, as far as the person at the settings can tell or change it. Before he asks for it only the two clock
-    /// values, which keep the button; once he has asked, only the other two, which take its place.
+    /// values and AutoOff, which keep the button; once he has asked, only the other two, which take its place.
     enum class Wait {
         None,           ///< nothing holds it, or what holds it is none of these: the general line stays
         ClockUnset,         ///< it does not install by itself: the wall's time is not set (R9, ruling 641)
         ClockLostAtRestart, ///< it does not install by itself: the restart would lose the time shown (ruling 567)
+        AutoOff,            ///< it does not install by itself: automatic updates are switched off (ruling 716); the clock's reasons come first
         CloseSettings,  ///< only the settings are open: installed within a minute after they are closed
         AfterPrayer,    ///< a prayer window or the prayer tracker
     };

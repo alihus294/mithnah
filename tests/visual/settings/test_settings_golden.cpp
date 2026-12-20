@@ -122,7 +122,8 @@ private slots:
         }
     }
 
-    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them. D12: asked for, the
+    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them; ruling 716: the same with
+    /// automatic updates off. D12: asked for, the
     /// line in the button's place. D8: the version that failed here.
     void theUpdatePanel_data() {
         QTest::addColumn<QString>("name");
@@ -134,6 +135,8 @@ private slots:
         using W = UpdateStatus::Wait;
         QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
                                      << QStringLiteral("update.install");
+        QTest::newRow("automatic updates off") << QStringLiteral("settings-update-auto-off") << int(P::Ready) << int(W::AutoOff) << QString()
+                                               << QStringLiteral("update.install");
         QTest::newRow("waits for the settings") << QStringLiteral("settings-update-waiting") << int(P::Ready) << int(W::CloseSettings) << QString()
                                                << QStringLiteral("update.install");   // just pressed: its place is the line now
         QTest::newRow("failed here") << QStringLiteral("settings-update-failed-version") << int(P::UpToDate) << int(W::None) << QStringLiteral("1.0.4")
@@ -148,6 +151,7 @@ private slots:
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             SettingsFixture f;
             f.startSettings();
+            if (wait == int(UpdateStatus::Wait::AutoOff)) QVERIFY(f.cfg().update([](config::Config& c) { c.updateAuto = false; }).ok());   // the switch above it
             HeldUpdate held;
             held.st.phase = UpdateStatus::Phase(phase);
             held.st.wait = UpdateStatus::Wait(wait);

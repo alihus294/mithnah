@@ -106,7 +106,8 @@ settings::UpdateStatus::Wait UpdateController::waitNow() const {
     if (!in) return Wait::None;
     if (!operatorArm_) {   // R9: nobody has asked yet, and it does not go by itself
         if (in->clock == update::ClockHold::Unset) return Wait::ClockUnset;
-        return in->clock == update::ClockHold::LostAtRestart ? Wait::ClockLostAtRestart : Wait::None;
+        if (in->clock == update::ClockHold::LostAtRestart) return Wait::ClockLostAtRestart;
+        return d_.autoEnabled && d_.autoEnabled() ? Wait::None : Wait::AutoOff;   // ruling 716: armIfQuiet never goes by itself then
     }
     if (insidePrayerWindow(*in) || d_.activity->trackerOpen()) return Wait::AfterPrayer;
     return d_.onlySettingsHold && d_.onlySettingsHold() ? Wait::CloseSettings : Wait::None;
@@ -212,6 +213,10 @@ void UpdateController::tick() {
     restartIfDue();
     if (exiting_) return;
     if (!busy_ && lastCheckMs_ >= 0 && uptime() - lastCheckMs_ >= kCheckEveryMs && d_.autoEnabled && d_.autoEnabled()) check(false);
+}
+
+void UpdateController::autoEnabledChanged() {
+    if (!exiting_) refreshWait();
 }
 
 void UpdateController::checkNow() {

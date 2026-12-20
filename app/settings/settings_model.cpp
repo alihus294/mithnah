@@ -604,7 +604,10 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
     using P = UpdateStatus::Phase;
     using W = UpdateStatus::Wait;
-    const bool clockHolds = us.wait == W::ClockUnset || us.wait == W::ClockLostAtRestart;
+    QString held;   // why it does not go by itself, while nobody has asked for it
+    if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
+    else if (us.wait == W::ClockLostAtRestart) held = str(Str::UpdHeldLost);
+    else if (us.wait == W::AutoOff) held = str(Str::UpdHeldAutoOff).arg(str(Str::UpdAuto), str(Str::Off));
     // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
     const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
     switch (us.phase) {
@@ -616,7 +619,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
             break;
         case P::Ready:
-            info(QStringLiteral("update.status"), QString(), QString(), str(clockHolds ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
+            info(QStringLiteral("update.status"), QString(), QString(), str(held.isEmpty() ? Str::UpdReady : Str::UpdReadyHeld).arg(text::ltrIsolate(us.version)));
             break;
         case P::Failed:
             info(QStringLiteral("update.status"), QString(), QString(),
@@ -625,9 +628,9 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     }
     // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
-    if (us.phase == P::Ready) {   // the clock's line stands above the button; once asked for, what it waits for takes the button's place
-        if (clockHolds) info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
-        if (us.wait == W::None || clockHolds) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+    if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
+        if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
+        if (us.wait == W::None || !held.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
         else info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
     }
 }
