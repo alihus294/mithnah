@@ -142,7 +142,7 @@
     "codesThatPointToSupport": [
       "internal"
     ],
-    "noneLine": "اتصل بمن ثبّت الجهاز.",
+    "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
     "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
     "preAuth": "Nothing before authentication carries the contact (ruling 558, P2). The one message that can reach the phone before it (auth.pair or auth.resume answered `internal`, shown on the pairing screen) says to call support; the page then adds only noneLine, which is true and promises no contact. `lines` row with a null contact is that case.",
     "dashboard": [
@@ -178,7 +178,7 @@
       {
         "name": "no contact registered",
         "contact": "",
-        "line": "اتصل بمن ثبّت الجهاز.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
       },
       {
         "name": "a number",
@@ -193,12 +193,12 @@
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",
         "contact": "   ",
-        "line": "اتصل بمن ثبّت الجهاز.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
       },
       {
         "name": "not known yet (no dashboard: before pairing is done)",
         "contact": null,
-        "line": "اتصل بمن ثبّت الجهاز."
+        "line": "اتصل بمن ثبّت جهاز الشاشة."
       }
     ]
   },

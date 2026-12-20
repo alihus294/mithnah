@@ -108,15 +108,15 @@
     return Math.max(ERROR_READ.minMs, Math.min(ERROR_READ.maxMs, ERROR_READ.baseMs + ERROR_READ.perWordMs * wordCount(text)));
   }
 
-  /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md), so the phone and the paper in the operator's hand say the same (ruling 559). */
-  var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت الجهاز.';
+  /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md) in the phone page's word for the wall's PC, «جهاز الشاشة» (glossary G30: on a phone «الجهاز» can be taken for the phone itself) (ruling 559). */
+  var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت جهاز الشاشة.';
   /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
   var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
 
   /**
    * What follows a message that says to call support, from `dashboard.supportContact` (ruling 559; lines are separated by "\n"):
    *   a contact written: the wall's D3 wording with the digits in Eastern Arabic inside an LTR isolate;
-   *   none written (the empty string): «اتصل بمن ثبّت الجهاز.» and, muted, the detail line;
+   *   none written (the empty string): «اتصل بمن ثبّت جهاز الشاشة.» and, muted, the detail line;
    *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
    *   promises a contact the page cannot show.
    */

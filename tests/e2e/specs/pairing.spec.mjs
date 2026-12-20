@@ -144,7 +144,7 @@ test('an internal error on the pairing screen says to call support and then whom
   await page.fill('#pair-code', code);
   await page.click('#pair-submit');
   await expect(page.locator('#pair-status.err')).toContainText('فاتصل بالدعم');
-  await expect(page.locator('#pair-status.err')).toContainText('اتصل بمن ثبّت الجهاز.');
+  await expect(page.locator('#pair-status.err')).toContainText('اتصل بمن ثبّت جهاز الشاشة.');
   await expect(page.locator('#pair-status')).not.toContainText('لم يُكتب');
   await expect(page.locator('#pair-status')).not.toContainText('للمساعدة اتصل بالدعم:');
 });
