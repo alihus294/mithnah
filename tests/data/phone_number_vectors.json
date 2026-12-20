@@ -302,6 +302,12 @@
    "phones": []
   },
   {
+   "name": "date with slashes",
+   "input": "20/12/2026",
+   "output": "20/12/2026",
+   "phones": []
+  },
+  {
    "name": "list of days",
    "input": "الأيام 10 20 30",
    "output": "الأيام 10 20 30",
@@ -386,10 +392,26 @@
    "phones": []
   },
   {
-   "name": "mixed separators",
+   "name": "mixed separators: space then dot",
    "input": "055 123.4567",
-   "output": "055 123.4567",
-   "phones": []
+   "output": "\u202d055 123.4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123.4567"
+    ]
+   ]
+  },
+  {
+   "name": "mixed separators: slash then space",
+   "input": "055/123 4567",
+   "output": "\u202d055/123 4567\u202c",
+   "phones": [
+    [
+     "055/123",
+     "4567"
+    ]
+   ]
   }
  ],
  "contact": [
@@ -582,10 +604,26 @@
    "phones": []
   },
   {
-   "name": "mixed separators",
+   "name": "mixed separators: space then dot",
    "input": "055 123.4567",
-   "output": "٠٥٥ ١٢٣.٤٥٦٧",
-   "phones": []
+   "output": "\u202d٠٥٥ ١٢٣.٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣.٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "mixed separators: slash then space",
+   "input": "055/123 4567",
+   "output": "\u202d٠٥٥/١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥/١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
   },
   {
    "name": "single group between words",
@@ -598,6 +636,30 @@
    "input": "مكتب الدعم",
    "output": "مكتب الدعم",
    "phones": []
+  },
+  {
+   "name": "spaced slash then extension",
+   "input": "055 123 4567 / 8",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c / ٨",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
+  },
+  {
+   "name": "typed controls dropped",
+   "input": "055⁩ 123‮ 4567",
+   "output": "\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c",
+   "phones": [
+    [
+     "٠٥٥",
+     "١٢٣",
+     "٤٥٦٧"
+    ]
+   ]
   },
   {
    "name": "trimmed",

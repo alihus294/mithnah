@@ -57,55 +57,34 @@ private slots:
         QCOMPARE(ltrIsolate(QStringLiteral("1004")).size(), 6);
     }
 
-    /// The typed support contact: digits in the wall's script, each run that is more than one unbroken group forced left to right (U+202D ..
-    /// U+202C) inside an LTR isolate, so a space or a hyphen between two groups cannot swap them; a single group stays bare (UAX 9 N1; the expected strings were produced by a Python model of the helper and checked with libfribidi when the rows were written).
-    void typedNumberIsolateForcesEachMultiGroupRun_data() {
+    /// The typed support contact (ruling 630): typed controls dropped, trimmed, digits in the wall's script, a telephone number kept whole, no
+    /// outer isolate. The rows are the shared vectors' "contact" group (the expected strings were produced by a Python model of the helper and
+    /// checked with libfribidi when the rows were written).
+    void contactTextFollowsTheSharedVectors_data() {
         QTest::addColumn<QString>("typed");
         QTest::addColumn<QString>("expected");
-        QTest::newRow("unspaced") << QStringLiteral("0551234567") << QStringLiteral("\u2066٠٥٥١٢٣٤٥٦٧\u2069");
-        QTest::newRow("spaced") << QStringLiteral("055 123 4567") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
-        QTest::newRow("dashed") << QStringLiteral("055-123-4567") << QStringLiteral("\u2066\u202d٠٥٥-١٢٣-٤٥٦٧\u202c\u2069");
-        QTest::newRow("plus966Spaced") << QStringLiteral("+966 55 123 4567") << QStringLiteral("\u2066\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
-        QTest::newRow("plus966Unspaced") << QStringLiteral("+966551234567") << QStringLiteral("\u2066\u202d+٩٦٦٥٥١٢٣٤٥٦٧\u202c\u2069");
-        QTest::newRow("brackets") << QStringLiteral("(011) 123-4567") << QStringLiteral("\u2066\u202d(٠١١) ١٢٣-٤٥٦٧\u202c\u2069");
-        QTest::newRow("nameThenSpacedNumber") << QStringLiteral("أبو أحمد 055 123 4567") << QStringLiteral("\u2066أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
-        QTest::newRow("spacedNumberThenName") << QStringLiteral("055 123 4567 أبو أحمد") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c أبو أحمد\u2069");
-        QTest::newRow("singleGroupBetweenWords") << QStringLiteral("مكتب 14 الدعم") << QStringLiteral("\u2066مكتب ١٤ الدعم\u2069");
-        QTest::newRow("twoNumbersJoinedByArabicComma") << QStringLiteral("055 123 4567، 050 111 2222") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c، \u202d٠٥٠ ١١١ ٢٢٢٢\u202c\u2069");
-        QTest::newRow("twoNumbersWithSlash") << QStringLiteral("055 123 4567 / 050 111 2222") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧ / ٠٥٠ ١١١ ٢٢٢٢\u202c\u2069");
-        QTest::newRow("twoNumbersWithWord") << QStringLiteral("055 123 4567 أو 050 111 2222") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c أو \u202d٠٥٠ ١١١ ٢٢٢٢\u202c\u2069");
-        QTest::newRow("trailingFullStop") << QStringLiteral("055 123 4567.") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c.\u2069");
-        QTest::newRow("persianDigitsAfterName") << QStringLiteral("أبو أحمد ۰۵۵ ۱۲۳ ۴۵۶۷") << QStringLiteral("\u2066أبو أحمد \u202d۰۵۵ ۱۲۳ ۴۵۶۷\u202c\u2069");
-        QTest::newRow("digitInsideName") << QStringLiteral("مكتب5") << QStringLiteral("\u2066مكتب٥\u2069");
-        QTest::newRow("latinName") << QStringLiteral("Ali 055 123 4567") << QStringLiteral("\u2066Ali \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
-        QTest::newRow("arabicIndicInput") << QStringLiteral("٠٥٥ ١٢٣ ٤٥٦٧") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
-        QTest::newRow("trailingSpaceIsTrimmed") << QStringLiteral("  055 123  ") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣\u202c\u2069");
-        QTest::newRow("colonAfterWord") << QStringLiteral("المكتب: 055 123") << QStringLiteral("\u2066المكتب: \u202d٠٥٥ ١٢٣\u202c\u2069");
-        QTest::newRow("openBracketOnly") << QStringLiteral("(055 123") << QStringLiteral("\u2066\u202d(٠٥٥ ١٢٣\u202c\u2069");
-        QTest::newRow("closeBracketAfterLastDigit") << QStringLiteral("(055)") << QStringLiteral("\u2066\u202d(٠٥٥\u202c)\u2069");
-        QTest::newRow("noDigits") << QStringLiteral("مكتب الدعم") << QStringLiteral("\u2066مكتب الدعم\u2069");
-        QTest::newRow("empty") << QStringLiteral("") << QStringLiteral("");
-        QTest::newRow("blank") << QStringLiteral("   ") << QStringLiteral("");
-        QTest::newRow("isolateControlsDropped") << QStringLiteral("055\u2069 123\u202e 4567") << QStringLiteral("\u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069");
+        const QJsonArray rows = phoneVectors("contact");
+        QVERIFY2(rows.size() >= 20, "tests/data/phone_number_vectors.json is missing or short");
+        for (const QJsonValue v : rows) {
+            const QJsonObject o = v.toObject();
+            QTest::newRow(qPrintable(o.value(QStringLiteral("name")).toString())) << o.value(QStringLiteral("input")).toString() << o.value(QStringLiteral("output")).toString();
+        }
     }
-    void typedNumberIsolateForcesEachMultiGroupRun() {
+    void contactTextFollowsTheSharedVectors() {
         QFETCH(QString, typed);
         QFETCH(QString, expected);
-        QCOMPARE(typedNumberIsolate(typed), expected);
+        QCOMPARE(contactText(typed), expected);
     }
 
-    /// No ASCII digit survives, and the controls come in pairs: every U+202D is closed by a U+202C before the isolate ends.
-    void typedNumberIsolateKeepsItsControlsBalanced() {
+    /// No ASCII digit survives, the controls come in pairs, no isolate is added, and what is between them is the typed text in the wall's digits.
+    void contactTextKeepsItsControlsBalancedAndAddsNoIsolate() {
         for (const QString& typed : {QStringLiteral("055 123 4567"), QStringLiteral("+966 55 123 4567 أو (011) 123-4567"), QStringLiteral("مكتب5"), QStringLiteral("a1b2")}) {
-            const QString s = typedNumberIsolate(typed);
+            const QString s = contactText(typed);
             QCOMPARE(s.count(QChar(0x202D)), s.count(QChar(0x202C)));
-            QCOMPARE(s.count(QChar(0x2066)), 1);
-            QCOMPARE(s.count(QChar(0x2069)), 1);
-            QVERIFY(s.startsWith(QChar(0x2066)) && s.endsWith(QChar(0x2069)));
+            QCOMPARE(s.count(QChar(0x2066)) + s.count(QChar(0x2069)), 0);
             for (const QChar c : s) QVERIFY2(!(c.unicode() >= '0' && c.unicode() <= '9'), qPrintable(s));
-            // the text between the controls is the typed text in the wall's digits, nothing added or lost
             QString plain = s;
-            for (const ushort u : {0x2066, 0x2069, 0x202D, 0x202C}) plain.remove(QChar(u));
+            for (const ushort u : {0x202D, 0x202C}) plain.remove(QChar(u));
             QCOMPARE(plain, toArabicIndic(typed));
         }
     }

@@ -90,9 +90,9 @@ private slots:
     void theFooterSaysWhoToCall() {
         const QString contact = QStringLiteral("0770 123 4567");
         const ToastSpec with = ErrorPresenter::specFor("security.pin_wrong", -1, contact);
-        QVERIFY2(with.footer.contains(text::typedNumberIsolate(contact)), qPrintable(with.footer));
+        QVERIFY2(with.footer.contains(text::contactText(contact)), qPrintable(with.footer));
         // three groups with spaces: each group forced left to right, none swapped (the old isolate alone drew "4567 123 0770")
-        QVERIFY2(with.footer.contains(QStringLiteral("\u2066\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c\u2069")), qPrintable(with.footer));
+        QVERIFY2(with.footer.contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")), qPrintable(with.footer));
         QVERIFY(with.footer.contains(strings::supportContactLine(contact)));
         QVERIFY(!with.footer.contains(strings::supportContactNone()));
         QVERIFY(!with.footer.contains(strings::supportContactAskInstaller()));

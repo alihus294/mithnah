@@ -128,7 +128,7 @@ QString methodNameAr(const QString& methodId);
 QStringList methodIds();
 
 /// «٢٠٢٦/١٢/١٢ ٠٩:٣٠» in the wall's digits (without the time when `withTime` is false): the one format of a date and time stamp on the wall (the
-/// time proposal panel, the phones' last-seen date). Written through text::typedNumberIsolate so the date and the time keep their places: a
+/// time proposal panel, the phones' last-seen date). Written in its own LTR isolate, with the date and time forced left to right, so the date and the time keep their places: a
 /// space between two groups of Arabic-Indic digits would swap them (UAX 9 N1; the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠»).
 QString wallStamp(const common::CivilDateTime& t, bool withTime = true);
 

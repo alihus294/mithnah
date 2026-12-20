@@ -31,64 +31,6 @@ QString ltrIsolate(const QString& text) {
 
 namespace {
 
-// D of the run rule: Arabic-Indic digits, and the Persian ones when they are typed as such (they reverse in the same way; they are not converted).
-bool isRunDigit(QChar c) { return (c.unicode() >= 0x0660 && c.unicode() <= 0x0669) || (c.unicode() >= 0x06F0 && c.unicode() <= 0x06F9); }
-
-// The characters that may stand between two digits of one run. "Space" is U+0020 only.
-bool isRunMiddle(QChar c) {
-    switch (c.unicode()) {
-        case ' ': case '+': case '(': case ')': case '-': case '.': case '/': return true;
-        default: return isRunDigit(c);
-    }
-}
-
-bool isNestingControl(ushort u) { return (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069); }
-
-}  // namespace
-
-QString typedNumberIsolate(const QString& typed) {
-    QString in;
-    in.reserve(typed.size());
-    for (const QChar c : typed)
-        if (!isNestingControl(c.unicode())) in += c;
-    in = toArabicIndic(in.trimmed());
-    if (in.isEmpty()) return QString();
-
-    // The run rule, shared with the phone page: [+(]*D(?:[D+()\-./ ]*D)?  (greedy, so a run ends at its last digit).
-    const QChar lro(0x202D), pdf(0x202C);
-    QString out;
-    out.reserve(in.size() + 16);
-    const int n = static_cast<int>(in.size());
-    int copied = 0, i = 0;
-    while (i < n) {
-        int start = i;
-        while (start < n && (in.at(start) == QLatin1Char('+') || in.at(start) == QLatin1Char('('))) ++start;
-        if (start >= n || !isRunDigit(in.at(start))) {
-            i = std::max(start, i + 1);
-            continue;
-        }
-        int end = start + 1;   // one past the last digit seen
-        for (int k = start + 1; k < n && isRunMiddle(in.at(k)); ++k)
-            if (isRunDigit(in.at(k))) end = k + 1;
-        bool onlyDigits = true;
-        for (int k = i; k < end && onlyDigits; ++k) onlyDigits = isRunDigit(in.at(k));
-        out += in.mid(copied, i - copied);
-        if (onlyDigits) {
-            out += in.mid(i, end - i);   // one unbroken group needs no override, and wrapping it would move the words around it
-        } else {
-            out += lro;
-            out += in.mid(i, end - i);
-            out += pdf;
-        }
-        copied = end;
-        i = end;
-    }
-    out += in.mid(copied);
-    return ltrIsolate(out);
-}
-
-namespace {
-
 bool isAnyDigit(QChar c) {
     const ushort u = c.unicode();
     return (u >= '0' && u <= '9') || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9);
@@ -100,10 +42,11 @@ int digitValue(QChar c) {
     return u <= 0x0669 ? u - 0x0660 : u - 0x06F0;
 }
 
-// Punctuation that joins two numbers into ONE thing (a time, a decimal, a date with slashes): a match next to it is not a number of its own.
+// Punctuation that joins two numbers into ONE thing (a time, a list «1,2»): a match next to it is not a number of its own. (A single . or / is part
+// of a group, see digitGroupAt.)
 bool joinsDigits(QChar c) {
     switch (c.unicode()) {
-        case ':': case '/': case '.': case ',': case 0x066B: case 0x066C: return true;
+        case ':': case ',': case 0x066B: case 0x066C: return true;
         default: return false;
     }
 }
@@ -114,26 +57,42 @@ struct DigitGroup {
     int value = 0;    // meaningful for four digits
 };
 
-bool digitGroupAt(const QString& s, int at, DigitGroup* g) {
+// A group is digits, with a single . or / between two runs of them inside it («123.4567», «055/123»): such a join is already drawn left to
+// right (UAX 9 W4), so it does not break the group, and a number typed with a mix of spaces and slashes still stays whole.
+int digitsRunEnd(const QString& s, int at, int* digits, int* value) {
     const int n = static_cast<int>(s.size());
     int k = at;
-    const bool bracket = at < n && s.at(at) == QLatin1Char('(');
-    if (bracket) ++k;
-    const int first = k;
-    int value = 0;
-    while (k < n && isAnyDigit(s.at(k))) {
-        value = value * 10 + digitValue(s.at(k));
-        if (k - first >= 6) value = 0;   // only four-digit values are used; keep the arithmetic far from overflow
-        ++k;
+    for (;;) {
+        const int runStart = k;
+        while (k < n && isAnyDigit(s.at(k))) {
+            *value = *value * 10 + digitValue(s.at(k));
+            if (*digits >= 6) *value = 0;   // only four-digit values are used; keep the arithmetic far from overflow
+            ++*digits;
+            ++k;
+        }
+        if (k == runStart) return -1;
+        if (k + 1 < n && (s.at(k) == QLatin1Char('.') || s.at(k) == QLatin1Char('/')) && isAnyDigit(s.at(k + 1))) {
+            *value = 0;   // not a year any more
+            ++k;
+            continue;
+        }
+        return k;
     }
-    if (k == first) return false;
+}
+
+bool digitGroupAt(const QString& s, int at, DigitGroup* g) {
+    const int n = static_cast<int>(s.size());
+    const bool bracket = at < n && s.at(at) == QLatin1Char('(');
+    int digits = 0, value = 0;
+    int k = digitsRunEnd(s, bracket ? at + 1 : at, &digits, &value);
+    if (k < 0) return false;
     if (bracket) {
         if (k >= n || s.at(k) != QLatin1Char(')')) return false;
         ++k;
     }
     g->end = k;
-    g->digits = k - first - (bracket ? 1 : 0);
-    g->value = value;
+    g->digits = digits;
+    g->value = digits == 4 ? value : 0;
     return true;
 }
 
@@ -199,6 +158,18 @@ QString keepPhoneNumbers(const QString& text) {
     if (copied == 0) return text;
     out += text.mid(copied);
     return out;
+}
+
+QString contactText(const QString& typed) {
+    QString in;
+    in.reserve(typed.size());
+    for (const QChar c : typed) {
+        const ushort u = c.unicode();
+        if (!((u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069))) in += c;   // typed controls could end ours early
+    }
+    in = in.trimmed();
+    if (in.isEmpty()) return QString();
+    return keepPhoneNumbers(toArabicIndic(in));
 }
 
 }  // namespace mithnah::text

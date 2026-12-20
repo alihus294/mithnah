@@ -1,4 +1,4 @@
-// The support contact on the wall reads in the order it was typed (rulings 581, 585). libfribidi says that Arabic-Indic digits (class AN)
+// The support contact and the typed free text on the wall read telephone numbers in the order they were typed (rulings 581, 585, 629, 630). libfribidi says that Arabic-Indic digits (class AN)
 // separated by a space or a hyphen swap their groups even inside an LTR isolate; libfribidi is not the renderer, so these tests lay the
 // very strings of the error toast out with the product's own text layout and read where each digit group really stands.
 // The F1 callout has the same test in tests/unit/help_ui/test_help_ui.cpp (it needs the help library).
@@ -32,37 +32,50 @@ class TestAppContactOrder : public QObject {
 private slots:
     void initTestCase() { QVERIFY(fonts::loadUiFont().ok()); }
 
-    void theToastContactLineKeepsTheTypedOrderOfItsGroups_data() {
+    /// Ruling 630: the contact is a right-to-left paragraph with the number kept whole. Every telephone number of the shared "contact" rows has
+    /// its groups, and the digits of each group, left to right, in the toast's line and as the second paragraph of the real footer.
+    void theToastContactLineKeepsEachNumberInItsTypedOrder_data() {
         QTest::addColumn<QString>("typed");
-        QTest::addColumn<QStringList>("groups");
-        QTest::newRow("spaced") << QStringLiteral("055 123 4567") << QStringList{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("dashed") << QStringLiteral("055-123-4567") << QStringList{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("plus966") << QStringLiteral("+966 55 123 4567")
-                                 << QStringList{QStringLiteral("٩٦٦"), QStringLiteral("٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("brackets") << QStringLiteral("(011) 123-4567") << QStringList{QStringLiteral("٠١١"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("nameThenNumber") << QStringLiteral("أبو أحمد 055 123 4567") << QStringList{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("numberThenName") << QStringLiteral("055 123 4567 أبو أحمد") << QStringList{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
-        QTest::newRow("twoNumbers") << QStringLiteral("055 123 4567، 050 111 2222")
-                                    << QStringList{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧"), QStringLiteral("٠٥٠"), QStringLiteral("١١١"), QStringLiteral("٢٢٢٢")};
-        QTest::newRow("persianDigits") << QStringLiteral("أبو أحمد ۰۵۵ ۱۲۳ ۴۵۶۷") << QStringList{QStringLiteral("۰۵۵"), QStringLiteral("۱۲۳"), QStringLiteral("۴۵۶۷")};
+        QTest::addColumn<QVariant>("phones");
+        const QJsonArray rows = phoneVectors("contact");
+        QVERIFY(rows.size() >= 20);
+        for (const QJsonValue v : rows) {
+            const QJsonObject o = v.toObject();
+            if (o.value(QStringLiteral("phones")).toArray().isEmpty()) continue;
+            QTest::newRow(qPrintable(o.value(QStringLiteral("name")).toString())) << o.value(QStringLiteral("input")).toString() << o.value(QStringLiteral("phones")).toVariant();
+        }
     }
-    void theToastContactLineKeepsTheTypedOrderOfItsGroups() {
+    void theToastContactLineKeepsEachNumberInItsTypedOrder() {
         QFETCH(QString, typed);
-        QFETCH(QStringList, groups);
-        // the line the toast shows (one paragraph) ...
-        const QString why = testutil::visualOrderProblem(strings::supportContactLine(typed), groups);
-        QVERIFY2(why.isEmpty(), qPrintable(why));
-        // ... and as the second paragraph of the real footer, under the support code
+        QFETCH(QVariant, phones);
         const ToastSpec spec = ErrorPresenter::specFor("security.pin_wrong", -1, typed);
-        const QString inFooter = testutil::visualOrderProblem(spec.footer, groups, 1);
-        QVERIFY2(inFooter.isEmpty(), qPrintable(inFooter));
+        for (const QVariant& phone : phones.toList()) {
+            const QString why = testutil::visualOrderProblem(strings::supportContactLine(typed), phone.toStringList());
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+            const QString inFooter = testutil::visualOrderProblem(spec.footer, phone.toStringList(), 1);   // under the support code
+            QVERIFY2(inFooter.isEmpty(), qPrintable(inFooter));
+        }
     }
 
-    /// A lone group between words is not wrapped (ruling 585's phone rule): the words keep the reading order of right-to-left text, so from the
-    /// left the line is «الدعم ١٤ مكتب».
+    /// Ruling 630: the name first, then the number. In a right-to-left line the first thing typed stands at the right, so reading from the left
+    /// the line is the number's groups (left to right), then the name's words (the last word leftmost), then the label. A Latin name and the number
+    /// after it are one left-to-right run, in the typed order («Ali ٠٥٥ ١٢٣ ٤٥٦٧»).
+    void theNameStandsFirstAndTheNumberWholeAfterIt() {
+        auto check = [](const QString& typed, const QStringList& leftToRight) {
+            const QString why = testutil::visualOrderProblem(strings::supportContactLine(typed), leftToRight, 0, false, false);
+            QVERIFY2(why.isEmpty(), qPrintable(typed + QStringLiteral(": ") + why));
+        };
+        const QStringList number{QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")};
+        check(QStringLiteral("055 123 4567"), number + QStringList{QStringLiteral("بالدعم")});                                          // a number alone
+        check(QStringLiteral("أبو أحمد 055 123 4567"), number + QStringList{QStringLiteral("أحمد"), QStringLiteral("أبو"), QStringLiteral("بالدعم")});   // Arabic name, number
+        check(QStringLiteral("Ali 055 123 4567"), QStringList{QStringLiteral("Ali")} + number + QStringList{QStringLiteral("بالدعم")});   // Latin name, number: one left-to-right run, typed order
+        check(QStringLiteral("055 123 4567 أبو أحمد"), QStringList{QStringLiteral("أحمد"), QStringLiteral("أبو")} + number + QStringList{QStringLiteral("بالدعم")});   // number, name
+    }
+
+    /// A lone group between words is not wrapped: the words keep the reading order of right-to-left text, so from the left the line is «الدعم ١٤ مكتب».
     void aSingleGroupBetweenWordsKeepsTheWordsInReadingOrder() {
         const QString why = testutil::visualOrderProblem(strings::supportContactLine(QStringLiteral("مكتب 14 الدعم")),
-                                                         {QStringLiteral("الدعم"), QStringLiteral("١٤"), QStringLiteral("مكتب")}, 0, false);
+                                                         {QStringLiteral("الدعم"), QStringLiteral("١٤"), QStringLiteral("مكتب")}, 0, false, false);
         QVERIFY2(why.isEmpty(), qPrintable(why));
     }
 
@@ -103,12 +116,20 @@ private slots:
         check(QStringLiteral("من 5 - 6"), {QStringLiteral("6"), QStringLiteral("5"), QStringLiteral("من")});
     }
 
-    /// The control: the isolate alone, as the toast had it, DOES swap the groups in Qt's own layout. If this ever stops failing the
-    /// fault is gone from Qt and the override is no longer needed; until then it shows that the check above can see the fault.
+    /// The controls: they show that the checks above can see the fault. The old isolate alone, and the raw number in right-to-left text, DO swap the
+    /// groups in Qt's own layout. If either stops failing, the fault is gone from Qt and the override is no longer needed.
     void theOldIsolateAloneReallyReversesTheGroupsInQt() {
         const QString old = QStringLiteral("للمساعدة اتصل بالدعم: ") + text::ltrIsolate(text::toArabicIndic(QStringLiteral("055 123 4567")));
         const QString why = testutil::visualOrderProblem(old, {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")});
         QVERIFY2(!why.isEmpty(), "the old string already reads left to right in Qt: the premise of rulings 581 and 585 is wrong");
+    }
+    void aRawNumberInRightToLeftTextReallyReversesItsGroupsInQt() {
+        for (const QString& raw : {QStringLiteral("للتواصل 055 123 4567"), QStringLiteral("للتواصل ٠٥٥ ١٢٣ ٤٥٦٧")}) {
+            const QString why = testutil::visualOrderProblem(raw, {raw.contains(QLatin1Char('0')) ? QStringLiteral("055") : QStringLiteral("٠٥٥"),
+                                                                    raw.contains(QLatin1Char('0')) ? QStringLiteral("123") : QStringLiteral("١٢٣"),
+                                                                    raw.contains(QLatin1Char('0')) ? QStringLiteral("4567") : QStringLiteral("٤٥٦٧")});
+            QVERIFY2(!why.isEmpty(), qPrintable(raw + QStringLiteral(" already reads left to right in Qt: the premise of ruling 629 is wrong")));
+        }
     }
 };
 

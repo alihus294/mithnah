@@ -87,7 +87,7 @@ int capColumnWidth(const QVector<KeyRow>& rows, int width, const kit::Look& look
 QStringList HelpOverlay::keyCaps(const QString& keys) { return keys.split(QStringLiteral(" / "), Qt::SkipEmptyParts); }
 
 QString HelpOverlay::supportText(const QString& contact) {
-    return contact.isEmpty() ? str(Str::SupportAsk) : str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact);
+    return contact.isEmpty() ? str(Str::SupportAsk) : str(Str::SupportTitle) + QStringLiteral(" ") + text::contactText(contact);
 }
 
 QString HelpOverlay::supportNote(const QString& contact) { return contact.isEmpty() ? str(Str::SupportNone) : QString(); }

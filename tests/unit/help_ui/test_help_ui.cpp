@@ -401,8 +401,8 @@ private slots:
     /// ltrIsolate(toArabicIndic(...)) drew them reversed), and with none written the callout is the sentence that says so.
     void theSupportCalloutUsesTheTypedNumberHelper() {
         const QString contact = QStringLiteral("0770 123 4567");
-        QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact));
-        QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u2066\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c\u2069")));
+        QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::contactText(contact));
+        QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")));
         QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
         QVERIFY(HelpOverlay::supportNote(contact).isEmpty());
     }

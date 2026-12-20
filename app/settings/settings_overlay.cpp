@@ -705,9 +705,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (twoLine(row)) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
-            // the support contact is a number the operator typed: its groups stay in the typed order (text::typedNumberIsolate)
+            // the support contact is a number the operator typed: its groups stay in the typed order (text::contactText)
             // the other typed texts (announcement, mosque, imam and place names): a telephone number in one keeps its typed order (ruling 629)
-            const QString shown = row.id == QLatin1String("supportContact") ? text::typedNumberIsolate(row.value)
+            const QString shown = row.id == QLatin1String("supportContact") ? text::contactText(row.value)
                                   : row.kind == RowKind::Text                ? text::keepPhoneNumbers(row.value)
                                                                              : row.value;
             const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;

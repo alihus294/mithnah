@@ -352,7 +352,10 @@ QString wallStamp(const common::CivilDateTime& t, bool withTime) {
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
     if (withTime) s += QStringLiteral(" %1:%2").arg(two(t.hour)).arg(two(t.minute));
-    return text::typedNumberIsolate(s);
+    // its own isolate and order (not free text, ruling 630): the date, then the time, left to right as «٢٠٢٦/١٢/٢٠ ٠٩:٣٠»; the space between two
+    // numbers of Arabic-Indic digits would swap them in a right-to-left run
+    const QString arabic = text::toArabicIndic(s);
+    return withTime ? text::ltrIsolate(QString(QChar(0x202D)) + arabic + QString(QChar(0x202C))) : text::ltrIsolate(arabic);
 }
 
 QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const { return wallStamp(t, withTime); }
