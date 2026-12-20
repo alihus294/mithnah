@@ -1,4 +1,4 @@
-# Rulings 316–827 (after 1.0.0's first release run; phase 8)
+# Rulings 316–833 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1973,6 +1973,31 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 826. **Signing refuses what the gate refuses: yes, now.** `sign.py` runs the same check as `--verify`'s rules before it signs and signs nothing on a refusal; 1.0.3 is signed with it. No switch turns the check off. Tests that need a signed package the rules refuse build it by their own helper with the test key, not through `sign.py`. It is signing: the critical-builder's commit, the critical-reviewer's verdict, and the key stays where it is (local, never in GitHub).
 827. **`mup_tool unpack` applies the device's path rules: yes, in the same small commit.** A package that names a path outside its folder is refused whole and nothing is written, not skipped entry by entry. Tests: `../x`, an absolute path and a drive path each leave the target folder and its parent untouched.
      - Noted: the splash's plan is being drafted by the critical-builder and comes to me before any build (ruling 804).
+
+---
+
+### 2026-12-20 — The plan for the launcher's splash words (UX-B7 with UX-D25): verdict of record
+
+828. **APPROVED WITH CHANGES. Read in full, sections 1 to 6 and the three questions.** The plan is sound where it matters most: it changes no wait, deadline, counter, kill or rollback; the first paint stays the wordless picture, so the start gates measure what they measured; a strip that cannot be drawn leaves the picture as it is; and the words are made in ci by the same Qt and font as the goldens and only turned into data by the launcher's build.
+829. **The finding is a fault of its own and a Major: a wall that shows the Windows desktop for up to 300 seconds after a healthy app has died.** It gets its own row in the table, it is fixed in 1.0.3 in its own commit before the words, and it holds the release whatever happens to the words (question 1: yes). Critical-builder and critical-reviewer, as for everything in the launcher.
+     - **With the fix, three things are pinned by tests that are red or absent today:** the splash is up in every wait, as the plan has it; no splash after an operator's quit or the installer's stop, exactly as today; and the splash never comes up over a running app.
+     - **One thing the plan does not say and must:** how a technician reaches the desktop while the splash stands for ever in a crash loop. It is stated (which key, or that the window is not kept above others), shown in the acceptance job, and written into the guide's section 9. If today's answer is "he cannot", that comes to me before the fix is built, because the fix makes that state last longer.
+     - README 8 and 10 and the guide's section 9 are corrected in the same commit as the fix; they describe a behaviour the launcher never had.
+830. **The sentences.**
+     - **A, approved as written:** «انتظر قليلاً، ولا تطفئ الجهاز.» It names no cause and is true at a start, during an update and before a first restart; during an update it is the sentence that keeps a hand off the power.
+     - **B, first line amended:** «التطبيق لا يعمل الآن، والجهاز يحاول تشغيله من جديد وحده.» "Tries", because the launcher cannot promise that it succeeds, and this sentence stays on walls for years. **Second line as written:** «إن بقيت هذه الشاشة ١٠ دقائق أو تكرّرت، فاتصل بالدعم.»
+     - **Question 2: yes,** «فاتصل بالدعم» without a name or a number. The launcher reads no settings and must not start to; the card and the help carry whom to call.
+     - **Question 3: no.** B does not advise restarting the PC: the launcher retries by itself, and the advice would be read as "cut the power".
+     - Both subject to the glossary lint through `words.json`, as the plan has it.
+831. **When B is shown: as the plan has it.** From the fourth failure in a row, or from the first once the wall has been without the app for 60 seconds; A otherwise; B stays until the app is on the wall; A again after a run of ten minutes. **Two texts, not B alone:** A is what a person reads during an update, which is when a silent picture is most likely to be switched off.
+832. **The rest, with three conditions.**
+     - **The size:** before anything is drawn the builder reads today's `launcher.exe` size from the last ci run and says what remains under the cap of 576,000. The cap is not raised by this work; if the words do not fit under it, it comes back with the numbers.
+     - **The start gates decide:** START GATES: MEASURED, PASS on the words' own run, with the larger exe. If the cold median moves over its line, the doubling at 1440 lines goes first, then A, in the plan's order, and it comes back before anything else is cut.
+     - **The pictures:** the whole screens of A and B at the four sizes come to me before the merge, and the acceptance job's screenshot of the fourth wait is looked at by a person once, whether or not its pixels match.
+     - Left out by the plan's own order if needed: the doubling first, then A. Never the fix.
+833. **The words hold 1.0.3 as well. This settles what ruling 802 left open.** Only the installer replaces the launcher, the first mosque is to be installed from 1.0.3, and ruling 536 names the splash's words in what that installer carries: a wall installed without them keeps a wordless screen in its worst state until somebody reinstalls it by hand. No date was given. If the words fail on the cap or on the start gates after the cuts of ruling 832, that is the one case that comes back to me, and then ruling 536's sentence and the handover page change by a ruling, not by silence.
+     - **Order:** the fix on top of the package rules, its own run with START GATES: MEASURED, PASS; then the words on top of it. One critical-builder continued, the one who drafted the plan.
+     - Noted: both halves of `l103-note` and all pieces of `l103-d1` accepted by their reviewers; their ci and pictures still to come.
 
 ---
 
