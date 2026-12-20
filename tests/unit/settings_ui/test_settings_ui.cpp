@@ -2237,7 +2237,7 @@ private slots:
                     QCOMPARE(t->title, str(Str::TimeProposalGone));
                 } else {
                     QVERIFY2(t->title.contains(QStringLiteral("بعد ")), qPrintable(t->title));   // when to send it again
-                    QVERIFY2(ackOnly ? t->title.startsWith(str(Str::TimeAckExpired).section(QLatin1Char('.'), 0, 0)) : t->title.contains(str(Str::TimeProposalLapsed).section(QLatin1Char('،'), 0, 0)),
+                    QVERIFY2(ackOnly ? t->title.startsWith(str(Str::TimeAckExpired).section(QLatin1Char('.'), 0, 0)) : t->title.contains(str(Str::TimeProposalLapsed).section(QChar(0x060C), 0, 0)),
                              qPrintable(t->title));
                 }
                 QVERIFY2(!t->title.contains(QStringLiteral("الهاتف")) && !t->title.contains(QStringLiteral("%1")), qPrintable(t->title));
