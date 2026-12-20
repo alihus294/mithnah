@@ -548,6 +548,34 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
             QVERIFY2(!e.hint.contains(QStringLiteral("الافتراضية تلقائياً")), e.code.c_str());
         }
     }
+
+    /// Rulings 631, 651: the wrong-PIN hint names no one (the toast's line does), and no hint names the installer as «من ثبّت التطبيق»
+    /// (glossary G04 retires it; the toast's line says «اتصل بمن ثبّت الجهاز.»).
+    /// Rulings 753, 761-762: the entries that ask nothing of the person, and report what ends by itself or is already over, are exactly these nine,
+    /// listed on purpose (a tenth is added here and in messages_ar.cpp, not by resemblance). pin_locked and pin_wrong are not in the list.
+    void theEntriesThatNeedNoActionAreExactlyTheListedNine() {
+        QStringList got;
+        for (const errors::Entry& e : errors::allEntries()) {
+            QCOMPARE(errors::describe(e.code).needsNoAction, e.needsNoAction);
+            if (e.needsNoAction) got << QString::fromStdString(e.code);
+        }
+        got.sort();
+        const QStringList want{QStringLiteral("security.pin_check_busy"), QStringLiteral("update.bad_feed"), QStringLiteral("update.bad_version"),
+                               QStringLiteral("update.cancelled"), QStringLiteral("update.download_mismatch"), QStringLiteral("update.http_status"),
+                               QStringLiteral("update.no_package"), QStringLiteral("update.not_newer"), QStringLiteral("update.url_refused")};
+        QCOMPARE(got, want);
+        // the property is not read back from the words: every hint that says «لا تحتاج إلى فعل شيء» carries it (a check on the catalogue's content,
+        // not a rule the code uses; the property also covers entries whose hint words it differently)
+        for (const errors::Entry& e : errors::allEntries())
+            if (e.hint.contains(QStringLiteral("لا تحتاج إلى فعل شيء"))) QVERIFY2(e.needsNoAction, e.code.c_str());
+        QVERIFY(!errors::describe("security.pin_wrong").needsNoAction);
+        QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
+    }
+
+    void noHintNamesTheInstaller() {
+        QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
+        for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("من ثبّت")), e.code.c_str());
+    }
 };
 
 QTEST_APPLESS_MAIN(TestErrorsCatalogue)

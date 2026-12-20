@@ -227,15 +227,20 @@ private slots:
         ShellFixture f;
         f.start();
         auto& toasts = *f.win().toasts();
-        f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
+        f.win().errors()->show(std::string("security.pin_wrong"), f.rt->config().config().supportContact);   // a hint that names no one: the toast's line does
         QVERIFY(toasts.isShowing());
-        QVERIFY(toasts.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(toasts.current()->footer.contains(strings::supportContactAskInstaller()));   // ruling 559: whom to call now (and nothing else, ruling 631)
         toasts.dismissCurrent();
         QVERIFY(f.rt->config().update([](config::Config& c) { c.supportContact = QStringLiteral("0770123456"); }).ok());
-        f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
+        f.win().errors()->show(std::string("security.pin_wrong"), f.rt->config().config().supportContact);
         QVERIFY(toasts.isShowing());
         QVERIFY2(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))), qPrintable(toasts.current()->footer));
-        QVERIFY(!toasts.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(!toasts.current()->footer.contains(strings::supportContactAskInstaller()));
+        toasts.dismissCurrent();
+        // a hint that already says «تواصل مع الدعم» still gets the line: it carries the number (ruling 651)
+        f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
+        QVERIFY(toasts.isShowing());
+        QVERIFY(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))));
     }
 
     // ---- CLI and probe -----------------------------------------------------------------------------------------------------------

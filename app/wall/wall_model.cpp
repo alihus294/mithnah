@@ -5,6 +5,7 @@
 #include "events/occasion.h"
 #include "hijri/maghrib_pivot.h"
 #include "prayer/prayer_service.h"
+#include "text/arabic_digits.h"
 #include "time/time_source.h"
 #include "wall/prayer_instants.h"
 #include "wall/wall_format.h"
@@ -62,15 +63,16 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.clockTime = clk.time;
     s.clockSuffix = clk.suffix;
     s.drift = burnInDrift(now.utc);
-    s.mosqueName = cfg.mosqueName;
-    s.locationName = cfg.location.name;
+    // typed free text: a telephone number in it keeps its typed order (text::keepPhoneNumbers, ruling 629); any other text is unchanged
+    s.mosqueName = text::keepPhoneNumbers(cfg.mosqueName);
+    s.locationName = text::keepPhoneNumbers(cfg.location.name);
     s.defaultLocation = isDefaultLocation(cfg);
     s.restoreWarning = ctx.restoreWarning;
     s.restoreIncomplete = ctx.restoreIncomplete;
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
     s.gregorian = gregorianText(now.wall.date);
     s.bannerEnabled = cfg.features.announcementBanner;
-    s.announcement = cfg.announcementText;
+    s.announcement = text::keepPhoneNumbers(cfg.announcementText);
     s.announcementHideSeconds = cfg.announcementAutoHideSeconds;
 
     // ---- prayer times (the civil date of the mosque's wall clock) ----

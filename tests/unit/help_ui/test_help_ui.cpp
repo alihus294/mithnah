@@ -18,6 +18,8 @@
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
+#include "shell/strings_ar.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::help;
@@ -394,6 +396,85 @@ private slots:
         // a change while help is open shows at once
         QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("اسم آخر"); }, config::Origin::Phone).ok());
         QCOMPARE(value(Str::CfgMosque), QStringLiteral("اسم آخر"));
+        // ruling 629: the typed names keep the order of a telephone number in them (the mosque, the imam, the place)
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
+                    c.imamName = QStringLiteral("للتواصل 055 123 4567");
+                    c.location.name = QStringLiteral("للتواصل 055 123 4567");
+                }, config::Origin::Phone).ok());
+        QCOMPARE(value(Str::CfgMosque), kept);
+        QCOMPARE(value(Str::CfgImam), kept);
+        QCOMPARE(value(Str::CfgPlace), kept);
+    }
+
+    /// The callout under the settings table draws the contact through the one helper: three typed groups stay in the typed order (the old
+    /// ltrIsolate(toArabicIndic(...)) drew them reversed), and with none written the callout is the sentence that says so.
+    void theSupportCalloutUsesTheTypedNumberHelper() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::contactText(contact));
+        QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")));
+        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
+        QVERIFY(HelpOverlay::supportNote(contact).isEmpty());
+        // ruling 754: the card says the toast's own sentence, and the none-case says the same words as the toast's none-case line
+        QCOMPARE(str(Str::SupportTitle), QStringLiteral("للمساعدة اتصل بالدعم:"));
+        QVERIFY(shell::strings::supportContactLine(contact).startsWith(str(Str::SupportTitle)));
+        QCOMPARE(str(Str::SupportAsk), shell::strings::supportContactAskInstaller());
+    }
+
+    /// Rulings 581, 585: the F1 callout, laid out as the product does it, shows the groups of a typed number from left to right. Red on the old
+    /// ltrIsolate(toArabicIndic(...)): Qt drew «٤٥٦٧ ١٢٣ ٠٧٧٠» (the committed help goldens before this change show it).
+    void theSupportCalloutKeepsTheTypedOrderOfItsGroups() {
+        struct Row {
+            QString typed;
+            QStringList groups;
+        };
+        const QVector<Row> rows = {
+            {QStringLiteral("0770 123 4567"), {QStringLiteral("٠٧٧٠"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("0770-123-4567"), {QStringLiteral("٠٧٧٠"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("+966 55 123 4567"), {QStringLiteral("٩٦٦"), QStringLiteral("٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("أبو أحمد 055 123 4567"), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+        };
+        for (const Row& r : rows) {
+            const QString why = testutil::visualOrderProblem(HelpOverlay::supportText(r.typed), r.groups);
+            QVERIFY2(why.isEmpty(), qPrintable(r.typed + QStringLiteral(": ") + why));
+        }
+    }
+
+    /// Rulings 559, 754: with no contact written the callout is two lines: whom to call now, then where to write one («اكتبه من «الإعدادات» ثم
+    /// «متقدّم».»), quieter. Both are drawn, the card ends inside the page at the end of the scroll, and the words are in the bundled font, at every
+    /// text size at 1280x720; the title is the toast's own sentence, so the two screens say the same words (ruling 754).
+    void theNoneCalloutHasTwoLinesAndStaysInThePageAtEveryTextSize() {
+        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
+        QCOMPARE(HelpOverlay::supportNote(QString()), str(Str::SupportNone));
+        QVERIFY(HelpOverlay::supportNote(QStringLiteral("0770 123 4567")).isEmpty());
+        for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            HelpFixture f;
+            f.startHelp();
+            f.win().resize(1280, 720);
+            f.rt->host().theme.setTextSize(size);
+            QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact.clear(); }).ok());
+            HelpOverlay* h = f.openHelp();
+            QVERIFY(h);
+            QCoreApplication::processEvents();
+            h->onAction(QStringLiteral("last"));
+            QCoreApplication::processEvents();
+            h->repaint();
+            QCOMPARE(h->size(), QSize(1280, 720));
+            const QImage img = h->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            const QRgb bg = img.pixel(img.width() / 2, img.height() - 1);
+            // the last row that holds ink, away from the scroll bar at the left edge: the card's bottom edge, with the page margin below it
+            int lastInk = -1;
+            for (int y = img.height() - 1; y >= 0 && lastInk < 0; --y)
+                for (int x = 60; x < img.width(); ++x)
+                    if (img.pixel(x, y) != bg) {
+                        lastInk = y;
+                        break;
+                    }
+            QVERIFY2(lastInk > 0 && lastInk < img.height() - 8, qPrintable(size + QStringLiteral(": the callout reaches the bottom edge, last ink row ") + QString::number(lastInk)));
+            for (const QString& line : {HelpOverlay::supportText(QString()), HelpOverlay::supportNote(QString())})
+                QCOMPARE(text::layoutText(line, text::uiStyle(36), 4000).stats().missing, 0);
+        }
     }
 
     void f1TogglesEscClosesAndAnotherScreenOpeningMakesWayForIt() {

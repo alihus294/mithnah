@@ -391,7 +391,7 @@ void SettingsOverlay::chooseFor(const QString& rowId) {
     int sel = 0;
     for (int i = 0; i < ch.size(); ++i) {
         ListItem it;
-        it.label = ch[i].label;
+        it.label = rowId == QLatin1String("imamName") ? shownName(ch[i].label) : ch[i].label;   // the imam's name is typed text (ruling 629)
         items.push_back(it);
         if (ch[i].id == cur) sel = i;
     }
@@ -414,6 +414,14 @@ void SettingsOverlay::editText(const QString& rowId) {
     host_.overlays().open(d);
 }
 
+QString SettingsOverlay::shownValue(const Row& row) {
+    if (row.id == QLatin1String("supportContact")) return text::contactText(row.value);
+    if (row.kind == RowKind::Text || row.id == QLatin1String("imamName")) return text::keepPhoneNumbers(row.value);
+    return row.value;
+}
+
+QString SettingsOverlay::shownName(const QString& typed) { return text::keepPhoneNumbers(typed); }
+
 void SettingsOverlay::openImamList() {
     auto build = [this](ListDialog* d) {
         QVector<ListItem> items;
@@ -422,7 +430,7 @@ void SettingsOverlay::openImamList() {
         items.push_back(add);
         for (const QString& n : model_.imams()) {
             ListItem it;
-            it.label = n;
+            it.label = shownName(n);
             it.danger = false;
             items.push_back(it);
         }
@@ -442,7 +450,7 @@ void SettingsOverlay::openImamList() {
         }
         const QString name = model_.imams().value(i - 1);
         if (name.isEmpty()) return false;
-        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(name), str(Str::ImamRemoveYes), true, [this, d, build, name] {
+        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(shownName(name)), str(Str::ImamRemoveYes), true, [this, d, build, name] {
             report(model_.removeImam(name));
             if (d) build(d);
         });
@@ -725,7 +733,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (twoLine(row)) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
-            const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
+            const QString shown = shownValue(row);
+            const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
             kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,
                           kit::style(look, 32, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft));
