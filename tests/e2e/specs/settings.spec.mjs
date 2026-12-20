@@ -562,7 +562,7 @@ for (const v of PHONE_VIEWS) {
     expect(cmds()).toBe(before);
     // arming again, then waiting out the time (the page's one two-tap constant, on the fake clock), disarms too
     const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);
-    await page.clock.install();
+    await pauseClock(page);
     await item.click();
     await expect(item).toHaveClass(/armed/);
     await page.clock.fastForward(ms - 1500);
@@ -570,8 +570,10 @@ for (const v of PHONE_VIEWS) {
     await page.clock.fastForward(3000);
     await expect(item).not.toHaveClass(/armed/);
     expect(cmds()).toBe(before);
-    // the second tap acts
-    await chooseCity(item);
+    // the second tap acts (it waits for the one-second guard on the paused clock, by fast-forwarding past it)
+    await item.click();
+    await page.clock.fastForward(1100);
+    await item.click();
     await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
     await expect(page.locator('#set-loc')).toContainText('القطيف');
   });
@@ -593,7 +595,7 @@ for (const v of PHONE_VIEWS) {
     const cmds = () => wall.mock.commands.filter((c) => (c.type || '').startsWith('location.set')).length;
     const before = cmds();
     const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
-    await page.clock.install();
+    await pauseClock(page);
     await item.click();
     await item.click();                                                   // a double tap
     await expect(item).toHaveClass(/armed/);

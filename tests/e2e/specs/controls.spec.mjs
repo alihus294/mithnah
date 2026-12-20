@@ -67,7 +67,7 @@ test('the armed close button disarms by itself', async ({ page, wall }) => {
   await openDeckViaLibrary(page, D.tawassul);
   await tab(page, 'ctrl');
   const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);   // ruling 711: the one constant, on the fake clock
-  await page.clock.install();
+  await pauseClock(page);
   await page.click('#ss-close');
   await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
   await page.clock.fastForward(ms - 1500);
@@ -311,7 +311,7 @@ for (const v of PHONE_VIEWS) {
       await tab(page, 'set');
       const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);
       expect(ms).toBeGreaterThanOrEqual(10_000);
-      await page.clock.install();
+      await pauseClock(page);
       const b = page.locator('#' + id);
       await b.scrollIntoViewIfNeeded();
       await b.click();
@@ -341,7 +341,7 @@ for (const v of PHONE_VIEWS) {
     await tab(page, 'set');
     const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
     expect(gap).toBe(1000);
-    await page.clock.install();
+    await pauseClock(page);
     await page.fill('#ann-text', 'مسودة');
     const b = page.locator('#ann-clear');
     await b.scrollIntoViewIfNeeded();
