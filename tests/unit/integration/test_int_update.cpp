@@ -44,6 +44,9 @@ struct Idle final : update::ActivityView {
     bool slideshow = false;
 };
 
+constexpr common::UtcMs kBuild{1796000000000LL};
+constexpr std::int64_t kHour = 3600LL * 1000;
+
 /// One start of the app: a controller over the same folders.
 struct Start {
     QTemporaryDir& root;
@@ -56,6 +59,8 @@ struct Start {
     bool autoOn = true;
     int hour = 2;   // 02:30, inside the window
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
+    std::optional<common::UtcMs> wall;    // the wall's time when a correction sets it apart from `clock` (Windows); empty: the same
+    bool timeTrusted = true;
     std::int64_t uptime = 0;
     log::Logger* logger = nullptr;
     update::TrustedKeys trusted;   // empty: every package is refused
@@ -64,6 +69,7 @@ struct Start {
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
+    common::UtcMs wallNow() const { return wall ? *wall : clock.nowUtc(); }
     QString updateDir() const { return root.filePath(QStringLiteral("update")); }
     UpdateController& make() {
         UpdateDeps d;
@@ -81,9 +87,11 @@ struct Start {
         d.uptimeMs = [] { return std::int64_t(1000); };
         d.monotonicMs = [this] { return uptime; };
         d.autoEnabled = [this] { return autoOn; };
+        d.buildTime = kBuild;
+        d.trustedNow = [this] { return timeTrusted ? std::optional<common::UtcMs>(wallNow()) : std::nullopt; };
         d.quietNow = [this] {
             update::QuietInputs in;
-            in.now = clock.nowUtc();
+            in.now = wallNow();
             in.localNow = common::CivilDateTime{common::CivilDate{2026, 12, 13}, hour, 30, 0};
             in.prayers = prayers;
             return std::optional<update::QuietInputs>(in);
@@ -794,6 +802,93 @@ private slots:
         s.settle();
         QCOMPARE(update::test::readAll(kept), update::test::readAll(third));
         QVERIFY(update::test::readAll(descriptor).contains("version 3.0.0\n"));
+    }
+
+    // ---- Ruling 626: the 48 hour grace counts on the wall's time, and only from a stamp that can be true ----
+
+    /// A dead clock battery (Windows in 2010) under a time confirmed from the phone: an update fetched at 14:30 waits for the night; 49 hours
+    /// later by the wall's time it goes at the first quiet moment. The marker for the launcher keeps Windows' own time.
+    /// Before the change: the stamp is of 2010, the grace is "over" at once, and the first tick exits with 75.
+    void aDeadClockIsNotTwoDaysOfWaiting() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs windows{1262304000000LL};   // 2010-01-01
+        const common::UtcMs staged{1797200000000LL};
+        s.clock.setUtc(windows);
+        s.wall = staged;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);
+        s.wall = common::UtcMs{staged.ms + 47 * kHour};
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.wall = common::UtcMs{staged.ms + 49 * kHour};
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("utc_ms " + QByteArray::number(static_cast<qlonglong>(windows.ms)) + "\n"));
+    }
+    /// The stamp found in the ledger at a start, at 14:30: one that cannot be true gives no grace, so the update waits for the night, and
+    /// then goes. No migration: it holds for a ledger of 1.0.2, which has Windows' own clock in it.
+    /// Before the change: "before the build" exits with 75 at 14:30. The other rows are guards.
+    void aStampThatCannotBeTrueGivesNoGrace_data() {
+        QTest::addColumn<qint64>("stamp");
+        QTest::addColumn<bool>("grace");
+        const qint64 now = 1797200000000LL;
+        QTest::newRow("49 hours ago") << qint64(now - 49 * kHour) << true;
+        QTest::newRow("the build itself") << qint64(kBuild.ms) << true;
+        QTest::newRow("just before the build") << qint64(kBuild.ms - 1) << false;
+        QTest::newRow("Windows of 2010") << qint64(1262304000000LL) << false;
+        QTest::newRow("in the future") << qint64(now + 1) << false;
+        QTest::newRow("unknown") << qint64(-1) << false;
+    }
+    void aStampThatCannotBeTrueGivesNoGrace() {
+        QFETCH(qint64, stamp);
+        QFETCH(bool, grace);
+        QTemporaryDir root;
+        Start s(root);
+        s.clock.setUtc(common::UtcMs{1797200000000LL});
+        s.stage("2.0.0");
+        UpdateLedger old;
+        old.version = QStringLiteral("2.0.0");
+        old.stagedAtMs = stamp;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(old));
+        s.make().start();
+        QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(stamp));
+        s.hour = 14;
+        s.c->tick();
+        QCOMPARE(s.exits.empty(), !grace);
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Staged while the time was not Trusted: no stamp, also when the time is put right afterwards; only the night window.
+    /// Before the change: the stamp is written, and 49 hours later the update goes at 14:30.
+    void anUntrustedTimeLeavesNoStamp() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.timeTrusted = false;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->ledger().stagedAtMs, std::int64_t(-1));
+        s.timeTrusted = true;
+        s.clock.advanceMs(49 * kHour);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
 };
 

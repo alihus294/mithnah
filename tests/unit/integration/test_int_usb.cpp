@@ -1157,6 +1157,37 @@ private slots:
         QVERIFY(!prompt(a));
         QVERIFY(!a.integration->updates()->staged());
     }
+    /// Ruling 626, the wiring: the staging is stamped with the wall's time, a confirmed phone time included, and not at all while the clock
+    /// cannot be trusted. (What the stamp does: test_int_update.)
+    /// Before the change: Windows' own time, in both rows.
+    void aStagingIsStampedWithTheWallsTime_data() {
+        QTest::addColumn<bool>("phoneTime");
+        QTest::newRow("a phone time three hours ahead") << true;
+        QTest::newRow("a clock before the build") << false;
+    }
+    void aStagingIsStampedWithTheWallsTime() {
+        QFETCH(bool, phoneTime);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        if (!phoneTime) o.now = kBuild - 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const std::int64_t phone = kNow + 3 * 3600 * 1000;
+        if (phoneTime) {
+            const time::TimeProposal p = a.integration->timeSource()->proposeFromPhone(common::UtcMs{phone});
+            QVERIFY(a.integration->timeSource()->confirmProposal(p.id).ok());
+        }
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(a.integration->updates()->staged());
+        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, phoneTime ? phone : std::int64_t(-1));
+    }
     /// One line a refusal, with the code and nothing from the file: neither its name nor the verifier's detail, which can quote names from
     /// inside an unverified zip.
     /// On 3842c20: no line.

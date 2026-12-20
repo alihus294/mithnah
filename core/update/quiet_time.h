@@ -47,7 +47,7 @@ struct QuietInputs {
     common::CivilDateTime localNow;          ///< local wall time of `now` (core/time)
     std::vector<common::UtcMs> prayers;      ///< prayerInstantsAround(); empty = times unknown
     ApplyTrigger trigger = ApplyTrigger::Scheduled;
-    std::optional<common::UtcMs> stagedAt;   ///< when the update was staged (for the 48 h grace)
+    std::optional<common::UtcMs> stagedAt;   ///< when the update was staged, by the clock of `now` (for the 48 h grace); nothing: unknown, no grace
 };
 
 struct QuietDecision {

@@ -326,6 +326,14 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.runAsync = u.runAsync;
     d.autoEnabled = [h] { return h->config.config().updateAuto; };
     d.activity = activity_.get();
+    d.buildTime = host.buildTime();
+    d.trustedNow = [this]() -> std::optional<common::UtcMs> {
+        time::TimeSource* source = timeSource();
+        if (!source) return std::nullopt;
+        const time::TimeReading now = source->read();
+        if (now.warnings != time::kTimeWarningNone) return std::nullopt;   // Trusted: no warning at all
+        return now.utc;
+    };
     d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {
         time::TimeSource* source = timeSource();
         if (!source) return std::nullopt;

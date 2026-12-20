@@ -34,7 +34,9 @@ struct UpdateLedger {
     int badDownloads = 0;
     bool fullOnly = false;      ///< take the full package of `version`, not its delta (base-mismatch)
     std::int64_t lastArmNight = -1;   ///< see nightOf(); -1: never
-    std::int64_t stagedAtMs = -1;     ///< UTC of the staging of the update now waiting (for the 48 h grace); -1: unknown
+    /// When the update now waiting was staged, by the wall's time (for the 48 h grace); -1: unknown, only the night window then (ruling 626).
+    /// 1.0.2 and older wrote Windows' own clock here: the controller ignores a value that cannot be true.
+    std::int64_t stagedAtMs = -1;
 
     bool stopArming() const { return buildsCut >= update::kMaxInterruptedBuilds; }
     bool stopStaging() const { return discards >= update::kMaxDiscards || badDownloads >= kMaxBadDownloads; }

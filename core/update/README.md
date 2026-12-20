@@ -72,7 +72,8 @@ See `quiet_time.h`. Assumptions recorded for the director:
   itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
-  inside the window every night).
+  inside the window every night). The 48 h count on one clock, the one `now` comes from. A staging stamp that cannot be true (after now, before
+  this app's build) or that was taken while the time was not Trusted is unknown: no grace, only the night window (ruling 626).
 
 ## Download
 `downloadResumable` resumes a `.part` file with `Range`, accepts 206 only with a matching `Content-Range`, restarts on a server that
