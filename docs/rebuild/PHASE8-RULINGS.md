@@ -1,4 +1,4 @@
-# Rulings 316–849 (after 1.0.0's first release run; phase 8)
+# Rulings 316–850 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2075,6 +2075,11 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
     - **The taskbar is acceptable in 1.0.3.** Hiding it needs the foreground or topmost for good, which locks the technician out (the opposite Major). It gets: a RESIDUAL-RISKS line that lands with this code (781): in the waits the taskbar is seen, and a window opened after the app died stays in front of the picture; a look at guide OPS:657-663 and the release notes for any sentence this makes untrue (words back to me only if one is); and the clean-wall look (nothing else open, Windows 7 too) on the rehearsal-walls step of the gate, since ci proves neither. A full-screen splash over the taskbar: 1.0.4 list.
     - **Record:** ruling 839 approved the splash's words from goldens; it did not and could not see the z-order. The acceptance job caught it, as 832 required.
     - **Tier:** critical-builder (opus/medium), the one who made the words, with a short plan first (cause of finding 2, the hide/show trigger); critical-reviewer (opus/medium) for the launcher. The plan comes to me only if it departs from the above.
+850. **The fix of 849 as built (`l103-front`, 032cb0d): accepted; three points.** The cause is named (the refused `SW_SHOW` leaves the splash active in its own thread, and a click lifts it without `WM_MOUSEACTIVATE`), so `WS_EX_NOACTIVATE` after the boot show is no longer a guess and is approved as part of the fix, not only as a guard. The correction to 849(a)(i) is taken: `hideSplash` runs only when the app is healthy or 15 s after its first heartbeat, so the ruling there is already the code, pinned by the new portable test.
+    - **(1) RESIDUAL-RISKS.md:144: approved with one added sentence.** The last cell gains, after «(لم تُقَس الحالتان).»: «وإن بقيت نافذة أمام الصورة فأغلقوها، والتطبيق يعود وحده.» The rest stands as written, subject to the lint (775).
+    - **(2) The open case (a foreign window holding the front from boot, and an app that dies before it ever worked): accepted as a written risk for 1.0.3.** It needs another program at boot on a single-purpose PC and a never-healthy app together; what is lost is the look of the wait, not the supervision; and the row already says it unmeasured. It does not hold the gate. It is measured in 1.0.4 (below).
+    - **(3) 849's 1.0.4 item "a splash that covers the taskbar" is dropped:** it covers it now. One narrower 1.0.4 item replaces it: measure the two unmeasured cases of the row (a window set always-on-top; the front held from boot with a never-healthy app) and the look on Windows 7 and 10. The clean-wall and Windows 7 look stays on the rehearsal-walls step of the 1.0.3 gate (849 point 5).
+    - **Then:** with the critical-reviewer's final acceptance, `l103-int` is fast-forwarded and the one full run goes; conditions as 849 point 4 (both checks strict, START GATES MEASURED PASS, `launcher.exe` at or under 576,000 bytes, the pictures of waits 1 to 4, the Windows key and the Task Manager looked at, the fourth wait's words read whole). A red there returns to me; this was 829's last fix round.
 
 ---
 
