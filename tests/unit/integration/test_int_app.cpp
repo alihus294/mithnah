@@ -747,6 +747,32 @@ private slots:
         QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
     }
 
+    /// Ruling 815, m4: a clean quit saves the shown time that the hourly save has not taken yet, so that a PC used less than an hour a day still ends the note.
+    /// The signal is the one the app raises when it quits (QCoreApplication::aboutToQuit), emitted here by hand at the end of the test: the other listeners
+    /// in this process are the TimeHub's save (which is harmless on this data folder) and Qt's own; nothing runs after it but the fixture's teardown.
+    /// Before the hookup (integration.cpp, startUpdates) the file still says a whole day.
+    void aCleanQuitSavesTheShownMinutesOfTheNote() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        const QString ledgerPath = data.filePath(QStringLiteral("update-state.json"));
+        writeAll(ledgerPath, renderLedger(before));
+        auto wallOn = std::make_shared<std::int64_t>(0);
+        App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+        for (*wallOn = 0; *wallOn <= 7 * 60000; *wallOn += 60000) a.integration->updates()->tick();   // seven minutes of the row drawn: far from an hour
+        const auto onDisk = [&] { return parseLedger(readAll(ledgerPath)); };
+        QVERIFY(onDisk().has_value());
+        QCOMPARE(onDisk()->noticeMinutes, kNoticeMinutes);   // nothing has taken them yet
+        emit QCoreApplication::instance()->aboutToQuit();
+        QVERIFY(onDisk().has_value());
+        QCOMPARE(int(onDisk()->notice), int(UpdateNotice::Updated));
+        QCOMPARE(onDisk()->noticeMinutes, kNoticeMinutes - 7);
+    }
+
     /// A rollback, written to the ledger before the old version started, is on the wall at the start, below both restore warnings: an unfinished
     /// restore takes the row and gives it back when it is finished.
     void aRollbackReachesTheWallBelowTheRestoreWarnings() {
