@@ -40,8 +40,9 @@ QString defaultLocationWarning() { return QStringLiteral("موقع افتراض�
 QString timeTabName() { return QStringLiteral("الوقت"); }
 QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعيدوها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
-// Without the vowel marks of «حُدِّث»: this row's line has no room for them above and below (TextRole::Warning), and «تم تحديث» cannot be read as «حدث».
-QString updateDone() { return QStringLiteral("تم تحديث التطبيق بنجاح. لا تحتاج إلى فعل شيء"); }
+// The words of plan B (approved). «حُدِّث» carries its vowel marks, as «حدث» alone reads as "happened"; whether this row has room for them above and below
+// is what test_wall_overflow shows on the "updated" pictures.
+QString updateDone() { return QStringLiteral("حُدِّث التطبيق بنجاح. لا تحتاج إلى فعل شيء"); }
 QString updateRolledBack() { return QStringLiteral("لم ينجح تحديث التطبيق، فرجع إلى الإصدار السابق وهو يعمل. لا تحتاج إلى فعل شيء"); }
 QString timeZoneWarning() {
     return QStringLiteral("المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد — راجعها من F3 ثم «") + timeTabName() + QStringLiteral("»");

@@ -94,12 +94,10 @@ private slots:
             QVERIFY2(s.endsWith(nothing), qPrintable(s));
             QVERIFY2(s.size() <= 82, qPrintable(s));
             QVERIFY2(!s.contains(QLatin1String("F3")), "nothing is asked of the operator");
-            for (const QChar c : s) {
-                QVERIFY2(!c.isDigit(), qPrintable(QStringLiteral("a number in: ") + s));   // no version, in any script
-                QVERIFY2(c.unicode() < 0x064B || c.unicode() > 0x065F, qPrintable(QStringLiteral("a vowel mark, which this row has no room for, in: ") + s));
-            }
+            for (const QChar c : s) QVERIFY2(!c.isDigit(), qPrintable(QStringLiteral("a number in: ") + s));   // no version, in any script
         }
-        QVERIFY(done.contains(QStringLiteral("تحديث")) && done.contains(QStringLiteral("بنجاح")));
+        // «حُدِّث» keeps its marks: without them it reads «حدث», "happened"
+        QVERIFY(done.startsWith(QStringLiteral("حُدِّث التطبيق")) && done.contains(QStringLiteral("بنجاح")));
         // a rollback says that the old version works, so that "failed" is not read as "broken"
         QVERIFY(back.contains(QStringLiteral("لم ينجح")) && back.contains(QStringLiteral("الإصدار السابق")) && back.contains(QStringLiteral("يعمل")));
         QVERIFY(!done.contains(QStringLiteral("لم ينجح")));

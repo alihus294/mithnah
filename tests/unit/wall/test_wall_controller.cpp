@@ -344,15 +344,16 @@ private slots:
         QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning.isEmpty());
     }
 
-    /// D8: a warning about the time wins over the note, and is not moved by it: nothing changes on the screen while the wall is unset, and the note is
-    /// there again once the time is right. Whoever sets it need not know.
-    void theLastUpdateNoteWaitsForAnUnsetClock() {
-        Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
+    /// D8: a warning about the time wins over the note and is not disturbed by it: nothing changes on the screen while Windows' zone is not the mosque's, and
+    /// the note is there again once it is. Whoever sets the note need not know.
+    void theLastUpdateNoteWaitsForAClockWarning() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));   // OS offset +3 h
         auto c = rig.make();
         std::vector<unsigned> groups;
         connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
         c->start();
-        QCOMPARE(c->state().timeWarning, TimeWarning::ClockUnset);
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());
+        QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
         groups.clear();
         c->setUpdateNote(UpdateNote::RolledBack);
         QVERIFY(c->updateNote() == UpdateNote::RolledBack);   // kept
@@ -361,10 +362,10 @@ private slots:
         const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
         QVERIFY(!in.updateNotice);
         QVERIFY(in.timeWarning);
-        rig.clock.setUtc(baghdadUtc(2027, 3, 15, 10, 0, 0));   // the time is set
-        c->tick();
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again
         QCOMPARE(c->state().timeWarning, TimeWarning::None);
         QVERIFY(c->state().updateNote == UpdateNote::RolledBack);
+        QVERIFY(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).updateNotice);
     }
 
     void aClockBeforeTheBuildIsAWarning() {
