@@ -822,6 +822,8 @@ def step_kill_hang(ctx, st):
         st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
                 (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
                  ours, len(middle)))
+        if failures <= 4:   # in the fifth the technician's windows are in front on purpose
+            st.check(middle and all(exe == "launcher.exe" and pid == proc.pid for pid, exe in middle), "wait %d: the middle of the screen shows launcher.exe at every look" % failures)
         st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
 
     def kill_healthy(failures, during=None):
