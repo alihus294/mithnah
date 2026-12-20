@@ -136,7 +136,7 @@ class SupportContact(unittest.TestCase):
             strings = f.read()
         self.assertIn("للمساعدة اتصل بالدعم: ", strings)           # the wall's own line (D3); the page repeats its first half
         eastern = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-        self.assertEqual(s["noneLine"], "اتصل بمن ثبّت الجهاز.")   # the card's sentence (ruling 559), CARD-AR.md
+        self.assertEqual(s["noneLine"], "اتصل بمن ثبّت جهاز الشاشة.")   # the card's sentence (ruling 559, CARD-AR.md) with the page's word for the wall's PC (glossary G30)
         with open(os.path.join(ROOT, "docs", "CARD-AR.md"), encoding="utf-8") as f:
             self.assertIn("ثبّت", f.read())
         for v in s["lines"]:
