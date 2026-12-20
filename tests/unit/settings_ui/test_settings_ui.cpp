@@ -2258,6 +2258,113 @@ private slots:
         QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("سيزول")), "says when the warning goes away");
         QCOMPARE(restoreMarkerPath(QStringLiteral("/d")), QStringLiteral("/d/restore-incomplete.marker"));
     }
+
+    // ---- ruling 701: an auto-repeated Enter or Space never activates anything ----
+
+    /// A switch goes over once; a row that opens a question or a list opens it, and the same held key does not answer there.
+    /// Before the change: six times, so the switch is back where it was, and the dialog is answered, closed and opened again.
+    void aHeldKeyActivatesASettingsRowOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            QVERIFY(f.cfg().config().updateAuto);
+            f.hold(key);
+            QVERIFY(!f.cfg().config().updateAuto);
+            s->setTab(Tab::Basics);
+            s->focusRow(QStringLiteral("textSize"));
+            ChangeLog log(f.cfg());
+            f.hold(key);
+            QVERIFY(qobject_cast<ListDialog*>(f.ov().top()));
+            QVERIFY(log.changes.isEmpty());
+            f.hold(key);   // a fresh press chooses, once, and does not open the list again
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        }
+    }
+    /// The Enter that opens a text dialog does not save it, and the Enter that saves it does not open it again from the row underneath.
+    /// Before the change: both.
+    void aHeldEnterSavesATextDialogOnce() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->focusRow(QStringLiteral("mosqueName"));
+        ChangeLog log(f.cfg());
+        f.hold(Qt::Key_Return);
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QVERIFY(log.changes.isEmpty());
+        d->edit()->setText(QStringLiteral("مسجد الهدى"));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الهدى"));
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// The Enter that gives the PIN does nothing in the settings it opens.
+    /// Before the change: it opens the focused row.
+    void aHeldEnterOnThePinPadOpensTheSettingsAndNoMore() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.key(Qt::Key_F3);
+        auto* s = qobject_cast<SettingsOverlay*>(f.ov().find(QStringLiteral("settings")));
+        QVERIFY(s && s->isLocked());
+        f.typeAscii(QStringLiteral("2468"));
+        f.sendKey(QEvent::KeyPress, Qt::Key_Return, false);
+        f.repeatKey(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
+        s->focusRow(QStringLiteral("mosqueName"));
+        f.repeatKey(Qt::Key_Return);
+        f.sendKey(QEvent::KeyRelease, Qt::Key_Return, false);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// "Check now" held while the check ends: one check, and nothing is installed. Before the change: the repeats install it.
+    void aHeldEnterOnCheckNowNeverInstalls() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            fake.st.version = QStringLiteral("9.9.9");
+            fake.set(UpdateStatus::Phase::Idle);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.action"));
+            f.sendKey(QEvent::KeyPress, key, false);
+            f.repeatKey(key);
+            QCOMPARE(fake.checks, 1);
+            fake.set(UpdateStatus::Phase::Ready);
+            f.repeatKey(key);
+            f.sendKey(QEvent::KeyRelease, key, false);
+            QCOMPARE(fake.checks, 1);
+            QCOMPARE(fake.installs, 0);
+        }
+    }
+    /// The time question is answered once, and the switch underneath it does not move. Before the change: the repeats turn it over.
+    void aHeldKeyAnswersTheTimeQuestionOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            TimeProposalInfo info;
+            info.id = 7;
+            fake.set(info);
+            QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            f.repeatKey(key);   // a key held from before the question came answers nothing
+            QCOMPARE(fake.declined, 0);
+            f.key(Qt::Key_Left);
+            f.hold(key);
+            QCOMPARE(fake.confirmed, 7);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+            QVERIFY(f.cfg().config().updateAuto);
+        }
+    }
 };
 
 QTEST_MAIN(TestSettingsUi)

@@ -406,6 +406,18 @@ private slots:
             QVERIFY2(gs.families.size() == 1, qPrintable(QStringLiteral("font fallback in: ") + s));
         }
     }
+
+    /// Ruling 701: a held Space is one rakah; the arrow repeats (a guard). Before the change: it runs through all of them into the tasbih.
+    void aHeldSpaceIsOneRakah() {
+        startWall();
+        QVERIFY(st().trackerSetRakahs(4).accepted());
+        openTracker();
+        f.hold(Qt::Key_Space);
+        QCOMPARE(snap().rakah, 2);
+        QCOMPARE(snap().phase, Phase::Rakah);
+        f.hold(Qt::Key_Left, 1);
+        QCOMPARE(snap().rakah, 4);
+    }
 };
 
 QTEST_MAIN(TestTrackerUi)
