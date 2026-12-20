@@ -597,8 +597,10 @@ private slots:
         QVERIFY(shown != scanned);                                   // the scanned one is now the previous token
         disk.target = QStringLiteral("/secrets.json");
         disk.failWith = storage::kErrTransient;                      // the store fails (once: it is switched off before the next try)
+        const auto failuresBefore = w->server().stats().authFailures;
         const QJsonObject busy = pairWithToken(w, scanned);
         QCOMPARE(codeOf(busy), QStringLiteral("busy"));
+        QCOMPARE(w->server().stats().authFailures, failuresBefore);   // not the phone's failure
         QVERIFY(payloadOf(busy).value(QStringLiteral("retryAfterSec")).toInt() >= 1);
         QCOMPARE(w->secrets().devices().size(), 0);                   // nothing was created
         QCOMPARE(w->server().pairing().token, shown);                // the token shown was not touched
