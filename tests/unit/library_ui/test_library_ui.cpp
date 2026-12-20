@@ -649,14 +649,20 @@ private slots:
                     QVERIFY2(ed->statusLine().contains(info.title) && ed->statusLine().contains(info.hint), qPrintable(where + QStringLiteral(": ") + ed->statusLine()));
                     QCOMPARE(ed->statusLine().contains(shell::strings::supportContactLine(contact)), c.call);
                     QVERIFY2(ed->statusHasHint(), qPrintable(where));
+                    // the title always stays; the rest leaves from the end only where the body field would fall under its floor (ruling 814's manner). By the arithmetic of
+                    // the layout it all fits at normal size (the longest, with the support lines, at 1280x720 needs about 620 of 707 pixels), and the hint alone fits at large size
+                    QVERIFY2(ed->shownStatus().startsWith(ed->statusLine().section(QLatin1Char('\n'), 0, 0)), qPrintable(where));
+                    if (QLatin1String(textSize) == QLatin1String("normal") || (QLatin1String(textSize) == QLatin1String("large") && !c.call))
+                        QVERIFY2(ed->shownStatus() == ed->statusLine(), qPrintable(where + QStringLiteral(": it all fits here")));
                     const QRect window(QPoint(0, 0), size);
                     QVERIFY2(window.contains(ed->cardRect()), qPrintable(where));
                     QVERIFY2(ed->cardRect().contains(ed->statusRect()) && ed->cardRect().contains(ed->saveRect()), qPrintable(where));
                     QVERIFY2(ed->statusRect().bottom() < ed->saveRect().top(), qPrintable(where + QStringLiteral(": the status is above the buttons")));
                     QVERIFY2(ed->bodyEdit()->geometry().bottom() < ed->statusRect().top() && ed->bodyEdit()->height() > 0, qPrintable(where + QStringLiteral(": the body is above the status")));
                     const theme::Metrics m = theme.metrics(size);
-                    const text::LaidText laid = text::layoutText(ed->statusLine(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), ed->statusRect().width());
-                    QVERIFY2(ed->statusRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is in its box")));
+                    const text::LaidText laid = text::layoutText(ed->shownStatus(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), ed->statusRect().width());
+                    QVERIFY2(ed->statusRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": what is shown of the error is in its box")));
+                    QVERIFY2(ed->bodyEdit()->height() >= static_cast<int>(m.px(100)), qPrintable(where + QStringLiteral(": the body keeps its floor")));
                     delete ed;
                 }
             }

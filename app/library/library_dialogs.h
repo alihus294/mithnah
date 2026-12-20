@@ -74,6 +74,9 @@ public:
     bool submit();
     /// The line under the body: the live counter text, or the reason the item cannot be saved yet. An error comes with its hint on the next paragraph (UX-D1).
     QString statusLine() const;
+    /// What the card shows of the status line: all of it where the window has the room, else from the end first (the support lines, then the hint) down to
+    /// the title, which always stays (ruling 814's manner). The body field keeps its floor.
+    QString shownStatus() const { return shownStatus_.isNull() ? statusLine() : shownStatus_; }
     /// The status line is an error with its hint (more than one line, in the whole width; the note «لم يُحفظ بعد» gives way).
     bool statusHasHint() const;
     /// The support contact a save error that is not the person's to mend says to call (UX-D1; empty: none registered). The owner reads it as it opens the dialog.
@@ -96,6 +99,7 @@ protected:
 
 private:
     void relayout();
+    QString shownStatus_;   ///< what relayout() settled on (null: not laid out yet)
     void refresh();
     void style();
 

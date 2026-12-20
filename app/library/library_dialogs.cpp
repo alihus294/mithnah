@@ -281,11 +281,26 @@ void CustomEditorOverlay::relayout() {
     // whole width (the note «لم يُحفظ بعد» gives way for as long as the error is up), and the card takes the extra height from the window's, then the field
     // from what is still short.
     const bool tall = statusHasHint();
-    int statusH = labelH;
-    if (tall) {
+    const int topPart = pad + headH + labelH + fieldH + gap + labelH + fieldH + gap + labelH;   // from the card's top to the body field
+    const int bodyFloor = static_cast<int>(m.px(100));
+    auto heightOf = [&](const QString& s) {
         text::TextStyle st = text::uiStyle(smallPx, QColor());
         st.align = Qt::AlignRight;
-        statusH = std::max(labelH, static_cast<int>(std::ceil(text::layoutText(statusLine(), st, inner).height())));
+        return std::max(labelH, static_cast<int>(std::ceil(text::layoutText(s, st, inner).height())));
+    };
+    int statusH = labelH;
+    shownStatus_ = statusLine();
+    if (tall) {
+        // Paragraphs leave from the end (the support lines, then the hint) until the body field still has its floor; the first paragraph, the title, stays.
+        QStringList paragraphs = statusLine().split(QLatin1Char('\n'));
+        for (;;) {
+            shownStatus_ = paragraphs.join(QLatin1Char('\n'));
+            statusH = heightOf(shownStatus_);
+            const int cardHere = std::min(height() - pad, static_cast<int>(m.px(980)) + (statusH - labelH));
+            const int bodyHere = cardHere - 1 - topPart - statusH - gap - fieldH - pad;
+            if (bodyHere >= bodyFloor || paragraphs.size() <= 1) break;
+            paragraphs.removeLast();
+        }
     }
     const int cardH = std::min(height() - pad, static_cast<int>(m.px(980)) + (statusH - labelH));
     card_ = QRect((width() - cardW) / 2, (height() - cardH) / 2, cardW, cardH);
@@ -346,7 +361,7 @@ void CustomEditorOverlay::paintEvent(QPaintEvent*) {
     if (statusHasHint()) {   // the error and its hint: as many lines as they need (relayout made the room)
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.dangerText);
         st.align = Qt::AlignRight;
-        text::layoutText(statusLine(), st, counter_.width()).paint(&p, QPointF(counter_.left(), counter_.top()));
+        text::layoutText(shownStatus(), st, counter_.width()).paint(&p, QPointF(counter_.left(), counter_.top()));
     } else {
         label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
     }
