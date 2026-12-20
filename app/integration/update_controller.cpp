@@ -123,6 +123,7 @@ void UpdateController::refreshWait() {
 
 void UpdateController::save() {
     if (!d_.files) return;
+    const bool ended = takeShownTime();
     const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
     if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
     lastSaveOk_ = s.ok();
@@ -130,6 +131,7 @@ void UpdateController::save() {
         noticeSaved_ = true;
         emit noticeChanged();
     }
+    if (ended) emit noticeChanged();
 }
 
 void UpdateController::readStaged() {
@@ -183,7 +185,7 @@ void UpdateController::start() {
     if (result || (known && !(ledger_ == onDisk))) save();
     // only once the decision is on disk: the file is the launcher's only record of it
     if (result && lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
-    noticeCountedMs_ = uptime();
+    noticeSeenMs_ = uptime();
     readStaged();
     const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
     switch (action) {
@@ -616,18 +618,28 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     d_.exit(launcher::kExitApplyUpdate);
 }
 
-// Running time, not the PC's clock, which may be wrong or be set while the notice shows.
+// Ruling 815. The monotonic clock, not the PC's clock, which may be wrong or be set while the notice shows; and only the time in which the row is DRAWN
+// (d_.noteDrawn), because a note that ran out behind a time warning, under the settings or the slideshow has told nobody. An interval counts when the row
+// was drawn at both of its looks (a minute apart: never more shown time than there was), at most kNoticeLookMaxMs of it. The shown time is gathered here and
+// taken into the ledger, in whole minutes, by save(): an hour of it, or what is left of the day, makes a write, and any other write carries what there is.
 void UpdateController::countNotice() {
-    const std::int64_t ran = uptime() - noticeCountedMs_;
-    if (notice() == UpdateNotice::None) {
-        noticeCountedMs_ = uptime();   // a notice that was not shown has not run
-        return;
-    }
-    if (ran < std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) return;
-    const bool ended = noticeRan(ledger_, static_cast<int>(ran / 60000));
-    noticeCountedMs_ += ran / 60000 * 60000;
-    save();
-    if (ended) emit noticeChanged();
+    const std::int64_t now = uptime();
+    const std::int64_t since = std::clamp<std::int64_t>(now - noticeSeenMs_, 0, kNoticeLookMaxMs);
+    noticeSeenMs_ = now;
+    const bool drawn = notice() != UpdateNotice::None && (!d_.noteDrawn || d_.noteDrawn());
+    if (notice() == UpdateNotice::None) shownMs_ = 0;   // nothing to count for: whatever was gathered belonged to a notice that is gone
+    if (drawn && drawnBefore_) shownMs_ += since;
+    drawnBefore_ = drawn;
+    if (shownMs_ >= std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) save();
+}
+
+bool UpdateController::takeShownTime() {
+    const int minutes = static_cast<int>(shownMs_ / 60000);
+    if (ledger_.notice == UpdateNotice::None || minutes <= 0) return false;
+    shownMs_ -= minutes * std::int64_t(60000);
+    if (!noticeRan(ledger_, minutes)) return false;
+    shownMs_ = 0;
+    return true;
 }
 
 void UpdateController::restartIfDue() {

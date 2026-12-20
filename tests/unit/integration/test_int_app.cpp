@@ -702,11 +702,10 @@ private slots:
             QVERIFY(a.settled());
             QTRY_VERIFY(a.integration->updates());
             QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
-            *wallOn = 23 * 3600 * 1000LL;
-            a.integration->updates()->tick();
+            // a look a minute, as the app's own timer makes: a longer gap between two looks is not counted as shown time (ruling 815)
+            for (*wallOn = 0; *wallOn <= 23 * 3600 * 1000LL; *wallOn += 60000) a.integration->updates()->tick();
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
-            *wallOn = 25 * 3600 * 1000LL;
-            a.integration->updates()->tick();
+            for (; *wallOn <= 25 * 3600 * 1000LL; *wallOn += 60000) a.integration->updates()->tick();
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
             auto* widget = a.win().findChild<wall::WallWidget*>();
             QVERIFY(widget);
@@ -719,6 +718,33 @@ private slots:
             QTRY_VERIFY(a.integration->updates());
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
         }
+    }
+
+    /// Ruling 815: while something covers the wall (the settings here; any overlay, the slideshow and the questions are the same rule) the note's day stands
+    /// still, so that a person who comes to pray the day after has not missed it. Once the wall is uncovered the whole day is still due.
+    /// Before the change: gone after 24 hours of the app running, under the settings or not.
+    void theNoteDoesNotRunOutWhileSomethingCoversTheWall() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(before));
+        auto wallOn = std::make_shared<std::int64_t>(0);
+        App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+        auto& overlays = *a.win().overlays();
+        QVERIFY(overlays.open(QString::fromLatin1(shell::ids::kSettings)));
+        for (*wallOn = 0; *wallOn <= 30 * 3600 * 1000LL; *wallOn += 60000) a.integration->updates()->tick();   // thirty hours with the settings open
+        QCOMPARE(int(a.integration->updates()->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(a.integration->updates()->ledger().noticeMinutes, kNoticeMinutes);
+        QVERIFY(overlays.close(QString::fromLatin1(shell::ids::kSettings)));
+        const std::int64_t from = *wallOn;
+        for (; *wallOn < from + 23 * 3600 * 1000LL; *wallOn += 60000) a.integration->updates()->tick();
+        QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+        for (; *wallOn <= from + 25 * 3600 * 1000LL; *wallOn += 60000) a.integration->updates()->tick();
+        QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
     }
 
     /// A rollback, written to the ledger before the old version started, is on the wall at the start, below both restore warnings: an unfinished

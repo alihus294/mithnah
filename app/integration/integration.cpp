@@ -432,9 +432,15 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     // Ruling 141 (CR-2 B2): never while the operator is at the wall in anything: an overlay or dialog of any kind (settings, PIN pad, time
     // confirmation, quit dialog, library, pairing, help, a USB question), the slideshow, or the firewall prompt. Arming and the weekly
     // restart simply wait for the next quiet moment in the same window.
-    d.mayExit = [this, h] {
-        return launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && !askingFirewall_ && h->overlays().count() == 0 &&
-               !h->state.slideshow().active();
+    const auto wallUncovered = [this, h] { return !asking_ && !askingFirewall_ && h->overlays().count() == 0 && !h->state.slideshow().active(); };
+    d.mayExit = [this, wallUncovered] { return launcher_->underLauncher() && !options_.besideAnotherWall && wallUncovered(); };
+    // Ruling 815: the note after an update counts its day only while its row is drawn: the wall's shared row says the update's words (not another warning's, and
+    // not hidden while the time or the prayer times are in doubt: the model knows, noticeRowFor) and nothing covers the wall. A screen switched off by hand
+    // cannot be seen from here and counts as drawn; the app itself keeps the display awake (ES_DISPLAY_REQUIRED).
+    d.noteDrawn = [this, wallUncovered] {
+        if (!controller_ || !wallUncovered()) return false;
+        const wall::NoticeRow row = wall::noticeRowFor(controller_->state());
+        return row == wall::NoticeRow::Updated || row == wall::NoticeRow::RolledBack;
     };
     d.screenHolder = [this, h]() -> QString {   // ruling 432: for the log line only
         if (!launcher_->underLauncher() || options_.besideAnotherWall) return QString();   // then the screen is not the reason

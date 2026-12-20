@@ -30,7 +30,7 @@
 namespace mithnah::integration {
 
 constexpr int kMaxBadDownloads = 3;
-/// How long the wall shows the notice: a day of wall-on time, so that everyone who comes to pray in a day can see it.
+/// How long the wall shows the notice: a day in which the row is drawn (ruling 815), so that everyone who comes to pray in a day can see it.
 constexpr int kNoticeMinutes = 24 * 60;
 
 /// The notice of the last update; D8.
@@ -53,7 +53,9 @@ struct UpdateLedger {
     QString lastVersion;        ///< the version that last reached UpdateController::start(); empty: not known (1.0.2 and older do not write it)
     QString failedVersion;      ///< the version that was rolled back here, until that one or a newer one runs; empty: none
     UpdateNotice notice = UpdateNotice::None;
-    int noticeMinutes = 0;      ///< how long the notice still shows, in minutes of the app running
+    /// How long the notice still has to be drawn, in minutes of drawn time (ruling 815). Before this change the same key counted minutes of the app running:
+    /// the unit is the same, so a ledger of either reads alike, and 1.0.2, which has no such key, ignores it.
+    int noticeMinutes = 0;
 
     bool stopArming() const { return buildsCut >= update::kMaxInterruptedBuilds; }
     bool stopStaging() const { return discards >= update::kMaxDiscards || badDownloads >= kMaxBadDownloads; }
@@ -82,7 +84,7 @@ ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result
 /// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)
 /// is not. It does not wait for the launcher's "confirmed", which is mostly written after the app has looked for it.
 void noteRunning(UpdateLedger& ledger, const Version& installed, bool known);
-/// The app ran for `minutes` more. True when the notice has ended by that.
+/// The notice was drawn for `minutes` more. True when the notice has ended by that.
 bool noticeRan(UpdateLedger& ledger, int minutes);
 /// A downloaded or USB package of `version` failed its own signed manifest (it was deleted). True when that makes it stop.
 bool countBadDownload(UpdateLedger& ledger, const QString& version);

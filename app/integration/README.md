@@ -128,7 +128,14 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   full package of the same version. `last-result.txt` is deleted only after the ledger was saved.
 - The ledger also holds what is said about the last update (D8, ruling 569): `lastVersion` (the version that last ran here), `failedVersion` (rolled
   back here, until that one or a newer one runs; the settings name it instead of "up to date") and one `notice` (`updated` or `rolled-back`) with
-  `noticeMinutes`, 24 hours of running time, saved every hour. `UpdateController::notice()` gives it, only once it is saved. A first install
+  `noticeMinutes`, 24 hours of the time in which the wall DRAWS the row (ruling 815), saved every hour of that. `UpdateController::notice()` gives it, only
+  once it is saved. The row is drawn when the wall's shared notice row says the update's words (the model's `noticeRowFor`: not an unfinished restore, the
+  security file or the restore warning in its place, and not hidden while the time or the prayer times are in doubt) and nothing covers the wall (no overlay, no
+  slideshow, no question). `UpdateDeps::noteDrawn` carries that in; the controller counts the minutes on its monotonic clock, an interval when the row was drawn
+  at both of its looks (a minute apart), at most two minutes a look (a PC that slept has shown nothing). The key is the one the note already had, so the ledger
+  has no new key: a 1.0.2 that is rolled back to reads its eight keys and ignores the rest (test `aRolledBackWallReadsTheLedger`). A screen switched off by hand
+  cannot be seen from here and counts as drawn. Writes: one ledger save for every hour drawn, so at most 24 for the whole note and none while it is not drawn;
+  any other save of the ledger carries the shown minutes too; a quit or a power cut repeats at most the hour since the last save. A first install
   announces nothing and writes nothing. These keys change words only: nothing is staged, armed or refused by them.
 - Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
   still at a quiet moment, and the settings say that a prepared update does not go by itself (ruling 716). Without
