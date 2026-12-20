@@ -84,6 +84,7 @@ test('the page writes the tanween after the alef (R-TAN), in html and in the scr
 });
 
 // Ruling 768 (G46): the page says «أوقات الصلاة», never the retired «مواقيت»; this is the check that keeps a copied line from bringing the word back.
-test('the page has no «مواقيت» left, in html, css and both scripts', () => {
-  for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) assert.equal(read(f).includes('مواقيت'), false, f);
+// Ruling 771: the sweep covers all of the page's files (it once looked at one file and was taken for the page), and the retired «شبكة المسجد» (G38) with it.
+test('the page has no «مواقيت» and no «شبكة المسجد» left, in html, css and both scripts', () => {
+  for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) for (const word of ['مواقيت', 'شبكة المسجد']) assert.equal(read(f).includes(word), false, `${f}: ${word}`);
 });
