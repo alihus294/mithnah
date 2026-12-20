@@ -292,8 +292,10 @@ void UpdateController::check(bool byOperator) {
             }
             staged = stageWorker(target.finalPath, newest);
             // Ruling 669: a file kept from an earlier download that cannot be staged is fetched anew, once. Not for a delta that does not fit:
-            // the same bytes fit no better, and the full package is asked for instead.
-            const bool fileMayBeWrong = staged.kind != Outcome::Kind::Staged && staged.kind != Outcome::Kind::WrongBase && staged.code != E::kCancelled;
+            // the same bytes fit no better, and the full package is asked for instead. Nor when only this PC's disk refused (ruling 688): the
+            // file is the feed's own, and the next check stages it without a download.
+            const bool fileMayBeWrong = staged.kind != Outcome::Kind::Staged && staged.kind != Outcome::Kind::WrongBase && staged.code != E::kCancelled &&
+                                        staged.code != E::kIo;
             if (again || !fileMayBeWrong || got.value().requests > 0) break;
             QFile::remove(target.finalPath);
         }

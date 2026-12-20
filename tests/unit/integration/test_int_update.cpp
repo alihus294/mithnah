@@ -1373,33 +1373,53 @@ private slots:
         QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
         QCOMPARE(update::test::readAll(root.filePath(QStringLiteral("update/staging/files/mithnah.exe"))), QByteArray("mithnah.exe 2.0.0"));
     }
-    /// A finished file that cannot be staged is fetched anew once, whether that helps or not. A guard for the reuse: red if the file were tried
-    /// again without end, or never fetched anew.
-    void aFinishedDownloadThatCannotBeStagedIsFetchedOnce_data() {
-        QTest::addColumn<int>("failures");
-        QTest::addColumn<bool>("ready");
-        QTest::newRow("the second try works") << 1 << true;
-        QTest::newRow("it does not") << 100 << false;
-    }
+    /// A finished file that cannot be staged is fetched anew, once (here the feed's own file is refused each time: signed by another key). A guard for
+    /// the reuse: red if the file were tried again without end, or never fetched anew.
     void aFinishedDownloadThatCannotBeStagedIsFetchedOnce() {
-        QFETCH(int, failures);
-        QFETCH(bool, ready);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"), QString(), update::test::testSeed("test-key-b"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        write(root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup")), update::test::readAll(full));
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QVERIFY(!s.c->staged());
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kBadSignature));
+    }
+    /// Ruling 688: when only the disk refuses, the finished file stays and nothing is fetched; the settings show the disk's error. The next check
+    /// with a writable disk stages that file.
+    /// On bdbd098: the file is deleted and fetched again, over a connection the mosque may pay for.
+    void aFullDiskDoesNotCostTheDownload() {
         QTemporaryDir root, web;
         Site site;
         const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
         offer(site, QStringLiteral("2.0.0"), full);
-        write(root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup")), update::test::readAll(full));
+        const QString finished = root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup"));
+        write(finished, update::test::readAll(full));
         BadDisk disk;
-        disk.failures = failures;
+        disk.failures = 100;
         Start s(root);
         connectTo(s, site);
         s.ops = &disk;
         s.make().start();
         s.settle();
         QCOMPARE(site.checks(), 1);
-        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
-        QCOMPARE(s.c->staged(), ready);
-        if (!ready) QCOMPARE(s.c->status().errorCode, std::string(update::errors::kIo));
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+        QCOMPARE(update::test::readAll(finished), update::test::readAll(full));
+        QVERIFY(!s.c->staged());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kIo));
+        disk.failures = 0;
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
     }
     /// When the launcher has confirmed the installed version, the packages up to it go; a newer one, the copy of the prepared update, an
     /// unfinished download and files that are not ours stay. Without that confirmation (a trial may be running) nothing goes.
