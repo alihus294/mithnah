@@ -9,6 +9,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <cmath>
 
 #include "fonts/font_set.h"
 #include "settings/kit.h"
@@ -26,10 +27,10 @@ constexpr int kMinKey = 48;      ///< the floor of ruling 662, in pixels (height
 constexpr int kKeyRows = 5;
 constexpr int kKeysInWidestRow = 12;
 
+/// The nearer of the two models by small/px (pitch is rounded up to whole pixels, so at 20 px the ratio can sit a little above its model's number).
 const char* modelOf(double ratio) {
-    if (ratio >= 2.15 && ratio <= 2.27) return "A (hhea)";
-    if (ratio >= 2.50 && ratio <= 2.62) return "B (win)";
-    return "neither (see the numbers)";
+    constexpr double kA = 2.203, kB = 2.539;
+    return std::abs(ratio - kA) <= std::abs(ratio - kB) ? "A (hhea)" : "B (win)";
 }
 
 }  // namespace
@@ -82,6 +83,19 @@ private slots:
                                    .arg(fieldPitch).arg(ratio, 0, 'f', 3).arg(QString::fromLatin1(modelOf(ratio))).arg(above).arg(keyH).arg(keyW).arg(total).arg(cardTop).arg(size.height());
         qInfo().noquote() << "KEYSFIT" << report;
 
+        // What only the real font settles (ruling 662 says the message slot of two lines holds the longest sentence, and the title is one line): the lines the
+        // sentences take at the width of the card, shaped and wrapped by the same layout the dialog paints with.
+        const text::TextStyle smallStyle = kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter);
+        const text::TextStyle titleStyle = kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter);
+        for (const Str id : {Str::TextChanged, Str::LimitReached, Str::TextBadChars, Str::TextNoLetter, Str::NameEmpty}) {
+            const int lines = text::layoutText(str(id), smallStyle, inner).lineCount();
+            qInfo().noquote() << "KEYSFIT message" << static_cast<int>(id) << "lines" << lines << "at" << report.left(report.indexOf(QLatin1Char(':')));
+            QVERIFY2(lines >= 1 && lines <= 2, qPrintable(report + QStringLiteral(" -- a message takes more than the two lines of the slot: ") + str(id)));
+        }
+        for (const Str id : {Str::MosqueName, Str::BannerText, Str::SupportContact, Str::LocName, Str::ImamAdd}) {
+            const int lines = text::layoutText(str(id), titleStyle, inner).lineCount();
+            QVERIFY2(lines == 1, qPrintable(report + QStringLiteral(" -- a title takes more than one line: ") + str(id)));
+        }
         QVERIFY2(QRect(QPoint(0, 0), size).contains(card), qPrintable(report + QStringLiteral(" -- the card is not inside the window")));
         QVERIFY2(keyH >= kMinKey, qPrintable(report + QStringLiteral(" -- a key is lower than 48 px")));
         QVERIFY2(keyW >= kMinKey, qPrintable(report + QStringLiteral(" -- a key is narrower than 48 px")));
