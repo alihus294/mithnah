@@ -1,4 +1,4 @@
-# Rulings 316–769 (after 1.0.0's first release run; phase 8)
+# Rulings 316–774 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1754,6 +1754,22 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 767. **Point 2: keep the builder's «نفس الواي فاي».** It is G38's form, and ruling 742 quoted the coordinator's sentence, which already had «نفس»; the line at `app.js:237` follows the same form.
 768. **Point 3: now.** `PRAYER_UNAVAILABLE` in `core.js` says «أوقات الصلاة غير متاحة», as ruling 710 has it for the countdown. With it the page has no «مواقيت» left; one grep in the page test's own check says so, so that the word does not come back by a copied line.
 769. **Point 4: yes, the sentence is made true for both.** «يتغيّر الرمز والصورة كل دقيقتين» on the pairing screen (`app/pairing/strings_ar.cpp:24`) and in the guide (:415), in place of "valid for two minutes only"; the rest of the sentence stays. It says what the person sees happen and promises nothing about how long a scanned picture still works, which since ruling 726 is between two and four minutes and is nobody's business at the wall. The plural or singular of the rest of that line is not touched here. The pairing pictures that change come to the director with Lane P's.
+
+### 2026-12-20 — Two wordings on the phone page
+
+770. **Yes, by case.** Where the contact holds a linked number: «اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.» Where the contact is only a name, or none is written: «اضغط على الرسالة لإخفائها.», the old hint without its bracket. A tap on the linked number calls and does not hide the message; a tap anywhere else, the name included, hides it (ruling 596's rule, narrowed from "the contact line" to "the number", since only the number does something now). Tests in both engines for the three cases, and that the hint shown is the one that matches.
+771. **Yes:** `index.html:28` takes G38's form, «نفس الواي فاي», the rest of the sentence unchanged. The grep of ruling 768 is widened to the page's three files, with «شبكة المسجد» beside «مواقيت», so that a sweep of one file is not taken for the page again.
+     - **Noted:** the stale test that answered inside the one-second guard is corrected, not the guard; the search for other tests and scripts that answer at once is the right second step, and any test that is changed to wait says in its name or a comment that it waits for the guard.
+
+### 2026-12-20 — Phase 2's pictures
+
+772. **The thirteen pictures of run 50566779429 (eb18286): approved.** Looked at on the three sheets and the place card.
+     - **Unset (three sizes):** dashes in place of the time, the banner «وقت الجهاز غير مضبوط — اضبطه من الجوال أو من F3 ثم «الوقت»», the sentence «أوقات الصلاة تظهر بعد ضبط وقت الجهاز», and no date, no prayer row and no occasion. It says one thing and says what to do.
+     - **Doubt and zone-only (three sizes each):** the ruled banners, «الوقت غير مؤكد» in place of the countdown, the next prayer's name and time kept, no cell highlighted.
+     - **The three changed ones:** they differ from the approved pictures only in the banner's wording, the countdown's place and the highlight, as intended.
+     - **One thing seen and accepted for 1.0.3:** on the Unset wall the arch's two thin vertical lines run through the sentence under the dashes. It is readable at the three sizes. It goes to the 1.0.4 layout item (M-G2) with the message's place (ruling 708): text does not stand on a drawn line.
+773. **The place card under an unset clock: left for 1.0.3, centred in 1.0.4.** Correct and readable, rare, and the question and its two answers are where they always are. Listed with the layout item.
+774. **Speed: as the coordinator intends.** The cold gate's figure on a noisy runner is not a measurement (ruling 580). The pictures are committed, `rebuild` is merged into the branch once `l103-g` is in, and the verdict is taken from that run, as ruling 719 asks of every branch after `l103-g`.
 
 ---
 
