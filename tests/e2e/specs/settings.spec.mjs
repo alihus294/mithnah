@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -418,6 +418,8 @@ for (const [name, contact, groups] of [
   ['dashed', '055-123-4567', ['055', '123', '4567']],
   ['international', '+966 55 123 4567', ['966', '55', '123', '4567']],
   ['a name and a number', 'Office 055 123 4567', ['055', '123', '4567']],
+  ['Persian digits after an Arabic name', 'أحمد ۰۵۵ ۱۲۳ ۴۵۶۷', ['۰۵۵', '۱۲۳', '۴۵۶۷']],
+  ['an Arabic name, then a spaced number', 'أحمد ٠٥٥ ١٢٣ ٤٥٦٧', ['٠٥٥', '١٢٣', '٤٥٦٧']],
 ]) {
   test(`B1: a support number keeps its groups in reading order, in the toast and in the settings row (${name})`, async ({ page, wall }) => {
     requireMock(test);
@@ -501,4 +503,20 @@ test('UX-C12 (596): an error does not end under a selection inside it; it ends w
   await page.evaluate(() => window.getSelection().removeAllRanges());
   await page.waitForTimeout(5_600);                                          // the next look, 5 s later
   await expect(page.locator('#toast.err.show')).toHaveCount(0);
+});
+
+// Review note 1 of the B1 fix: an unbroken group between two words is not forced. Forcing it reordered the words («مكتب ١٤ الدعم» read «الدعم ١٤ مكتب»): the three
+// words stay in reading order, right to left, in the toast and in the settings row.
+test('B1: an unbroken group between two words keeps the words in reading order', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  wall.mock.setDashboard({ supportContact: 'مكتب ١٤ الدعم' });
+  await expect(page.locator('#set-support')).toContainText('مكتب');
+  await expectGroupsRightToLeft(page, '#set-support', ['مكتب', '١٤', 'الدعم']);
+  await page.locator('#ann-text').fill('إعلان');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+  await expectGroupsRightToLeft(page, '#toast.err', ['مكتب', '١٤', 'الدعم']);
 });

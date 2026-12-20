@@ -138,7 +138,7 @@
     ]
   },
   "supportContact": {
-    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. Each digit run of the contact is forced left to right (U+202D before, U+202C after) inside the isolate: the digits are Eastern Arabic (bidi class AN), and without it the groups of `055 123 4567` showed as `4567 123 055`. A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a digit or a closing bracket. A name before or after a number keeps its own direction. The page, the wall and Python test_protocol_vectors.py implement the same rule; the `lines` rows pin it.",
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. Each digit run of the contact is forced left to right (U+202D before, U+202C after) inside the isolate: the digits are Eastern Arabic (bidi class AN), and without it the groups of `055 123 4567` showed as `4567 123 055`. A digit run is the digits (Eastern Arabic or Persian) with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a digit or a closing bracket. It is forced only when it holds something besides digits: an unbroken group never needed it, and forcing it reorders the words around it (a name, an unbroken group and a word would read in the wrong order). A name before or after a number keeps its own direction. The page, the wall and Python test_protocol_vectors.py implement the same rule; the `lines` rows pin it.",
     "codesThatPointToSupport": [
       "internal"
     ],
@@ -183,7 +183,7 @@
       {
         "name": "a number",
         "contact": "0555123456",
-        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+        "line": "للمساعدة اتصل بالدعم: \u2066٠٥٥٥١٢٣٤٥٦\u2069"
       },
       {
         "name": "a spaced number (the groups stay in order)",
@@ -201,19 +201,54 @@
         "line": "للمساعدة اتصل بالدعم: \u2066\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
       },
       {
+        "name": "an international number without spaces",
+        "contact": "+966555123456",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d+٩٦٦٥٥٥١٢٣٤٥٦\u202c\u2069"
+      },
+      {
         "name": "a number in brackets",
         "contact": "(011) 123-4567",
         "line": "للمساعدة اتصل بالدعم: \u2066\u202d(٠١١) ١٢٣-٤٥٦٧\u202c\u2069"
       },
       {
-        "name": "a name and a number",
+        "name": "a Latin name and an unbroken number",
         "contact": "Office 0555123456",
-        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+        "line": "للمساعدة اتصل بالدعم: \u2066Office ٠٥٥٥١٢٣٤٥٦\u2069"
       },
       {
-        "name": "a name and a spaced number",
+        "name": "a Latin name and a spaced number",
         "contact": "Office 055 123 4567",
         "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "an Arabic name, then a spaced number",
+        "contact": "أحمد ٠٥٥ ١٢٣ ٤٥٦٧",
+        "line": "للمساعدة اتصل بالدعم: \u2066أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a spaced number, then an Arabic name",
+        "contact": "٠٥٥ ١٢٣ ٤٥٦٧ أحمد",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c أحمد\u2069"
+      },
+      {
+        "name": "an unbroken group between two words is not forced (it would reorder them)",
+        "contact": "مكتب ١٤ الدعم",
+        "line": "للمساعدة اتصل بالدعم: \u2066مكتب ١٤ الدعم\u2069"
+      },
+      {
+        "name": "two numbers joined by the Arabic comma are two runs",
+        "contact": "٠٥٥ ١٢٣ ٤٥٦٧، ٠١١ ٢٣٤ ٥٦٧٨",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c، \u202d٠١١ ٢٣٤ ٥٦٧٨\u202c\u2069"
+      },
+      {
+        "name": "a trailing full stop is not part of the run",
+        "contact": "٠٥٥ ١٢٣ ٤٥٦٧.",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c.\u2069"
+      },
+      {
+        "name": "Persian digits after a name (class EN turns AN after an Arabic letter)",
+        "contact": "أحمد \u06f0\u06f5\u06f5 \u06f1\u06f2\u06f3 \u06f4\u06f5\u06f6\u06f7",
+        "line": "للمساعدة اتصل بالدعم: \u2066أحمد \u202d\u06f0\u06f5\u06f5 \u06f1\u06f2\u06f3 \u06f4\u06f5\u06f6\u06f7\u202c\u2069"
       },
       {
         "name": "whitespace only (the page is defensive; the wall trims it away)",

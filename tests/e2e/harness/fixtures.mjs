@@ -116,6 +116,13 @@ export async function expectGroupsLeftToRight(page, selector, groups) {
   for (let i = 1; i < lefts.length; i++) expect(lefts[i], `group ${i + 1} (${groups[i]}) is right of group ${i} (${groups[i - 1]}): ${lefts.join(', ')}`).toBeGreaterThan(lefts[i - 1]);
 }
 
+/** The words of a line in reading order (right to left): each next one's left edge is to the left of the one before. `groups` in logical order. */
+export async function expectGroupsRightToLeft(page, selector, groups) {
+  const lefts = await groupLefts(page, selector, groups);
+  expect(lefts, `the groups ${groups.join(' | ')} are in ${selector}`).not.toBeNull();
+  for (let i = 1; i < lefts.length; i++) expect(lefts[i], `${groups[i]} is left of ${groups[i - 1]}: ${lefts.join(', ')}`).toBeLessThan(lefts[i - 1]);
+}
+
 export const toArabic = (s) => String(s).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 export const toPersian = (s) => String(s).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 

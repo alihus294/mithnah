@@ -143,12 +143,14 @@ class SchemaAnnotation(unittest.TestCase):
 
 
 _EASTERN = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-_DIGIT_RUN = re.compile("[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\\-./ ]*[\u0660-\u0669)])?")
+_DIGIT_RUN = re.compile("[+(]*[\u0660-\u0669\u06f0-\u06f9](?:[\u0660-\u0669\u06f0-\u06f9+()\\-./ ]*[\u0660-\u0669\u06f0-\u06f9)])?")
+_NOT_A_DIGIT = re.compile("[^\u0660-\u0669\u06f0-\u06f9]")
 
 
 def contact_text(contact):
     """The rule of README 4.2 (B1): Eastern digits, each digit run between LRO and PDF, the whole inside an LTR isolate. The page and the wall implement the same."""
-    return "\u2066" + _DIGIT_RUN.sub(lambda m: "\u202d" + m.group(0) + "\u202c", contact.translate(_EASTERN)) + "\u2069"
+    force = lambda m: "\u202d" + m.group(0) + "\u202c" if _NOT_A_DIGIT.search(m.group(0)) else m.group(0)   # an unbroken group is left alone
+    return "\u2066" + _DIGIT_RUN.sub(force, contact.translate(_EASTERN)) + "\u2069"
 
 
 class SupportContact(unittest.TestCase):

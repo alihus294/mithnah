@@ -227,11 +227,14 @@ test('support contact: the page names the same codes and builds the same lines a
   for (const l of s.lines) assert.equal(C.supportLine(l.contact), l.line, l.name);
   assert.equal(C.supportLine(undefined), s.noneLine);   // the dashboard is not known yet (pre-auth): the first line only, no promise of a contact
   assert.equal(C.SUPPORT_NONE_DETAIL, s.noneDetail);
-  assert.ok(C.supportLine('0555123456').includes('\u2066\u202D\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u202C\u2069'));   // Eastern Arabic digits, the run forced left to right, inside an LTR isolate
+  assert.ok(C.supportLine('0555123456').includes('\u2066\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u2069'));   // Eastern Arabic digits inside an LTR isolate; an unbroken group is not forced
   // B1: every digit run is one forced-LTR run, so its groups cannot swap; the settings row and the toast line use the one helper
   assert.equal(C.supportContactText('055 123 4567'), '\u2066\u202D\u0660\u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
   assert.equal(C.supportContactText('+966 55 123 4567'), '\u2066\u202D+\u0669\u0666\u0666 \u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
   assert.equal(C.supportContactText('أبو أحمد - 055-123'), '\u2066أبو أحمد - \u202D\u0660\u0665\u0665-\u0661\u0662\u0663\u202C\u2069');   // a name keeps its own direction, a bare dash is not a run
+  assert.equal(C.supportContactText('مكتب 14 الدعم'), '\u2066مكتب \u0661\u0664 الدعم\u2069');   // an unbroken group is left alone: forcing it would reorder the words
+  assert.equal(C.supportContactText('أحمد ۰۵۵ ۱۲۳ ۴۵۶۷'), '\u2066أحمد \u202D۰۵۵ ۱۲۳ ۴۵۶۷\u202C\u2069');   // Persian digits are covered
+  assert.equal(C.supportContactText('+966555123456'), '\u2066\u202D+\u0669\u0666\u0666\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u202C\u2069');   // holds a +: forced
   assert.equal(C.supportContactText('(011) 123.'), '\u2066\u202D(\u0660\u0661\u0661) \u0661\u0662\u0663\u202C.\u2069');    // a trailing full stop is not part of the run
   for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
 });
