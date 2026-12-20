@@ -3171,6 +3171,17 @@ private slots:
         }
     }
 
+    /// Ruling 807: the sentence under «نعم» that says what is still wrong is chosen by the level of trustOf for the old date, and by the zone bit for the zone: the date
+    /// before the build wins when both stand together. The same words as before the level moved to trustOf.
+    void theTimeStillWrongSentenceFollowsTheLevelAndTheZoneBit() {
+        QCOMPARE(timeStillText(time::kTimeWarningBeforeBuild), str(Str::TimeStillOld));
+        QCOMPARE(timeStillText(time::kTimeWarningBeforeBuild | time::kTimeWarningOsOffsetDisagrees), str(Str::TimeStillOld));
+        QCOMPARE(timeStillText(time::kTimeWarningOsOffsetDisagrees), str(Str::TimeStillZone));
+        QCOMPARE(timeStillText(time::kTimeWarningBeforeLastSeen | time::kTimeWarningOsOffsetDisagrees), str(Str::TimeStillZone));
+        QCOMPARE(timeStillText(time::kTimeWarningBeforeLastSeen), str(Str::TimeStillWarn));
+        QCOMPARE(timeStillText(0), str(Str::TimeStillWarn));
+    }
+
     void overtakenAndBusyChecksHaveTheirOwnWords() {
         security::PinResult again;
         again.outcome = security::PinOutcome::TryAgain;

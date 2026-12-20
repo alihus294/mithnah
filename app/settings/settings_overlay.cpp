@@ -121,7 +121,7 @@ bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKi
 }  // namespace
 
 QString timeStillText(unsigned warnings) {
-    if (warnings & time::kTimeWarningBeforeBuild) return str(Str::TimeStillOld);
+    if (time::trustOf(warnings) == time::TimeTrust::Unset) return str(Str::TimeStillOld);   // the level is trustOf's (ruling 807); the zone bit below only chooses the words
     if (warnings & time::kTimeWarningOsOffsetDisagrees) return str(Str::TimeStillZone);
     return str(Str::TimeStillWarn);
 }

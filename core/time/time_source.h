@@ -18,6 +18,8 @@
 //            kTimeWarningCorrectionUnconfirmed
 //   Zone     kTimeWarningOsOffsetDisagrees              Windows' zone is not the mosque's; only Windows can fix it.
 //   Trusted  none                                       the only state that may be called confirmed, and the only one that moves the last-seen stamp.
+// A screen may read a single bit to choose its words (which warning to speak of, which step to show: Doubt and the zone bit can stand together), and never
+// to decide a level: whether a reading is Unset, Doubt, Zone or Trusted is asked of trustOf, nowhere else (ruling 807).
 // What a phone sees of it: in Doubt a phone time within 2 minutes is not "ignored" but asks at the wall (TimeProposal::ackOnly; on the wire
 // "wall_confirm"), and after a decline or timeout the wall stays quiet for 1 minute instead of 10 unless the reading was Trusted.
 //
