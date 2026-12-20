@@ -30,9 +30,22 @@ def line_of(text, needle):
 
 
 def written_events():
-    """{name: where} of every event the launcher writes: its table. The test_launcher_events.py of this folder makes sure nothing in the launcher's sources
-    writes an event outside the table, and the ctest test_launcher_events makes sure the real launcher code writes every one of them."""
-    return {name: "launcher/client/events.h" for name in lev.table()}
+    """{name: first source that writes it}: the events of the table whose constant (event::Xyz) a source of launcher/ really uses. A row that nothing in
+    launcher/ uses any more is not written: it is retired, and its classification must say so (rehearsal.LEGACY_MARK). The ctest test_launcher_events
+    additionally makes the running launcher write each one."""
+    ids = lev.identifiers()
+    found = {}
+    for dp, _dn, fns in os.walk(os.path.join(REPO, "launcher")):
+        for fn in sorted(fns):
+            if not fn.endswith((".cpp", ".h")):
+                continue
+            path = os.path.join(dp, fn)
+            with open(path, encoding="utf-8") as f:
+                text = re.sub(r"//[^\n]*", "", f.read())                                  # a comment does not write a line
+            for used in set(re.findall(r"\bevent::([A-Z]\w*)", text)):
+                if used in ids:
+                    found.setdefault(ids[used], os.path.relpath(path, REPO).replace(os.sep, "/"))
+    return found
 
 
 def real_lines():
@@ -86,11 +99,14 @@ REAL_1_0_1_APP = """2026-12-17T23:01:11.350Z WARN  update event=update.check by=
 
 
 class Classification(unittest.TestCase):
-    def test_the_extractor_sees_the_launcher(self):
+    def test_the_launcher_sources_write_the_events_the_table_lists(self):
         ev = written_events()
-        for name in ("launcher.start", "update.staged", "trial.confirmed", "swap.undone", "app.apply_update", "app.restart", "journal", "stop"):
-            self.assertIn(name, ev)
-        self.assertNotIn("app", ev)                                  # the two-piece apply line is expanded, never a bare "app"
+        self.assertEqual(sorted(set(lev.table()) - set(ev)), [], "rows of launcher/client/events.h that no launcher source uses: retired? see launcher/README.md 4b")
+        self.assertEqual(ev["launcher.start"], "launcher/client/events.h")                  # the four process-level lines are built there ...
+        self.assertEqual(ev["swap.undone"], "launcher/core/update_applier.cpp")             # ... the others where they happen
+        self.assertEqual(ev["app.started"], "launcher/core/supervisor.cpp")
+        for name in ("app.apply_update", "app.restart"):                                    # the one two-way line of supervisor.cpp
+            self.assertEqual(ev[name], "launcher/core/supervisor.cpp", name)
 
     def test_every_launcher_event_is_classified(self):
         known = set(rh.LAUNCHER_FAILURE_EVENTS) | set(rh.LAUNCHER_BENIGN_EVENTS)

@@ -2,8 +2,10 @@
 // "<local time> event=<name> key=value ...". launcher.exe, its tests and the consumers of the log (tools/ci/rehearsal.py, tests/acceptance,
 // tests/soak) all name events by this table; nothing else may spell `event=` in the launcher's sources (tools/ci/test/test_launcher_events.py).
 //
-//   Normal  a clean run writes it (a start, an update applied, a stop ...).
-//   Fault   something went wrong or was refused. A rehearsal or a soak that sees one has found a problem, even if a later attempt went well.
+//   Normal  part of a clean run's story (a start, an update applied, a stop ...). The rehearsal lets it pass.
+//   Fault   something went wrong or was refused. The rehearsal's check "launcher: no rollback, rejection or failed step" fails on any one of them, even
+//           if a later attempt went well. The soak and the acceptance run look for fewer: app.failed, backoff and app.start_failed, and the number of
+//           app.started; they do not fail on every Fault.
 //
 // Plain C++ (only <cstdio> and <string>), no Win32, no Qt. The producer-side test tests/unit/launcher/test_launcher_events.cpp makes the
 // launcher emit every name of this table and writes the lines to tests/fixtures/launcher/, which the consumers' tests read.
@@ -64,15 +66,34 @@
 
 namespace mithnah::launcher {
 
+/// The name of one event of the table above, and nothing else: its only constructor is private (friend EventNames), so a string literal, a std::string
+/// or any other text does NOT compile where an EventName is wanted (eventLine("brand.new") is an error). The only values are event::Xyz below, one per
+/// row. A constant expression of one pointer: no dynamic initialisation, nothing for launcher.exe to run at load time.
+class EventName {
+public:
+    constexpr const char* text() const { return text_; }
+
+private:
+    constexpr explicit EventName(const char* text) : text_(text) {}
+    const char* text_;
+    friend struct EventNames;
+};
+
+struct EventNames {
+#define MITHNAH_LAUNCHER_EVENT_MEMBER(id, name, kind) static constexpr EventName id{name};
+    MITHNAH_LAUNCHER_EVENTS(MITHNAH_LAUNCHER_EVENT_MEMBER)
+#undef MITHNAH_LAUNCHER_EVENT_MEMBER
+};
+
 /// The name of every event as a constant: event::AppStarted is "app.started".
 namespace event {
-#define MITHNAH_LAUNCHER_EVENT_NAME(id, name, kind) inline constexpr char id[] = name;
+#define MITHNAH_LAUNCHER_EVENT_NAME(id, name, kind) inline constexpr EventName id = EventNames::id;
 MITHNAH_LAUNCHER_EVENTS(MITHNAH_LAUNCHER_EVENT_NAME)
 #undef MITHNAH_LAUNCHER_EVENT_NAME
 }  // namespace event
 
-/// The start of a log line: "event=<name>". Every key=value pair that follows begins with one space.
-inline std::string eventLine(const char* name) { return std::string("event=") + name; }
+/// The start of a log line: "event=<name>". Every key=value pair that follows begins with one space. Only a name of the table is accepted.
+inline std::string eventLine(EventName name) { return std::string("event=") + name.text(); }
 
 // The lines of launcher/main.cpp (Win32 only), built here so that the producer-side test writes them exactly as the exe does.
 inline std::string startLine(long long splashPaintedMs) { return eventLine(event::LauncherStart) + " splash_painted_ms=" + std::to_string(splashPaintedMs); }
