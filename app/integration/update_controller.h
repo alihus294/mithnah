@@ -73,6 +73,10 @@ struct UpdateDeps {
     /// What holds the screen when mayExit() says no (an overlay's id, "slideshow", "consent_prompt"); empty when nothing does (no launcher,
     /// beside another wall). Only for the log line of ruling 432; null: no such line.
     std::function<QString()> screenHolder;
+    /// For the settings' line about a requested update (UpdateStatus::Wait): can an update be installed here at all (a launcher, not beside
+    /// another wall), and are the settings, their own dialogs included, the only thing mayExit() says no for. Null: no such line.
+    std::function<bool()> installsHere;
+    std::function<bool()> onlySettingsHold;
     std::function<void(int)> exit;            ///< MainWindow::quitNow
     /// Runs `work` off the UI thread; null: one worker thread of this object. Tests run it inline.
     std::function<void(std::function<void()> work)> runAsync;
@@ -152,6 +156,9 @@ private:
     Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
+    settings::UpdateStatus::Wait waitNow() const;
+    /// Puts waitNow() into the status; changed() when it is another one.
+    void refreshWait();
     /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
     bool stampCanBeTrue(common::UtcMs now) const;
     void restartIfDue();

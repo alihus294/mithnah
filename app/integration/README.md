@@ -155,6 +155,9 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   drive now holds another good package). The staging gives its own answer (`usbStagingEnded`: prepared, a code, or busy), and the toast comes
   from that, never from the general status: an older prepared update or a stopped version hides the reason there (rulings 611, 617-619). "Busy"
   is no message: the «نعم» waits, with its version, and is carried out when the update path is free.
+- After "install now" the settings say what the update waits for (`UpdateStatus::Wait`, D12), only where the sentence is true: "after the prayer"
+  while a prayer window or the tracker holds it, whatever else does; "close the settings" when they (and their own dialogs) are all that is
+  open; nothing with a slideshow or another screen open, or without a launcher. Looked at again every minute.
 - Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
   screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 

@@ -19,6 +19,7 @@
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
 #include "shell/overlay_manager.h"
+#include "wall/prayer_instants.h"
 #include "wall/wall_strings.h"
 #include "settings/restore_marker.h"
 #include "text/text_layout.h"
@@ -143,6 +144,58 @@ private slots:
         QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{code});
+    }
+
+    /// D12, the wiring: which real screens count as "only the settings". Their own file chooser does; a slideshow under them does not, and the
+    /// tracker and the prayer window say "after the prayer". Without a launcher there is nothing to promise.
+    /// On c9e4346 the status has no such answer and the row keeps its button.
+    void theSettingsSayWhatTheUpdateWaitsFor_data() {
+        using W = settings::UpdateStatus::Wait;
+        QTest::addColumn<QString>("under");
+        QTest::addColumn<QString>("other");
+        QTest::addColumn<int>("wait");
+        QTest::newRow("the settings") << QString() << QString() << int(W::CloseSettings);
+        QTest::newRow("their file chooser") << QString() << QStringLiteral("files") << int(W::CloseSettings);
+        QTest::newRow("over a slideshow") << QString::fromLatin1(shell::ids::kSlideshow) << QString() << int(W::None);
+        QTest::newRow("over the tracker") << QString::fromLatin1(shell::ids::kTracker) << QString() << int(W::AfterPrayer);
+        QTest::newRow("near a prayer") << QString() << QStringLiteral("prayer") << int(W::AfterPrayer);
+        QTest::newRow("no launcher") << QString() << QStringLiteral("no launcher") << int(W::None);
+    }
+    void theSettingsSayWhatTheUpdateWaitsFor() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(QString, under);
+        QFETCH(QString, other);
+        QFETCH(int, wait);
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (!under.isEmpty()) QVERIFY(openScreen(a, under));
+        const QString id = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(openScreen(a, id));
+        if (!under.isEmpty()) QVERIFY(a.win().overlays()->isOpen(under));
+        auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
+        QVERIFY(s);
+        if (other == QLatin1String("files")) {
+            s->setTab(settings::Tab::Basics);
+            s->activateRow(QStringLiteral("logo.choose"));
+            QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(settings::dialog_ids::kFiles)));
+        } else if (other == QLatin1String("prayer")) {
+            const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), common::CivilDate{2026, 12, 13}).day;
+            QVERIFY(day);
+            a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+            QVERIFY(a.integration->updates()->insidePrayerWindowNow());
+        } else if (!other.isEmpty()) {
+            a.launcher->present = false;
+        }
+        a.integration->updates()->installNow();
+        QCOMPARE(int(a.integration->updates()->status().wait), wait);
+        QCOMPARE(a.exits, std::vector<int>());
+        s->setTab(settings::Tab::Advanced);
+        QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) != nullptr, wait != int(W::None));
+        QCOMPARE(s->model()->findRow(QStringLiteral("update.action")) != nullptr, wait == int(W::None));
     }
 
     /// Ruling 655: an update staged 49 hours ago goes in the morning, between the prayers, when the only thing wrong is Windows' zone: a wall

@@ -43,8 +43,9 @@ QByteArray result(const char* kind, const char* version, const char* reason, int
 
 struct Idle final : update::ActivityView {
     bool slideshowOpen() const override { return slideshow; }
-    bool trackerOpen() const override { return false; }
+    bool trackerOpen() const override { return tracker; }
     bool slideshow = false;
+    bool tracker = false;
 };
 
 constexpr common::UtcMs kBuild{1796000000000LL};
@@ -104,6 +105,8 @@ struct Start {
         d.activity = &idle;
         d.mayExit = [this] { return launcher && holder.isEmpty(); };
         d.screenHolder = [this] { return holder; };
+        d.installsHere = [this] { return launcher; };
+        d.onlySettingsHold = [this] { return holder == QLatin1String("settings") && !idle.slideshow; };
         d.exit = [this](int code) { exits.push_back(code); };
         d.runAsync = runAsync;
         QDir().mkpath(root.filePath(QStringLiteral("data")));
@@ -1237,6 +1240,80 @@ private slots:
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
         QCOMPARE(s.c->status().errorCode, code.toStdString());
         QVERIFY(s.c->ledger() == ledger);
+    }
+
+    // ---- D12: what the settings say after «تثبيت التحديث الآن» ----
+
+    /// The line must be true: "within a minute after the settings are closed" only when nothing else is in the way, "after the prayer" whenever
+    /// a prayer window or the tracker is, and neither where no launcher installs anything. Once nothing holds it, the next minute installs it.
+    /// On c9e4346 the status has no such answer, installNow() says nothing (no changed()), and the row keeps its button.
+    void installNowSaysWhatItWaitsFor_data() {
+        using W = settings::UpdateStatus::Wait;
+        QTest::addColumn<bool>("launcher");
+        QTest::addColumn<bool>("nearPrayer");
+        QTest::addColumn<bool>("tracker");
+        QTest::addColumn<bool>("slideshow");
+        QTest::addColumn<int>("wait");
+        QTest::newRow("the settings only") << true << false << false << false << int(W::CloseSettings);
+        QTest::newRow("near a prayer") << true << true << false << false << int(W::AfterPrayer);
+        QTest::newRow("the tracker") << true << false << true << false << int(W::AfterPrayer);
+        QTest::newRow("near a prayer, and a slideshow") << true << true << false << true << int(W::AfterPrayer);
+        QTest::newRow("a slideshow") << true << false << false << true << int(W::None);
+        QTest::newRow("no launcher") << false << false << false << false << int(W::None);
+        QTest::newRow("no launcher, near a prayer") << false << true << false << false << int(W::None);
+    }
+    void installNowSaysWhatItWaitsFor() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, launcher);
+        QFETCH(bool, nearPrayer);
+        QFETCH(bool, tracker);
+        QFETCH(bool, slideshow);
+        QFETCH(int, wait);
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.holder = QStringLiteral("settings");
+        s.launcher = launcher;
+        s.idle.tracker = tracker;
+        s.idle.slideshow = slideshow;
+        if (nearPrayer) s.prayers = {s.wallNow()};
+        s.make().start();
+        s.settle();
+        QCOMPARE(int(s.c->status().wait), int(W::None));   // not asked for yet
+        int changes = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&changes] { ++changes; });
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), wait);
+        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(int(s.c->status().wait), wait);
+        QCOMPARE(changes, wait == int(W::None) ? 0 : 1);   // the same answer is not news
+        QVERIFY(s.exits.empty());
+        s.launcher = true;
+        s.holder.clear();
+        s.idle.tracker = s.idle.slideshow = false;
+        s.prayers.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// The settings stay open while a prayer comes and goes: the line follows within a minute, each way. On c9e4346: no line.
+    void theWaitFollowsThePrayer() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.holder = QStringLiteral("settings");
+        s.make().start();
+        s.c->installNow();
+        for (const bool prayer : {false, true, false}) {
+            s.prayers = prayer ? std::vector<common::UtcMs>{s.wallNow()} : std::vector<common::UtcMs>();
+            s.c->tick();
+            QCOMPARE(int(s.c->status().wait), int(prayer ? W::AfterPrayer : W::CloseSettings));
+        }
+        QVERIFY(s.exits.empty());
     }
 };
 

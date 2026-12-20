@@ -31,7 +31,14 @@ struct UpdateStatus {
         Ready,        ///< `version` is staged; installs at a quiet moment or on request
         Failed,       ///< `errorCode` is an update.* code (the panel shows its catalogue text)
     };
+    /// Ready, and the operator asked for it now: what it still waits for, as far as the person at the settings can tell or change it.
+    enum class Wait {
+        None,           ///< not asked for, nothing holds it, or what holds it is neither of these: the general line stays
+        CloseSettings,  ///< only the settings are open: installed within a minute after they are closed
+        AfterPrayer,    ///< a prayer window or the prayer tracker
+    };
     Phase phase = Phase::Disabled;
+    Wait wait = Wait::None;
     QString currentVersion;
     QString version;        ///< the new version (Downloading, Ready)
     int percent = 0;        ///< 0..100

@@ -164,6 +164,8 @@ const Entry kTable[] = {
     {Str::UpdFailed, "تعذّر فحص التحديث"},
     {Str::UpdCheckNow, "افحص الآن"},
     {Str::UpdInstallNow, "تثبيت التحديث الآن"},
+    {Str::UpdWaitSettings, "أغلق الإعدادات ليبدأ التثبيت خلال دقيقة. تتوقف الشاشة نحو دقيقة"},
+    {Str::UpdWaitPrayer, "يُثبَّت التحديث بعد الصلاة. أغلق الإعدادات"},
     {Str::On, "مفعّل"},
     {Str::Off, "معطّل"},
     {Str::SettingsKeysHint, "اضغطوا %1 لعرض الأزرار المتاحة في هذه الشاشة"},

@@ -1056,6 +1056,20 @@ private slots:
         QVERIFY(rowOf(QStringLiteral("update.action")));
         s->activateRow(QStringLiteral("update.action"));
         QCOMPARE(fake.installs, 1);
+        // D12: asked for, what it waits for stands where the button was, and goes with the wait. Before: the button stays and nothing is said.
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::CloseSettings, UpdateStatus::Wait::AfterPrayer}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            QVERIFY(!rowOf(QStringLiteral("update.action")));
+            QVERIFY(rowOf(QStringLiteral("update.status")));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+        }
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        QVERIFY(rowOf(QStringLiteral("update.action")));
+        QVERIFY(!rowOf(QStringLiteral("update.wait")));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
     }

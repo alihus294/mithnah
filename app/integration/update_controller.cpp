@@ -71,12 +71,33 @@ void UpdateController::setPhase(Phase phase, const std::string& error) {
         status_.phase = phase;
         status_.errorCode = kErrUpdateNeedsAttention;
         status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+        status_.wait = waitNow();
         emit changed();
         return;
     }
     status_.phase = phase;
     status_.errorCode = error;
     status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+    status_.wait = waitNow();
+    emit changed();
+}
+
+// D12: the line that takes the button's place once the operator has asked. It must be true: "close the settings, within a minute" only when they are
+// the one thing in the way. The prayer window and the tracker come first, as closing the settings does not end those.
+settings::UpdateStatus::Wait UpdateController::waitNow() const {
+    using Wait = settings::UpdateStatus::Wait;
+    if (!operatorArm_ || status_.phase != Phase::Ready || exiting_) return Wait::None;
+    if (!d_.installsHere || !d_.installsHere() || !d_.quietNow || !d_.activity) return Wait::None;
+    const auto in = d_.quietNow();
+    if (!in) return Wait::None;
+    if (insidePrayerWindow(*in) || d_.activity->trackerOpen()) return Wait::AfterPrayer;
+    return d_.onlySettingsHold && d_.onlySettingsHold() ? Wait::CloseSettings : Wait::None;
+}
+
+void UpdateController::refreshWait() {
+    const settings::UpdateStatus::Wait now = waitNow();
+    if (now == status_.wait) return;
+    status_.wait = now;
     emit changed();
 }
 
@@ -150,6 +171,7 @@ void UpdateController::tick() {
     if (exiting_) return;
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
+    refreshWait();
     restartIfDue();
     if (exiting_) return;
     if (!busy_ && lastCheckMs_ >= 0 && uptime() - lastCheckMs_ >= kCheckEveryMs && d_.autoEnabled && d_.autoEnabled()) check(false);
@@ -177,6 +199,7 @@ void UpdateController::installNow() {
     save();
     operatorArm_ = true;
     armIfQuiet(update::ApplyTrigger::OperatorRequest);
+    if (!exiting_) refreshWait();
 }
 
 void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion) {

@@ -620,7 +620,11 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             break;
     }
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
-    if (us.phase == P::Ready) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+    if (us.phase == P::Ready) {   // once asked for, what it waits for takes the place of the button
+        using W = UpdateStatus::Wait;
+        if (us.wait == W::None) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+        else info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+    }
 }
 
 const Row* SettingsModel::findRow(const QString& rowId) const {

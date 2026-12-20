@@ -10,6 +10,8 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include <algorithm>
+
 #include "integration/content_check.h"
 #include "integration/firewall_step.h"
 #include "integration/install_info.h"
@@ -367,6 +369,15 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         if (shell::Overlay* top = h->overlays().top()) return top->overlayId();
         if (h->state.slideshow().active()) return QStringLiteral("slideshow");
         return QString();
+    };
+    d.installsHere = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall; };
+    d.onlySettingsHold = [this, h] {
+        if (asking_ || askingFirewall_ || h->state.slideshow().active()) return false;
+        const QString settings = QString::fromLatin1(shell::ids::kSettings);
+        const QStringList open = h->overlays().openIds();
+        return open.contains(settings) && std::all_of(open.begin(), open.end(), [&](const QString& id) {
+                   return id == settings || id.startsWith(settings + QLatin1Char('.'));   // "settings.confirm" and the like: the settings' own dialogs
+               });
     };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
