@@ -68,7 +68,9 @@ bool UsbPrompt::handleKey(QKeyEvent* e) {
             case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Tab: case Qt::Key_Backtab: to = focus_ == Focus::Yes ? Focus::No : Focus::Yes; break;
             default: break;
         }
-        if (to != focus_) {
+        // As with Enter, only a fresh press after the guard counts: a key meant for the screen before this one, or held since then, does not bring
+        // the focus to «نعم».
+        if (to != focus_ && !e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) {
             focus_ = to;
             enterDown_ = false;   // an Enter pressed on one button does not answer the other
             update();

@@ -590,6 +590,7 @@ private slots:
                     // ruling 763: one line under «نعم» with either focus, and the card does not move when the focus does
                     text::TextStyle keyStyle = text::uiStyle(static_cast<int>(theme.metrics(size).textPx(theme::type::kSmall)), theme.palette().textSecondary);
                     keyStyle.align = Qt::AlignHCenter;
+                    pastTheGuard(&p);
                     const QRect card = p.cardRect();
                     const QString onNo = p.yesKeys();
                     QVERIFY2(text::layoutText(onNo, keyStyle, p.yesButton().width()).lineCount() == 1, qPrintable(what + QLatin1Char(' ') + onNo));
@@ -1504,6 +1505,7 @@ private slots:
         for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down}) {
             UsbPrompt p(&theme, title, strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
             p.resize(1920, 1080);
+            pastTheGuard(&p);
             QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
             QCOMPARE(p.noKeys(), esc);
             if (!p.yesKeys().startsWith(keyNameAr(k))) continue;
@@ -1521,6 +1523,7 @@ private slots:
         QCOMPARE(named.size(), 1);
         UsbPrompt ordinary(&theme, title, strings::usbUpdateBody(false));
         ordinary.resize(1920, 1080);
+        pastTheGuard(&ordinary);
         for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Tab}) {
             press(ordinary, k);
             QVERIFY(ordinary.focusNow() == UsbPrompt::Focus::Yes);
@@ -1543,6 +1546,101 @@ private slots:
         QApplication::sendEvent(&p, &release);
         QCOMPARE(answers.size(), 1);
         QVERIFY(answers.at(0).at(0).toBool());
+    }
+    /// The question comes up over a screen that somebody is paging with the arrows: a press in its first second, or a key held since before, leaves
+    /// the focus on «لا», so his next Enter does not install. A fresh press after that second moves it.
+    /// On 86151ae: each of them moves it.
+    void aKeyForTheScreenBeforeDoesNotMoveTheFocus_data() {
+        QTest::addColumn<int>("pressed");
+        QTest::newRow("right") << int(Qt::Key_Right);
+        QTest::newRow("tab") << int(Qt::Key_Tab);
+    }
+    void aKeyForTheScreenBeforeDoesNotMoveTheFocus() {
+        QFETCH(int, pressed);
+        theme::ThemeController theme;
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        auto clock = std::make_shared<qint64>(0);
+        p.setGuardClock([clock] { return *clock; });
+        *clock = UsbPrompt::kClickGuardMs - 1;
+        press(p, Qt::Key(pressed));
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+        *clock = UsbPrompt::kClickGuardMs;
+        QKeyEvent held(QEvent::KeyPress, pressed, Qt::NoModifier, QString(), true);
+        p.handleKey(&held);
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+        press(p, Qt::Key(pressed));
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::Yes);
+    }
+    /// The question about a time that a restart would lose knows the prayer times, so it opens on «نعم» and Enter answers that.
+    /// A guard: red when any hold of the clock, not only an unset one, opens the question on «لا».
+    void theQuestionOfATimeThatARestartLosesOpensOnYes() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kNow - 3 * 3600000}).id).ok());
+        QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::LostAtRestart));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::LostAtRestart));
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(spy.size(), 1);
+        QVERIFY(spy.at(0).at(0).toBool());
+        QTRY_VERIFY(a.integration->updates()->staged());
+    }
+    /// Under an unset clock with the focus moved to «نعم»: Esc, and five minutes without input, still answer "no", and nothing is installed.
+    /// A guard: neither way looks at the focus.
+    void theFocusOnYesDoesNotAnswerByItself_data() {
+        QTest::addColumn<bool>("esc");
+        QTest::newRow("five minutes without input") << false;
+        QTest::newRow("Esc") << true;
+    }
+    void theFocusOnYesDoesNotAnswerByItself() {
+        QFETCH(bool, esc);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Right);
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
+        if (esc) {
+            key(a, Qt::Key_Escape);
+        } else {
+            *clock += UsbPrompt::kCloseAfterMs - 1;
+            ov.idleCheck();
+            QVERIFY(prompt(a));
+            *clock += 1;
+            ov.idleCheck();
+        }
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QVERIFY(!spy.at(0).at(0).toBool());
+        QTest::qWait(200);   // what a «نعم» would have started
+        QVERIFY(!a.integration->updates()->staged());
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
     }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 

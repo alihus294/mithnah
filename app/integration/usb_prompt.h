@@ -13,8 +13,9 @@
 // immediate.
 //
 // Rulings 759, 763: the update question under an unset clock opens on «لا» (Focus::No), because its text asks the person to press «لا» near a
-// prayer. There Enter answers the button that has the focus; the arrows and Tab move it. The key names under the buttons say what the keys do
-// at that moment. Every other question has the focus on «نعم» all the time, and the arrows do nothing.
+// prayer. There Enter answers the button that has the focus; the arrows and Tab move it, with a fresh press after the same
+// guard only. The key names under the buttons say what the keys do at that moment. Every other question has the focus on «نعم» all the time,
+// and the arrows do nothing.
 #pragma once
 
 #include <QElapsedTimer>
