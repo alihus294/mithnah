@@ -244,8 +244,9 @@ public:
     /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while any warning is up).
     TimeReading read();
 
-    /// The mosque's zone changed (settings). A tied time stays what it is. It never asks and leaves no mark: the place was corrected, not Windows
-    /// (ruling 598).
+    /// The mosque's zone changed (settings). A tied time stays what it is. It raises no question about a zone and leaves no mark: the place was
+    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain wall that moves backwards with it can
+    /// still be asked about, as earlier than the last-seen stamp.
     void setZone(Zone zone);
     const Zone& zone() const { return zone_; }
 
@@ -291,6 +292,9 @@ private:
     /// the app." Plain: the zones come to agree, it asks now, because the wall has just moved with Windows. Tied: the wall has not moved, so it only
     /// leaves the mark, and a start that finds another difference than the last run left asks. Not while Windows' time is
     /// before the build (its rules for that year say nothing about today) and not under a time of this run only (ruling 633).
+    /// The exception (ruling 732): when Windows and the mosque are set to different zones, the wall fields around a switch of summer time can be missing
+    /// or double in the mosque's zone, and the difference looks changed without anybody's doing. A start, or a correction of the place, within hours of
+    /// the switch can then ask needlessly: up to 5 hours, the further the two zones are apart the longer.
     void trackZones(const common::ClockReading& r, bool clockSet);
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;

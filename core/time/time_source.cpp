@@ -112,7 +112,7 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     } else {
         s.zoneDiffMs = diff;
     }
-    store_.keep(s, changed || first);
+    store_.keep(s, changed);
 }
 
 ClockReading TimeSource::readClock() {

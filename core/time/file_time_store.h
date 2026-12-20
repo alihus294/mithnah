@@ -11,7 +11,7 @@
 //   - the last-seen stamp moves forward in memory only; the app calls flush() once an hour and on quit (app/integration TimeHub). A power
 //     cut loses at most the last hour, which only makes the dead-battery check that much weaker;
 //   - a change of Windows' zone against the mosque's goes out at once too (keep()), with the mark that asks at the next start, and so does the first
-//     difference that is learned, after an update or at a first run;
+//     difference that is learned after an update. At a first run that one waits for flush(): a PC that has saved nothing yet stays untouched;
 //   - a time confirmed at the wall goes out at once, with the stamp of that moment in the same write (confirmTime): losing it would bring a wrong
 //     time or a false warning back at the next start.
 // All retry pauses of one call are at most kMaxPauseMs (it runs on the UI thread).
@@ -89,6 +89,7 @@ private:
     bool heldInMemory_ = false;      ///< the time was confirmed over a newer app's file: it is on no disk
     bool loadFailedBefore_ = false;  ///< saved_ has been in use while the file could not be read
     bool loadPending_ = true;
+    bool onDisk_ = false;            ///< time.json exists, or did: not a first run any more
     bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged
     QString lastGoodIssue_;            ///< as last logged
     bool readOnly_ = false;

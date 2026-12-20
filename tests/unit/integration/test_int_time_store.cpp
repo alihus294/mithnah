@@ -56,21 +56,16 @@ struct Rig {
 class TestIntTimeStore : public QObject {
     Q_OBJECT
 private slots:
-    // The first reading writes the difference of the zones, once; the stamp waits for flush().
-    void readingWritesTheStampOnlyAtFlush() {
+    void readingWritesNothingUntilFlush() {
         Rig r;
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         TimeSource source(r.clock, r.zone(), kBuild, store);
-        source.read();
-        const QByteArray first = r.fs.readAll(kPath).value();
-        QVERIFY(first.contains("\"lastSeenUtcMs\":null"));
-        r.fs.resetCounters();
-        for (int i = 0; i < 5; ++i) {
-            r.clock.advanceMs(11 * 60 * 1000);
+        for (int i = 0; i < 6; ++i) {
             source.read();
+            r.clock.advanceMs(11 * 60 * 1000);
         }
-        QCOMPARE(r.fs.steps(), 0);
+        QVERIFY(!r.fs.exists(kPath));
         QVERIFY(store.dirty());
         QVERIFY(store.flush().ok());
         QVERIFY(!store.dirty());
@@ -185,31 +180,55 @@ private slots:
             const std::int64_t by102 = mosque.fromWall(r.clock.read().wall).value().utc.ms + std::int64_t(o.value(QStringLiteral("correctionMs")).toDouble());
             QVERIFY2(by102 == c.right, qPrintable(QString::fromLatin1(c.name) + QStringLiteral(": ") + QString::number(qlonglong(by102 - c.right))));
             QCOMPARE(source.read().utc.ms, c.right);
+            source.setZone(r.zone());   // the place is corrected while the switch lies between: both zones at Windows' own instant here too
+            QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(c.offset - 10800) * 1000);
         }
     }
 
-    // The first difference of the zones, learned after an update from 1.0.2 or at a first run, is on the disk at once, in one write: a change of zone
-    // while the power is off must have something to be compared with.
-    void theFirstDifferenceIsOnTheDiskAtOnce() {
-        for (const bool update : {true, false}) {
-            Rig r;
-            r.clock.setOsOffsetSeconds(0);
-            if (update) r.fs.putDurable(kPath, oldJson(0));
-            {
-                FileTimeStore store(r.df, kPath);
-                QVERIFY(store.load().ok());
-                TimeSource source(r.clock, r.zone(), kBuild, store);
-                source.read();
-                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));
-                r.fs.resetCounters();
-                for (int i = 0; i < 100; ++i) source.read();
-                QCOMPARE(r.fs.steps(), 0);
-            }   // the power goes: no flush
-            r.clock.setOsOffsetSeconds(10800);
+    // The first difference of the zones, learned after an update from 1.0.2, is on the disk at once, in one write: a change of zone while the power is
+    // off must have something to be compared with.
+    void theFirstDifferenceIsOnTheDiskAtOnceAfterAnUpdate() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        r.fs.putDurable(kPath, oldJson(0));
+        {
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             TimeSource source(r.clock, r.zone(), kBuild, store);
-            QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+            source.read();
+            QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"));
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);
+        }   // the power goes: no flush
+        r.clock.setOsOffsetSeconds(10800);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // A PC that has saved nothing yet stays untouched, whether its data folder exists and is empty or is not there: the first difference waits for the
+    // flush, as the stamp does.
+    void aFirstRunLeavesTheDataFolderAsItWas() {
+        for (const bool folder : {true, false}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(0);
+            if (folder) {   // there, and empty
+                r.fs.putDurable(kPath, "x");
+                QVERIFY(r.fs.remove(kPath).ok());
+            }
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);   // not even a write that fails
+            QVERIFY(!r.fs.exists(kPath));
+            QVERIFY(store.dirty());
+            if (!folder) continue;
+            QVERIFY(store.flush().ok());
+            QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"));
         }
     }
 

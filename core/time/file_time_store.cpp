@@ -130,6 +130,7 @@ common::Status FileTimeStore::load() {
 
     if (r.ok() && r.value().source == storage::Copy::Main) {
         loadPending_ = false;
+        onDisk_ = true;
         readOnly_ = r.value().readOnly;
         const std::optional<Parsed> p = parse(r.value().bytes, &newer);
         if (!p) {  // a newer app's file
@@ -182,6 +183,7 @@ common::Status FileTimeStore::load() {
         return r.error();
     }
     loadPending_ = false;
+    onDisk_ = true;   // or it was, and is damaged or lost
     dirty_ = true;
     return {};
 }
@@ -211,6 +213,7 @@ common::Status FileTimeStore::write() {
         qCWarning(lcTime).noquote().nospace() << "event=time_store.last_good result=" << (issue.isEmpty() ? "ok" : "stuck") << " code=" << issue;
     }
     if (s.ok()) {
+        onDisk_ = true;
         dirty_ = false;
         heldInMemory_ = false;
     } else {
@@ -242,10 +245,11 @@ void FileTimeStore::endPerRun() {
 void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     if (loadPending_) return;
     const bool same = alike(saved_, time);
+    const bool firstDifference = !saved_.zoneDiffMs && time.zoneDiffMs;
     saved_ = time;
     if (same) return;
     dirty_ = true;
-    if (atOnce) (void)flush();   // as in endPerRun()
+    if (atOnce || (firstDifference && onDisk_)) (void)flush();   // as in endPerRun()
 }
 
 common::Status FileTimeStore::confirmTime(const SavedTime& time, common::UtcMs now) {
