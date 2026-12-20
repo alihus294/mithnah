@@ -222,7 +222,8 @@ private slots:
             QCOMPARE(call, footer.isEmpty() ? mend : mend + QLatin1Char('\n') + footer);   // the very footer the toast ends with
             QCOMPARE(ErrorPresenter::supportFooter(e.code, contact), ErrorPresenter::specFor(e.code, -1, contact).footer);
             QCOMPARE(ErrorPresenter::supportFooter(e.code, QString()), ErrorPresenter::specFor(e.code, -1, QString()).footer);
-            QVERIFY2(call.contains(strings::supportCodeLabel()) && call.contains(strings::supportContactLine(contact)), qPrintable(what));
+            const bool calls = e.code != storage::kErrTransient;
+            QVERIFY2(call.contains(strings::supportCodeLabel()) == calls && call.contains(strings::supportContactLine(contact)) == calls, qPrintable(what));
         }
         // a clause after the title (the attempts left) goes before the hint, joined by the dash of the other screens
         const QString left = ErrorPresenter::panelText("security.pin_wrong", ErrorPresenter::Help::OnTheSpot, QString(), strings::wrongPinAttemptsLeft(3));
