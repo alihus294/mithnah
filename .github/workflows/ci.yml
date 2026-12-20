@@ -128,6 +128,10 @@ jobs:
           sh -n tools/ci/test/ctest_tz.tests.sh
           bash -n tools/ci/nolibm_check.sh
           bash -n tools/ci/wine_installer_test.sh
+          # every PowerShell script of tools/ci is pure ASCII: Windows PowerShell 5.1 reads a file without a BOM as cp1252, where UTF-8 Arabic turns into quotes and the file does not parse
+          for f in $(find tools/ci -name '*.ps1' | sort); do
+            if LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | head -3 | grep -q .; then echo "$f holds bytes above 127 (write Arabic as \\u escapes)"; LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | cut -c1-120; exit 1; fi
+          done
           for f in tools/ci/*.ps1 tools/ci/test/*.ps1; do
             PSFILE="$f" pwsh -NoProfile -Command '$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:PSFILE,[ref]$t,[ref]$e); if($e){$e|ForEach-Object{$_.ToString()};exit 1}; "$($env:PSFILE) parses"'
           done
@@ -1058,7 +1062,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ci-evidence
-          path: out-ci/
+          path: |
+            out-ci/
+            !out-ci/timedate-front/data/**
           if-no-files-found: warn
 
       - name: The ctest step of this run must have passed

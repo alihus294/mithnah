@@ -43,7 +43,7 @@ foreach ($n in 'dialog_opened', 'dialog_is_foreground', 'dialog_above_wall_in_z_
   Assert (@($r.json.routes[0].checks | Where-Object { $_.name -eq $n }).Count -eq 1) "the app route judges $n"
 }
 Assert ($r.json.routes[0].route -eq 'app' -and $r.json.routes[0].trigger -match 'F3, PageDown x3, End, Enter') 'the app route is the keys F3, PageDown x3, End, Enter'
-Assert ($r.json.routes[0].evidence.dialog.title -eq 'Date and Time' -and $r.json.routes[0].evidence.dialog.matched_by -eq 'title') 'the dialog is found by its title'
+Assert ($r.json.routes[0].evidence.dialog.title -eq 'Date and Time' -and $r.json.routes[0].evidence.dialog.matched_by -match 'title and class #32770' -and -not $r.json.routes[0].retried) 'the dialog is found by its title and its class, without a retry'
 Assert ((Test-Path (Join-Path $r.out 'app-3-front.png')) -and (Test-Path (Join-Path $r.out 'app-2-time-tab-before-enter.png')) -and (Test-Path (Join-Path $r.out '0-wall.png'))) 'the pictures are written (the wall, the time tab before Enter, the dialog in front)'
 Assert (@($r.json.cleanup | Where-Object { -not $_.ok }).Count -eq 0) 'the wall is stopped and no window is left open'
 Assert ($r.log -notmatch 'FAIL') 'no FAIL line in a passing run'
@@ -61,6 +61,7 @@ Assert ($r.code -eq 1 -and (Same (Failed $r 'app') @('dialog_is_foreground'))) '
 Write-Host 'the dialog does not open from the app (the keys missed the button, or the app does not start it), the runner can show it'
 $r = Run-Scenario 'app-noopen'
 Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'dialog_opened') 'exit 1, dialog_opened fails'
+Assert ($r.json.routes[0].retried) 'after one retry'
 Assert ($r.json.routes[1].route -eq 'direct' -and $r.json.routes[1].pass) 'the direct control passes'
 Assert ($r.json.reading -match 'CAN show the dialog in front' -and $r.log -match 'route direct PASS') 'the step says what the runner can show'
 
@@ -89,7 +90,26 @@ Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'wall_full_screen') 'a wa
 $r = Run-Scenario 'wallmoves'
 Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'wall_rect_unchanged') 'a wall that changed its rectangle fails'
 $r = Run-Scenario 'notitle'
-Assert ($r.code -eq 0 -and $r.json.routes[0].evidence.dialog.matched_by -match 'rundll32') 'a dialog without a title is found by its process and passes'
+Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'dialog_opened') 'a new rundll32 window without a title is NOT taken for the dialog (a failure)'
+Assert ($r.log -match 'INCONCLUSIVE' -and $r.json.routes[0].evidence.stray.process -eq 'rundll32') 'and the step says it is inconclusive, and names the window'
+Assert (@($r.json.cleanup | Where-Object { -not $_.ok }).Count -eq 0) 'and the stray window was closed again'
+$r = Run-Scenario 'errorbox'
+Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'dialog_opened' -and $r.log -match 'INCONCLUSIVE') 'an error box of rundll32 does not pass as the dialog'
+$r = Run-Scenario 'oddclass'
+Assert ($r.code -eq 1 -and (Failed $r 'app') -contains 'dialog_opened') 'the right title on a window that is not a dialog box does not pass'
+$r = Run-Scenario 'arabic'
+Assert ($r.code -eq 0 -and $r.json.routes[0].evidence.dialog.matched_by -match 'title') 'the Arabic title of Windows is found too'
+$r = Run-Scenario 'foreignwindow'
+Assert ($r.code -eq 0 -and @($r.json.cleanup | Where-Object { -not $_.ok }).Count -eq 0) 'a window of another program that came up in the meantime is not this step''s business'
+
+Write-Host 'a lost key press: one retry, said in the log'
+$r = Run-Scenario 'dropfirst'
+Assert ($r.code -eq 0 -and $r.json.routes[0].retried -and $r.log -match 'ONE retry' -and $r.log -match 'after one retry of the keys') 'the first F3 is lost: the retry opens the dialog, the step passes and says so'
+Assert ((Test-Path (Join-Path $r.out 'app-2-time-tab-before-enter-retry.png'))) 'and the retry has its own picture'
+$r = Run-Scenario ''
+Assert (-not $r.json.routes[0].retried) 'no retry when the first try worked'
+$r = Run-Scenario 'tabshift'
+Assert ($r.code -eq 1 -and $r.json.routes[0].retried) 'a wrong key sequence is retried once and still fails'
 
 Write-Host 'cleanup'
 $r = Run-Scenario 'leftopen'
@@ -108,13 +128,21 @@ Assert ($r.code -eq 0 -and @($r.json.routes).Count -eq 1) 'route app alone'
 
 Write-Host 'the workflow'
 $ci = Get-Content (Join-Path $here '..\..\..\.github\workflows\ci.yml') -Raw
-$iGate = $ci.IndexOf("- name: 'Start gates (rulings 1, 3, 38-41")
+# anchored on commands and artifact names, not on the titles of other lanes' steps
+$iGate = $ci.IndexOf('coldstart.ps1 -Gate -OutDir out-ci\coldstart')
 $iStep = $ci.IndexOf('timedate_front.ps1 -AppDir stage\app')
 $iSelf = $ci.IndexOf('test\timedate_front.tests.ps1')
-$iUpload = $ci.IndexOf('- name: Upload evidence (footprint.json')
+$iUpload = $ci.IndexOf('name: ci-evidence')
 Assert ($iGate -ge 0 -and $iStep -gt $iGate -and $iStep -lt $iUpload) 'the step runs after the start gates and before the evidence upload'
 Assert ($iSelf -ge 0 -and $iSelf -lt $iGate) 'the self-test runs under Windows PowerShell 5.1 before the measuring steps'
 Assert ($ci -match 'name: timedate-front') 'the pictures and the verdict are uploaded as an artifact'
+Assert ($ci -match '(?s)name: ci-evidence\s+path: \|\s+out-ci/\s+!out-ci/timedate-front/data/\*\*') 'the seeded data folder is kept out of the general evidence upload'
+
+Write-Host 'every PowerShell script of tools/ci is pure ASCII (Windows PowerShell 5.1 reads a file without a BOM as cp1252: UTF-8 Arabic turns into quotes and breaks the parse)'
+foreach ($f in @(Get-ChildItem -Path (Join-Path $here '..') -Recurse -Filter '*.ps1')) {
+  $bad = @([IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -gt 127 }).Count
+  Assert ($bad -eq 0) ("$($f.Name) is ASCII" + $(if ($bad) { " ($bad bytes above 127)" } else { '' }))
+}
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 Remove-Item Env:TIMEDATE_STUB_SCENARIO -ErrorAction SilentlyContinue
