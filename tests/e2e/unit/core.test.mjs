@@ -345,3 +345,11 @@ test('hijri correction help: one sentence, the form of the prayer-times one, no 
   assert.equal(C.HIJRI_UNSET_HELP.includes('حتى يُضبط'), false);
   assert.ok(C.HIJRI_UNSET_HELP.endsWith(C.PRAYER_UNSET.slice(C.PRAYER_UNSET.indexOf('إن كان'))));
 });
+
+// Ruling 741: the sentence names the button beside it by the label the page has today (tied to index.html), in the glossary's words (G01 «الجوال», G02 «إقران»).
+test('unknown phone sentence: quotes the pairing button as labelled on the page, glossary words', () => {
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
+  assert.equal(C.PAIR_UNKNOWN_PHONE, 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + label + '» لإقرانه من جديد.');
+  assert.equal(/هاتف|اربط/.test(C.PAIR_UNKNOWN_PHONE), false);
+});

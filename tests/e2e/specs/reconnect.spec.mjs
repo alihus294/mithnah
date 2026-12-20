@@ -116,7 +116,7 @@ test('a restart that loses the device table sends the phone back to pairing', as
   wall.mock.devices.clear();
   await wall.restart();
   await expect(page.locator('#screen-pair')).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+  await expect(page.locator('#pair-status')).toContainText('لإقرانه من جديد');
 });
 
 test('while the wall is down the page says so and keeps trying with backoff', async ({ page, wall }) => {
@@ -288,8 +288,7 @@ for (const v of PHONE_VIEWS) {
     await wall.revoke();                                              // the wall removes the phone before the tap
     await page.click('#btn-reconnect');
     await expect(page.locator('#screen-pair')).toBeVisible();
-    await expect(page.locator('#pair-status')).toContainText('لم تعد الشاشة تعرف هذا الهاتف');
-    await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+    await expect(page.locator('#pair-status')).toHaveText(`لم تعد الشاشة تعرف هذا الجوال. اضغط «${(await page.locator('#pair-submit').innerText()).trim()}» لإقرانه من جديد.`);   // ruling 741
     await expect(page.locator('#pair-status')).not.toContainText('انتهت صلاحية');
     await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
     await expectNoSidewaysScroll(page);

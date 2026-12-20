@@ -328,6 +328,8 @@
   }
   /** What the page says when the name is empty (ruling 738); it quotes the label of the pairing button as it stands on the page, and a test ties the two. */
   var PAIR_BUTTON_LABEL = 'ربط';
+  /** Ruling 741: what the pairing screen says when the wall no longer knows this phone; the button it names is the one beside it, quoted by its label (tied to index.html by a test). */
+  var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
   var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
@@ -837,6 +839,7 @@
     typedDeviceName: typedDeviceName,
     PAIR_BUTTON_LABEL: PAIR_BUTTON_LABEL,
     PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
+    PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,
     RevTracker: RevTracker,

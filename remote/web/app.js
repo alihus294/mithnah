@@ -298,7 +298,7 @@
           ? 'تم فصل هذا الهاتف. اربطه من جديد عند الحاجة.'
           : (code === 4403
             ? 'أُلغي ربط هذا الهاتف من الشاشة. اربطه من جديد.'
-            : 'لم تعد الشاشة تعرف هذا الهاتف. اربط الهاتف من جديد.'));   // UX-C21: true after an eviction, a removal or a reset; a pairing never expires by time
+            : C.PAIR_UNKNOWN_PHONE));   // UX-C21: true after an eviction, a removal or a reset; a pairing never expires by time
       } else {
         // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
         manualStop = true;

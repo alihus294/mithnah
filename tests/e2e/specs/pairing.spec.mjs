@@ -139,7 +139,7 @@ test('a token the wall no longer knows sends the phone back to pairing, with no 
   await wall.revoke();
   await page.goto(wall.url);
   await expect(page.locator('#screen-pair')).toBeVisible();
-  await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+  await expect(page.locator('#pair-status')).toHaveText(`لم تعد الشاشة تعرف هذا الجوال. اضغط «${(await page.locator('#pair-submit').innerText()).trim()}» لإقرانه من جديد.`);   // ruling 741: the button as labelled today
   expect(await page.evaluate(() => localStorage.getItem('mithnah.deviceToken'))).toBeNull();
   if (wall.kind === 'mock') {
     const before = wall.mock.frames.length;
