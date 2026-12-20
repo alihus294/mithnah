@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, openDeckViaLibrary, tab } from '../harness/fixtures.mjs';
+import { test, expect, submitPair, pairedPage, openDeckViaLibrary, tab } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -13,7 +13,7 @@ test('zero external requests: a full tour of every tab, command and screen stays
   await expect(page.locator('#screen-pair')).toBeVisible();
   const { code } = await wall.openPairing();
   await page.fill('#pair-code', code);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#conn')).toHaveText('متصل');
   for (const t of ['home', 'ctrl', 'lib', 'set']) await tab(page, t);
   await openDeckViaLibrary(page, D.kumayl);

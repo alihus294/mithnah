@@ -469,7 +469,7 @@
     $('pair-submit').disabled = false;
     qrToken = null;
     setQrMode(false);
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    $('pair-name').value = C.typedDeviceName(lsGet(LS_NAME));
     if (message) {
       pairStatus(message, true);
       // the message that sends the person here (removed, cut off) must not sit under the fold at a large font
@@ -506,12 +506,17 @@
     }
   }
 
+  // The name the person typed, or '' (ruling 738): there is no fallback to an invented name, because a phone called «هاتف ٤٢٧» fails the operator exactly when he must remove one.
   function pairName() {
     var n = C.sanitizeWallText($('pair-name').value);
-    if (!n || !C.hasLetterOrDigit(n)) n = C.defaultDeviceName();
-    n = C.clipCodePoints(n, 40);
-    lsSet(LS_NAME, n);
-    return n;
+    if (!n || !C.hasLetterOrDigit(n)) return '';
+    return C.clipCodePoints(n, 40);
+  }
+  // An empty name is refused here: nothing is sent, so nothing counts toward the wall's pairing limit.
+  function refuseEmptyName() {
+    pairStatus(C.PAIR_NAME_REQUIRED, true);
+    bringIntoView($('pair-status'));
+    try { $('pair-name').focus(); } catch (e) { /* ignore */ }
   }
 
   // UX-C15: the QR route used to pair at once with a random name («هاتف ٤٢٧») that the person at the wall could not match to this phone. It now stops on the pairing
@@ -535,17 +540,23 @@
     ev.preventDefault();
     if ($('pair-submit').disabled) return;
     if (qrToken) {
+      var qrName = pairName();
+      if (!qrName) { refuseEmptyName(); return; }
+      lsSet(LS_NAME, qrName);
       var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
       $('pair-submit').disabled = true;
       pairStatus('جاري ربط الهاتف…', false);
-      openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });
+      openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: qrName } });
       return;
     }
     var code = C.cleanCode($('pair-code').value);
     if (code.length !== 6) { pairStatus('اكتب الرمز المكوّن من ستة أرقام الظاهر على الشاشة.', true); return; }
+    var codeName = pairName();
+    if (!codeName) { refuseEmptyName(); return; }
+    lsSet(LS_NAME, codeName);
     $('pair-submit').disabled = true;
     pairStatus('جاري ربط الهاتف…', false);
-    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: pairName() } });
+    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'code', code: code, deviceName: codeName } });
   });
 
   // ---------------------------------------------------------------- tabs
@@ -1175,7 +1186,7 @@
 
   function start() {
     var token = takeFragment();
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
+    $('pair-name').value = C.typedDeviceName(lsGet(LS_NAME));
     updateAnnCount();
     renderControls();
     if (token) { startQrPairing(token); return; }

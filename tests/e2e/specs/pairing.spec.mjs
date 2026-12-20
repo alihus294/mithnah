@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairByFragment, pairByCode, toArabic, toPersian, requireMock, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, submitPair, pairByFragment, pairByCode, toArabic, toPersian, requireMock, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 
 // remote/protocol/vectors.json pairingMessages: the refusals of the pairing path, as the real server words them (the C++ server test reads the same file).
 const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8')).pairingMessages;
@@ -14,7 +14,7 @@ test('pairs by the QR fragment, clears it at once and never stores it', async ({
   // the fragment is gone before anything is sent
   expect(page.url()).toBe(wall.url);
   expect(await page.evaluate(() => location.hash)).toBe('');
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#screen-app')).toBeVisible();
   await expect(page.locator('#conn')).toHaveText('متصل');
 
@@ -33,7 +33,7 @@ test('pairs by the QR fragment, clears it at once and never stores it', async ({
   expect(await page.evaluate(() => location.hash)).toBe('');
 });
 
-test('QR pairing sends the token once, inside auth.pair, with a valid default device name', async ({ page, wall }) => {
+test('QR pairing sends the token once, inside auth.pair, with the typed device name', async ({ page, wall }) => {
   test.skip(wall.kind !== 'mock', 'reads the mock frame log');
   const token = await pairByFragment(page, wall);
   const frames = wall.mock.frames;
@@ -42,7 +42,7 @@ test('QR pairing sends the token once, inside auth.pair, with a valid default de
   expect(m.type).toBe('auth.pair');
   expect(m.payload.method).toBe('qr');
   expect(m.payload.pairToken).toBe(token);
-  expect(m.payload.deviceName).toMatch(/^هاتف [٠-٩]{3}$/);
+  expect(m.payload.deviceName).toBe('هاتف الإمام');   // typed by the person (ruling 738: no invented name)
   expect(wall.mock.httpRequests.every((r) => !r.url.includes('?') && !r.url.includes('#'))).toBe(true);
 });
 
@@ -69,11 +69,11 @@ test('a wrong code shows the attempts left and a right code still works afterwar
   await page.goto(wall.url);
   const wrong = code === '000000' ? '111111' : '000000';
   await page.fill('#pair-code', wrong);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#pair-status')).toContainText('المحاولات المتبقية: ٤');
   await expect(page.locator('#pair-submit')).toBeEnabled();
   await page.fill('#pair-code', code);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#screen-app')).toBeVisible();
 });
 
@@ -81,7 +81,7 @@ test('a short code is refused on the page without contacting the wall', async ({
   await wall.openPairing();
   await page.goto(wall.url);
   await page.fill('#pair-code', '123');
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#pair-status')).toContainText('ستة أرقام');
   if (wall.kind === 'mock') expect(wall.mock.frames).toHaveLength(0);
 });
@@ -89,7 +89,7 @@ test('a short code is refused on the page without contacting the wall', async ({
 test('pairing closed on the wall: the QR route shows the friendly message and the form stays usable', async ({ page, wall }) => {
   await page.goto(`${wall.url}#p=${'A'.repeat(43)}`);
   await expect(page.locator('#screen-pair')).toBeVisible();
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#pair-status.err')).toContainText('رمز');   // the wall's own messageAr
   await expect(page.locator('#pair-submit')).toBeEnabled();
   await expect(page.locator('#pair-code')).toBeVisible();                // and the code field is back to type the code instead (UX-C15)
@@ -110,12 +110,12 @@ test('five wrong codes lock the code, the next try is rate limited and the butto
   const wrong = code === '000000' ? '111111' : '000000';
   for (let i = 0; i < 5; i++) {
     await page.fill('#pair-code', wrong);
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-submit')).toBeEnabled();
   }
   await expect(page.locator('#pair-status')).toContainText('أُغلق');
   await page.fill('#pair-code', wrong);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#pair-status')).toContainText('ثانية');
   await expect(page.locator('#pair-submit')).toBeDisabled();
 });
@@ -157,7 +157,7 @@ test('an internal error on the pairing screen says to call support and then whom
   const { code } = await wall.openPairing();
   await page.goto(wall.url);
   await page.fill('#pair-code', code);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#pair-status.err')).toContainText('فاتصل بالدعم');
   await expect(page.locator('#pair-status.err')).toContainText('اتصل بمن ثبّت جهاز الشاشة.');
   await expect(page.locator('#pair-status')).not.toContainText('لم يُكتب');
@@ -175,7 +175,7 @@ for (const v of PHONE_VIEWS) {
     await page.goto(wall.url);
     await wall.closePairing();
     await page.fill('#pair-code', code);
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
     await expect(page.locator('#pair-status')).not.toContainText('الظاهر الآن');
     await expect(page.locator('#pair-status')).toContainText('إقران الجوال');
@@ -188,7 +188,7 @@ for (const v of PHONE_VIEWS) {
     const { token } = await wall.openPairing();
     await wall.closePairing();
     await page.goto(`${wall.url}#p=${token}`);
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
     await expectNoSidewaysScroll(page);
   });
@@ -202,7 +202,7 @@ for (const v of PHONE_VIEWS) {
     await page.goto(`${wall.url}#p=${token}`);
     await expect(page.locator('#screen-pair')).toBeVisible();
     await expect(page.locator('#pair-name')).toBeVisible();
-    await expect(page.locator('#pair-name')).toHaveValue(/^هاتف [٠-٩]{3}$/);      // a default to accept, not a name hidden from the person
+    await expect(page.locator('#pair-name')).toHaveValue('');                         // ruling 738: empty, never an invented name to accept
     await expect(page.locator('#pair-code')).toBeHidden();
     await expect(page.locator('#pair-help')).toContainText('اكتب اسماً يعرفه القائم على الشاشة');
     await expect(page.locator('#pair-submit')).toBeEnabled();
@@ -211,7 +211,7 @@ for (const v of PHONE_VIEWS) {
     await page.waitForTimeout(600);
     expect(wall.mock.frames).toHaveLength(0);                                        // nothing sent yet
     await page.fill('#pair-name', 'هاتف الإمام');
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#screen-app')).toBeVisible();
     const m = JSON.parse(wall.mock.frames[0]);
     expect(m.payload.method).toBe('qr');
@@ -225,7 +225,7 @@ for (const v of PHONE_VIEWS) {
     const { code } = await wall.openPairing();
     await page.goto(wall.url);
     await page.fill('#pair-code', code === '000000' ? '111111' : '000000');
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-status.err')).toContainText(MSG.wrongCode.messageAr);
     await expect(page.locator('#pair-status')).toContainText('المحاولات المتبقية: ٤');
     await expect(page.locator('#pair-status')).toContainText('كل دقيقتين');
@@ -234,7 +234,7 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
     // and the right code still pairs: the screen was open all along
     await page.fill('#pair-code', code);
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#screen-app')).toBeVisible();
   });
 }
@@ -269,13 +269,13 @@ for (const v of PHONE_VIEWS) {
     await page.goto(`${wall.url}#p=${token}`);
     await expect(page.locator('#screen-pair')).toBeVisible();
     wall.mock.pairBusy = { retryAfterSec: 1 };
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-status.err')).toContainText('مشغولة');
     await expect(page.locator('#pair-code')).toBeHidden();                           // still the QR route: no six digits asked
     const where = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie + location.href + document.documentElement.outerHTML);
     expect(where).not.toContain(token);
     await expect(page.locator('#pair-submit')).toBeEnabled({ timeout: 5000 });       // the wall's wait is over
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#screen-app')).toBeVisible();
     const pairs = wall.mock.frames.map((f) => JSON.parse(f)).filter((m) => m.type === 'auth.pair');
     expect(pairs).toHaveLength(2);
@@ -293,9 +293,9 @@ for (const v of PHONE_VIEWS) {
     const { code } = await wall.openPairing();
     await page.goto(wall.url);
     const wrong = code === '000000' ? '111111' : '000000';
-    for (let i = 0; i < 5; i++) { await page.fill('#pair-code', wrong); await page.click('#pair-submit'); await expect(page.locator('#pair-submit')).toBeEnabled(); }
+    for (let i = 0; i < 5; i++) { await page.fill('#pair-code', wrong); await submitPair(page); await expect(page.locator('#pair-submit')).toBeEnabled(); }
     await page.fill('#pair-code', wrong);
-    await page.click('#pair-submit');
+    await submitPair(page);
     await expect(page.locator('#pair-status')).toContainText('ثانية');
     await expect(page.locator('#pair-submit')).toBeDisabled();                       // the old countdown is running
     const { token } = await wall.openPairing();
@@ -305,5 +305,68 @@ for (const v of PHONE_VIEWS) {
     await page.waitForTimeout(2300);                                                  // two ticks of the old countdown
     await expect(page.locator('#pair-status')).toHaveText('');
     await expect(page.locator('#pair-submit')).toBeEnabled();
+  });
+}
+
+
+// Ruling 738: after a scan AND on the six-digit route the name field starts empty unless this phone carries a name a PERSON typed before (a stored name of the invented shape, «هاتف ٤٢٧»,
+// as phones paired before the rule hold, does not count). An empty name (or one with no letter or digit) is refused with one sentence that names the button as the page labels it
+// (the test ties the two); nothing is sent, so nothing counts toward the wall's pairing limit. Both routes, at 360 px and at 130 % and 200 % font.
+const NAME_KEY = 'mithnah.deviceName';
+for (const v of PHONE_VIEWS) {
+  test(`ruling 738: an empty name is refused on the QR route and sends nothing (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    const { token } = await wall.openPairing();
+    await page.goto(`${wall.url}#p=${token}`);
+    await expect(page.locator('#pair-name')).toHaveValue('');
+    const label = (await page.locator('#pair-submit').innerText()).trim();
+    for (const typed of ['', '   ', '٭٭']) {
+      await page.fill('#pair-name', typed);
+      await page.click('#pair-submit');
+      await expect(page.locator('#pair-status.err')).toHaveText(`اكتب اسمك أو اسم الجوال، ثم اضغط «${label}».`);   // the sentence quotes the label as the page shows it today
+      await expect(page.locator('#pair-name')).toBeFocused();
+      await expect(page.locator('#pair-submit')).toBeEnabled();
+      await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
+    }
+    expect(wall.mock.frames).toHaveLength(0);
+    expect(await page.evaluate((k) => localStorage.getItem(k), NAME_KEY)).toBeNull();
+    await page.fill('#pair-name', 'مو');                                              // two letters are enough
+    await page.click('#pair-submit');
+    await expect(page.locator('#screen-app')).toBeVisible();
+    expect(JSON.parse(wall.mock.frames[0]).payload.deviceName).toBe('مو');
+    await expectNoSidewaysScroll(page);
+  });
+
+  test(`ruling 738: on the six-digit route an empty name is refused, sends nothing and costs no attempt (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    const { code } = await wall.openPairing();
+    await page.goto(wall.url);
+    await expect(page.locator('#pair-name')).toHaveValue('');
+    const wrong = code === '000000' ? '111111' : '000000';
+    await page.fill('#pair-code', wrong);
+    for (let i = 0; i < 6; i++) {                                                     // more than the five attempts a code has
+      await page.click('#pair-submit');
+      await expect(page.locator('#pair-status.err')).toContainText('اكتب اسمك أو اسم الجوال');
+    }
+    expect(wall.mock.frames).toHaveLength(0);
+    await page.fill('#pair-name', 'الإمام');
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-status')).toContainText('المحاولات المتبقية: ٤');   // the first attempt the wall ever saw
+    expect(wall.mock.frames).toHaveLength(1);
+  });
+
+  test(`ruling 738: a name a person typed before is carried, an invented one is not (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await wall.openPairing();
+    await page.goto(wall.url);
+    await page.evaluate((k) => localStorage.setItem(k, 'أبو أحمد'), NAME_KEY);
+    await page.reload();
+    await expect(page.locator('#pair-name')).toHaveValue('أبو أحمد');
+    await page.evaluate((k) => localStorage.setItem(k, 'هاتف ٤٢٧'), NAME_KEY);       // what a phone paired before the rule stored
+    await page.reload();
+    await expect(page.locator('#pair-name')).toHaveValue('');
   });
 }

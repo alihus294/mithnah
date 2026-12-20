@@ -289,3 +289,15 @@ test('support contact: the page names the same codes and builds the same lines a
   for (const l of s.lines) if (l.contact && l.contact.trim()) assert.ok(!l.line.includes('\u2066') && !l.line.includes('\u2069'), l.name);   // no outer isolate any more
   for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
 });
+
+// Ruling 738: the name field starts empty unless a person typed a name before; the sentence for an empty name quotes the pairing button's label as the page has it.
+test('device name: only a typed name is carried, and the empty-name sentence quotes the pairing button as the page labels it', () => {
+  assert.equal(C.typedDeviceName('أبو أحمد'), 'أبو أحمد');
+  assert.equal(C.typedDeviceName('Ali'), 'Ali');
+  for (const gen of ['هاتف ٤٢٧', C.defaultDeviceName(0.5), C.defaultDeviceName(0.999)]) assert.equal(C.typedDeviceName(gen), '', gen);
+  for (const none of [null, undefined, '', '  ', '٭٭', 5]) assert.equal(C.typedDeviceName(none), '');
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  const label = /<button id="pair-submit"[^>]*>([^<]*)<\/button>/.exec(html)[1].trim();
+  assert.equal(label, C.PAIR_BUTTON_LABEL);
+  assert.equal(C.PAIR_NAME_REQUIRED, 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + label + '».');
+});

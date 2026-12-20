@@ -281,6 +281,21 @@
     return 'هاتف ' + toArabicDigits(100 + Math.floor(r * 900));
   }
 
+  /** The shape of the name the page used to invent («هاتف ٤٢٧»). */
+  function isGeneratedDeviceName(n) { return /^هاتف [٠-٩]{3}$/.test(String(n)); }
+  /**
+   * The name field's starting value (ruling 738): a name a PERSON typed on this phone before, else empty. A stored name of the generated shape does not count as typed, so a phone
+   * paired before this rule, which stored the invented name, starts empty too; every other stored name was typed (the page never made another). A person who typed exactly that shape
+   * himself is asked again, once: the cost is accepted. A name is how the operator tells one phone from another when he must remove one.
+   */
+  function typedDeviceName(stored) {
+    var n = typeof stored === 'string' ? stored : '';
+    return n && !isGeneratedDeviceName(n) && hasLetterOrDigit(n) ? n : '';
+  }
+  /** What the page says when the name is empty (ruling 738); it quotes the label of the pairing button as it stands on the page, and a test ties the two. */
+  var PAIR_BUTTON_LABEL = 'ربط';
+  var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
+
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
   function StrictError(msg) { this.message = msg; }
 
@@ -780,6 +795,10 @@
     SUPPORT_CODES: SUPPORT_CODES,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
+    isGeneratedDeviceName: isGeneratedDeviceName,
+    typedDeviceName: typedDeviceName,
+    PAIR_BUTTON_LABEL: PAIR_BUTTON_LABEL,
+    PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,
     RevTracker: RevTracker,

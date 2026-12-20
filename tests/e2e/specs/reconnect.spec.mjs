@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, submitPair, pairedPage, pairByFragment, tab, requireMock, openDeckViaLibrary, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 import { captureSockets } from '../harness/ws-capture.mjs';
 
@@ -39,7 +39,7 @@ test('revoked on the wall: the phone returns to pairing at once and does not ret
   // pairing again works and the old state is not shown
   const { code } = await wall.openPairing();
   await page.fill('#pair-code', code);
-  await page.click('#pair-submit');
+  await submitPair(page);
   await expect(page.locator('#screen-app')).toBeVisible();
 });
 
