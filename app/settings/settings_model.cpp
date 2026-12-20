@@ -604,7 +604,11 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     else if (v.trust == time::TimeTrust::Doubt && !pair) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
     // A time question that is open puts the zone warning in its one-line name when the sentence does not leave the question room (ruling 706 c); the zone step
     // stays below, and the tab already says that something lies below.
-    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) info(QStringLiteral("time.zone"), str(asks && timeFit >= 3 ? Str::TimeWarnZoneShort : Str::TimeWarnZone), true);
+    if (v.warnings & time::kTimeWarningOsOffsetDisagrees) {
+        const bool oneLine = asks && timeFit >= 3;
+        info(QStringLiteral("time.zone"), str(oneLine ? Str::TimeWarnZoneShort : Str::TimeWarnZone), true);
+        if (oneLine) out.back().shortLabel = str(Str::TimeWarnZoneShorter);   // the painter takes it only where the first does not fit one line
+    }
     if (v.question == time::TimeQuestion::ZoneChanged) {
         info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
         if (v.wallBeforeChange) info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*v.wallBeforeChange), formatWall(v.wall)));

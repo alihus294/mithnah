@@ -52,7 +52,7 @@ struct Row {
     bool half = false;   ///< an Action or a Clock that shares its line with the next half row (side by side; the first at the right)
     bool answersTime = false;   ///< an Action that confirms a time (the wall's or Windows'): never the focus a tab opens on (ruling 151)
     bool third = false;   ///< an Action that shares its line with the two next/previous `third` rows (three in one row; the first at the right)
-    QString shortLabel;   ///< the label of a `third` row where the full one does not fit its button (the same answer without its last word)
+    QString shortLabel;   ///< the label of a `third` row where the full one does not fit its button (the same answer without its last word); for an Info row the shorter text of its hint
     int essential = 0;    ///< what ruling 691 puts in view when the tab opens: 1 always, 2 unless the text size is x-large; 0 nothing
     bool focusable() const { return kind != RowKind::Header && kind != RowKind::Info && kind != RowKind::Clock && enabled; }
 };

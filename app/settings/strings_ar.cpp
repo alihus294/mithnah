@@ -245,7 +245,8 @@ const Entry kTable[] = {
     {Str::TimeKeepWallShort, "وقت الشاشة"},
     {Str::TimeTakeWindowsShort, "وقت ويندوز"},
     // the zone warning in its one-line name, while a time question is open (ruling 706 c); the sentence and the step stay below
-    {Str::TimeWarnZoneShort, "المنطقة الزمنية مختلفة"},
+    {Str::TimeWarnZoneShort, "المنطقة الزمنية في ويندوز مختلفة"},
+    {Str::TimeWarnZoneShorter, "المنطقة الزمنية مختلفة"},   // only where the line above does not fit on one line (measured when painted, as the short answers are)
     // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
     {Str::TimeTenMinutes, "عشر دقائق"},
     {Str::TimeMoved, "تغيّر الوقت قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر"},

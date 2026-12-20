@@ -51,6 +51,8 @@ public:
     /// answers in one row; 3 (c) also the zone warning in its one-line name. Each level is used only when the one before did not fit the rows that ruling 691
     /// puts in view, measured on the real rows. Decided from the rows and the window, never from a size table. 0 on every other tab.
     int fitLevel() const;
+    /// True when the list is longer than its viewport: the scroll mark at the edge is drawn, which is the tab's way of saying that more lies below (ruling 691).
+    bool moreLiesBelow() const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
@@ -95,6 +97,8 @@ private:
     bool essentialFits(const QVector<Row>& rows, const Layout& l) const;
     /// The label a `third` row paints: the full one where it fits the button, else its short one (ruling 706 b).
     QString labelFor(const Row& row, int buttonWidth, const kit::Look& look) const;
+    /// The text an Info row paints: its hint, or its shorter text when the hint does not fit one line and the row has one (the one-line zone name, 706 c).
+    QString hintFor(const Row& row, int width, const kit::Look& look) const;
     int rowHeight(const Row& row, int width, const kit::Look& look) const;
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     void ensureFocus(const QVector<Row>& rows);

@@ -172,6 +172,19 @@ QString SettingsOverlay::labelFor(const Row& row, int buttonWidth, const kit::Lo
     return kit::blockHeight(row.label, st, buttonWidth) <= kit::linePitch(lk, 32) ? row.label : row.shortLabel;
 }
 
+QString SettingsOverlay::hintFor(const Row& row, int width, const kit::Look& look) const {
+    if (row.shortLabel.isEmpty() || row.kind != RowKind::Info) return row.hint;
+    const text::TextStyle st = kit::style(look, 28, look.pal.textMuted, Qt::AlignRight);
+    return kit::blockHeight(row.hint, st, width) <= kit::linePitch(look, 28) ? row.hint : row.shortLabel;
+}
+
+bool SettingsOverlay::moreLiesBelow() const {
+    if (!open_) return false;
+    const kit::Look look(&host_.theme, window()->size());
+    const Layout l = computeLayout(currentRows(), look);
+    return l.contentHeight > l.viewport.height();   // the condition under which paintEvent draws the scroll mark
+}
+
 QVector<Row> SettingsOverlay::currentRows() const {
     if (!open_) return {};
     QVector<Row> rows = model_.rows(tab_, fitLevel());
@@ -672,7 +685,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
             return (row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox)) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) +
                    pad * 3 + (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
         case RowKind::Info:
-            if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
+            if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(hintFor(row, width - 2 * pad, look), kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
             return labelP + pad * 2;
         default: break;
     }
@@ -844,7 +857,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         }
         if (row.kind == RowKind::Info) {
             if (row.label.isEmpty()) {
-                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), row.hint, kit::style(look, 28, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
+                kit::drawBlock(&p, r.adjusted(pad, 4, -pad, 0), hintFor(row, r.width() - 2 * pad, look), kit::style(look, 28, (row.danger || row.id == QLatin1String("loc.warning")) ? look.pal.dangerText : look.pal.textMuted, Qt::AlignRight));
             } else {
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.label, kit::style(look, 32, look.pal.textSecondary, Qt::AlignRight));
                 kit::drawLine(&p, r.adjusted(pad, 0, -pad, 0), row.value, kit::style(look, 32, look.pal.accentBright, Qt::AlignLeft));

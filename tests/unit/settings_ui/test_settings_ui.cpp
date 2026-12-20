@@ -192,6 +192,17 @@ time::TimeReading fitReading(FitVariant v, bool twoTimes, bool sameDay) {
     return readingOf(wall, bits, q, windows, v == FitVariant::ZoneChangedWithBefore ? std::optional<common::CivilDateTime>(wallAt(9, 0)) : std::nullopt);
 }
 
+/// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
+/// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
+QString markProblem(SettingsOverlay* s) {
+    const QRect view = s->rowsViewport();
+    bool below = false;
+    for (const Row& r : s->currentRows())
+        if (!view.contains(s->rowRect(r.id))) below = true;
+    if (below && !s->moreLiesBelow()) return QStringLiteral("something lies below the view but the scroll mark is not shown");
+    return QString();
+}
+
 /// What a failed fit assertion prints: which of ruling 706's (a) (b) (c) were applied, the viewport, and every row of the tab with its top and bottom in the
 /// viewport's own coordinates (the scroll as it is), so that ci's log carries the real numbers to the director.
 QString fitReport(SettingsOverlay* s, const QString& where) {
@@ -2937,6 +2948,7 @@ private slots:
             QVERIFY2(!q.isEmpty() && !clock.isEmpty() && !no.isEmpty() && !yes.isEmpty(), qPrintable(report));
             QVERIFY2(no.top() == yes.top() && no.left() > yes.left() && !no.intersects(yes), qPrintable(report));   // one line, «no» at the right
             for (const QRect& r : {q, clock, no, yes}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row of the question is not fully in view")));
+            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
             if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
                 QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
             // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
@@ -2987,6 +2999,7 @@ private slots:
             QVERIFY2(q.top() < a.top(), qPrintable(report));
             for (const QRect& r : {q, a, b, ba, bb, bn}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row is not fully in view")));
             if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(report + QStringLiteral(" -- the date line is not in view")));
+            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
             for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
@@ -3015,6 +3028,8 @@ private slots:
         QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZone));   // (c) is not applied yet
         rows = s->model()->rows(Tab::Time, 3);
         QCOMPARE(rowNamed(rows, "time.zone")->hint, str(Str::TimeWarnZoneShort));
+        QCOMPARE(rowNamed(rows, "time.zone")->shortLabel, str(Str::TimeWarnZoneShorter));   // taken only where the first does not fit one line
+        QVERIFY(str(Str::TimeWarnZoneShort).contains(QStringLiteral("في ويندوز")) && !str(Str::TimeWarnZoneShorter).contains(QStringLiteral("ويندوز")));
         QVERIFY(rowNamed(rows, "time.fix"));   // its step is still on the tab (below the answers)
         // a zone warning with no question open keeps the sentence at every level, and one time has no one-row form
         port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None);
