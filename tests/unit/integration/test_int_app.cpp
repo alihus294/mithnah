@@ -6,6 +6,7 @@
 
 #include "app_fixture.h"
 #include "integration/update_controller.h"
+#include "text/arabic_digits.h"
 #include "update/staging.h"
 #include "update/http_client.h"
 #include "update/update_errors.h"
