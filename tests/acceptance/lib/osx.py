@@ -143,6 +143,62 @@ def press_key(hwnd, vk):
     return True
 
 
+def press_chord(*vks):
+    """Press keys together, for whatever window is in front (Windows only): 0x11, 0x10, 0x1B is Ctrl+Shift+Esc."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    for vk in vks:
+        ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.03)
+    for vk in reversed(vks):
+        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+    return True
+
+
+def _pid_of_window(hwnd):
+    import ctypes
+    from ctypes import wintypes
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def foreground():
+    """(pid, exe file name in lower case) of the window in front; (0, "") when there is none (Windows only)."""
+    if not IS_WINDOWS:
+        return 0, ""
+    import ctypes
+    from ctypes import wintypes
+    k32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user32.GetForegroundWindow()
+    pid = _pid_of_window(hwnd) if hwnd else 0
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid) if pid else None   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return pid, ""
+    try:
+        buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        ok = k32.QueryFullProcessImageNameW(wintypes.HANDLE(h), 0, buf, ctypes.byref(n))
+        return pid, buf.value.rsplit("\\", 1)[-1].lower() if ok else ""
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(h))
+
+
+def pid_at_middle():
+    """The process whose window is seen in the middle of the primary screen (Windows only)."""
+    if not IS_WINDOWS:
+        return 0
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    hwnd = user32.WindowFromPoint(wintypes.POINT(user32.GetSystemMetrics(0) // 2, user32.GetSystemMetrics(1) // 2))
+    return _pid_of_window(hwnd) if hwnd else 0
+
+
 def children_of(pid):
     """Process ids whose parent is `pid` (Windows: CIM)."""
     if not IS_WINDOWS:

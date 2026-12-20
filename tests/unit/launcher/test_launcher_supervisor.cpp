@@ -58,7 +58,10 @@ public:
     bool exitOnQuit = true;
     bool latchStop = false;  // the stop event is manual-reset: once set, a host that keeps waiting on it reports it again at once
     int stopReports = 0;
+    std::function<bool()> splashUp;  // when set, asked at every wait without an app:
+    std::vector<bool> splashInSleep;
 
+    bool running() const { return running_; }
     std::int64_t nowMs() override { return clock; }
     mithnah::common::Status startApp(AppTree tree) override {
         if (runs.empty()) {
@@ -121,6 +124,7 @@ public:
     }
     bool sleepUntil(std::int64_t until) override {
         sleeps.push_back(until - clock);
+        if (splashUp) splashInSleep.push_back(splashUp());
         clock = std::max(clock, until);
         if (maxSleeps >= 0 && static_cast<int>(sleeps.size()) >= maxSleeps) return false;
         return !stopDuringSleep;
@@ -312,11 +316,18 @@ private:
 class FakeUi : public Ui {
 public:
     int shows = 0, hides = 0;
+    bool up = false;
+    int showsOverTheApp = 0;                // only with `host`
     const FakeHost* host = nullptr;         // if set:
     std::vector<std::int64_t> hiddenAt;     // the moment of each hide, in ms since the start of the run it belongs to
-    void showSplash() override { ++shows; }
+    void showSplash() override {
+        ++shows;
+        up = true;
+        if (host && host->running()) ++showsOverTheApp;
+    }
     void hideSplash() override {
         ++hides;
+        up = false;
         if (host) hiddenAt.push_back(host->clock - host->startTimes.back());
     }
 };
@@ -990,8 +1001,72 @@ private slots:
         QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
         QCOMPARE(h.startTimes.size(), std::size_t(4));  // the last one quits at once
         QVERIFY(h.kills.empty());
-        QCOMPARE(ui.shows, 4);
+        QCOMPARE(ui.shows, 4 + 3);  // before each start, and at the end of each run but the operator's quit
         QCOMPARE(ui.hiddenAt, hiddenAt < 0 ? std::vector<std::int64_t>() : std::vector<std::int64_t>(3, hiddenAt));
+    }
+
+    // Ruling 829: no wait without an app shows the desktop, whatever the app had reached before it ended. The waits themselves are as they were.
+    void splashIsUpInEveryWait_data() {
+        QTest::addColumn<int>("what");
+        QTest::addColumn<int>("waits");
+        QTest::newRow("crashes, never healthy") << 0 << 9;
+        QTest::newRow("crashes after it was healthy") << 1 << 9;
+        QTest::newRow("crashes 15 s after the first heartbeat, never healthy") << 2 << 9;
+        QTest::newRow("hangs after it was healthy") << 3 << 9;
+        QTest::newRow("crashes after it was healthy, then cannot be started") << 4 << 9;
+        QTest::newRow("asks for an update again and again") << 5 << 8;  // the first exit 75 has no wait
+        QTest::newRow("fails its trial after the 15 s, the rollback is blocked") << 6 << 10;
+    }
+    void splashIsUpInEveryWait() {
+        QFETCH(int, what);
+        QFETCH(int, waits);
+        FakeFileSystem fs = install(what == 6);
+        if (what == 6) fs.failPrefix = "mv " + kRoot + "/app.old " + kRoot + "/app";
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        ui.host = &h;
+        h.splashUp = [&ui] { return ui.up; };
+        const std::vector<Step> late{beat(1000), beat(10000), beat(17000), exitAt(20000, 1)};
+        for (int i = 0; i < 9; ++i) {
+            Run run;
+            if (what == 0) run.steps = {beat(1000), exitAt(3000, 1)};
+            else if (what == 2 || what == 6) run.steps = late;
+            else if (what == 3) run.steps = {beat(1000), healthy(1500)};
+            else run.steps = {beat(1000), healthy(1500), exitAt(3000, what == 5 ? 75 : 1)};
+            run.startFails = what == 4 && i > 0;
+            h.runs.push_back(run);
+        }
+        if (what == 6) h.runs.resize(1);
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(h.splashInSleep.size(), std::size_t(waits));
+        QCOMPARE(h.splashInSleep, std::vector<bool>(h.splashInSleep.size(), true));
+        QCOMPARE(ui.showsOverTheApp, 0);
+        if (what != 5 && what != 6) QCOMPARE(h.sleeps, (std::vector<std::int64_t>{1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000, 300000}));
+    }
+
+    // The launcher ends with the app after the operator's quit and the installer's stop: no splash flashes up behind it. Nor with no-restart.
+    void noSplashAfterQuitOrStop() {
+        for (int how : {0, 1, 2, 3}) {
+            FakeFileSystem fs = install(false);
+            UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+            FakeHost h;
+            FakeUi ui;
+            ui.host = &h;
+            h.exitOnQuit = how != 2;  // 2: the app does not listen and is terminated
+            Run run{{beat(1000), healthy(1500)}};
+            if (how == 0) run.steps.push_back(exitAt(5000, 0));
+            else if (how == 3) run.steps.push_back(exitAt(5000, 7));
+            else run.steps.push_back(Step{5000, HostEvent::StopRequested});
+            h.runs.push_back(run);
+            SupervisorConfig c = config();
+            c.noRestart = how == 3;
+            QCOMPARE(Supervisor(a, h, ui, c).run(), how == 3 ? 7 : 0);
+            QCOMPARE(h.startTimes.size(), std::size_t(1));
+            QCOMPARE(ui.shows, 1);  // the one before the start
+            QVERIFY(!ui.up);
+        }
     }
 
     // In a trial: the splash goes, the deadline stays. 60 s without healthy is a rollback, and the old version's splash goes the same way.

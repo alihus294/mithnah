@@ -1275,7 +1275,7 @@ jobs:
         shell: pwsh
         run: python tests/acceptance/acceptance.py --fake-app acc-in\launcher_fake_app.exe --stopper acc-in\launcher_stop_helper.exe --acceptance-exe acc-in\acc\mithnah.exe --work $env:RUNNER_TEMP\acc --out out-acc\city-weak --only city-weak
 
-      - name: 'Acceptance - kill and hang the app: restarted both times'
+      - name: 'Acceptance - kill and hang the app: restarted, the splash up in every wait, the Task Manager opens over it (ruling 829)'
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         shell: pwsh

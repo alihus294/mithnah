@@ -88,6 +88,9 @@ int Supervisor::run() {
         }
         log(eventLine(event::AppStarted) + " trial=" + std::string(trial ? "1" : "0"));
         const RunResult r = watch(trial);
+        // The app is gone and will be started again: the splash is back before anything else, or a wait below would show the desktop behind the
+        // app for up to 300 s (ruling 829). Not after the operator's quit or a stop request: then the launcher ends too.
+        if (r.end != RunEnd::Quit && r.end != RunEnd::Stop && !config_.noRestart) ui_.showSplash();
         switch (r.end) {
         case RunEnd::Quit:
             log(eventLine(event::AppQuit));

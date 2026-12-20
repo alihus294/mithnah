@@ -381,9 +381,17 @@ and a rollback puts the old version back as usual but stays open, trying again a
 
 Crash or hang -> restart after a backoff of 1, 2, 5, 10, 30, 60, 120, 300, 300 ... seconds (consecutive failures); the count resets once the
 app has run 10 minutes. The launcher never gives up on a version that is not under trial (a wall display must keep trying). The splash is
-shown whenever the app is not running, and stays until the app reports healthy or 15 s after the first heartbeat of that run, the same at every start: after
+shown as soon as a run has ended and through the whole wait before the next start (up to 1.0.2 only from the next start on: an app that had been healthy left
+the desktop in view for the wait; ruling 829), and stays until the app reports healthy or 15 s after the first heartbeat of that run, the same at every start: after
 a crash, a rollback, in a trial, from `app.old\`. An app that beats but never gets healthy (restored settings, a missing pack) is thus not hidden behind it.
 That does not make it healthy: a trial still ends after its 60 s. An app that ends because Windows shuts down or logs off counts as a quit, not as a crash.
+After the operator's quit and after the installer's stop request no splash comes up: the launcher ends too.
+
+**The way to the desktop while the splash stands** (a crash loop has no end). The splash is an ordinary window, not topmost, and the launcher has no keyboard
+hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, shows no mouse pointer, and
+ignores Alt+F4 and clicks. So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
+come forward again; but an app that starts covers the screen, so end the launcher first. Running the installer also ends it (section 4). The acceptance step
+`kill-hang` does it on the runner; on Windows 7 and 10 nobody has tried it.
 
 ## 9. Flags
 

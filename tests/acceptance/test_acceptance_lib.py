@@ -1013,6 +1013,53 @@ class Steps(unittest.TestCase):
             self.assertIn(name, acceptance.ALL_STEPS)
 
 
+class SplashInTheWait(unittest.TestCase):
+    """kill-hang, ruling 829: what counts as "the splash was up in the wait"."""
+    T0 = 1797732751.0   # 2026-12-20T02:12:31Z
+
+    def watch(self, up_at, failures=2, line_at=0.0, zone=0, **kw):
+        import acceptance
+        now = [self.T0 + line_at - 0.3 - zone]
+        line = ("2026-12-20T02:12:00.000 event=backoff ms=1000 failures=1\n2026-12-20T02:12:31.000 event=backoff ms=2000 failures=2\n")
+
+        def sleep(s):
+            now[0] += s
+
+        def up():
+            now[0] += 0.02
+            return up_at(now[0] + zone - self.T0)
+        return acceptance.watch_wait(lambda: line if now[0] + zone >= self.T0 + line_at else "", up, failures, 10, clock=lambda: now[0], sleep=sleep, **kw)
+
+    def test_up_all_the_time(self):
+        length, seen = self.watch(lambda t: True)
+        self.assertEqual(length, 2.0)
+        self.assertGreater(len(seen), 20)
+        self.assertTrue(all(seen))
+
+    def test_the_old_launcher_put_it_up_only_after_the_wait(self):
+        _, seen = self.watch(lambda t: t >= 2.0)
+        self.assertGreater(len(seen), 20)
+        self.assertFalse(any(seen))
+
+    def test_the_stamp_is_local_time_in_any_zone(self):
+        for hours in (3, -8, 5.75):
+            _, seen = self.watch(lambda t: 0 <= t < 2.0, zone=hours * 3600)
+            self.assertGreater(len(seen), 20)
+            self.assertTrue(all(seen), hours)
+
+    def test_a_look_that_comes_too_late_counts_for_nothing(self):
+        self.assertEqual(self.watch(lambda t: True, line_at=2.5), (2.0, []))
+
+    def test_a_wait_that_never_comes(self):
+        self.assertEqual(self.watch(lambda t: True, failures=7), (None, []))
+
+    def test_during_runs_once_and_can_end_the_watch(self):
+        calls = []
+        _, seen = self.watch(lambda t: True, during=lambda: calls.append(1))
+        self.assertEqual((len(calls), len(seen) > 1), (1, True))
+        self.assertEqual(self.watch(lambda t: True, during=lambda: True)[1], [True])
+
+
 class UpdateSteps(unittest.TestCase):
     """CI 49092251697: the feed stages never saw the app read a feed. These pin the two causes."""
 

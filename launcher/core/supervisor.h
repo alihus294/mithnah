@@ -54,6 +54,7 @@ public:
 class Ui {
 public:
     virtual ~Ui() = default;
+    /// Never while the app runs. Called again while the splash is up: nothing happens then (it must not come in front of a technician's window).
     virtual void showSplash() = 0;
     virtual void hideSplash() = 0;
 };
