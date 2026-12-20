@@ -584,11 +584,11 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         for (const char* code : {"zone.read_failed", "zone.no_footer", "hijri.table_corrupt", "events.json_invalid", "autocontent.json_invalid", "legacy_import.city_table",
                                  "content.pack_bad_header", "content.library_bad_data", "content.tasbih_bad"}) {
             const QString hint = errors::describe(code).hint;
-            QVERIFY2(hint.contains(QStringLiteral("أعد تثبيت التطبيق بملف التثبيت نفسه")), code);
+            QVERIFY2(hint.contains(QStringLiteral("أعد تثبيت التطبيق بأحدث ملف تثبيت")), code);
             QVERIFY2(hint.contains(QStringLiteral("إعداداتك لا تُمحى")), code);
         }
         for (const char* code : {"content.pack_bad_deck", "content.deck_bad_json", "content.deck_bad_shape"})
-            QVERIFY2(errors::describe(code).hint.contains(QStringLiteral("أعد تثبيت التطبيق بملف التثبيت نفسه")), code);
+            QVERIFY2(errors::describe(code).hint.contains(QStringLiteral("أعد تثبيت التطبيق بأحدث ملف تثبيت")), code);
     }
 
     void noHintNamesTheInstaller() {
