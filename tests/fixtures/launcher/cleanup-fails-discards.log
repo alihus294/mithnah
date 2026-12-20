@@ -1,0 +1,14 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:04.003 event=update.space need=132 free=1099511627776
+2026-12-20T02:11:04.004 event=journal phase=build version=1.0.1 attempts=1
+2026-12-20T02:11:04.005 event=cleanup.failed path=/inst/update/discards.txt
+2026-12-20T02:11:04.006 event=journal phase=swap version=1.0.1 attempts=1
+2026-12-20T02:11:04.007 event=journal phase=trial version=1.0.1 attempts=1
+2026-12-20T02:11:04.008 event=app.started trial=1
+2026-12-20T02:11:05.500 event=update.confirmed version=1.0.1
+2026-12-20T02:11:05.501 event=cleanup.failed path=/inst/update/discards.txt
+2026-12-20T02:11:05.502 event=trial.confirmed
+2026-12-20T02:11:14.000 event=app.quit
+2026-12-20T02:11:14.001 event=launcher.exit code=0

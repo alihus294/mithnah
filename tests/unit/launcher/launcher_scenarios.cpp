@@ -243,7 +243,11 @@ Run healthyRun(std::int64_t endAt, HostEvent end, int exitCode = 0, std::functio
     return r;
 }
 
-Scenario done(const char* name, const char* title, Env& e, std::vector<std::string> emits = {}) { return {name, title, e.rec.log(), std::move(emits)}; }
+Scenario done(const char* name, const char* title, Env& e, const std::vector<EventName>& emits = {}, const std::vector<std::string>& lines = {}) {
+    Scenario s{name, title, e.rec.log(), {}, lines};
+    for (const EventName& n : emits) s.emits.push_back(n.text());
+    return s;
+}
 
 // ------------------------------------------------------------------------------------------------------------------------------------------
 // The scenarios. Each is one story; together they make the launcher write every name of launcher/client/events.h.
@@ -389,12 +393,13 @@ FakeFileSystem stateAfter(const World& w, Trial trial, const std::string& op, in
 struct Damaged {
     const char* name;
     const char* title;
-    std::vector<std::string> emits;
+    std::vector<EventName> emits;
     World world;
     const char* cutAfter;                        // null: the install as it is before the update; else the state after this operation (see stateAfter)
     int nth;
     Trial trial;
     std::function<void(FakeFileSystem&)> damage;  // what goes wrong on top
+    std::vector<std::string> lines = {};           // the log calls this story is there for (Scenario::lines)
 };
 
 Scenario damaged(const Damaged& d) {
@@ -412,7 +417,7 @@ Scenario damaged(const Damaged& d) {
     e.host.runs = {first, healthyRun(10000, HostEvent::Exited, kExitQuit), healthyRun(10000, HostEvent::Exited, kExitQuit)};
     e.host.maxSleeps = 16;
     e.launch();
-    return done(d.name, d.title, e, d.emits);
+    return done(d.name, d.title, e, d.emits, d.lines);
 }
 
 const World kArmedUpdate{false, true, true};
@@ -475,6 +480,36 @@ std::vector<Damaged> damagedInstalls() {
                  "mv /inst/update/snapshot /inst/update/snapshot.confirmed", 1, Trial::Healthy, [](FakeFileSystem& fs) { fs.failPrefixes.insert("rm "); }});
     v.push_back({"rollback-fails", "the trial fails and the settings cannot be copied back: the rollback is blocked", {event::RollbackFailed, event::RestoreFailed},
                  kArmedUpdate, nullptr, 0, Trial::Crashes, [](FakeFileSystem& fs) { fs.failOps.insert("cpr /inst/update/snapshot/config.json /data/config.json"); }});
+    // The log calls that the stories above do not reach: a name written at several places of update_applier.cpp is written by every one of them.
+    v.push_back({"journal-foreign-trial", "a journal in its trial phase of an install that is not the one at app\\ (a reinstall left update\\ behind): repaired without it",
+                 {event::JournalForeign}, kArmedUpdate, kJournal, 3, Trial::Healthy,
+                 [](FakeFileSystem& fs) { fs.files["/inst/app/.mithnah-tree"] = serializeTree(manifestOf(kPrev)); },
+                 {"event=journal.foreign phase=trial version=1.0.1"}});
+    v.push_back({"cleanup-fails-snapshot", "an old snapshot.confirmed\\ cannot be deleted, neither by the leftover cleanup nor by the new snapshot: it stays, the update goes on",
+                 {event::CleanupFailed}, kArmedUpdate, nullptr, 0, Trial::Healthy,
+                 [](FakeFileSystem& fs) {
+                     fs.files["/inst/update/snapshot.confirmed/config.json"] = "{}";
+                     fs.failOps.insert("rm /inst/update/snapshot.confirmed");
+                 },
+                 {"event=cleanup.failed path=/inst/update/snapshot.confirmed", "event=cleanup.failed path=/inst/update/snapshot.confirmed"}});
+    v.push_back({"cleanup-fails-discards", "discards.txt of an earlier rejected version cannot be deleted when another update begins: the back-off count may be off, nothing else",
+                 {event::CleanupFailed}, kArmedUpdate, nullptr, 0, Trial::Healthy,
+                 [](FakeFileSystem& fs) {
+                     fs.files["/inst/update/discards.txt"] = serializeLastResult({"rejected", "0.9.5", "staging.malformed", 2});
+                     fs.failOps.insert("rm /inst/update/discards.txt");
+                 },
+                 {"event=cleanup.failed path=/inst/update/discards.txt"}});
+    v.push_back({"cleanup-fails-staging", "a staging folder without its descriptor is not an update, and it cannot be deleted: logged, the app starts",
+                 {event::CleanupFailed}, World{false, false, false}, nullptr, 0, Trial::Healthy,
+                 [](FakeFileSystem& fs) {
+                     fs.files["/inst/update/staging/files/leftover.bin"] = "x";
+                     fs.failOps.insert("rm /inst/update/staging");
+                 },
+                 {"event=cleanup.failed path=/inst/update/staging"}});
+    v.push_back({"build-cut-notice-fails", "the power was cut during a build, and the notice of the postponed update cannot be written: logged, the app starts",
+                 {event::LastResultFailed, event::UpdatePostponed}, kArmedUpdate, kJournal, 1, Trial::Healthy,
+                 [](FakeFileSystem& fs) { fs.failOps.insert("write /inst/update/last-result.txt"); },
+                 {"event=last_result.failed"}});
     return v;
 }
 

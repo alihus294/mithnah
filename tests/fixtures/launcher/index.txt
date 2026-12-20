@@ -27,3 +27,8 @@ disk-space-unknown	the free space cannot be found out: the update is postponed
 confirm-fails	the healthy trial cannot be recorded as confirmed: logged, tried again a minute later
 confirm-unfinished	the version is confirmed but its journal cannot be closed
 rollback-fails	the trial fails and the settings cannot be copied back: the rollback is blocked
+journal-foreign-trial	a journal in its trial phase of an install that is not the one at app\ (a reinstall left update\ behind): repaired without it
+cleanup-fails-snapshot	an old snapshot.confirmed\ cannot be deleted, neither by the leftover cleanup nor by the new snapshot: it stays, the update goes on
+cleanup-fails-discards	discards.txt of an earlier rejected version cannot be deleted when another update begins: the back-off count may be off, nothing else
+cleanup-fails-staging	a staging folder without its descriptor is not an update, and it cannot be deleted: logged, the app starts
+build-cut-notice-fails	the power was cut during a build, and the notice of the postponed update cannot be written: logged, the app starts

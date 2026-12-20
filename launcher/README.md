@@ -170,8 +170,8 @@ core, the app and the tests include. Nothing else may write the numbers (`tools/
 | Code | Constant | Launcher action |
 |---|---|---|
 | 0 | `kExitQuit` | operator quit: the launcher exits 0 too (the CI "forwards the exit code" check relies on this) |
-| 75 | `kExitApplyUpdate` | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart |
-| 76 | `kExitRestart` | "restart me" (weekly restart): start again at once, no backoff |
+| 75 | `kExitApplyUpdate` | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart. **During an update trial that is not confirmed yet (before the healthy signal) 75 counts as a crash**: rollback, not apply |
+| 76 | `kExitRestart` | "restart me" (weekly restart): start again at once, no backoff. **During an unconfirmed trial 76 is a crash too** (rollback) |
 | 70 | `kExitFatal` | the app only: an uncaught exception in `main()`. A crash for the launcher (last row) |
 | 2 | `kExitBadCommandLine` | the app only: a command line it refuses. A crash for the launcher (last row). The launcher's own exit code 2 (section 5, `event=launcher.refused`) is a different thing |
 | anything else, or killed | | crash: restart with backoff (section 8). During an update trial before healthy: rollback. |
@@ -193,13 +193,24 @@ the app and exits 0. The installer should then wait for `launcher.exe` to end.
 ## 4b. The log: one table of event names (`launcher/client/events.h`)
 
 Every line of `update\launcher.log` is `<local time> event=<name> key=value ...`. The names are listed **once**, in `launcher/client/events.h`
-(`MITHNAH_LAUNCHER_EVENTS`); the launcher writes them through that table, and nothing else in `launcher/` may spell `event=`. Each name is `Normal`
-(a clean run writes it) or `Fault` (something went wrong or was refused: a rehearsal or a soak that sees one has found a problem, even if a later
-attempt succeeded). A released name never changes or goes away: the log of an old launcher is read by a newer rehearsal.
+(`MITHNAH_LAUNCHER_EVENTS`). The launcher writes a line only through `eventLine(EventName)`, and an `EventName` can only be one of the table's constants
+(`event::AppStarted` ...): a string literal does not compile, so a name outside the table cannot be written, and nothing else in `launcher/` may spell
+`event=` (`tools/ci/test/test_launcher_events.py`).
+
+Each name is `Normal` or `Fault`. What that means to the readers, exactly: the rehearsal (`tools/ci/rehearsal.py`) lets a `Normal` name pass and fails its
+check "no rollback, rejection or failed step" on **any** `Fault` name, even if a later attempt succeeded, and on a name it does not know. The soak and the
+acceptance run look for less: `app.failed`, `backoff` and `app.start_failed`, and the number of `app.started` (`tests/integration/launcher/launcher_log.py`).
+They do not fail on every `Fault`.
+
+A released name and the text of its line never change: an old `launcher.exe` stays in the field, and a newer rehearsal reads its log. **A name is never
+taken out of the table.** If the launcher stops writing one, its row stays, its entry in `tools/ci/rehearsal.py` starts with `legacy:`, and the test that
+wants a story for every row (`test_launcher_events.cpp`) is told so in the same commit, reviewed with the retirement.
 
 The producer-side test `tests/unit/launcher/test_launcher_events.cpp` (ctest `test_launcher_events`) drives the real supervisor and update applier over the
 in-memory file system until **every** name of the table has been written, and compares what they wrote with the files in `tests/fixtures/launcher/`
-(byte for byte, CR LF and time stamp included; `index.txt` lists the stories). Those files are what the consumers' tests read
+(byte for byte, CR LF and time stamp included; `index.txt` lists the stories). The stories do not stop at the names: a name that several places of
+`update_applier.cpp` write (`cleanup.failed`, `journal.foreign`, `last_result.failed`) has a story for each of those places, and a story that stops
+reaching its place fails, even when another place writes the same name. Every log call of the launcher core is reached by at least one story. Those files are what the consumers' tests read
 (`tools/ci/launcher_events.py` gives them the table and the files; `tools/ci/test/test_rehearsal*.py`, `tests/acceptance/test_launcher_log_consumers.py`),
 so a consumer is never tested against a log line somebody typed. After a deliberate change of a line:
 `test_launcher_events --write tests/fixtures/launcher` and commit the files.

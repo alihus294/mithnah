@@ -80,7 +80,7 @@ class OnlyTheTableSpellsEvent(unittest.TestCase):
         ids = set(lev.identifiers())
         for rel in sources("launcher", "tests/unit/launcher"):
             with open(os.path.join(REPO, rel), encoding="utf-8") as f:
-                for used in re.findall(r"\bevent::([A-Z]\w*)", f.read()):
+                for used in re.findall(r"\bevent::([A-Z]\w*)", re.sub(r"//[^\n]*", "", f.read())):
                     self.assertIn(used, ids, "%s uses event::%s, which is not in the table" % (rel, used))
 
 
@@ -94,6 +94,16 @@ class Fixtures(unittest.TestCase):
         with open(os.path.join(lev.FIXTURES, "index.txt"), encoding="utf-8", newline="") as f:
             for line in f.read().split("\n")[:-1]:
                 self.assertEqual(len(line.split("\t")), 2, line)
+
+    def test_a_checkout_has_every_file_of_the_index(self):
+        """.gitignore holds `*.log`: a fixture that is not in the repository is not in a fresh clone, and the C++ test would fail there while it passes
+        here. So in a git checkout the index and `git ls-files` must agree, and nothing may be ignored."""
+        r = subprocess.run(["git", "ls-files", "--", "tests/fixtures/launcher"], cwd=REPO, capture_output=True, text=True)
+        if r.returncode != 0:
+            self.skipTest("not a git checkout")
+        tracked = sorted(l.rsplit("/", 1)[-1] for l in r.stdout.splitlines())
+        want = sorted([n + ".log" for n in lev.fixture_names()] + ["index.txt"])
+        self.assertEqual(tracked, want, "tests/fixtures/launcher: `git add` the files that test_launcher_events --write made (and remove the ones no story makes)")
 
     def test_every_line_is_a_stamped_event_of_the_table_with_crlf(self):
         table = lev.table()
