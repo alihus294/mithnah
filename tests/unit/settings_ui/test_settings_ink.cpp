@@ -1,4 +1,4 @@
-// M-G5 Phase 3, ruling 749: the time of every clock row lies inside its row, at every window and text size, for one time and for two (the ink of the digits and of
+// M-G5 Phase 3, ruling 749: the time of every clock row lies inside its row, at every window and text size, for two times (the ink of the digits and of
 // «م» and «ص» against the row, and against what the tab paints). Its own executable, so that it has its own time limit.
 #include <QDir>
 #include <QDirIterator>
@@ -53,7 +53,8 @@ using testutil::SettingsFixture;
 class TestSettingsInk : public QObject {
     Q_OBJECT
 private slots:
-    // the time each test function takes is printed at the end (TIMING lines): the next run shows where it goes
+    void initTestCase() { QVERIFY(loadTestFonts()); }
+    // the time of each cell and of each test function is printed (TIMING lines): the next run shows where it goes, even when a time limit stops it
     void init() { timing_.begin(); }
     void cleanup() { timing_.end(); }
     void cleanupTestCase() { timing_.print(); }
@@ -84,33 +85,9 @@ private slots:
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
             s->grab();
-            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
-            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
-        }
-    }
-
-    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime_data() { fitData(false); }
-    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime() {
-        QFETCH(int, variantIndex);
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        const FitVariant variant = static_cast<FitVariant>(variantIndex);
-        const QString where = fitWhere(variant, false, size, textSizeName.constData());
-        QVector<time::TimeReading> readings{fitReading(variant, false, true)};
-        if (variant == FitVariant::Plain) readings.push_back(readingOf(wallAt(12, 0), 0, time::TimeQuestion::None));   // a trusted time: the one big clock (88 px)
-        for (const time::TimeReading& reading : readings) {
-            SettingsFixture f;
-            f.startSettings();
-            f.win().resize(size);
-            f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
-            FakePort port;
-            port.reading = reading;
-            SettingsOverlay* s = f.openSettings();
-            s->model()->setTimePort(&port);
-            s->setTab(Tab::Time);
-            s->grab();
-            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
-            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
+            const QString report = fitReport(s, where), problem = inkProblem(s);   // once each: QVERIFY2 reads its message on a pass too
+            qInfo().noquote() << "FITROWS" << report;   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
+            QVERIFY2(problem.isEmpty(), qPrintable(report + problem));
         }
     }
 

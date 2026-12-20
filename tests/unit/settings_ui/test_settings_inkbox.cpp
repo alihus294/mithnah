@@ -53,7 +53,8 @@ using testutil::SettingsFixture;
 class TestSettingsInkBox : public QObject {
     Q_OBJECT
 private slots:
-    // the time each test function takes is printed at the end (TIMING lines): the next run shows where it goes
+    void initTestCase() { QVERIFY(loadTestFonts()); }
+    // the time of each cell and of each test function is printed (TIMING lines): the next run shows where it goes, even when a time limit stops it
     void init() { timing_.begin(); }
     void cleanup() { timing_.end(); }
     void cleanupTestCase() { timing_.print(); }

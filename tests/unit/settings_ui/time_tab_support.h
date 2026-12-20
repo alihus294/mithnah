@@ -1,4 +1,4 @@
-// What the time tab's tests share (test_settings_ui, test_settings_fit, test_settings_ink, test_settings_inkbox): the hand-made time port, the readings of the fit
+// What the time tab's tests share (test_settings_ui, test_settings_fit, test_settings_ink, test_settings_inkone, test_settings_inkbox): the hand-made time port, the readings of the fit
 // cells, the report a failed cell prints, the ink and scroll-mark checks, and a timer that prints where the time of the heavy tests goes.
 #pragma once
 
@@ -17,6 +17,7 @@
 #include <optional>
 #include <utility>
 
+#include "fonts/font_set.h"
 #include "settings/settings_overlay.h"
 #include "settings/time_port.h"
 #include "time/time_source.h"
@@ -186,13 +187,16 @@ inline QString inkProblem(SettingsOverlay* s) {
     return out;
 }
 
+/// The fonts the tests of the time tab measure and draw with (every test class that has them calls this from initTestCase(), as test_settings_ui does).
+inline bool loadTestFonts() { return fonts::loadUiFont().ok() && fonts::loadReadingFont().ok(); }
+
 /// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
 /// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
 inline QString markProblem(SettingsOverlay* s) {
     const QRect view = s->rowsViewport();
     bool below = false;
-    for (const Row& r : s->currentRows())
-        if (!view.contains(s->rowRect(r.id))) below = true;
+    for (const SettingsOverlay::RowReport& r : s->rowReports())
+        if (!view.contains(r.rect)) below = true;
     if (below && !s->moreLiesBelow()) return QStringLiteral("something lies below the view but the scroll mark is not shown");
     return QString();
 }
@@ -223,8 +227,9 @@ inline QString fitReport(SettingsOverlay* s, const QString& where) {
     return out;
 }
 
-/// The time each heavy test function takes, printed at the end of the run ("TIMING" lines, visible in the windows job's ctest -V and in the log files of every job),
-/// so that the next run shows where the time goes. A test class calls begin() from init(), end() from cleanup() and print() from cleanupTestCase().
+/// The time each heavy test function takes ("TIMING" lines: one per cell as it ends, so that a run stopped by its time limit still shows where it was, and a summary per
+/// test function at the end; they are in the log file of every job and in the windows job's ctest -V). A test class calls begin() from init(), end() from cleanup()
+/// and print() from cleanupTestCase().
 class HeavyTiming {
 public:
     void begin() { timer_.start(); }
@@ -233,6 +238,9 @@ public:
         Entry& e = byFunction_[QString::fromLatin1(QTest::currentTestFunction())];
         ++e.cells;
         e.totalMs += ms;
+        runMs_ += ms;
+        // one line per cell as it ends: a run that is stopped by its time limit never reaches print(), and these lines are what it leaves behind
+        qInfo().noquote() << QStringLiteral("TIMING cell %1 [%2]: %3 ms (this function %4 ms, this run %5 ms)").arg(QString::fromLatin1(QTest::currentTestFunction()), QString::fromLatin1(QTest::currentDataTag() ? QTest::currentDataTag() : "")).arg(ms).arg(e.totalMs).arg(runMs_);
         if (ms >= e.slowestMs) {
             e.slowestMs = ms;
             e.slowest = QString::fromLatin1(QTest::currentDataTag() ? QTest::currentDataTag() : "");
@@ -255,6 +263,7 @@ private:
         QString slowest;
     };
     QElapsedTimer timer_;
+    qint64 runMs_ = 0;
     QMap<QString, Entry> byFunction_;
 };
 

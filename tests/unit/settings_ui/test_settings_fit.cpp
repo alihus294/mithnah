@@ -53,7 +53,8 @@ using testutil::SettingsFixture;
 class TestSettingsFit : public QObject {
     Q_OBJECT
 private slots:
-    // the time each test function takes is printed at the end (TIMING lines): the next run shows where it goes
+    void initTestCase() { QVERIFY(loadTestFonts()); }
+    // the time of each cell and of each test function is printed (TIMING lines): the next run shows where it goes, even when a time limit stops it
     void init() { timing_.begin(); }
     void cleanup() { timing_.end(); }
     void cleanupTestCase() { timing_.print(); }
@@ -93,7 +94,8 @@ private slots:
             QVERIFY2(!q.isEmpty() && !clock.isEmpty() && !no.isEmpty() && !yes.isEmpty(), qPrintable(report));
             QVERIFY2(no.top() == yes.top() && no.left() > yes.left() && !no.intersects(yes), qPrintable(report));   // one line, «no» at the right
             for (const QRect& r : {q, clock, no, yes}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row of the question is not fully in view")));
-            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
+            const QString mark = markProblem(s);
+            QVERIFY2(mark.isEmpty(), qPrintable(report + QStringLiteral(" -- ") + mark));
             if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
                 QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
             // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
@@ -147,7 +149,8 @@ private slots:
             QVERIFY2(q.top() < a.top(), qPrintable(report));
             for (const QRect& r : {q, a, b, ba, bb, bn}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row is not fully in view")));
             if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(report + QStringLiteral(" -- the date line is not in view")));
-            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
+            const QString mark = markProblem(s);
+            QVERIFY2(mark.isEmpty(), qPrintable(report + QStringLiteral(" -- ") + mark));
             for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();
