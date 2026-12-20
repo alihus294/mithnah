@@ -857,6 +857,10 @@ Ruling 784's line for going back to the director is a median of the three writes
 - acceptance of record: the stages and the totals (`failed`, `waiting`, `not run`): TO_FILL
 - the full run on `rebuild` after the last merge and the nightly rehearsal (ruling 719): TO_FILL
 - soak B on the SHA of record: TO_FILL
+- the release run (ruling 536): the signing, the assets and their digests, the publication time: TO_FILL
+- the published-release check (ruling 536): the verdict on the published assets: TO_FILL
+- both rehearsal walls: 1.0.2 to 1.0.3 by the delta package, and 1.0.1 to 1.0.3 by the full package (ruling 536): run ids and results: TO_FILL
+- the splash words (UX-B7, UX-D25): the merge commit, and the run that shows the gates and the size with them: TO_FILL
 
 ### Reconciliation of 1.0.3 (ruling 541)
 
