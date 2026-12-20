@@ -257,6 +257,7 @@ Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
     s.perRun = deriveFromOs(r).osDerivedUtc < buildTime_;
     s.zoneDiffMs = zoneDiffMs(r, now, s.perRun);
     s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
+    s.askNextStart = zonesTracked(s) && store_.saved().askNextStart;
     return store_.confirmTime(s, now);
 }
 
@@ -264,6 +265,7 @@ Status TimeSource::savePlain(const ClockReading& r) {
     SavedTime s;
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
     s.zoneDiffMs = zoneDiffMs(r, windows, false);
+    s.askNextStart = store_.saved().askNextStart;
     return store_.confirmTime(s, windows);
 }
 

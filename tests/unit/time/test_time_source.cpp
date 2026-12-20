@@ -969,6 +969,104 @@ private slots:
         }
     }
 
+    // Ruling 657: a confirmation in the run in which Windows' zone changed says nothing about what the restart does to its clock. The first start after it
+    // asks all the same, once; the answer given there ends it.
+    void theMarkOutlivesAConfirmationInTheSameRun() {
+        const std::int64_t h = common::kMsPerHour;
+        for (const int by : {0, 1, 2, 3}) {                               // «نعم», another phone time, Windows' time, «نعم» twice
+            for (const std::int64_t restartMoves : {std::int64_t(0), -3 * h}) {   // Windows' UTC across the restart
+                for (const int answer : {0, 1, 2}) {                      // at the next start: «نعم», Windows' time, the phone
+                    common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+                    MemoryTimeStore store;
+                    std::int64_t k = h;
+                    {
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), k)).id).ok());
+                        clock.setOsOffsetSeconds(10800);
+                        QVERIFY(ts.read().question == TimeQuestion::None);
+                        if (by == 1) k = 2 * h;
+                        if (by == 2) k = 0;
+                        if (by == 1) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), k)).id).ok());
+                        else QVERIFY((by == 2 ? ts.useWindowsTime() : ts.acknowledgeClock()).ok());
+                        if (by == 3) QVERIFY(ts.acknowledgeClock().ok());
+                        const TimeReading r = ts.read();
+                        QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);   // in this run it is confirmed
+                        QVERIFY(r.question == TimeQuestion::None);
+                        QVERIFY(!r.lostAtRestart);                            // and nothing will be lost: an update may go on
+                        QCOMPARE(r.utc.ms, clock.nowUtc().ms + k);
+                    }
+                    store.reload();
+                    clock.setUtc(common::plusMs(clock.nowUtc(), restartMoves));
+                    for (int start = 0; start < 2; ++start) {   // and at every start until somebody answers
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        const TimeReading r = ts.read();
+                        QVERIFY(r.question == TimeQuestion::Confirm);
+                        QCOMPARE(r.utc.ms, clock.nowUtc().ms + k);
+                        QCOMPARE(r.windowsWall.has_value(), k != 0);          // both times when they differ
+                        QVERIFY(!r.lostAtRestart);
+                        store.reload();
+                    }
+                    {
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        ts.read();
+                        if (answer == 2) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(clock.nowUtc(), 5 * h)).id).ok());
+                        else QVERIFY((answer == 0 ? ts.acknowledgeClock() : ts.useWindowsTime()).ok());
+                        QVERIFY(!store.saved().askNextStart);
+                    }
+                    for (int start = 0; start < 3; ++start) {   // answered: never again
+                        store.reload();
+                        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                        QVERIFY(ts.read().question == TimeQuestion::None);
+                    }
+                    if (answer == 1) continue;   // plain now: a change of zone is its own question
+                    TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                    ts.read();
+                    clock.setOsOffsetSeconds(18000);   // a second change
+                    QVERIFY(ts.read().question == TimeQuestion::None);
+                    QCOMPARE(store.saved().askNextStart, store.saved().tiedMs.has_value());
+                    QVERIFY(ts.acknowledgeClock().ok());
+                    store.reload();
+                    QCOMPARE(store.correctionUnconfirmed(), store.saved().tiedMs.has_value());
+                }
+            }
+        }
+    }
+
+    // Answered at a start, and Windows' zone changed again in that same run before the answer: that change has a restart of its own ahead.
+    void aChangeInTheRunOfTheAnswerIsMarkedForItself() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        SavedTime s = tied(common::kMsPerHour);
+        s.zoneDiffMs = -3 * common::kMsPerHour;
+        s.correctionMs = 4 * common::kMsPerHour;
+        s.askNextStart = true;
+        store.put(s);
+        store.reload();
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(ts.acknowledgeClock().ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        store.reload();
+        QVERIFY(store.correctionUnconfirmed());
+    }
+
+    // Ruling 633: a time of this run only carries no mark, also when a marked time was there before it.
+    void aTimeOfThisRunOnlyCarriesNoMark() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(clock.nowUtc()).id).ok());
+        clock.setOsOffsetSeconds(10800);
+        ts.read();
+        QVERIFY(store.saved().askNextStart);
+        clock.setUtc(at(2010, 1, 1, 0, 0));
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(store.onlyThisRun());
+        QVERIFY(!store.saved().askNextStart);
+    }
+
     // A mosque in London, in autumn. Windows follows: never a question. Windows never switches: a phone's time stays right and is asked about only
     // when the switch found the app closed; a plain wall whose clock was set by hand in summer moves, and is asked about.
     void theSwitchOfSummerTimeAsksOnlyWhereWindowsDoesNotFollow() {

@@ -59,6 +59,8 @@ struct SavedTime {
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
     /// Not asked now, but at the next start: Windows' offset has changed under a tied time. It is saved as `unconfirmed`. Nobody has measured what a
     /// restart does to Windows' UTC after a change of zone, so the question does not wait for a sign of it (ruling 600).
+    /// A confirmation in the same run says nothing about that restart and carries the mark over (ruling 657). afterReload() turns it into
+    /// `unconfirmed`, which any confirmation ends: that is how an answer at a later start differs, and why it cannot be asked for ever.
     bool askNextStart = false;
     bool fromLastRun = false;   ///< in memory only: read at a start, and the zones not compared with zoneDiffMs yet
 

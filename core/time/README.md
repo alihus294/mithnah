@@ -14,6 +14,11 @@ The rules are in `time_source.h`, the file format in `file_time_store.h`. This p
 
 One question at a time. It stays until it is answered, across restarts too. A zone warning alone (`TimeTrust::Zone`) is not a question.
 
+**After a change of Windows' zone under a phone's time** nothing is asked in that run, and `Confirm` comes up at the next start, also when somebody has
+confirmed the time in between, in the same run as the change: «نعم», Windows' time or another phone time (ruling 657). What the restart did to Windows'
+clock is the question. So after a confirmation do not say that nothing more will be asked. The answer at that later start ends it, until Windows'
+zone changes again. `lostAtRestart` stays false for it: the time is kept, only the question comes.
+
 ## Which times
 
 - **`windowsWall` is set: the wall and Windows differ by 2 minutes or more.** Show both, large, each with its own button: `wall` with

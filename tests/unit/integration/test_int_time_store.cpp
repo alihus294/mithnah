@@ -259,6 +259,52 @@ private slots:
         }
     }
 
+    // Ruling 657: «نعم» after the change, in the same run, leaves the mark in the file, in the write that confirms; the answer at the next start takes it
+    // away. Over a newer app's file there is no mark to keep, and «نعم» to Windows' own time does not hold an update.
+    void theMarkStaysInTheFileUntilALaterStartIsAnswered() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(18000);
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            r.clock.setOsOffsetSeconds(10800);
+            source.read();
+            QVERIFY(source.acknowledgeClock().ok());
+            QVERIFY(!store.dirty());
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            QVERIFY(!source.read().lostAtRestart);
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 3600000}).ok());
+            QVERIFY(store.flush().ok());   // the hourly write keeps it
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+        }
+        for (int start = 0; start < 4; ++start) {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QCOMPARE(source.read().question == TimeQuestion::Confirm, start < 2);
+            if (start == 1) {
+                QVERIFY(source.acknowledgeClock().ok());
+                QVERIFY(!r.fs.readAll(kPath).value().contains("unconfirmed"));
+            }
+        }
+        Rig n;
+        n.fs.putDurable(kPath, kNewer);
+        n.clock.setOsOffsetSeconds(18000);
+        FileTimeStore store(n.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(n.clock, n.zone(), kBuild, store);
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+        QVERIFY(source.read().lostAtRestart);
+        n.clock.setOsOffsetSeconds(10800);
+        source.read();
+        QVERIFY(store.saved().askNextStart);
+        QVERIFY(source.acknowledgeClock().ok());
+        QVERIFY(!source.read().lostAtRestart);   // marked, and the next start shows the same time
+    }
+
     // The same for a plain wall, where the question is up at once: it is on the disk with the time before the change, and the power may go.
     void theQuestionOfAChangedZoneIsOnTheDiskAtOnce() {
         Rig r;
