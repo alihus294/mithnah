@@ -34,6 +34,7 @@
 #include "settings/restore_marker.h"
 #include "settings/time_confirm.h"
 #include "settings_fixture.h"
+#include "text/arabic_digits.h"
 #include "text/text_layout.h"
 
 using namespace mithnah;
