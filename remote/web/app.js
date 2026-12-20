@@ -441,6 +441,9 @@
     sock = null;
     authed = false;
     cancelCityRun();
+    // An earlier refusal's back-off countdown ends with the screen it was counting on (L2 of the page review): a new QR is a new secret and a new attempt, and if the wall still
+    // wants a wait it says so at the next tap, with its own countdown. Left running it wrote «يمكنك المحاولة الآن» over the fresh screen.
+    if (pairBlockTimer) { clearInterval(pairBlockTimer); pairBlockTimer = null; }
     $('pair-submit').disabled = false;
     qrToken = null;
     setQrMode(false);

@@ -284,3 +284,26 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
+// L2 of the page review: a back-off countdown of an earlier refusal must not survive a new QR in the same page and write over the fresh screen while its button is enabled. A new QR
+// is a new secret and a new attempt, so the page ends the old countdown (if the wall still wants a wait it says so again at the next tap, with its own countdown).
+for (const v of PHONE_VIEWS) {
+  test(`L2: a new QR ends an old back-off countdown, so it cannot write over the fresh screen (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    const { code } = await wall.openPairing();
+    await page.goto(wall.url);
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) { await page.fill('#pair-code', wrong); await page.click('#pair-submit'); await expect(page.locator('#pair-submit')).toBeEnabled(); }
+    await page.fill('#pair-code', wrong);
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-status')).toContainText('ثانية');
+    await expect(page.locator('#pair-submit')).toBeDisabled();                       // the old countdown is running
+    const { token } = await wall.openPairing();
+    await page.evaluate((t) => { window.location.hash = '#p=' + t; }, token);
+    await expect(page.locator('#pair-help')).toContainText('اكتب اسماً');            // the fresh QR screen
+    await expect(page.locator('#pair-submit')).toBeEnabled();
+    await page.waitForTimeout(2300);                                                  // two ticks of the old countdown
+    await expect(page.locator('#pair-status')).toHaveText('');
+    await expect(page.locator('#pair-submit')).toBeEnabled();
+  });
+}
