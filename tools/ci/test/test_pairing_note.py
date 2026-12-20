@@ -15,9 +15,9 @@ def read(*parts):
 
 class PairingNote(unittest.TestCase):
     def test_wall_string_and_guide(self):
-        self.assertIn("يتغيّر الرمز والصورة كل دقيقتين. تُغلق هذه الشاشة بعد عشر دقائق", read("app", "pairing", "strings_ar.cpp"))
+        self.assertIn("يتغير الرمز والصورة كل دقيقتين. تُغلق هذه الشاشة بعد عشر دقائق", read("app", "pairing", "strings_ar.cpp"))
         guide = read("docs", "FOR-MOSQUE-OPERATORS.md")
-        self.assertIn("- يتغيّر الرمز والصورة **كل دقيقتين**.", guide)
+        self.assertIn("- يتغير الرمز والصورة **كل دقيقتين**.", guide)
         self.assertIn("تُغلق الشاشة وحدها بعد **عشر دقائق**", guide)
 
     def test_the_old_promise_is_gone_everywhere_it_was_quoted(self):
