@@ -127,6 +127,8 @@ std::vector<Entry> buildEntries() {
     const Row regions[] = {{"regions.json", 4100},   {"regions.schema", 4101},   {"regions.regions", 4102}, {"regions.method", 4103},
                            {"regions.box", 4104},    {"regions.priority", 4105}, {"regions.fallback", 4106}};
     for (const Row& r : regions) add(r.code, r.number, regionsTitle, reinstall);
+    // ruling 820: the wall's own startup check names this code when the shipped file cannot be opened (app/wall/wall_data.cpp); 4107 is free in every table of codes
+    add("regions.read_failed", 4107, QStringLiteral("تعذّر فتح ملف المناطق وطرق الحساب"), reinstall);
 
     // ---- 5xxx events and auto-content (core/events) ----
     const QString eventsTitle = QStringLiteral("ملف المناسبات تالف");

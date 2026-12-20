@@ -405,6 +405,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"regions.box", 4104},
         {"regions.priority", 4105},
         {"regions.fallback", 4106},
+        {"regions.read_failed", 4107},   // ruling 820
         {"geo.empty", 4201},
         {"geo.short_link", 4202},
         {"geo.short_plus_code", 4203},
@@ -593,7 +594,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
                               "bad_type_index", "bad_type", "bad_abbreviation", "bad_indicator", "bad_footer", "trailing_data"})
             codes << QStringLiteral("tzif.") + QLatin1String(c);
         for (const char* c : {"empty", "too_long", "bad_name", "bad_offset", "missing_rule", "bad_rule", "trailing_text"}) codes << QStringLiteral("posixtz.") + QLatin1String(c);
-        for (const char* c : {"json", "schema", "regions", "method", "box", "priority", "fallback"}) codes << QStringLiteral("regions.") + QLatin1String(c);
+        for (const char* c : {"json", "schema", "regions", "method", "box", "priority", "fallback", "read_failed"}) codes << QStringLiteral("regions.") + QLatin1String(c);
         QStringList got;
         for (const errors::Entry& e : errors::allEntries())
             if (e.hint == shared) got << QString::fromStdString(e.code);
