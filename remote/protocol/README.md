@@ -68,14 +68,14 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 
 | Secret | Size | Lifetime | Where it travels | Where it is stored |
 |---|---|---|---|---|
-| Pair token | 256 bits from the CSPRNG, base64url (43 chars) | **2 min** [D], one use | QR code, **in the URL fragment only** [R10]: `http://<ip>:<port>/#p=<pairToken>`. Browsers do not send the fragment in HTTP requests. The page reads it, removes it at once with `history.replaceState`, and sends it in `auth.pair` | Server memory only |
+| Pair token | 256 bits from the CSPRNG, base64url (43 chars) | On the wall **2 min** [D]; then accepted for at most 2 min more if time alone replaced it (3.2, "The previous QR token"); one use | QR code, **in the URL fragment only** [R10]: `http://<ip>:<port>/#p=<pairToken>`. Browsers do not send the fragment in HTTP requests. The page reads it, removes it at once with `history.replaceState`, and sends it in `auth.pair` | Server memory only |
 | Pair code | 6 decimal digits, uniform (CSPRNG, rejection sampling) | **2 min** [D], its own timer (it can rotate without the token, 3.2); **5 attempts per code** [D] | Shown on the wall, typed by the operator, sent in `auth.pair` | Server memory only |
 | Device token | 256 bits from the CSPRNG [D], base64url (43 chars) | Until revoked on the wall, forgotten by the phone, or evicted because a ninth device was paired (3.2). It never expires by time (phase 7, decision 6): the clock of a wall with a dead battery jumps by years | Sent to the phone exactly once, in `auth.paired`; then only inside `auth.resume` | Server: `secrets.json` keeps only `SHA-256(token)`, never the token [D]. A fast hash is enough for a 256-bit random value. Phone: `localStorage`, so the phone stays paired across browser restarts |
 
 **[D] [R10]** A token is never placed in a URL, a query string, a command line, an environment variable, a log line, a config export or a diagnostics bundle, with exactly one exception, allowed by ruling 10:
 - The pair token, and only the pair token, MAY travel in the URL **fragment** `#p=<pairToken>` of the QR code. It MUST NOT appear in a path or a query string, ever.
 - The phone page MUST read the fragment before doing anything else, MUST remove it from the address bar and history entry at once (`history.replaceState` to the bare `/`), and MUST send the token only inside `auth.pair`. The page MUST NOT store it (no `localStorage`, no cookie).
-- The token is one-use and lives 2 minutes (3.2). The server never receives it in an HTTP request, because browsers do not send fragments.
+- The token is one-use. The wall shows it for 2 minutes and may accept it for at most 2 more (3.2). The server never receives it in an HTTP request, because browsers do not send fragments.
 - The **device token** MUST NEVER appear in any URL, fragment included.
 
 ### 3.2 Pairing state machine (one per wall app)
@@ -88,6 +88,8 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
     │ without a successful pairing                                  │
     └───────────────────────────────────────────────────────────────┤
         ROTATE BOTH (new T and C):  pairing success · T expires     │
+             only "T expires" keeps the old T, as the previous      │
+             token P (below)                                        │
         ROTATE CODE ONLY (new C, attemptsLeft=5; T unchanged):      │
              C expires · attemptsLeft reaches 0 · global code trip (3.4)
 ```
@@ -100,6 +102,16 @@ The pair token and the pair code are **separate secrets with separate rotation**
 - While `now < codeBlockedUntil` (global code trip, 3.4), every `auth.pair` with `method:"code"` gets `rate_limited` with `retryAfterSec`, and the code is not compared. `method:"qr"` is not affected.
 - A wrong or expired pair token gets `pair_expired`. It counts for the per-IP limiter (3.4) only: not against `attemptsLeft` and not for the global code trip.
 - When the token expires, both secrets rotate (the QR and the code on the wall are always issued together after a token rotation). When only the code expires, only the code rotates.
+- **The previous QR token** (ruling 726). The phone page asks for a name between the scan and `auth.pair`, so a token can leave the wall while the operator types. The server therefore accepts in `auth.pair {method:"qr"}`, besides the current token T, the one token P that T replaced, within all of these limits:
+  - **Only after a timed rotation.** P exists only if the rotation that replaced it was the timer's, that is, the token reached its 2 minutes. A rotation for any other reason (a successful pairing, the pairing screen opened again) keeps no previous token.
+  - **Dead after any successful pairing.** A pairing with P or with T ends both, and so does a pairing with the code, which consumes every pair secret. One QR never pairs two phones, whichever period it is used in. An attempt that consumes nothing (`busy`, `server_full`: 3.3) leaves P as it was.
+  - **Dead when the pairing screen closes,** by the operator, by its 10 minutes or because the server stops. Opening it again does not bring P back.
+  - **Dead at the second timed rotation,** and in any case 4 minutes after P was issued, measured on the monotonic clock even if the server's timer ran late. From the scan's point of view that is 2 to 4 minutes, never more. A token whose 4 minutes are already over when the late timer runs is not kept at all.
+  - **Only one is ever kept.** A timed rotation puts the token it replaces in P's place; the P before it is dead.
+  - **The limit on failures is not loosened.** A wrong token, or a P that is dead for any reason above, gets `pair_expired` and counts as one failure toward the 5 per 10 minutes of 3.4, exactly as a wrong token does. A P that is still accepted is not a failure.
+  - **The QR token only.** The six digits get no second period: from the moment the code rotates the old code is a wrong code, also when it rotated together with the token. The person typing it sees it change, and a second live code would double what a guess can hit.
+
+  Nothing else changes: the wall shows only T and never P, P is compared in constant time as T is, a rotation of the code alone neither creates nor ends P, and the phone gets the same `auth.paired` with either token.
 - Comparisons of pair token, code and device-token hash MUST be constant-time.
 - At most **8** paired devices (phase 7, decision 6). Pairing a ninth evicts the **least recently used** one, in the same write that creates the new record: its connections close at once (`session.closing {reason:"revoked"}`, 4403), its token answers `auth_failed` from then on, and the wall shows which device was removed. Nothing is evicted unless the pairing succeeds. "Recently used" is the order in which the devices last authenticated, kept as an order and never computed from clock times; a device with an open connection is only chosen when all eight have one. The order is written to disk at most once per device and day, and once per device after the wall starts.
 - Residual risk (accepted): one LAN host can still use its 5 per-IP failures to lock and rotate the **code** about once per 10 minutes. The QR path stays usable throughout, and the operator pairs with the QR in the normal case.
@@ -133,7 +145,7 @@ The pair token and the pair code are **separate secrets with separate rotation**
 6. Type is not `auth.pair` or `auth.resume` (a schema-valid command, an unknown name **or a reserved wall-only name**): `auth_required`, close 4401. The `wall_only` reply of section 5 applies only after auth; before auth, this step wins.
 7. Payload against the schema: `invalid_payload` with `field`, close 4400.
 8. The auth itself, in this order:
-   - `auth.pair`: (a) pairing CLOSED → `pair_expired` with `reason:"pairing_closed"`. (b) The device store cannot be read now → `busy`. (There is no refusal for the device limit: 3.2.) (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a wrong, used or expired token → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets and rotate them.
+   - `auth.pair`: (a) pairing CLOSED → `pair_expired` with `reason:"pairing_closed"`. (b) The device store cannot be read now → `busy`. (There is no refusal for the device limit: 3.2.) (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a token that is neither the current one nor a previous one still accepted (3.2) → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets, and the previous token with them, and rotate them.
    - `auth.resume`: (a) token hash matches no record → `auth_failed`. (b) Connection capacity has no room → `server_full`.
    - Every refusal in step 8 closes 4401, except `server_full` (close 4503).
 9. Success: the device record is created (pair) or `lastSeenAt` updated (resume), any eviction from the capacity rule runs, `auth.paired` or `auth.ok` is sent, then `state.snapshot`.
@@ -303,7 +315,7 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | `too_large` | Message over the size limit (Qt closes with 1009) | Closed |
 | `auth_required` | Non-auth message before auth (including an unknown or reserved wall-only name; 3.3 step 6), or auth timeout | Close 4401 |
 | `auth_failed` | Wrong pair code (`attemptsLeft` set; `reason:"wrong_code"`: the screen is open, so `messageAr` says to type the code now shown and that it changes every 2 minutes, UX-C4), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and evicted tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
-| `pair_expired` | No pairing open (`reason:"pairing_closed"`, UX-C3), or the pair token expired, was rotated or is wrong | Close 4401 |
+| `pair_expired` | No pairing open (`reason:"pairing_closed"`, UX-C3), or the pair token is wrong, used or no longer accepted (3.2) | Close 4401 |
 | `pair_code_locked` | 5 wrong attempts on this code; the wall now shows a new one | Close 4401 |
 | `token_revoked` | Only on an **authenticated** connection: its device record disappeared (revoked on the wall, or evicted) and the per-command live check caught it, or the revocation itself is being announced | Close 4403 |
 | `already_authenticated` | Second auth message on an authenticated connection | Stays |
