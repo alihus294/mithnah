@@ -146,20 +146,34 @@
     });
   }
 
-  // Two-tap confirm for destructive actions: the first tap arms the button, the second acts.
+  // What the armed state says, for a screen reader: the label changing in place is not announced, a status element is (F4 of the page review). One element for every two-tap button.
+  function announceArmed(text) { var n = $('arm-note'); if (n) n.textContent = text || ''; }
+  // After arming, the armed sentence must be in view: at a large font it can sit under the fold of the tab (F4).
+  function showArmed(el) { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
+
+  // Two-tap confirm for destructive actions: the first tap arms the button, the second acts. A second tap sooner than C.TWO_TAP_MIN_GAP_MS after arming is ignored (a double tap must not
+  // act before the sentence is read; ruling 737) and the button stays armed.
   function onTwoTap(id, armedLabel, fn) {
     var el = $(id);
     var label = el.textContent;
     var timer = null;
+    var armedAt = 0;
     function disarm() {
       if (timer) { clearTimeout(timer); timer = null; }
+      if (el.classList.contains('armed')) announceArmed('');
       el.classList.remove('armed');
       el.textContent = label;
     }
     el.addEventListener('click', function () {
-      if (el.classList.contains('armed')) { disarm(); fn(el); return; }
+      if (el.classList.contains('armed')) {
+        if (Date.now() - armedAt < C.TWO_TAP_MIN_GAP_MS) return;
+        disarm(); fn(el); return;
+      }
       el.classList.add('armed');
       el.textContent = armedLabel;
+      armedAt = Date.now();
+      announceArmed(armedLabel);
+      showArmed(el);
       timer = setTimeout(disarm, C.TWO_TAP_MS);
     });
     el.addEventListener('blur', disarm);
@@ -1015,9 +1029,11 @@
   // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
   var armedCity = null;
   var armedCityTimer = null;
+  var armedCityAt = 0;
   function disarmCity() {
     if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
     if (armedCity) {
+      announceArmed('');
       armedCity.classList.remove('armed');
       var q = armedCity.querySelector('.item__ask');
       if (q) armedCity.removeChild(q);
@@ -1033,10 +1049,17 @@
       disarmCity();
       armedCity = b;
       b.classList.add('armed');
-      b.appendChild(mk('div', 'item__ask', 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent));
+      // names the place with its second line (the region and country) when there is one: two cities can carry one name (F4)
+      var s = b.querySelector('.item__s');
+      var ask = 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent + (s && s.textContent ? '، ' + s.textContent : '');
+      b.appendChild(mk('div', 'item__ask', ask));
+      armedCityAt = Date.now();
+      announceArmed(ask);
+      showArmed(b);
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
+    if (Date.now() - armedCityAt < C.TWO_TAP_MIN_GAP_MS) return;   // too soon after arming (ruling 737): ignored, still armed
     disarmCity();
     hideFar();
     sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);

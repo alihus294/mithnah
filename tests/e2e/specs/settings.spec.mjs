@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairedPage, chooseCity, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, confirmTap, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -35,8 +35,7 @@ for (const v of PHONE_VIEWS) {
     await expect.poll(async () => (await wall.state()).announcement.enabled).toBe(false);
     await expect(page.locator('#ann-enabled')).not.toBeChecked();
     // after clearing, the box offers to show the next text again
-    await page.click('#ann-clear');
-    await page.click('#ann-clear');
+    await confirmTap(page, '#ann-clear');
     await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: '', enabled: false });
     await expect(page.locator('#ann-enabled')).toBeChecked();
     await expectNoSidewaysScroll(page);
@@ -107,6 +106,7 @@ test('announcement: a draft is not overwritten by a wall push, and clearing need
   await page.click('#ann-clear');
   await expect(page.locator('#ann-clear')).toHaveText('اضغط مرة أخرى للمسح');
   expect((await wall.state()).announcement.text).toBe('مسودة لم تحفظ');
+  await waitOutTwoTapGap(page);
   await page.click('#ann-clear');
   await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: '', enabled: false });
   await expect(page.locator('#ann-text')).toHaveValue('');
@@ -366,6 +366,7 @@ test('forget this phone: two taps, the wall drops the device and the page return
   await page.click('#btn-forget');
   await expect(page.locator('#btn-forget')).toHaveText('اضغط مرة أخرى للفصل');
   expect(await wall.deviceCount()).toBe(1);
+  await waitOutTwoTapGap(page);
   await page.click('#btn-forget');
   await expect(page.locator('#screen-pair')).toBeVisible();
   await expect(page.locator('#pair-status')).toContainText('تم فصل هذا الهاتف');
@@ -566,9 +567,41 @@ for (const v of PHONE_VIEWS) {
     await expect(item).not.toHaveClass(/armed/);
     expect(cmds()).toBe(before);
     // the second tap acts
-    await item.click();
-    await item.click();
+    await chooseCity(item);
     await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
     await expect(page.locator('#set-loc')).toContainText('القطيف');
+  });
+}
+
+// Ruling 737 and F4 of the page review, for the city result: a second tap sooner than the shortest gap does not set the wall's city (a double tap used to set it before the sentence
+// was read) and the result stays armed; the armed sentence names the place with its second line (the region and the country) when there is one, and is announced through the
+// role=status element; arming brings it into view. On the fake clock; the constant is read from the page.
+for (const v of PHONE_VIEWS) {
+  test(`the armed city result: a double tap sets nothing, the sentence names the place with its second line and is announced (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await searchCity(page, 'القطيف');
+    const item = page.locator('#city-list .item').first();
+    const sub = (await item.locator('.item__s').textContent()).trim();
+    expect(sub.length).toBeGreaterThan(0);
+    const cmds = () => wall.mock.commands.filter((c) => (c.type || '').startsWith('location.set')).length;
+    const before = cmds();
+    const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
+    await page.clock.install();
+    await item.click();
+    await item.click();                                                   // a double tap
+    await expect(item).toHaveClass(/armed/);
+    await expect(item.locator('.item__ask')).toContainText('القطيف');
+    await expect(item.locator('.item__ask')).toContainText(sub);
+    await expect(item.locator('.item__ask')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#arm-note')).toHaveText(await item.locator('.item__ask').textContent());
+    expect(cmds()).toBe(before);
+    await page.clock.fastForward(gap + 100);
+    await item.click();
+    await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
+    await expect(page.locator('#arm-note')).toHaveText('');
+    expect(cmds()).toBe(before + 1);
   });
 }

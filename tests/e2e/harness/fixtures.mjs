@@ -149,5 +149,19 @@ export async function openDeckViaLibrary(page, deck) {
 /** Choose a city in the search results: since UX-C2 the first tap arms the result and the second one sets it. */
 export async function chooseCity(item) {
   await item.click();
+  await waitOutTwoTapGap(item.page());
   await item.click();
+}
+
+/** Ruling 737: a second tap sooner than the page's shortest gap is ignored, so a test that confirms waits that gap (read from the page) between the two taps. */
+export async function waitOutTwoTapGap(page) {
+  const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
+  await page.waitForTimeout(gap + 150);
+}
+
+/** First tap arms, the gap passes, the second tap acts. */
+export async function confirmTap(page, selector) {
+  await page.click(selector);
+  await waitOutTwoTapGap(page);
+  await page.click(selector);
 }

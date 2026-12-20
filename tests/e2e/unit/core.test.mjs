@@ -235,6 +235,8 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
 test('two-tap time: one constant of 10 s, used by the page for every two-tap button', () => {
   assert.equal(C.TWO_TAP_MS, 10000);
   const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal(C.TWO_TAP_MIN_GAP_MS, 1000);   // ruling 737: the shortest gap, one number for every two-tap button (the two-tap handler and the city arm both read it)
+  assert.equal((app.match(/C\.TWO_TAP_MIN_GAP_MS/g) || []).length >= 2, true);
   assert.equal((app.match(/C\.TWO_TAP_MS/g) || []).length >= 2, true);
   assert.equal(/setTimeout\(disarm\w*, \d+\)/.test(app), false);
 });

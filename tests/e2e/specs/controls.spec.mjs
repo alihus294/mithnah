@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -55,6 +55,7 @@ test('slideshow controls: next, prev, first, last, goto (clamped), blank, close 
   await page.click('#ss-close');
   await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
   expect((await wall.state()).slideshow.active).toBe(true);
+  await waitOutTwoTapGap(page);
   await page.click('#ss-close');
   await expect(page.locator('#ss-title')).toHaveText('لا يوجد عرض مفتوح');
   expect((await wall.state()).slideshow.active).toBe(false);
@@ -101,11 +102,13 @@ test('tracker controls: open, rakahs 2/3/4, next through tasbih, prev, reset and
   await page.click('#tr-reset');                         // first tap arms, nothing changes
   await expect(page.locator('#tr-reset')).toHaveText('اضغط مرة أخرى للإعادة');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ٢ من ٢');
+  await waitOutTwoTapGap(page);
   await page.click('#tr-reset');
   await expect(page.locator('#tr-status')).toHaveText('الركعة ١ من ٢');
 
   await page.click('#tr-close');
   await expect(page.locator('#tr-status')).not.toHaveText('المتابعة مغلقة');
+  await waitOutTwoTapGap(page);
   await page.click('#tr-close');
   await expect(page.locator('#tr-status')).toHaveText('المتابعة مغلقة');
   expect((await wall.state()).tracker.open).toBe(false);
@@ -121,9 +124,9 @@ test('commands carry ifRev only where a stale screen is dangerous (close, reset)
   await page.click('#ss-next');
   await page.click('#ss-blank');
   await expect(page.locator('#ss-blank')).toHaveAttribute('aria-pressed', 'true');
-  await page.click('#ss-close'); await page.click('#ss-close');
+  await confirmTap(page, '#ss-close');
   await page.click('#tr-open');
-  await page.click('#tr-reset'); await page.click('#tr-reset');
+  await confirmTap(page, '#tr-reset');
   await expect(page.locator('#tr-status')).toContainText('الركعة ١');
   const cmds = wall.mock.commands;
   const find = (t) => cmds.filter((c) => c.type === t);
@@ -163,7 +166,7 @@ test('a stale close is refused by the wall (ifRev conflict) and the page shows t
   // the phone stops hearing pushes; someone opens another deck on the wall
   wall.mock.holdPushes = true;
   wall.mock.wallOpen('dua', 'tawassul');
-  await page.click('#ss-close'); await page.click('#ss-close');
+  await confirmTap(page, '#ss-close');
   await expect(page.locator('#toast')).toContainText('تغيّر العرض قبل وصول طلبك');
   expect(wall.mock.slideshow.active).toBe(true);
   expect(wall.mock.slideshow.deck.id).toBe('tawassul');
@@ -325,4 +328,39 @@ for (const v of PHONE_VIEWS) {
       await expectNoSidewaysScroll(page);
     });
   }
+}
+
+// Ruling 737 (F3 of the page review): the shortest gap between arming and acting. A second tap sooner than core.js TWO_TAP_MIN_GAP_MS (1000 ms) after the first is ignored and the button
+// stays armed (a double tap used to act before the sentence was read); after the gap the second tap acts. On the fake clock; the constant is read from the page. F4: the armed sentence
+// is announced through a role=status element, and goes again when the button disarms.
+for (const v of PHONE_VIEWS) {
+  test(`two-tap buttons: a second tap inside the shortest gap is ignored, after it the button acts, and the sentence is announced (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    const gap = await page.evaluate(() => window.MithnahCore.TWO_TAP_MIN_GAP_MS);
+    expect(gap).toBe(1000);
+    await page.clock.install();
+    await page.fill('#ann-text', 'مسودة');
+    const b = page.locator('#ann-clear');
+    await b.scrollIntoViewIfNeeded();
+    await b.click();
+    await expect(b).toHaveClass(/armed/);
+    await expect(page.locator('#arm-note')).toHaveAttribute('role', 'status');
+    await expect(page.locator('#arm-note')).toHaveText('اضغط مرة أخرى للمسح');
+    await b.click();                                                    // at once: inside the gap
+    await b.click();
+    await expect(b).toHaveClass(/armed/);
+    expect(await page.inputValue('#ann-text')).toBe('مسودة');
+    await page.clock.fastForward(gap - 200);
+    await b.click();                                                    // still inside
+    await expect(b).toHaveClass(/armed/);
+    await page.clock.fastForward(400);                                  // now past it
+    await b.click();
+    await expect(b).not.toHaveClass(/armed/);
+    await expect(page.locator('#arm-note')).toHaveText('');
+    await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: '', enabled: false });
+    await expectNoSidewaysScroll(page);
+  });
 }

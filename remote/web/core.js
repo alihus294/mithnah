@@ -250,6 +250,8 @@
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
   /** How long a two-tap button stays armed after its first tap (ruling 711): one number for every two-tap button of the page. 4 s was too short for an elderly reader; a tap elsewhere disarms it. */
   var TWO_TAP_MS = 10000;
+  /** The shortest gap between the first tap and the second (ruling 737, the same idea as the wall's guard: an answer counts only for what was read): a second tap sooner than this is ignored and the button stays armed. One number for every two-tap button. */
+  var TWO_TAP_MIN_GAP_MS = 1000;
   function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
@@ -763,6 +765,7 @@
     clockUnknown: clockUnknown,
     timeUncertain: timeUncertain,
     TWO_TAP_MS: TWO_TAP_MS,
+    TWO_TAP_MIN_GAP_MS: TWO_TAP_MIN_GAP_MS,
     TIME_UNCERTAIN: TIME_UNCERTAIN,
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,
