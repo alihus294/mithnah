@@ -27,7 +27,100 @@ function Invoke-MemList([int]$Cmd) {
 function Get-DefenderInfo { return [ordered]@{ available = $true; realtime_protection = $false } }
 function Set-DefenderExclusion([string]$Path, [bool]$On) { return $true }
 
-function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs) {
+# Ruling 783: Windows' zone. The runner is on UTC. Tokens: special-zone-set-fails (the set to another zone is refused), special-zone-restore-fails (the set back
+# to UTC is refused). COLDSTART_STUB_ZONELOG gets one line per set.
+$script:StubZone = 'UTC'
+function Get-WindowsZoneId { return $script:StubZone }
+function Set-WindowsZoneId([string]$Id) {
+  if ($env:COLDSTART_STUB_ZONELOG) { Add-Content -Path $env:COLDSTART_STUB_ZONELOG -Value ('set ' + $Id) }
+  if ((Has 'special-zone-set-fails') -and $Id -ne 'UTC') { throw 'stub: Set-TimeZone was refused' }
+  if ((Has 'special-zone-restore-fails') -and $Id -eq 'UTC') { throw 'stub: Set-TimeZone back was refused' }
+  $script:StubZone = $Id
+}
+
+# Ruling 783: a start with a data folder of its own (--data-dir "<dir>": only the special starts pass it). The stub reads time.json there and does what the app does
+# before its first frame, by the zone Windows is in: the app reads the wall in Baghdad's rules (+3), so the zone difference it learns is (offset - 3) h. The BUILD
+# TIME RULE (core/time/time_source.cpp, trackZones): when that wall is before the build (the stub's build is an hour old) the app writes NOTHING; on UTC the wall is
+# 3 h back, so a start that did not move the zone is not exercised. A file of 1.0.2 gets the difference and costs 40 ms, another difference is replaced by it for
+# 60 ms, a file that is right costs nothing. The text of the file at the first frame is returned (the snapshot); the app's save on quit comes after it. The app logs
+# the write (ruling 784) as a WARN line in <data>\logs\mithnah.log.
+# Tokens: special-slow (both writes cost 700 ms), special-slow-zone (only the changed-difference write costs 700 ms), special-nowrite (the app writes nothing),
+# special-nozone (it does not replace a changed zone difference), special-nopaint (it never paints with a data folder), special-throws (the launch throws),
+# special-gone (it deletes time.json), special-ordinary-writes (a file that is right is rewritten with another zone difference), special-quitonly (the write is
+# only made by the save on quit, after the first frame), special-nosnapshot (the file cannot be read at the first frame), special-nomark (the changed difference
+# only gets the unconfirmed mark and keeps its value), special-wslow (the logged write takes 250 ms), special-wspike (the write of round 2 of the 1.0.2 kind takes
+# 600 ms, the others 20), special-nowritelog (no write line: a build without the timing), special-writefailed (the line says failed), special-writetwice (two
+# lines), special-ordinary-logs (an ordinary start logs a write line), special-wlog-elsewhere (the line goes to another start's folder).
+# COLDSTART_STUB_FILESLOG gets, at every special start, whether coldstart.json and the verdict file exist and whether coldstart.json already has special_starts.
+function Add-StubWriteLog([string]$Data, [string]$Text) {
+  $dir = Join-Path $Data 'logs'
+  if (Has 'special-wlog-elsewhere') { $dir = Join-Path (Split-Path $Data -Parent) 'special-elsewhere-data\logs' }
+  $null = New-Item -ItemType Directory -Force -Path $dir
+  Add-Content -Path (Join-Path $dir 'mithnah.log') -Value ('2026-12-20T10:00:00.000Z WARN  mithnah.time ' + $Text)
+}
+function Invoke-StubSpecialLaunch([string]$Data, [string]$Startup, [string]$SnapshotFile) {
+  if (Has 'special-throws') { throw 'stub: the launch of a special start failed' }
+  if ($env:COLDSTART_STUB_FILESLOG) {
+    $od = Split-Path $Startup -Parent
+    $cj = Join-Path $od 'coldstart.json'
+    $has = (Test-Path $cj); $sp = $false; if ($has) { $sp = ((Get-Content $cj -Raw) -match 'special_starts') }
+    Add-Content -Path $env:COLDSTART_STUB_FILESLOG -Value ('json=' + $has + ' verdict=' + (Test-Path (Join-Path $od 'start-gates-verdict.json')) + ' special_in_json=' + $sp)
+  }
+  $offsets = @{ 'UTC' = 0; 'Arabic Standard Time' = 3; 'Pakistan Standard Time' = 5 }
+  $diff = ([int]$offsets[$script:StubZone] - 3) * 3600000
+  $appWrites = ($diff -ge -3600000)   # the wall (UTC + diff) is not before the build, which is an hour old
+  $round = [int][regex]::Match($Data, '(\d+)$').Groups[1].Value
+  $kindOld = ($Data -match 'special-old_file-')
+  $isOrdinary = ($Data -match 'special-ordinary-')
+  $tf = Join-Path $Data 'time.json'
+  $ms = 3500
+  $o = $null
+  if (Test-Path $tf) { try { $o = Get-Content $tf -Raw | ConvertFrom-Json } catch { $o = $null } }
+  $write = $null
+  if ($o -and $appWrites) {
+    $names = @($o.PSObject.Properties | ForEach-Object { $_.Name })
+    $cost = 0
+    if (-not ($names -contains 'zoneDiffMs')) { $write = $diff; $cost = 40; if (Has 'special-slow') { $cost = 700 } }
+    elseif ($o.zoneDiffMs -ne $diff) {
+      $write = $diff; $cost = 60
+      if (Has 'special-slow') { $cost = 700 }
+      if (Has 'special-slow-zone') { $cost = 700 }
+      if (Has 'special-nozone') { $write = $null; $cost = 0 }
+      if ((Has 'special-nomark') -and $null -ne $write) { $write = [int64]$o.zoneDiffMs; $cost = 5 }   # a mark and nothing else: the planted value stays
+    }
+    elseif (Has 'special-ordinary-writes') { $write = -7200000; $cost = 5 }
+    if ($null -ne $write -and (Has 'special-nowrite')) { $write = $null; $cost = 0 }
+    if ($null -ne $write -and (Has 'special-quitonly')) { $cost = 0 }   # the write comes later: the first frame does not wait for it
+    $ms += $cost
+  }
+  $text = $null
+  if ($null -ne $write) { $text = '{"schema":1,"lastSeenUtcMs":1,"correctionMs":0,"utcOffsetMs":null,"zoneDiffMs":' + $write + '}' }
+  if ($null -ne $text -and -not (Has 'special-quitonly')) { [IO.File]::WriteAllText($tf, $text, (New-Object System.Text.UTF8Encoding($false))) }
+  $snapshot = $null
+  if (Test-Path $tf) { $snapshot = Get-Content $tf -Raw }   # what is in the file when the first frame is drawn
+  if (Has 'special-nosnapshot') { $snapshot = $null }
+  if ($null -ne $text -and (Has 'special-quitonly')) { [IO.File]::WriteAllText($tf, $text, (New-Object System.Text.UTF8Encoding($false))) }   # the save on quit
+  # the app's log of the write (ruling 784)
+  $wms = 20; if (Has 'special-wslow') { $wms = 250 }
+  if ((Has 'special-wspike') -and $kindOld -and $round -eq 2) { $wms = 600 }
+  if ($null -ne $text -and -not (Has 'special-nowritelog')) {
+    if (Has 'special-writefailed') { Add-StubWriteLog $Data 'event=time_store.write result=failed reason=storage.no_space ms=15' }
+    else { Add-StubWriteLog $Data ('event=time_store.write result=ok ms=' + $wms) }
+    if (Has 'special-writetwice') { Add-StubWriteLog $Data ('event=time_store.write result=ok ms=' + $wms) }
+  }
+  if ($isOrdinary -and (Has 'special-ordinary-logs')) { Add-StubWriteLog $Data 'event=time_store.write result=ok ms=3' }
+  if (Has 'special-gone') { Remove-Item $tf -Force -ErrorAction SilentlyContinue }
+  if (Has 'special-nopaint') { $ms = $null; $snapshot = $null }
+  $kv = $null
+  if ($null -ne $ms) { $kv = [ordered]@{ first_paint_ms = ($ms - 20); shown_ms = ($ms - 40) } }
+  $res = [ordered]@{ first_paint_ms_outside = $ms; exited = $true; startup = $kv }
+  if ($SnapshotFile) { $res.time_file_at_first_frame = $snapshot }
+  return $res
+}
+
+function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs, [string]$SnapshotFile = '') {
+  if ($env:COLDSTART_STUB_ARGSLOG) { Add-Content -Path $env:COLDSTART_STUB_ARGSLOG -Value ($Startup + ' ' + $LaunchArgs) }   # the arguments of every app start, in order
+  if ($LaunchArgs -match '--data-dir "([^"]+)"') { return (Invoke-StubSpecialLaunch $Matches[1] $Startup $SnapshotFile) }
   $cold = ($Startup -match '-cold\d+\.csv\.startup$')
   $warmMs = 600
   $coldMs = 3500

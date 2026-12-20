@@ -976,7 +976,7 @@ jobs:
           .\tools\ci\test\coldstart.tests.ps1
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
+      - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 25
         shell: powershell

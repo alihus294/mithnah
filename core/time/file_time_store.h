@@ -79,7 +79,8 @@ public:
     static storage::Verdict judge(const QByteArray& bytes);
 
 private:
-    common::Status write();
+    /// `tookMs`: how long the write to the disk took, also a failed one; left alone when it was not tried.
+    common::Status write(qint64* tookMs = nullptr);
     void takeLastSeen(const std::optional<common::UtcMs>& seen);
 
     storage::DurableFiles& files_;

@@ -91,6 +91,30 @@
    A VERDICT FILE (start-gates-verdict.json, next to coldstart.json) records every gate state, the runner state, the pair count and the SHA/run/attempt of the job;
    "measured" is true only when every gate is pass or fail. -RequireMeasured makes anything else exit 1; without it the result stays green with a warning.
    Quiet-runner failures are never remeasured by this script.
+ SPECIAL STARTS (rulings 783, 784; information only: no limit on the gates, never part of a verdict, never a failure). After every measurement above, and after
+   the gates' own result is on disk (coldstart.json and the verdict file are written before them and coldstart.json again after them), the same step times
+   two starts the gates do not: (1) the FIRST start after an update, where time.json is as 1.0.2 writes it and the app writes it once, in the new form,
+   before the first frame; (2) a start that finds another zone difference in the file than the runner's present one (one write again). Beside them the
+   same number of ORDINARY starts (the file as the app writes it: nothing to write), taken in the same stretch.
+   THE ZONE (review B1): a new install reads Windows' wall in Asia/Baghdad; on a UTC runner that is three hours ago, before the build, and the app then
+   writes nothing (time_source.cpp, trackZones). So for this section only, Windows' zone is set to -SpecialZoneId ('Pakistan Standard Time', +5, ahead
+   of Baghdad: the app learns +2 h and writes it) and put back in a finally; a zone that cannot be set is NOT MEASURED with the reason, one that cannot be
+   put back is said loudly (a ::error line and the first line of the printout). '' leaves the zone alone.
+   THE NUMBER (ruling 784): the app logs the duration of the write (mithnah.log in the start's own data folder, a warning line `event=time_store.write
+   result=ok ms=<n>`, or `result=failed reason=<code> ms=<n>`). The step reads it after the app has quit, for each start of the two kinds, and prints the
+   three numbers and their median; no line, a failed write or more than one line is NOT MEASURED for that start with the reason, never a number. An
+   ordinary start must log none (one that does is not counted). The director's line: the median of the three writes of either kind above
+   -WriteMedianAboveMs (200), or any single write above -WriteSingleAboveMs (500), prints "ABOVE THE LINE OF RULING 784 (...): repeat once on a quiet runner;
+   if it repeats, the director". The whole start beside it is information only. The runner's state (quiet or noisy, the control's cold median) is on every line.
+   Each kind runs -SpecialRuns (3) times, in rounds that turn the order of the three kinds, on its own copy of the tree (made once), the standby list purged
+   before each start (judged as the gates judge it: a start not proved cold is said so), on a new data folder (--data-dir) holding only time.json as it was
+   put. The first frame is timed as in the legs above (Measure-Launch). time.json is read at the moment the first paint is seen (within one 20 ms poll),
+   NOT after the quit: the app saves on quit too. At that moment the 1.0.2 form must be the new form with the runner's zone difference, the other kind's
+   file must hold the runner's difference instead of the planted one, and an ordinary start's file must be, text for text, what was put. A start that did
+   not show its write then does not count; a kind whose starts did not all count prints NOT EXERCISED and no number. The runner's present zone difference
+   is the one the app itself wrote at the first 1.0.2 start. A start in which the app does not paint ends the section, and so does -SpecialBudgetSeconds
+   (100), checked before every start. All numbers are the runner's disk, not a mosque's. A failure of these starts is printed and changes no gate and no
+   verdict. They are the key special_starts of coldstart.json (with the seconds they took) and a line of coldstart.md.
 #>
 param(
   [string]$AppDir = 'stage\app',
@@ -108,6 +132,12 @@ param(
   [int64]$LauncherSizeBaselineBytes = 460800,
   [double]$LauncherSizeGrowth = 1.25,
   [int]$SplashRuns = 20,
+  [int]$SpecialRuns = 3,
+  [int]$WriteMedianAboveMs = 200,
+  [int]$WriteSingleAboveMs = 500,
+  [int]$SpecialTimeoutMs = 30000,
+  [int]$SpecialBudgetSeconds = 100,
+  [string]$SpecialZoneId = 'Pakistan Standard Time',
   [string]$StageDir = '',
   [string]$ControlExe = '',
   [switch]$RequireSplash,
@@ -686,6 +716,82 @@ function Write-VerdictFile($V, [string]$Dir) {
   [IO.File]::WriteAllText((Join-Path $full 'start-gates-verdict.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+# ---- the special starts of ruling 783, read on ruling 784 (printing; the measuring is below, with the other measurement code) ---------------------------------
+# $S is special_starts of coldstart.json: an ordered dictionary when just measured, a parsed object under -Gate. Information only: nothing here may fail a run
+# or a gate (Show-SpecialStarts catches). The number the director's line reads is the write's own duration, from the app's log (ruling 784); the whole start
+# beside it is information only. Everything is the runner's disk, not a mosque's.
+function Format-SpecialDiff($Value) { return ('{0:+0;-0;+0}' -f [int64]$Value) }
+function Get-SpecialRunnerText($S) {
+  if ($S.runner -and $S.runner.state) {
+    $m = ''
+    if ($null -ne $S.runner.control_cold_median_ms) { $m = (', control cold median {0} ms' -f $S.runner.control_cold_median_ms) }
+    return ('runner {0}{1}' -f $S.runner.state, $m)
+  }
+  return 'runner state not recorded'
+}
+function Get-SpecialWriteText($K) {
+  if ($K.write_state -eq 'measured') { return ('write {0} ms, median {1} ms' -f (@($K.write_ms_by_start) -join ', '), $K.write_median_ms) }
+  return ('write NOT MEASURED - {0}' -f $K.write_reason)
+}
+function Get-SpecialLines([string]$Label, $K, [bool]$Ordinary, [string]$RunnerText) {
+  if ($null -eq $K -or $K.state -ne 'measured') {
+    $why = 'it was not run'; if ($K -and $K.reason) { $why = [string]$K.reason }
+    return @("SPECIAL STARTS: {0}: NOT EXERCISED - {1}" -f $Label, $why)
+  }
+  $lines = @()
+  if ($Ordinary) {
+    $lines += ("SPECIAL STARTS: {0}: no write logged; whole start median {1} ms (min {2}, max {3}), {4} starts, information only; {5}" -f $Label, $K.median_ms, $K.min_ms, $K.max_ms, $K.counted_runs, $RunnerText)
+  } else {
+    $lines += ("SPECIAL STARTS: {0}: {1} (the runner's disk, not a mosque's; {2})" -f $Label, (Get-SpecialWriteText $K), $RunnerText)
+    $beside = 'no ordinary start to compare with'
+    if ($null -ne $K.diff_ms) { $beside = ('ordinary {0} ms, {1} ms' -f $K.ordinary_median_ms, (Format-SpecialDiff $K.diff_ms)) }
+    $lines += ("SPECIAL STARTS: {0}: whole start median {1} ms ({2}), min {3}, max {4}, information only; {5}" -f $Label, $K.median_ms, $beside, $K.min_ms, $K.max_ms, $RunnerText)
+  }
+  if ($K.not_proved_cold) { $lines += ("SPECIAL STARTS: {0}: {1} of {2} starts NOT PROVED COLD ({3})" -f $Label, $K.not_proved_cold, $K.wanted_starts, $K.not_proved_cold_why) }
+  return $lines
+}
+function Write-SpecialStarts($S) {
+  Write-Line "SPECIAL STARTS (rulings 783, 784): the write is timed by the app's own log; no limit, not part of the START GATES verdict"
+  if ($null -eq $S) { Write-Line "SPECIAL STARTS: NOT MEASURED - there are no special starts in this coldstart.json"; return }
+  if ($S.zone -and $S.zone.restored -eq $false) {
+    Write-Line ("SPECIAL STARTS: THE WINDOWS TIME ZONE WAS NOT PUT BACK (it was {0}, it may still be {1}): later steps on this machine run in the wrong zone" -f $S.zone.before, $S.zone.requested)
+  }
+  if ($S.error) {
+    Write-Line ("SPECIAL STARTS: NOT MEASURED - the extra starts failed: {0}" -f $S.error)
+    Write-Line "SPECIAL STARTS: the START GATES verdict is not changed by this"
+    return
+  }
+  $rt = Get-SpecialRunnerText $S
+  foreach ($ln in @(Get-SpecialLines 'ordinary start' $S.ordinary $true $rt)) { Write-Line $ln }
+  foreach ($ln in @(Get-SpecialLines '1.0.2 time file' $S.old_file $false $rt)) { Write-Line $ln }
+  foreach ($ln in @(Get-SpecialLines 'changed zone difference' $S.zone_changed $false $rt)) { Write-Line $ln }
+  if ($null -ne $S.seconds) { Write-Line ("SPECIAL STARTS: these starts took {0} s of the step" -f $S.seconds) }
+  if ($S.above_limit) {
+    Write-Line ("ABOVE THE LINE OF RULING 784 ({0}): repeat once on a quiet runner; if it repeats, the director [{1}; the runner's disk, not a mosque's]" -f (@($S.above_what) -join '; '), $rt)
+    Write-Line "::warning title=special starts::above the line of ruling 784: repeat once on a quiet runner, then the director"
+  }
+}
+# A record that cannot be shown (an edited or damaged coldstart.json) is said so; it never fails a run or a gate.
+function Show-SpecialStarts($S) {
+  try { Write-SpecialStarts $S } catch { Write-Line ("SPECIAL STARTS: NOT SHOWN - the record cannot be read: {0}" -f $_.Exception.Message) }
+}
+function Get-SpecialMdLine($S) {
+  if ($null -eq $S -or $S.error) { return "Special starts (rulings 783, 784, information only): NOT MEASURED$(if ($S -and $S.error) { ' - ' + $S.error })." }
+  $parts = @()
+  foreach ($p in @(@('ordinary start', $S.ordinary), @('1.0.2 time file', $S.old_file), @('changed zone difference', $S.zone_changed))) {
+    $k = $p[1]
+    if ($null -eq $k -or $k.state -ne 'measured') { $parts += ('{0}: NOT EXERCISED' -f $p[0]); continue }
+    $w = ''; if ($p[0] -ne 'ordinary start') { $w = ('{0}; ' -f (Get-SpecialWriteText $k)) }
+    $d = ''; if ($null -ne $k.diff_ms) { $d = (' ({0} ms to the ordinary start, information only)' -f (Format-SpecialDiff $k.diff_ms)) }
+    $parts += ('{0}: {1}whole start median {2} ms{3}' -f $p[0], $w, $k.median_ms, $d)
+  }
+  $above = ''; if ($S.above_limit) { $above = ' **ABOVE THE LINE OF RULING 784: repeat once on a quiet runner; if it repeats, the director.**' }
+  return ("Special starts (the runner's disk, not a mosque's; no limit; " + (Get-SpecialRunnerText $S) + '): ' + ($parts -join '; ') + '.' + $above)
+}
+function Get-SpecialMdLineSafe($S) {
+  try { return (Get-SpecialMdLine $S) } catch { return ("Special starts (rulings 783, 784, information only): NOT SHOWN - the record cannot be read: {0}." -f $_.Exception.Message) }
+}
+
 if ($Gate) {
   $path = Join-Path $OutDir 'coldstart.json'
   if (-not (Test-Path $path)) { Write-Host "START GATES: FAIL - no coldstart.json (the measurement step did not finish)"; exit 1 }
@@ -708,6 +814,7 @@ if ($Gate) {
   $verdict = Get-StartVerdict $all $j.splash
   Write-VerdictFile $verdict $OutDir
   Write-StartVerdict $verdict
+  Show-SpecialStarts $j.special_starts   # ruling 783: beside the verdict in the gate record; never read by it
   if (Test-AnyFail $all) { exit 1 }
   if ($RequireMeasured -and -not $verdict.measured) { Write-Line "START GATES: exit 1, -RequireMeasured is set and this run is not measured"; exit 1 }
   exit 0
@@ -743,18 +850,21 @@ $osInfo = Get-OsInfo
 $ncpu = [int]$osInfo.logical_processors
 $rate = [uint32][math]::Max(1, [math]::Round(1000 / $ncpu))
 
-function Measure-Launch([string]$Dir, [string]$Tag, [bool]$Capped) {
+function Measure-Launch([string]$Dir, [string]$Tag, [bool]$Capped, [string]$DataDir = '', [int]$TimeoutMs = 120000, [string]$SnapshotFile = '') {
   $exe = Join-Path $Dir 'mithnah.exe'
   $log = Join-Path $OutDir "$Tag.csv"
   $launchArgs = "--size 1920x1080 --exit-after-first-paint 0.5 --tick-log `"$log`""
-  $l = Invoke-AppLaunch $exe $launchArgs $Dir $Capped $rate "$log.startup" 120000
+  if ($DataDir) { $launchArgs += " --data-dir `"$DataDir`"" }   # ruling 783: the special starts only; the gates leave the app its own data folder
+  $l = Invoke-AppLaunch $exe $launchArgs $Dir $Capped $rate "$log.startup" $TimeoutMs $SnapshotFile
   $kv = $l.startup
-  return [ordered]@{
+  $rec = [ordered]@{
     tag = $Tag; capped = $Capped; first_paint_ms_outside = $l.first_paint_ms_outside
     first_paint_ms_inside = $(if ($kv) { $kv.first_paint_ms } else { $null }); shown_ms_inside = $(if ($kv) { $kv.shown_ms } else { $null })
     paint_clock_ms = $(if ($kv) { $kv.paint_clock_ms } else { $null }); paint_slide_ms = $(if ($kv) { $kv.paint_slide_ms } else { $null })
     exited_by_itself = $l.exited
   }
+  if ($SnapshotFile) { $rec.time_file_at_first_frame = $l.time_file_at_first_frame }   # ruling 783 only: the gates' records keep the fields they had
+  return $rec
 }
 
 # NB: PowerShell variable names are case-insensitive. A local called $runs would shadow the parameter $Runs (the failure of CI run 48868597018:
@@ -927,6 +1037,230 @@ $g.capped_reported_not_gated = [ordered]@{ noexcl_median_ms = $R.legs['noexcl-ca
   noexcl_max_ms = $R.legs['noexcl-capped'].cold_max_ms; excl_max_ms = $R.legs['excl-capped'].cold_max_ms }
 $R.gate = $g; $R.gate_warm = $gw; $R.gate_launcher = $gl; $R.gate_splash = $gs; $R.gate_splash_warm = $gsw; $R.gate_phase = $gp
 
+# Ruling 783 (review N4): the gates' own result is on disk BEFORE the special starts, so that a timeout or a crash in them cannot lose it. The record is
+# written again below with special_starts (and coldstart.md after it); the verdict file is the same.
+$R | ConvertTo-Json -Depth 10 | Out-File -Encoding utf8 (Join-Path $OutDir 'coldstart.json')
+Write-VerdictFile $verdict $OutDir
+
+# ---- special starts (rulings 783, 784): the first start after an update, and a start that finds another zone difference --------------------------------------
+# Measured AFTER every measurement of the gates, and after their result is on disk, so that nothing of theirs moves and a timeout here loses nothing. Information
+# only: no limit, and whatever goes wrong here is printed and recorded, never thrown past the try below. Print and JSON: Write-SpecialStarts above.
+# THE ZONE: the app of a new install reads Windows' wall in Asia/Baghdad. On a UTC runner that is three hours ago, before this build, and the app then writes
+# nothing (time_source.cpp: trackZones returns while the wall is before the build). So for this section only Windows' zone is set ahead of Baghdad
+# (-SpecialZoneId, +5) and put back in a finally; the app then learns a zone difference of +2 h, and writes it.
+function New-TimeFileText([string]$Form, $ZoneDiffMs) {
+  # last seen two days ago: behind the app's clock for every pair of zones (an hour ago would be AHEAD of a wall that is 3 h behind UTC and raise a doubt)
+  $seen = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 172800000
+  if ($Form -eq 'old') { return ('{{"schema":1,"lastSeenUtcMs":{0},"correctionMs":0}}' -f $seen) }   # as 1.0.0-1.0.2 write it
+  return ('{{"schema":1,"lastSeenUtcMs":{0},"correctionMs":0,"utcOffsetMs":null,"zoneDiffMs":{1}}}' -f $seen, $ZoneDiffMs)   # a plain time, as 1.0.3 writes it
+}
+# What a time.json text says: is it in the new form (both keys), and which zone difference does it hold. $null: no text, or not JSON.
+function Get-TimeFileState($Text) {
+  if ($null -eq $Text -or -not ([string]$Text).Trim()) { return $null }
+  $o = $null
+  try { $o = ([string]$Text) | ConvertFrom-Json } catch { return $null }
+  if ($null -eq $o) { return $null }
+  $names = @($o.PSObject.Properties | ForEach-Object { $_.Name })
+  $diff = $null
+  if (($names -contains 'zoneDiffMs') -and $null -ne $o.zoneDiffMs) { $diff = [int64]$o.zoneDiffMs }
+  return [ordered]@{ new_form = (($names -contains 'utcOffsetMs') -and ($names -contains 'zoneDiffMs')); zone_diff_ms = $diff }
+}
+function Read-TimeFile([string]$Path) {
+  if (-not (Test-Path $Path)) { return $null }
+  try { return (Get-TimeFileState ([IO.File]::ReadAllText($Path))) } catch { return $null }
+}
+# The write lines of the app's own log in ONE start's data folder (<data>\logs\mithnah*.log, the app's logger: warnings and above, so the success line is a
+# warning too). Matched on the event text, not on the level. Read after the app has quit, so the log is complete. A build that logs no such line gives none.
+function Read-WriteLog([string]$Data) {
+  $res = [ordered]@{ lines = 0; ok_ms = @(); failed = @(); unreadable = 0 }
+  $dir = Join-Path $Data 'logs'
+  if (-not (Test-Path $dir)) { return $res }
+  foreach ($f in @(Get-ChildItem -Path $dir -Filter '*.log' -File)) {
+    $text = $null
+    try { $text = [IO.File]::ReadAllText($f.FullName) } catch { $res.unreadable++; continue }
+    foreach ($ln in ($text -split "`r?`n")) {
+      if ($ln -notmatch 'event=time_store\.write result=') { continue }
+      $res.lines++
+      if ($ln -match 'event=time_store\.write result=ok ms=(\d+)\b') { $res.ok_ms += [int64]$Matches[1] }
+      elseif ($ln -match 'event=time_store\.write result=failed reason=(\S+)') { $res.failed += $Matches[1] }
+      else { $res.unreadable++ }
+    }
+  }
+  return $res
+}
+# One start's write number: exactly one successful line with a number, else NO number and the reason (never a made-up one).
+function Get-StartWrite($Log) {
+  $r = [ordered]@{ ms = $null; note = $null }
+  if ($Log.lines -eq 0) { $r.note = 'no write line in the app log (a build without the timing logs none)'; return $r }
+  if ($Log.lines -gt 1) { $r.note = ('{0} write lines in the app log, one expected' -f $Log.lines); return $r }
+  if (@($Log.failed).Count -eq 1) { $r.note = ('the write failed (reason {0})' -f @($Log.failed)[0]); return $r }
+  if (@($Log.ok_ms).Count -eq 1) { $r.ms = [int64]@($Log.ok_ms)[0]; return $r }
+  $r.note = 'the write line has no readable number'
+  return $r
+}
+# One start of one kind: 'old_file' (time.json as 1.0.2 wrote it), 'zone_changed' (the new form, a zone difference that is NOT the runner's), 'ordinary'
+# (the new form, the runner's). $Present = the zone difference the app itself wrote at the first 1.0.2 start (an hour added for zone_changed), $null before it.
+# The verdict on the write is taken from the file as it was when the first frame was seen, not from the file after the quit.
+function Invoke-SpecialStart([string]$Kind, [int]$Round, [string]$TreeDir, $Present) {
+  $tag = "special-$Kind-cold$Round"
+  $data = Join-Path $Work "special-$Kind-data$Round"   # a new folder for every start: nothing to delete, nothing a scanner may still hold, and its own log
+  $file = Join-Path $data 'time.json'
+  $rec = [ordered]@{ tag = $tag; kind = $Kind; round = $Round; first_paint_ms_outside = $null; first_paint_ms_inside = $null; planted_zone_diff_ms = $null
+    zone_diff_ms_at_first_frame = $null; zone_diff_ms_after_quit = $null; wrote = $null; counted = $false; problem = $null; exited_by_itself = $null
+    write_ms = $null; write_note = $null; write_lines = $null; purge_proven = $null; purge_not_proven_because = $null; cache_purge = $null }
+  if ($Kind -ne 'old_file' -and $null -eq $Present) { $rec.problem = "no zone difference of the runner yet: the 1.0.2 start has not written the file"; return $rec }
+  $null = New-Item -ItemType Directory -Force -Path $data
+  $text = New-TimeFileText 'old' $null
+  if ($Kind -eq 'ordinary') { $rec.planted_zone_diff_ms = $Present; $text = New-TimeFileText 'new' $Present }
+  if ($Kind -eq 'zone_changed') { $rec.planted_zone_diff_ms = $Present + 3600000; $text = New-TimeFileText 'new' $rec.planted_zone_diff_ms }
+  [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding($false)))   # no BOM: the app would call it damaged
+  $rec.cache_purge = Clear-FileCache
+  $why = Test-RunPurge $rec   # as the gates judge it: the purge is proved or it is not
+  $rec.purge_proven = ($null -eq $why); $rec.purge_not_proven_because = $why
+  $m = Measure-Launch $TreeDir $tag $false $data $SpecialTimeoutMs $file
+  $rec.first_paint_ms_outside = $m.first_paint_ms_outside; $rec.first_paint_ms_inside = $m.first_paint_ms_inside; $rec.exited_by_itself = $m.exited_by_itself
+  $frame = Get-TimeFileState $m.time_file_at_first_frame
+  $quit = Read-TimeFile $file
+  $log = Read-WriteLog $data   # after the quit: complete, and this start's own
+  $rec.write_lines = $log.lines
+  if ($Kind -ne 'ordinary') { $w = Get-StartWrite $log; $rec.write_ms = $w.ms; $rec.write_note = $w.note }
+  if ($frame) { $rec.zone_diff_ms_at_first_frame = $frame.zone_diff_ms }
+  if ($quit) { $rec.zone_diff_ms_after_quit = $quit.zone_diff_ms }
+  if ($null -eq $m.first_paint_ms_outside) { $rec.problem = 'the app did not paint'; return $rec }
+  if ($null -eq $frame) { $rec.problem = 'time.json could not be read when the first frame was seen'; return $rec }
+  if ($Kind -eq 'old_file') {
+    $rec.wrote = [bool]($frame.new_form -and $null -ne $frame.zone_diff_ms -and ($null -eq $Present -or $frame.zone_diff_ms -eq $Present))
+    if (-not $rec.wrote) { $rec.problem = 'the file was not in the new form, with the runner''s zone difference, when the first frame was seen: no write before the frame' }
+  } elseif ($Kind -eq 'zone_changed') {
+    # the present difference, not any other value: a file that only got a mark, or another number, is not the write this kind is about
+    $rec.wrote = [bool]($frame.new_form -and $null -ne $frame.zone_diff_ms -and $frame.zone_diff_ms -eq $Present -and $frame.zone_diff_ms -ne $rec.planted_zone_diff_ms)
+    if (-not $rec.wrote) { $rec.problem = 'the stored zone difference was not replaced by the runner''s when the first frame was seen: no write before the frame' }
+  } else {
+    # an ordinary start has nothing to write: the WHOLE text of the file is what was put, and the app's log has no write line
+    $same = [bool]($m.time_file_at_first_frame -and (([string]$m.time_file_at_first_frame).Trim() -ceq $text.Trim()))
+    $rec.wrote = (-not $same)
+    if (-not $same) { $rec.problem = 'an ordinary start changed the file' }
+    elseif ($log.lines -gt 0) { $rec.problem = ('an ordinary start logged a write ({0} line(s) in the app log)' -f $log.lines) }
+  }
+  $rec.counted = ($null -eq $rec.problem)
+  return $rec
+}
+# One kind's starts into a summary. A kind is EXERCISED only when every one of its starts counted; otherwise no number is given. $Stop says why the section
+# ended early. The write numbers (ruling 784) are measured only when every start has its own number; the median is of those, never of fewer.
+function Get-SpecialKind($Starts, [int]$Want, [string]$Stop, [bool]$Ordinary) {
+  $ok = @($Starts | Where-Object { $_.counted })
+  $ms = @($ok | ForEach-Object { $_.first_paint_ms_outside } | Sort-Object)
+  $cold = @($Starts | Where-Object { $_.purge_proven -eq $false })
+  $k = [ordered]@{ state = 'not_exercised'; reason = $null; wanted_starts = $Want; counted_runs = $ok.Count; ms_sorted = $ms
+    median_ms = $null; min_ms = $null; max_ms = $null; ordinary_median_ms = $null; diff_ms = $null
+    not_proved_cold = $cold.Count; not_proved_cold_why = (@($cold | ForEach-Object { $_.purge_not_proven_because } | Select-Object -Unique) -join '; ')
+    write_state = 'not_exercised'; write_reason = $null; write_ms_by_start = @(); write_ms_sorted = @(); write_median_ms = $null; writes_logged = [int](($Starts | ForEach-Object { $_.write_lines } | Measure-Object -Sum).Sum)
+    runs = @($Starts) }
+  if ($ok.Count -eq $Want -and $Want -gt 0) {
+    $k.state = 'measured'; $k.median_ms = (Get-Median $ms); $k.min_ms = $ms[0]; $k.max_ms = $ms[$ms.Count - 1]
+  } else {
+    $why = @($Starts | Where-Object { -not $_.counted -and $_.problem } | ForEach-Object { $_.problem } | Select-Object -Unique)
+    if (@($Starts).Count -lt $Want) { if ($Stop) { $why += $Stop } else { $why += ('only {0} of {1} starts were made' -f @($Starts).Count, $Want) } }
+    $k.reason = ('{0} of {1} starts counted ({2}); no number is given' -f $ok.Count, $Want, ($why -join '; '))
+  }
+  if (-not $Ordinary -and $k.state -eq 'measured') {
+    $vals = @(); $notes = @()
+    foreach ($st in @($Starts)) {
+      if ($null -ne $st.write_ms) { $vals += [int64]$st.write_ms } else { $notes += ('start {0}: {1}' -f $st.round, $st.write_note) }
+    }
+    $k.write_ms_by_start = $vals; $k.write_ms_sorted = @($vals | Sort-Object)
+    if ($vals.Count -eq $Want -and $notes.Count -eq 0) { $k.write_state = 'measured'; $k.write_median_ms = (Get-Median $vals) }
+    else { $k.write_state = 'not_measured'; $k.write_reason = ($notes -join '; ') }
+  }
+  return $k
+}
+function Measure-SpecialStarts {
+  $want = $SpecialRuns
+  $zi = [ordered]@{ requested = $SpecialZoneId; before = $null; set = $false; restored = $null; error = $null }
+  $script:SpecialZone = $zi
+  $out = [ordered]@{ ruling = 783; line_ruling = 784; label = "the runner's disk, not a mosque's"; runs_per_kind = $want
+    write_median_above_ms = $WriteMedianAboveMs; write_single_above_ms = $WriteSingleAboveMs; runner = $script:SpecialRunner; zone = $zi
+    error = $null; above_limit = $false; above_what = @(); affects_verdict = $false; seconds = $null; stopped = $null; ordinary = $null; old_file = $null; zone_changed = $null }
+  if ($want -lt 1) { $out.error = '-SpecialRuns is 0: the special starts are switched off'; return $out }
+  $total = [Diagnostics.Stopwatch]::StartNew()
+  $kinds = @('old_file', 'zone_changed', 'ordinary')   # round 1 starts with the 1.0.2 file: the app writes the runner's zone difference there, the other two take it
+  $trees = @{}
+  foreach ($kind in $kinds) {
+    $tree = Join-Path $Work "special-$kind\app"
+    $null = New-Item -ItemType Directory -Force -Path $tree
+    Copy-Item -Path (Join-Path $AppDir '*') -Destination $tree -Recurse -Force
+    $trees[$kind] = $tree
+  }
+  $starts = @{ old_file = @(); zone_changed = @(); ordinary = @() }
+  $present = $null
+  $stop = $null
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  try {
+    if ($SpecialZoneId) {
+      $zi.before = Get-WindowsZoneId
+      $zi.set = $true   # even a set that fails half way is undone below
+      try { Set-WindowsZoneId $SpecialZoneId } catch { throw ('the Windows time zone could not be set to {0}: {1}' -f $SpecialZoneId, $_.Exception.Message) }
+    }
+    for ($round = 1; $round -le $want -and -not $stop; $round++) {
+      for ($i = 0; $i -lt 3 -and -not $stop; $i++) {
+        if ($clock.Elapsed.TotalSeconds -ge $SpecialBudgetSeconds) { $stop = ('the time budget of {0} s was used up' -f $SpecialBudgetSeconds); break }
+        $kind = $kinds[($round - 1 + $i) % 3]
+        $m = Invoke-SpecialStart $kind $round $trees[$kind] $present
+        if ($kind -eq 'old_file' -and $m.counted -and $null -eq $present) { $present = $m.zone_diff_ms_at_first_frame }
+        $starts[$kind] += $m
+        $planted = 'the 1.0.2 form'; if ($null -ne $m.planted_zone_diff_ms) { $planted = ('zone difference {0} ms' -f $m.planted_zone_diff_ms) }
+        $wtxt = ''; if ($null -ne $m.write_ms) { $wtxt = ('; write {0} ms' -f $m.write_ms) } elseif ($m.write_note) { $wtxt = ('; write NOT MEASURED ({0})' -f $m.write_note) }
+        $cold = ''; if ($m.purge_proven -eq $false) { $cold = ('; NOT PROVED COLD ({0})' -f $m.purge_not_proven_because) }
+        if ($m.counted) { Write-Host ("{0,-34} first paint {1,6} ms outside; time.json at the first frame: {2} -> zone difference {3} ms{4}{5}" -f $m.tag, $m.first_paint_ms_outside, $planted, $m.zone_diff_ms_at_first_frame, $wtxt, $cold) }
+        else { Write-Host ("{0,-34} NOT COUNTED: {1} (first paint {2} ms){3}" -f $m.tag, $m.problem, $m.first_paint_ms_outside, $cold) }
+        if ($null -eq $m.first_paint_ms_outside) { $stop = ('the app did not paint in {0}: the section ended there' -f $m.tag) }
+      }
+    }
+  } finally {
+    if ($zi.set) {
+      try { Set-WindowsZoneId $zi.before; $zi.restored = $true; Write-Host ("special starts: the Windows time zone is back to {0}" -f $zi.before) }
+      catch {
+        $zi.restored = $false; $zi.error = $_.Exception.Message
+        Write-Line ("SPECIAL STARTS: THE WINDOWS TIME ZONE COULD NOT BE PUT BACK to {0}: {1}" -f $zi.before, $_.Exception.Message)
+        Write-Line "::error title=special starts::the Windows time zone was NOT restored: later steps on this machine run in the wrong zone"
+      }
+    }
+  }
+  if ($stop) { Write-Host ("special starts: {0}" -f $stop) }
+  $out.stopped = $stop
+  $out.ordinary = Get-SpecialKind $starts.ordinary $want $stop $true
+  $out.old_file = Get-SpecialKind $starts.old_file $want $stop $false
+  $out.zone_changed = Get-SpecialKind $starts.zone_changed $want $stop $false
+  foreach ($pair in @(@('old_file', '1.0.2 time file'), @('zone_changed', 'changed zone difference'))) {
+    $k = $out[$pair[0]]
+    if ($k.state -eq 'measured' -and $out.ordinary.state -eq 'measured') {   # information only: the whole start beside the ordinary one
+      $k.ordinary_median_ms = $out.ordinary.median_ms
+      $k.diff_ms = [int64]$k.median_ms - [int64]$out.ordinary.median_ms
+    }
+    # the director's line (ruling 784): the median of the three writes above 200 ms, or any single write above 500 ms
+    if ($k.write_state -eq 'measured' -and $k.write_median_ms -gt $WriteMedianAboveMs) {
+      $out.above_limit = $true; $out.above_what += ('{0}: median of the {1} writes {2} ms, over {3} ms' -f $pair[1], $want, $k.write_median_ms, $WriteMedianAboveMs)
+    }
+    foreach ($st in @($k.runs)) {
+      if ($st.counted -and $null -ne $st.write_ms -and $st.write_ms -gt $WriteSingleAboveMs) {
+        $out.above_limit = $true; $out.above_what += ('{0}: write of start {1} {2} ms, over {3} ms' -f $pair[1], $st.round, $st.write_ms, $WriteSingleAboveMs)
+      }
+    }
+  }
+  $out.seconds = [int][math]::Round($total.Elapsed.TotalSeconds)
+  return $out
+}
+Write-Host '=== special starts (rulings 783, 784): the first start after an update, and a start that finds another zone difference (information only) ==='
+$script:SpecialRunner = [ordered]@{ state = $verdict.runner.state; control_cold_median_ms = $verdict.runner.control_cold_median_ms }
+$script:SpecialZone = $null
+try { $R.special_starts = Measure-SpecialStarts }
+catch {
+  $R.special_starts = [ordered]@{ ruling = 783; line_ruling = 784; label = "the runner's disk, not a mosque's"; runs_per_kind = $SpecialRuns
+    write_median_above_ms = $WriteMedianAboveMs; write_single_above_ms = $WriteSingleAboveMs; runner = $script:SpecialRunner; zone = $script:SpecialZone
+    error = ('{0}' -f $_.Exception.Message); above_limit = $false; above_what = @(); affects_verdict = $false; seconds = $null; stopped = $null; ordinary = $null; old_file = $null; zone_changed = $null }
+  Write-Host ("special starts failed: {0}" -f $_.Exception.Message)
+}
+
 $R | ConvertTo-Json -Depth 10 | Out-File -Encoding utf8 (Join-Path $OutDir 'coldstart.json')
 $md = @('### Cold first paint (windows-2022, staged app, outside measurement, ms)', '', '| leg | cold runs (sorted) | median | max | warm control (sorted) | purge proven |', '|---|---|---|---|---|---|')
 foreach ($k in $R.legs.Keys) {
@@ -950,6 +1284,7 @@ $md += "**$($verdict.line)**"
 $md += ''
 $md += "Cold app gate: **$($g.state)** (median of the proven uncapped legs = $($g.uncapped_cold_median_ms) ms, limit $GateMs ms; cold max reported = $($g.uncapped_cold_max_ms) ms; legs with a proven purge: $(@($g.gated_legs) -join ', '))."
 $md += "Warm app gate: **$($gw.state)** (worst warm median = $($gw.worst_warm_median_ms) ms, limit $WarmGateMs ms)."
+$md += Get-SpecialMdLineSafe $R.special_starts   # ruling 783, beside the cold app gate
 $md += "Launcher splash ALARM (ruling 40: median over $($gs.pair_count) cold pairs of launcher - control <= $SplashMedianAlarmMs ms): **$($gs.state)**" + $(if ($gs.Contains('launcher_cold_max_ms')) { " (median difference $($gs.median_delta_ms) ms, slowest pair $($gs.max_delta_ms) ms; absolute cold, reported not gated: launcher median $($gs.launcher_cold_median_ms) / max $($gs.launcher_cold_max_ms) ms, control median $($gs.control_cold_median_ms) / max $($gs.control_cold_max_ms) ms)." } else { " ($($gs.reason))." })
 $md += "Warm launcher splash gate (slowest warm run <= $WarmSplashGateMs ms): **$($gsw.state)**" + $(if ($gsw.Contains('warm_max_ms')) { " (slowest $($gsw.warm_max_ms) ms, runs $(@($gsw.warm_runs_ms) -join ', '))." } else { " ($($gsw.reason))." })
 if ($gp.Contains('launcher_cold_max_ms')) {
@@ -973,4 +1308,5 @@ Write-Host ($md -join "`n")
 Write-GateResult $g $gw $gs $gp $gl $gsw
 Write-VerdictFile $verdict $OutDir
 Write-StartVerdict $verdict
+Show-SpecialStarts $R.special_starts   # ruling 783: after the verdict, which they never touch
 exit 0
