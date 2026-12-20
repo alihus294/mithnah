@@ -29,7 +29,8 @@ Binding for every phase. Where a rule here conflicts with an older note, this fi
 
 ## 2. Modules and dependencies
 ```
-core/      QtCore only. Static library `mithnah_core` = version unit + every module below. Never includes QtGui/QtWidgets.
+core/      QtCore only. `mithnah_core` = INTERFACE aggregate (no sources) of the version unit (static library `mithnah_version`) + every module below.
+           Never includes QtGui/QtWidgets. A module never links `mithnah_core`: it links the modules it uses (`mithnah_version` for "mithnah/version.h").
   common/      shared value types and seams: CivilDate, UtcMs, Result<T>, Clock (target mithnah_common; every other module links it)
   prayer/ time/ hijri/ events/      one directory per module, one library target each (mithnah_prayer, mithnah_time, ...)
   third_party/fdlibm/               vendored C, target `fdlibm`
@@ -60,7 +61,7 @@ tools/     build-time scripts and tools; never shipped.
 
 | You create | What happens |
 |---|---|
-| `core/<module>/CMakeLists.txt` | picked up for EVERY directory `core/<module>/` that has one (glob, sorted, `CONFIGURE_DEPENDS`; work order 3-0), so `storage`, `config`, `security`, `session`, `legacy_import`, `content`, `log`, `errors`, `diagnostics` plug in with no edit to `core/CMakeLists.txt`. The name must be lower_snake and the file must define the target `mithnah_<module>` (`mithnah_legacy_import` for `legacy_import`), otherwise configure stops with an error; `mithnah_core` links it automatically. Not modules: `common` (added first, target `mithnah_common`), `include`, `src` (the version unit) and `third_party/` (vendored code, listed by name in `core/CMakeLists.txt` with its own target, e.g. `third_party/fdlibm` -> `fdlibm`). |
+| `core/<module>/CMakeLists.txt` | picked up for EVERY directory `core/<module>/` that has one (glob, sorted, `CONFIGURE_DEPENDS`; work order 3-0), so `storage`, `config`, `security`, `session`, `legacy_import`, `content`, `log`, `errors`, `diagnostics` plug in with no edit to `core/CMakeLists.txt`. The name must be lower_snake and the file must define the target `mithnah_<module>` (`mithnah_legacy_import` for `legacy_import`), otherwise configure stops with an error; `mithnah_core` (an INTERFACE aggregate) links it automatically; the module itself never links `mithnah_core`, and CI (`tools/ci/check_link_cycles.py` over `cmake --graphviz`, self-test `tools/ci/test/test_check_link_cycles.py`) fails on any link cycle, on any module that links it, and on a `core/` module missing from the graph (it reads the Linux target graph, so a link inside `if(WIN32)` is not seen). Not modules: `common` (added first, target `mithnah_common`), `include`, `src` (the version unit, target `mithnah_version`, linked by `mithnah_core` and by modules that need `"mithnah/version.h"`, e.g. `mithnah_update`) and `third_party/` (vendored code, listed by name in `core/CMakeLists.txt` with its own target, e.g. `third_party/fdlibm` -> `fdlibm`). |
 | `tests/unit/<module>/CMakeLists.txt` | every `tests/unit/*/` directory that has one is added. |
 | `tests/golden/CMakeLists.txt` | added when present (tests that read the committed fixtures). |
 
