@@ -580,10 +580,11 @@
     $('next-time').textContent = next ? C.formatLocal(next.local, d.clockFormat) : '—';
     if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'مواقيت الصلاة غير متاحة';
     tickCountdown();
+    var doubt = C.timeUncertain(d);   // ruling 696: no ticking countdown and no highlight while the wall's time is in doubt
 
     var warn = $('warn');
     if (d.clockWarning === 'tz_mismatch') { warn.hidden = false; warn.textContent = 'المنطقة الزمنية لحاسوب الشاشة تختلف عن موقع المسجد. اضغط للمراجعة.'; }
-    else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = 'ساعة حاسوب الشاشة متأخرة. اضغط لاقتراح وقت هذا الهاتف.'; }
+    else if (d.clockWarning === 'clock_behind') { warn.hidden = false; warn.textContent = C.CLOCK_DOUBT_BANNER; }   // ruling 697
     else warn.hidden = true;
 
     var ev = $('events-today-list');
@@ -605,7 +606,7 @@
     if (pr.status === 'ok' && pr.times) {
       for (var k = 0; k < LIST_PRAYERS.length; k++) {
         var name = LIST_PRAYERS[k];
-        var row = mk('div', 'p' + (next && next.name === name ? ' next' : ''));
+        var row = mk('div', 'p' + (!doubt && next && next.name === name ? ' next' : ''));
         row.appendChild(mk('span', null, PRAYER_AR[name]));
         row.appendChild(mk('span', null, C.formatLocal(pr.times[name].local, d.clockFormat)));
         list.appendChild(row);
@@ -629,7 +630,7 @@
   function tickCountdown() {
     var d = data.dashboard;
     if (!d || !d.prayer.next) return;
-    $('next-countdown').textContent = C.formatCountdown(d.prayer.next.utcMs - wallNow());
+    $('next-countdown').textContent = C.timeUncertain(d) ? C.TIME_UNCERTAIN : C.formatCountdown(d.prayer.next.utcMs - wallNow());
   }
   setInterval(tickCountdown, 1000);
 

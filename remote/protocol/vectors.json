@@ -330,5 +330,33 @@
         "hijriCorrection": "disabled"
       }
     ]
+  },
+  "clockDoubt": {
+    "rule": "Rulings 696, 697. While clockWarning is 'clock_behind' the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), highlights no prayer in the list, and the warning banner says `banner`. 'tz_mismatch' is not this state: the instants are right and only the zone differs, so the countdown ticks, the next prayer is highlighted, and the banner keeps its own zone sentence. Without a warning: today's behaviour.",
+    "uncertain": "الوقت غير مؤكد",
+    "banner": "وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.",
+    "rows": [
+      {
+        "name": "no warning: today's behaviour",
+        "clockWarning": "none",
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "hidden"
+      },
+      {
+        "name": "the wall's time is in doubt (behind, unknown, or far north in Doubt)",
+        "clockWarning": "clock_behind",
+        "countdown": "uncertain",
+        "highlight": "none",
+        "banner": "doubt"
+      },
+      {
+        "name": "only the zone differs: the time is right",
+        "clockWarning": "tz_mismatch",
+        "countdown": "ticking",
+        "highlight": "next",
+        "banner": "zone"
+      }
+    ]
   }
 }

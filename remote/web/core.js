@@ -239,6 +239,15 @@
    */
   var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
+  /**
+   * While `clockWarning` is `clock_behind` the wall's time cannot be trusted (it is behind, unknown, or in Doubt) although the server goes on sending `next` (ruling 696): the page keeps
+   * the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer. A `tz_mismatch` is NOT this: the instants are right and only
+   * the zone differs, so the countdown stays and the sentence would be untrue there (reported to the coordinator). The banner of the same state is CLOCK_DOUBT_BANNER (ruling 697).
+   * remote/protocol/vectors.json `clockDoubt` pins the rows.
+   */
+  var TIME_UNCERTAIN = 'الوقت غير مؤكد';
+  var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
+  function timeUncertain(dashboard) { return !!dashboard && dashboard.clockWarning === 'clock_behind'; }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
   }
@@ -749,6 +758,9 @@
     PRAYER_UNSET: PRAYER_UNSET,
     prayerNotice: prayerNotice,
     clockUnknown: clockUnknown,
+    timeUncertain: timeUncertain,
+    TIME_UNCERTAIN: TIME_UNCERTAIN,
+    CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,
     supportContactText: supportContactText,
     contactText: supportContactText,

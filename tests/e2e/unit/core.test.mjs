@@ -222,6 +222,15 @@ test('prayer unavailable: the page gives each pair of fields the notice remote/p
   assert.equal(C.clockUnknown(undefined), false);
 });
 
+// Rulings 696, 697: the doubt state, by the shared rows.
+test('clock doubt: the page gives each clockWarning the countdown, highlight and banner remote/protocol/vectors.json names', () => {
+  const s = VECTORS.clockDoubt;
+  assert.equal(C.TIME_UNCERTAIN, s.uncertain);
+  assert.equal(C.CLOCK_DOUBT_BANNER, s.banner);
+  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);
+  assert.equal(C.timeUncertain(undefined), false);
+});
+
 // UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.
 test('error reading time: the page follows the wall\'s rule, by remote/protocol/vectors.json', () => {
   const s = VECTORS.errorToast;

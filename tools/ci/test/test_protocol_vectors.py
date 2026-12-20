@@ -148,6 +148,21 @@ class PrayerUnavailable(unittest.TestCase):
         self.assertNotIn("مواقيت", s["unset"])
 
 
+class ClockDoubt(unittest.TestCase):
+    """Rulings 696, 697: the countdown, the highlight and the banner while the wall's time is in doubt."""
+
+    def test_rows(self):
+        s = load()["clockDoubt"]
+        for r in s["rows"]:
+            self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])
+            doubt = r["clockWarning"] == "clock_behind"
+            self.assertEqual((r["countdown"], r["highlight"]), ("uncertain", "none") if doubt else ("ticking", "next"), r["name"])
+            self.assertEqual(r["banner"], {"none": "hidden", "clock_behind": "doubt", "tz_mismatch": "zone"}[r["clockWarning"]], r["name"])
+        self.assertEqual({r["clockWarning"] for r in s["rows"]}, {"none", "tz_mismatch", "clock_behind"})
+        self.assertNotIn("متأخرة", s["banner"])                    # ruling 697: the direction is not claimed
+        self.assertNotIn("حاسوب", s["banner"])
+
+
 class SchemaAnnotation(unittest.TestCase):
     """Ruling 558, P1: the announcement bound is annotated in the schema ($comment, enforced by nothing) and the annotation names real vector rows."""
 

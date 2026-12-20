@@ -34,7 +34,7 @@ test('clock format 12/24 follows the wall and is shown in Arabic-Indic digits', 
 test('clock warnings show a banner that leads to the time settings', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await wall.setClockWarning('clock_behind');
-  await expect(page.locator('#warn')).toContainText('ساعة حاسوب الشاشة متأخرة');
+  await expect(page.locator('#warn')).toContainText(MSG.clockDoubt.banner);
   await page.click('#warn');
   await expect(page.locator('#panel-set')).toBeVisible();
   await wall.setClockWarning('tz_mismatch');
@@ -119,5 +119,37 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#hijri-card')).toBeVisible();
     await expect(page.locator('#prayer-list')).toContainText('تأكد من الموقع');
     await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
+  });
+}
+
+// Rulings 696, 697: while the wall's time is in doubt (clockWarning clock_behind) the page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown
+// (nothing ticks), highlights no prayer, and the banner says the screen's time is unconfirmed (it no longer calls the clock «متأخرة»); a zone-only warning and no warning keep
+// today's behaviour. Rows are vectors.json clockDoubt. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.
+for (const v of PHONE_VIEWS) {
+  test(`clock in doubt: no ticking countdown, no highlight, the sentence and the banner of the shared rows (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const S = MSG.clockDoubt;
+    const countdown = page.locator('#next-countdown');
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(countdown).toHaveText(/[٠-٩]/);                                   // ticking
+    await expect(page.locator('#warn')).toBeHidden();
+    wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+    await expect(countdown).toHaveText(S.uncertain);
+    await expect(page.locator('#warn')).toHaveText(S.banner);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(0);
+    await expect(page.locator('#next-name')).not.toHaveText('—');                    // the name and the time stay
+    await expect(page.locator('#next-time')).not.toHaveText('—');
+    await page.waitForTimeout(2300);
+    await expect(countdown).toHaveText(S.uncertain);                                // it does not tick back
+    await expectNoSidewaysScroll(page);
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });                        // the zone only: today's behaviour, its own banner
+    await expect(countdown).toHaveText(/[٠-٩]/);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+    wall.mock.setDashboard({ clockWarning: 'none' });
+    await expect(page.locator('#warn')).toBeHidden();
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
   });
 }
