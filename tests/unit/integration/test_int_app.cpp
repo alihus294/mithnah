@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
+#include "config/region_profile.h"
 #include "integration/update_controller.h"
 #include "update/staging.h"
 #include "update/http_client.h"
@@ -428,8 +429,9 @@ private slots:
         QTemporaryDir data;
         seedConfig(data.path());
         QByteArray json = readAll(data.filePath(QStringLiteral("config.json")));
-        QVERIFY(json.contains("Asia/Riyadh"));
-        writeAll(data.filePath(QStringLiteral("config.json")), json.replace("Asia/Riyadh", "Asia/Nowhere"));
+        const QString built = config::buildRegion().zone;   // the zone of this build's region: not every build is Al-Ahsa's
+        QVERIFY(json.contains(built.toUtf8()));
+        writeAll(data.filePath(QStringLiteral("config.json")), json.replace(built.toUtf8(), "Asia/Nowhere"));
         App::Options opt = App::defaults();
         opt.now = 1230768000000LL;
         App a(full_.path(), data.path(), std::move(opt));
@@ -438,7 +440,7 @@ private slots:
         QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::NoTimeSource);
         QVERIFY(a.settled());
         QVERIFY(!a.integration->phone());
-        QVERIFY(a.rt->config().update([](config::Config& c) { c.zone = QStringLiteral("Asia/Riyadh"); }).ok());
+        QVERIFY(a.rt->config().update([&built](config::Config& c) { c.zone = built; }).ok());
         QVERIFY(a.rt->host().timeSource());
         QCOMPARE(a.rt->host().timeSource(), a.integration->timeSource());
         QCOMPARE(a.wall().context().zone, &a.integration->timeSource()->zone());
