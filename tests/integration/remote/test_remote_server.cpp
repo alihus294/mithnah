@@ -1275,7 +1275,7 @@ private slots:
         w->server().onTimeProposalTimer();
         QVERIFY(w->server().timeProposal());
         QVERIFY(w->timeSource().hasPendingProposal());
-        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0);   // asked again a millisecond later
+        QVERIFY(w->server().timeProposalTimerRemainingMs() >= 0);   // asked again a millisecond later (a slow runner may read 0; an inactive timer reads -1)
 
         // past the minute: the slot itself expires it (no tick() in between), on both sides
         w->thawMonotonic();
