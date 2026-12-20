@@ -40,6 +40,7 @@
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
 #include "settings_fixture.h"
+#include "time_tab_support.h"
 #include "settings/kit.h"
 #include "text/arabic_digits.h"
 #include "text/ink.h"
@@ -136,28 +137,6 @@ common::UtcMs utcAt(int y, int m, int d, int hh, int mi) {
     return common::utcMsFromUtcFields(f);
 }
 
-/// The question's states by hand: the real source does not give ZoneChanged and wallBeforeChange yet (core/time/README.md, "Not there yet").
-class FakePort : public TimePort {
-public:
-    time::TimeReading read() override {
-        ++reads;
-        return reading;
-    }
-    common::Status acknowledgeClock() override {
-        ++acks;
-        if (result.ok() && afterAnswer) reading = *afterAnswer;
-        return result;
-    }
-    common::Status useWindowsTime() override {
-        ++windows;
-        if (result.ok() && afterAnswer) reading = *afterAnswer;
-        return result;
-    }
-    time::TimeReading reading;
-    std::optional<time::TimeReading> afterAnswer;   ///< what the next reading says once an answer was accepted
-    common::Status result;
-    int reads = 0, acks = 0, windows = 0;
-};
 
 /// A card over the whole window that closes on its first press, as the USB card's «لا» does (the overlay manager's closed(id) is what the tab listens to).
 class ClosingCard : public shell::Overlay {
@@ -170,177 +149,7 @@ protected:
     void mousePressEvent(QMouseEvent*) override { emit closeRequested(); }
 };
 
-inline common::CivilDateTime wallAt(int hour, int minute) { return common::CivilDateTime{{2025, 10, 9}, hour, minute, 0}; }
-/// An optional time that is there or not, built by two returns instead of a conditional expression: GCC 8's -Wmaybe-uninitialized takes a conditional that makes
-/// a std::optional of a plain struct for a use of an uninitialised value (a false alarm, and -Werror).
-inline std::optional<common::CivilDateTime> wallIf(bool present, int hour, int minute) {
-    if (present) return wallAt(hour, minute);
-    return std::nullopt;
-}
 
-inline time::TimeReading readingOf(const common::CivilDateTime& wall, unsigned warnings, time::TimeQuestion q,
-                                   std::optional<common::CivilDateTime> windowsWall = std::nullopt,
-                                   std::optional<common::CivilDateTime> before = std::nullopt) {
-    time::TimeReading r;
-    r.wall = wall;
-    r.warnings = warnings;
-    r.question = q;
-    r.windowsWall = windowsWall;
-    r.wallBeforeChange = before;
-    return r;
-}
-
-enum class FitVariant { Plain, ZoneWarning, ZoneChangedWithBefore };
-
-QString fitWhere(FitVariant v, bool twoTimes, QSize size, const char* textSize) {
-    const char* names[] = {"plain", "zone warning on top", "zone change with the time before"};
-    return QStringLiteral("%1 time%2, %3, %4x%5, text %6")
-        .arg(twoTimes ? QStringLiteral("two") : QStringLiteral("one"), twoTimes ? QStringLiteral("s") : QString(), QString::fromLatin1(names[static_cast<int>(v)]))
-        .arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize));
-}
-
-constexpr unsigned kDoubtBits = time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed;
-
-inline const Row* rowNamed(const QVector<Row>& rows, const char* id) {
-    for (const Row& r : rows)
-        if (r.id == QLatin1String(id)) return &r;
-    return nullptr;
-}
-
-/// The reading each fit cell shows. `sameDay` only matters with two times: otherwise Windows' time is on the next day.
-time::TimeReading fitReading(FitVariant v, bool twoTimes, bool sameDay) {
-    unsigned bits = kDoubtBits;
-    if (v == FitVariant::ZoneWarning) bits |= time::kTimeWarningOsOffsetDisagrees;
-    const time::TimeQuestion q = v == FitVariant::ZoneChangedWithBefore ? time::TimeQuestion::ZoneChanged : time::TimeQuestion::Confirm;
-    time::TimeReading r = readingOf(wallAt(12, 0), bits, q);
-    if (twoTimes) {
-        if (sameDay) {
-            r.windowsWall.emplace(wallAt(12, 40));
-        } else {
-            r.wall = wallAt(23, 50);
-            r.windowsWall.emplace(common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
-        }
-    }
-    if (v == FitVariant::ZoneChangedWithBefore) r.wallBeforeChange.emplace(wallAt(9, 0));
-    return r;
-}
-
-/// The rows of a fit test: one row per cell (window size, text size, variant), so that a red cell does not hide the others and one ci run prints every number
-/// the director needs (review R3). `twoTimes` adds the one-day / two-day form of the two-times screen.
-void fitData(bool twoTimes) {
-    QTest::addColumn<int>("variantIndex");
-    QTest::addColumn<QSize>("size");
-    QTest::addColumn<QByteArray>("textSizeName");
-    QTest::addColumn<bool>("sameDay");
-    for (int v = 0; v < 3; ++v)
-        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
-            for (const bool sameDay : {true, false}) {
-                if (!twoTimes && !sameDay) continue;
-                if (!sameDay && v != 0) continue;   // the two-day form has no date line to add: one of each is enough
-                for (const char* text : {"normal", "large", "x-large"}) {
-                    const QString name = fitWhere(static_cast<FitVariant>(v), twoTimes, size, text) + (twoTimes ? (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days")) : QString());
-                    QTest::newRow(qPrintable(name)) << v << size << QByteArray(text) << sameDay;
-                }
-            }
-}
-
-/// Ruling 749. Every line of every Clock row (the caption, the date, the time), drawn alone by the painter's own helper, leaves ink only inside the box the row gives
-/// it: nothing of the time (the tails of «م» and «ص») lies under the next row, and no line's ink meets the ink of the line under it. And the same pixels are in the
-/// tab as it is painted: every fully opaque pixel of the time drawn alone has the colour of the time at the same place in the grab (a button or a date painted over it,
-/// or a painter that draws it elsewhere than the helper does, turns that red). Every fully opaque pixel is compared, the tail of «م» being only 3 or 4
-/// pixels wide, with room for an edge a Windows text engine may colour a little (60 per channel; a button over the digits differs by 100 or more in each), only the row's own region is grabbed and scanned (the fit
-/// cells call this several times), and the tab fails when more than 1 % of them are wrong in all, or more than half of them are wrong in any one pixel row (a few
-/// covered rows of a tail are not a pass). Empty when all of that holds.
-QString inkProblem(SettingsOverlay* s) {
-    QString out;
-    const QRect view = s->rowsViewport();
-    for (const Row& r : s->currentRows()) {
-        if (r.kind != RowKind::Clock) continue;
-        const QRect row = s->rowRect(r.id);
-        QRect previousInk;
-        QString previousName;
-        const std::pair<ClockPart, QString> parts[] = {{ClockPart::Caption, QStringLiteral("caption")}, {ClockPart::Date, QStringLiteral("date")}, {ClockPart::Time, QStringLiteral("time")}};
-        for (const auto& named : parts) {
-            const ClockPart part = named.first;
-            const QString name = named.second;
-            const QRect box = s->clockPartRect(r.id, part), ink = s->clockInkRect(r.id, part);
-            if (box.isNull()) continue;   // that line is not there (no caption, no date)
-            const QString what = QStringLiteral("%1 of %2: row %3-%4, box %5-%6, ink %7-%8 x %9-%10").arg(name, r.id).arg(row.top()).arg(row.bottom()).arg(box.top()).arg(box.bottom())
-                                     .arg(ink.top()).arg(ink.bottom()).arg(ink.left()).arg(ink.right());
-            if (ink.isNull()) { out += QStringLiteral(" -- no ink: ") + what; continue; }
-            if (part != ClockPart::Caption) {   // (the caption is drawn in a policy line box, as every other text of the tab)
-                if (ink.top() < box.top()) out += QStringLiteral(" -- reaches up out of its box: ") + what;
-                if (ink.bottom() > box.bottom()) out += QStringLiteral(" -- hangs out of its box at the bottom: ") + what;
-            }
-            if (ink.bottom() > row.bottom()) out += QStringLiteral(" -- hangs out of its row (under the next row): ") + what;
-            if (ink.left() < row.left() || ink.right() > row.right()) out += QStringLiteral(" -- leaves its row at the side: ") + what;
-            if (!previousInk.isNull() && ink.top() <= previousInk.bottom())
-                out += QStringLiteral(" -- its ink meets the ink of the %1 above it (%2-%3): ").arg(previousName).arg(previousInk.top()).arg(previousInk.bottom()) + what;
-            previousInk = ink;
-            previousName = name;
-            if (part == ClockPart::Time && view.contains(row)) {
-                const QImage alone = s->clockPartImage(r.id, part).convertToFormat(QImage::Format_ARGB32);
-                const QImage grabbed = s->grab(row).toImage().convertToFormat(QImage::Format_ARGB32);
-                if (alone.size() != grabbed.size()) { out += QStringLiteral(" -- the grab and the image of the time are not the same size: ") + what; continue; }
-                int opaque = 0, wrong = 0, worstRow = -1;
-                double worstShare = 0;
-                for (int y = 0; y < alone.height(); ++y) {
-                    const QRgb* a = reinterpret_cast<const QRgb*>(alone.constScanLine(y));
-                    const QRgb* b = reinterpret_cast<const QRgb*>(grabbed.constScanLine(y));
-                    int rowOpaque = 0, rowWrong = 0;
-                    for (int x = 0; x < alone.width(); ++x) {
-                        if (qAlpha(a[x]) != 255) continue;
-                        ++rowOpaque;
-                        if (std::abs(qRed(a[x]) - qRed(b[x])) > 60 || std::abs(qGreen(a[x]) - qGreen(b[x])) > 60 || std::abs(qBlue(a[x]) - qBlue(b[x])) > 60) ++rowWrong;
-                    }
-                    opaque += rowOpaque;
-                    wrong += rowWrong;
-                    if (rowOpaque > 0 && double(rowWrong) / rowOpaque > worstShare) { worstShare = double(rowWrong) / rowOpaque; worstRow = y; }
-                }
-                if (opaque == 0) out += QStringLiteral(" -- no opaque pixel to compare: ") + what;
-                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
-                else if (worstShare > 0.5) out += QStringLiteral(" -- more than half of the opaque pixels of pixel row %1 of the row are not what the tab shows there (a tail covered): ").arg(worstRow) + what;
-            }
-        }
-    }
-    return out;
-}
-
-/// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
-/// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
-QString markProblem(SettingsOverlay* s) {
-    const QRect view = s->rowsViewport();
-    bool below = false;
-    for (const Row& r : s->currentRows())
-        if (!view.contains(s->rowRect(r.id))) below = true;
-    if (below && !s->moreLiesBelow()) return QStringLiteral("something lies below the view but the scroll mark is not shown");
-    return QString();
-}
-
-/// What a failed fit assertion prints: which of ruling 706's (a) (b) (c) were applied, the viewport, and every row of the tab with its top and bottom in the
-/// viewport's own coordinates (the scroll as it is), so that ci's log carries the real numbers to the director.
-QString fitReport(SettingsOverlay* s, const QString& where) {
-    const int level = s->fitLevel();
-    const QRect view = s->rowsViewport();
-    QString out = where + QStringLiteral(" | applied: ") + (level == 0 ? QStringLiteral("none of (a)(b)(c)(c2)") : level == 1 ? QStringLiteral("(a)") : level == 2 ? QStringLiteral("(a)(b)") : level == 3 ? QStringLiteral("(a)(b)(c)") : QStringLiteral("(a)(b)(c)(c2)")) +
-                  QStringLiteral(" | font px: 28 -> %1, 32 -> %2, 58 -> %3 | viewport height %4, scroll %5 | rows (id top-bottom, lines):")
-                      .arg(s->fontPixels(28)).arg(s->fontPixels(32)).arg(s->fontPixels(58)).arg(view.height()).arg(s->scrollOffset());
-    out += QStringLiteral(" | ink boxes (749): time %1 px compact / %2 px large, date %3 px; policy line pitch of the compact time %4 px |").arg(s->clockTimeBoxHeight(true)).arg(s->clockTimeBoxHeight(false))
-               .arg(s->clockDateBoxHeight()).arg(s->clockDigitsHeight(true));
-    for (const Row& r : s->currentRows()) {
-        const QRect g = s->rowRect(r.id);
-        out += QStringLiteral(" %1 %2-%3 x%4").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top()).arg(s->lineCountOf(r.id));
-        if (r.kind == RowKind::Clock) {
-            const QRect box = s->clockPartRect(r.id, ClockPart::Time), ink = s->clockInkRect(r.id, ClockPart::Time);
-            const QRect dbox = s->clockPartRect(r.id, ClockPart::Date), dink = s->clockInkRect(r.id, ClockPart::Date);
-            out += QStringLiteral(" [time box %1-%2, ink %3-%4").arg(box.top() - view.top()).arg(box.bottom() - view.top()).arg(ink.top() - view.top()).arg(ink.bottom() - view.top());
-            if (!dbox.isNull()) out += QStringLiteral("; date box %1-%2, ink %3-%4").arg(dbox.top() - view.top()).arg(dbox.bottom() - view.top()).arg(dink.top() - view.top()).arg(dink.bottom() - view.top());
-            out += QLatin1Char(']');
-        }
-        out += QLatin1Char(';');
-    }
-    return out;
-}
 
 /// Every byte of every file under `dir` (the data folder), to look for something that must be nowhere.
 QByteArray everythingUnder(const QString& dir) {
@@ -2311,6 +2120,30 @@ private slots:
         QCOMPARE(port.acks, 0);
     }
 
+    // Ruling 690 again, from the other side: with the zone warning alone Windows' time is not on the screen at all (no line, no clock, no button), so the tab is the
+    // same rows with the same texts whether Windows says 15:00, 12:40, another day, or nothing (the golden of it is one scene for that reason). A tab that began to show
+    // Windows' time there would differ between the readings and fail here.
+    void aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays() {
+        const auto tab = [](const std::optional<common::CivilDateTime>& windows) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, windows);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            QStringList lines;
+            for (const Row& r : s->currentRows()) lines << r.id + QLatin1Char('|') + r.label + QLatin1Char('|') + r.value + QLatin1Char('|') + r.hint;
+            return lines;
+        };
+        const QStringList without = tab(std::nullopt);
+        QVERIFY(without.size() > 3);
+        QVERIFY2(!without.join(QLatin1Char('\n')).contains(QStringLiteral("time.windows")), "the zone-only tab has no Windows row");
+        QCOMPARE(tab(wallAt(15, 0)), without);   // three hours off
+        QCOMPARE(tab(wallAt(12, 40)), without);   // minutes off
+        QCOMPARE(tab(common::CivilDateTime{{2025, 10, 10}, 0, 30, 0}), without);   // on the next day
+    }
+
     // ... and the button stays under Unset when Windows' own time is after the build (the wall's time is certainly wrong, Windows' can be taken).
     void anUnsetTimeWithWindowsAfterTheBuildStillOffersWindowsTime() {
         SettingsFixture f;
@@ -3385,233 +3218,6 @@ private slots:
                     QVERIFY2(laid.stats().missing == 0, qPrintable(t));
                     QVERIFY2(laid.stats().families == QSet<QString>{QString::fromLatin1(theme::kUiFamily)}, qPrintable(t + QLatin1Char(' ') + QStringList(laid.stats().families.values()).join(QLatin1Char(','))));
                 }
-    }
-
-    // ---- ruling 691 (the assertions) and 706 (what yields, in order): the question and its answers in view when the tab opens -------------------------
-    // Nine combinations (three window sizes, three text sizes), each with and without the zone warning on top, and with the zone-change question that carries the
-    // line of the time before (the reviewer's M7). A failure prints every row (top and bottom against the viewport) and which of (a) (b) (c) were applied.
-    // The assertions of 691 are not relaxed: where one is red the director has the numbers (706 e).
-
-    // Doubt with ONE time: the question, the date and the time, both answers; at normal and large text the first step as well (not with the zone warning on
-    // top: its step is first below the view, 706 c). The long note under the launcher is not required in view.
-    void aDoubtWithOneTimeShowsTheQuestionTheTimeAndBothAnswersAtEveryWindowAndTextSize_data() { fitData(false); }
-    void aDoubtWithOneTimeShowsTheQuestionTheTimeAndBothAnswersAtEveryWindowAndTextSize() {
-        QFETCH(int, variantIndex);
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        const FitVariant variant = static_cast<FitVariant>(variantIndex);
-        const char* textSize = textSizeName.constData();
-        {
-            const QString where = fitWhere(variant, false, size, textSize);
-            SettingsFixture f;
-            f.startSettings();
-            f.win().resize(size);
-            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
-            FakePort port;
-            port.reading = fitReading(variant, false, true);
-            SettingsOverlay* s = f.openSettings();
-            s->model()->setTimePort(&port);
-            s->setTab(Tab::Time);
-            s->grab();
-            const QString report = fitReport(s, where);
-            QVERIFY2(s->scrollOffset() == 0, qPrintable(report));
-            QVERIFY2(s->focusedRowId() == QStringLiteral("time.no"), qPrintable(report));
-            const QRect view = s->rowsViewport();
-            const QRect q = s->rowRect(QStringLiteral("time.question")), clock = s->rowRect(QStringLiteral("time.clock")), no = s->rowRect(QStringLiteral("time.no")),
-                        yes = s->rowRect(QStringLiteral("time.confirm"));
-            QVERIFY2(!q.isEmpty() && !clock.isEmpty() && !no.isEmpty() && !yes.isEmpty(), qPrintable(report));
-            QVERIFY2(no.top() == yes.top() && no.left() > yes.left() && !no.intersects(yes), qPrintable(report));   // one line, «no» at the right
-            for (const QRect& r : {q, clock, no, yes}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row of the question is not fully in view")));
-            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
-            if (variant != FitVariant::ZoneWarning && QByteArray(textSize) != "x-large")
-                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix"))), qPrintable(report + QStringLiteral(" -- the first step is not fully in view")));
-            // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
-            for (const char* id : {"time.no", "time.confirm", "time.open"}) {
-                s->focusRow(QString::fromLatin1(id));
-                s->grab();
-                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
-            }
-            s->activateRow(QStringLiteral("time.no"));   // «no» scrolls to the last line when it did not fit; the buttons stay reachable
-            s->focusRow(QStringLiteral("time.no"));
-            s->grab();
-            QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), qPrintable(report));
-        }
-    }
-
-    // Two times: the question with the date in its own line, both times with their labels, ALL THREE answers; «كلاهما خاطئ» keeps the default focus and the
-    // opening on it does not scroll the question out. The two «is right» answers stand beside each other (the third below them, or in the same row when 706 b
-    // applied). The assertion that all three answers are in view stays in even where it is red.
-    void theTwoTimesAndAllThreeAnswersAreInViewAtEveryWindowAndTextSize_data() { fitData(true); }
-    void theTwoTimesAndAllThreeAnswersAreInViewAtEveryWindowAndTextSize() {
-        QFETCH(int, variantIndex);
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        QFETCH(bool, sameDay);
-        const FitVariant variant = static_cast<FitVariant>(variantIndex);
-        const char* textSize = textSizeName.constData();
-        {
-            const QString where = fitWhere(variant, true, size, textSize) + (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days"));
-            SettingsFixture f;
-            f.startSettings();
-            f.win().resize(size);
-            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
-            FakePort port;
-            port.reading = fitReading(variant, true, sameDay);
-            SettingsOverlay* s = f.openSettings();
-            s->model()->setTimePort(&port);
-            s->setTab(Tab::Time);
-            s->grab();
-            const QString report = fitReport(s, where);
-            // ruling 691: the tab opens at its top on «كلاهما خاطئ» and does not scroll to it, so the question stays in view
-            QVERIFY2(s->scrollOffset() == 0, qPrintable(report));
-            QVERIFY2(s->focusedRowId() == QStringLiteral("time.no"), qPrintable(report));
-            const QRect view = s->rowsViewport();
-            const QRect q = s->rowRect(QStringLiteral("time.question")), a = s->rowRect(QStringLiteral("time.clock")), b = s->rowRect(QStringLiteral("time.windowsclock")),
-                        ba = s->rowRect(QStringLiteral("time.confirm")), bb = s->rowRect(QStringLiteral("time.windows")), bn = s->rowRect(QStringLiteral("time.no"));
-            QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty() && !bn.isEmpty(), qPrintable(report));
-            QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !ba.intersects(bn) && !bb.intersects(bn) && !a.intersects(ba) && !b.intersects(bb), qPrintable(report));
-            QVERIFY2(ba.top() == bb.top(), qPrintable(report + QStringLiteral(" -- the two «is right» answers are not beside each other")));
-            if (s->fitLevel() >= 2) QVERIFY2(bn.top() == ba.top() && ba.left() > bb.left() && bb.left() > bn.left(), qPrintable(report + QStringLiteral(" -- the one-row form is not right to left")));
-            else QVERIFY2(bn.top() > ba.bottom(), qPrintable(report + QStringLiteral(" -- the third answer is not below them")));
-            QVERIFY2(q.top() < a.top(), qPrintable(report));
-            for (const QRect& r : {q, a, b, ba, bb, bn}) QVERIFY2(view.contains(r), qPrintable(report + QStringLiteral(" -- a row is not fully in view")));
-            if (sameDay) QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.date"))), qPrintable(report + QStringLiteral(" -- the date line is not in view")));
-            QVERIFY2(markProblem(s).isEmpty(), qPrintable(report + QStringLiteral(" -- ") + markProblem(s)));
-            for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
-                s->focusRow(QString::fromLatin1(id));
-                s->grab();
-                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
-            }
-        }
-    }
-
-    // 749: the clock row is as tall as its digits' own line; the ink of «م» and «ص» lies inside the row at every window and text size, for both forms.
-    void theTimeOfEveryClockRowLiesInsideItsRowWithTwoTimes_data() { fitData(true); }
-    void theTimeOfEveryClockRowLiesInsideItsRowWithTwoTimes() {
-        QFETCH(int, variantIndex);
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        QFETCH(bool, sameDay);
-        const FitVariant variant = static_cast<FitVariant>(variantIndex);
-        const QString where = fitWhere(variant, true, size, textSizeName.constData()) + (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days"));
-        // the fit's own readings, and (at the first variant only, so that each cell runs them once) the two forms of the zone question that have no «before» line
-        QVector<time::TimeReading> readings{fitReading(variant, true, sameDay)};
-        if (variant == FitVariant::Plain && sameDay) {
-            readings.push_back(readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallAt(12, 40)));
-            readings.push_back(readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::ZoneChanged, wallAt(12, 40)));
-        }
-        for (const time::TimeReading& reading : readings) {
-            SettingsFixture f;
-            f.startSettings();
-            f.win().resize(size);
-            f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
-            FakePort port;
-            port.reading = reading;
-            SettingsOverlay* s = f.openSettings();
-            s->model()->setTimePort(&port);
-            s->setTab(Tab::Time);
-            s->grab();
-            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
-            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
-        }
-    }
-
-    // 749: the box of the time line and of the date line is the union of what the line can show, no more (a later change cannot grow it back silently). The test
-    // measures that union itself, from the baseline Qt uses (outwards to whole pixels), over 173 whole times (every hour at :00 and :44 and every
-    // minute of one hour, with both letters, and five of the 24-hour form) and every weekday with every month, and compares it with the box the row gives: at least the union, at most 2 px more
-    // (the one antialiasing row on each side).
-    void theBoxOfTheTimeAndDateLinesIsTheInkOfWhatTheyCanShowPlusTwoPixelsAtMost_data() {
-        QTest::addColumn<QSize>("size");
-        QTest::addColumn<QByteArray>("textSizeName");
-        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
-            for (const char* text : {"normal", "large", "x-large"})
-                QTest::newRow(qPrintable(QStringLiteral("%1x%2, text %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(text)))) << size << QByteArray(text);
-    }
-    void theBoxOfTheTimeAndDateLinesIsTheInkOfWhatTheyCanShowPlusTwoPixelsAtMost() {
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        SettingsFixture f;
-        f.startSettings();
-        f.win().resize(size);
-        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
-        FakePort port;
-        port.reading = fitReading(FitVariant::Plain, true, true);
-        SettingsOverlay* s = f.openSettings();
-        s->model()->setTimePort(&port);
-        s->setTab(Tab::Time);
-        s->grab();
-        const kit::Look look(&f.rt->host().theme, f.win().size());
-        struct Union {
-            int above = 0, below = 0;
-            void take(const QString& sample, int px) {
-                // a canvas as wide as the line needs (the advance and room for the insets); the longest date is measured, so it is never cut to fit
-                const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(sample))) + 4 * px;
-                const text::LaidText t = text::layoutText(sample, text::uiStyle(px), width, 1);
-                const QRect ink = text::rasterInk(t, 0, px);
-                if (ink.isNull()) return;
-                const double baseline = t.geometry().baseline();
-                above = std::max(above, static_cast<int>(std::ceil(baseline - ink.top())));
-                below = std::max(below, static_cast<int>(std::ceil(ink.bottom() + 1 - baseline)));
-            }
-        };
-        const QString am = str(Str::TimeAm), pm = str(Str::TimePm);
-        for (const bool compact : {true, false}) {
-            const int px = look.textPx(compact ? 58 : 88);
-            Union u;
-            auto both = [&](const QString& clock) {
-                u.take(text::ltrIsolate(text::toArabicIndic(clock)) + QLatin1Char(' ') + am, px);
-                u.take(text::ltrIsolate(text::toArabicIndic(clock)) + QLatin1Char(' ') + pm, px);
-            };
-            for (int hour = 1; hour <= 12; ++hour) {   // the 12-hour form, both letters: every hour at :00 and at :44 ...
-                both(QStringLiteral("%1:00").arg(hour));
-                both(QStringLiteral("%1:44").arg(hour));
-            }
-            for (int minute = 0; minute < 60; ++minute) both(QStringLiteral("12:%1").arg(minute, 2, 10, QLatin1Char('0')));   // ... and every minute of one hour
-            for (const char* clock : {"00:00", "09:59", "12:30", "17:45", "23:59"})   // the 24-hour form: a few
-                u.take(text::ltrIsolate(text::toArabicIndic(QString::fromLatin1(clock))), px);
-            const int inkHeight = u.above + u.below;
-            const int box = s->clockTimeBoxHeight(compact);
-            const QString why = QStringLiteral("time line, %1: box %2 px, ink of the times it can show %3 px (above the baseline %4, below %5)").arg(compact ? "compact" : "large").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
-            QVERIFY2(box >= inkHeight, qPrintable(why + QStringLiteral(": the box is smaller than the ink")));
-            QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
-        }
-        {
-            const int px = look.textPx(34);
-            Union u;
-            for (int weekday = 0; weekday < 7; ++weekday)
-                for (int month = 1; month <= 12; ++month) u.take(weekdayName(weekday) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("28")) + QStringLiteral(" ") + monthName(month) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("2025")), px);
-            u.take(text::toArabicIndic(QStringLiteral("0123456789")), px);
-            const int inkHeight = u.above + u.below;
-            const int box = s->clockDateBoxHeight();
-            const QString why = QStringLiteral("date line: box %1 px, ink of every date it can show %2 px (above the baseline %3, below %4)").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
-            QVERIFY2(box >= inkHeight, qPrintable(why + QStringLiteral(": the box is smaller than the ink")));
-            QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
-        }
-    }
-
-    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime_data() { fitData(false); }
-    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime() {
-        QFETCH(int, variantIndex);
-        QFETCH(QSize, size);
-        QFETCH(QByteArray, textSizeName);
-        const FitVariant variant = static_cast<FitVariant>(variantIndex);
-        const QString where = fitWhere(variant, false, size, textSizeName.constData());
-        QVector<time::TimeReading> readings{fitReading(variant, false, true)};
-        if (variant == FitVariant::Plain) readings.push_back(readingOf(wallAt(12, 0), 0, time::TimeQuestion::None));   // a trusted time: the one big clock (88 px)
-        for (const time::TimeReading& reading : readings) {
-            SettingsFixture f;
-            f.startSettings();
-            f.win().resize(size);
-            f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
-            FakePort port;
-            port.reading = reading;
-            SettingsOverlay* s = f.openSettings();
-            s->model()->setTimePort(&port);
-            s->setTab(Tab::Time);
-            s->grab();
-            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
-            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
-        }
     }
 
     // 706: what yields is chosen in rows, level by level, and only where it applies: the one-row form only for two times, the one-line zone name only while a

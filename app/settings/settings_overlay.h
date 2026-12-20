@@ -71,6 +71,23 @@ public:
     /// That part of the row drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has in the tab, on a transparent image of the size of the
     /// row's rectangle (its top left is rowRect(rowId).topLeft()).
     QImage clockPartImage(const QString& rowId, ClockPart part) const;
+    /// Every row of the tab as it is laid out now, in ONE pass (the fit level is worked out once): the tests of the fit read many rows per cell and the single-row
+    /// accessors each lay the tab out again. `lines` is as lineCountOf().
+    struct RowReport {
+        QString id;
+        RowKind kind = RowKind::Info;
+        QRect rect;
+        int lines = 1;
+    };
+    QVector<RowReport> rowReports() const;
+    /// One Clock row in one pass: its rectangle, the box and the ink of each of its three lines (indexed by ClockPart; null where the line is not there), and its time drawn alone.
+    struct ClockReport {
+        QRect row;
+        QRect box[3];
+        QRect ink[3];
+        QImage timeAlone;
+    };
+    ClockReport clockReport(const QString& rowId) const;
     /// The gap a Clock row keeps between its lines (the caption, the date, the time) and under the time.
     int clockGap() const;
 
@@ -111,6 +128,14 @@ private:
         QVector<RowGeom> rows;
         int contentHeight = 0;
     };
+    /// The rows and their layout as they are now, with the fit level worked out once (a caller that needs both calls this, not currentRows() and computeLayout()).
+    struct View {
+        QVector<Row> rows;
+        Layout l;
+    };
+    View currentView(const kit::Look& look) const;
+    /// The rows of the tab at a given fit level, with the stepper that is being dragged showing its pending value.
+    QVector<Row> rowsAt(int level) const;
     /// `fit` is the level of the time tab's form (fitLevel()); -1 = the one that fits now.
     Layout computeLayout(const QVector<Row>& rows, const kit::Look& look, int fit = -1) const;
     /// True when what ruling 691 puts in view (the rows marked `essential`) lies inside the viewport of `l`.

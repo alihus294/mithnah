@@ -161,8 +161,9 @@ private slots:
         const QVector<Scene> scenes = {
             {"settings-time-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::Confirm, at(9, 12, 40))},
             {"settings-time-two-days", reading(at(9, 23, 50), kDoubt, time::TimeQuestion::Confirm, at(10, 0, 30))},
+            // the zone warning alone shows the same tab whatever Windows' time says (ruling 690: no Windows line, no button), so there is one scene of it, not one per
+            // Windows time (test_settings_ui: aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays)
             {"settings-time-zone", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None)},
-            {"settings-time-zone-windows", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, at(9, 15, 0))},
             {"settings-time-zonechanged", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, std::nullopt, at(9, 9, 0))},
             {"settings-time-zonechanged-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40), at(9, 9, 0))},
             // rulings 675-677: no line about the time before the change (after a restart, or when Windows' UTC moved): the same question without it

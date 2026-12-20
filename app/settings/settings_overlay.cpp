@@ -276,8 +276,9 @@ int SettingsOverlay::clockGap() const { return clockGapOf(kit::Look(&host_.theme
 
 QRect SettingsOverlay::clockPartRect(const QString& rowId, ClockPart part) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         if (row.id != rowId || row.kind != RowKind::Clock) continue;
@@ -304,8 +305,9 @@ QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, co
 
 QImage SettingsOverlay::clockPartImage(const QString& rowId, ClockPart part) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         if (row.id != rowId || row.kind != RowKind::Clock) continue;
@@ -314,29 +316,78 @@ QImage SettingsOverlay::clockPartImage(const QString& rowId, ClockPart part) con
     return QImage();
 }
 
+namespace {
+/// The bounding box of the pixels of `img` that are not transparent, in the coordinates of the row (the image has `margin` rows of room round it); null for none.
+QRect inkBoundsOf(const QImage& img, int margin, const QPoint& rowTopLeft) {
+    int top = img.height(), bottom = -1, left = img.width(), right = -1;
+    for (int y = 0; y < img.height(); ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            if (qAlpha(line[x]) == 0) continue;
+            top = std::min(top, y);
+            bottom = std::max(bottom, y);
+            left = std::min(left, x);
+            right = std::max(right, x);
+        }
+    }
+    if (bottom < 0) return QRect();
+    return QRect(QPoint(left - margin, top - margin), QPoint(right - margin, bottom - margin)).translated(rowTopLeft);
+}
+}  // namespace
+
+QVector<SettingsOverlay::RowReport> SettingsOverlay::rowReports() const {
+    QVector<RowReport> out;
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    for (const RowGeom& g : view.l.rows) {
+        const Row& r = view.rows[g.index];
+        RowReport rep;
+        rep.id = r.id;
+        rep.kind = r.kind;
+        rep.rect = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
+        if (r.kind == RowKind::Info && r.label.isEmpty()) {
+            const int textW = view.l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
+            rep.lines = std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+        }
+        out.push_back(rep);
+    }
+    return out;
+}
+
+SettingsOverlay::ClockReport SettingsOverlay::clockReport(const QString& rowId) const {
+    ClockReport out;
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    for (const RowGeom& g : view.l.rows) {
+        const Row& row = view.rows[g.index];
+        if (row.id != rowId || row.kind != RowKind::Clock) continue;
+        out.row = g.rect.translated(view.l.viewport.left(), view.l.viewport.top() - scroll_);
+        const ClockGeom geom = clockGeom(row, out.row, look);
+        const int margin = kit::linePitch(look, clockTimeSize(row.compact));
+        const ClockPart parts[] = {ClockPart::Caption, ClockPart::Date, ClockPart::Time};
+        const QRect boxes[] = {geom.caption, geom.date, geom.time};
+        for (int i = 0; i < 3; ++i) {
+            out.box[i] = boxes[i];
+            if (boxes[i].isNull()) continue;
+            out.ink[i] = inkBoundsOf(clockPartOnImage(row, parts[i], out.row, look, margin), margin, out.row.topLeft());
+        }
+        out.timeAlone = clockPartOnImage(row, ClockPart::Time, out.row, look, 0);
+        break;
+    }
+    return out;
+}
+
 QRect SettingsOverlay::clockInkRect(const QString& rowId, ClockPart part) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         if (row.id != rowId || row.kind != RowKind::Clock) continue;
         const int margin = kit::linePitch(look, clockTimeSize(row.compact));
         const QRect rowRect = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
-        const QImage img = clockPartOnImage(row, part, rowRect, look, margin);
-        int top = img.height(), bottom = -1, left = img.width(), right = -1;
-        for (int y = 0; y < img.height(); ++y) {
-            const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
-            for (int x = 0; x < img.width(); ++x) {
-                if (qAlpha(line[x]) == 0) continue;
-                top = std::min(top, y);
-                bottom = std::max(bottom, y);
-                left = std::min(left, x);
-                right = std::max(right, x);
-            }
-        }
-        if (bottom < 0) return QRect();
-        return QRect(QPoint(left - margin, top - margin), QPoint(right - margin, bottom - margin)).translated(rowRect.topLeft());
+        return inkBoundsOf(clockPartOnImage(row, part, rowRect, look, margin), margin, rowRect.topLeft());
     }
     return QRect();
 }
@@ -354,8 +405,9 @@ void SettingsOverlay::endPhoneQuestion() {
 
 int SettingsOverlay::lineCountOf(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows) {
         const Row& r = rows[g.index];
         if (r.id != rowId) continue;
@@ -393,13 +445,25 @@ QString SettingsOverlay::hintFor(const Row& row, int width, const kit::Look& loo
 bool SettingsOverlay::moreLiesBelow() const {
     if (!open_) return false;
     const kit::Look look(&host_.theme, window()->size());
-    const Layout l = computeLayout(currentRows(), look);
-    return moreLiesBelow(l);   // the very condition paintEvent draws the scroll mark by
+    return moreLiesBelow(currentView(look).l);   // the very condition paintEvent draws the scroll mark by
 }
 
-QVector<Row> SettingsOverlay::currentRows() const {
-    if (!open_) return {};
-    QVector<Row> rows = model_.rows(tab_, fitLevel());
+QVector<Row> SettingsOverlay::currentRows() const { return open_ ? rowsAt(fitLevel()) : QVector<Row>(); }
+
+SettingsOverlay::View SettingsOverlay::currentView(const kit::Look& look) const {
+    View v;
+    if (!open_) {
+        v.l = computeLayout(v.rows, look, 0);
+        return v;
+    }
+    const int level = fitLevel();   // once: fitLevel() lays the whole tab out up to five times
+    v.rows = rowsAt(level);
+    v.l = computeLayout(v.rows, look, level);
+    return v;
+}
+
+QVector<Row> SettingsOverlay::rowsAt(int level) const {
+    QVector<Row> rows = model_.rows(tab_, level);
     if (!pendingId_.isEmpty()) {
         for (Row& r : rows) {
             if (r.id == pendingId_ && r.kind == RowKind::Stepper) {
@@ -449,13 +513,14 @@ bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::
 
 bool SettingsOverlay::scrolledToAnswer() {
     if (!open_) return false;
-    const QVector<Row> rows = currentRows();
+    const kit::Look look(&host_.theme, window()->size());
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
     bool answers = false;
     for (const Row& r : rows)
         if (r.id == focusId_ && r.answersTime) answers = true;
     if (!answers) return false;
-    const kit::Look look(&host_.theme, window()->size());
-    const Layout l = computeLayout(rows, look);
+    const Layout& l = view.l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     const int before = scroll_;
     ensureFocusVisible(l, rows);
@@ -985,8 +1050,9 @@ SettingsOverlay::Layout SettingsOverlay::computeLayout(const QVector<Row>& rows,
 
 QRect SettingsOverlay::rowRect(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     for (const RowGeom& g : l.rows)
         if (rows[g.index].id == rowId) return g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
     return QRect();
@@ -994,7 +1060,7 @@ QRect SettingsOverlay::rowRect(const QString& rowId) const {
 
 QRect SettingsOverlay::rowsViewport() const {
     const kit::Look look(&host_.theme, window()->size());
-    return computeLayout(currentRows(), look).viewport;
+    return currentView(look).l.viewport;
 }
 
 void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); }
@@ -1015,9 +1081,10 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.fillRect(rect(), look.pal.bgBase);
     if (!open_) return;  // the PIN panel (a child widget) paints the rest
-    const QVector<Row> rows = currentRows();
+    const View view = currentView(look);   // the fit level once: it lays the tab out up to five times
+    const QVector<Row>& rows = view.rows;
     ensureFocus(rows);
-    Layout l = computeLayout(rows, look);
+    Layout l = view.l;
     // The list scrolls to the focused control when the focus MOVES; a focus that was only given (a tab that has just opened on its default answer, a screen that
     // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
     if (focusId_ != focusSeen_) {
@@ -1126,8 +1193,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 void SettingsOverlay::mousePressEvent(QMouseEvent* e) {
     if (!open_) return;
     const kit::Look look(&host_.theme, window()->size());
-    const QVector<Row> rows = currentRows();
-    const Layout l = computeLayout(rows, look);
+    const View view = currentView(look);
+    const QVector<Row>& rows = view.rows;
+    const Layout& l = view.l;
     if (l.close.contains(e->pos())) {
         emit closeRequested();
         return;
@@ -1164,7 +1232,7 @@ void SettingsOverlay::wheelEvent(QWheelEvent* e) {
     if (!open_) return;
     scroll_ -= e->angleDelta().y() / 2;
     const kit::Look look(&host_.theme, window()->size());
-    const Layout l = computeLayout(currentRows(), look);
+    const Layout l = currentView(look).l;
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     update();
     e->accept();
