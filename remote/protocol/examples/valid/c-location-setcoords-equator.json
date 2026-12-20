@@ -1,0 +1,14 @@
+{
+  "description": "A point on the equator is fine: only the exact point (0, 0) is refused (ruling 442, X2).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 0,
+      "lng": 36.8219,
+      "source": "manual"
+    }
+  }
+}

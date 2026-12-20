@@ -1,5 +1,5 @@
 {
-  "description": "suppressed is only for differences of 2 minutes or more; smaller ones are ignored.",
+  "description": "The wall's time is in doubt and a proposal was declined a minute ago: a phone time within 2 minutes is suppressed like any other, so suppressed with a small offset is valid (ruling 544).",
   "direction": "server",
   "message": {
     "v": 1,
@@ -10,11 +10,5 @@
       "offsetMs": 30000,
       "outcome": "suppressed"
     }
-  },
-  "expect": [
-    {
-      "keyword": "anyOf",
-      "instancePath": "/payload/offsetMs"
-    }
-  ]
+  }
 }

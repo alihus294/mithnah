@@ -48,10 +48,22 @@
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
+  /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
+  function fillLines(el, text) {
+    var lines = String(text).split('\n');
+    if (lines.length === 1) { el.textContent = text; return; }
+    el.textContent = '';
+    for (var i = 0; i < lines.length; i++) {
+      var d = document.createElement('div');
+      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted';
+      d.textContent = lines[i];
+      el.appendChild(d);
+    }
+  }
   function toast(text, isErr) {
     var t = $('toast');
     toastHeld = false;
-    t.textContent = text;
+    fillLines(t, text);
     t.className = 'toast show' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
@@ -83,7 +95,7 @@
 
   function pairStatus(text, isErr) {
     var s = $('pair-status');
-    s.textContent = text;
+    fillLines(s, text);
     s.className = 'status' + (isErr ? ' err' : '');
   }
 
@@ -272,6 +284,11 @@
     var p = m.payload;
     var t = p.messageAr || 'حدث خطأ';
     if (p.code === 'rate_limited' && p.retryAfterSec) t += ' (' + C.formatRetry(p.retryAfterSec) + ')';
+    // UX-C11: a message that says "call support" also says whom (the contact the wall's settings hold, from the dashboard)
+    if (C.pointsToSupport(p.code)) {
+      var who = C.supportLine(data.dashboard ? data.dashboard.supportContact : undefined);
+      if (who) t += '\n' + who;
+    }
     return t;
   }
 
@@ -393,6 +410,8 @@
 
   function onPairError(p) {
     var t = p.messageAr || 'تعذّر الربط';
+    // Before pairing is done there is no dashboard, so no contact: a message that says to call support gets only the card's line (ruling 558, P2)
+    if (C.pointsToSupport(p.code)) t += '\n' + C.supportLine(undefined);
     if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
       t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
     }
@@ -688,7 +707,8 @@
   var annDirty = false;
 
   function updateAnnCount() {
-    $('ann-count').textContent = C.toArabicDigits(C.codePointLength($('ann-text').value)) + ' / ' + C.toArabicDigits(240);
+    // UTF-16 units, as the wall counts them (ruling 442, X1): an emoji is two, so 240 of them would be refused
+    $('ann-count').textContent = C.toArabicDigits(C.utf16Length($('ann-text').value)) + ' / ' + C.toArabicDigits(C.ANNOUNCEMENT_MAX_UNITS);
   }
 
   function renderSettings() {
@@ -699,6 +719,7 @@
     $('set-method').textContent = d.method.nameAr;
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
+    $('set-support').textContent = d.supportContact ? C.supportContactText(d.supportContact) : 'لم يُكتب بعد';
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;
@@ -717,7 +738,7 @@
   $('ann-text').addEventListener('input', function () {
     annDirty = true;
     var t = $('ann-text');
-    if (C.codePointLength(t.value) > 240) t.value = C.clipCodePoints(t.value, 240);
+    if (C.utf16Length(t.value) > C.ANNOUNCEMENT_MAX_UNITS) t.value = C.clipUtf16(t.value, C.ANNOUNCEMENT_MAX_UNITS);
     updateAnnCount();
   });
   $('ann-enabled').addEventListener('change', function () { annDirty = true; });
@@ -942,6 +963,7 @@
     var lng = parseCoord($('coord-lng').value);
     if (!isFinite(lat) || lat < -90 || lat > 90) { toast('خط العرض يجب أن يكون بين -٩٠ و ٩٠', true); return; }
     if (!isFinite(lng) || lng < -180 || lng > 180) { toast('خط الطول يجب أن يكون بين -١٨٠ و ١٨٠', true); return; }
+    if (!C.isProposablePoint(lat, lng)) { toast('خط العرض وخط الطول لا يكونان صفراً معاً. اكتب موقع المسجد', true); return; }
     var p = { lat: lat, lng: lng, source: 'manual' };
     var nm = C.sanitizeWallText($('coord-name').value);
     if (nm && C.hasLetterOrDigit(nm)) p.nameAr = C.clipCodePoints(nm, 60);

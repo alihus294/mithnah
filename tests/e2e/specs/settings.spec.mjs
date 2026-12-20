@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock, toArabic } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, toArabic, expectGroupsLeftToRight } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -12,13 +12,54 @@ test('announcement: edit and save, text is cleaned and trimmed, and the wall sto
   await expect(page.locator('#ann-text')).toHaveValue('صلاة الجماعة بعد المغرب بعشر دقائق');
 });
 
-test('announcement: the counter and the 240 limit count code points', async ({ page, wall }) => {
+// X1 (ruling 442): the wall stores 240 UTF-16 units, an emoji is two of them; the page counts and clips the way the wall does
+// (remote/protocol/vectors.json; tests/e2e/unit/core.test.mjs holds the same numbers without a browser).
+test('announcement: the counter and the 240 limit count UTF-16 units, as the wall does', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await tab(page, 'set');
   await page.locator('#ann-text').fill('ا'.repeat(250));
   await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
   await page.locator('#ann-text').fill('👍'.repeat(100) + 'ب');
-  await expect(page.locator('#ann-count')).toHaveText('١٠١ / ٢٤٠');
+  await expect(page.locator('#ann-count')).toHaveText('٢٠١ / ٢٤٠');
+  await page.locator('#ann-text').fill('👍'.repeat(150));
+  await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
+  expect(await page.locator('#ann-text').evaluate((el) => el.value.length)).toBe(240);
+  await page.locator('#ann-text').fill('a' + '👍'.repeat(120));   // 241 units: the half pair at the end is dropped, not left
+  await expect(page.locator('#ann-count')).toHaveText('٢٣٩ / ٢٤٠');
+});
+
+test('announcement: a text of exactly 240 units with emoji is saved by the wall', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  const text = 'a' + '👍'.repeat(119) + 'b';
+  await page.locator('#ann-text').fill(text);
+  await expect(page.locator('#ann-count')).toHaveText('٢٤٠ / ٢٤٠');
+  await page.click('#ann-save');
+  await expect(page.locator('#toast')).toContainText('تم حفظ نص الإعلان');
+  await expect.poll(async () => (await wall.state()).announcement.text).toBe(text);
+});
+
+// UX-C11 (ruling 414 Q4b, 442): "call support" on the phone says whom, from the wall's settings; with none written it says that, truthfully.
+test('an internal error that says to call support names the contact the wall holds, or says none is written', async ({ page, wall }) => {
+  test.skip(wall.kind !== 'mock', 'needs the mock wall to force the fault');
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  await expect(page.locator('#set-support')).toHaveText('لم يُكتب بعد');
+  await page.locator('#ann-text').fill('إعلان');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
+  await expect(page.locator('#toast.err')).toContainText('اتصل بمن ثبّت جهاز الشاشة.');                  // ruling 559, line 1: the card's sentence
+  await expect(page.locator('#toast.err .muted')).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
+  await settle(page);
+  wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
+  await expect(page.locator('#set-support')).toContainText('أبو أحمد ');
+  await expect(page.locator('#set-support')).toContainText('٠٥٥٥١٢٣٤٥٦');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+  await expect(page.locator('#toast.err')).toContainText('٠٥٥٥١٢٣٤٥٦');
+  await expect(page.locator('#toast.err')).not.toContainText('لم يُكتب');
 });
 
 test('announcement: a draft is not overwritten by a wall push, and clearing needs two taps', async ({ page, wall }) => {
@@ -155,6 +196,28 @@ test('city search: no result message and the search is not sent for an empty que
   await expect(page.locator('#city-empty')).toBeVisible();
 });
 
+// X2 (ruling 442): (0, 0) is never a mosque; the page does not send it (the schema would refuse it, and so would the real wall).
+test('manual coordinates: the point (0, 0) is not sent, a point on the equator is', async ({ page, wall }) => {
+  await pairedPage(page, wall);
+  await setBase(page);
+  const sent = () => (wall.kind === 'mock' ? wall.mock.commands.filter((c) => c.type === 'location.setCoords').length : 0);
+  await page.locator('#coords-box summary').click();
+  await page.fill('#coord-lat', '0');
+  await page.fill('#coord-lng', '٠');
+  await page.click('#coord-save');
+  await expect(page.locator('#toast.err')).toContainText('صفراً');
+  expect(sent()).toBe(0);
+  // (0, 36.8219) is on the equator and about 3,000 km from the base city, so the wall asks the 50 km question first (#far-box) and, after the
+  // operator's yes, asks at the screen (#wall-box). Both prove that only the exact point (0, 0) was refused.
+  await page.fill('#coord-lng', '36.8219');
+  await page.click('#coord-save');
+  await expect(page.locator('#far-box')).toBeVisible();
+  await settle(page);
+  await page.click('#far-yes');
+  await expect(page.locator('#wall-box')).toBeVisible();
+  if (wall.kind === 'mock') expect(sent()).toBe(2);   // the question, then the confirmed send
+});
+
 test('manual coordinates: Arabic digits accepted, range checked on the page, far move asks first', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await setBase(page);
@@ -289,3 +352,28 @@ test('settings info rows and refresh button', async ({ page, wall }) => {
   await page.click('#btn-refresh');
   await expect(page.locator('#toast')).toContainText('تم التحديث');
 });
+
+// B1 of the review of step 1: a support number typed with spaces or dashes read its groups right to left (`055 123 4567` showed as `4567 123 055`): the digits are
+// Eastern Arabic, bidi class AN, and inside an LTR isolate the groups still ran right to left. The proof is the VISUAL order, measured on the rendered glyphs
+// (Range.getClientRects per group), in the toast line and in the settings row, with a name around the number too. Red before the fix.
+for (const [name, contact, groups] of [
+  ['spaced', '055 123 4567', ['055', '123', '4567']],
+  ['dashed', '055-123-4567', ['055', '123', '4567']],
+  ['international', '+966 55 123 4567', ['966', '55', '123', '4567']],
+  ['a name and a number', 'Office 055 123 4567', ['055', '123', '4567']],
+]) {
+  test(`B1: a support number keeps its groups in reading order, in the toast and in the settings row (${name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    wall.mock.setDashboard({ supportContact: contact });
+    const shown = groups.map(toArabic);
+    await expect(page.locator('#set-support')).toContainText(shown[0]);
+    await expectGroupsLeftToRight(page, '#set-support', shown);
+    await page.locator('#ann-text').fill('إعلان');
+    wall.mock.internalNext = true;
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
+    await expectGroupsLeftToRight(page, '#toast.err', shown);
+  });
+}

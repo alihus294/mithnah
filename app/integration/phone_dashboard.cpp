@@ -195,7 +195,9 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
                                                  {QStringLiteral("lng"), c.location.lng},
                                                  {QStringLiteral("cityId"), in.cityId ? QJsonValue(*in.cityId) : QJsonValue(QJsonValue::Null)}}},
         {QStringLiteral("method"), QJsonObject{{QStringLiteral("id"), c.method}, {QStringLiteral("nameAr"), remote::wireText(settings::methodNameAr(c.method), 80)}}},
-        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}}};
+        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}},
+        // Who to call, as the wall's settings hold it (UX-C11): the phone shows it where a message says to call support. Empty: none registered.
+        {QStringLiteral("supportContact"), remote::wireText(c.supportContact.trimmed(), 200)}};
 }
 
 std::optional<remote::HijriMonth> correctionMonth(const DashboardInputs& in) { return monthOf(Day(in)); }

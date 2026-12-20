@@ -69,7 +69,6 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
     common::Result<time::Zone> zone = time::loadZone(options.contentDir + QStringLiteral("/tz"), QStringLiteral("Asia/Baghdad"));
     if (!zone.ok()) return fail(QStringLiteral("zone"), zone.error().message);
     std::unique_ptr<FakeWall> w(new FakeWall(std::move(zone).value()));
-    w->steady_.start();
 
     common::Result<content::PackReader> pack =
         options.packPath.isEmpty() ? content::PackReader::fromBytes(builtInPack()) : content::PackReader::openFile(options.packPath);
@@ -109,7 +108,7 @@ std::unique_ptr<FakeWall> FakeWall::create(const WallOptions& options, QString& 
 
     remote::RemoteOptions remoteOptions = options.remote;
     FakeWall* self = w.get();
-    remoteOptions.monotonicMs = [self] { return self->steady_.elapsed() + self->steadyShiftMs_; };
+    remoteOptions.monotonicMs = [self] { return self->clock_.monotonicMs(); };   // the clock core/time's timers run on, so both agree to the millisecond (ruling 554)
     remoteOptions.checkOutgoing = true;
     const remote::RemoteDeps deps{*w->state_, *w->devices_, *w->config_, w->library_, *w->cities_, *w->time_, *self, security::systemRandom()};
     w->server_ = std::make_unique<remote::RemoteServer>(deps, remoteOptions);
@@ -122,7 +121,12 @@ FakeWall::~FakeWall() { server_.reset(); }
 
 void FakeWall::advance(qint64 ms) {
     clock_.advance(ms);
-    steadyShiftMs_ += ms;
+    server_->tick();
+    server_->refreshDashboard();
+}
+
+void FakeWall::advanceOsClock(qint64 ms) {
+    clock_.shiftOsOnly(ms);
     server_->tick();
     server_->refreshDashboard();
 }
@@ -206,6 +210,7 @@ QJsonObject FakeWall::dashboard() const {
                                                      {QStringLiteral("cityId"), isCity ? QJsonValue(city->id) : QJsonValue(QJsonValue::Null)}});
     d.insert(QStringLiteral("method"), QJsonObject{{QStringLiteral("id"), c.method}, {QStringLiteral("nameAr"), QStringLiteral("الجعفري")}});
     d.insert(QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}});
+    d.insert(QStringLiteral("supportContact"), remote::wireText(c.supportContact.trimmed(), 200));
     return d;
 }
 

@@ -726,6 +726,12 @@
             "enabled"
           ]
         },
+        "supportContact": {
+          "type": "string",
+          "$ref": "#/$defs/WallTextOrEmpty",
+          "maxLength": 200,
+          "description": "Who to call, as the operator wrote it in the wall's settings (core/config supportContact, at most 200 UTF-16 units): a number or a name, or the empty string when none is registered. The phone page shows it where a message says to call support (UX-C11, ruling 414 Q4b, README 4.2)."
+        },
         "connection": {
           "type": "object",
           "additionalProperties": false,
@@ -755,6 +761,7 @@
         "location",
         "method",
         "announcement",
+        "supportContact",
         "connection"
       ]
     },
@@ -1069,7 +1076,8 @@
         "text": {
           "type": "string",
           "$ref": "#/$defs/WallTextOrEmpty",
-          "maxLength": 240
+          "maxLength": 240,
+          "$comment": "Annotation only; no validator enforces it (ruling 558, P1). maxLength counts code points and stays the outer bound: a string of 240 UTF-16 units never has more than 240 code points. The bound of the wall itself is 240 UTF-16 units (core/config kMaxAnnouncement), so a text of emoji can pass this schema and be refused by the server as invalid_payload with field text. The rows that pin it are in remote/protocol/vectors.json, section announcement: 'a, 119 emoji, b: 240 UTF-16 units but 121 code points' (accepted), 'two letters and 119 emoji: exactly 240 units' (accepted), 'a and 120 emoji: 241 units, 121 code points; the schema accepts, the wall refuses', 'two letters and 120 emoji: 242 units' and 'a and 239 emoji: 479 units, 240 code points (the old test row)' (refused by the wall). The phone page counts and clips in UTF-16 units (README 2.1)."
         },
         "enabled": {
           "type": "boolean"
@@ -1181,7 +1189,27 @@
         "lat",
         "lng",
         "source"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "lat": {
+            "const": 0
+          }
+        },
+        "required": [
+          "lat"
+        ]
+      },
+      "then": {
+        "properties": {
+          "lng": {
+            "not": {
+              "const": 0
+            }
+          }
+        }
+      },
+      "description": "(0, 0) is refused (ruling 442, X2): the wall never keeps it as a mosque (core/config validLatLng), so a phone may not propose it and the operator is never asked. The error names the field lng."
     },
     "ClientPayload.time.sync": {
       "type": "object",
@@ -1549,7 +1577,7 @@
             "wall_confirm",
             "suppressed"
           ],
-          "description": "ignored: |offsetMs| < 120000, nothing changes. wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3). Never 'applied': time.sync never changes the clock by itself (ruling 12). suppressed: a proposal was declined or timed out in the last 10 min, so the panel is not shown again (README 4.3)."
+          "description": "ignored: |offsetMs| < 120000, nothing changes (the only outcome that needs the offset to be small; the wall's time is then not in doubt). wall_confirm: the wall now shows the proposed date and time and waits for a key press at the wall (README 4.3); it is allowed for any offset, because in Doubt a phone time that agrees within 2 minutes asks too (the panel then asks whether the time shown is right, ruling 544). Never 'applied': time.sync never changes the clock by itself (ruling 12). suppressed: a proposal was declined or timed out a short while ago (10 min, 1 min when the wall's time was not trusted), so the panel is not shown again (README 4.3); any offset, for the same reason. The schema cannot see the wall's state: README 4.3 carries the rule that decides between ignored and wall_confirm under 2 minutes, and a server test pins it."
         }
       },
       "required": [
@@ -1574,36 +1602,6 @@
                 "type": "integer",
                 "exclusiveMinimum": -120000,
                 "exclusiveMaximum": 120000
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "outcome": {
-                "enum": [
-                  "wall_confirm",
-                  "suppressed"
-                ]
-              }
-            },
-            "required": [
-              "outcome"
-            ]
-          },
-          "then": {
-            "properties": {
-              "offsetMs": {
-                "type": "integer",
-                "anyOf": [
-                  {
-                    "maximum": -120000
-                  },
-                  {
-                    "minimum": 120000
-                  }
-                ]
               }
             }
           }
