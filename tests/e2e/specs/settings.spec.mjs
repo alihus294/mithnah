@@ -495,12 +495,17 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
-// A long press on the number, once, by hand through the engine's own touch events (the result is written in the commit that added this).
-test('UX-C12 (596): a long press on the number leaves the error up', async ({ page, wall }) => {
+// A long press on the number, through Chromium's own touch events (CDP: the other engine has no such session, so the test is skipped there). What it PROVES: a press and release
+// on the contact line (a touch that ends in a click) does not hide the error, and the line is selectable text (user-select: text). What it does NOT prove: that a phone starts a
+// selection with its handles from a long press; the emulation starts none. That stays a manual check on a real phone, listed in the release's manual list.
+test('UX-C12 (596): a long press on the number leaves the error up, and the line is selectable text', async ({ page, wall, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Input.dispatchTouchEvent is a Chromium DevTools command');
   requireMock(test);
   await phoneView(page, PHONE_VIEWS[0]);
   await internalToastWith(page, wall, '055 123 4567');
-  const box = await page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' }).boundingBox();
+  const line = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
+  expect(await line.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
+  const box = await line.boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -508,7 +513,6 @@ test('UX-C12 (596): a long press on the number leaves the error up', async ({ pa
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(500);
   await expect(page.locator('#toast.err.show')).toBeVisible();
-  console.log('long press selection: "' + await page.evaluate(() => window.getSelection().toString()) + '"');
 });
 
 // What happens when the reading time ends under an open selection: the error stays up while the number is selected, and goes when the selection is cleared.
