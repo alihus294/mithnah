@@ -109,7 +109,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .item:active { background: #eef3ef; }
 .item__t { font-weight: 700; }
-.toast, .support, #set-support, .item__t { overflow-wrap: anywhere; }   /* F2: the operator's own text (the support contact, a deck or city title) may hold one long unbroken word: it breaks inside the word, not past the border */
+.toast, .support, #set-support, .item__t { overflow-wrap: break-word; overflow-wrap: anywhere; }   /* F2: the operator's own text (the support contact, a deck or city title) may hold one long unbroken word: it breaks inside the word, not past the border */
 .item__s { color: var(--muted); font-size: 0.85rem; }
 .item.armed { background: #fbe9d0; box-shadow: inset 4px 0 0 var(--gold); }   /* UX-C2: a result that waits for its second tap */
 .item__ask { margin-top: 4px; font-weight: 700; color: #6b3d00; }
@@ -126,7 +126,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .wait { margin-top: 12px; padding: 12px; border: 2px solid var(--amber, #b7791f); border-radius: 12px; background: #fff7e0; font-weight: 700; }
 .far { margin-top: 12px; padding: 12px; border: 2px solid var(--red); border-radius: 12px; background: #fdecec; font-weight: 700; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.kv span:last-child { font-weight: 700; text-align: end; overflow-wrap: anywhere; }
+.kv span:last-child { font-weight: 700; text-align: end; overflow-wrap: break-word; overflow-wrap: anywhere; }
 
 .toast { position: fixed; inset-inline: 14px; bottom: calc(var(--nav-h, 70px) + 14px); z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
