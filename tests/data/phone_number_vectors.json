@@ -1,5 +1,5 @@
 {
- "description": "Cases of the phone-number helper, shared by the C++ test (tests/unit/app_shell) and the phone page test. keepPhoneNumbers(input)==output for freeText; contactText(input)==output for contact (trim, ASCII digits to Arabic-Indic, then keepPhoneNumbers). phones: the digit groups of every number the helper keeps whole, in typed order; the visual order of those groups must be left to right when the text is drawn in a right-to-left paragraph. Rule: two or more groups of digits (a group may be in brackets) joined by single spaces or hyphens, optional leading +, 7 to 15 digits in all; a leading + alone is enough for one group; not a list (every group of 1-2 digits), not a date (three groups, 4+1-2+1-2 or 1-2+1-2+4 digits), not years (every group 4 digits from 1300 to 1500 or 1900 to 2100); not part of a longer number joined by : / . , before or after. Rows with a note are cases that cannot be told apart from a telephone number and are kept on purpose (ruling 653). A match is wrapped in U+202D .. U+202C; anything else stays byte for byte.",
+ "description": "Cases of the phone-number helper, shared by the C++ test (tests/unit/app_shell) and the phone page test. keepPhoneNumbers(input)==output for freeText; contactText(input)==output for contact (trim, ASCII digits to Arabic-Indic, then keepPhoneNumbers). phones: the digit groups of every number the helper keeps whole, in typed order; the visual order of those groups must be left to right when the text is drawn in a right-to-left paragraph. Rule: two or more groups of digits (a group may be in brackets) joined by single spaces or hyphens, optional leading +, 7 to 15 digits in all; a leading + alone is enough for one group; not a list (every group of 1-2 digits), not a date (three groups, 4+1-2+1-2 or 1-2+1-2+4 digits), not years (every group 4 digits from 1300 to 1500 or 1900 to 2100); not part of a longer number joined by : / . , before or after. Rows with a note are cases that cannot be told apart from a telephone number and are kept on purpose (ruling 653). Rows marked knownGap are separators the helper does not know yet (no-break space, en dash): unchanged today, ruling 755. A match is wrapped in U+202D .. U+202C; anything else stays byte for byte.",
  "freeText": [
   {
    "name": "phone, spaced",
@@ -344,6 +344,206 @@
    "phones": []
   },
   {
+   "name": "bound: six digits, one long group",
+   "input": "123 456",
+   "output": "123 456",
+   "phones": []
+  },
+  {
+   "name": "bound: seven digits exactly",
+   "input": "12 34567",
+   "output": "\u202d12 34567\u202c",
+   "phones": [
+    [
+     "12",
+     "34567"
+    ]
+   ]
+  },
+  {
+   "name": "bound: fifteen digits",
+   "input": "123 456 789 012 345",
+   "output": "\u202d123 456 789 012 345\u202c",
+   "phones": [
+    [
+     "123",
+     "456",
+     "789",
+     "012",
+     "345"
+    ]
+   ]
+  },
+  {
+   "name": "bound: sixteen digits",
+   "input": "123 456 789 012 3456",
+   "output": "123 456 789 012 3456",
+   "phones": []
+  },
+  {
+   "name": "bound: two spaces between groups",
+   "input": "055  123 4567",
+   "output": "055  \u202d123 4567\u202c",
+   "phones": [
+    [
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "bound: hyphen then space",
+   "input": "055- 123 4567",
+   "output": "055- \u202d123 4567\u202c",
+   "phones": [
+    [
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "year edge: 1299 is not a year",
+   "input": "1299 1300",
+   "output": "\u202d1299 1300\u202c",
+   "phones": [
+    [
+     "1299",
+     "1300"
+    ]
+   ]
+  },
+  {
+   "name": "year edge: 1300 and 1500 are years",
+   "input": "1300 1500",
+   "output": "1300 1500",
+   "phones": []
+  },
+  {
+   "name": "year edge: 1501 is not a year",
+   "input": "1500 1501",
+   "output": "\u202d1500 1501\u202c",
+   "phones": [
+    [
+     "1500",
+     "1501"
+    ]
+   ]
+  },
+  {
+   "name": "year edge: 1899 is not a year",
+   "input": "1899 1900",
+   "output": "\u202d1899 1900\u202c",
+   "phones": [
+    [
+     "1899",
+     "1900"
+    ]
+   ]
+  },
+  {
+   "name": "year edge: 1900 and 2100 are years",
+   "input": "1900 2100",
+   "output": "1900 2100",
+   "phones": []
+  },
+  {
+   "name": "year edge: 2101 is not a year",
+   "input": "2100 2101",
+   "output": "\u202d2100 2101\u202c",
+   "phones": [
+    [
+     "2100",
+     "2101"
+    ]
+   ]
+  },
+  {
+   "name": "date edge: day of three digits is not a date",
+   "input": "2026 12 205",
+   "output": "\u202d2026 12 205\u202c",
+   "phones": [
+    [
+     "2026",
+     "12",
+     "205"
+    ]
+   ]
+  },
+  {
+   "name": "date edge: 3-2-4 groups are a number",
+   "input": "123-45-6789",
+   "output": "\u202d123-45-6789\u202c",
+   "phones": [
+    [
+     "123",
+     "45",
+     "6789"
+    ]
+   ]
+  },
+  {
+   "name": "plus edge: five digits",
+   "input": "+12345",
+   "output": "+12345",
+   "phones": []
+  },
+  {
+   "name": "plus edge: seven digits",
+   "input": "+1234567",
+   "output": "\u202d+1234567\u202c",
+   "phones": [
+    [
+     "1234567"
+    ]
+   ]
+  },
+  {
+   "name": "brackets: closed",
+   "input": "(055) 1234567",
+   "output": "\u202d(055) 1234567\u202c",
+   "phones": [
+    [
+     "055",
+     "1234567"
+    ]
+   ]
+  },
+  {
+   "name": "brackets: open only",
+   "input": "(055 123 4567",
+   "output": "(\u202d055 123 4567\u202c",
+   "phones": [
+    [
+     "055",
+     "123",
+     "4567"
+    ]
+   ]
+  },
+  {
+   "name": "joined edge: a time after",
+   "input": "055 123 4567:30",
+   "output": "055 123 4567:30",
+   "phones": []
+  },
+  {
+   "name": "KNOWN GAP: no-break space between groups",
+   "input": "055\u00a0123\u00a04567",
+   "output": "055\u00a0123\u00a04567",
+   "phones": [],
+   "knownGap": true,
+   "note": "Known gap, 1.0.4 (ruling 755): a number pasted with this separator is not recognised, so no wrapping is added (the text comes back as typed, the contact apart from its digit script) and a reversed number is drawn as before. Both implementations must return the input unchanged today; when 1.0.4 teaches them the separator, this row changes on both sides together."
+  },
+  {
+   "name": "KNOWN GAP: en dash between groups",
+   "input": "055\u2013123\u20134567",
+   "output": "055\u2013123\u20134567",
+   "phones": [],
+   "knownGap": true,
+   "note": "Known gap, 1.0.4 (ruling 755): a number pasted with this separator is not recognised, so no wrapping is added (the text comes back as typed, the contact apart from its digit script) and a reversed number is drawn as before. Both implementations must return the input unchanged today; when 1.0.4 teaches them the separator, this row changes on both sides together."
+  },
+  {
    "name": "single number in words",
    "input": "مكتب 14 الدعم",
    "output": "مكتب 14 الدعم",
@@ -626,6 +826,34 @@
      "٤٥٦٧"
     ]
    ]
+  },
+  {
+   "name": "KNOWN GAP: no-break space between groups",
+   "input": "055\u00a0123\u00a04567",
+   "output": "٠٥٥\u00a0١٢٣\u00a0٤٥٦٧",
+   "phones": [],
+   "knownGap": true,
+   "note": "Known gap, 1.0.4 (ruling 755): a number pasted with this separator is not recognised, so no wrapping is added (the text comes back as typed, the contact apart from its digit script) and a reversed number is drawn as before. Both implementations must return the input unchanged today; when 1.0.4 teaches them the separator, this row changes on both sides together."
+  },
+  {
+   "name": "KNOWN GAP: en dash between groups",
+   "input": "055\u2013123\u20134567",
+   "output": "٠٥٥\u2013١٢٣\u2013٤٥٦٧",
+   "phones": [],
+   "knownGap": true,
+   "note": "Known gap, 1.0.4 (ruling 755): a number pasted with this separator is not recognised, so no wrapping is added (the text comes back as typed, the contact apart from its digit script) and a reversed number is drawn as before. Both implementations must return the input unchanged today; when 1.0.4 teaches them the separator, this row changes on both sides together."
+  },
+  {
+   "name": "bound: six digits, one long group",
+   "input": "123 456",
+   "output": "١٢٣ ٤٥٦",
+   "phones": []
+  },
+  {
+   "name": "bound: sixteen digits",
+   "input": "123 456 789 012 3456",
+   "output": "١٢٣ ٤٥٦ ٧٨٩ ٠١٢ ٣٤٥٦",
+   "phones": []
   },
   {
    "name": "single group between words",
