@@ -732,6 +732,46 @@ private slots:
         QCOMPARE(store.lastSeen()->ms, at(2027, 6, 1, 0, 0).ms);
     }
 
+    // Ruling 564: one rule, valid through 60 s inclusive. This is the core's side; the remote server's own timer has to keep the same boundary.
+    void aProposalIsValidAtExactlySixtySeconds() {
+        for (const bool ackOnly : {false, true}) {
+            for (const std::int64_t age : {std::int64_t(60000), std::int64_t(60001)}) {
+                common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+                MemoryTimeStore store;
+                if (ackOnly) QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const TimeProposal p = ts.proposeFromPhone(ackOnly ? clock.nowUtc() : at(2027, 3, 1, 15, 0));
+                QCOMPARE(p.ackOnly, ackOnly);
+                clock.advanceMs(age);
+                const common::Status s = ts.confirmProposal(p.id);
+                QCOMPARE(s.ok(), age == 60000);
+                if (!s.ok()) QCOMPARE(QString::fromStdString(s.error().code), QStringLiteral("time.proposal_expired"));
+            }
+        }
+    }
+
+    // Ruling 564: the phone agreed with the time shown. The answer holds while that time is less than 2 minutes from the phone's, either way.
+    void anAckOnlyQuestionHoldsUntilTheTimeHasMovedTwoMinutes() {
+        const std::int64_t limit = 2 * common::kMsPerMinute;
+        for (const std::int64_t moved : {limit - 1, -(limit - 1), limit, -limit}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+            QVERIFY(p.ackOnly);
+            clock.advanceMs(30000);   // the time that passes is not a move: the phone's clock went on as well
+            clock.setUtc(common::plusMs(clock.nowUtc(), moved));
+            const common::Status s = ts.confirmProposal(p.id);
+            const bool holds = moved > -limit && moved < limit;
+            QCOMPARE(s.ok(), holds);
+            QVERIFY(!ts.hasPendingProposal());
+            QCOMPARE(store.lastSeen()->ms, holds ? clock.nowUtc().ms : at(2027, 6, 1, 0, 0).ms);
+            QVERIFY(trustOf(ts.read().warnings) == (holds ? TimeTrust::Trusted : TimeTrust::Doubt));
+            if (!holds) QCOMPARE(QString::fromStdString(s.error().code), QStringLiteral("time.proposal_expired"));
+        }
+    }
+
     void corruptStoreValuesAreIgnored() {
         // A corrupt persisted file must not overflow the arithmetic or shift the time (sanitizer build).
         class CorruptStore final : public TimeStore {
