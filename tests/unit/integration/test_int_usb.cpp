@@ -8,14 +8,28 @@
 #include <QTemporaryDir>
 
 #include "app_fixture.h"
+#include "errors/catalogue.h"
 #include "integration/strings_ar.h"
 #include "place_confirm/confirm_overlay.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
+#include "shell/error_presenter.h"
+#include "shell/key_map.h"
 #include "shell/overlay_manager.h"
 #include "text/arabic_digits.h"
+#include "text/text_layout.h"
+#include "update/http_client.h"
+#include "update/update_errors.h"
+#include "update/usb_verdict.h"
 #include "wall/prayer_instants.h"
 #include "../update/update_test_support.h"
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace mithnah;
 using namespace mithnah::integration;
@@ -51,6 +65,105 @@ QMap<QString, QByteArray> stickFiles(const QString& dir) {
     return out;
 }
 
+/// The update package of version `v` with test key A (or `seed`), as the files of the release are named.
+QString putPackage(const QString& dir, const QString& v, const QByteArray& seed = QByteArray(), const QString& base = QString(),
+                   const QByteArray& payload = QByteArray("new mithnah.exe")) {
+    const QString path = QDir(dir).filePath(QStringLiteral("Mithnah-%1-full.mup").arg(v));
+    const QJsonObject m = update::test::manifestObject(v, QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), "new mithnah.exe")}, base);
+    update::test::writePackage(path, m, {{QStringLiteral("app/mithnah.exe"), payload}}, seed);
+    return path;
+}
+
+/// A stick whose one package is refused with `code` by a wall of version 1.0.0 that has rolled 98.0.0 back.
+QString putRefused(const QString& dir, const char* code) {
+    namespace E = update::errors;
+    const std::string c = code;
+    const QString named = QDir(dir).filePath(QStringLiteral("Mithnah-99.0.0-full.mup"));
+    if (c == E::kNotAPackage) update::test::writeTreeFile(dir, QStringLiteral("Mithnah-99.0.0-full.mup"), "half a copy");
+    else if (c == E::kUnsigned) update::test::writeZip(named, {{"mithnah-update.json", "{}"}});
+    else if (c == E::kBadSignature) return putPackage(dir, QStringLiteral("99.0.0"), update::test::testSeed("test-key-b"));
+    else if (c == E::kHashMismatch) return putPackage(dir, QStringLiteral("99.0.0"), {}, {}, "bad mithnah.exe");
+    else if (c == E::kWrongBase) return putPackage(dir, QStringLiteral("99.0.0"), {}, QStringLiteral("0.9.0"));
+    else if (c == E::kBadVersion) return putPackage(dir, QStringLiteral("98.0.0"));
+    else if (c == E::kNotNewer) return putPackage(dir, QStringLiteral("1.0.0"));
+    return named;
+}
+
+/// The file at `path` becomes the one at `other`: another package under the same name.
+void swapFor(const QString& path, const QString& other) {
+    QVERIFY(!QFile::exists(path) || QFile::remove(path));
+    QVERIFY2(QFile::copy(other, path), qPrintable(other));
+}
+
+/// The update path's worker, which a test can make wait once (`holdNext`) or wrap (`around`); otherwise it works at once.
+struct Worker {
+    std::shared_ptr<bool> holdNext = std::make_shared<bool>(false);
+    std::shared_ptr<std::function<void()>> held = std::make_shared<std::function<void()>>();
+    std::shared_ptr<std::function<void(const std::function<void()>&)>> around = std::make_shared<std::function<void(const std::function<void()>&)>>();
+    std::function<void(std::function<void()>)> fn() const {
+        return [h = holdNext, w = held, a = around](std::function<void()> work) {
+            if (*h) {
+                *h = false;
+                *w = std::move(work);
+            } else if (*a) {
+                (*a)(work);
+            } else {
+                work();
+            }
+        };
+    }
+};
+
+/// The platform's files, with a disk that is full for new files in update\staging.tmp while `full` is set.
+class FullDisk final : public storage::FileOps {
+public:
+    bool full = false;
+    common::Result<QByteArray> readAll(const QString& p) override { return real_.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        if (full && p.contains(QLatin1String("/staging.tmp/"))) return common::Error{storage::kErrNoSpace, "no space"};
+        return real_.createTruncate(p);
+    }
+    common::Status replace(const QString& from, const QString& to) override { return real_.replace(from, to); }
+    common::Status syncDir(const QString& d) override { return real_.syncDir(d); }
+    common::Status remove(const QString& p) override { return real_.remove(p); }
+    bool exists(const QString& p) override { return real_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real_.listFiles(d); }
+    void pause(int ms) override { real_.pause(ms); }
+
+private:
+    storage::FileOps& real_ = storage::platformFileOps();
+};
+
+QString keyNameAr(Qt::Key k) {
+    shell::KeyBinding b;
+    b.key = k;
+    return shell::KeyMap::keyNameAr(b);
+}
+/// A key press on a question that is in no window.
+void press(UsbPrompt& p, Qt::Key k) {
+    QKeyEvent e(QEvent::KeyPress, k, Qt::NoModifier);
+    p.handleKey(&e);
+}
+
+/// The keys that answer «نعم»: under an unset clock the question opens on «لا» (ruling 759), and the right arrow goes to «نعم».
+void pressYes(App& a) {
+    if (prompt(a)->focusNow() == UsbPrompt::Focus::No) key(a, Qt::Key_Right);
+    key(a, Qt::Key_Return);
+}
+
+/// Puts `stick` in, waits for its question, does `during`, and answers «نعم».
+void sayYes(App& a, const Sticks& s, const QString& stick, const std::function<void()>& during = {}) {
+    *s.roots = QStringList{stick};
+    QTRY_VERIFY(prompt(a));
+    if (during) during();
+    pastTheGuard(prompt(a));
+    pressYes(a);
+    QTRY_VERIFY(!prompt(a));
+}
+
+QString toastKey(App& a) { return a.win().toasts()->currentKey(); }
+int refusalsLogged(const QString& dataDir) { return readAll(dataDir + QStringLiteral("/logs/mithnah.log")).count("usb package refused: "); }
+
 }  // namespace
 
 class TestIntUsb : public QObject {
@@ -62,6 +175,14 @@ class TestIntUsb : public QObject {
         o.integration.usbRoots = s.fn();
         o.integration.usbPollMs = 30;
         o.integration.update.trusted = update::test::trustA();
+        return o;
+    }
+    /// The same for the refused packages of putRefused: version 1.0.0, and 98.0.0 failed here before.
+    App::Options optionsForRefused(const Sticks& s, const QString& installRoot) {
+        App::Options o = options(s);
+        o.integration.update.installed = Version{1, 0, 0};
+        o.integration.update.installRoot = installRoot;
+        update::test::writeTreeFile(installRoot, QStringLiteral("update/bad-versions.txt"), "mithnah-bad-versions 1\n98.0.0\n");
         return o;
     }
 
@@ -306,6 +427,44 @@ private slots:
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
     }
+    /// Ruling 635(a): the question says what «نعم» removes. A usable store loses the PIN only; one that cannot be used is deleted whole, with
+    /// every pairing, so there the question warns of it and never promises that the phones stay.
+    /// Before the change: one body for all, and it promises the phones; every row fails, the last two on a false promise.
+    void theResetQuestionSaysWhatGoes_data() {
+        QTest::addColumn<QByteArray>("secrets");
+        QTest::addColumn<QString>("body");
+        const QString all = QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+        QTest::newRow("usable") << QByteArray()
+                                << QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
+        QTest::newRow("damaged") << QByteArray("{ not json") << all;
+        QTest::newRow("written by a newer version") << QByteArray("{\"schema\":2}") << all;
+    }
+    void theResetQuestionSaysWhatGoes() {
+        QFETCH(QByteArray, secrets);
+        QFETCH(QString, body);
+        const bool usable = secrets.isEmpty();
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        if (!usable) writeAll(data.filePath(QStringLiteral("secrets.json")), secrets);
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        if (usable) {
+            QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            QVERIFY(a.rt->secrets().addDevice(QStringLiteral("جوال الإمام")).ok());
+        }
+        QCOMPARE(a.rt->secrets().pinState(), usable ? security::PinState::Set : security::PinState::Unavailable);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("الجوالات المقترنة")), usable);   // the promise
+        QCOMPARE(prompt(a)->body(), body);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(a.rt->secrets().devices().size(), usable ? 1 : 0);   // as the body said
+    }
     /// Without a PIN the marker means nothing: no question.
     void noPinNoQuestion() {
         QTemporaryDir data, stick;
@@ -401,7 +560,7 @@ private slots:
         QTRY_VERIFY(!prompt(a));
     }
     /// The whole card (the buttons and the key names under them included) stays inside the window at every text size the settings offer, at
-    /// the two smallest sizes of the order, with each of the three texts.
+    /// the two smallest sizes of the order, with each of the texts.
     void theCardFitsAtEveryTextSize() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -411,18 +570,36 @@ private slots:
         const QVector<QPair<QString, QString>> texts = {
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false)},
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true)},
-            {strings::usbResetTitle(), strings::usbResetBody()}};
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false, update::ClockHold::Unset)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true, update::ClockHold::LostAtRestart)},
+            {strings::usbResetTitle(), strings::usbResetBody(true)},
+            {strings::usbResetTitle(), strings::usbResetBody(false)}};
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
             theme::ThemeController theme;
             theme.setTextSize(textSize);
-            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768)}) {
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                 for (const auto& t : texts) {
-                    UsbPrompt p(&theme, t.first, t.second);
+                    const bool opensOnNo = t.second == strings::usbUpdateBody(false, update::ClockHold::Unset);
+                    UsbPrompt p(&theme, t.first, t.second, opensOnNo ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes);
                     p.resize(size);
                     const QString what = textSize + QLatin1Char(' ') + QString::number(size.width());
                     QVERIFY2(p.rect().contains(p.cardRect()), qPrintable(what));
                     QVERIFY2(p.cardRect().contains(p.yesButton()) && p.cardRect().contains(p.noButton()), qPrintable(what));
                     QVERIFY2(p.yesButton().height() >= 44 && p.noButton().height() >= 44, qPrintable(what));   // large targets
+                    if (!opensOnNo) continue;
+                    // ruling 763: one line under «نعم» with either focus, and the card does not move when the focus does
+                    text::TextStyle keyStyle = text::uiStyle(static_cast<int>(theme.metrics(size).textPx(theme::type::kSmall)), theme.palette().textSecondary);
+                    keyStyle.align = Qt::AlignHCenter;
+                    pastTheGuard(&p);
+                    const QRect card = p.cardRect();
+                    const QString onNo = p.yesKeys();
+                    QVERIFY2(text::layoutText(onNo, keyStyle, p.yesButton().width()).lineCount() == 1, qPrintable(what + QLatin1Char(' ') + onNo));
+                    // the short form only where the full one needs a second line
+                    const QString full = strings::usbArrowThen(keyNameAr(Qt::Key_Right), keyNameAr(Qt::Key_Return));
+                    QCOMPARE(onNo == full, text::layoutText(full, keyStyle, p.yesButton().width()).lineCount() == 1);
+                    press(p, Qt::Key_Right);
+                    QVERIFY2(text::layoutText(p.yesKeys(), keyStyle, p.yesButton().width()).lineCount() == 1, qPrintable(what));
+                    QCOMPARE(p.cardRect(), card);
                 }
             }
         }
@@ -579,6 +756,1101 @@ private slots:
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(*answers, (QList<bool>{true, false}));
         QVERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Ready);
+    }
+
+    // ---- UX-D7: a refused package says why (rulings 567-569) ----
+
+    /// A stick put in while the app runs: one toast with the reason and what to do, no question.
+    /// On 3842c20: no toast, for every row.
+    void aBadStickSaysWhy_data() {
+        QTest::addColumn<QString>("code");
+        for (const char* c : {update::errors::kNotAPackage, update::errors::kHashMismatch, update::errors::kWrongBase, update::errors::kUnsigned,
+                              update::errors::kBadSignature, update::errors::kBadVersion, update::errors::kNotNewer})
+            QTest::newRow(c) << QString::fromLatin1(c);
+    }
+    void aBadStickSaysWhy() {
+        QFETCH(QString, code);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), qPrintable(code));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const auto before = stickFiles(stick.path());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), code);
+        QVERIFY(!prompt(a));
+        const shell::ToastSpec& t = *a.win().toasts()->current();
+        QCOMPARE(t.hint, errors::describe(code.toStdString()).hint);
+        const bool fault = code != QLatin1String(update::errors::kNotNewer);
+        QCOMPARE(t.kind, fault ? shell::ToastSpec::Kind::Error : shell::ToastSpec::Kind::Info);
+        QCOMPARE(t.footer.isEmpty(), !fault);   // the support number only where somebody has to be called
+        QCOMPARE(t.durationMs, shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer));
+        QCOMPARE(stickFiles(stick.path()), before);
+        QCOMPARE(a.exits, std::vector<int>());
+        // taken out and put in again, it answers again, however often
+        a.win().toasts()->dismissCurrent();
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), code);
+    }
+    /// The barred version can be OLDER than the one that runs: 1.0.3 was rolled back, 1.0.4 went in fine, then the old 1.0.3 stick comes back
+    /// (the bar is checked before "not newer", and nothing lifts it). The words must be true there too: nothing about a previous version.
+    /// On 3842c20: no toast. On 14fb255: the hint says that the app runs the previous version.
+    void aBarredVersionOlderThanTheInstalledOne() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("1.0.3"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.installed = Version{1, 0, 4};
+        update::test::writeTreeFile(root.path(), QStringLiteral("update/bad-versions.txt"), "mithnah-bad-versions 1\n1.0.3\n");
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadVersion));
+        const QString hint = a.win().toasts()->current()->hint;
+        QVERIFY(!hint.contains(QStringLiteral("السابق")));
+        QVERIFY(hint.startsWith(QStringLiteral("لم يُثبَّت شيء.")));
+        QVERIFY(!prompt(a));
+    }
+    /// A stick that is not about us raises nothing: documents, other programs' .mup files, empty ones, the shadow files of macOS.
+    /// On 3842c20: the log line is missing there; the silence itself is a guard (it fails when the "ours" rule is taken out of refusalToAnnounce).
+    void anUnrelatedStickIsSilent() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah.docx")), "a letter");
+        writeAll(stick.filePath(QStringLiteral("music.mup")), "not a zip");
+        writeAll(stick.filePath(QStringLiteral("empty.mup")), "");
+        writeAll(stick.filePath(QStringLiteral("._Mithnah-99.0.0-full.mup")), "shadow");
+        update::test::writeZip(stick.filePath(QStringLiteral("project.mup")), {{"song.txt", "la"}});
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_VERIFY(refusalsLogged(data.path()) >= 2);   // it was looked at: music.mup and project.mup
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+        QVERIFY(!prompt(a));
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+    }
+    /// What an interrupted copy leaves: our name, no bytes.
+    /// On 3842c20: the scan skips an empty file, so there is no toast.
+    void anEmptyCopyIsDamaged() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("Mithnah-99.0.0-full.mup")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotAPackage));
+    }
+    /// Already in at the start: a bad file speaks; "not newer" (the stick of the last successful update, forgotten) and "failed here before"
+    /// do not.
+    /// On 3842c20: the refusal is neither logged nor said.
+    void aStickThatWasThereAtTheStart_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<bool>("speaks");
+        QTest::newRow("damaged") << QString::fromLatin1(update::errors::kHashMismatch) << true;
+        QTest::newRow("wrong base") << QString::fromLatin1(update::errors::kWrongBase) << true;
+        QTest::newRow("unsigned") << QString::fromLatin1(update::errors::kUnsigned) << true;
+        QTest::newRow("failed here") << QString::fromLatin1(update::errors::kBadVersion) << false;
+        QTest::newRow("not newer") << QString::fromLatin1(update::errors::kNotNewer) << false;
+    }
+    void aStickThatWasThereAtTheStart() {
+        QFETCH(QString, code);
+        QFETCH(bool, speaks);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), qPrintable(code));
+        Sticks s;
+        *s.roots << stick.path();
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        if (speaks) {
+            QTRY_COMPARE(toastKey(a), code);
+        } else {
+            QTest::qWait(200);
+            QVERIFY(!a.win().toasts()->isShowing());
+        }
+    }
+    /// Ruling 569: a bad stick left in is announced once, not after every power cut. A different file is announced, and the same stick put in
+    /// while the app runs always speaks. What is kept holds no name and nothing from inside the file.
+    /// On 3842c20: the first start has no toast.
+    void aBadStickLeftInSpeaksOnce() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kBadSignature);
+        Sticks s;
+        *s.roots << stick.path();
+        const QString key = QString::fromLatin1(update::errors::kBadSignature);
+        {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), key);
+        }
+        const QByteArray kept = readAll(data.filePath(QStringLiteral("usb-refused.txt")));
+        const auto marks = update::parseUsbMarks(kept);
+        QVERIFY(marks.has_value());
+        QCOMPARE(marks->size(), 1);
+        QVERIFY(!kept.contains("99.0.0") && !kept.toLower().contains(".mup"));
+        {   // the power came back: logged, not said
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(refusalsLogged(data.path()), 2);
+            QTest::qWait(200);
+            QVERIFY(!a.win().toasts()->isShowing());
+            s.roots->clear();   // taken out and put in by somebody: said
+            QTest::qWait(100);
+            *s.roots << stick.path();
+            QTRY_COMPARE(toastKey(a), key);
+        }
+        QVERIFY(QFile::remove(stick.filePath(QStringLiteral("Mithnah-99.0.0-full.mup"))));
+        putRefused(stick.path(), update::errors::kHashMismatch);   // the same name, another file
+        {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kHashMismatch));
+        }
+    }
+    /// A memory that cannot be read costs a repeated message, never a missing one.
+    /// On 3842c20: no toast.
+    void aBrokenMemoryStillSpeaks() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("usb-refused.txt")), "garbage");
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+        QVERIFY(update::parseUsbMarks(readAll(data.filePath(QStringLiteral("usb-refused.txt")))).has_value());
+    }
+    /// A memory that a later version of the app wrote is left as it is; until then the message repeats.
+    /// On 3842c20: no toast. On 14fb255: the file is replaced.
+    void aLaterMemoryIsLeftAlone() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QByteArray later("mithnah-usb-refused 2\nsomething new\n");
+        writeAll(data.filePath(QStringLiteral("usb-refused.txt")), later);
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        for (int start = 0; start < 2; ++start) {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QCOMPARE(readAll(data.filePath(QStringLiteral("usb-refused.txt"))), later);
+        }
+    }
+    /// A memory that cannot be written (here: a folder has its name): said at every start, and the log says why. On 3842c20: no toast.
+    void anUnwritableMemoryStillSpeaks() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        QVERIFY(QDir().mkpath(data.filePath(QStringLiteral("usb-refused.txt"))));
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        for (int start = 1; start <= 2; ++start) {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QTRY_COMPARE(readAll(data.filePath(QStringLiteral("logs/mithnah.log"))).count("usb refusal not remembered: "), start);
+        }
+    }
+    /// A file that is there and cannot be opened: 9101, "take it out and put it in again". On 3842c20: no toast.
+    void aFileThatCannotBeOpenedSaysSo() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString package = putPackage(stick.path(), QStringLiteral("99.0.0"));
+#ifdef Q_OS_WIN
+        const HANDLE lock = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(package).utf16()), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        struct Unlock { HANDLE h; ~Unlock() { CloseHandle(h); } } unlock{lock};
+#else
+        QVERIFY(QFile::setPermissions(package, QFile::Permissions()));
+        if (QFile(package).open(QIODevice::ReadOnly)) QSKIP("root opens every file; Windows runs this one");
+#endif
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(!prompt(a));
+    }
+    /// At the start a refusal waits for the toast that is up, and counts as announced only once it is said. Its stick taken out meanwhile:
+    /// nothing is said, and the next start speaks. On 3842c20: never a toast. On 14fb255 the second row speaks about a stick that is gone.
+    void anAtStartRefusalWaitsBehindAnotherToast_data() {
+        QTest::addColumn<bool>("pulled");
+        QTest::newRow("left in") << false;
+        QTest::newRow("taken out") << true;
+    }
+    void anAtStartRefusalWaitsBehindAnotherToast() {
+        QFETCH(bool, pulled);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        shell::ToastSpec other;
+        other.key = QStringLiteral("other-news");
+        other.title = QStringLiteral("خبر آخر");
+        other.durationMs = 60 * 1000;
+        a.win().toasts()->post(other);
+        QVERIFY(a.settled());
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        if (pulled) s.roots->clear();
+        QTest::qWait(200);
+        QCOMPARE(toastKey(a), other.key);
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        a.win().toasts()->dismissCurrent();
+        if (pulled) {
+            QTest::qWait(200);
+            QVERIFY(!a.win().toasts()->isShowing());
+            QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        } else {
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QTRY_VERIFY(QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        }
+    }
+    /// A stick pulled while it is being looked at: the result comes when the drive is gone, and is logged only.
+    /// On 3842c20: no log line. On 14fb255: a toast about a stick that is gone.
+    void aStickPulledDuringTheLookIsSilent() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        auto holdNext = std::make_shared<bool>(false);
+        auto held = std::make_shared<std::function<void()>>();
+        o.integration.update.runAsync = [holdNext, held](std::function<void()> work) {
+            if (!*holdNext) return work();
+            *holdNext = false;
+            *held = std::move(work);
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *holdNext = true;
+        *s.roots << stick.path();
+        QTRY_VERIFY(*held);
+        s.roots->clear();
+        QTest::qWait(200);
+        (*held)();   // the files are still readable here: only the watch knows that the drive went
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+    /// Seventeen packages that are not newer: the look stopped before the last one, so the wall does not claim to be up to date.
+    /// On 3842c20: no log line. On 14fb255: the "up to date" message.
+    void tooManyPackagesNeverMeanUpToDate() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        for (int i = 1; i <= 17; ++i) putPackage(stick.path(), QStringLiteral("0.%1.0").arg(i));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(readAll(data.filePath(QStringLiteral("logs/mithnah.log"))).count("usb scan stopped at 16 packages on one drive"), 1);
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+        QVERIFY(!prompt(a));
+    }
+    /// A good package beside a bad one: only the question. It also takes away the message about the stick before it.
+    /// On 3842c20: the first stick has no toast; the question itself is as before.
+    void aGoodPackageSilencesTheRest() {
+        QTemporaryDir data, bad, good, root;
+        seedConfig(data.path());
+        putRefused(bad.path(), update::errors::kNotAPackage);
+        putPackage(good.path(), QStringLiteral("99.1.0"));
+        putRefused(good.path(), update::errors::kNotAPackage);
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << bad.path();
+        QTRY_VERIFY(a.win().toasts()->isShowing());
+        *s.roots = QStringList{good.path()};
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(prompt(a)->title().contains(QStringLiteral("99.1.0")));
+        QVERIFY(!a.win().toasts()->isShowing());
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+    /// Three bad files, one message: the damaged one speaks.
+    /// On 3842c20: no toast.
+    void oneMessagePerInsertion() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kBadVersion);
+        putRefused(stick.path(), update::errors::kNotNewer);
+        putRefused(stick.path(), update::errors::kNotAPackage);
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotAPackage));
+        QCOMPARE(refusalsLogged(data.path()), 3);
+        a.win().toasts()->dismissCurrent();
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+    /// The PIN question of the same stick comes first; the message waits for it, and does not cover what the reset has to say.
+    /// On 3842c20: nothing follows the PIN reset.
+    void theMessageWaitsForTheQuestion() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        putRefused(stick.path(), update::errors::kNotAPackage);
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QTest::qWait(100);
+        QVERIFY(!a.win().toasts()->isShowing());
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QTest::qWait(100);
+        QCOMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        a.win().toasts()->dismissCurrent();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotAPackage));
+    }
+    /// The stick pulled out between the question and «نعم»: the wall says that nothing was prepared.
+    /// On 3842c20: the failure returns without a word.
+    void aFailureAfterYesIsSaid() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString package = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(QFile::remove(package));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Ready);
+    }
+    /// The same with an older update already prepared: the status stays "ready" for that one, and the wall must not say that this one is.
+    /// On 3842c20: the wall says "prepared" for a package that was not (the older one is still "ready").
+    void aFailureBesideAnOlderUpdateIsSaid() {
+        QTemporaryDir data, first, second, root;
+        seedConfig(data.path());
+        putPackage(first.path(), QStringLiteral("99.0.0"));
+        const QString package = putPackage(second.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << first.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        a.win().toasts()->dismissCurrent();
+        *s.roots = QStringList{second.path()};
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(QFile::remove(package));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
+    }
+    /// «نعم» while the online check is running: staged when the check is over, and the check's own failure is not told as the stick's.
+    /// On 3842c20: stageFromUsb returns because it is busy: never Ready.
+    void aYesDuringACheckIsKept() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.feedUrl = QStringLiteral("https://example.invalid/latest.json");
+        o.integration.update.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        auto holdNext = std::make_shared<bool>(false);
+        auto held = std::make_shared<std::function<void()>>();
+        o.integration.update.runAsync = [holdNext, held](std::function<void()> work) {
+            if (!*holdNext) return work();
+            *holdNext = false;
+            *held = std::move(work);
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        using P = settings::UpdateStatus::Phase;
+        QTRY_VERIFY(a.integration->updates()->status().phase != P::Checking);
+        *holdNext = true;
+        a.integration->updates()->checkNow();
+        QVERIFY(*held);
+        QCOMPARE(a.integration->updates()->status().phase, P::Checking);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QVERIFY(!a.win().toasts()->isShowing());
+        (*held)();   // the check ends: offline
+        QTRY_COMPARE(a.integration->updates()->status().phase, P::Ready);
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+    }
+    /// The same, and the stick is pulled out while the «نعم» waits: the wall says that the file cannot be opened; nothing is prepared, and the
+    /// «نعم» is spent (the stick put in again is asked about again).
+    /// On 3842c20: stageFromUsb returns because it is busy, without a word.
+    void aKeptYesWhoseStickIsPulledIsSaid() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.feedUrl = QStringLiteral("https://example.invalid/latest.json");
+        o.integration.update.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        auto holdNext = std::make_shared<bool>(false);
+        auto held = std::make_shared<std::function<void()>>();
+        o.integration.update.runAsync = [holdNext, held](std::function<void()> work) {
+            if (!*holdNext) return work();
+            *holdNext = false;
+            *held = std::move(work);
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        using P = settings::UpdateStatus::Phase;
+        QTRY_VERIFY(a.integration->updates()->status().phase != P::Checking);
+        *holdNext = true;
+        a.integration->updates()->checkNow();
+        QVERIFY(*held);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QVERIFY(QFile::remove(path));   // the stick goes, with its file
+        s.roots->clear();
+        QTest::qWait(100);              // seen by the watch
+        QVERIFY(!a.win().toasts()->isShowing());
+        (*held)();   // the check ends: offline
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(!a.integration->updates()->staged());
+        a.win().toasts()->dismissCurrent();
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+    }
+    /// A package made by a later Mithnah: signed with our key, but its manifest has a format this version does not know. It is refused with a
+    /// reason even under a name that is not ours, because the signature has already proved it is.
+    /// On 3842c20: no toast.
+    void aSignedPackageOfALaterFormatSaysWhy_data() {
+        QTest::addColumn<bool>("newKey");
+        QTest::newRow("format 2") << false;
+        QTest::newRow("format 2 with a key this version does not know") << true;
+    }
+    void aSignedPackageOfALaterFormatSaysWhy() {
+        QFETCH(bool, newKey);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        QJsonObject m = update::test::manifestObject(QStringLiteral("99.0.0"), QJsonArray{update::test::fileEntry(QStringLiteral("app/mithnah.exe"), "new mithnah.exe")});
+        m.insert(QStringLiteral("format"), 2);
+        if (newKey) m.insert(QStringLiteral("channel"), QStringLiteral("stable"));
+        update::test::writePackage(stick.filePath(QStringLiteral("update.mup")), m, {{QStringLiteral("app/mithnah.exe"), "new mithnah.exe"}});
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadManifest));
+        QVERIFY(!prompt(a));
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// Ruling 626, the wiring: the staging is stamped with the wall's time, a confirmed phone time included, and not at all while the clock
+    /// cannot be trusted. Windows' zone alone being another one than the mosque's does not count as that (ruling 655). (What the stamp does:
+    /// test_int_update.)
+    /// Before ruling 626: Windows' own time, in every row. Before ruling 655: no stamp in the zone row.
+    void aStagingIsStampedWithTheWallsTime_data() {
+        QTest::addColumn<qint64>("now");
+        QTest::addColumn<qint64>("phone");   // 0: none
+        QTest::addColumn<int>("windowsZone");
+        QTest::addColumn<qint64>("stamp");
+        const qint64 hour = 3600000;
+        QTest::newRow("a phone time three hours ahead") << qint64(kNow) << qint64(kNow + 3 * hour) << 10800 << qint64(kNow + 3 * hour);
+        QTest::newRow("a clock before the build") << qint64(kBuild - 24 * hour) << qint64(0) << 10800 << qint64(-1);
+        // Windows shows an hour more than it should for the mosque's zone: the wall follows what Windows shows
+        QTest::newRow("only another zone in Windows") << qint64(kNow) << qint64(0) << 14400 << qint64(kNow + hour);
+    }
+    void aStagingIsStampedWithTheWallsTime() {
+        QFETCH(qint64, now);
+        QFETCH(qint64, phone);
+        QFETCH(int, windowsZone);
+        QFETCH(qint64, stamp);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = now;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        a.clock.setOsOffsetSeconds(windowsZone);
+        if (phone != 0) {
+            const time::TimeProposal p = a.integration->timeSource()->proposeFromPhone(common::UtcMs{phone});
+            QVERIFY(a.integration->timeSource()->confirmProposal(p.id).ok());
+        }
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        pastTheGuard(prompt(a));
+        pressYes(a);
+        QTRY_VERIFY(a.integration->updates()->staged());
+        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, std::int64_t(stamp));
+    }
+    /// R9 (rulings 567 A4, 641): «نعم» to a stick under a clock before the build, at the dhuhr of that wrong date: prepared, and installed at the next
+    /// tick. Before the change: it waits with near_prayer.
+    void aYesGoesAheadUnderAnUnsetClock() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const common::CivilDate today = a.integration->timeSource()->read().wall.date;
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), today).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        sayYes(a, s, stick.path());
+        QTRY_VERIFY(a.integration->updates()->staged());
+        QCOMPARE(a.exits, std::vector<int>());   // never without the yes, and not in the same moment
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// What the wall says then: the question leaves the judgement of prayer time to the person, and the toast says that the screen stops within a
+    /// minute; where that is not so, the toast does not say it.
+    /// Before the change: "in a quiet moment, away from the prayer times", which nobody can keep with this clock.
+    void theQuestionUnderAnUnsetClock_data() {
+        QTest::addColumn<QString>("hold");
+        QTest::newRow("nothing else is open") << QString();
+        QTest::newRow("over the settings") << QStringLiteral("settings");
+        QTest::newRow("another stick's question comes next") << QStringLiteral("question");
+        QTest::newRow("started without the launcher") << QStringLiteral("no launcher");
+    }
+    void theQuestionUnderAnUnsetClock() {
+        QFETCH(QString, hold);
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (hold == QLatin1String("settings")) QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        if (hold == QLatin1String("no launcher")) a.launcher->present = false;
+        if (hold == QLatin1String("question")) {
+            QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            writeAll(other.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        }
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
+        QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
+        if (hold == QLatin1String("question")) {
+            *s.roots << other.path();
+            QTest::qWait(200);   // seen while the first question is open
+        }
+        pastTheGuard(prompt(a));
+        pressYes(a);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet));
+        if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
+    }
+    /// Ruling 700: the question promised a quiet moment away from the prayers, and the clock is lost before the answer. The «نعم» was given to that text:
+    /// the update is prepared and does not go, and the toast says so and where to install it (ruling 705). With the clock still good it says "a quiet
+    /// moment", and goes (a guard).
+    /// Before ruling 700: the toast says "within a minute", and the next tick exits with 75. On b5e1001: it promises a quiet moment.
+    /// Ruling 751: the same when Windows falls before the build and a phone's time is confirmed over it, which a restart would lose. On 2d8129b: the
+    /// toast promises a quiet moment, and the next tick exits with 75.
+    void theClockIsLostWhileTheQuestionIsOpen_data() {
+        QTest::addColumn<int>("clock");
+        QTest::newRow("the clock is lost") << int(update::ClockHold::Unset);
+        QTest::newRow("a restart would lose the time") << int(update::ClockHold::LostAtRestart);
+        QTest::newRow("the clock stays") << int(update::ClockHold::None);
+    }
+    void theClockIsLostWhileTheQuestionIsOpen() {
+        QFETCH(int, clock);
+        const update::ClockHold hold = update::ClockHold(clock);
+        const bool lost = hold != update::ClockHold::None;
+        const bool unset = hold == update::ClockHold::Unset;
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] {
+            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false));
+            if (lost) a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+            if (lost && !unset) {
+                time::TimeSource& source = *a.integration->timeSource();
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kNow - 3 * 3600000}).id).ok());
+            }
+        });
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(unset ? strings::UsbStaged::ClockLost : lost ? strings::UsbStaged::TimeNotKept : strings::UsbStaged::Quiet));
+        QVERIFY(a.integration->updates()->staged());
+        if (!lost) {
+            a.integration->updates()->tick();
+            QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+            return;
+        }
+        QCOMPARE(int(a.integration->updates()->clockHold()), clock);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(unset ? settings::UpdateStatus::Wait::ClockUnset : settings::UpdateStatus::Wait::ClockLostAtRestart));
+    }
+    /// Rulings 759, 763: under an unset clock the question opens on «لا», and Enter answers the focused button.
+    /// On adf066b: Enter at opening installs (the first row), and so does Enter after the left arrow or after a move there and back.
+    void enterUnderAnUnsetClockAnswersTheFocusedButton_data() {
+        QTest::addColumn<QVector<int>>("moves");
+        QTest::addColumn<bool>("yes");
+        QTest::newRow("at opening") << QVector<int>{} << false;
+        QTest::newRow("right") << QVector<int>{Qt::Key_Right} << true;
+        QTest::newRow("right twice") << QVector<int>{Qt::Key_Right, Qt::Key_Right} << true;
+        QTest::newRow("left") << QVector<int>{Qt::Key_Left} << false;
+        QTest::newRow("there and back") << QVector<int>{Qt::Key_Right, Qt::Key_Left} << false;
+        QTest::newRow("tab") << QVector<int>{Qt::Key_Tab} << true;
+    }
+    void enterUnderAnUnsetClockAnswersTheFocusedButton() {
+        QFETCH(QVector<int>, moves);
+        QFETCH(bool, yes);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        for (const int k : moves) key(a, Qt::Key(k));
+        auto send = [&](QEvent::Type type, bool autoRepeat) {
+            QWidget* target = QApplication::focusWidget() ? QApplication::focusWidget() : &a.win();
+            QKeyEvent e(type, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), autoRepeat);
+            QApplication::sendEvent(target, &e);
+        };
+        send(QEvent::KeyPress, false);   // held a while (rulings 435, 701): one answer, when it is let go
+        for (int i = 0; i < 5; ++i) {
+            send(QEvent::KeyRelease, true);
+            send(QEvent::KeyPress, true);
+        }
+        QCOMPARE(spy.size(), 0);
+        send(QEvent::KeyRelease, false);
+        QTRY_COMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), yes);
+        QTRY_VERIFY(!prompt(a));
+        if (yes) QTRY_VERIFY(a.integration->updates()->staged());
+        else QTest::qWait(200);   // what a «نعم» would have started
+        QCOMPARE(a.integration->updates()->staged(), yes);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, yes ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+    }
+    /// Ruling 763: the key names say what the keys do at that moment, and the arrow they name is the one that goes to «نعم» as it is drawn.
+    /// On adf066b: «زر الإدخال (Enter)» under «نعم» whatever has the focus. The ordinary question is a guard.
+    void theKeyNamesFollowTheFocus() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));   // the bundled fonts, as on the wall
+        QVERIFY(a.settled());
+        theme::ThemeController theme;
+        theme.setTextSize(QStringLiteral("normal"));   // room for the full name; theCardFitsAtEveryTextSize has the rest
+        const QString title = strings::usbUpdateTitle(QStringLiteral("99.0.0"));
+        const QString enter = keyNameAr(Qt::Key_Return), esc = keyNameAr(Qt::Key_Escape);
+        QVector<Qt::Key> named;
+        for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down}) {
+            UsbPrompt p(&theme, title, strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+            p.resize(1920, 1080);
+            pastTheGuard(&p);
+            QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
+            QCOMPARE(p.noKeys(), esc);
+            if (!p.yesKeys().startsWith(keyNameAr(k))) continue;
+            named << k;
+            // the side that the named arrow points to is the side of «نعم»
+            QCOMPARE(k == Qt::Key_Right, p.yesButton().center().x() > p.noButton().center().x());
+            press(p, k);
+            QVERIFY(p.focusNow() == UsbPrompt::Focus::Yes);
+            QCOMPARE(p.yesKeys(), enter);
+            QCOMPARE(p.noKeys(), esc);
+            press(p, Qt::Key_Left);
+            QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+            QCOMPARE(p.yesKeys(), QStringLiteral("السهم الأيمن ثم ") + enter);
+        }
+        QCOMPARE(named.size(), 1);
+        UsbPrompt ordinary(&theme, title, strings::usbUpdateBody(false));
+        ordinary.resize(1920, 1080);
+        pastTheGuard(&ordinary);
+        for (const Qt::Key k : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Tab}) {
+            press(ordinary, k);
+            QVERIFY(ordinary.focusNow() == UsbPrompt::Focus::Yes);
+            QCOMPARE(ordinary.yesKeys(), enter);
+            QCOMPARE(ordinary.noKeys(), esc);
+        }
+    }
+    /// An Enter that went down on one button and is let go after the focus moved answers neither.
+    void anEnterHeldAcrossAMoveAnswersNothing() {
+        theme::ThemeController theme;
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        QSignalSpy answers(&p, &UsbPrompt::answered), closes(&p, &shell::Overlay::closeRequested);
+        pastTheGuard(&p);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        press(p, Qt::Key_Return);
+        press(p, Qt::Key_Right);
+        QApplication::sendEvent(&p, &release);
+        QCOMPARE(answers.size() + closes.size(), 0);
+        press(p, Qt::Key_Return);   // a press of its own does
+        QApplication::sendEvent(&p, &release);
+        QCOMPARE(answers.size(), 1);
+        QVERIFY(answers.at(0).at(0).toBool());
+    }
+    /// The question comes up over a screen that somebody is paging with the arrows: a press in its first second, or a key held since before, leaves
+    /// the focus on «لا», so his next Enter does not install. A fresh press after that second moves it.
+    /// On 86151ae: each of them moves it.
+    void aKeyForTheScreenBeforeDoesNotMoveTheFocus_data() {
+        QTest::addColumn<int>("pressed");
+        QTest::newRow("right") << int(Qt::Key_Right);
+        QTest::newRow("tab") << int(Qt::Key_Tab);
+    }
+    void aKeyForTheScreenBeforeDoesNotMoveTheFocus() {
+        QFETCH(int, pressed);
+        theme::ThemeController theme;
+        UsbPrompt p(&theme, strings::usbUpdateTitle(QStringLiteral("99.0.0")), strings::usbUpdateBody(false, update::ClockHold::Unset), UsbPrompt::Focus::No);
+        auto clock = std::make_shared<qint64>(0);
+        p.setGuardClock([clock] { return *clock; });
+        *clock = UsbPrompt::kClickGuardMs - 1;
+        press(p, Qt::Key(pressed));
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+        *clock = UsbPrompt::kClickGuardMs;
+        QKeyEvent held(QEvent::KeyPress, pressed, Qt::NoModifier, QString(), true);
+        p.handleKey(&held);
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::No);
+        press(p, Qt::Key(pressed));
+        QVERIFY(p.focusNow() == UsbPrompt::Focus::Yes);
+    }
+    /// The question about a time that a restart would lose knows the prayer times, so it opens on «نعم» and Enter answers that.
+    /// A guard: red when any hold of the clock, not only an unset one, opens the question on «لا».
+    void theQuestionOfATimeThatARestartLosesOpensOnYes() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kNow - 3 * 3600000}).id).ok());
+        QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::LostAtRestart));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::LostAtRestart));
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(spy.size(), 1);
+        QVERIFY(spy.at(0).at(0).toBool());
+        QTRY_VERIFY(a.integration->updates()->staged());
+    }
+    /// Under an unset clock with the focus moved to «نعم»: Esc, and five minutes without input, still answer "no", and nothing is installed.
+    /// A guard: neither way looks at the focus.
+    void theFocusOnYesDoesNotAnswerByItself_data() {
+        QTest::addColumn<bool>("esc");
+        QTest::newRow("five minutes without input") << false;
+        QTest::newRow("Esc") << true;
+    }
+    void theFocusOnYesDoesNotAnswerByItself() {
+        QFETCH(bool, esc);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto clock = std::make_shared<qint64>(1000);
+        ov.setIdleClock([clock] { return *clock; });
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QSignalSpy spy(prompt(a), &UsbPrompt::answered);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Right);
+        QVERIFY(prompt(a)->focusNow() == UsbPrompt::Focus::Yes);
+        if (esc) {
+            key(a, Qt::Key_Escape);
+        } else {
+            *clock += UsbPrompt::kCloseAfterMs - 1;
+            ov.idleCheck();
+            QVERIFY(prompt(a));
+            *clock += 1;
+            ov.idleCheck();
+        }
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(spy.size(), 1);
+        QVERIFY(!spy.at(0).at(0).toBool());
+        QTest::qWait(200);   // what a «نعم» would have started
+        QVERIFY(!a.integration->updates()->staged());
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+    }
+    // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
+
+    /// While the question is open the stick is swapped for another good package under the same name: refused, said, nothing prepared or armed.
+    /// On 14fb255: the other version is staged and armed at the next quiet minute.
+    void aStickSwappedDuringTheQuestionIsRefused() {
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putPackage(other.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers: a confirmed package would go at the next minute
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] { swapFor(path, another); });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotConfirmed));
+        QVERIFY(!a.integration->updates()->staged());
+        QVERIFY(!QFile::exists(root.filePath(QStringLiteral("update/staging"))));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QCOMPARE(log.count("usb package not staged: update.not_confirmed"), 1);
+        // what the message asks for: taken out and put in again, the wall asks about what is really on it
+        a.win().toasts()->dismissCurrent();
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(prompt(a)->title().contains(QStringLiteral("99.1.0")));
+    }
+    /// The same, but the file it was swapped for is refused for itself: that is what the wall says.
+    /// A guard: red if the confirmed version were looked at before the package is verified. (On 3842c20: no toast.)
+    void aSwappedFileKeepsItsOwnRefusal_data() {
+        QTest::addColumn<QString>("code");
+        for (const char* c : {update::errors::kNotNewer, update::errors::kUnsigned, update::errors::kWrongBase}) QTest::newRow(c) << QString::fromLatin1(c);
+    }
+    void aSwappedFileKeepsItsOwnRefusal() {
+        QFETCH(QString, code);
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putRefused(other.path(), code.toLatin1().constData());
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] { swapFor(path, another); });
+        QTRY_COMPARE(toastKey(a), code);
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// A version already stopped after three failures: the wall says what is wrong with this stick or this disk, and the settings go on saying
+    /// that the version needs attention (ruling 619). On 14fb255: the toast has 9127 in both rows.
+    void needsAttentionDoesNotHideTheReason_data() {
+        QTest::addColumn<QString>("code");
+        QTest::newRow("9101, the stick pulled out") << QString::fromLatin1(update::errors::kOpenFailed);
+        QTest::newRow("9115, the disk full") << QString::fromLatin1(update::errors::kIo);
+    }
+    void needsAttentionDoesNotHideTheReason() {
+        QFETCH(QString, code);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("99.0.0");
+        ledger.discards = update::kMaxDiscards;
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(ledger));
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        FullDisk disk;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.ops = &disk;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->updates()->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        sayYes(a, s, stick.path(), [&] {
+            if (code == QLatin1String(update::errors::kIo)) disk.full = true;
+            else QVERIFY(QFile::remove(path));
+        });
+        QTRY_COMPARE(toastKey(a), code);
+        QCOMPARE(a.integration->updates()->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// The worker cannot open the file, and it is there again when the answer arrives (a stick with a bad contact): the wall says what the
+    /// worker found, and does not look at the drive itself. An older update is prepared, so the status says "ready".
+    /// On 14fb255: 9115, because the UI thread finds the file there.
+    void theAnswerDoesNotTouchTheDrive() {
+        QTemporaryDir data, first, second, root;
+        seedConfig(data.path());
+        putPackage(first.path(), QStringLiteral("99.0.0"));
+        const QString path = putPackage(second.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        Worker worker;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.runAsync = worker.fn();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, first.path());
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        a.win().toasts()->dismissCurrent();
+        sayYes(a, s, second.path(), [&] {
+            *worker.around = [path](const std::function<void()>& work) {
+                QVERIFY(QFile::rename(path, path + QStringLiteral(".away")));
+                work();
+                QVERIFY(QFile::rename(path + QStringLiteral(".away"), path));
+            };
+        });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
+    }
+    /// The «نعم» waits for an online check, and the stick is swapped meanwhile: the version that was confirmed is still what counts.
+    /// On 14fb255: the other version is staged.
+    void aStickSwappedWhileTheYesWaitsIsRefused() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putPackage(other.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        Worker worker;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.feedUrl = QStringLiteral("https://example.invalid/latest.json");
+        o.integration.update.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        o.integration.update.runAsync = worker.fn();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_VERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Checking);
+        *worker.holdNext = true;
+        a.integration->updates()->checkNow();
+        QVERIFY(*worker.held);
+        sayYes(a, s, stick.path());
+        swapFor(path, another);
+        QTest::qWait(100);
+        QVERIFY(!a.win().toasts()->isShowing());   // "busy" is not a message
+        (*worker.held)();   // the check ends: offline
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotConfirmed));
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// The version that is already prepared, offered again, and the stick pulled out before «نعم»: the wall does not say "prepared" for it.
+    /// On 14fb255: it does, because the status is "ready" with the same version.
+    void theSameVersionAgainFromAPulledStick() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path());
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        a.win().toasts()->dismissCurrent();
+        s.roots->clear();
+        QTest::qWait(100);
+        sayYes(a, s, stick.path(), [&] { QVERIFY(QFile::remove(path)); });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
+    }
+    /// One line a refusal, with the code and nothing from the file: neither its name nor the verifier's detail, which can quote names from
+    /// inside an unverified zip.
+    /// On 3842c20: no line.
+    void theRefusalIsLogged() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        update::test::writeZip(stick.filePath(QStringLiteral("Mithnah-99.0.0-full.mup")), {{"planted-name.txt", "x"}});
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        QTest::qWait(100);
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QCOMPARE(log.count("usb package refused: update.package_mismatch"), 1);
+        QVERIFY(!log.contains("planted-name"));
+        QVERIFY(!log.contains("99.0.0"));
+    }
+    /// Every message, with a support contact, stays inside the window at every text size the settings offer.
+    /// On 3842c20: the function that makes the toast is new; a guard on the length of the texts.
+    void theMessagesFitAtEveryTextSize() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            a.rt->host().theme.setTextSize(textSize);
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768)}) {
+                a.win().resize(size);
+                QTRY_COMPARE(a.win().size(), size);
+                for (const char* c : {update::errors::kOpenFailed, update::errors::kNotAPackage, update::errors::kBadSignature, update::errors::kNoTrustedKey,
+                                      update::errors::kWrongBase, update::errors::kBadVersion, update::errors::kNotNewer, update::errors::kNotConfirmed}) {
+                    a.win().toasts()->post(updateRefusalToast(c, QStringLiteral("أبو أحمد 0770 000 0000")));
+                    QVERIFY2(a.win().rect().contains(a.win().toasts()->geometry()), c);
+                }
+                shell::ToastSpec staged;   // the longest toast after a «نعم» (ruling 751)
+                staged.key = QStringLiteral("usb-update");
+                staged.title = strings::usbStagedTitle();
+                staged.hint = strings::usbStagedHint(strings::UsbStaged::TimeNotKept);
+                a.win().toasts()->post(staged);
+                QVERIFY(a.win().rect().contains(a.win().toasts()->geometry()));
+            }
+        }
     }
 };
 

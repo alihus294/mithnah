@@ -62,7 +62,7 @@ private slots:
         QTest::addColumn<bool>("banner");
         QTest::addColumn<bool>("logo");
         for (double sc : {1.0, 1.25, 1.5})
-            for (int w : {1, 2, 3})
+            for (int w : {1, 2, 3, 4})
                 for (int b : {0, 1})
                     for (int l : {0, 1})
                         QTest::newRow(qPrintable(QStringLiteral("scale %1 warning %2 banner %3 logo %4").arg(sc).arg(w).arg(b).arg(l)))

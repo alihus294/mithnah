@@ -108,6 +108,15 @@ common::Result<DownloadStats> downloadResumable(HttpClient& client, const Downlo
         return common::Error{errors::kBadFeed, "bad download target"};
     }
     DownloadStats stats;
+    // The feed offers a waiting update again at every start (ruling 669). The size first: it costs nothing.
+    if (const QFileInfo done(target.finalPath); done.isFile() && done.size() == target.size) {
+        const auto d = digestFile(target.finalPath, options.cancel);
+        if (!d && d.error().code == errors::kCancelled) return d.error();
+        if (d && equalDigests(d.value().sha512, target.sha512)) {
+            QFile::remove(target.partPath);
+            return stats;
+        }
+    }
     QFile part(target.partPath);
     if (!part.open(QIODevice::ReadWrite)) return ioError("cannot open " + target.partPath.toStdString());
     bool hashRetried = false;

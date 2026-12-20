@@ -42,17 +42,50 @@ namespace mithnah::time {
 /// off by something else the next time it starts.
 inline constexpr std::int64_t kDoubtCorrectionMs = common::kMsPerDay;
 
-/// What a saved correction is worth at the next start. The one rule for every TimeStore.
-struct ReloadedCorrection {
-    std::int64_t ms = 0;
+/// The time that was last confirmed, as it is kept across restarts (ruling 597). With O = Windows' UTC and zoneDiffMs = what Windows' wall
+/// fields, read with the mosque's rules, are ahead of O (0 when the zones agree; both at Windows' own date), it has one of three forms:
+///   tied    tiedMs set                          the wall is O + tiedMs. A phone's time. Nobody's zone moves it; 0 is a value like any other.
+///   plain   tiedMs absent, correctionMs 0       the wall is what Windows' wall fields say: no correction, or Windows' own time.
+///   old     tiedMs absent, correctionMs not 0   a file of 1.0.0-1.0.2: Windows' wall fields + correctionMs, as that app showed it. It may carry the
+///                                               error of a zone that was wrong then, so it is asked about; the answer ties it.
+/// correctionMs is what an older app adds to Windows' wall fields: tiedMs - zoneDiffMs when tied, 0 when plain.
+struct SavedTime {
+    std::int64_t correctionMs = 0;
+    std::optional<std::int64_t> tiedMs;
+    /// As last seen while Windows' time was after the build; absent: not known. One exception: when the zones have come to agree under a plain time,
+    /// the last difference stays here until the question about it is answered: it says that this is the question (ZoneChanged), and in the run of
+    /// the change it gives the time before it.
+    std::optional<std::int64_t> zoneDiffMs;
+    bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
+    /// Not asked now, but at the next start: Windows' zone has changed in this run, under a tied time or before the confirmation, plain or tied
+    /// (ruling 675). It is saved as `unconfirmed`. Nobody has measured what a restart does to Windows' UTC after a change of zone, so the question
+    /// does not wait for a sign of it (ruling 600), and a confirmation in the same run says nothing about that restart. afterReload() turns it into
+    /// `unconfirmed`, which any confirmation ends: the mark ends with an answer at a later start of the app, and cannot be asked for ever. A start of
+    /// the app is not always a restart of Windows: answered after an update, say, it is not asked again after Windows' own restart (ruling 677).
+    bool askNextStart = false;
+    bool fromLastRun = false;   ///< in memory only: read at a start, and the zones not compared with zoneDiffMs yet
+
+    bool oldForm() const { return !tiedMs && correctionMs != 0; }
 };
-/// `perRun`: confirmed while Windows' own time was before the build (mostly a dead clock battery). It held for that run only, because the battery
-/// resets the clock again: it is dropped (ruling 377, R-c), but never silently. While Windows is before the build, that date speaks first (Unset).
-/// A clock that was only behind passes the build while the PC is off, and then nothing but the question says that a correction is missing.
-constexpr ReloadedCorrection correctionAfterReload(std::int64_t savedMs, bool perRun) {
-    if (perRun) return {0, true};
-    return {savedMs, savedMs >= kDoubtCorrectionMs || savedMs <= -kDoubtCorrectionMs};
+
+/// What a saved time is worth at the next start. The one rule for every TimeStore.
+///   perRun          It held for that run only, because the battery resets the clock again: it is dropped (ruling 377, R-c) with everything that
+///                   belongs to it, but never silently. While Windows is before the build, that date speaks first (Unset). A clock that was only
+///                   behind passes the build while the PC is off, and then nothing but the question says that a correction is missing.
+///   the old form, or a day or more   used, with the question.
+inline SavedTime afterReload(SavedTime s) {
+    s.fromLastRun = true;
+    if (s.askNextStart) s.unconfirmed = true;
+    s.askNextStart = false;
+    if (s.perRun) {
+        SavedTime dropped;
+        dropped.unconfirmed = true;
+        return dropped;
+    }
+    const std::int64_t size = s.tiedMs.value_or(s.correctionMs);
+    if (s.oldForm() || size >= kDoubtCorrectionMs || size <= -kDoubtCorrectionMs) s.unconfirmed = true;
+    return s;
 }
 
 /// Persistence seam for the values the time source keeps across restarts. Which file (and how it is written) is decided
@@ -61,25 +94,29 @@ class TimeStore {
 public:
     virtual ~TimeStore() = default;
     virtual std::optional<common::UtcMs> lastSeen() const = 0;
+    /// The stamp of an ordinary reading. It may reach the disk later. A confirmation goes through confirmTime().
     virtual common::Status setLastSeen(common::UtcMs t) = 0;
-    /// Confirmed app-level correction in milliseconds, added to the UTC derived from the OS wall clock. 0 = none.
-    virtual std::int64_t correctionMs() const = 0;
-    virtual common::Status setCorrectionMs(std::int64_t ms) = 0;
-    /// correctionMs() may not be the last confirmed one (the file was lost, damaged or cannot be read): the wall must say so until the
-    /// operator confirms the time (phase 7 ruling 97). A successful setCorrectionMs() or confirmTime() ends it.
-    virtual bool correctionUnconfirmed() const { return false; }
+    virtual SavedTime saved() const = 0;
+    std::int64_t correctionMs() const { return saved().correctionMs; }
+    /// saved() may not be the last confirmed time (it says so itself, or the file was lost, damaged or cannot be read): the wall must say so until
+    /// the operator confirms the time (phase 7 ruling 97). A successful confirmTime() ends it.
+    virtual bool correctionUnconfirmed() const { return saved().unconfirmed; }
     /// The confirmed time lives only in this run, whatever the reason: it was confirmed with `perRun`, or it could not be saved and is held in
     /// memory (a newer app's file). False when nothing was confirmed. Pure on purpose: a store that said nothing would let an update restart
     /// the app and lose the time.
     virtual bool onlyThisRun() const = 0;
-    /// Windows' own time has passed the build: a correction confirmed with `perRun` ends now as it would at the next start
-    /// (correctionAfterReload()); anything else is left alone. It cannot fail, and the disk may follow later: a start from the old file gives the
-    /// same result. Pure on purpose: a store that did nothing would let the wall add years to a Windows that has just been set right.
+    /// Somebody has set Windows' clock: a correction confirmed with `perRun` ends now as it would at the next start (afterReload());
+    /// anything else is left alone. It is on the disk before this returns, so that an older app after a rollback does not add it to the repaired
+    /// clock; if it cannot be written it has ended all the same and is written with the next flush (ruling 614). Pure on purpose: a store that did
+    /// nothing would let the wall add years to a Windows that has just been set right.
     virtual void endPerRun() = 0;
-    /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
-    /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
-    /// lose it silently.
-    virtual common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) = 0;
+    /// The same confirmed time with what has been seen since (zoneDiffMs, the question, its mark). `atOnce`: on the disk before this returns; if it
+    /// cannot be written, or nothing has been saved on this PC yet (ruling 732), with the next flush. It confirms nothing and cannot fail. A store whose
+    /// file is not read yet ignores it. Pure on purpose: a store that did nothing would lose the question of a changed zone.
+    virtual void keep(const SavedTime& time, bool atOnce) = 0;
+    /// The operator confirmed the time `now`, kept as `time`: both are on the disk, in ONE write, before this returns, so they can never disagree
+    /// after a power cut. On failure nothing changes, and the question stays up.
+    virtual common::Status confirmTime(const SavedTime& time, common::UtcMs now) = 0;
 };
 
 /// In-memory store (tests; also a fallback when nothing is persisted).
@@ -92,43 +129,34 @@ public:
         ++lastSeenWrites;
         return {};
     }
-    std::int64_t correctionMs() const override { return correctionMs_; }
-    common::Status setCorrectionMs(std::int64_t ms) override {
+    SavedTime saved() const override { return saved_; }
+    common::Status confirmTime(const SavedTime& time, common::UtcMs now) override {
         if (failWrites) return common::Status::failure("store.write_failed", "simulated");
-        correctionMs_ = ms;
-        perRun_ = false;
-        unconfirmed_ = false;
-        return {};
-    }
-    bool correctionUnconfirmed() const override { return unconfirmed_; }
-    common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override {
-        if (failWrites) return common::Status::failure("store.write_failed", "simulated");
-        correctionMs_ = correctionMs;
+        saved_ = time;
         lastSeen_ = now;
         ++lastSeenWrites;
-        perRun_ = perRun;
-        unconfirmed_ = false;
+        ++writes;
         return {};
     }
+    void keep(const SavedTime& time, bool) override {
+        saved_ = time;
+        ++writes;
+    }
     void endPerRun() override {
-        if (perRun_) reload();
+        if (saved_.perRun) reload();
     }
     /// What the next start of the app would find (the file store's rule).
-    void reload() {
-        const ReloadedCorrection c = correctionAfterReload(correctionMs_, perRun_);
-        correctionMs_ = c.ms;
-        unconfirmed_ = unconfirmed_ || c.unconfirmed;
-        perRun_ = false;
-    }
-    bool onlyThisRun() const override { return perRun_; }
+    void reload() { saved_ = afterReload(saved_); }
+    /// As if the file had held this.
+    void put(const SavedTime& time) { saved_ = time; }
+    bool onlyThisRun() const override { return saved_.perRun; }
     bool failWrites = false;
     int lastSeenWrites = 0;
+    int writes = 0;   ///< of the confirmed time
 
 private:
     std::optional<common::UtcMs> lastSeen_;
-    std::int64_t correctionMs_ = 0;
-    bool perRun_ = false;
-    bool unconfirmed_ = false;
+    SavedTime saved_;
 };
 
 /// Warning bits of a TimeReading.
@@ -161,12 +189,12 @@ enum class TimeQuestion {
 };
 
 struct TimeReading {
-    common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction
+    common::UtcMs utc;                  ///< effective instant: the confirmed time (SavedTime), else UTC derived from the OS wall fields
     common::CivilDateTime wall;         ///< what the app shows: the zone's wall fields at `utc`
     common::CivilDateTime osWall;       ///< what Windows shows
     int zoneOffsetSeconds = 0;          ///< bundled-rule offset at `utc`
     int osOffsetSeconds = 0;            ///< Windows' offset at the same read
-    std::int64_t correctionMs = 0;      ///< confirmed correction in effect
+    std::int64_t correctionMs = 0;      ///< `utc` minus the UTC derived from the OS wall fields: what is added to the time Windows shows
     WallKind osWallKind = WallKind::Unique;
     unsigned warnings = kTimeWarningNone;
     /// The time shown would not survive a restart: the next start would show another one. It was confirmed and lives only in this run
@@ -178,7 +206,8 @@ struct TimeReading {
     /// What the wall would show after useWindowsTime(). Set when that is 2 minutes or more from `wall`, question or not; never while Windows' own
     /// time is before the build (useWindowsTime() refuses then).
     std::optional<common::CivilDateTime> windowsWall;
-    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`.
+    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`, and when
+    /// Windows' UTC may have moved since the change: after a restart, or once somebody has set the clock (ruling 676).
     std::optional<common::CivilDateTime> wallBeforeChange;
 };
 
@@ -215,7 +244,9 @@ public:
     /// One reading. Advances the persisted last-seen stamp (at most every 10 minutes, never while any warning is up).
     TimeReading read();
 
-    /// The mosque's zone changed (settings).
+    /// The mosque's zone changed (settings). A tied time stays what it is. It raises no question about a zone and leaves no mark: the place was
+    /// corrected, not Windows (ruling 598; trackZones() has the exception near a switch of summer time). A plain wall that moves backwards with it can
+    /// still be asked about, as earlier than the last-seen stamp.
     void setZone(Zone zone);
     const Zone& zone() const { return zone_; }
 
@@ -239,8 +270,9 @@ public:
     /// build (nothing changes, the proposal and the window included), or the store's.
     common::Status acknowledgeClock();
     /// Wall-only: Windows' clock is right, drop the app's correction (e.g. Windows was fixed while a correction was still added to it). Saves
-    /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing has changed:
-    /// "time.clock_before_build" (2004) when Windows' time is before the build, or the store's.
+    /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing is confirmed and
+    /// the proposal and the window are as before: "time.clock_before_build" (2004) when Windows' time is before the build, or the store's. (A
+    /// correction that held for this run only has ended all the same if Windows was set before the call, as with any reading.)
     common::Status useWindowsTime();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
@@ -250,17 +282,36 @@ private:
         WallKind kind = WallKind::Unique;
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
-    /// The one way this class reads the clock. From the moment Windows' own time is after the build, a correction that was confirmed while it was
-    /// before it is neither shown nor trusted: somebody has set Windows, and the correction belonged to the clock as it was (ruling 590).
-    common::ClockReading readClock() const;
+    /// The one way this class reads the clock. When Windows' UTC has moved by 2 minutes or more against the monotonic clock since the reading
+    /// before, somebody has set Windows, and a correction that holds for this run only belonged to the clock as it was: it ends, whatever the new
+    /// date is (ruling 613). Between two readings and not since the confirmation, so that two clocks drifting apart over weeks are not a move.
+    /// UTC and not the wall fields: a change of zone is not a set clock.
+    common::ClockReading readClock();
+    /// Part of every reading: keeps zoneDiffMs up to date, and raises the questions of ruling 598: "At most one question each time a zone
+    /// disagreement ends, or at the first start after Windows' offset changed under a phone time; never because the mosque's place was corrected in
+    /// the app." Plain: the zones come to agree, it asks now, because the wall has just moved with Windows. Tied: the wall has not moved, so it only
+    /// leaves the mark, and a start that finds another difference than the last run left asks. Not while Windows' time is
+    /// before the build (its rules for that year say nothing about today) and not under a time of this run only (ruling 633).
+    /// The exception (ruling 732): when Windows and the mosque are set to different zones, the wall fields around a switch of summer time can be missing
+    /// or double in the mosque's zone, and the difference looks changed without anybody's doing. A start, or a correction of the place, within hours of
+    /// the switch can then ask needlessly: up to 5 hours, the further the two zones are apart the longer.
+    void trackZones(const common::ClockReading& r, bool clockSet);
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
-    /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only
-    /// (perRun) follows from `windows`, never from who asked (ruling 546).
-    common::Status saveCorrection(std::int64_t correctionMs, common::UtcMs windows);
-    /// The time shown at `r` is right: the stamp goes to it, and a correction in doubt is confirmed.
+    /// Ties the wall to Windows' UTC so that it shows `now` at `r`. Whether it holds for this run only (perRun) follows from Windows' own time,
+    /// never from who asked (ruling 546).
+    common::Status saveTied(common::UtcMs now, const common::ClockReading& r);
+    /// The wall follows Windows' wall fields from now on.
+    common::Status savePlain(const common::ClockReading& r);
+    /// The time shown at `r` is right. It keeps its form; only the old one becomes tied.
     common::Status saveShownTime(const common::ClockReading& r);
-    std::int64_t storedCorrection() const;
+    /// What the wall shows at `r` with `s`, as an instant.
+    common::UtcMs shownUtc(const SavedTime& s, const common::ClockReading& r) const;
+    /// SavedTime::zoneDiffMs at `r`. Windows' offset and the mosque's at ONE instant, Windows' own: the time shown may lie on the other side of a switch
+    /// of summer time. An older app reads the wall fields the same way, so correctionMs is exactly what it has to add.
+    std::int64_t zoneDiffMs(const common::ClockReading& r) const;
+    /// What is kept, without an absurd value.
+    SavedTime savedTime() const;
     bool correctionInDoubt() const;
     std::optional<common::UtcMs> storedLastSeen() const;
 
@@ -281,6 +332,27 @@ private:
     Zone zone_;
     common::UtcMs buildTime_;
     TimeStore& store_;
+    struct LastRead {
+        common::UtcMs utc;
+        std::int64_t monotonicMs = 0;
+        int osOffsetSeconds = 0;
+    };
+    std::optional<LastRead> lastRead_;
+    /// Windows' zone has changed since a reading: its offset moved otherwise than the mosque's did between the two instants, both by Windows' own clock.
+    /// An ordinary switch of summer time is no change, nor is a correction of the mosque's place.
+    bool windowsZoneMoved(common::UtcMs before, int osOffsetBefore, const common::ClockReading& r) const;
+    /// It has, in this run: every confirmation from now on is asked about at the next start (ruling 675). Seen at the readings themselves, whatever is
+    /// in force, a time of this run only included (ruling 633 keeps that one from being tracked, not from being seen). Never in the file.
+    bool windowsZoneChanged_ = false;
+    /// The last reading of this run while Windows' time was after the build.
+    struct LastTracked {
+        common::UtcMs utc;
+        int osOffsetSeconds = 0;
+        std::int64_t zoneDiffMs = 0;
+    };
+    std::optional<LastTracked> lastTracked_;
+    /// The app has seen the zones come to agree in this run, and Windows' clock has not been set since: the time before the change is known.
+    bool beforeChangeKnown_ = false;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
     std::uint64_t nextProposalId_ = 1;

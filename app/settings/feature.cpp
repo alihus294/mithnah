@@ -65,10 +65,7 @@ void registerFeature_settings(shell::FeatureHost& host) {
 
     // Time proposals: open the panel when a phone proposes (and close it when the proposal is gone, the panel does that itself).
     host.overlays().registerFactory(QString::fromLatin1(dialog_ids::kTimeConfirm), [h, hub](QWidget* parent) -> shell::Overlay* {
-        auto* panel = new TimeConfirmPanel(hub->timeProposals(), &h->theme, [](const common::CivilDateTime& t) {
-            auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
-            return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1/%2/%3 %4:%5").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute))));
-        }, parent);
+        auto* panel = new TimeConfirmPanel(hub->timeProposals(), &h->theme, [](const common::CivilDateTime& t) { return wallStamp(t); }, parent);
         panel->onApplied = [h, panel](const common::Status& s) {
             const bool ackOnly = panel->ackOnly();
             if (!s.ok()) {

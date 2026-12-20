@@ -7,6 +7,16 @@ get_target_property(_update_bin mithnah_update BINARY_DIR)
 target_include_directories(test_update_package PRIVATE "${_update_bin}/generated")
 mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
 mithnah_add_unit_test(test_update_quiet)
+mithnah_add_unit_test(test_update_usb_verdict)
+
+# mithnah_update links on its own: a plain executable that links ONLY mithnah_update (mithnah_add_unit_test would add mithnah_core, whose
+# repeated link line used to hide undeclared dependencies of the module, when core and update were a cycle). QtCore comes with the module.
+add_executable(test_update_links_alone test_update_links_alone.cpp)
+target_link_libraries(test_update_links_alone PRIVATE mithnah_update)
+mithnah_target_defaults(test_update_links_alone)
+add_test(NAME test_update_links_alone COMMAND test_update_links_alone)
+set_tests_properties(test_update_links_alone PROPERTIES TIMEOUT 60
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen;ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
 
 # Resume tests need sockets: QtNetwork is linked into this test only (core/update stays QtCore-only).
 find_package(Qt5 5.15 REQUIRED COMPONENTS Network)

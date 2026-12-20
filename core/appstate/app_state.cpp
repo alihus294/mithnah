@@ -123,6 +123,7 @@ CommandResult AppState::repaginateSlideshow() {
 
 CommandResult AppState::trackerOpen(std::optional<int> rakahs) {
     if (rakahs && !tracker::validRakahs(*rakahs)) return rejected(appstate_errors::kBadRakahs);
+    if (schedule_.timeUnset || (timeUnset_ && timeUnset_())) return commit(Topic::Tracker, tracker_.openUnchosen(rakahs));
     std::optional<tracker::Prayer> prayer;
     if (!tracker_.isOpen()) prayer = tracker::autoSelectPrayer(schedule_, clock_.nowUtc());
     return commit(Topic::Tracker, tracker_.open(prayer, rakahs));

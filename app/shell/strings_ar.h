@@ -39,7 +39,7 @@ QString pinChecking();               // جارٍ التحقق من الرمز (s
 QString backspaceLabel();
 QString supportCodeLabel();          // رمز الدعم
 QString supportContactLine(const QString& contact);   // للمساعدة اتصل بالدعم: <contact> (D3; glossary G04, G45)
-QString supportContactNone();        // لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم (D3; no arrow: the UI font has no glyph for it)
+QString supportContactAskInstaller(); // اتصل بمن ثبّت الجهاز. (ruling 559; the toast's none-case, ruling 631)
 QString toastDismiss();
 QString placeholderTitle();
 

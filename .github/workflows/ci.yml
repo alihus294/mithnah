@@ -22,10 +22,13 @@
 #                 LAST: load trace (every shipped DLL is loaded, nothing loads from outside the tree), the control program of the splash
 #                 measurement (tools/ci/control, built with launcher.exe's compiler and flags, never staged), then the cold-start measurement and
 #                 gates (rulings 1, 3, 38-41): launcher.exe size <= 460,800 bytes + 25% and load-time imports only kernel32/user32/gdi32/advapi32/msvcrt; wWinMain
-#                 entry to first paint: cold median of (launcher - control) <= 100 ms over the 10 pairs (absolute cold numbers reported, ruling 55), warm launcher <= 100 ms (slowest run); warm launcher splash <= 100 ms (slowest run); cold splash vs control over
-#                 10 alternating pairs as an ALARM on the median difference (> 1000 ms fails, every pair printed); app warm first paint <= 1 s, app cold
+#                 entry to first paint: cold median of (launcher - control) <= 100 ms over the 20 pairs (absolute cold numbers reported, ruling 55), warm launcher <= 100 ms (slowest run); warm launcher splash <= 100 ms (slowest run); cold splash vs control over
+#                 20 alternating pairs as an ALARM on the median difference (> 1000 ms fails, every pair printed); app warm first paint <= 1 s, app cold
 #                 median <= 10 s; absolute cold figures and the cold max are reported; the cold gates only when the standby purge is proven, otherwise
-#                 "cold not achieved", so a problem there can never skip an earlier check
+#                 "cold not achieved", so a problem there can never skip an earlier check. Rulings 574-580: the control program also says whether the
+#                 runner was quiet (its cold median <= 1000 ms); on a noisy one an over-limit value is "over the limit on a noisy runner" and a
+#                 differential is "not measured", never a pass. The step prints START GATES: MEASURED, PASS (or NOT MEASURED) and uploads
+#                 start-gates-verdict.json as the artifact start-gates-verdict, which release.yml reads (tools/ci/check_start_gates.py)
 #   keyed-release-config: (ruling 318) the release.yml configuration on the release toolchain: fresh Ed25519 keys for slots A and B made in the
 #                 job (public halves only reach the build, private halves deleted), a feed URL on the reserved .invalid host (ruling 323), full ctest; test_update_package must report
 #                 "MITHNAH-KEYED-BRANCH: keyed" (ruling 317); a small package signed with the fresh slot-A key must be ACCEPTED by the keyed
@@ -104,7 +107,7 @@ jobs:
           cache: true
           setup-python: false
 
-      - name: 'Hygiene (no Qt private/QPA headers or *Private modules in shipped code, no stray clock reads in core) - tools/ci/hygiene.sh'
+      - name: 'Hygiene (no Qt private/QPA headers or *Private modules in shipped code, no stray clock reads) - tools/ci/hygiene.sh'
         run: |
           sh tools/ci/test/hygiene.tests.sh
           sh tools/ci/hygiene.sh
@@ -112,10 +115,11 @@ jobs:
       - name: 'Tool sanity (python syntax, shell syntax, PowerShell parse of every tools/ci script, coldstart.ps1 self-test, workflow YAML)'
         run: |
           python3 -m py_compile tools/pe-audit/audit.py tools/pe-audit/qt_provenance.py tools/ci/pack_report.py tools/ci/assert_pe_floor.py tools/ci/mup_tool.py \
-            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/glossary_lint.py
+            tools/ci/licences.py tools/ci/check_stage.py tools/ci/check_release_keys.py tools/ci/check_acceptance_build.py tools/ci/check_remote_deps.py tools/ci/check_region_profile.py tools/ci/check_link_cycles.py tools/ci/glossary_lint.py
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
+          python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py
           sh -n tools/ci/goldens.sh
           sh -n tools/ci/goldens_inner.sh
           sh -n tools/ci/goldens_check_logs.sh
@@ -152,11 +156,16 @@ jobs:
         # It prints one line per retired term and writes the summary to the job summary. 1.0.4 turns it strict with --strict.
         run: python3 tools/ci/glossary_lint.py
 
-      - name: Configure + build (Release)
+      - name: Configure (Release; also writes the target graph)
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
-          cmake --build build -j 4
+          mkdir -p build/graph
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" --graphviz=build/graph/deps.dot
 
+      - name: 'The target graph has no link cycle and no module links mithnah_core (cmake --graphviz + tools/ci/check_link_cycles.py)'
+        run: python3 tools/ci/check_link_cycles.py build/graph/deps.dot --source-root .
+
+      - name: Build (Release)
+        run: cmake --build build -j 4
 
       - name: 'The phone server library does not depend on the secrets or the PIN (ruling 150) - ninja -t deps over every object of mithnah_remote_server'
         run: python3 tools/ci/check_remote_deps.py build --target mithnah_remote_server
@@ -762,6 +771,131 @@ jobs:
           Get-ChildItem $work -Recurse -Filter launcher.log -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName ("out-ci/installed-it/" + $_.Directory.Parent.Name + '-launcher.log') }
           if ($rc) { throw "run_installed.py: exit code $rc" }
 
+      - name: 'Time zone change on the runner (ruling 600) - tzutil /s while a Qt process runs: UTC steady against the monotonic clock, and the new offset seen inside the running process without a restart (tests/integration/clock/tz_watch.cpp, tools/ci/check_tz_change.py; the runner''s zone is restored in finally and, if this step is killed, by the step after it)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          # Ruling 600: evidence for the time rule. The app takes Windows' WALL clock as the truth and derives UTC from it with its bundled zone
+          # rules (core/time/time_source.h); the offset Windows reports is only compared with those rules. What this step measures matters for a time
+          # set from a phone (Lane T's tie): it is tied to the UTC Windows had then, so a zone change must move the offset and never
+          # UTC, and a running app must see the new offset. tz_watch.exe is the app's own clock class (core/common/clock.cpp: the system clock plus
+          # the monotonic clock) in ONE process that is already running when the zone changes: the question is a running Qt process, not a restart.
+          # It samples every 100 ms into a file; this step changes the zone three times (+3 h, +5:30, 0) and waits after each change until the process
+          # has shown the new offset in 10 samples in a row (at most 10 s; the judge needs 5 samples after the first one that shows it). Then
+          # tools/ci/check_tz_change.py judges the samples and the step's own marks and prints the numbers.
+          # NOT covered, and never claimed here: a restart of Windows after a zone change (what the hardware clock does then). Nobody has measured it
+          # on any Windows; RESIDUAL-RISKS says so, and the app's mark (the question asked again at the next start) covers it, except the case
+          # of ruling 677 (the app alone restarted and was answered before Windows restarted).
+          # The runner's zone is restored in `finally`, also on failure and when the judge says no: the cold-start steps below must find it as it was.
+          # `finally` does not run when the step's timeout or a cancel kills the shell, so the original zone is also written to the job's environment
+          # before anything is changed, and the small step after this one puts it back if it differs.
+          $exe = 'build/tests/integration/clock/tz_watch.exe'
+          if (-not (Test-Path $exe)) { throw "missing $exe (built by the Configure + build step)" }
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"   # tz_watch.exe is dynamic: Qt5Core.dll and the MinGW runtime, as in the ctest steps
+          $out = (New-Item -ItemType Directory -Force out-ci/tz-change).FullName
+          $samples = Join-Path $out 'samples.txt'
+          $marks = Join-Path $out 'marks.json'
+          Remove-Item -ErrorAction SilentlyContinue $samples, $marks
+
+          function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+          # the program still has the file open for writing: open it shared. Only a complete line (it ends in a newline) counts.
+          function Sample-Offsets {
+            try {
+              $fs = [IO.FileStream]::new($samples, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+              try { $text = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
+            } catch { return @() }
+            @([regex]::Matches($text, '(?m)^S -?\d+ -?\d+ (-?\d+)\r?\n') | ForEach-Object { [int]$_.Groups[1].Value })
+          }
+          # how many of the latest samples in a row carry this offset
+          function Run-Of([int]$offset) {
+            $o = @(Sample-Offsets); $n = 0
+            for ($i = $o.Count - 1; $i -ge 0 -and $o[$i] -eq $offset; $i--) { $n++ }
+            $n
+          }
+
+          $orig = (& tzutil /g | Out-String).Trim()
+          if ($LASTEXITCODE -or -not $orig) { throw "tzutil /g failed (exit code $LASTEXITCODE): the runner's zone is unknown, nothing was changed" }
+          "runner zone before: $orig"
+          "TZ_ORIGINAL=$orig" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV   # for the restoring step that follows (see the comment above)
+          # offsets are fixed by the zones themselves (none of the three has daylight saving time, so the date does not matter)
+          $zones = @(
+            @{ Name = 'Arab Standard Time';  Offset = 10800 },   # Riyadh, Kuwait, Baghdad: +3 h, the app's own region
+            @{ Name = 'India Standard Time'; Offset = 19800 },   # +5:30: a half-hour zone
+            @{ Name = 'UTC';                 Offset = 0 }        # a zone with a different offset again; also the runner's usual zone
+          )
+          $changes = @()
+          $proc = $null
+          $failed = $null
+          $restoreFailed = $null
+          $rc = 1
+          try {
+            $proc = Start-Process -FilePath $exe -ArgumentList @('--out', $samples, '--interval-ms', '100', '--max-seconds', '60') -PassThru -NoNewWindow
+            # 1.5 s of baseline before the first change
+            $w = [Diagnostics.Stopwatch]::StartNew()
+            while ((Sample-Offsets).Count -lt 15) {
+              if ($proc.HasExited) { throw "tz_watch.exe exited with code $($proc.ExitCode) before it wrote its samples" }
+              if ($w.Elapsed.TotalSeconds -gt 20) { throw 'tz_watch.exe wrote no samples within 20 s' }
+              Start-Sleep -Milliseconds 100
+            }
+            foreach ($z in $zones) {
+              $c = [ordered]@{ zone = $z.Name; offset_s = $z.Offset; tzutil_exit = -1; zone_after = ''; t_start_utc_ms = 0; t_end_utc_ms = 0 }
+              $c.t_start_utc_ms = Now-Ms
+              & tzutil /s $z.Name
+              $c.tzutil_exit = $LASTEXITCODE
+              $c.t_end_utc_ms = Now-Ms
+              $n0 = (Sample-Offsets).Count
+              $c.zone_after = (& tzutil /g | Out-String).Trim()
+              $changes += $c
+              "tzutil /s ""$($z.Name)"": exit code $($c.tzutil_exit); tzutil /g then says ""$($c.zone_after)"""
+              # a tzutil that did not take effect: nothing more to learn by changing again, the judge names it
+              if ($c.tzutil_exit -ne 0 -or $c.zone_after -ne $z.Name) { break }
+              # wait until the process has reported the new offset in 10 samples in a row AND has written 10 samples since tzutil returned (about
+              # 1 s once it is seen; at most 10 s, so a process that never sees it costs 10 s a change). The judge needs 5 samples after the first one with the new offset: 10 in a row make that certain,
+              # also if the process was paused for a moment meanwhile, because the loop waits for the samples instead of for a time.
+              $w = [Diagnostics.Stopwatch]::StartNew()
+              while (((Run-Of $z.Offset) -lt 10 -or (Sample-Offsets).Count -lt $n0 + 10) -and $w.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 100 }
+            }
+            if ($proc.HasExited) { throw "tz_watch.exe ended on its own (exit code $($proc.ExitCode)) before the changes were done" }
+            Stop-Process -Id $proc.Id -Force
+            $proc.WaitForExit(5000) | Out-Null
+            [ordered]@{ original_zone = $orig; changes = $changes } | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 $marks
+            python tools/ci/check_tz_change.py --samples $samples --marks $marks | Tee-Object -FilePath (Join-Path $out 'verdict.txt')
+            $rc = $LASTEXITCODE
+            "### Time zone change on the runner (ruling 600)`n`n" + '```' + "`n" + ((Get-Content (Join-Path $out 'verdict.txt')) -join "`n") + "`n" + '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          } catch {
+            $failed = "the measurement did not run to its end: $($_.Exception.Message)"
+          } finally {
+            # nothing may stay running or changed: the cold-start steps below measure on this runner
+            Get-Process -Name tz_watch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            & tzutil /s $orig
+            $restoreRc = $LASTEXITCODE
+            $now = (& tzutil /g | Out-String).Trim()
+            "runner zone restored: $now (before: $orig)"
+            if ($restoreRc -ne 0 -or $now -ne $orig) { $restoreFailed = "the runner's zone could not be restored: it was ""$orig"", it is ""$now"" (tzutil exit code $restoreRc)" }
+          }
+          $global:LASTEXITCODE = 0   # the last native command's code must not become the step's exit code: the verdicts below decide
+          if ($restoreFailed) { throw $restoreFailed }
+          if ($failed) { throw $failed }
+          if ($rc) { throw "check_tz_change.py: exit code $rc (the TZ-CHANGE lines above say which of the three questions failed)" }
+
+      - name: 'Time zone of the runner is as it was (ruling 600) - puts the original zone back if the step above was killed by its timeout or a cancel before its finally ran'
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          # Nothing to do when the step above never got as far as reading the zone, or restored it itself (the usual case).
+          Get-Process -Name tz_watch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $env:TZ_ORIGINAL) { "no original zone recorded; nothing to restore"; exit 0 }
+          $now = (& tzutil /g | Out-String).Trim()
+          if ($now -eq $env:TZ_ORIGINAL) { "runner zone is $now, as before; nothing to restore"; exit 0 }
+          "runner zone is $now, it was ${env:TZ_ORIGINAL}: restoring it"
+          & tzutil /s $env:TZ_ORIGINAL
+          $rc = $LASTEXITCODE
+          $now = (& tzutil /g | Out-String).Trim()
+          if ($rc -ne 0 -or $now -ne $env:TZ_ORIGINAL) { throw "the runner's zone could not be restored: it was ""$env:TZ_ORIGINAL"", it is ""$now"" (tzutil exit code $rc)" }
+          "runner zone restored: $now"
+          $global:LASTEXITCODE = 0
+
       - name: Summary
         if: always()
         shell: pwsh
@@ -842,7 +976,7 @@ jobs:
           .\tools\ci\test\coldstart.tests.ps1
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'Cold start - launcher splash in 10 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on (tools/ci/coldstart.ps1; measures, always exits 0)'
+      - name: 'Cold start - launcher splash in 20 cold PAIRS (alternating order) with the control program (+ 3 warm runs of each) and app first paint, 5 cold runs per leg + 3 warm controls, uncapped/capped x Defender exclusion off/on, then (rulings 783, 784, after the gates own measurements, information only) 3 starts each of the 1.0.2 time file, a changed zone difference and the ordinary start, with Windows zone set ahead of Baghdad and put back, the write timed from the app log (tools/ci/coldstart.ps1; measures, always exits 0)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         timeout-minutes: 25
         shell: powershell
@@ -851,12 +985,20 @@ jobs:
           .\tools\ci\coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -Runs 5 -RequireSplash -RequireLauncherPhases -ControlExe ci-control\splash_control.exe
           if ($LASTEXITCODE) { exit 1 }
 
-      - name: 'Start gates (rulings 1, 3, 38-41, 55) - launcher.exe size <= baseline + 25% and load-time imports (kernel32/user32/gdi32/advapi32/msvcrt), wWinMain entry to paint: cold median launcher - control <= 100 ms and warm launcher <= 100 ms (ruling 55), warm splash <= 100 ms, cold splash median difference to the control <= 1000 ms (alarm; every pair printed), app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
+      - name: 'Start gates (rulings 1, 3, 38-41, 55, 574-580) - START GATES: MEASURED, PASS or NOT MEASURED (the control decides whether the runner measured the product) - launcher.exe size <= baseline + 25% and load-time imports (kernel32/user32/gdi32/advapi32/msvcrt), wWinMain entry to paint: cold median launcher - control <= 100 ms and warm launcher <= 100 ms (ruling 55), warm splash <= 100 ms, cold splash median difference to the control <= 1000 ms (alarm; every pair printed), app warm first paint <= 1 s, app cold median <= 10 s (absolute cold figures reported); the cold gates only when the standby purge is proven, otherwise "cold not achieved" (a warning, not a pass)'
         if: ${{ !cancelled() && hashFiles('stage/app/mithnah.exe') != '' }}
         shell: powershell
         run: |
           .\tools\ci\coldstart.ps1 -Gate -OutDir out-ci\coldstart
           if ($LASTEXITCODE) { exit 1 }
+
+      - name: 'Upload the start-gates verdict (rulings 579, 580) - the file release.yml reads: measured or not, every gate state, runner, SHA, run and attempt'
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: start-gates-verdict
+          path: out-ci/coldstart/start-gates-verdict.json
+          if-no-files-found: warn
 
       - name: Upload the exe of the acceptance build (ruling 135, a test tool, never shipped)
         if: always()
@@ -1032,6 +1174,13 @@ jobs:
           $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE) { exit 1 }
+
+      # The same as in the windows job: QtTest's console output does not reach ctest on this runner, so without it a failure names no line.
+      - name: Failed tests - the reason, from the per-test log files
+        if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
 
       - name: 'test_update_package ran its keyed branch (ruling 317) - "MITHNAH-KEYED-BRANCH: keyed" in its output'
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

@@ -50,7 +50,7 @@ bool onlyKeys(const QJsonObject& o, std::initializer_list<const char*> allowed) 
     return true;
 }
 
-std::int64_t nowMs(const common::Clock& clock) { return clock.nowUtc().ms; }
+std::int64_t nowMs(const common::Clock& osClock) { return osClock.nowUtc().ms; }
 
 // Ruling 7 (phase 4-6): every storage call of this store is one try with no pause, so no gate call blocks the UI thread on a locked
 // secrets.json (DurableFiles' default would sleep up to 750 ms per read). A lock fails the call at once ("busy, try again shortly");
@@ -77,9 +77,9 @@ PinResult granted() {
 
 }  // namespace
 
-SecretsStore::SecretsStore(storage::DurableFiles& files, QString path, const common::Clock& clock, RandomSource& random,
+SecretsStore::SecretsStore(storage::DurableFiles& files, QString path, const common::Clock& osClock, RandomSource& random,
                            SecretsOptions options, QObject* parent)
-    : QObject(parent), files_(files), path_(std::move(path)), clock_(clock), random_(random), options_(options) {}
+    : QObject(parent), files_(files), path_(std::move(path)), osClock_(osClock), random_(random), options_(options) {}
 
 // --- file format --------------------------------------------------------------------------------------------------------------
 
@@ -205,7 +205,7 @@ QByteArray SecretsStore::serialize(const Model& m) {
 common::Status SecretsStore::load() {
     storage::ReadOptions opts;
     opts.retry = noWait();  // ruling 7; and never serveDegraded: authorisation never rests on a copy that may be stale
-    lastLoadAtMs_ = nowMs(clock_);
+    lastLoadAtMs_ = nowMs(osClock_);
     runningCheck_.reset();  // its hash belongs to the file as it was read before
     const common::Result<storage::DurableRead> r = files_.readDurable(path_, &SecretsStore::judge, opts);
     if (!r.ok()) {
@@ -265,7 +265,7 @@ bool SecretsStore::ensureLoaded() {
 
 std::int64_t SecretsStore::retryDueInMs() const {
     if (state_ != LoadState::Retryable) return -1;
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (now < lastLoadAtMs_) return 0;  // clock went back
     return std::max<std::int64_t>(0, lastLoadAtMs_ + retryDelayMs_ - now);
 }
@@ -323,16 +323,19 @@ PinState SecretsStore::pinState() {
     return model_.pin ? PinState::Set : PinState::NotSet;
 }
 
+// The lockout runs on the raw clock of this PC and must never get the corrected time: the wall's time question opens without the PIN, so anybody
+// at the wall with a phone set 15 minutes ahead could end a lockout by confirming that time (ruling 621). Setting Windows' own clock takes the
+// unlocked PC (rate_limit.h). The same holds for every nowMs(osClock_) of this file that reaches admit() or settle().
 std::int64_t SecretsStore::pinLockedForMs() {
     if (!ensureLoaded()) return 0;
     AttemptLog log = model_.attempts;
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     normalizeAttempts(log, now);
     return lockedForMs(log, now);
 }
 
 PinResult SecretsStore::attempt(const QString& pin) {
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (const std::optional<PinResult> denied = admit(now)) return *denied;
     return settle(pinMatches(pin, *model_.pin), now);
 }
@@ -353,7 +356,7 @@ PinCheckStart SecretsStore::beginPinCheck() {
         out.immediate = granted();
         return out;
     }
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (placeTaken(now)) {
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.check result=busy";
         out.immediate = outcome(PinOutcome::Busy, kErrPinCheckBusy);
@@ -376,7 +379,7 @@ PinResult SecretsStore::finishPinCheck(const PinCheckJob& job, bool matched) {
     if (!job.ticket || runningCheck_.lock() != job.ticket) return tryAgain();
     runningCheck_.reset();
     // Once more: another check may have left a failure that is not on the disk, and a clock set back can bring a lockout back.
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (const std::optional<PinResult> denied = admit(now)) return denied->outcome == PinOutcome::Locked ? tryAgain() : *denied;
     return settle(matched, now);
 }
@@ -474,7 +477,7 @@ PinChangeStart SecretsStore::prepareChange(bool clear, const QString& newPin, bo
         out.immediate = outcome(PinOutcome::BadFormat, kErrPinFormat);
         return out;
     }
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (takePlace && placeTaken(now)) {
         qCInfo(lcSecurity).noquote().nospace() << "event=pin.change result=busy";
         out.immediate = outcome(PinOutcome::Busy, kErrPinCheckBusy);
@@ -538,7 +541,7 @@ PinResult SecretsStore::completeChange(const PinChangeJob& job, bool currentMatc
     PinResult gate = granted();
     if (job.current) {
         // Once more, as in finishPinCheck: another check may have left a failure that is not on the disk, or the clock went back.
-        const std::int64_t now = nowMs(clock_);
+        const std::int64_t now = nowMs(osClock_);
         if (const std::optional<PinResult> denied = admit(now)) return denied->outcome == PinOutcome::Locked ? tryAgain() : *denied;
         gate = settle(currentMatched, now);
         if (!gate.granted()) return gate;
@@ -634,7 +637,7 @@ common::Result<PairedDevice> SecretsStore::addDevice(const QString& name, const 
         }
     }
     if (id.isEmpty()) return common::Error{kErrInternal, "could not draw a unique device id"};
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     DeviceRecord rec{id, name, deviceTokenHash(raw), now, now};
     next.devices.append(rec);
     const common::Status saved = saveRotated(next);
@@ -657,7 +660,7 @@ common::Result<DeviceInfo> SecretsStore::resumeDevice(const QString& token) {
         return common::Error{kErrAuthFailed, "token matches no device"};
     }
     DeviceRecord d = next.devices.takeAt(*index);
-    const std::int64_t now = nowMs(clock_);
+    const std::int64_t now = nowMs(osClock_);
     if (now > d.lastSeenUtcMs) d.lastSeenUtcMs = now;  // never moves back (clock rollback)
     next.devices.append(d);                            // the most recently used one, whatever the clock says
     const DeviceInfo info = publicInfo(d);

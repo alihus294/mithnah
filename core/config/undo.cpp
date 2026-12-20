@@ -12,7 +12,7 @@ QVector<FieldChange> UndoEntry::changes() const {
     return out;
 }
 
-bool UndoStack::record(const QVector<FieldChange>& changes, common::UtcMs now) {
+bool UndoStack::record(const QVector<FieldChange>& changes, std::int64_t nowMs) {
     FlatConfig before;
     FlatConfig after;
     for (const FieldChange& c : changes) {
@@ -26,16 +26,14 @@ bool UndoStack::record(const QVector<FieldChange>& changes, common::UtcMs now) {
     sealed_ = false;
     if (mayCoalesce && !entries_.isEmpty()) {
         UndoEntry& last = entries_.last();
-        const std::int64_t age = common::diffMs(now, last.at);
-        // A clock that went backwards (age < 0) never coalesces: the window is unknowable.
-        if (last.before.keys() == before.keys() && age >= 0 && age <= kUndoCoalesceMs) {
+        if (last.before.keys() == before.keys() && nowMs - last.atMs <= kUndoCoalesceMs) {
             last.after = after;
-            last.at = now;
+            last.atMs = nowMs;
             if (last.after == last.before) entries_.removeLast();
             return true;
         }
     }
-    entries_.append(UndoEntry{now, before, after});
+    entries_.append(UndoEntry{nowMs, before, after});
     while (entries_.size() > kUndoDepth) entries_.removeFirst();
     return true;
 }

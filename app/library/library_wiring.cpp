@@ -13,6 +13,7 @@ LibraryWiring wireLibrary(shell::FeatureHost& host, const ContentPaths& paths) {
     ServiceDeps deps;
     deps.files = &host.files;
     deps.clock = &host.clock;
+    deps.osClock = &host.osClock;
     deps.logger = &host.logger;
     deps.config = &host.config;
     deps.state = &host.state;

@@ -94,7 +94,7 @@ struct App {
         integration = std::make_unique<Integration>(std::move(io));
         shell::RuntimeOptions o = std::move(options.runtime);
         o.dataDir = dataDir;
-        o.clock = &clock;
+        o.osClock = &clock;
         o.secrets.pinIterations = 100;
         o.features = {{"library", &app::registerFeature_library}, {"onboarding", &app::registerFeature_onboarding}, {"pairing", &app::registerFeature_pairing},
                       {"settings", &app::registerFeature_settings}, {"slideshow", &app::registerFeature_slideshow}, {"tracker", &app::registerFeature_tracker},

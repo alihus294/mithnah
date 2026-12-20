@@ -9,6 +9,7 @@ mithnah_add_unit_test(test_int_instance_guard LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_legacy_migration TIMEOUT 240 LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_config_guard LIBRARIES mithnah_app_integration)
 mithnah_add_unit_test(test_int_update LIBRARIES mithnah_app_integration)
+target_sources(test_int_update PRIVATE "${PROJECT_SOURCE_DIR}/tests/unit/update/update_test_support.cpp")   # signed test packages (test key A)
 mithnah_add_unit_test(test_int_content_check LIBRARIES mithnah_app_integration)   # ruling 440: the health gate's list = stage-required.txt
 mithnah_add_unit_test(test_int_firewall LIBRARIES mithnah_app_integration)
 target_include_directories(test_int_firewall PRIVATE "${PROJECT_SOURCE_DIR}")
@@ -78,3 +79,5 @@ add_subdirectory("${PROJECT_SOURCE_DIR}/tests/integration/app" "${CMAKE_CURRENT_
 
 # The USB question's screenshot goldens (rulings 373, 374), CONVENTIONS 2b.
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/usb_prompt" "${CMAKE_CURRENT_BINARY_DIR}/visual_usb_prompt")
+# The message about a refused package (UX-D7).
+add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/usb_message" "${CMAKE_CURRENT_BINARY_DIR}/visual_usb_message")

@@ -1,8 +1,10 @@
 // core/update package verification, staging and USB scan (work order 6B checks: tampered file, tampered manifest, bad signature,
 // downgrade, wrong-base delta, manifest path traversal incl. ../, absolute, drive letters, UNC, ADS ':').
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
+#include <QMap>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -508,6 +510,49 @@ private slots:
         QCOMPARE(readAll(root.filePath("update/staging/files/mithnah.exe")), kExe);
     }
 
+    /// Rulings 611, 617: a good package of another version than the one confirmed is not staged, and what was staged before stays byte for byte.
+    /// The argument is new; its red on 14fb255 is aStickSwappedDuringTheQuestionIsRefused in test_int_usb.
+    void anotherVersionThanExpectedIsNotStaged_data() {
+        QTest::addColumn<bool>("before");
+        QTest::newRow("nothing staged") << false;
+        QTest::newRow("an update staged before") << true;
+    }
+    void anotherVersionThanExpectedIsNotStaged() {
+        QFETCH(bool, before);
+        const auto tree = [](const QString& dir) {
+            QMap<QString, QByteArray> out;
+            QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString f = it.next();
+                out.insert(f, readAll(f));
+            }
+            return out;
+        };
+        QTemporaryDir root;
+        const QString update = root.filePath("update");
+        if (before) QVERIFY(stagePackage(goodFull(), ctxFor("1.0.0"), update).ok());
+        const auto staged = tree(update);
+        QCOMPARE(staged.isEmpty(), !before);
+        const QString p = path("not-confirmed.mup");
+        writePackage(p, manifestObject("1.3.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        for (const Version& confirmed : {Version{1, 2, 0}, Version{1, 4, 0}}) {   // older and newer than the file
+            const auto r = stagePackage(p, ctxFor("1.0.0"), update, storage::platformFileOps(), confirmed);
+            QVERIFY(!r.ok());
+            QCOMPARE(r.error().code, std::string(errors::kNotConfirmed));
+            QVERIFY(!QFile::exists(update + "/staging.tmp"));
+            QCOMPARE(QFile::exists(update + "/staging"), before);
+            QCOMPARE(tree(update), staged);
+        }
+        // a file that is refused for itself says so, whatever was confirmed
+        QCOMPARE(stagePackage(p, ctxFor("1.3.0"), update, storage::platformFileOps(), Version{1, 4, 0}).error().code, std::string(errors::kNotNewer));
+        QCOMPARE(tree(update), staged);
+        // its own version, or none asked for
+        QVERIFY(stagePackage(p, ctxFor("1.0.0"), update, storage::platformFileOps(), Version{1, 3, 0}).ok());
+        QCOMPARE(readStaged(update).value()->version, (Version{1, 3, 0}));
+        QVERIFY(clearStaging(update).ok());
+        QVERIFY(stagePackage(p, ctxFor("1.0.0"), update).ok());
+    }
+
     void failedStagingKeepsPreviousStagedUpdate() {
         QTemporaryDir root;
         const QString update = root.filePath("update");
@@ -608,6 +653,65 @@ private slots:
         }
         QCOMPARE(rejected, 1);
         QCOMPARE(scanForPackages({usb.filePath("nope")}, ctxFor("1.0.0")).best, -1);
+    }
+
+    /// More packages than are looked at: the newest name is among the sixteen, and the result says that the look stopped.
+    /// On 3842c20 and 14fb255: the first sixteen by name, so 9.0.0 is never seen.
+    void usbScanLooksAtTheNewestNamesFirst() {
+        QTemporaryDir usb;
+        const auto put = [&](const QString& name, const QString& version) {
+            writePackage(usb.filePath(name), manifestObject(version, QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        };
+        for (int i = 1; i <= 15; ++i) put(QStringLiteral("Mithnah-0.%1.0-full.mup").arg(i), QStringLiteral("0.%1.0").arg(i));
+        put("Mithnah-9.0.0-full.mup", "9.0.0");
+        QVERIFY(!scanForPackages({usb.path()}, ctxFor("1.0.0")).capped);   // sixteen: all of them
+        put("Mithnah-0.16.0-full.mup", "0.16.0");
+        put("another-99.0.0.mup", "0.17.0");   // a high number in a foreign name does not push ours out
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QVERIFY(r.capped);
+        QCOMPARE(int(r.candidates.size()), int(kMaxCandidatesPerRoot));
+        QVERIFY(r.best >= 0);
+        QVERIFY(r.candidates[size_t(r.best)].path.endsWith("Mithnah-9.0.0-full.mup"));
+    }
+
+    /// The shadow files of macOS take no place. On 3842c20 and 14fb255 this fails on Windows, where the name does not hide a file; on Linux
+    /// the folder listing leaves them out already.
+    void usbScanDoesNotCountShadowFiles() {
+        QTemporaryDir usb;
+        for (int i = 0; i < 17; ++i) writeTreeFile(usb.path(), QStringLiteral("._Mithnah-99.%1.0-full.mup").arg(i), "shadow");
+        writePackage(usb.filePath("Mithnah-9.0.0-full.mup"), manifestObject("9.0.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QCOMPARE(r.candidates.size(), size_t(1));
+        QCOMPARE(r.best, 0);
+        QVERIFY(!r.capped);
+    }
+
+    /// UX-D7: a copy cut short leaves an empty file. Ours by name or folder, it is reported as refused, unopened; a foreign one is not.
+    /// On 3842c20: no candidate at all.
+    void usbScanReportsOurFilesOfAWrongSize() {
+        QTemporaryDir usb;
+        QDir().mkpath(usb.filePath("Mithnah"));
+        writeTreeFile(usb.path(), "mithnah-1.1.0-full.mup", "");
+        writeTreeFile(usb.path(), "Mithnah/update.mup", "");
+        writeTreeFile(usb.path(), "other.mup", "");
+        {
+            QFile big(usb.filePath("Mithnah-9.9.9-full.MUP"));   // sparse: no real bytes are written
+            QVERIFY(big.open(QIODevice::WriteOnly));
+            QVERIFY(big.resize(kMaxPackageBytes + 1));
+        }
+        QCOMPARE(findPackageFiles({usb.path()}).size(), 0);   // nothing worth opening
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QCOMPARE(r.best, -1);
+        QCOMPARE(r.candidates.size(), size_t(3));
+        int empty = 0, large = 0;
+        for (const auto& c : r.candidates) {
+            QCOMPARE(c.root, usb.path());
+            QVERIFY(!c.result.ok());
+            if (c.result.error().code == errors::kNotAPackage) ++empty;
+            if (c.result.error().code == errors::kTooLarge) ++large;
+        }
+        QCOMPARE(empty, 2);
+        QCOMPARE(large, 1);
     }
 };
 

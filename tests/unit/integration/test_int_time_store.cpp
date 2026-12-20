@@ -1,5 +1,8 @@
 // time.json (core/time/file_time_store.h) with the real TimeSource: the last-seen stamp reaches the disk only through flush(), corrections
 // at once; a dead clock battery warns and breaks nothing; damaged, newer, locked files.
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include <QtTest>
 
 #include "common/clock.h"
@@ -22,9 +25,25 @@ constexpr common::UtcMs kBuild{1796000000000LL};
 /// What a lost correction looks like: with the bit every screen already knows.
 constexpr unsigned kDoubt = unsigned(kTimeWarningCorrectionUnconfirmed) | unsigned(kTimeWarningBeforeLastSeen);
 
-QByteArray timeJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
+/// As 1.0.0-1.0.2 wrote it.
+QByteArray oldJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
     return "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(seen)) + ",\"correctionMs\":" + QByteArray::number(qlonglong(correction)) + "}";
 }
+/// With the tie (ruling 597), both zones the same: a correction is a tied time, 0 is plain.
+QByteArray timeJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
+    const QByteArray json = oldJson(correction, seen);
+    return json.left(json.size() - 1) + ",\"utcOffsetMs\":" + (correction ? QByteArray::number(qlonglong(correction)) : QByteArray("null")) + ",\"zoneDiffMs\":0}";
+}
+SavedTime tied(std::int64_t ms, bool perRun = false) {
+    SavedTime s;
+    s.correctionMs = ms;
+    s.tiedMs = ms;
+    s.zoneDiffMs = 0;
+    s.perRun = perRun;
+    return s;
+}
+/// A tied time confirmed without moving the stamp.
+common::Status confirm(FileTimeStore& store, std::int64_t ms) { return store.confirmTime(tied(ms), store.lastSeen().value_or(common::UtcMs{kT0})); }
 const QByteArray kNewer = "{\"schema\":2,\"x\":1}";
 
 struct Rig {
@@ -32,6 +51,28 @@ struct Rig {
     storage::DurableFiles df{fs};
     common::FakeClock clock{common::UtcMs{kT0}, 10800};
     Zone zone() { return loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad")).value(); }
+};
+
+/// What the time store logs while this lives, as "<type> <text>" with the type's number in Qt. It takes the place of QtTest's handler meanwhile.
+class TimeLog {
+public:
+    TimeLog() {
+        lines().clear();
+        before_ = qInstallMessageHandler(&TimeLog::take);
+    }
+    ~TimeLog() { qInstallMessageHandler(before_); }
+    TimeLog(const TimeLog&) = delete;
+    TimeLog& operator=(const TimeLog&) = delete;
+    static QStringList& lines() {
+        static QStringList all;
+        return all;
+    }
+
+private:
+    static void take(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+        if (QByteArray(context.category) == QByteArray("mithnah.time")) lines().append(QString::number(int(type)) + QStringLiteral(" ") + text);
+    }
+    QtMessageHandler before_ = nullptr;
 };
 }  // namespace
 
@@ -100,6 +141,513 @@ private slots:
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.lastSeen()->ms, kT0 - 3600000 + 600000);
+    }
+
+    // ---- The tie (ruling 597): the file ----------------------------------------------------------------------------------------------
+
+    void theFileHoldsTheTieAndWhatAnOlderAppAdds() {
+        struct Case { int offset; bool phone; std::int64_t phoneOff; QByteArray correction, utcOffset, zoneDiff; };
+        const std::int64_t h = 3600000;
+        for (const Case& c : {Case{10800, false, 0, "0", "null", "0"},                 // plain
+                              Case{0, false, 0, "0", "null", "-10800000"},            // plain, zones apart
+                              Case{0, true, 0, "10800000", "0", "-10800000"},         // tied with 0
+                              Case{18000, true, h, "-3600000", "3600000", "7200000"}}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(c.offset);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY((c.phone ? source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + c.phoneOff}).id) : source.acknowledgeClock()).ok());
+            const QByteArray json = r.fs.readAll(kPath).value();
+            QVERIFY2(json.contains("\"schema\":1"), json.constData());
+            QVERIFY2(json.contains("\"correctionMs\":" + c.correction), json.constData());
+            QVERIFY2(json.contains("\"utcOffsetMs\":" + c.utcOffset), json.constData());
+            QVERIFY2(json.contains("\"zoneDiffMs\":" + c.zoneDiff), json.constData());
+            // 1.0.0-1.0.2 show Windows' wall fields, read with the mosque's rules, plus correctionMs: the same time
+            const std::int64_t fields = kT0 + (c.offset - 10800) * 1000LL;
+            QCOMPARE(fields + store.correctionMs(), source.read().utc.ms);
+            FileTimeStore next(r.df, kPath);   // and it comes back as it was, without a question
+            QVERIFY(next.load().ok());
+            QVERIFY(!next.correctionUnconfirmed());
+            QCOMPARE(next.saved().tiedMs.has_value(), c.phone);
+            TimeSource after(r.clock, r.zone(), kBuild, next);
+            QCOMPARE(after.read().utc.ms, source.read().utc.ms);
+            r.clock.setOsOffsetSeconds(10800);   // only the plain one follows Windows' zone
+            QCOMPARE(after.read().utc.ms, kT0 + c.phoneOff);
+        }
+    }
+
+    // What 1.0.2 does with the file: it knows correctionMs only (file_time_store.cpp at v1.0.2 ignores the other keys) and adds it to Windows' wall fields,
+    // read with the mosque's rules. After a rollback the wall must show the same time, also when a switch of summer time lies between Windows' date and
+    // the true one.
+    void anOlderAppShowsTheSameTimeAfterARollback() {
+        const std::int64_t h = 3600000, day = 24 * h;
+        const std::int64_t spring = 1806195600000LL;   // 2027-03-28 01:00 UTC
+        struct Case { const char* name; const char* zone; std::int64_t right, windowsOff; int offset; };
+        for (const Case& c : {Case{"London, Windows 2 days behind, the switch between", "Europe/London", spring + 35 * h, -2 * day, 0},
+                              Case{"London, Windows 2 days ahead, the switch between", "Europe/London", spring - 12 * h, 2 * day, 3600},
+                              Case{"London, Windows on +3, the switch between", "Europe/London", spring + h, -3 * h, 10800},
+                              Case{"London, right zone, 5 minutes behind", "Europe/London", spring + 5 * h, -300000, 3600},
+                              Case{"Baghdad, Windows on +0", "Asia/Baghdad", kT0, 0, 0}}) {
+            const Zone mosque = loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QString::fromLatin1(c.zone)).value();
+            Rig r;
+            r.clock.setUtc(common::UtcMs{c.right + c.windowsOff});
+            r.clock.setOsOffsetSeconds(c.offset);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, mosque, kBuild, store);
+            QVERIFY2(source.confirmProposal(source.proposeFromPhone(common::UtcMs{c.right}).id).ok(), c.name);
+            source.read();
+            QJsonParseError parsed;
+            const QJsonObject o = QJsonDocument::fromJson(r.fs.readAll(kPath).value(), &parsed).object();
+            const std::int64_t by102 = mosque.fromWall(r.clock.read().wall).value().utc.ms + std::int64_t(o.value(QStringLiteral("correctionMs")).toDouble());
+            QVERIFY2(by102 == c.right, qPrintable(QString::fromLatin1(c.name) + QStringLiteral(": ") + QString::number(qlonglong(by102 - c.right))));
+            QCOMPARE(source.read().utc.ms, c.right);
+            source.setZone(r.zone());   // the place is corrected while the switch lies between: both zones at Windows' own instant here too
+            QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(c.offset - 10800) * 1000);
+        }
+    }
+
+    // The first difference of the zones, learned after an update from 1.0.2, is on the disk at once, in one write: a change of zone while the power is
+    // off must have something to be compared with.
+    void theFirstDifferenceIsOnTheDiskAtOnceAfterAnUpdate() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        r.fs.putDurable(kPath, oldJson(0));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"));
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);
+        }   // the power goes: no flush
+        r.clock.setOsOffsetSeconds(10800);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // Ruling 783: the one write before the first frame (the first difference learned from a file of 1.0.2, and the write of a start that finds another difference)
+    // over a disk that fails, refuses or is locked. The first reading does not wait for it and does not change: the wall shows what it read (the same as over a
+    // healthy disk), the pauses are the one call's at most, the failure is in the log, the file is as it was, and the hourly flush tries again.
+    void aWriteThatFailsAtTheFirstReadingDoesNotHoldTheFirstFrameBack() {
+        for (const char* code : {storage::kErrNoSpace, storage::kErrIo, storage::kErrTransient}) {
+            for (const bool changed : {false, true}) {   // a file of 1.0.2 / a file whose difference (0) is not the present one (Windows 3 h behind the mosque)
+                const QByteArray file = changed ? timeJson(0) : oldJson(0);
+                Rig sound;
+                sound.clock.setOsOffsetSeconds(0);
+                sound.fs.putDurable(kPath, file);
+                FileTimeStore soundStore(sound.df, kPath);
+                QVERIFY(soundStore.load().ok());
+                TimeSource reference(sound.clock, sound.zone(), kBuild, soundStore);
+                const TimeReading expected = reference.read();
+                QVERIFY(sound.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));   // over a healthy disk the write is there: that is what fails below
+
+                Rig r;
+                r.clock.setOsOffsetSeconds(0);
+                r.fs.putDurable(kPath, file);
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), code, 100000);
+                r.fs.resetCounters();
+                QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^event=time_store\\.write result=failed reason=") +
+                                                                      QRegularExpression::escape(QString::fromLatin1(code)) + QStringLiteral(" ms=[0-9]+$")));
+                const TimeReading shown = source.read();
+                QCOMPARE(shown.utc.ms, expected.utc.ms);   // what the wall shows is what was read
+                QVERIFY(shown.wall == expected.wall);
+                QCOMPARE(shown.correctionMs, expected.correctionMs);
+                QCOMPARE(shown.warnings, expected.warnings);
+                QVERIFY(shown.question == expected.question);
+                QCOMPARE(shown.lostAtRestart, expected.lostAtRestart);
+                int waited = 0;
+                for (const int ms : r.fs.pauses()) waited += ms;
+                QVERIFY2(waited <= FileTimeStore::kMaxPauseMs, qPrintable(QString::number(waited)));   // it runs on the UI thread, before the frame
+                QCOMPARE(r.fs.readAll(kPath).value(), file);   // nothing half written over it
+                QVERIFY(store.dirty());
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) QCOMPARE(source.read().utc.ms, expected.utc.ms);
+                QCOMPARE(r.fs.steps(), 0);   // not tried again at every reading
+                r.fs.clearFailures();
+                QVERIFY(store.flush().ok());   // the hourly one does
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));
+                QVERIFY(!store.dirty());
+            }
+        }
+    }
+
+    // Ruling 784: the write that a reading makes at once, the first frame waiting for it, says in the log how long it took. One line for each such write.
+    // A warning, because the app's log keeps nothing below (AppRuntime's logLevel). The hourly flush and a confirmation say nothing when they succeed.
+    void theWriteAtOnceSaysHowLongItTook() {
+        const QString ms = QStringLiteral(" ms=[0-9]+$");
+        const QString warning = QStringLiteral("^") + QString::number(int(QtWarningMsg)) + QStringLiteral(" event=time_store\\.write result=");
+        const QRegularExpression ok(warning + QStringLiteral("ok") + ms);
+        const QRegularExpression failed(warning + QStringLiteral("failed reason=") + QRegularExpression::escape(QString::fromLatin1(storage::kErrNoSpace)) + ms);
+        for (const bool changed : {false, true}) {   // the first difference after an update / another one than the last run left
+            for (const bool refused : {false, true}) {
+                Rig r;
+                r.fs.putDurable(kPath, changed ? oldJson(0).left(oldJson(0).size() - 1) + ",\"utcOffsetMs\":null,\"zoneDiffMs\":-10800000}" : oldJson(0));
+                FileTimeStore store(r.df, kPath);
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                const TimeLog log;
+                QVERIFY(store.load().ok());
+                QCOMPARE(int(TimeLog::lines().size()), 0);
+                if (refused) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 100000);
+                source.read();
+                QCOMPARE(int(TimeLog::lines().size()), 1);
+                const QString line = TimeLog::lines().at(0);
+                QVERIFY2((refused ? failed : ok).match(line).hasMatch(), qPrintable(line));
+                for (int i = 0; i < 3; ++i) {   // ordinary readings; the stamp moves once the time is confirmed
+                    r.clock.advanceMs(11 * 60 * 1000);
+                    source.read();
+                }
+                r.fs.clearFailures();
+                QVERIFY(store.dirty() || changed);
+                QVERIFY(store.flush().ok());   // the hourly one
+                QVERIFY(source.acknowledgeClock().ok());
+                r.clock.advanceMs(11 * 60 * 1000);
+                source.read();
+                QVERIFY(store.dirty());
+                QVERIFY(store.flush().ok());
+                QVERIFY(!store.dirty());
+                QCOMPARE(int(TimeLog::lines().size()), 1);
+            }
+        }
+    }
+
+    // Ruling 784, the other side: an ordinary start (the file already holds the present difference) writes nothing at a reading and says nothing, and nor does a
+    // start over a newer app's file, which is never written.
+    void anOrdinaryStartAndANewerAppsFileLogNoWrite() {
+        for (const bool newer : {false, true}) {
+            Rig r;
+            if (newer) r.clock.setOsOffsetSeconds(18000);
+            r.fs.putDurable(kPath, newer ? kNewer : timeJson(0));
+            FileTimeStore store(r.df, kPath);
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(store.load().ok());
+            const TimeLog log;
+            for (int i = 0; i < 3; ++i) source.read();
+            if (newer) {   // a zone that changes while the app runs is the other thing written at once
+                r.clock.setOsOffsetSeconds(0);
+                source.read();
+            }
+            QVERIFY2(TimeLog::lines().isEmpty(), qPrintable(TimeLog::lines().join(QLatin1Char('\n'))));
+            QCOMPARE(r.fs.readAll(kPath).value(), newer ? kNewer : timeJson(0));
+        }
+    }
+
+    // A PC that has saved nothing yet stays untouched, whether its data folder exists and is empty or is not there: the first difference waits for the
+    // flush, as the stamp does.
+    void aFirstRunLeavesTheDataFolderAsItWas() {
+        for (const bool folder : {true, false}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(0);
+            if (folder) {   // there, and empty
+                r.fs.putDurable(kPath, "x");
+                QVERIFY(r.fs.remove(kPath).ok());
+            }
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);   // not even a write that fails
+            QVERIFY(!r.fs.exists(kPath));
+            QVERIFY(store.dirty());
+            if (!folder) continue;
+            QVERIFY(store.flush().ok());
+            QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"));
+        }
+    }
+
+    // Ruling 732: the same for a change of Windows' zone before anything was saved. The question is up in that run, and in the file with the flush.
+    void aZoneChangeDuringAFirstRunWaitsForTheFlush() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        r.fs.resetCounters();
+        source.read();
+        r.clock.setOsOffsetSeconds(10800);
+        for (int i = 0; i < 100; ++i) QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+        QCOMPARE(r.fs.steps(), 0);
+        QVERIFY(!r.fs.exists(kPath));
+        QVERIFY(store.dirty());
+        r.fs.putDurable(QStringLiteral("/data/config.json"), "{}");   // the first saved setting makes the folder
+        QVERIFY(store.flush().ok());
+        QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"unconfirmed\":true"));
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        TimeSource after(r.clock, r.zone(), kBuild, next);
+        QVERIFY(after.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // A file that is damaged, or gone with its last-good left behind, is no first run: what is learned is written at once.
+    void aDamagedOrLostFileIsNoFirstRun() {
+        for (const bool damaged : {true, false}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(0);
+            r.fs.putDurable(damaged ? kPath : kLastGood, damaged ? QByteArray("{") : oldJson(0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.correctionUnconfirmed());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            QVERIFY2(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"), damaged ? "damaged" : "lost");
+        }
+    }
+
+    // Correcting the mosque's place is on the disk at once too: the old difference, found after a power cut, would look like a change of Windows' zone.
+    void aCorrectedPlaceIsOnTheDiskAtOnce() {
+        for (const bool phone : {true, false}) {
+            Rig r;
+            const auto dubai = [] { return loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Dubai")).value(); };
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, dubai(), kBuild, store);
+                if (phone) QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 600000}).id).ok());
+                else QVERIFY(source.acknowledgeClock().ok());
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-3600000"));
+                source.setZone(r.zone());
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":0"));
+            }   // the power goes: no flush
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.read().question == TimeQuestion::None);
+        }
+    }
+
+    void aFileWhoseKeysDoNotAgreeIsAskedAbout() {
+        const QByteArray head = "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(kT0 - 1000));
+        struct Case { QByteArray rest; bool asked; std::int64_t correction; };
+        for (const Case& c : {Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000,\"zoneDiffMs\":0}", false, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000}", true, 600000},                                    // one key missing
+                              Case{",\"correctionMs\":600000,\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":0}", true, 0},
+                              Case{",\"correctionMs\":0,\"zoneDiffMs\":0}", true, 0},
+                              Case{",\"correctionMs\":600001,\"utcOffsetMs\":600000,\"zoneDiffMs\":0}", true, 600001},                   // the three disagree
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":null,\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000,\"zoneDiffMs\":null}", true, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":\"600000\",\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":null,\"zoneDiffMs\":7200000}", false, 0},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":null,\"zoneDiffMs\":null}", false, 0}}) {
+            Rig r;
+            r.fs.putDurable(kPath, head + c.rest);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY2(store.correctionUnconfirmed() == c.asked, c.rest.constData());
+            QCOMPARE(store.correctionMs(), c.correction);   // shown as an older app would
+        }
+    }
+
+    // A file of 1.0.0-1.0.2. With a correction it is shown by that app's sum, asked about until somebody answers, and tied by the answer. Without one
+    // there is nothing to ask. The same file appears when 1.0.2 has written over the new one after a rollback.
+    void aFileOfAnOlderAppIsAskedAboutOnceAndThenTied() {
+        for (const bool byPhone : {false, true}) {
+            Rig r;
+            r.fs.putDurable(kPath, oldJson(600000));
+            for (int start = 0; start < 2; ++start) {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QCOMPARE(source.read().warnings, kDoubt);
+                QCOMPARE(source.read().utc.ms, kT0 + 600000);
+                QVERIFY(store.flush().ok());
+                QVERIFY(!r.fs.readAll(kPath).value().contains("utcOffsetMs"));   // not tied by itself
+            }
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QVERIFY((byPhone ? source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 600000}).id) : source.acknowledgeClock()).ok());
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            }
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"utcOffsetMs\":600000"));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            QCOMPARE(source.read().utc.ms, kT0 + 600000);
+        }
+        for (const int offset : {10800, 18000}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(offset);
+            r.fs.putDurable(kPath, oldJson(0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.read().question == TimeQuestion::None);   // the difference of the zones is learned silently
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":" + QByteArray::number((offset - 10800) * 1000)));
+        }
+    }
+
+    // Windows' zone changes under a phone's time: nothing is asked now, and the mark for the next start is on the disk before the reading returns.
+    void aZoneChangeUnderATiedTimeIsMarkedAtOnce() {
+        for (const bool refuses : {false, true}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(18000);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            r.fs.resetCounters();
+            source.read();
+            QCOMPARE(r.fs.steps(), 0);
+            if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+            r.clock.setOsOffsetSeconds(10800);
+            const TimeReading now = source.read();
+            QCOMPARE(now.utc.ms, kT0);
+            QVERIFY(now.question == TimeQuestion::None);
+            QCOMPARE(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"), !refuses);
+            QCOMPARE(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":0"), !refuses);
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) QVERIFY(source.read().question == TimeQuestion::None);
+            QCOMPARE(r.fs.steps(), 0);   // one write for one change
+            if (refuses) {
+                QVERIFY(store.dirty());
+                QVERIFY(store.flush().ok());   // the hourly one tries again
+            }
+            for (int start = 0; start < 2; ++start) {   // and the question waits for an answer, whatever happens to the power
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                TimeSource after(r.clock, r.zone(), kBuild, next);
+                QVERIFY(after.read().question == TimeQuestion::Confirm);
+                QCOMPARE(after.read().utc.ms, kT0);
+                if (start == 1) QVERIFY(after.acknowledgeClock().ok());
+            }
+            FileTimeStore last(r.df, kPath);
+            QVERIFY(last.load().ok());
+            QVERIFY(!last.correctionUnconfirmed());
+        }
+    }
+
+    // Ruling 657: «نعم» after the change, in the same run, leaves the mark in the file, in the write that confirms; the answer at a later start of the app takes it
+    // away. Over a newer app's file there is no mark to keep, and «نعم» to Windows' own time does not hold an update.
+    void theMarkStaysInTheFileUntilALaterStartIsAnswered() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(18000);
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            r.clock.setOsOffsetSeconds(10800);
+            source.read();
+            QVERIFY(source.acknowledgeClock().ok());
+            QVERIFY(!store.dirty());
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            QVERIFY(!source.read().lostAtRestart);
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+            QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 3600000}).ok());
+            QVERIFY(store.flush().ok());   // the hourly write keeps it
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"));
+        }
+        for (int start = 0; start < 4; ++start) {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QCOMPARE(source.read().question == TimeQuestion::Confirm, start < 2);
+            if (start == 1) {
+                QVERIFY(source.acknowledgeClock().ok());
+                QVERIFY(!r.fs.readAll(kPath).value().contains("unconfirmed"));
+            }
+        }
+        Rig n;
+        n.fs.putDurable(kPath, kNewer);
+        n.clock.setOsOffsetSeconds(18000);
+        FileTimeStore store(n.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(n.clock, n.zone(), kBuild, store);
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+        QVERIFY(source.read().lostAtRestart);
+        n.clock.setOsOffsetSeconds(10800);
+        source.read();
+        QVERIFY(store.saved().askNextStart);
+        QVERIFY(source.acknowledgeClock().ok());
+        QVERIFY(!source.read().lostAtRestart);   // marked, and the next start shows the same time
+    }
+
+    // The same for a plain wall, where the question is up at once: it is on the disk, and the power may go.
+    void theQuestionOfAChangedZoneIsOnTheDiskAtOnce() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        r.fs.putDurable(kPath, oldJson(0));
+        {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            QVERIFY(store.flush().ok());
+            r.clock.setOsOffsetSeconds(10800);
+            QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+            QVERIFY(!store.dirty());
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) source.read();
+            QCOMPARE(r.fs.steps(), 0);
+        }
+        for (int start = 0; start < 3; ++start) {
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            const TimeReading shown = source.read();
+            QVERIFY(shown.question == TimeQuestion::ZoneChanged);
+            QVERIFY(!shown.wallBeforeChange);   // ruling 676
+            if (start == 2) {
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+                QVERIFY(!source.acknowledgeClock().ok());   // not saved: still up
+                QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+                QVERIFY(source.acknowledgeClock().ok());
+            }
+        }
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.read().question == TimeQuestion::None);
+    }
+
+    // «نعم» moves the stamp forward as well as back, and both are on the disk before the call returns.
+    void theOperatorsYesIsOnTheDiskBeforeItReturns() {
+        for (const std::int64_t by : {std::int64_t(3600000), std::int64_t(-3600000)}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(0, kT0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            r.clock.setUtc(common::UtcMs{kT0 + by});
+            QVERIFY(source.acknowledgeClock().ok());
+            QVERIFY(!store.dirty());
+            FileTimeStore next(r.df, kPath);
+            QVERIFY(next.load().ok());
+            QCOMPARE(next.lastSeen()->ms, kT0 + by);
+            // the disk refuses: the caller hears of it and the stamp stays
+            r.clock.advanceMs(60000);
+            r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+            QVERIFY(!source.acknowledgeClock().ok());
+            QCOMPARE(store.lastSeen()->ms, kT0 + by);
+        }
+    }
+
+    // Ruling 603 with the tie: a phone's time with k = 0 is lost at a restart when the zones disagree, because Windows' wall fields are hours off.
+    void aTiedZeroOverANewerAppsFileIsLostAtARestartWhenTheZonesDisagree() {
+        for (const int offset : {0, 10800}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(offset);
+            r.fs.putDurable(kPath, kNewer);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            QCOMPARE(source.read().utc.ms, kT0);
+            QCOMPARE(source.read().lostAtRestart, offset == 0);
+            QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+        }
     }
 
     // ---- M-G5 Phase 1: what a confirmed correction is worth after a restart ---------------------------------------------------------
@@ -200,10 +748,12 @@ private slots:
         }
     }
 
-    // Ruling 590: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
+    // Rulings 590, 613, 614: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
     // years too many, Trusted, until the next start.
     void windowsRepairedUnderAPerRunCorrectionIsAskedAboutAtWindowsTime() {
-        for (const bool newerFile : {false, true}) {
+        for (const QString& disk : {QStringLiteral("ok"), QStringLiteral("newer file"), QStringLiteral("refuses")}) {
+            const bool newerFile = disk == QLatin1String("newer file");
+            const bool refuses = disk == QLatin1String("refuses");
             for (const int answer : {0, 1, 2}) {   // the phone, «نعم», Windows' time
                 Rig r;
                 if (newerFile) r.fs.putDurable(kPath, kNewer);
@@ -212,21 +762,28 @@ private slots:
                 TimeSource source(r.clock, r.zone(), kBuild, store);
                 r.clock.setUtc(common::UtcMs{1262304000000LL});   // 2010-01-01
                 QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
-                QVERIFY(source.read().lostAtRestart);
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) QVERIFY(source.read().lostAtRestart);
+                QCOMPARE(r.fs.steps(), 0);   // looking for a set clock costs the disk nothing
                 const common::UtcMs right{kT0 + 60000};
                 r.clock.setUtc(right);
-                r.fs.resetCounters();
+                if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 2);   // its end, and the first difference
                 const TimeReading shown = source.read();   // the first reading after the repair: the sum is never shown
                 QCOMPARE(common::diffMs(shown.utc, right), std::int64_t(0));
                 QCOMPARE(shown.correctionMs, std::int64_t(0));
                 QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
                 QVERIFY(!shown.lostAtRestart);
                 QCOMPARE(store.lastSeen()->ms, kT0);   // and it never reached the stamp
-                QCOMPARE(r.fs.steps(), 0);             // a reading writes nothing
+                if (refuses) QVERIFY(store.dirty());
+                if (newerFile) QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) source.read();
+                QCOMPARE(r.fs.steps(), 0);   // written on the event, and not again
                 if (!newerFile) {
                     for (const bool flushed : {false, true}) {   // a power cut before the hourly flush, and after it
                         if (flushed) QVERIFY(store.flush().ok());
-                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), !flushed);
+                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), refuses && !flushed);
+                        if (!refuses || flushed) QVERIFY(r.fs.readAll(kPath).value().contains("\"correctionMs\":0"));   // what 1.0.2 would add
                         FileTimeStore next(r.df, kPath);
                         QVERIFY(next.load().ok());
                         QCOMPARE(next.correctionMs(), std::int64_t(0));
@@ -287,7 +844,7 @@ private slots:
     // The same for a file that 1.0.2 wrote (it knows nothing of either rule).
     void aLargeCorrectionOfAnOlderVersionIsDoubtToo() {
         Rig r;
-        r.fs.putDurable(kPath, timeJson(6000LL * 24 * 3600 * 1000));
+        r.fs.putDurable(kPath, oldJson(6000LL * 24 * 3600 * 1000));
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         QVERIFY(store.correctionUnconfirmed());
@@ -299,7 +856,7 @@ private slots:
         Rig r;
         const common::UtcMs bios{1230768000000LL};
         r.clock.setUtc(bios);
-        r.fs.putDurable(kPath, timeJson(kT0 - bios.ms));
+        r.fs.putDurable(kPath, oldJson(kT0 - bios.ms));
         {
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
@@ -539,13 +1096,13 @@ private slots:
             Rig r;
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
-            QVERIFY(store.confirmTime(600000, common::UtcMs{kT0}, true).ok());
+            QVERIFY(store.confirmTime(tied(600000, true), common::UtcMs{kT0}).ok());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 3600000}).ok());
             QVERIFY(store.flush().ok());
             QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
             QCOMPARE(store.correctionMs(), std::int64_t(600000));   // in this run it holds
             r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
-            QVERIFY(!store.confirmTime(0, common::UtcMs{kT0}, false).ok());   // refused: the mark stays with its correction
+            QVERIFY(!store.confirmTime(tied(0), common::UtcMs{kT0}).ok());   // refused: the mark stays with its correction
             QVERIFY(store.onlyThisRun());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 7200000}).ok());
             QVERIFY(store.flush().ok());
@@ -558,7 +1115,7 @@ private slots:
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         r.fs.injectFailure(Op::Create, QString(), storage::kErrNoSpace, 1);
-        QVERIFY(!store.setCorrectionMs(600000).ok());
+        QVERIFY(!confirm(store, 600000).ok());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
     }
 
@@ -566,8 +1123,8 @@ private slots:
     void aStuckLastGoodStopsNoSave() {
         for (const bool unreadable : {true, false}) {
             Rig r;
-            r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":0}");
-            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796800000000,\"correctionMs\":5000}");
+            r.fs.putDurable(kPath, timeJson(0, 1796900000000));
+            r.fs.putDurable(kLastGood, timeJson(5000, 1796800000000));
             if (unreadable) r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
             r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 100000);
             for (int start = 1; start <= 3; ++start) {
@@ -575,7 +1132,7 @@ private slots:
                 QVERIFY(store.load().ok());
                 QCOMPARE(store.correctionMs(), std::int64_t(60000) * (start - 1));
                 r.fs.resetCounters();
-                QVERIFY(store.setCorrectionMs(60000 * start).ok());
+                QVERIFY(confirm(store, 60000 * start).ok());
                 int waited = 0;
                 for (const int ms : r.fs.pauses()) waited += ms;
                 QVERIFY2(waited <= FileTimeStore::kMaxPauseMs, qPrintable(QString::number(waited)));
@@ -595,7 +1152,7 @@ private slots:
         for (const bool missing : {true, false}) {
             Rig r;
             if (!missing) r.fs.putDurable(kPath, "garbage");
-            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":600000}");
+            r.fs.putDurable(kLastGood, timeJson(600000, 1796900000000));
             r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);
             FileTimeStore store(r.df, kPath);
             QVERIFY(!store.load().ok());
@@ -604,11 +1161,11 @@ private slots:
             QVERIFY(store.loadPending());
             {
                 r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
-                QVERIFY(!store.setCorrectionMs(7000).ok());   // refused: everything as before
+                QVERIFY(!confirm(store, 7000).ok());   // refused: everything as before
                 QCOMPARE(store.correctionMs(), std::int64_t(0));
                 QVERIFY(store.loadPending());
             }
-            QVERIFY(store.setCorrectionMs(7000).ok());
+            QVERIFY(confirm(store, 7000).ok());
             QVERIFY(!store.loadPending());
             r.fs.clearFailures();
             FileTimeStore next(r.df, kPath);
@@ -731,10 +1288,10 @@ private slots:
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 - 1000}).ok());
-            QVERIFY(store.setCorrectionMs(3600000).ok());
-            QVERIFY(store.setCorrectionMs(3600001).ok());   // last-good now holds 3600000
+            QVERIFY(confirm(store, 3600000).ok());
+            QVERIFY(confirm(store, 3600001).ok());   // last-good now holds 3600000
             r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 1000);
-            QVERIFY(store.setCorrectionMs(600000).ok());
+            QVERIFY(confirm(store, 600000).ok());
             r.fs.clearFailures();
         }
         QVERIFY(r.fs.exists(storage::DurableFiles::staleMarkPath(kPath)));
@@ -805,7 +1362,7 @@ private slots:
             storage::DurableFiles df(fs, storage::RetryPolicy::noWait());
             FileTimeStore store(df, kPath);
             (void)store.load();
-            const bool confirmed = answer && store.setCorrectionMs(kNew).ok();
+            const bool confirmed = answer && confirm(store, kNew).ok();
             (void)store.setLastSeen(common::UtcMs{kT0});
             (void)store.flush();
             (void)store.setLastSeen(common::UtcMs{kT0 + 1});
@@ -891,7 +1448,7 @@ private slots:
 
     void aLockedFileIsReadLaterAndNotOverwritten() {
         Rig r;
-        r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":600000}");
+        r.fs.putDurable(kPath, timeJson(600000, 1796900000000));
         FileTimeStore store(r.df, kPath);
         r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
         QVERIFY(!store.load().ok());

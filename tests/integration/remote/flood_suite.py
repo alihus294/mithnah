@@ -13,6 +13,7 @@ import time
 from wsraw import Host, frame, msg, wait_until
 
 NON_READERS = 2
+PINGS_TRIES_MAX = 48  # tries one non-reader may need (rulings 376, 556): three times the largest of 10812 runs in 26 ci runs since 1.0.1, which was 16
 PINGS_DEADLINE_S = 25.0  # a non-reader's own deadline: inside the 30 s the run waits for the first ping, before the victim is revoked
 
 
@@ -106,7 +107,8 @@ def flood(h, run, rnd):
         w.reset()
 
     ping_why = {}  # why a non-reader's try did not get in (ruling 364): reported when the flood did not get in
-    ping_tries = {}  # tries per non-reader thread (ruling 376): printed on every run, no bound yet (1.0.2 sets it from these numbers)
+    ping_tries = {}  # tries per non-reader thread (ruling 376): printed on every run, a run fails above PINGS_TRIES_MAX
+    # A thread that is not in when the victim is revoked stops on auth_failed: the bound covers it only until then (ruling 364 asks for one ping, not two).
     ping_in = {}     # whether that thread got its auth.ok
 
     def why(reason):
@@ -225,6 +227,8 @@ def flood(h, run, rnd):
     w.close()
     h.cmd("device.revokeAll")
     tries = [ping_tries.get(i, 0) for i in range(NON_READERS)]
+    if max(tries) > PINGS_TRIES_MAX:
+        problems.append("a non-reader needed %d tries, the limit is %d: %s" % (max(tries), PINGS_TRIES_MAX, ping_why or "no reason kept"))
     return problems, tally, len(answers), "max=%d spread=%d..%d threads=%s in=%d/%d" % (
         max(tries), min(tries), max(tries), tries, sum(1 for i in range(NON_READERS) if ping_in.get(i)), len(tries))
 

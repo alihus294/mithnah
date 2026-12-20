@@ -148,7 +148,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
       host_(host),
       hub_(hub),
       gate_(&host.secrets),
-      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
+      model_(ModelEnv{&host.config, &host.secrets, &host.clock, &host.osClock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
       panel_(new PinEntryPanel(&host.theme, this)) {
     keys_ = helpKeys();
 
@@ -414,9 +414,18 @@ QVector<Row> SettingsOverlay::rowsAt(int level) const {
     return rows;
 }
 
+int SettingsOverlay::focusPlace(const QVector<Row>& rows) const {
+    int line = -1;
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows[i].id == focusId_) return i;
+        if (rows[i].id == QLatin1String("update.status") || rows[i].id == QLatin1String("update.wait")) line = i;
+    }
+    return focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install") ? line : -1;
+}
+
 void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
-    for (const Row& r : rows)
-        if (r.id == focusId_ && r.focusable()) return;
+    const int place = focusPlace(rows);
+    if (place >= 0 && (rows[place].focusable() || rows[place].id != focusId_)) return;
     focusId_.clear();
     // a button that confirms a time is never what Enter does on a tab that has just opened (ruling 151): the focus starts on the first control that
     // does not, and on none when there is only such a button (an arrow key then reaches it, a deliberate move)
@@ -430,15 +439,24 @@ void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
 
 void SettingsOverlay::moveFocus(int delta) {
     const QVector<Row> rows = currentRows();
+    const int place = focusPlace(rows);
     QVector<int> idx;
     int cur = -1;
+    int lineAt = -1;   // the focus is on a line of text: how many controls stand before it
     for (int i = 0; i < rows.size(); ++i) {
+        if (i == place && !rows[i].focusable()) lineAt = idx.size();
         if (!rows[i].focusable()) continue;
-        if (rows[i].id == focusId_) cur = idx.size();
+        if (i == place) cur = idx.size();
         idx.push_back(i);
     }
     if (idx.isEmpty()) return;
-    const int wanted = cur < 0 ? 0 : cur + delta;
+    if (lineAt == idx.size() && delta > 0) {   // no control after it: the arrow only scrolls to the end
+        scroll_ = std::numeric_limits<int>::max() / 2;
+        update();
+        return;
+    }
+    if (lineAt >= 0) cur = delta > 0 ? lineAt - 1 : lineAt;
+    const int wanted = cur < 0 && lineAt < 0 ? 0 : cur + delta;
     const int next = std::clamp(wanted, 0, static_cast<int>(idx.size()) - 1);
     focusId_ = rows[idx[next]].id;
     // Past the last (first) control the arrow scrolls to the end (start) of the list: text that follows the last control, such as the steps
@@ -688,7 +706,7 @@ void SettingsOverlay::chooseFor(const QString& rowId) {
     int sel = 0;
     for (int i = 0; i < ch.size(); ++i) {
         ListItem it;
-        it.label = ch[i].label;
+        it.label = rowId == QLatin1String("imamName") ? shownName(ch[i].label) : ch[i].label;   // the imam's name is typed text (ruling 629)
         items.push_back(it);
         if (ch[i].id == cur) sel = i;
     }
@@ -711,6 +729,14 @@ void SettingsOverlay::editText(const QString& rowId) {
     host_.overlays().open(d);
 }
 
+QString SettingsOverlay::shownValue(const Row& row) {
+    if (row.id == QLatin1String("supportContact")) return text::contactText(row.value);
+    if (row.kind == RowKind::Text || row.id == QLatin1String("imamName")) return text::keepPhoneNumbers(row.value);
+    return row.value;
+}
+
+QString SettingsOverlay::shownName(const QString& typed) { return text::keepPhoneNumbers(typed); }
+
 void SettingsOverlay::openImamList() {
     auto build = [this](ListDialog* d) {
         QVector<ListItem> items;
@@ -719,7 +745,7 @@ void SettingsOverlay::openImamList() {
         items.push_back(add);
         for (const QString& n : model_.imams()) {
             ListItem it;
-            it.label = n;
+            it.label = shownName(n);
             it.danger = false;
             items.push_back(it);
         }
@@ -739,7 +765,7 @@ void SettingsOverlay::openImamList() {
         }
         const QString name = model_.imams().value(i - 1);
         if (name.isEmpty()) return false;
-        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(name), str(Str::ImamRemoveYes), true, [this, d, build, name] {
+        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(shownName(name)), str(Str::ImamRemoveYes), true, [this, d, build, name] {
             report(model_.removeImam(name));
             if (d) build(d);
         });
@@ -853,9 +879,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
-        const UpdateStatus us = hub_->update()->status();
-        if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
-        else hub_->update()->checkNow();
+        hub_->update()->checkNow();
+        update();
+    } else if (rowId == QLatin1String("update.install")) {
+        hub_->update()->installNow();
         update();
     }
 }
@@ -1006,9 +1033,9 @@ void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); 
 
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
-    for (int i = 0; i < rows.size(); ++i) {
-        if (rows[i].id != focusId_) continue;
-        const QRect r = l.rows[i].rect;
+    if (const int i = focusPlace(rows); i >= 0) {
+        QRect r = l.rows[i].rect;
+        if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
         if (r.top() < scroll_) scroll_ = r.top();
         if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
@@ -1083,7 +1110,8 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (twoLine(row)) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
-            const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
+            const QString shown = shownValue(row);
+            const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
             kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,
                           kit::style(look, 32, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft));

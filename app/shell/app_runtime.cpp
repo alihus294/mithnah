@@ -20,7 +20,8 @@ QString resolveDataDir(const QString& cliValue) {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
-AppRuntime::AppRuntime(RuntimeOptions options, QObject* parent) : QObject(parent), options_(std::move(options)), clock_(options_.clock ? options_.clock : &common::systemClock()) {}
+AppRuntime::AppRuntime(RuntimeOptions options, QObject* parent) : QObject(parent), options_(std::move(options)), osClock_(options_.osClock ? options_.osClock : &common::systemClock()),
+      clock_(*osClock_, [this] { return host_ ? host_->timeSource() : nullptr; }) {}
 
 AppRuntime::~AppRuntime() {
     if (options_.onShutdown) options_.onShutdown();
@@ -28,6 +29,7 @@ AppRuntime::~AppRuntime() {
     if (options_.installQtMessageHandler) log::removeQtMessageHandler();
     // the window first: its widgets read the services
     window_.reset();
+    host_.reset();   // clock_ asks it for the time source: from here it is the PC's clock
 }
 
 storage::FileOps& AppRuntime::fileOps() { return options_.fileOps ? *options_.fileOps : storage::platformFileOps(); }
@@ -40,20 +42,20 @@ void AppRuntime::start() {
     log::LoggerOptions lo;
     lo.directory = options_.dataDir + QStringLiteral("/logs");
     lo.minLevel = options_.logLevel;
-    logger_ = std::make_unique<log::Logger>(*clock_, lo);
+    logger_ = std::make_unique<log::Logger>(*osClock_, lo);
     if (options_.installQtMessageHandler) log::installQtMessageHandler(logger_.get());
 
     // before the settings: their load may have to leave a warning in it (ruling 94). Nothing is read yet.
-    session_ = std::make_unique<session::SessionStore>(*files_, options_.dataDir + QStringLiteral("/session.json"), *clock_);
+    session_ = std::make_unique<session::SessionStore>(*files_, options_.dataDir + QStringLiteral("/session.json"), *osClock_);
     config::ConfigStoreOptions co;
     if (options_.beforeForeignSave) co.beforeForeignSave = [this] { options_.beforeForeignSave(*this); };
-    config_ = std::make_unique<config::ConfigStore>(*files_, options_.dataDir, *clock_, std::move(co));
+    config_ = std::make_unique<config::ConfigStore>(*files_, options_.dataDir, *osClock_, std::move(co));
     const config::LoadReport report = config_->load();
-    secrets_ = std::make_unique<security::SecretsStore>(*files_, options_.dataDir + QStringLiteral("/secrets.json"), *clock_, random, options_.secrets);
+    secrets_ = std::make_unique<security::SecretsStore>(*files_, options_.dataDir + QStringLiteral("/secrets.json"), *osClock_, random, options_.secrets);
     const common::Status secretsStatus = secrets_->load();
     if (options_.onConfigLoaded) options_.onConfigLoaded(*this);
 
-    state_ = std::make_unique<appstate::AppState>(paginator_, *clock_);
+    state_ = std::make_unique<appstate::AppState>(paginator_, clock_);
 
     applyConfig();
     connect(config_.get(), &config::ConfigStore::changed, this, [this](const config::ConfigChange& change) {
@@ -69,14 +71,15 @@ void AppRuntime::start() {
         logger_->warning(QStringLiteral("fonts"), QStringLiteral("ui font: %1").arg(QString::fromStdString(ui.error().code)));
     }
 
-    window_ = std::make_unique<MainWindow>(&theme_, clock_, secrets_.get());
-    host_ = std::make_unique<FeatureHost>(*clock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
+    window_ = std::make_unique<MainWindow>(&theme_, secrets_.get());
+    host_ = std::make_unique<FeatureHost>(clock_, *osClock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
+    state_->setTimeUnsetCheck([this] { return host_ && host_->timeTrust() == time::TimeTrust::Unset; });
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
     if (options_.onFeaturesReady) options_.onFeaturesReady(*host_);
 
     QWidget* wall = host_->wallFactory() ? host_->wallFactory()(window_.get()) : nullptr;
-    if (!wall) wall = new PlaceholderWall(&theme_, clock_, window_.get());
+    if (!wall) wall = new PlaceholderWall(&theme_, &clock_, window_.get());
     window_->setWall(wall);
 
     // after the first frame: the reading font (a slideshow that needs it earlier loads it through ensureLoaded)

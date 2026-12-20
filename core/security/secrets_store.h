@@ -158,7 +158,7 @@ struct PairedDevice {
 class SecretsStore : public QObject {
     Q_OBJECT
 public:
-    SecretsStore(storage::DurableFiles& files, QString path, const common::Clock& clock, RandomSource& random,
+    SecretsStore(storage::DurableFiles& files, QString path, const common::Clock& osClock, RandomSource& random,
                  SecretsOptions options = SecretsOptions(), QObject* parent = nullptr);
 
     /// Reads secrets.json. Missing file -> empty store (NotSet, no devices). Otherwise see the file comment.
@@ -264,7 +264,7 @@ private:
 
     storage::DurableFiles& files_;
     QString path_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     RandomSource& random_;
     SecretsOptions options_;
     LoadState state_ = LoadState::NotLoaded;

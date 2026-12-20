@@ -42,7 +42,7 @@ struct Rig {
 
     std::unique_ptr<WallController> make(time::TimeSource* shared = nullptr, bool withData = true) {
         WallControllerOptions o;
-        o.clock = &clock;
+        o.osClock = &clock;
         o.config = &store;
         if (withData) o.data = data();
         o.theme = &theme;

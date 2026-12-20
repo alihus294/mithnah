@@ -85,23 +85,44 @@ function Get-KvFile([string]$Path) {
   return $o
 }
 
+# Windows' time zone (ruling 783: the special starts set one ahead of Baghdad and put the old one back). A set that did not take is an error.
+function Get-WindowsZoneId { return (Get-TimeZone).Id }
+function Set-WindowsZoneId([string]$Id) {
+  Set-TimeZone -Id $Id
+  $now = (Get-TimeZone).Id
+  if ($now -ne $Id) { throw "the zone is $now after Set-TimeZone -Id $Id" }
+}
+
+# The text of a file as it is at this moment, or $null (no file, or a writer holds it: no snapshot is better than a wrong one). Ruling 783.
+function Read-FileSnapshot([string]$Path) {
+  try {
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $sr = New-Object IO.StreamReader($fs); return $sr.ReadToEnd() } finally { $fs.Dispose() }
+  } catch { return $null }
+}
+
+# $SnapshotFile (ruling 783, the special starts only): the file whose text is taken at the moment the first paint is seen (within one poll, 20 ms), so that
+# what the app did BEFORE its first frame can be told from what it does when it quits.
 # Process creation -> first paint, measured from outside (the app writes <log>.startup at its first paint).
-function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs) {
+function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs, [string]$SnapshotFile = '') {
   if (Test-Path $Startup) { Remove-Item $Startup -Force }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $proc = $null
   if ($Capped) { $null = [JobRun]::StartInJob($Exe, $LaunchArgs, 1, $Rate, 512MB, $Dir) }
   else { $proc = Start-Process -FilePath $Exe -ArgumentList $LaunchArgs -WorkingDirectory $Dir -PassThru }
   $firstPaint = $null
+  $snapshot = $null
   while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
-    if (Test-Path $Startup) { $firstPaint = $sw.ElapsedMilliseconds; break }
+    if (Test-Path $Startup) { $firstPaint = $sw.ElapsedMilliseconds; if ($SnapshotFile) { $snapshot = Read-FileSnapshot $SnapshotFile }; break }
     Start-Sleep -Milliseconds 20
   }
   # let it exit by itself (0.5 s after paint, slower under the cap); then make sure nothing is left running
   $exited = $false
   if ($Capped) { $exited = [JobRun]::Wait(60000); if (-not $exited) { [JobRun]::Kill() }; [JobRun]::Close() }
   else { $exited = $proc.WaitForExit(60000); if (-not $exited) { $proc.Kill() } }
-  return [ordered]@{ first_paint_ms_outside = $firstPaint; exited = $exited; startup = (Get-KvFile $Startup) }
+  $res = [ordered]@{ first_paint_ms_outside = $firstPaint; exited = $exited; startup = (Get-KvFile $Startup) }
+  if ($SnapshotFile) { $res.time_file_at_first_frame = $snapshot }
+  return $res
 }
 
 Add-Type -TypeDefinition @'

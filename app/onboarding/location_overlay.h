@@ -159,6 +159,7 @@ private:
     QString pendingSource_ = QStringLiteral("city");
     bool pendingFromProfile_ = false;   // a village of the build's profile: the profile's method stays, no regional method is applied
     place_confirm::Card card_;         // the Confirm stage's card
+    time::TimeTrust regionTrust_ = time::TimeTrust::Trusted;   // what regionCard_ was built with
     place_confirm::Card regionCard_;   // the region question's card: the place and today's times from the config the screen will keep (ruling 209)
     int button_ = 0;
     std::optional<City> pending_;

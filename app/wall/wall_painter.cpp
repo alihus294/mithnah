@@ -35,17 +35,6 @@ QString rectKey(const QRectF& r) {
     return QStringLiteral("%1,%2,%3,%4").arg(r.x(), 0, 'f', 1).arg(r.y(), 0, 'f', 1).arg(r.width(), 0, 'f', 1).arg(r.height(), 0, 'f', 1);
 }
 
-
-QString timeWarningText(TimeWarning w) {
-    switch (w) {
-        case TimeWarning::ZoneOffset: return strings::timeZoneWarning();
-        case TimeWarning::NoTimeSource: return strings::noTimeSourceWarning();
-        case TimeWarning::ClockDate:
-        case TimeWarning::None: break;
-    }
-    return strings::clockDateWarning();
-}
-
 }  // namespace
 
 struct WallPainter::Run {
@@ -237,6 +226,7 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
 
 void WallPainter::paintDates(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal) {
     if (!dirtyRect(p).intersects(L.dates) || L.dates.isEmpty()) return;
+    if (s.hijri.isEmpty() && s.gregorian.isEmpty()) return;   // the clock is not set: no dates, and no dot between them
     const double dot = 8 * unit_, gap = 22 * unit_;
     const double halfW = (L.dates.width() - 2 * gap) / 2;
     const QRectF right(L.dates.center().x() + gap, L.dates.top(), halfW, L.dates.height());      // the Hijri date starts on the right
@@ -373,8 +363,7 @@ void WallPainter::paintClockZone(QPainter* p, const WallState& s, const WallLayo
             note(s.nextTime, time.laid.inkBounds(0).translated(tTl), L.nextPair);
         }
     } else if (!L.unavailable.isEmpty() && clip.intersects(L.unavailable)) {
-        drawLine(p, s.prayers == PrayerAvailability::UnavailableHere ? strings::prayersUnavailable() : strings::prayersNoData(), TextRole::Unavailable,
-                 L.unavailable, pal.textMuted);
+        drawLine(p, prayersMissingText(s.prayers), TextRole::Unavailable, L.unavailable, pal.textMuted);
     }
     p->restore();
 }

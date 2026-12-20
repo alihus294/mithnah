@@ -719,6 +719,39 @@ private slots:
         QVERIFY(!a.mustStartOldTree());
     }
 
+    // D8 (ruling 569): the app announces "updated" when the version in its own ledger is older than itself, and the new version writes itself into that
+    // ledger. A rollback puts the ledger back, and says "rolled-back" in last-result.txt, before the old version is started: so that one finds its
+    // own version there and the failure beside it, and never "updated". A guard: it holds since the launcher takes snapshots.
+    void theOldVersionFindsItsOwnLedgerAfterARollback() {
+        struct LedgerHost final : HourHost {
+            explicit LedgerHost(FakeFileSystem& f) : HourHost(f), files(f) {}
+            FakeFileSystem& files;
+            int newStarts = 0;
+            std::string ledgerFound, resultFound;   // what the old version found at its first start after the new one
+            mithnah::common::Status startApp(AppTree tree) override {
+                const mithnah::common::Status s = HourHost::startApp(tree);
+                if (!s.ok()) return s;
+                if (files.files["/inst/app/mithnah.exe"] == "exe-1.1") {
+                    ++newStarts;
+                    files.files["/data/update-state.json"] = "lastVersion 1.1.0, notice updated";
+                } else if (newStarts > 0 && ledgerFound.empty()) {
+                    ledgerFound = files.files["/data/update-state.json"];
+                    resultFound = files.files["/inst/update/last-result.txt"];
+                }
+                return s;
+            }
+        };
+        FakeFileSystem fs = install(true);
+        fs.files[kData + "/update-state.json"] = "lastVersion 1.0.0";
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        LedgerHost h(fs);
+        FakeUi ui;
+        QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
+        QCOMPARE(h.newStarts, 1);
+        QCOMPARE(h.ledgerFound, std::string("lastVersion 1.0.0"));
+        QVERIFY2(h.resultFound.find("result rolled-back\nversion 1.1.0\n") != std::string::npos, h.resultFound.c_str());
+    }
+
     // Ruling 56, CR-1b's probe: 1.1.0 crashes in its trial, the journal (or everything in update/) cannot be written, and the PC is restarted
     // with that fault still there. Before the fix: lit 0 of 600 s.
     void litAfterARestartWithAnUnwritableJournal_data() {

@@ -10,6 +10,8 @@
 #include <QThreadPool>
 #include <QTimer>
 
+#include <algorithm>
+
 #include "integration/content_check.h"
 #include "integration/firewall_step.h"
 #include "integration/install_info.h"
@@ -26,6 +28,7 @@
 #include "place_confirm/confirm_overlay.h"
 #include "settings/hub.h"
 #include "settings/settings_overlay.h"
+#include "shell/error_presenter.h"
 #include "shell/platform.h"
 #include "time/build_time.h"
 #include "update/crypto.h"
@@ -100,9 +103,10 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
-    time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
+    time_ = std::make_unique<TimeHub>(host.files, host.osClock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
-    host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
+    makeTimeSource(host.config.config().zone);
+    host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
@@ -124,10 +128,12 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
         // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
         // makes a source of its own.
-        wallClock_ = std::make_unique<WallClock>(host.clock, [this] { return timeSource(); });
-        todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
+        todaysDua_ = std::make_unique<library::TodayDuaSource>(host.clock, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
-        library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
+        library->setTodayProvider([this, h]() -> std::optional<events::DeckRef> {
+            if (!todaysDua_ || h->timeTrust() == time::TimeTrust::Unset) return std::nullopt;   // no date, no dua of the day (ruling 682)
+            return todaysDua_->pick();
+        });
     }
 
     if (auto* hub = window->findChild<settings::SettingsHub*>()) {
@@ -136,6 +142,9 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
             if (!controller_) return std::nullopt;
             const auto day = wall::prayerDayFor(h->config.config(), controller_->data(), date).day;
             return day ? std::optional<common::UtcMs>(day->maghrib) : std::nullopt;
+        };
+        hub->services.timeConfirmed = [this] {
+            if (controller_) controller_->tick();
         };
     }
 
@@ -164,6 +173,22 @@ QWidget* Integration::buildWall(QWidget* parent) {
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
     }
     return wall;
+}
+
+// At the start, and again from the wall when the settings change while there is none (the settings named a zone without rules): the phone server could
+// not start without it, so it starts now.
+time::TimeSource* Integration::makeTimeSource(const QString& zone) {
+    shell::FeatureHost* h = host_;
+    if (!h || !time_) return nullptr;
+    if (h->timeSource()) return h->timeSource();
+    h->setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), zone));
+    if (h->timeSource() && painted_) {
+        QTimer::singleShot(0, &h->window, [this, h] {
+            const auto* library = library::LibraryService::find(&h->window);
+            if (library && library->isLoaded() && !quitting_) startPhone(*h);   // not loaded yet: startPhone follows the loading by itself
+        });
+    }
+    return h->timeSource();
 }
 
 void Integration::startPhone(shell::FeatureHost& host) {
@@ -296,6 +321,15 @@ private:
     const appstate::AppState& state_;
 };
 
+bool updateBusy(settings::UpdateStatus::Phase p) {
+    return p == settings::UpdateStatus::Phase::Checking || p == settings::UpdateStatus::Phase::Downloading;
+}
+
+storage::Verdict judgeUsbMarks(const QByteArray& bytes) {
+    if (update::isLaterUsbMarks(bytes)) return storage::Verdict::KeepUntouched;
+    return update::parseUsbMarks(bytes) ? storage::Verdict::Intact : storage::Verdict::Corrupt;
+}
+
 }  // namespace
 
 void Integration::startUpdates(shell::FeatureHost& host) {
@@ -323,8 +357,18 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.uptimeMs = u.uptimeMs ? u.uptimeMs : [] { return launcher::LauncherClient::uptimeMs(); };
     d.monotonicMs = u.monotonicMs;
     d.runAsync = u.runAsync;
+    d.ops = u.ops;
     d.autoEnabled = [h] { return h->config.config().updateAuto; };
     d.activity = activity_.get();
+    d.buildTime = host.buildTime();
+    d.graceNow = [this]() -> std::optional<common::UtcMs> {
+        time::TimeSource* source = timeSource();
+        if (!source) return std::nullopt;
+        const time::TimeReading now = source->read();
+        const time::TimeTrust trust = time::trustOf(now.warnings);
+        if (trust == time::TimeTrust::Doubt || trust == time::TimeTrust::Unset) return std::nullopt;   // the zone warning alone counts (ruling 655)
+        return now.utc;
+    };
     d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {
         time::TimeSource* source = timeSource();
         if (!source) return std::nullopt;
@@ -332,6 +376,12 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         update::QuietInputs in;
         in.now = now.utc;
         in.localNow = now.wall;
+        if (time::trustOf(now.warnings) == time::TimeTrust::Unset) {
+            // and no prayer times: those of a wrong date would only hold a person's own request back (R9, ruling 567)
+            in.clock = update::ClockHold::Unset;
+            return in;
+        }
+        if (now.lostAtRestart) in.clock = update::ClockHold::LostAtRestart;   // after Unset, which is what must be mended first (rulings 567, 724)
         // the wall's own prayer times (ruling 125): yesterday's isha to tomorrow's fajr all count
         if (controller_) {
             for (int day = -1; day <= 1; ++day) {
@@ -356,21 +406,29 @@ void Integration::startUpdates(shell::FeatureHost& host) {
         if (h->state.slideshow().active()) return QStringLiteral("slideshow");
         return QString();
     };
+    d.installsHere = [this] { return launcher_->underLauncher() && !options_.besideAnotherWall; };
+    d.onlySettingsHold = [this, h] {
+        if (asking_ || askingFirewall_ || h->state.slideshow().active()) return false;
+        const QString settings = QString::fromLatin1(shell::ids::kSettings);
+        const QStringList open = h->overlays().openIds();
+        return open.contains(settings) && std::all_of(open.begin(), open.end(), [&](const QString& id) {
+                   return id == settings || id.startsWith(settings + QLatin1Char('.'));   // "settings.confirm" and the like: the settings' own dialogs
+               });
+    };
     d.exit = [h](int code) { h->window.quitNow(code); };
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
     updates_->start();
-    connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this, h] {
-        if (!usbStaging_ || !updates_ || updates_->status().phase == settings::UpdateStatus::Phase::Checking) return;
-        usbStaging_ = false;
-        if (updates_->status().phase != settings::UpdateStatus::Phase::Ready) return;   // a refusal is in the settings panel and the log
-        shell::ToastSpec t;
-        t.key = QStringLiteral("usb-update");
-        t.title = strings::usbStagedTitle();
-        t.hint = strings::usbStagedHint();
-        t.durationMs = 15000;
-        h->toasts().post(t);
+    connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
+    connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {
+        if (updates_ && c.touches(QStringLiteral("update.auto"))) updates_->autoEnabledChanged();
     });
+    // The wall reads the time source: at every change of its clock or of its warnings, and at once when a phone's time is confirmed (PhoneTime).
+    if (controller_)
+        connect(controller_, &wall::WallController::changed, updates_.get(), [this](unsigned groups) {
+            if (updates_ && (groups & (wall::kGroupClock | wall::kGroupMasthead))) updates_->timeChanged();
+        });
+    connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
 }
@@ -379,7 +437,18 @@ void Integration::watchUsb() {
     // USB: at the start and whenever a drive is put in (decision 1). From features-ready, not from "healthy": a forgotten PIN must be
     // resettable on a wall that is not healthy; packages wait for the update path (startUpdates looks again).
     usb_ = std::make_unique<UsbWatch>(options_.usbRoots, options_.usbPollMs);
-    connect(usb_.get(), &UsbWatch::arrived, this, [this](const QStringList& roots) { onUsb(roots, true); });
+    connect(usb_.get(), &UsbWatch::arrived, this, [this](const QStringList& roots, bool atStart) {
+        // Remembered also before the update path exists: a drive put in during the first seconds is answered like any other then.
+        if (!atStart)
+            for (const QString& r : roots)
+                if (!usbPutIn_.contains(r)) usbPutIn_ << r;
+        onUsb(roots, true);
+    });
+    connect(usb_.get(), &UsbWatch::left, this, [this](const QStringList& roots) {
+        if (usbRefusal_ && roots.contains(usbRefusal_->root)) usbRefusal_.reset();   // still waiting, and its stick is gone
+    });
+    // a refusal that waited for another toast (sayUsbRefusal)
+    if (host_) connect(&host_->toasts(), &shell::ToastHost::dismissed, this, [this] { QTimer::singleShot(0, this, [this] { askNext(); }); });
     usb_->start();
 }
 
@@ -394,41 +463,170 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
     std::optional<update::VerifyContext> ctx;
     if (updates_) ctx = updates_->verifyContext();
     if (!wantMarker && !ctx) return;
-    const auto scan = [this, roots, wantMarker, ctx] {
-        bool found = false;
+    const auto scan = [this, roots, wantMarker, ctx, putIn = usbPutIn_] {
+        UsbFindings found;
         if (wantMarker)
-            for (const QString& r : roots) found = found || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
-        QString path, version;
+            for (const QString& r : roots) found.marker = found.marker || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
         if (ctx) {
             const update::UsbScanResult r = update::scanForPackages(roots, *ctx);
             if (r.best >= 0) {
                 const update::UsbCandidate& c = r.candidates[static_cast<size_t>(r.best)];
-                path = c.path;
-                version = QString::fromStdString(versionToString(c.result.value().manifest.version));
+                found.package = c.path;
+                found.version = QString::fromStdString(versionToString(c.result.value().manifest.version));
             }
+            for (const update::UsbCandidate& c : r.candidates) {
+                if (!c.result.ok()) found.refused.push_back(update::usbRefusalOf(c.root, c.path, c.result.error().code, !putIn.contains(c.root)));
+            }
+            found.capped = r.capped;
         }
-        QMetaObject::invokeMethod(this, [this, found, path, version] { askAboutUsb(found, path, version); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, found] { askAboutUsb(found); }, Qt::QueuedConnection);
     };
     if (options_.update.runAsync) options_.update.runAsync(scan);
     else workers_.start(scan);
 }
 
-void Integration::askAboutUsb(bool marker, const QString& package, const QString& version) {
+void Integration::askAboutUsb(UsbFindings found) {
     shell::FeatureHost* h = host_;
     if (!h) return;
-    if (marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
+    // UX-D7: why each package was refused. The code only: the name and the verifier's detail come from a file nobody has vouched for.
+    if (found.capped)
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb scan stopped at %1 packages on one drive").arg(int(update::kMaxCandidatesPerRoot)));
+    bool fromStart = false;
+    for (update::UsbRefusal& r : found.refused) {
+        if (!usb_ || !usb_->present().contains(r.root)) r.ours = false;   // the drive went while it was looked at
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package refused: %1").arg(QString::fromStdString(r.code)));
+        fromStart = fromStart || (r.ours && r.atStart);
+    }
+    if (!found.package.isEmpty()) {   // a good package is the answer to whatever was wrong with the one before it
+        usbRefusal_.reset();
+        if (!usbRefusalToast_.isEmpty()) h->toasts().dismiss(usbRefusalToast_);
+        usbRefusalToast_.clear();
+    }
+    if (fromStart) {
+        const QByteArrayList known = usbMarks();
+        for (update::UsbRefusal& r : found.refused) r.announced = known.contains(r.mark);
+    }
+    const int say = update::refusalToAnnounce(found.refused, !found.package.isEmpty(), found.capped);
+    if (say >= 0) {
+        const update::UsbRefusal& chosen = found.refused[static_cast<size_t>(say)];
+        UsbRefusalToSay next{chosen.code, {}, chosen.atStart, chosen.root};
+        // one message speaks for every refused file of this look, so the others do not take turns at the next starts
+        for (const update::UsbRefusal& r : found.refused)
+            if (r.ours) next.marks << r.mark;
+        usbRefusal_ = next;
+    }
+    const QString package = found.package, version = found.version;
+    if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
+        // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
+        const auto body = [h] { return strings::usbResetBody(h->secrets.pinState() != security::PinState::Unavailable); };
+        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }, nullptr};
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
-        const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package] {
-                                   if (!updates_) return;
-                                   usbStaging_ = true;
-                                   updates_->stageFromUsb(package);
-                               }};
+        const auto told = std::make_shared<update::ClockHold>(update::ClockHold::None);   // ruling 700: «نعم» answers the text that was shown
+        const auto body = [this, told] {
+            if (!updates_) return strings::usbUpdateBody();
+            *told = updates_->clockHold();
+            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
+        };
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); },
+                               [told] { return *told == update::ClockHold::Unset; }};
     }
     askNext();
+}
+
+// The toast of a refused package: after the questions, and not on top of a toast that has its own news (the PIN reset; at the start, any).
+void Integration::sayUsbRefusal() {
+    shell::FeatureHost* h = host_;
+    if (!h || !usbRefusal_) return;
+    const shell::ToastHost& t = h->toasts();
+    if (t.remainingMs() >= 0 && (usbRefusal_->atStart || t.currentKey() == QLatin1String("pin-reset"))) return;   // dismissed() asks again
+    const UsbRefusalToSay say = *usbRefusal_;
+    usbRefusal_.reset();
+    showUpdateRefusal(say.code);
+    rememberUsbMarks(say.marks);
+}
+
+shell::ToastSpec updateRefusalToast(const std::string& code, const QString& supportContact) {
+    shell::ToastSpec t = shell::ErrorPresenter::specFor(code, -1, supportContact);
+    if (code == update::errors::kNotNewer) {   // good news, not a fault: no support number
+        t.kind = shell::ToastSpec::Kind::Info;
+        t.footer.clear();
+        t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer);
+    }
+    return t;
+}
+
+void Integration::showUpdateRefusal(const std::string& code) {
+    if (!host_) return;
+    host_->toasts().post(updateRefusalToast(code, host_->config.config().supportContact));
+    usbRefusalToast_ = QString::fromStdString(code);
+}
+
+// Ruling 569: a refused file on a drive left in is announced once, not after every power cut. <data>/usb-refused.txt holds one hash a file
+// (update::usbFileMark: name, size and date). A memory that cannot be read or written costs a repeated message, nothing else.
+QByteArrayList Integration::usbMarks() const {
+    const auto r = host_->files.readDurable(dataDir_ + QStringLiteral("/usb-refused.txt"), &judgeUsbMarks);
+    return r.ok() ? update::parseUsbMarks(r.value().bytes).value_or(QByteArrayList()) : QByteArrayList();
+}
+
+void Integration::rememberUsbMarks(const QByteArrayList& marks) {
+    const QByteArrayList known = usbMarks();
+    const QByteArrayList next = update::withUsbMarks(known, marks);
+    if (next == known) return;
+    const common::Status s = host_->files.writeDurable(dataDir_ + QStringLiteral("/usb-refused.txt"), update::renderUsbMarks(next), &judgeUsbMarks,
+                                                       std::nullopt, storage::StuckLastGood::Skip);
+    if (!s.ok()) host_->logger.warning(QStringLiteral("update"), QStringLiteral("usb refusal not remembered: %1").arg(QString::fromStdString(s.error().code)));
+}
+
+void Integration::stageUsb(const UsbPackage& package) {
+    if (!updates_) return;
+    usbStaging_ = package;   // first: the answer "busy" comes inside the call
+    updates_->stageFromUsb(package.path, package.version, package.toldUnder);
+}
+
+/// A «نعم» that waited for the update path: carried out when that is free.
+void Integration::onUpdateChanged() {
+    if (!host_ || !updates_ || !usbWaiting_ || updateBusy(updates_->status().phase)) return;
+    QTimer::singleShot(0, this, [this] {
+        if (!usbWaiting_) return;
+        const UsbPackage p = *usbWaiting_;
+        usbWaiting_.reset();
+        stageUsb(p);
+    });
+}
+
+void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
+    shell::FeatureHost* h = host_;
+    if (!h) return;
+    if (end.busy) {   // not a fault, and no message: the «نعم» is kept, with its version
+        usbWaiting_ = usbStaging_;
+        usbStaging_.reset();
+        return;
+    }
+    const update::ClockHold told = usbStaging_ ? usbStaging_->toldUnder : update::ClockHold::None;
+    usbStaging_.reset();
+    if (!end.code.empty()) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(end.code)));
+        showUpdateRefusal(end.code);
+        return;
+    }
+    shell::ToastSpec t;
+    t.key = QStringLiteral("usb-update");
+    t.title = strings::usbStagedTitle();
+    // R9: under an unset clock it goes at the next minute, but only where an update can be installed and nothing holds the screen: no question that is
+    // open or comes next, no firewall prompt, no other screen (the question that was just answered may still be closing)
+    const QStringList open = h->overlays().openIds();
+    const bool free = launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && questions_.isEmpty() && !askingFirewall_ &&
+                      !h->state.slideshow().active() && !h->state.tracker().isOpen() &&
+                      std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
+    const update::ClockHold now = updates_ ? updates_->clockHold() : update::ClockHold::None;
+    const bool unset = now == update::ClockHold::Unset;
+    strings::UsbStaged then = unset && free ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet;
+    if (!requestStands(told, now)) then = unset ? strings::UsbStaged::ClockLost : strings::UsbStaged::TimeNotKept;   // the «نعم» has been dropped
+    t.hint = strings::usbStagedHint(then);
+    t.durationMs = 15000;
+    h->toasts().post(t);
 }
 
 void Integration::resetPinFromUsb() {
@@ -452,7 +650,11 @@ void Integration::resetPinFromUsb() {
 
 void Integration::askNext() {
     shell::FeatureHost* h = host_;
-    if (asking_ || questions_.isEmpty() || !h) return;
+    if (asking_ || !h) return;
+    if (questions_.isEmpty()) {
+        sayUsbRefusal();
+        return;
+    }
     const Question q = questions_.takeFirst();
     if (options_.answerUsbQuestionsYes) {
         h->logger.warning(QStringLiteral("app"), QStringLiteral("usb question answered yes without a person: %1").arg(q.title));
@@ -460,7 +662,9 @@ void Integration::askNext() {
         QTimer::singleShot(0, this, [this] { askNext(); });
         return;
     }
-    auto* prompt = new UsbPrompt(&h->theme, q.title, q.body ? q.body() : QString(), &h->window);
+    const QString body = q.body ? q.body() : QString();
+    const UsbPrompt::Focus opensOn = q.opensOnNo && q.opensOnNo() ? UsbPrompt::Focus::No : UsbPrompt::Focus::Yes;
+    auto* prompt = new UsbPrompt(&h->theme, q.title, body, opensOn, &h->window);
     asking_ = true;
     connect(prompt, &UsbPrompt::answered, this, [this, yes = q.yes](bool ok) {
         asking_ = false;
@@ -470,6 +674,7 @@ void Integration::askNext() {
     if (!h->overlays().open(prompt)) {   // another overlay refused to give way: asked again at the next drive
         asking_ = false;
         questions_.clear();
+        sayUsbRefusal();
     }
 }
 

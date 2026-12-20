@@ -6,9 +6,9 @@
 
 namespace mithnah::integration {
 
-TimeHub::TimeHub(storage::DurableFiles& files, const common::Clock& clock, log::Logger& logger, const QString& dataDir, common::UtcMs buildTime,
+TimeHub::TimeHub(storage::DurableFiles& files, const common::Clock& osClock, log::Logger& logger, const QString& dataDir, common::UtcMs buildTime,
                  QObject* parent)
-    : QObject(parent), clock_(clock), logger_(logger), dataDir_(dataDir), buildTime_(buildTime), store_(files, dataDir + QStringLiteral("/time.json")) {
+    : QObject(parent), osClock_(osClock), logger_(logger), dataDir_(dataDir), buildTime_(buildTime), store_(files, dataDir + QStringLiteral("/time.json")) {
     saveTimer_.setTimerType(Qt::VeryCoarseTimer);
     connect(&saveTimer_, &QTimer::timeout, this, &TimeHub::save);
     loadAgain_.setSingleShot(true);
@@ -16,13 +16,14 @@ TimeHub::TimeHub(storage::DurableFiles& files, const common::Clock& clock, log::
 }
 
 time::TimeSource* TimeHub::create(const QString& tzDir, const QString& zone) {
-    loadStore();
+    if (!storeAsked_) loadStore();
+    storeAsked_ = true;
     auto rules = time::loadZone(tzDir, zone);
     if (!rules.ok()) {
         logger_.warning(QStringLiteral("time"), QStringLiteral("no shared time source: %1").arg(QString::fromStdString(rules.error().code)));
         return nullptr;
     }
-    source_ = std::make_unique<time::TimeSource>(clock_, std::move(rules.value()), buildTime_, store_);
+    source_ = std::make_unique<time::TimeSource>(osClock_, std::move(rules.value()), buildTime_, store_);
     startSaving();
     return source_.get();
 }

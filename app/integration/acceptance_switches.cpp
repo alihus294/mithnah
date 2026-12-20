@@ -70,8 +70,8 @@ bool takeSwitches(QStringList& args, Switches* out, QString* error) {
 bool applySwitches(const Switches& s, IntegrationOptions& integration, shell::RuntimeOptions& runtime, QString* error) {
     if (s.clockSpeed) {
         static std::unique_ptr<ScaledClock> clock;   // lives as long as the process
-        clock = std::make_unique<ScaledClock>(runtime.clock ? *runtime.clock : common::systemClock(), *s.clockSpeed);
-        runtime.clock = clock.get();
+        clock = std::make_unique<ScaledClock>(runtime.osClock ? *runtime.osClock : common::systemClock(), *s.clockSpeed);
+        runtime.osClock = clock.get();
     }
     if (!s.usbDir.isEmpty()) {
         const QString dir = QDir::cleanPath(QFileInfo(s.usbDir).absoluteFilePath());

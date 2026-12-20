@@ -44,6 +44,7 @@ ErrorInfo describe(const std::string& code) {
     info.hint = e.hint;
     info.supportNumber = e.supportNumber;
     info.known = n >= 0;
+    info.needsNoAction = e.needsNoAction;
     return info;
 }
 

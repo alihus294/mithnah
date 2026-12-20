@@ -1,6 +1,7 @@
 // Key routing and the overlay stack (work order 4-1): typing in a field never reaches the slideshow; Esc closes exactly one layer; the
 // close request is intercepted; the PIN gate fails closed. All through the real key path of an offscreen window.
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 
 #include "errors/catalogue.h"
@@ -727,6 +728,87 @@ private slots:
         f.ov().open(new Panel(QStringLiteral("settings"), level::kSettings, &f.win()));
         QTRY_COMPARE_WITH_TIMEOUT(idleClosed.size(), 1, 3000);
         QCOMPARE(f.ov().count(), 0);
+    }
+
+    // ---- ruling 701: an auto-repeated Enter or Space never activates anything ----
+
+    /// The wall, a screen's own keys, and a focused button each get a held Enter and a held Space once; the arrows and the letters repeat.
+    /// Before the change: six times each, except the button's Space, which Qt itself gives once.
+    void aHeldEnterOrSpaceActsOnce() {
+        ShellFixture f;
+        f.start();
+        int base = 0;
+        f.win().keys()->setBaseHandler([&base](QKeyEvent*) {
+            ++base;
+            return true;
+        });
+        f.hold(Qt::Key_Space);
+        QCOMPARE(base, 1);
+        f.hold(Qt::Key_Return);
+        f.hold(Qt::Key_Enter);
+        QCOMPARE(base, 3);
+        auto& st = f.rt->state();
+        QVERIFY(st.openDeck(makeDeck(3)).applied());
+        auto* deck = new DeckOverlay(&st, &f.win());
+        f.ov().open(deck);
+        f.hold(Qt::Key_Space);
+        QCOMPARE(deck->handled, 1);
+        f.hold(Qt::Key_Right);
+        QCOMPARE(deck->handled, 7);   // a guard: fast paging stays
+        f.hold(Qt::Key_B);
+        QCOMPARE(deck->handled, 13);  // a guard
+        auto* panel = new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win());
+        f.ov().open(panel);
+        int clicks = 0;
+        connect(panel->button, &QPushButton::clicked, this, [&clicks] { ++clicks; });
+        panel->button->setDefault(true);   // Enter presses it
+        panel->button->setFocus();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(panel->button));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(clicks, 1);
+        f.hold(Qt::Key_Space);
+        QCOMPARE(clicks, 2);
+    }
+    /// In a text field a held Space types, and a held Enter breaks lines where lines can be broken; where Enter means "done" it is said once.
+    /// Before the change: "done" six times. The rest is a guard.
+    void aHeldKeyStillTypesInATextField() {
+        ShellFixture f;
+        f.start();
+        auto* panel = new Panel(QString::fromLatin1(ids::kSettings), level::kSettings, &f.win());
+        auto* lines = new QPlainTextEdit(panel);
+        lines->setGeometry(10, 100, 300, 200);
+        f.ov().open(panel);
+        int done = 0;
+        connect(panel->search, &QLineEdit::returnPressed, this, [&done] { ++done; });
+        panel->search->setFocus();
+        f.hold(Qt::Key_Space);
+        QCOMPARE(panel->search->text(), QString(6, QLatin1Char(' ')));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(done, 1);
+        lines->setFocus();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(lines));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(lines->blockCount(), 7);
+        f.hold(Qt::Key_Space);
+        QVERIFY(lines->toPlainText().endsWith(QString(6, QLatin1Char(' '))));
+    }
+    /// The Enter that asks to stop the app, or that answers "no", says nothing to the screen that comes next.
+    /// Before the change: the second dialog, whose default is "no", is closed by the same held key.
+    void aHeldEnterAnswersTheQuitDialogOnce() {
+        ShellFixture f;
+        f.start();
+        f.win().close();
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        f.sendKey(QEvent::KeyPress, Qt::Key_Return, false);   // "no"
+        QCOMPARE(ids(f), QStringList());
+        f.win().close();
+        f.repeatKey(Qt::Key_Return);
+        f.repeatKey(Qt::Key_Space);
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        f.sendKey(QEvent::KeyRelease, Qt::Key_Return, false);
+        f.key(Qt::Key_Left);
+        f.hold(Qt::Key_Return);
+        QCOMPARE(f.exits, (std::vector<int>{0}));
     }
 };
 

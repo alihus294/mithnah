@@ -5,6 +5,8 @@ namespace mithnah::update {
 QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity) {
     if (activity.slideshowOpen()) return {QuietVerdict::Wait, "slideshow_open"};
     if (activity.trackerOpen()) return {QuietVerdict::Wait, "tracker_open"};
+    if (in.trigger == ApplyTrigger::Scheduled && in.clock != ClockHold::None)
+        return {QuietVerdict::Wait, in.clock == ClockHold::Unset ? "clock_unset" : "clock_lost_at_restart"};
     if (nearPrayer(in.now, in.prayers)) return {QuietVerdict::Wait, "near_prayer"};
     if (in.trigger == ApplyTrigger::OperatorRequest) return {QuietVerdict::ApplyNow, "operator"};
     const int minute = in.localNow.hour * 60 + in.localNow.minute;

@@ -14,6 +14,7 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,7 @@
 #include "text/ink.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::settings;
@@ -1085,14 +1087,305 @@ private slots:
         QVERIFY(rowOf(QStringLiteral("update.status")));
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
-        QVERIFY(rowOf(QStringLiteral("update.action")));
-        s->activateRow(QStringLiteral("update.action"));
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        s->activateRow(QStringLiteral("update.install"));
         QCOMPARE(fake.installs, 1);
+        // D12: asked for, what it waits for stands where the button was, and goes with the wait. Before: the button stays and nothing is said.
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::CloseSettings, UpdateStatus::Wait::AfterPrayer}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
+            // ruling 757: the line says when, so the heading does not. On b9141d2: "ready, and installs at a quiet time" above another answer.
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, QStringLiteral("التحديث %1 جاهز").arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2: no full stop
+        }
+        // R9, ruling 716: the clock, or the switch above, keeps it from going by itself: both lines say so, above a button that still
+        // works. Before: "installs in a quiet moment".
+        const QString autoOff = QStringLiteral("«%1» %2. اضغط الزر أدناه لتثبيته.").arg(str(Str::UpdAuto), str(Str::Off));
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart, UpdateStatus::Wait::AutoOff}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            const Row* status = rowOf(QStringLiteral("update.status"));   // findRow keeps one row: read each before the next
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, wait == UpdateStatus::Wait::AutoOff ? autoOff : str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2 only the switch's line has it
+            const Row* button = rowOf(QStringLiteral("update.install"));
+            QVERIFY(button && button->enabled);
+            QCOMPARE(button->label, str(Str::UpdInstallNow));
+        }
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        QVERIFY(!rowOf(QStringLiteral("update.wait")));
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdReady).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));   // guard: nothing below says when
+        // D8: while a version that failed here is the last word, neither "up to date" nor "not checked yet". Before: those two.
+        fake.st.failedVersion = QStringLiteral("9.9.9");
+        for (const UpdateStatus::Phase phase : {UpdateStatus::Phase::Idle, UpdateStatus::Phase::UpToDate}) {
+            fake.set(phase);
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdFailedHere).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            QVERIFY(rowOf(QStringLiteral("update.action")));
+        }
+        fake.st.failedVersion.clear();
+        fake.set(UpdateStatus::Phase::UpToDate);
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdUpToDate));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
+        QVERIFY(!rowOf(QStringLiteral("update.install")));
+    }
+
+    /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
+    /// on the screen, an Enter pressed again does nothing, and the arrows go on from there. When the button is back it has the focus.
+    /// On 97e348e: the focus and the list jump to the first row of the tab.
+    void theFocusStaysWhereTheInstallButtonWas() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
+        s->focusRow(button);
+        s->grab();   // the list scrolls to the focus as it is painted
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        QVERIFY(f.cfg().config().updateAuto);
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);   // ruling 699: the control before it is the switch of the automatic update
+        QCOMPARE(fake.installs, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);   // nothing to press after it
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        fake.set(UpdateStatus::Phase::Checking);   // the same place while a check runs
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.status"))));
+        f.key(Qt::Key_Up);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.auto"));   // the control before it
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), button);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 2);
+    }
+    /// "Check now" finds an update, and "install now" comes: an Enter pressed again, or held, was not meant for that one. Under an unset clock it
+    /// would install at once, at any hour of the real day. The arrow down and Enter do.
+    /// On b7ee9a6: the second Enter installs.
+    void anEnterForCheckNowNeverInstalls_data() {
+        QTest::addColumn<int>("wait");
+        QTest::newRow("an unset clock") << int(UpdateStatus::Wait::ClockUnset);
+        QTest::newRow("a time that a restart loses") << int(UpdateStatus::Wait::ClockLostAtRestart);
+        QTest::newRow("a good clock") << int(UpdateStatus::Wait::None);
+    }
+    void anEnterForCheckNowNeverInstalls() {
+        QFETCH(int, wait);
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.action"));
+        s->grab();
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        f.key(Qt::Key_Return);
+        fake.st.wait = UpdateStatus::Wait(wait);
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        const QRect button = s->rowRect(QStringLiteral("update.install"));
+        QVERIFY(!button.isEmpty() && s->rowsViewport().contains(button));   // seen, though not focused
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);
+        QCOMPARE(fake.checks, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+    }
+    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
+    void theUpdateLinesFitAtEveryTextSize() {
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
+            fake.st.version = QStringLiteral("10.20.30");
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                QCoreApplication::processEvents();
+                QCOMPARE(s->size(), size);
+                s->setTab(Tab::Advanced);
+                using W = UpdateStatus::Wait;
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
+                    s->focusRow(QStringLiteral("update.install"));
+                    fake.st.wait = W::None;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    fake.st.wait = wait;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    const QString what = QStringLiteral("%1 %2 wait %3").arg(textSize).arg(size.width()).arg(int(wait));
+                    for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+                        const QRect r = s->rowRect(id);
+                        QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
+                    }
+                    const QRect button = s->rowRect(QStringLiteral("update.install"));
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
+                }
+                // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
+                fake.st.wait = W::None;
+                fake.st.failedVersion = QStringLiteral("10.20.30");
+                s->focusRow(QStringLiteral("update.action"));
+                fake.set(UpdateStatus::Phase::UpToDate);
+                s->grab();
+                for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.action")}) {
+                    const QRect r = s->rowRect(id);
+                    QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(QStringLiteral("%1 %2 failed %3").arg(textSize).arg(size.width()).arg(id)));
+                }
+                fake.st.failedVersion.clear();
+                f.ov().closeTop();
+                QTRY_COMPARE(f.ov().count(), 0);
+            }
+        }
+    }
+
+    /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
+    void theFailedVersionKeepsItsOrder() {
+        const QString version = QStringLiteral("10.20.34");
+        const QString line = str(Str::UpdFailedHere).arg(text::ltrIsolate(version));
+        const int at = line.indexOf(version);
+        QVERIFY(at > 0);
+        QTextLayout layout(line, text::makeFont(text::uiStyle(40)));
+        QTextOption option;
+        option.setTextDirection(Qt::RightToLeft);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine drawn = layout.createLine();
+        drawn.setLineWidth(4000);
+        layout.endLayout();
+        QCOMPARE(drawn.textLength(), line.size());   // all on one line
+        for (int i = 1; i < version.size(); ++i) QVERIFY2(drawn.cursorToX(at + i) > drawn.cursorToX(at + i - 1), qPrintable(QString::number(i)));
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
+
+    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
+    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
+    /// and the digits of each group run left to right, as laid out by the product's own text layout.
+    void theWallStampKeepsTheDateLeftOfTheTime() {
+        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٠٩:٣٠\u202c\u2069"));
+        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066٢٠٢٦/١٢/٢٠\u2069"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
+        QVERIFY2(why2.isEmpty(), qPrintable(why2));
+    }
+
+    /// Rulings 629, 630: what shownValue() and shownName() return. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the
+    /// typed order of a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is
+    /// unchanged. This tests the two functions only, NOT that the row paint, the two lists and the removal question call them: those call sites
+    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the cropped row goldens settings-row-*-number (the paint).
+    void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        for (const QString& id : {QStringLiteral("mosqueName"), QStringLiteral("announcementText"), QStringLiteral("location.name")}) {
+            Row r;
+            r.id = id;
+            r.kind = RowKind::Text;
+            r.value = typed;
+            QCOMPARE(SettingsOverlay::shownValue(r), kept);
+            const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(r), {QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567")});
+            QVERIFY2(why.isEmpty(), qPrintable(id + QStringLiteral(": ") + why));
+        }
+        Row imam;   // the imam is picked from a list: a Choice row, and its list shows the same name
+        imam.id = QStringLiteral("imamName");
+        imam.kind = RowKind::Choice;
+        imam.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(imam), kept);
+        QCOMPARE(SettingsOverlay::shownName(typed), kept);
+        Row contact;
+        contact.id = QStringLiteral("supportContact");
+        contact.kind = RowKind::Text;
+        contact.value = QStringLiteral("أبو أحمد 055 123 4567");
+        QCOMPARE(SettingsOverlay::shownValue(contact), QStringLiteral("أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"));
+        const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(contact), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        Row other;
+        other.id = QStringLiteral("method");
+        other.kind = RowKind::Choice;
+        other.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(other), typed);   // not typed text: unchanged
+    }
+
+    /// Review round 2: the call sites of shownName(), opened through the overlay. The imam row's choice list, the imam list and the removal
+    /// question show the kept form of a telephone number in the name (config text never holds the controls, so the kept form can only come from
+    /// the helper); the removal still removes the name as typed. Red if any of the three calls is reverted.
+    void theImamListsAndTheRemovalQuestionShowTheKeptForm() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("الشيخ 055 123 4567");
+        const QString kept = QStringLiteral("الشيخ \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([&](config::Config& c) {
+                    c.imamList = QStringList{typed};
+                    c.imamName = typed;
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->activateRow(QStringLiteral("imamName"));   // the choice list of the imam row: «بلا إمام», then the names
+        auto* choice = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(choice);
+        QCOMPARE(choice->items().size(), 2);
+        QCOMPARE(choice->items().at(1).label, kept);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<ListDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("imam.list"));   // the imam list: «إضافة», then the names
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        QCOMPARE(list->items().size(), 2);
+        QCOMPARE(list->items().at(1).label, kept);
+        list->choose(1);   // the removal question for that name
+        auto* question = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(question && question != list);
+        QVERIFY2(question->footer().contains(kept), qPrintable(question->footer()));
+        QVERIFY2(!question->footer().contains(typed), qPrintable(question->footer()));
+        question->choose(1);   // «نعم»: the name as typed is the one removed
+        QVERIFY(f.cfg().config().imamList.isEmpty());
+    }
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {
         SettingsFixture f;
@@ -1990,13 +2283,53 @@ private slots:
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
     }
 
+    /// Ruling 622: the stamp is the PC's, the line is the wall's: the same visit, counted back from the time the wall shows, in the mosque's zone.
+    void theLastContactOfAPhoneIsCountedFromTheWallsNow() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setUtc(utcAt(2010, 1, 1, 21, 30));   // a dead battery; half past midnight of 2 January in the mosque
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id.startsWith(QLatin1String("device:"))) return r.value;
+            return QStringLiteral("no row");
+        };
+        QCOMPARE(value(), QString());   // not set: no day to name
+        f.clock.advanceMs(24 * 3600000LL);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(utcAt(2026, 12, 12, 21, 30)).id).ok());
+        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(m.formatWall(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0}, false)));   // a day before the wall's 13th
+    }
+
+    /// The zone's offset is the one of the clock the model is given: never of the machine the app runs on.
+    void theZoneRowUsesTheGivenClock() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Europe/London"); }).ok());
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id == QLatin1String("loc.zone")) return r.value;
+            return QString();
+        };
+        f.clock.setUtc(utcAt(2026, 7, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(3600));
+        f.clock.setUtc(utcAt(2026, 12, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(0));
+    }
+
     // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
 
     void timeTabHasTheNameTheWallWarningGives() {
         QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
         QCOMPARE(kTabCount, 5);
         QCOMPARE(static_cast<int>(Tab::Time), 3);   // between the location and the advanced tab
-        QVERIFY(wall::strings::clockDateWarning().contains(str(Str::TabTime)));
+        for (const QString& s : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) QVERIFY(s.contains(str(Str::TabTime)));
     }
 
     void timeTabShowsThePcClockAndOneYesButton() {
@@ -4129,6 +4462,113 @@ private slots:
         QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("(F3)")), "names the key that opens the settings");
         QVERIFY2(restoreIncompleteNotice().contains(QStringLiteral("سيزول")), "says when the warning goes away");
         QCOMPARE(restoreMarkerPath(QStringLiteral("/d")), QStringLiteral("/d/restore-incomplete.marker"));
+    }
+
+    // ---- ruling 701: an auto-repeated Enter or Space never activates anything ----
+
+    /// A switch goes over once; a row that opens a question or a list opens it, and the same held key does not answer there.
+    /// Before the change: six times, so the switch is back where it was, and the dialog is answered, closed and opened again.
+    void aHeldKeyActivatesASettingsRowOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            QVERIFY(f.cfg().config().updateAuto);
+            f.hold(key);
+            QVERIFY(!f.cfg().config().updateAuto);
+            s->setTab(Tab::Basics);
+            s->focusRow(QStringLiteral("textSize"));
+            ChangeLog log(f.cfg());
+            f.hold(key);
+            QVERIFY(qobject_cast<ListDialog*>(f.ov().top()));
+            QVERIFY(log.changes.isEmpty());
+            f.hold(key);   // a fresh press chooses, once, and does not open the list again
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+        }
+    }
+    /// The Enter that opens a text dialog does not save it, and the Enter that saves it does not open it again from the row underneath.
+    /// Before the change: both.
+    void aHeldEnterSavesATextDialogOnce() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->focusRow(QStringLiteral("mosqueName"));
+        ChangeLog log(f.cfg());
+        f.hold(Qt::Key_Return);
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QVERIFY(log.changes.isEmpty());
+        d->edit()->setText(QStringLiteral("مسجد الهدى"));
+        f.hold(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الهدى"));
+        QCOMPARE(log.changes.size(), 1);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// The Enter that gives the PIN does nothing in the settings it opens.
+    /// Before the change: it opens the focused row.
+    void aHeldEnterOnThePinPadOpensTheSettingsAndNoMore() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.key(Qt::Key_F3);
+        auto* s = qobject_cast<SettingsOverlay*>(f.ov().find(QStringLiteral("settings")));
+        QVERIFY(s && s->isLocked());
+        f.typeAscii(QStringLiteral("2468"));
+        f.sendKey(QEvent::KeyPress, Qt::Key_Return, false);
+        f.repeatKey(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
+        s->focusRow(QStringLiteral("mosqueName"));
+        f.repeatKey(Qt::Key_Return);
+        f.sendKey(QEvent::KeyRelease, Qt::Key_Return, false);
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+    }
+    /// "Check now" held while the check ends: one check, and nothing is installed. Before the change: the repeats install it.
+    void aHeldEnterOnCheckNowNeverInstalls() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            fake.st.version = QStringLiteral("9.9.9");
+            fake.set(UpdateStatus::Phase::Idle);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.action"));
+            f.sendKey(QEvent::KeyPress, key, false);
+            f.repeatKey(key);
+            QCOMPARE(fake.checks, 1);
+            fake.set(UpdateStatus::Phase::Ready);
+            f.repeatKey(key);
+            f.sendKey(QEvent::KeyRelease, key, false);
+            QCOMPARE(fake.checks, 1);
+            QCOMPARE(fake.installs, 0);
+        }
+    }
+    /// The time question is answered once, and the switch underneath it does not move. Before the change: the repeats turn it over.
+    void aHeldKeyAnswersTheTimeQuestionOnce() {
+        for (const int key : {int(Qt::Key_Return), int(Qt::Key_Space)}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.auto"));
+            TimeProposalInfo info;
+            info.id = 7;
+            fake.set(info);
+            QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            f.repeatKey(key);   // a key held from before the question came answers nothing
+            QCOMPARE(fake.declined, 0);
+            f.key(Qt::Key_Left);
+            f.hold(key);
+            QCOMPARE(fake.confirmed, 7);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(s));
+            QVERIFY(f.cfg().config().updateAuto);
+        }
     }
 };
 

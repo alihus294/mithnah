@@ -11,10 +11,9 @@
 
 namespace mithnah::shell {
 
-MainWindow::MainWindow(theme::ThemeController* theme, const common::Clock* clock, security::SecretsStore* secrets, QWidget* parent)
+MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* secrets, QWidget* parent)
     : QWidget(parent, Qt::Window | Qt::FramelessWindowHint),
       theme_(theme),
-      clock_(clock),
       secrets_(secrets),
       overlays_(new OverlayManager(this, this)),
       toasts_(new ToastHost(theme, this)),

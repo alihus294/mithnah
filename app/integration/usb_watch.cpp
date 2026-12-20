@@ -11,11 +11,11 @@ UsbWatch::UsbWatch(std::function<QStringList()> roots, int pollMs, QObject* pare
 }
 
 void UsbWatch::start() {
-    poll();
+    look(true);
     timer_.start();
 }
 
-void UsbWatch::poll() {
+void UsbWatch::look(bool atStart) {
     const QStringList now = roots_();
     QSet<QString> current;
     QStringList fresh;
@@ -23,8 +23,12 @@ void UsbWatch::poll() {
         current.insert(r);
         if (!known_.contains(r)) fresh << r;
     }
+    QStringList gone;
+    for (const QString& r : qAsConst(known_))
+        if (!current.contains(r)) gone << r;
     known_ = current;   // a drive taken out and put in again counts again
-    if (!fresh.isEmpty()) emit arrived(fresh);
+    if (!gone.isEmpty()) emit left(gone);
+    if (!fresh.isEmpty()) emit arrived(fresh, atStart);
 }
 
 }  // namespace mithnah::integration

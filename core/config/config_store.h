@@ -127,16 +127,15 @@ struct ConfigStoreOptions {
 
 /// One entry of the undo list for the settings screen.
 struct UndoListItem {
-    common::UtcMs at;
     QStringList summariesAr;
 };
 
 class ConfigStore : public QObject {
     Q_OBJECT
 public:
-    /// `dataDir` holds config.json and backups/; it is created (options.ensureDir) before the first save. `files` and `clock` must
+    /// `dataDir` holds config.json and backups/; it is created (options.ensureDir) before the first save. `files` and `osClock` must
     /// outlive the store.
-    ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& clock,
+    ConfigStore(storage::DurableFiles& files, const QString& dataDir, const common::Clock& osClock,
                 ConfigStoreOptions options = ConfigStoreOptions(), QObject* parent = nullptr);
 
     LoadReport load();
@@ -177,15 +176,14 @@ public:
     /// Milliseconds until retryIfDue() will re-read (0 = due now; -1 = nothing pending). For the caller's single-shot timer: core
     /// does not own a timer here (it reads time only through the injected Clock); the app calls retryIfDue() when this elapses.
     std::int64_t retryDueInMs() const;
-    /// Re-reads the files when a retry is pending and due (clock rollback counts as due). Returns true when the store left
+    /// Re-reads the files when a retry is pending and due. Returns true when the store left
     /// Degraded/Unavailable. A failed retry doubles the wait and changes nothing shown, unless a copy became readable that is better than
     /// the defaults. Reads: one try, no pause (UI thread). This call is also what gives up after giveUpAfterMs: without it the store
     /// waits for ever.
     ///
-    /// Call it from a SINGLE-SHOT timer armed with retryDueInMs(), armed again after every call: do not poll. The store has only the wall
-    /// clock, which can jump (a dead battery, then network time). A jump is counted as at most the one delay that was scheduled; with the
-    /// timer that delay has really passed, so the wait keeps its full length. A poll sees "due" right after the jump, and the wait ends
-    /// early by what was left of that delay, up to half of giveUpAfterMs.
+    /// Call it from a SINGLE-SHOT timer armed with retryDueInMs(), armed again after every call: do not poll. The wait is real time
+    /// (Clock::monotonicMs()): setting the PC's clock neither shortens nor stretches it. A call that comes late counts as the one delay that
+    /// was scheduled, so a PC that slept does not give up on files it had no chance to read.
     bool retryIfDue();
     /// The same, ignoring the backoff (the "try again" button of an error panel).
     bool retryNow();
@@ -227,10 +225,10 @@ private:
     /// locking files): the next save tries again.
     void maybeDailyBackup(const storage::RetryPolicy& retry);
     storage::Validator validator() const;
-    common::CivilDate today() const { return clock_.osWallFields().date; }
+    common::CivilDate today() const { return osClock_.osWallFields().date; }
 
     storage::DurableFiles& files_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     ConfigStoreOptions options_;
     QString dataDir_;
     QString configPath_;
@@ -246,7 +244,7 @@ private:
     std::optional<common::CivilDate> dailyBackupDone_;
     bool retryPending_ = false;
     std::int64_t retryDelayMs_ = 0;
-    std::int64_t lastReadAtMs_ = 0;
+    std::int64_t lastReadAtMs_ = 0;  ///< Clock::monotonicMs()
     Shown shown_ = Shown::Own;
     bool foreignUnsaved_ = false;  ///< config_ derives from a backup or the defaults after a loss, and main does not hold it yet
     bool foreignSaved_ = false;

@@ -22,16 +22,14 @@ configure_file(trusted_keys_config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/u
 
 set(_update_sources
   path_rules.cpp crypto.cpp manifest.cpp zip_reader.cpp package.cpp staging.cpp arming.cpp feed.cpp
-  quiet_time.cpp usb_scan.cpp resumable_download.cpp)
+  quiet_time.cpp usb_scan.cpp usb_verdict.cpp resumable_download.cpp)
 if(WIN32)
   list(APPEND _update_sources wininet_http_client.cpp)
 endif()
-mithnah_add_core_module(update SOURCES ${_update_sources} LIBRARIES mithnah_prayer mithnah_storage monocypher miniz)
+mithnah_add_core_module(update SOURCES ${_update_sources} LIBRARIES mithnah_version mithnah_prayer mithnah_storage monocypher miniz)
 target_include_directories(mithnah_update PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-# Version parsing/comparison come from the version unit (core/src/version.cpp, part of mithnah_core). mithnah_core links every module,
-# so this is a static-library cycle; CMake supports cycles between STATIC libraries and repeats them on the link line.
-target_include_directories(mithnah_update PUBLIC "${PROJECT_SOURCE_DIR}/core/include")
-target_link_libraries(mithnah_update PUBLIC mithnah_core)
+# Version parsing/comparison come from the version unit (mithnah_version, core/src/version.cpp), which also provides "mithnah/version.h".
+# core/update never links mithnah_core (the aggregate of every module); tests/unit/update/test_update_links_alone.cpp proves it.
 if(WIN32)
   target_link_libraries(mithnah_update PRIVATE wininet)
 endif()

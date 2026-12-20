@@ -36,6 +36,19 @@ private slots:
         QCoreApplication::processEvents();
         SHOT(o, "place-confirm-no");
     }
+
+    /// Ruling 628: the clock is not set, so the card has the sentence and no times. At 720p only.
+    void theClockIsNotSet() {
+        testutil::ShellFixture f;
+        f.start();
+        Card c;
+        c.name = QStringLiteral("النجف الأشرف");
+        c.clockUnset = true;
+        auto* o = new ConfirmOverlay(f.rt->host(), c, DefaultFocus::No);
+        QVERIFY(f.ov().open(o));
+        QCoreApplication::processEvents();
+        SHOT(o, "place-confirm-clock-unset");
+    }
 };
 
 QTEST_MAIN(TestPlaceConfirmGolden)

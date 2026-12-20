@@ -90,9 +90,12 @@ private slots:
     void theFooterSaysWhoToCall() {
         const QString contact = QStringLiteral("0770 123 4567");
         const ToastSpec with = ErrorPresenter::specFor("security.pin_wrong", -1, contact);
-        QVERIFY2(with.footer.contains(text::ltrIsolate(text::toArabicIndic(contact))), qPrintable(with.footer));
+        QVERIFY2(with.footer.contains(text::contactText(contact)), qPrintable(with.footer));
+        // three groups with spaces: each group forced left to right, none swapped (the old isolate alone drew "4567 123 0770")
+        QVERIFY2(with.footer.contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")), qPrintable(with.footer));
+        QCOMPARE(with.footer.count(QChar(0x2066)), 1);   // the support code's isolate is the only one: the contact has none (ruling 630)
         QVERIFY(with.footer.contains(strings::supportContactLine(contact)));
-        QVERIFY(!with.footer.contains(strings::supportContactNone()));
+        QVERIFY(!with.footer.contains(strings::supportContactAskInstaller()));
         // the support code is still there, in the Latin isolate it always had
         const errors::ErrorInfo info = errors::describe("security.pin_wrong");
         QVERIFY(with.footer.contains(strings::supportCodeLabel()));
@@ -100,7 +103,7 @@ private slots:
         // none registered: the default, and a contact of blanks
         for (const QString& none : {QString(), QStringLiteral("   ")}) {
             const ToastSpec spec = ErrorPresenter::specFor("security.pin_wrong", -1, none);
-            QVERIFY(spec.footer.contains(strings::supportContactNone()));
+            QVERIFY(spec.footer.contains(strings::supportContactAskInstaller()));   // ruling 559: whom to call (ruling 631: the only sentence)
             QVERIFY(!spec.footer.contains(strings::supportContactLine(QString())));
             QVERIFY(spec.footer.contains(text::ltrIsolate(errors::supportNumberText(info.supportNumber))));
         }
@@ -111,7 +114,7 @@ private slots:
         QCOMPARE(lines[1], strings::supportContactLine(contact));
         const QStringList noneLines = ErrorPresenter::specFor("security.pin_wrong", -1, QString()).footer.split(QLatin1Char('\n'));
         QCOMPARE(noneLines.size(), 2);
-        QCOMPARE(noneLines[1], strings::supportContactNone());
+        QCOMPARE(noneLines[1], strings::supportContactAskInstaller());   // ruling 559
         // the title and the hint are the catalogue's, untouched
         QCOMPARE(with.title, info.title);
         QCOMPARE(with.hint, info.hint);
@@ -120,11 +123,65 @@ private slots:
         QVERIFY(with.durationMs >= ErrorPresenter::kReadMinMs && with.durationMs <= ErrorPresenter::kReadMaxMs);
     }
 
+    /// Rulings 631, 651: the wrong-PIN hint names no one, and the contact line follows EVERY hint: with a contact written the line with the number,
+    /// whatever the hint says; with none, «اتصل بمن ثبّت الجهاز.». A hint that itself says «تواصل مع الدعم» (content.pack_io, storage.corrupt, ...)
+    /// still gets the line, because it is the line that carries the number.
+    void theContactLineFollowsEveryHint() {
+        QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
+        const QString contact = QStringLiteral("0770 123 4567");
+        for (const QString& code : {QStringLiteral("content.pack_io"), QStringLiteral("storage.corrupt"), QStringLiteral("update.wrong_base")}) {
+            const std::string c = code.toStdString();
+            QVERIFY2(errors::describe(c).hint.contains(QStringLiteral("الدعم")), c.c_str());   // the hint does name the support
+            QVERIFY2(ErrorPresenter::specFor(c, -1, contact).footer.contains(strings::supportContactLine(contact)), c.c_str());   // the number is on screen
+            QVERIFY2(ErrorPresenter::specFor(c, -1, QString()).footer.contains(strings::supportContactAskInstaller()), c.c_str());   // none: the installer's line
+        }
+        for (const QString& c : {QString(), contact}) {
+            for (const errors::Entry& e : errors::allEntries()) {
+                const QStringList lines = ErrorPresenter::specFor(e.code, -1, c).footer.split(QLatin1Char('\n'));
+                QVERIFY2(lines[0].contains(strings::supportCodeLabel()), e.code.c_str());
+                if (c.isEmpty() && e.needsNoAction) {   // ruling 753: «call» does not stand under «nothing to do»
+                    QCOMPARE(lines.size(), 1);
+                    continue;
+                }
+                QCOMPARE(lines.size(), 2);   // the support code, then who to call
+                QCOMPARE(lines[1], c.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(c));
+            }
+        }
+        // the nine that need no action: no «اتصل» line without a contact, the line with the number with one; pin_locked and pin_wrong keep the installer's line
+        for (const char* code : {"update.not_newer", "update.bad_feed", "update.no_package", "update.url_refused", "update.http_status", "update.download_mismatch",
+                                 "update.bad_version", "update.cancelled", "security.pin_check_busy"}) {
+            QVERIFY2(!ErrorPresenter::specFor(code, -1, QString()).footer.contains(strings::supportContactAskInstaller()), code);
+            QVERIFY2(ErrorPresenter::specFor(code, -1, contact).footer.contains(strings::supportContactLine(contact)), code);
+        }
+        for (const char* code : {"security.pin_wrong", "security.pin_locked"})
+            QVERIFY2(ErrorPresenter::specFor(code, -1, QString()).footer.contains(strings::supportContactAskInstaller()), code);
+    }
+
+    /// Rulings 559, 651: every toast has the contact line (the none-case «اتصل بمن ثبّت الجهاز.»). Every catalogue error, at every text size, at the smallest window
+    /// (1280x720), still sits wholly inside the window.
+    void theNoneToastFitsTheWindowAtEveryTextSize() {
+        for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            theme::ThemeController theme;
+            theme.setTextSize(size);
+            QWidget parent;
+            parent.resize(1280, 720);
+            parent.show();
+            ToastHost host(&theme, &parent);
+            ErrorPresenter presenter(&host);
+            for (const errors::Entry& e : errors::allEntries()) {
+                presenter.show(e.code, QString());
+                QVERIFY(host.current() != nullptr);
+                QVERIFY2(parent.rect().contains(host.geometry()),
+                         qPrintable(size + QLatin1Char(' ') + QString::fromStdString(e.code) + QStringLiteral(": toast ") + QString::number(host.geometry().top()) + QLatin1Char('+') + QString::number(host.geometry().height())));
+                host.dismissCurrent();
+            }
+        }
+    }
+
     /// The contact line is drawn with glyphs the UI font has (an arrow had none), in both variants.
     void theContactLinesHaveTheirGlyphs() {
-        for (const QString& s : {strings::supportContactLine(QStringLiteral("0770123456")), strings::supportContactNone()})
+        for (const QString& s : {strings::supportContactLine(QStringLiteral("0770123456")), strings::supportContactAskInstaller()})
             QCOMPARE(text::layoutText(s, text::uiStyle(30), 2000).stats().missing, 0);
-        QVERIFY2(!strings::supportContactNone().contains(QChar(0x2190)), "no arrow: the UI font has no glyph for it");
     }
 
     /// The wall shows the contact's digits in the wall's script: line 2 has an Arabic-Indic digit (U+0660..U+0669) and no ASCII digit; a contact
@@ -157,11 +214,11 @@ private slots:
         ErrorPresenter presenter(&host);
         presenter.show(std::string("security.pin_wrong"), QString());
         QVERIFY(host.current() != nullptr);
-        QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(host.current()->footer.contains(strings::supportContactAskInstaller()));
         host.dismissCurrent();
         presenter.show(std::string("security.pin_wrong"), QStringLiteral("المكتب 0500"));
         QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("المكتب 0500"))));
-        QVERIFY(!host.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(!host.current()->footer.contains(strings::supportContactAskInstaller()));
         host.dismissCurrent();
         presenter.show(std::string("security.pin_wrong"), QStringLiteral("0555"));   // changed
         QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0555"))));
@@ -171,7 +228,7 @@ private slots:
         QVERIFY(host.current()->footer.contains(strings::supportContactLine(QStringLiteral("0777"))));
         host.dismissCurrent();
         presenter.show(std::string("security.pin_wrong"), QString());   // cleared: back to "none registered"
-        QVERIFY(host.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(host.current()->footer.contains(strings::supportContactAskInstaller()));
         QVERIFY(!host.current()->footer.contains(QStringLiteral("0777")));
     }
 

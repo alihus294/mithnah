@@ -1,6 +1,5 @@
 #include "settings/settings_model.h"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -99,22 +98,11 @@ QVector<Choice> imamChoices(const ModelEnv&, const Config& c) {
     return v;
 }
 
-/// The Hijri month a correction would belong to: the one the wall shows now, as for the phone (config/day.h). The time is the wall's; Windows' own
-/// only without a time source, as on the wall.
+/// The Hijri month a correction would belong to: the one the wall shows now, as for the phone (config/day.h).
 std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config& c) {
-    common::CivilDate date;
-    common::UtcMs now;
-    if (time::TimeSource* source = env.timeSource ? env.timeSource() : nullptr) {
-        const time::TimeReading r = source->read();
-        date = r.wall.date;
-        now = r.utc;
-    } else {
-        const common::ClockReading r = env.clock->read();
-        date = r.wall.date;
-        now = r.utc;
-    }
+    const common::ClockReading now = env.clock->read();
     const bool wall = env.hub && env.hub->services.maghribOn;
-    return config::baseHijriDay(c, date, now, wall ? env.hub->services.maghribOn(date) : std::nullopt);
+    return config::baseHijriDay(c, now.wall.date, now.utc, wall ? env.hub->services.maghribOn(now.wall.date) : std::nullopt);
 }
 
 SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab = Tab::Advanced) {
@@ -318,9 +306,19 @@ Row SettingsModel::rowFromDef(const SettingDef& d, const Config& c) const {
     return r;
 }
 
-common::UtcMs SettingsModel::nowUtc() const {
-    if (time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr) return source->read().utc;
-    return common::UtcMs{QDateTime::currentMSecsSinceEpoch()};
+// «آخر اتصال» (ruling 622). secrets.json keeps the PC's own clock, so the line shows how long ago that was, counted back from the wall's now: right
+// unless Windows was set since that visit. While the clock is not set there is no day to name.
+QString SettingsModel::lastSeenText(std::int64_t lastSeenUtcMs) const {
+    const common::ClockReading now = env_.clock->read();
+    const common::UtcMs seen = common::plusMs(common::UtcMs{lastSeenUtcMs}, common::diffMs(now.utc, env_.osClock->nowUtc()));
+    common::CivilDateTime wall;
+    if (time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr) {
+        if (time::trustOf(source->read().warnings) == time::TimeTrust::Unset) return QString();
+        wall = source->zone().wallAt(seen);
+    } else {
+        wall = common::utcFieldsFromUtcMs(common::plusMs(seen, static_cast<std::int64_t>(now.osOffsetSeconds) * 1000));
+    }
+    return str(Str::DeviceLastSeen).arg(formatWall(wall, false));
 }
 
 void SettingsModel::refreshClock() {
@@ -391,6 +389,7 @@ common::Status SettingsModel::acknowledgeClock() {
     }
     const common::Status s = p->acknowledgeClock();
     refreshClock();   // the warning (if any) is gone from the next reading
+    if (s.ok() && env_.hub && env_.hub->services.timeConfirmed) env_.hub->services.timeConfirmed();
     return s;
 }
 
@@ -420,12 +419,17 @@ QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const {
     return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(h12).arg(mm))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
 }
 
-QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const {
+QString wallStamp(const common::CivilDateTime& t, bool withTime) {
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
     if (withTime) s += QStringLiteral(" %1:%2").arg(two(t.hour)).arg(two(t.minute));
-    return text::ltrIsolate(text::toArabicIndic(s));
+    // its own isolate and order (not free text, ruling 630): the date, then the time, left to right as «٢٠٢٦/١٢/٢٠ ٠٩:٣٠»; the space between two
+    // numbers of Arabic-Indic digits would swap them in a right-to-left run
+    const QString arabic = text::toArabicIndic(s);
+    return withTime ? text::ltrIsolate(QString(QChar(0x202D)) + arabic + QString(QChar(0x202C))) : text::ltrIsolate(arabic);
 }
+
+QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const { return wallStamp(t, withTime); }
 
 bool SettingsModel::isDefaultLocation(const Config& c) {
     const Config d = config::defaultConfig();
@@ -699,7 +703,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
 
     // --- ruling 204: the zone and the Fajr angle, which the other tabs do not show ---
     {
-        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), nowUtc());
+        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), env_.clock->nowUtc());
         const bool angle = c.method == QLatin1String("JafariWide");
         if (!zone.isEmpty() || angle) header(Str::CalcHeader);
         if (!zone.isEmpty()) info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
@@ -741,8 +745,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             if (connected.contains(d.id)) {
                 r.value = str(Str::DeviceConnected);
             } else {
-                const common::UtcMs local = common::plusMs(common::UtcMs{d.lastSeenUtcMs}, static_cast<std::int64_t>(env_.clock->osOffsetSeconds()) * 1000);
-                r.value = str(Str::DeviceLastSeen).arg(formatWall(common::utcFieldsFromUtcMs(local), false));
+                r.value = lastSeenText(d.lastSeenUtcMs);
             }
             out.push_back(r);
         }
@@ -786,24 +789,39 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     const QString version = !us.currentVersion.isEmpty() ? us.currentVersion : env_.hub->services.appVersion;
     if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
     using P = UpdateStatus::Phase;
+    using W = UpdateStatus::Wait;
+    QString held;   // why it does not go by itself, while nobody has asked for it
+    if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
+    else if (us.wait == W::ClockLostAtRestart) held = str(Str::UpdHeldLost);
+    else if (us.wait == W::AutoOff) held = str(Str::UpdHeldAutoOff).arg(str(Str::UpdAuto), str(Str::Off));
+    // once he has asked: what it waits for. This line says when, so the heading does not (ruling 757)
+    const QString asked = us.wait == W::AfterPrayer ? str(Str::UpdWaitPrayer) : us.wait == W::CloseSettings ? str(Str::UpdWaitSettings) : QString();
+    // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
+    const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
     switch (us.phase) {
         case P::Disabled: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDisabled)); break;
-        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdIdle)); break;
+        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdIdle) : failedHere); break;
         case P::Checking: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdChecking)); break;
-        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdUpToDate)); break;
+        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdUpToDate) : failedHere); break;
         case P::Downloading:
             info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
             break;
         case P::Ready:
-            info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdReady).arg(text::ltrIsolate(us.version)));
+            info(QStringLiteral("update.status"), QString(), QString(),
+                 str(!asked.isEmpty() ? Str::UpdReadyAsked : !held.isEmpty() ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
             break;
         case P::Failed:
             info(QStringLiteral("update.status"), QString(), QString(),
                  us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
             break;
     }
+    // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
-    if (us.phase == P::Ready) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+    if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
+        if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
+        if (asked.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+        else info(QStringLiteral("update.wait"), QString(), QString(), asked);
+    }
 }
 
 const Row* SettingsModel::findRow(const QString& rowId) const {
@@ -931,7 +949,7 @@ common::Status SettingsModel::removeLogo() {
 
 common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     if (!unlocked_) return common::Result<QString>::failure(codes::kLocked, "export before the gate opened");
-    const common::CivilDateTime t = env_.clock->osWallFields();
+    const common::CivilDateTime t = env_.osClock->osWallFields();
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     const QString stamp = QStringLiteral("%1%2%3-%4%5%6").arg(t.date.y, 4, 10, QLatin1Char('0')).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute)).arg(two(t.second));
     QJsonObject root;
@@ -1096,7 +1114,7 @@ common::Result<QString> SettingsModel::exportDiagnostics(const QString& dir) con
     req.configPath = env_.config->configPath();
     req.appVersion = env_.hub->services.appVersion;
     req.appRevision = env_.hub->services.appRevision;
-    const auto r = diagnostics::exportDiagnostics(req, *env_.clock);
+    const auto r = diagnostics::exportDiagnostics(req, *env_.osClock);
     if (!r.ok()) return common::Result<QString>::failure(r.error().code, r.error().message);
     return r.value().folder;
 }

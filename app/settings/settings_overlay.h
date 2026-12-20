@@ -95,6 +95,12 @@ public:
     const shell::KeyMap* keyMap() const override { return open_ ? &keys_ : nullptr; }
     /// The key table, for the help screen while settings are closed (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
+    /// The value a two-line row draws at the left. The support contact goes through text::contactText (ruling 630); every typed text (the
+    /// announcement, the mosque, imam and place names; the imam is a Choice row) through text::keepPhoneNumbers, so a telephone number in it keeps
+    /// its typed order (ruling 629); any other row's value is unchanged. Public so a test can lay the very same string out.
+    static QString shownValue(const Row& row);
+    /// A typed name shown in a list (the imam's): the same rule as shownValue.
+    static QString shownName(const QString& typed);
     bool handleKey(QKeyEvent* event) override;
     /// The main window becoming active again (the operator comes back from Windows' own dialog): the time tab reads again.
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -153,6 +159,10 @@ private:
     bool moreLiesBelow(const Layout& l) const { return l.contentHeight > l.viewport.height(); }
     /// Enter / Space on a button that confirms a time and that is not fully in view: scrolls to it and does nothing else (true = handled).
     bool scrolledToAnswer();
+    /// The index of the row that has the focus; -1: none. While the update's button that had it is away (a check is running, the line about
+    /// what the update waits for stands in its place, or the other button came) the update's line keeps the place: the list does not jump to its
+    /// top, Enter does nothing there, and the arrow down reaches the button that is there now.
+    int focusPlace(const QVector<Row>& rows) const;
     void applyGate(const GateStatus& s);
     void report(const common::Status& status, const QString& okMessage = QString());
     void present(const common::Error& error);

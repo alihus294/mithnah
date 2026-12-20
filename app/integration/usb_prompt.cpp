@@ -11,6 +11,7 @@
 #include "integration/strings_ar.h"
 #include "shell/key_map.h"
 #include "shell/paint_util.h"
+#include "text/arabic_digits.h"
 
 namespace mithnah::integration {
 
@@ -24,8 +25,8 @@ QString keyName(int key) {
 
 }  // namespace
 
-UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body, QWidget* parent)
-    : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)) {
+UsbPrompt::UsbPrompt(theme::ThemeController* theme, QString title, QString body, Focus opensOn, QWidget* parent)
+    : Overlay(QString::fromLatin1(kId), shell::level::kCritical, parent), theme_(theme), title_(std::move(title)), body_(std::move(body)), opensOn_(opensOn), focus_(opensOn) {
     setMouseTracking(true);   // a mouse movement over the card is input for the idle time too (the manager's application filter sees it)
     steady_.start();
     shownAtMs_ = nowMs();
@@ -38,6 +39,8 @@ void UsbPrompt::setGuardClock(std::function<qint64()> nowMs) {
 }
 
 QString UsbPrompt::closingNotice() const { return strings::usbClosesBy(static_cast<int>(kCloseAfterMs / 60000)); }
+
+QString UsbPrompt::noKeys() const { return keyName(Qt::Key_Escape); }   // true with either focus
 
 void UsbPrompt::answerYes() {
     if (answered_) return;
@@ -53,9 +56,26 @@ void UsbPrompt::answerNo() {
 
 bool UsbPrompt::handleKey(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
-        // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never does.
-        if (!e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
+        // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never comes here:
+        // the key router keeps it (ruling 701).
+        if (nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
         return true;
+    }
+    if (opensOn_ == Focus::No) {   // ruling 763; «نعم» is drawn at the right, so the right arrow goes to it and the left one to «لا»
+        Focus to = focus_;
+        switch (e->key()) {
+            case Qt::Key_Right: to = Focus::Yes; break;
+            case Qt::Key_Left: to = Focus::No; break;
+            case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Tab: case Qt::Key_Backtab: to = focus_ == Focus::Yes ? Focus::No : Focus::Yes; break;
+            default: break;
+        }
+        // As with Enter, only a fresh press after the guard counts: a key meant for the screen before this one, or held since then, does not bring
+        // the focus to «نعم».
+        if (to != focus_ && !e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) {
+            focus_ = to;
+            enterDown_ = false;   // an Enter pressed on one button does not answer the other
+            update();
+        }
     }
     return true;   // every other key stays here (Esc goes through requestClose); the manager counts it as input all the same
 }
@@ -63,9 +83,11 @@ bool UsbPrompt::handleKey(QKeyEvent* e) {
 bool UsbPrompt::eventFilter(QObject*, QEvent* event) {
     if (event->type() != QEvent::KeyRelease || !enterDown_) return false;
     auto* k = static_cast<QKeyEvent*>(event);
+    // a held key also sends auto-repeated releases, which the router does not see: only the real one, when the key is let go, answers
     if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) && !k->isAutoRepeat()) {
         enterDown_ = false;
-        answerYes();
+        if (focus_ == Focus::Yes) answerYes();
+        else answerNo();
     }
     return false;
 }
@@ -130,8 +152,22 @@ UsbPrompt::Layout UsbPrompt::layoutFor(int cardDesignW, double spacing) const {
     l.yes = QRect(pad + inner - bw, y, bw, bh);
     l.no = QRect(pad, y, bw, bh);
     y += bh + pad / 4;
-    const int kh = static_cast<int>(std::max(shell::measureTextBlock(keyName(Qt::Key_Return), st(theme::type::kSmall, pal.textSecondary), bw),
-                                             shell::measureTextBlock(keyName(Qt::Key_Escape), st(theme::type::kSmall, pal.textSecondary), bw)));
+    const text::TextStyle keyStyle = st(theme::type::kSmall, pal.textSecondary);
+    l.yesKeys = keyName(Qt::Key_Return);
+    double keysHeight = std::max(shell::measureTextBlock(l.yesKeys, keyStyle, bw), shell::measureTextBlock(noKeys(), keyStyle, bw));
+    if (opensOn_ == Focus::No) {
+        // ruling 763: the keys that reach «نعم» from «لا»; where they would take a second line, the shorter form. The card keeps its height
+        // when the focus moves.
+        QString reach = strings::usbArrowThen(keyName(Qt::Key_Right), l.yesKeys);
+        if (text::layoutText(reach, keyStyle, bw).lineCount() > 1) {
+            shell::KeyBinding enter;
+            enter.key = Qt::Key_Enter;
+            reach = strings::usbArrowThen(keyName(Qt::Key_Right), text::ltrIsolate(shell::KeyMap::keyName(enter)));
+        }
+        keysHeight = std::max(keysHeight, shell::measureTextBlock(reach, keyStyle, bw));
+        if (focus_ == Focus::No) l.yesKeys = reach;
+    }
+    const int kh = static_cast<int>(keysHeight);
     l.yesKey = QRect(l.yes.left(), y, bw, kh);
     l.noKey = QRect(l.no.left(), y, bw, kh);
     y += kh + pad;
@@ -159,16 +195,16 @@ void UsbPrompt::paintEvent(QPaintEvent*) {
     shell::drawTextBlock(&p, title_, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title));
     shell::drawTextBlock(&p, body_, st(theme::type::kBody, pal.textSecondary), QRectF(l.body));
     shell::drawTextBlock(&p, closingNotice(), st(theme::type::kBody, pal.textSecondary), QRectF(l.notice));
-    auto button = [&](const QRect& r, const QString& label, bool primary) {
-        p.setPen(QPen(primary ? pal.accentBright : pal.hairline, primary ? 4 : 2));
+    auto button = [&](const QRect& r, const QString& label, bool primary, bool focused) {
+        p.setPen(QPen(focused ? pal.accentBright : pal.hairline, focused ? 4 : 2));
         p.setBrush(primary ? pal.primaryDeep : pal.bgSurface);   // the light text stays readable on both
         p.drawRoundedRect(r, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
         shell::drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(r));
     };
-    button(l.yes, strings::usbYes(), true);
-    button(l.no, strings::usbNo(), false);
-    shell::drawTextBlock(&p, keyName(Qt::Key_Return), st(theme::type::kSmall, pal.textSecondary), QRectF(l.yesKey));
-    shell::drawTextBlock(&p, keyName(Qt::Key_Escape), st(theme::type::kSmall, pal.textSecondary), QRectF(l.noKey));
+    button(l.yes, strings::usbYes(), true, focus_ == Focus::Yes);
+    button(l.no, strings::usbNo(), false, focus_ == Focus::No);
+    shell::drawTextBlock(&p, l.yesKeys, st(theme::type::kSmall, pal.textSecondary), QRectF(l.yesKey));
+    shell::drawTextBlock(&p, noKeys(), st(theme::type::kSmall, pal.textSecondary), QRectF(l.noKey));
 }
 
 }  // namespace mithnah::integration
