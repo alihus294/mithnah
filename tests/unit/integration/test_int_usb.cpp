@@ -1355,14 +1355,20 @@ private slots:
         pastTheGuard(prompt(a));
         key(a, Qt::Key_Return);
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty()));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty() ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet));
         if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
-        QVERIFY(strings::usbStagedHint(true) != strings::usbStagedHint(false));
     }
     /// Ruling 700: the question promised a quiet moment away from the prayers, and the clock is lost before the answer. The «نعم» was given to that text:
-    /// the update is prepared and does not go, and the toast does not say "within a minute".
-    /// Before the change: the toast says it, and the next tick exits with 75.
+    /// the update is prepared and does not go, and the toast says so and where to install it (ruling 705). With the clock still good it says "a quiet
+    /// moment", and goes (a guard).
+    /// Before ruling 700: the toast says "within a minute", and the next tick exits with 75. On b5e1001: it promises a quiet moment.
+    void theClockIsLostWhileTheQuestionIsOpen_data() {
+        QTest::addColumn<bool>("lost");
+        QTest::newRow("the clock is lost") << true;
+        QTest::newRow("the clock stays") << false;
+    }
     void theClockIsLostWhileTheQuestionIsOpen() {
+        QFETCH(bool, lost);
         QTemporaryDir data, stick, root;
         seedConfig(data.path());
         putPackage(stick.path(), QStringLiteral("99.0.0"));
@@ -1374,11 +1380,16 @@ private slots:
         QTRY_VERIFY(a.integration->updates());
         sayYes(a, s, stick.path(), [&] {
             QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false));
-            a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+            if (lost) a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
         });
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(false));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(lost ? strings::UsbStaged::ClockLost : strings::UsbStaged::Quiet));
         QVERIFY(a.integration->updates()->staged());
+        if (!lost) {
+            a.integration->updates()->tick();
+            QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+            return;
+        }
         QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::Unset));
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>());

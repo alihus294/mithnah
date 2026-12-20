@@ -567,7 +567,7 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
         usbStaging_.reset();
         return;
     }
-    const bool toldAtOnce = usbStaging_ && usbStaging_->toldUnder == update::ClockHold::Unset;
+    const bool toldUnset = usbStaging_ && usbStaging_->toldUnder == update::ClockHold::Unset;
     usbStaging_.reset();
     if (!end.code.empty()) {
         h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(end.code)));
@@ -583,7 +583,8 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     const bool free = launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && questions_.isEmpty() && !askingFirewall_ &&
                       !h->state.slideshow().active() && !h->state.tracker().isOpen() &&
                       std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
-    t.hint = strings::usbStagedHint(free && toldAtOnce && updates_ && updates_->clockHold() == update::ClockHold::Unset);
+    const bool unset = updates_ && updates_->clockHold() == update::ClockHold::Unset;
+    t.hint = strings::usbStagedHint(unset && !toldUnset ? strings::UsbStaged::ClockLost : unset && free ? strings::UsbStaged::AtOnce : strings::UsbStaged::Quiet);
     t.durationMs = 15000;
     h->toasts().post(t);
 }

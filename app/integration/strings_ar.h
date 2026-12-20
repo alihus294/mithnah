@@ -32,8 +32,13 @@ QString usbResetBody(bool storeUsable);
 QString resetDoneTitle();
 QString resetDoneHint();
 QString usbStagedTitle();
-/// `atOnce`: nothing holds the installation back (an unset clock, and no other screen open).
-QString usbStagedHint(bool atOnce = false);
+/// What follows the «نعم» to a package.
+enum class UsbStaged {
+    Quiet,      ///< it goes at the next quiet moment
+    AtOnce,     ///< the question said that the clock is unset, and nothing holds the installation back
+    ClockLost,  ///< the question promised a quiet moment and the clock has been lost since: the request is dropped (rulings 700, 705)
+};
+QString usbStagedHint(UsbStaged then = UsbStaged::Quiet);
 /// The location a phone proposed (phase 7 ruling 193): the card's heading when the phone gave no name and no city is within 50 km, and the
 /// toast after the operator kept it at the wall.
 QString phoneLocationName();

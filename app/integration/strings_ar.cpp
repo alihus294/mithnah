@@ -36,8 +36,9 @@ QString usbResetBody(bool storeUsable) {
 QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
 QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رقم سري، ويمكن تعيين رقم سري جديد منها. أخرج الفلاش."); }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
-QString usbStagedHint(bool atOnce) {
-    if (atOnce) return QStringLiteral("تتوقف الشاشة خلال دقيقة للتثبيت. يمكن إخراج الفلاش الآن.");
+QString usbStagedHint(UsbStaged then) {
+    if (then == UsbStaged::ClockLost) return QStringLiteral("وقت الجهاز غير مضبوط، فلن يُثبَّت التحديث وحده. افتح الإعدادات لتثبيته. يمكن إخراج الفلاش الآن.");
+    if (then == UsbStaged::AtOnce) return QStringLiteral("تتوقف الشاشة خلال دقيقة للتثبيت. يمكن إخراج الفلاش الآن.");
     return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن.");
 }
 
@@ -46,7 +47,7 @@ QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المس
 
 QStringList all() {
     return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
-            usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(true),
+            usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(UsbStaged::AtOnce), usbStagedHint(UsbStaged::ClockLost),
             usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 
