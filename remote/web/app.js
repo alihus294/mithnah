@@ -723,7 +723,8 @@
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;
-      $('ann-enabled').checked = d.announcement.enabled;
+      // UX-C1: a wall with no text has nothing to hide, so the box offers to show the next one (ticked); with a text it shows the wall's own choice
+      $('ann-enabled').checked = d.announcement.text ? d.announcement.enabled : true;
       updateAnnCount();
     }
     var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500;
@@ -753,7 +754,7 @@
   });
   onTwoTap('ann-clear', 'اضغط مرة أخرى للمسح', function () {
     cmd('announcement.set', { text: '', enabled: false }, 'تم مسح الإعلان', function (m) {
-      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = false; }
+      if (m.type !== 'error') { annDirty = false; $('ann-text').value = ''; updateAnnCount(); $('ann-enabled').checked = true; }
     });
   });
 

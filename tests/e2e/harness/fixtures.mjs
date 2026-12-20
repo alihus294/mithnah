@@ -64,6 +64,28 @@ export async function pairByCode(page, wall, { name, convert = (s) => s } = {}) 
   return code;
 }
 
+/**
+ * The phone views every page fix is proven in (ruling 359): a 360 px screen at the normal font and at 130 % and 200 % of it. Call phoneView(page, v)
+ * BEFORE the first page.goto; the font scale is applied to the root element, as the phone's "larger text" setting does.
+ */
+export const PHONE_VIEWS = [
+  { name: '360 px', width: 360, height: 740, font: 100 },
+  { name: '360 px, 130 % font', width: 360, height: 740, font: 130 },
+  { name: '360 px, 200 % font', width: 360, height: 740, font: 200 },
+];
+export async function phoneView(page, v) {
+  await page.setViewportSize({ width: v.width, height: v.height });
+  await page.addInitScript((pct) => {
+    const apply = () => document.documentElement.style.setProperty('font-size', `${pct}%`, 'important');
+    if (document.documentElement) apply();   // the init script can run before the root element exists
+    else new MutationObserver((_, o) => { if (document.documentElement) { apply(); o.disconnect(); } }).observe(document, { childList: true });
+  }, v.font);
+}
+/** Nothing of the page is wider than the screen (no sideways scrolling at any font size). */
+export async function expectNoSidewaysScroll(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+}
+
 export const toArabic = (s) => String(s).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 export const toPersian = (s) => String(s).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 

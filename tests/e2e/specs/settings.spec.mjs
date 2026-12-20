@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock, toArabic } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -11,6 +11,34 @@ test('announcement: edit and save, text is cleaned and trimmed, and the wall sto
   // the wall's push comes back and the field shows the stored text
   await expect(page.locator('#ann-text')).toHaveValue('صلاة الجماعة بعد المغرب بعشر دقائق');
 });
+
+// UX-C1 (ruling 539, Major): the announcement box starts ticked. A text typed and saved without touching the box used to be sent with enabled:false, so
+// nothing appeared on the wall and the operator thought it had. Proven at 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C1: a saved announcement shows on the wall without ticking anything (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await expect(page.locator('#ann-enabled')).toBeChecked();   // a wall with no announcement offers to show the next one
+    await page.locator('#ann-text').scrollIntoViewIfNeeded();
+    await page.locator('#ann-text').fill('صلاة الجماعة بعد المغرب بعشر دقائق');
+    await page.click('#ann-save');
+    await expect(page.locator('#toast')).toContainText('تم حفظ نص الإعلان');
+    await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: 'صلاة الجماعة بعد المغرب بعشر دقائق', enabled: true });
+    await expect(page.locator('#ann-enabled')).toBeChecked();
+    // a deliberate "do not show" still holds, and survives the wall's push
+    await page.uncheck('#ann-enabled');
+    await page.click('#ann-save');
+    await expect.poll(async () => (await wall.state()).announcement.enabled).toBe(false);
+    await expect(page.locator('#ann-enabled')).not.toBeChecked();
+    // after clearing, the box offers to show the next text again
+    await page.click('#ann-clear');
+    await page.click('#ann-clear');
+    await expect.poll(async () => (await wall.state()).announcement).toEqual({ text: '', enabled: false });
+    await expect(page.locator('#ann-enabled')).toBeChecked();
+    await expectNoSidewaysScroll(page);
+  });
+}
 
 // X1 (ruling 442): the wall stores 240 UTF-16 units, an emoji is two of them; the page counts and clips the way the wall does
 // (remote/protocol/vectors.json; tests/e2e/unit/core.test.mjs holds the same numbers without a browser).
