@@ -1078,6 +1078,41 @@ private slots:
         QVERIFY2(why2.isEmpty(), qPrintable(why2));
     }
 
+    /// Rulings 629, 630: what F3's two-line rows draw. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the typed order of
+    /// a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is unchanged. Red
+    /// if the paint path stops calling the helper, because paintEvent draws exactly SettingsOverlay::shownValue.
+    void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
+        const QString typed = QStringLiteral("للتواصل 055 123 4567");
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        for (const QString& id : {QStringLiteral("mosqueName"), QStringLiteral("announcementText"), QStringLiteral("location.name")}) {
+            Row r;
+            r.id = id;
+            r.kind = RowKind::Text;
+            r.value = typed;
+            QCOMPARE(SettingsOverlay::shownValue(r), kept);
+            const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(r), {QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567")});
+            QVERIFY2(why.isEmpty(), qPrintable(id + QStringLiteral(": ") + why));
+        }
+        Row imam;   // the imam is picked from a list: a Choice row, and its list shows the same name
+        imam.id = QStringLiteral("imamName");
+        imam.kind = RowKind::Choice;
+        imam.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(imam), kept);
+        QCOMPARE(SettingsOverlay::shownName(typed), kept);
+        Row contact;
+        contact.id = QStringLiteral("supportContact");
+        contact.kind = RowKind::Text;
+        contact.value = QStringLiteral("أبو أحمد 055 123 4567");
+        QCOMPARE(SettingsOverlay::shownValue(contact), QStringLiteral("أبو أحمد \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c"));
+        const QString why = testutil::visualOrderProblem(SettingsOverlay::shownValue(contact), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        Row other;
+        other.id = QStringLiteral("method");
+        other.kind = RowKind::Choice;
+        other.value = typed;
+        QCOMPARE(SettingsOverlay::shownValue(other), typed);   // not typed text: unchanged
+    }
+
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {
         SettingsFixture f;
         f.startSettings();
