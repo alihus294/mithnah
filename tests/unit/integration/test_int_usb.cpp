@@ -22,6 +22,13 @@
 #include "wall/prayer_instants.h"
 #include "../update/update_test_support.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 using namespace mithnah;
 using namespace mithnah::integration;
 using namespace testutil;
@@ -796,6 +803,139 @@ private slots:
         QVERIFY(a.settled());
         QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
         QVERIFY(update::parseUsbMarks(readAll(data.filePath(QStringLiteral("usb-refused.txt")))).has_value());
+    }
+    /// A memory that a later version of the app wrote is left as it is; until then the message repeats.
+    /// On 3842c20: no toast. On 14fb255: the file is replaced.
+    void aLaterMemoryIsLeftAlone() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QByteArray later("mithnah-usb-refused 2\nsomething new\n");
+        writeAll(data.filePath(QStringLiteral("usb-refused.txt")), later);
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        for (int start = 0; start < 2; ++start) {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QCOMPARE(readAll(data.filePath(QStringLiteral("usb-refused.txt"))), later);
+        }
+    }
+    /// A memory that cannot be written (here: a folder has its name): said at every start, and the log says why. On 3842c20: no toast.
+    void anUnwritableMemoryStillSpeaks() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        QVERIFY(QDir().mkpath(data.filePath(QStringLiteral("usb-refused.txt"))));
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        for (int start = 1; start <= 2; ++start) {
+            App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+            QVERIFY(a.settled());
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QTRY_COMPARE(readAll(data.filePath(QStringLiteral("logs/mithnah.log"))).count("usb refusal not remembered: "), start);
+        }
+    }
+    /// A file that is there and cannot be opened: 9101, "take it out and put it in again". On 3842c20: no toast.
+    void aFileThatCannotBeOpenedSaysSo() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString package = putPackage(stick.path(), QStringLiteral("99.0.0"));
+#ifdef Q_OS_WIN
+        const HANDLE lock = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(package).utf16()), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        struct Unlock { HANDLE h; ~Unlock() { CloseHandle(h); } } unlock{lock};
+#else
+        QVERIFY(QFile::setPermissions(package, QFile::Permissions()));
+        if (QFile(package).open(QIODevice::ReadOnly)) QSKIP("root opens every file; Windows runs this one");
+#endif
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(!prompt(a));
+    }
+    /// At the start a refusal waits for the toast that is up, and counts as announced only once it is said. Its stick taken out meanwhile:
+    /// nothing is said, and the next start speaks. On 3842c20: never a toast. On 14fb255 the second row speaks about a stick that is gone.
+    void anAtStartRefusalWaitsBehindAnotherToast_data() {
+        QTest::addColumn<bool>("pulled");
+        QTest::newRow("left in") << false;
+        QTest::newRow("taken out") << true;
+    }
+    void anAtStartRefusalWaitsBehindAnotherToast() {
+        QFETCH(bool, pulled);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        *s.roots << stick.path();
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        shell::ToastSpec other;
+        other.key = QStringLiteral("other-news");
+        other.title = QStringLiteral("خبر آخر");
+        other.durationMs = 60 * 1000;
+        a.win().toasts()->post(other);
+        QVERIFY(a.settled());
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        if (pulled) s.roots->clear();
+        QTest::qWait(200);
+        QCOMPARE(toastKey(a), other.key);
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        a.win().toasts()->dismissCurrent();
+        if (pulled) {
+            QTest::qWait(200);
+            QVERIFY(!a.win().toasts()->isShowing());
+            QVERIFY(!QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        } else {
+            QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kUnsigned));
+            QTRY_VERIFY(QFile::exists(data.filePath(QStringLiteral("usb-refused.txt"))));
+        }
+    }
+    /// A stick pulled while it is being looked at: the result comes when the drive is gone, and is logged only.
+    /// On 3842c20: no log line. On 14fb255: a toast about a stick that is gone.
+    void aStickPulledDuringTheLookIsSilent() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putRefused(stick.path(), update::errors::kUnsigned);
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        auto holdNext = std::make_shared<bool>(false);
+        auto held = std::make_shared<std::function<void()>>();
+        o.integration.update.runAsync = [holdNext, held](std::function<void()> work) {
+            if (!*holdNext) return work();
+            *holdNext = false;
+            *held = std::move(work);
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *holdNext = true;
+        *s.roots << stick.path();
+        QTRY_VERIFY(*held);
+        s.roots->clear();
+        QTest::qWait(200);
+        (*held)();   // the files are still readable here: only the watch knows that the drive went
+        QTRY_COMPARE(refusalsLogged(data.path()), 1);
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+    }
+    /// Seventeen packages that are not newer: the look stopped before the last one, so the wall does not claim to be up to date.
+    /// On 3842c20: no log line. On 14fb255: the "up to date" message.
+    void tooManyPackagesNeverMeanUpToDate() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        for (int i = 1; i <= 17; ++i) putPackage(stick.path(), QStringLiteral("0.%1.0").arg(i));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(readAll(data.filePath(QStringLiteral("logs/mithnah.log"))).count("usb scan stopped at 16 packages on one drive"), 1);
+        QTest::qWait(200);
+        QVERIFY(!a.win().toasts()->isShowing());
+        QVERIFY(!prompt(a));
     }
     /// A good package beside a bad one: only the question. It also takes away the message about the stick before it.
     /// On 3842c20: the first stick has no toast; the question itself is as before.

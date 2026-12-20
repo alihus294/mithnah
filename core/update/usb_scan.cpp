@@ -37,7 +37,25 @@ struct FoundFile {
     const char* refused;   ///< the code of a file refused by its size, never opened; null: worth opening
 };
 
-std::vector<FoundFile> findFiles(const QStringList& roots) {
+/// The highest "N.N.N" in a file name ("Mithnah-1.0.2-to-1.0.3-delta.mup": 1.0.3); 0.0.0 when there is none. Only a hint for the order.
+Version versionInName(const QString& name) {
+    Version best;
+    std::string token;
+    const std::string text = name.toUtf8().toStdString() + ' ';
+    for (const char c : text) {
+        if ((c >= '0' && c <= '9') || c == '.') {
+            token += c;
+            continue;
+        }
+        while (!token.empty() && token.back() == '.') token.pop_back();
+        Version v;
+        if (parseVersion(token, &v) && compareVersions(v, best) > 0) best = v;
+        token.clear();
+    }
+    return best;
+}
+
+std::vector<FoundFile> findFiles(const QStringList& roots, bool* capped = nullptr) {
     std::vector<FoundFile> out;
     for (const QString& root : roots) {
         QStringList dirs{root};
@@ -45,22 +63,37 @@ std::vector<FoundFile> findFiles(const QStringList& roots) {
         for (const QFileInfo& d : subdirs) {
             if (!d.isSymLink() && d.fileName().compare(QLatin1String("Mithnah"), Qt::CaseInsensitive) == 0) dirs << d.absoluteFilePath();
         }
-        int found = 0, refused = 0;
+        struct Worth {
+            QString path;
+            bool ours;
+            Version version;
+        };
+        std::vector<Worth> worth;
+        int refused = 0;
         for (const QString& dir : dirs) {
             const QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Name);
             for (const QFileInfo& f : files) {
-                if (f.isSymLink() || !f.fileName().endsWith(QLatin1String(".mup"), Qt::CaseInsensitive)) continue;
+                if (f.isSymLink() || f.fileName().startsWith(QLatin1Char('.')) || !f.fileName().endsWith(QLatin1String(".mup"), Qt::CaseInsensitive)) continue;
                 const QString path = f.absoluteFilePath();
                 if (f.size() <= 0 || f.size() > kMaxPackageBytes) {
                     if (!isOursByName(path) || refused >= kMaxCandidatesPerRoot) continue;
                     ++refused;
                     out.push_back({root, path, f.size() <= 0 ? errors::kNotAPackage : errors::kTooLarge});
-                } else if (found < kMaxCandidatesPerRoot) {
-                    ++found;
-                    out.push_back({root, path, nullptr});
+                } else {
+                    worth.push_back({path, isOursByName(path), versionInName(f.fileName())});
                 }
             }
         }
+        std::sort(worth.begin(), worth.end(), [](const Worth& a, const Worth& b) {
+            if (a.ours != b.ours) return a.ours;
+            const int newer = compareVersions(a.version, b.version);
+            return newer != 0 ? newer > 0 : a.path < b.path;
+        });
+        if (worth.size() > static_cast<size_t>(kMaxCandidatesPerRoot)) {
+            worth.erase(worth.begin() + kMaxCandidatesPerRoot, worth.end());
+            if (capped) *capped = true;
+        }
+        for (const Worth& w : worth) out.push_back({root, w.path, nullptr});
     }
     std::sort(out.begin(), out.end(), [](const FoundFile& a, const FoundFile& b) { return a.path < b.path; });
     return out;
@@ -77,7 +110,7 @@ QStringList findPackageFiles(const QStringList& roots) {
 
 UsbScanResult scanForPackages(const QStringList& roots, const VerifyContext& ctx) {
     UsbScanResult r;
-    for (const FoundFile& f : findFiles(roots)) {
+    for (const FoundFile& f : findFiles(roots, &r.capped)) {
         UsbCandidate c;
         c.root = f.root;
         c.path = f.path;

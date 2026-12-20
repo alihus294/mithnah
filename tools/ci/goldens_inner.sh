@@ -11,7 +11,7 @@ src="${1:-/src}"
 orig="$src"
 build="${2:-/tmp/goldens-build}"
 out="${3:-}"
-MIN_SUITES=10   # pairing, slideshow, onboarding, wall, settings, tracker, help, library, place_confirm, usb_prompt
+MIN_SUITES=11   # pairing, slideshow, onboarding, wall, settings, tracker, help, library, place_confirm, usb_prompt, usb_message
 export MITHNAH_GOLDENS=1
 update=0
 if [ "${MITHNAH_UPDATE_GOLDENS:-}" = 1 ]; then update=1; else unset MITHNAH_UPDATE_GOLDENS; fi

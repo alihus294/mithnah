@@ -10,6 +10,7 @@ namespace mithnah::update {
 
 namespace {
 
+constexpr const char* kMarksName = "mithnah-usb-refused ";
 constexpr const char* kMarksHeader = "mithnah-usb-refused 1";
 
 struct Row {
@@ -83,7 +84,17 @@ QByteArray usbFileMark(const QString& path) {
     return QCryptographicHash::hash(what, QCryptographicHash::Sha256).toHex();
 }
 
-int refusalToAnnounce(const std::vector<UsbRefusal>& refusals, bool offered) {
+UsbRefusal usbRefusalOf(const QString& root, const QString& path, const std::string& code, bool atStart) {
+    UsbRefusal r;
+    r.code = code;
+    r.root = root;
+    r.atStart = atStart;
+    r.ours = isOurPackage(path, code) && QFileInfo::exists(path);
+    if (r.ours) r.mark = usbFileMark(path);
+    return r;
+}
+
+int refusalToAnnounce(const std::vector<UsbRefusal>& refusals, bool offered, bool capped) {
     if (offered) return -1;
     int best = -1;
     UsbRefusalGroup bestGroup = G::NotARefusal;
@@ -91,6 +102,7 @@ int refusalToAnnounce(const std::vector<UsbRefusal>& refusals, bool offered) {
         const UsbRefusal& r = refusals[i];
         const auto group = usbRefusalGroup(r.code);
         if (!r.ours || !group || *group == G::NotARefusal) continue;
+        if (capped && *group == G::NotNewer) continue;
         if (r.atStart && (r.announced || *group == G::NotNewer || *group == G::FailedHere)) continue;
         if (best < 0 || *group < bestGroup) {
             best = static_cast<int>(i);
@@ -113,6 +125,12 @@ std::optional<QByteArrayList> parseUsbMarks(const QByteArray& bytes) {
     for (const QByteArray& l : lines)
         if (!isMark(l)) return std::nullopt;
     return lines;
+}
+
+bool isLaterUsbMarks(const QByteArray& bytes) {
+    if (!bytes.startsWith(kMarksName)) return false;
+    const QByteArray line = bytes.left(bytes.indexOf('\n'));
+    return line.mid(static_cast<int>(qstrlen(kMarksName))).toInt() > 1;
 }
 
 QByteArrayList withUsbMarks(QByteArrayList known, const QByteArrayList& more) {

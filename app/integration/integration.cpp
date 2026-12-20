@@ -293,6 +293,7 @@ bool updateBusy(settings::UpdateStatus::Phase p) {
 }
 
 storage::Verdict judgeUsbMarks(const QByteArray& bytes) {
+    if (update::isLaterUsbMarks(bytes)) return storage::Verdict::KeepUntouched;
     return update::parseUsbMarks(bytes) ? storage::Verdict::Intact : storage::Verdict::Corrupt;
 }
 
@@ -376,6 +377,9 @@ void Integration::watchUsb() {
                 if (!usbPutIn_.contains(r)) usbPutIn_ << r;
         onUsb(roots, true);
     });
+    connect(usb_.get(), &UsbWatch::left, this, [this](const QStringList& roots) {
+        if (usbRefusal_ && roots.contains(usbRefusal_->root)) usbRefusal_.reset();   // still waiting, and its stick is gone
+    });
     // a refusal that waited for another toast (sayUsbRefusal)
     if (host_) connect(&host_->toasts(), &shell::ToastHost::dismissed, this, [this] { QTimer::singleShot(0, this, [this] { askNext(); }); });
     usb_->start();
@@ -404,15 +408,9 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
                 found.version = QString::fromStdString(versionToString(c.result.value().manifest.version));
             }
             for (const update::UsbCandidate& c : r.candidates) {
-                if (c.result.ok()) continue;
-                update::UsbRefusal f;
-                f.code = c.result.error().code;
-                // a file that is gone by now was on a drive taken out during the look: nothing to say about it
-                f.ours = update::isOurPackage(c.path, f.code) && QFileInfo::exists(c.path);
-                if (f.ours) f.mark = update::usbFileMark(c.path);
-                f.atStart = !putIn.contains(c.root);
-                found.refused.push_back(f);
+                if (!c.result.ok()) found.refused.push_back(update::usbRefusalOf(c.root, c.path, c.result.error().code, !putIn.contains(c.root)));
             }
+            found.capped = r.capped;
         }
         QMetaObject::invokeMethod(this, [this, found] { askAboutUsb(found); }, Qt::QueuedConnection);
     };
@@ -424,8 +422,11 @@ void Integration::askAboutUsb(UsbFindings found) {
     shell::FeatureHost* h = host_;
     if (!h) return;
     // UX-D7: why each package was refused. The code only: the name and the verifier's detail come from a file nobody has vouched for.
+    if (found.capped)
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb scan stopped at %1 packages on one drive").arg(int(update::kMaxCandidatesPerRoot)));
     bool fromStart = false;
-    for (const update::UsbRefusal& r : found.refused) {
+    for (update::UsbRefusal& r : found.refused) {
+        if (!usb_ || !usb_->present().contains(r.root)) r.ours = false;   // the drive went while it was looked at
         h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package refused: %1").arg(QString::fromStdString(r.code)));
         fromStart = fromStart || (r.ours && r.atStart);
     }
@@ -438,10 +439,10 @@ void Integration::askAboutUsb(UsbFindings found) {
         const QByteArrayList known = usbMarks();
         for (update::UsbRefusal& r : found.refused) r.announced = known.contains(r.mark);
     }
-    const int say = update::refusalToAnnounce(found.refused, !found.package.isEmpty());
+    const int say = update::refusalToAnnounce(found.refused, !found.package.isEmpty(), found.capped);
     if (say >= 0) {
         const update::UsbRefusal& chosen = found.refused[static_cast<size_t>(say)];
-        UsbRefusalToSay next{chosen.code, {}, chosen.atStart};
+        UsbRefusalToSay next{chosen.code, {}, chosen.atStart, chosen.root};
         // one message speaks for every refused file of this look, so the others do not take turns at the next starts
         for (const update::UsbRefusal& r : found.refused)
             if (r.ours) next.marks << r.mark;

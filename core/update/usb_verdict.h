@@ -44,18 +44,24 @@ struct UsbRefusal {
     bool ours = false;
     bool atStart = false;    ///< on a drive that was already in when the app started
     bool announced = false;  ///< its mark is remembered from an earlier message
+    QString root;            ///< the drive it is on
 };
+/// The refusal of a scanned file. One that is gone by now was on a drive taken out during the look: not ours, so nothing is said about it.
+UsbRefusal usbRefusalOf(const QString& root, const QString& path, const std::string& code, bool atStart);
 
 /// Index of the one refusal to speak about, -1 for silence. Silence when a package of the same scan is offered (`offered`). At the start a
 /// file that is not newer, that failed here before, or that was announced already stays silent: a drive left in would repeat it after every
 /// power cut. A drive put in while the app runs always gets its answer.
-int refusalToAnnounce(const std::vector<UsbRefusal>& refusals, bool offered);
+/// `capped` (UsbScanResult::capped): "not newer" stays silent, since a newer package may be among the files that were not looked at.
+int refusalToAnnounce(const std::vector<UsbRefusal>& refusals, bool offered, bool capped = false);
 
 /// The remembered marks as a file (<data>/usb-refused.txt): a header line, then one mark a line, the newest last.
 constexpr int kMaxUsbMarks = 64;
 QByteArray renderUsbMarks(const QByteArrayList& marks);
 /// Empty when the bytes are not such a file.
 std::optional<QByteArrayList> parseUsbMarks(const QByteArray& bytes);
+/// A memory written by a later version of the app: not understood, and never overwritten.
+bool isLaterUsbMarks(const QByteArray& bytes);
 /// `known` with `more` added, without doubles, at most kMaxUsbMarks (the oldest go first).
 QByteArrayList withUsbMarks(QByteArrayList known, const QByteArrayList& more);
 

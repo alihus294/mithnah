@@ -147,6 +147,8 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   ours (`update/usb_verdict.h`), and never when a good package is there too. A drive put in while the app runs always gets its answer. One
   already in at the start is spoken about once for each file (ruling 569), and not at all for "not newer" and "failed here before".
   `<data>/usb-refused.txt` remembers the announced files: a hash of name, size and date each, at most 64, nothing read from inside a file.
+  A message still waiting is dropped when its stick is taken out. With more than 16 packages on a drive the newest names are looked at
+  first, the log says that the look stopped, and "not newer" is not said.
 - Each refusal is one log line with the result code only; the verifier's detail can quote names from an unverified file. A «نعم» that ends in
   a failure gets the same toast; one given while an online check runs is kept until the check is over.
 - Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the

@@ -116,6 +116,7 @@ private:
         bool marker = false;
         QString package, version;                  ///< the package to offer, empty: none
         std::vector<update::UsbRefusal> refused;   ///< `announced` is filled on the UI thread
+        bool capped = false;                       ///< a drive held more packages than are looked at
     };
     void onUsb(const QStringList& roots, bool marker);
     void askAboutUsb(UsbFindings found);
@@ -151,8 +152,8 @@ private:
     std::optional<UsbPackage> usbStaging_;   ///< a USB package is being staged: say how it ended
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
     QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)
-    struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; };
-    std::optional<UsbRefusalToSay> usbRefusal_;   ///< waits until no question and no toast that must be read is in its way
+    struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; QString root; };
+    std::optional<UsbRefusalToSay> usbRefusal_;   ///< waits until no question and no toast that must be read is in its way; dropped when its drive goes
     QString usbRefusalToast_;                     ///< key of the last refusal shown: a good package takes it away
     // children of the window or of the runtime; gone with them, hence QPointer
     QPointer<LegacyMigration> legacy_;

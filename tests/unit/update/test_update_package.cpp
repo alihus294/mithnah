@@ -610,6 +610,37 @@ private slots:
         QCOMPARE(scanForPackages({usb.filePath("nope")}, ctxFor("1.0.0")).best, -1);
     }
 
+    /// More packages than are looked at: the newest name is among the sixteen, and the result says that the look stopped.
+    /// On 3842c20 and 14fb255: the first sixteen by name, so 9.0.0 is never seen.
+    void usbScanLooksAtTheNewestNamesFirst() {
+        QTemporaryDir usb;
+        const auto put = [&](const QString& name, const QString& version) {
+            writePackage(usb.filePath(name), manifestObject(version, QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        };
+        for (int i = 1; i <= 15; ++i) put(QStringLiteral("Mithnah-0.%1.0-full.mup").arg(i), QStringLiteral("0.%1.0").arg(i));
+        put("Mithnah-9.0.0-full.mup", "9.0.0");
+        QVERIFY(!scanForPackages({usb.path()}, ctxFor("1.0.0")).capped);   // sixteen: all of them
+        put("Mithnah-0.16.0-full.mup", "0.16.0");
+        put("another-99.0.0.mup", "0.17.0");   // a high number in a foreign name does not push ours out
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QVERIFY(r.capped);
+        QCOMPARE(int(r.candidates.size()), int(kMaxCandidatesPerRoot));
+        QVERIFY(r.best >= 0);
+        QVERIFY(r.candidates[size_t(r.best)].path.endsWith("Mithnah-9.0.0-full.mup"));
+    }
+
+    /// The shadow files of macOS take no place. On 3842c20 and 14fb255 this fails on Windows, where the name does not hide a file; on Linux
+    /// the folder listing leaves them out already.
+    void usbScanDoesNotCountShadowFiles() {
+        QTemporaryDir usb;
+        for (int i = 0; i < 17; ++i) writeTreeFile(usb.path(), QStringLiteral("._Mithnah-99.%1.0-full.mup").arg(i), "shadow");
+        writePackage(usb.filePath("Mithnah-9.0.0-full.mup"), manifestObject("9.0.0", QJsonArray{fileEntry("mithnah.exe", kExe)}), {{"mithnah.exe", kExe}});
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QCOMPARE(r.candidates.size(), size_t(1));
+        QCOMPARE(r.best, 0);
+        QVERIFY(!r.capped);
+    }
+
     /// UX-D7: a copy cut short leaves an empty file. Ours by name or folder, it is reported as refused, unopened; a foreign one is not.
     /// On 3842c20: no candidate at all.
     void usbScanReportsOurFilesOfAWrongSize() {

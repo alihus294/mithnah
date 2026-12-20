@@ -23,7 +23,11 @@ void UsbWatch::look(bool atStart) {
         current.insert(r);
         if (!known_.contains(r)) fresh << r;
     }
+    QStringList gone;
+    for (const QString& r : qAsConst(known_))
+        if (!current.contains(r)) gone << r;
     known_ = current;   // a drive taken out and put in again counts again
+    if (!gone.isEmpty()) emit left(gone);
     if (!fresh.isEmpty()) emit arrived(fresh, atStart);
 }
 

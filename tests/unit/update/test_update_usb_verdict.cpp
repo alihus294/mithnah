@@ -1,5 +1,6 @@
 // What is said about refused packages on a USB drive (core/update/usb_verdict.h): the table of codes, what counts as ours, which refusal
 // speaks, and the memory of what was already announced. The module is new: on 3842c20 its red is behaviour, in test_int_usb.cpp (no message).
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -87,8 +88,33 @@ private slots:
             QCOMPARE(refusalToAnnounce({refusal(c, true, false)}, false), -1);
             QCOMPARE(refusalToAnnounce({refusal(c, false, true)}, false), 0);
         }
+        // an unfinished look does not claim that the app is up to date; what it did find wrong it still says
+        QCOMPARE(refusalToAnnounce({refusal(errors::kNotNewer)}, false, true), -1);
+        QCOMPARE(refusalToAnnounce({refusal(errors::kNotNewer), refusal(errors::kHashMismatch)}, false, true), 1);
         // an announced file does not hide a new one of a lower rank
         QCOMPARE(refusalToAnnounce({refusal(errors::kHashMismatch, true, true), refusal(errors::kUnsigned, true, false)}, false), 1);
+    }
+
+    /// A stick pulled out during the look: the verifier fails on a file that is no longer there, and nothing is said about it. The same code
+    /// on a file that is there (locked, or a bad sector) speaks: 9101.
+    void aFileThatWentDuringTheLookIsSilent() {
+        const QString root = QDir::tempPath() + QStringLiteral("/mithnah-usb-pulled");
+        QVERIFY(QDir().mkpath(root));
+        const QString path = root + QStringLiteral("/mithnah-a.mup");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.write("x") == 1);
+        }
+        const UsbRefusal there = usbRefusalOf(root, path, errors::kOpenFailed, true);
+        QVERIFY(there.ours && there.atStart && there.root == root && there.mark.size() == 64);
+        QCOMPARE(refusalToAnnounce({there}, false), 0);
+        QVERIFY(QFile::remove(path));
+        for (const char* c : {errors::kOpenFailed, errors::kNotAPackage, errors::kHashMismatch}) {
+            const UsbRefusal gone = usbRefusalOf(root, path, c, false);
+            QVERIFY(!gone.ours && gone.mark.isEmpty());
+            QCOMPARE(refusalToAnnounce({gone}, false), -1);
+        }
     }
 
     void theMarkIsTheFileNotItsContent() {
@@ -107,6 +133,13 @@ private slots:
         QVERIFY(usbFileMark(b) != mark);   // another name
         QVERIFY(put(a, "three"));
         QVERIFY(usbFileMark(a) != mark);   // another size
+        const QByteArray before = usbFileMark(b);
+        {   // the same name and size, another date
+            QFile f(b);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(QDateTime::fromMSecsSinceEpoch(1700000000000LL), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(usbFileMark(b) != before);
         QFile::remove(a);
         QFile::remove(b);
     }
@@ -120,6 +153,10 @@ private slots:
         for (const QByteArray& bad : {QByteArray(), QByteArray("x\n"), QByteArray("mithnah-usb-refused 1"), QByteArray("mithnah-usb-refused 2\n"),
                                       QByteArray("mithnah-usb-refused 1\nshort\n"), renderUsbMarks({markOf('g')}), renderUsbMarks(two) + "a"})
             QVERIFY(!parseUsbMarks(bad).has_value());
+        // a later version's memory is told apart from a broken one
+        QVERIFY(isLaterUsbMarks(QByteArray("mithnah-usb-refused 2\nanything")));
+        QVERIFY(isLaterUsbMarks(QByteArray("mithnah-usb-refused 10\n")));
+        for (const QByteArray& b : {QByteArray(), QByteArray("garbage 2\n"), QByteArray("mithnah-usb-refused \n"), renderUsbMarks(two)}) QVERIFY(!isLaterUsbMarks(b));
         QVERIFY(withUsbMarks(two, {markOf('a')}) == (QByteArrayList{markOf('b'), markOf('a')}));   // no doubles, the newest last
         QByteArrayList many;
         for (int i = 0; i < kMaxUsbMarks + 5; ++i) many << QByteArray(62, '0') + (i < 16 ? QByteArray("0") : QByteArray()) + QByteArray::number(i, 16);

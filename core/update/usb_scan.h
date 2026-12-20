@@ -2,7 +2,9 @@
 // prompt"). This module finds and verifies; the prompt and the drive-arrival notification belong to the app.
 //
 // Where it looks, on each root: the root itself and a top-level "Mithnah" folder (any case), files ending in ".mup" (any case), not
-// recursive, at most kMaxCandidatesPerRoot per root, size 1 byte .. kMaxPackageBytes. Symlinks are skipped.
+// recursive, at most kMaxCandidatesPerRoot per root, size 1 byte .. kMaxPackageBytes. Symlinks and names that begin with "." (the shadow
+// files of macOS) are skipped and do not count. When a root holds more, ours by name come first, then the highest version in the file NAME:
+// the name is a hint for the order of looking and decides nothing else.
 // An empty or oversized file that is ours by its name or folder (usb_verdict.h) is reported as refused without being opened: that is what a
 // copy cut short leaves behind, and the wall has to say so.
 #pragma once
@@ -35,6 +37,7 @@ struct UsbCandidate {
 
 struct UsbScanResult {
     std::vector<UsbCandidate> candidates;  ///< every file found, each with its verification result
+    bool capped = false;                   ///< a root held more than kMaxCandidatesPerRoot: not every file was looked at
     int best = -1;                         ///< index of the verified candidate with the highest version, -1 when none verified
 };
 

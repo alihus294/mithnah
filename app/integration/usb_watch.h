@@ -28,6 +28,8 @@ public:
 signals:
     /// `atStart`: already in when the watch started.
     void arrived(const QStringList& roots, bool atStart);
+    /// Taken out since the last look; before `arrived` of the same look.
+    void left(const QStringList& roots);
 
 private:
     void look(bool atStart);
