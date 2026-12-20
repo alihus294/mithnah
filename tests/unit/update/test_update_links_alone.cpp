@@ -4,7 +4,7 @@
 // add_executable, not mithnah_add_unit_test, which adds mithnah_core). A missing link is an "undefined reference" at link time.
 //
 // Taking the address of each entry point pulls in the object files that hold it, and with them everything those need: version.cpp
-// (compareVersions), manifest/feed/package/staging/usb_scan/arming/resumable_download (every source of the module; on Windows also wininet_http_client), crypto (Monocypher), zip_reader (miniz), path_rules, quiet_time (decideQuiet, prayerInstantsAround) and with it
+// (compareVersions), manifest/feed/package/staging/usb_scan/usb_verdict/arming/resumable_download (every source of the module; on Windows also wininet_http_client), crypto (Monocypher), zip_reader (miniz), path_rules, quiet_time (decideQuiet, prayerInstantsAround) and with it
 // core/prayer (and fdlibm), the file primitives (core/storage). Exit 0 = the checks below passed.
 #include <QByteArray>
 #include <QString>
@@ -20,6 +20,7 @@
 #include "update/quiet_time.h"
 #include "update/staging.h"
 #include "update/usb_scan.h"
+#include "update/usb_verdict.h"
 #ifdef _WIN32
 #include "update/wininet_http_client.h"
 #endif
@@ -42,7 +43,7 @@ int main() {
         addressOf(&update::parseManifest), addressOf(&update::parseSignedFeed),  addressOf(&update::choosePackage),
         addressOf(&update::verifyPackage), addressOf(&update::stagePackage),     addressOf(&update::decideQuiet),
         addressOf(&update::prayerInstantsAround), addressOf(&update::findPackageFiles), addressOf(&update::armStagedUpdate),
-        addressOf(&update::downloadResumable), addressOf(&compareVersions)};
+        addressOf(&update::downloadResumable), addressOf(&update::refusalToAnnounce), addressOf(&compareVersions)};
     for (volatile AnyFn& ref : refs) {
         if (ref == nullptr) {
             std::fprintf(stderr, "an entry point has no address\n");
