@@ -57,6 +57,33 @@ private slots:
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-advanced");
     }
 
+    // Rulings 629, 630: the rows that draw typed text, with a telephone number in it, in the typed order (mosque name and imam on the first tab,
+    // the banner's text, the support contact with its digits in the wall's script). These hold the PAINT call site: with the helper reverted the
+    // groups of each number are drawn reversed and the pictures differ (unit tests hold the lists and the removal question).
+    void typedTextWithANumber() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
+                    c.imamList = QStringList{QStringLiteral("الشيخ 055 123 4567")};
+                    c.imamName = QStringLiteral("الشيخ 055 123 4567");
+                    c.supportContact = QStringLiteral("أبو أحمد 055 123 4567");
+                    c.features.announcementBanner = true;
+                    c.announcementText = QStringLiteral("اتصلوا 055 123 4567");
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-typed-basics");
+        s->focusRow(QStringLiteral("announcementText"));
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-typed-announcement");
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("supportContact"));
+        settle(f);
+        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-typed-contact");
+    }
+
     // Ruling 85: the PC's date and time large, the question, one yes button, the steps to fix the Windows clock; and the same with the
     // dead-battery warning showing.
     void timeTab() {

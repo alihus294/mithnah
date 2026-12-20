@@ -1078,9 +1078,10 @@ private slots:
         QVERIFY2(why2.isEmpty(), qPrintable(why2));
     }
 
-    /// Rulings 629, 630: what F3's two-line rows draw. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the typed order of
-    /// a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is unchanged. Red
-    /// if the paint path stops calling the helper, because paintEvent draws exactly SettingsOverlay::shownValue.
+    /// Rulings 629, 630: what shownValue() and shownName() return. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the
+    /// typed order of a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is
+    /// unchanged. This tests the two functions only, NOT that the row paint, the two lists and the removal question call them: those call sites
+    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the golden scenes settings-typed-* (the paint).
     void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
         const QString typed = QStringLiteral("للتواصل 055 123 4567");
         const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
@@ -1111,6 +1112,41 @@ private slots:
         other.kind = RowKind::Choice;
         other.value = typed;
         QCOMPARE(SettingsOverlay::shownValue(other), typed);   // not typed text: unchanged
+    }
+
+    /// Review round 2: the call sites of shownName(), opened through the overlay. The imam row's choice list, the imam list and the removal
+    /// question show the kept form of a telephone number in the name (config text never holds the controls, so the kept form can only come from
+    /// the helper); the removal still removes the name as typed. Red if any of the three calls is reverted.
+    void theImamListsAndTheRemovalQuestionShowTheKeptForm() {
+        SettingsFixture f;
+        f.startSettings();
+        const QString typed = QStringLiteral("الشيخ 055 123 4567");
+        const QString kept = QStringLiteral("الشيخ \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([&](config::Config& c) {
+                    c.imamList = QStringList{typed};
+                    c.imamName = typed;
+                }).ok());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        s->activateRow(QStringLiteral("imamName"));   // the choice list of the imam row: «بلا إمام», then the names
+        auto* choice = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(choice);
+        QCOMPARE(choice->items().size(), 2);
+        QCOMPARE(choice->items().at(1).label, kept);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<ListDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("imam.list"));   // the imam list: «إضافة», then the names
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        QCOMPARE(list->items().size(), 2);
+        QCOMPARE(list->items().at(1).label, kept);
+        list->choose(1);   // the removal question for that name
+        auto* question = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(question && question != list);
+        QVERIFY2(question->footer().contains(kept), qPrintable(question->footer()));
+        QVERIFY2(!question->footer().contains(typed), qPrintable(question->footer()));
+        question->choose(1);   // «نعم»: the name as typed is the one removed
+        QVERIFY(f.cfg().config().imamList.isEmpty());
     }
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {

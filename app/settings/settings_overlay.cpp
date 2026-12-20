@@ -432,7 +432,7 @@ void SettingsOverlay::openImamList() {
         }
         const QString name = model_.imams().value(i - 1);
         if (name.isEmpty()) return false;
-        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(name), str(Str::ImamRemoveYes), true, [this, d, build, name] {
+        confirm(str(Str::ImamRemoveTitle), str(Str::ImamRemoveText).arg(shownName(name)), str(Str::ImamRemoveYes), true, [this, d, build, name] {
             report(model_.removeImam(name));
             if (d) build(d);
         });

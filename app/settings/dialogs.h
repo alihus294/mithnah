@@ -43,6 +43,7 @@ public:
     void setFooter(const QString& footer);
     void setItems(const QVector<ListItem>& items, int selected = 0);
     const QVector<ListItem>& items() const { return items_; }
+    const QString& footer() const { return footer_; }   ///< the text under the list (the confirmation question); for tests
     int selected() const { return selected_; }
     void select(int index);
 

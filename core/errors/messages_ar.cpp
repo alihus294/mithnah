@@ -12,7 +12,7 @@ namespace mithnah::errors::detail {
 std::vector<Entry> buildEntries() {
     std::vector<Entry> t;
     auto add = [&t](const char* code, int number, const QString& title, const QString& hint) {
-        t.push_back(Entry{code, number, title, hint});
+        t.push_back(Entry{code, number, title, hint, false});
     };
     // An entry that asks nothing of the person (Entry::needsNoAction, rulings 753, 761-762). The list is deliberate: a tenth is added here on
     // purpose, and the catalogue test names exactly these nine.
