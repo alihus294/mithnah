@@ -1,3 +1,5 @@
+> **Note:** this file was written for the old Electron application (kept on `main` and the tag `legacy-electron`). The files it names are not on this branch.
+
 # Roadmap
 
 Tracked items beyond v0.1.0, loosely ordered by where they deliver the most

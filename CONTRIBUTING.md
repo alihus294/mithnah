@@ -53,29 +53,22 @@ Standard GitHub flow:
 1. Fork the repo.
 2. Create a feature branch (`git checkout -b fix-prayer-times-edge-case`).
 3. Make your changes.
-4. Run `npm test` — all 79+ tests must pass.
-5. Run `node --check` on every changed file.
+4. Run `python3 -m unittest discover -s tools/ci/test -p 'test_*.py'` and
+   `bash tools/ci/hygiene.sh`.
+5. Read `docs/rebuild/CONVENTIONS.md` (code) and `docs/rebuild/GLOSSARY.md`
+   (Arabic wording) before changing either.
 6. Commit with a descriptive message explaining *why*, not just *what*.
 7. Push + open a Pull Request.
 
 ### What CI checks
 
-- `npm test` (Node built-in test runner).
-- `node --check` on every main-process file.
-- `npm run strip-bundle` audit (no forbidden external URLs present).
+`.github/workflows/ci.yml` builds the application for Windows and Linux and runs
+the unit, content, phone-page, installer and acceptance tests. A pull
+request needs every job green.
 
 ### Code style
 
-- **CommonJS** for main process (not ESM) — Electron 28 support.
-- **No build step** for main-process code — runs directly.
-- **Pure functions where possible** — main process has minimal state.
-- **Tests next to implementation** (`tests/<module>.test.js`).
-- **Design tokens** (`var(--m-*)`) in widgets — no inline hex, rgba,
-  or px values where a token exists. Token audit on each widget must
-  show `#hex count: 0`.
-- **JSDoc on public exports** is nice but not mandatory.
-- **Inline comments explain WHY, not WHAT** — the code itself explains
-  what it does; the comments explain why it does it that way.
+C++17 and Qt 5.15.2 Widgets. The rules are in `docs/rebuild/CONVENTIONS.md`.
 
 ### Testing philosophy
 
