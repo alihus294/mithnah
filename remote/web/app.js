@@ -297,7 +297,7 @@
 
   function resumeNow() {
     var token = lsGet(LS_TOKEN);
-    // start() opens the pairing screen itself when there is no token: here one was there, and another tab cleared it (the tabs share the storage), so say why (UX-C21)
+    // start() opens the pairing screen itself when there is no token: here this page was paired, and the token is gone: another tab cleared it (the tabs share the storage), or the browser never kept it. Say why, never a silent screen (UX-C21)
     if (!token) { showPair(C.PAIR_UNKNOWN_PHONE); return; }
     manualStop = false;
     setConn('جاري الاتصال…', true, false);

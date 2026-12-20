@@ -312,7 +312,7 @@ test('UX-C21: cut off, and another tab has already cleared the pairing: the pair
   await expect(page.locator('#btn-reconnect')).toBeVisible();
   await wall.revoke();                                              // the other tabs are connected: they hear it and clear the shared pairing
   for (const p of others) await expect(p.locator('#screen-pair')).toBeVisible();
-  expect(await page.evaluate((k) => localStorage.getItem(k), 'mithnah.deviceToken')).toBeNull();
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), 'mithnah.deviceToken')).toBeNull();   // one tab's write reaches the others a moment later
   await page.click('#btn-reconnect');
   await expect(page.locator('#screen-pair')).toBeVisible();
   await expect(page.locator('#pair-status')).toContainText('لم تعد الشاشة تعرف هذا الجوال');
