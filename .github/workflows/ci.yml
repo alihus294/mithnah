@@ -326,10 +326,10 @@ jobs:
           tools/ci/ctest-tz.sh build-najaf -E '^(test_help_golden|test_onboarding_golden|test_settings_golden)$'
 
   goldens:
-    # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help, place_confirm, usb_prompt) are compared
+    # The screenshot goldens (wall, slideshow, tracker, library, settings, onboarding, pairing, help, place_confirm, usb_prompt, usb_message, error_toast, splash) are compared
     # byte for byte, which only means something where the pixels are reproducible: the repo's docker image (tools/env/Dockerfile, the Qt 5.15.2 the goldens were made with). On the
     # bare runner of the linux job they SKIP and ctest still reports a pass, so this job runs them in the container with MITHNAH_GOLDENS=1 and
-    # tools/ci/goldens_check_logs.sh turns every skip (and a missing suite, and fewer than 10 suites) into a failure.
+    # tools/ci/goldens_check_logs.sh turns every skip (and a missing suite, and fewer than MIN_SUITES suites) into a failure.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:

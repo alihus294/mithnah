@@ -17,6 +17,7 @@
 #include "fake_file_system.h"
 #include "launcher/core/formats.h"
 #include "launcher/core/sha512.h"
+#include "launcher/core/splash_words.h"
 #include "launcher/core/supervisor.h"
 
 using namespace mithnah::launcher;
@@ -60,6 +61,7 @@ public:
     int stopReports = 0;
     std::function<bool()> splashUp;  // when set, asked at every wait without an app:
     std::vector<bool> splashInSleep;
+    std::function<void()> onSleep;  // when set, called at every wait without an app
 
     bool running() const { return running_; }
     std::int64_t nowMs() override { return clock; }
@@ -125,6 +127,7 @@ public:
     bool sleepUntil(std::int64_t until) override {
         sleeps.push_back(until - clock);
         if (splashUp) splashInSleep.push_back(splashUp());
+        if (onSleep) onSleep();
         clock = std::max(clock, until);
         if (maxSleeps >= 0 && static_cast<int>(sleeps.size()) >= maxSleeps) return false;
         return !stopDuringSleep;
@@ -320,14 +323,18 @@ public:
     int showsOverTheApp = 0;                // only with `host`
     const FakeHost* host = nullptr;         // if set:
     std::vector<std::int64_t> hiddenAt;     // the moment of each hide, in ms since the start of the run it belongs to
-    void showSplash() override {
+    SplashWords words;                      // as in launcher/main.cpp, only with `host`
+    char text = ' ';                        // the text on the splash: A = Wait, B = Retry
+    void showSplash(int failures) override {
         ++shows;
+        if (host) text = words.next(failures, host->clock) == SplashText::Retry ? 'B' : 'A';
         up = true;
         if (host && host->running()) ++showsOverTheApp;
     }
     void hideSplash() override {
         ++hides;
         up = false;
+        words.appIsOnTheWall();
         if (host) hiddenAt.push_back(host->clock - host->startTimes.back());
     }
 };
@@ -1001,7 +1008,7 @@ private slots:
         QCOMPARE(Supervisor(a, h, ui, config()).run(), 0);
         QCOMPARE(h.startTimes.size(), std::size_t(4));  // the last one quits at once
         QVERIFY(h.kills.empty());
-        QCOMPARE(ui.shows, 4 + 3);  // before each start, and at the end of each run but the operator's quit
+        QCOMPARE(ui.shows, 4 + 3 + 2);  // before each start, at the end of each run but the operator's quit, and at each wait after a failure
         QCOMPARE(ui.hiddenAt, hiddenAt < 0 ? std::vector<std::int64_t>() : std::vector<std::int64_t>(3, hiddenAt));
     }
 
@@ -1044,6 +1051,45 @@ private slots:
         QCOMPARE(h.splashInSleep, std::vector<bool>(h.splashInSleep.size(), true));
         QCOMPARE(ui.showsOverTheApp, 0);
         if (what != 5 && what != 6) QCOMPARE(h.sleeps, (std::vector<std::int64_t>{1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000, 300000}));
+    }
+
+    // Ruling 831: the second text from the fourth failure in a row, or from the first once the wall has been a minute without the app.
+    void whichWordsInTheWaits_data() {
+        QTest::addColumn<int>("what");
+        QTest::addColumn<QString>("texts");
+        QTest::newRow("crashes after it was healthy") << 0 << QStringLiteral("AAABBBBBB");
+        QTest::newRow("crashes at once, never on the wall") << 1 << QStringLiteral("AAABBBBBB");
+        QTest::newRow("cannot be started") << 2 << QStringLiteral("AAABBBBBB");
+        QTest::newRow("asks for an update again and again") << 3 << QStringLiteral("AAABBBBB");
+        QTest::newRow("hangs without a sign of life for the 90 s of grace") << 4 << QStringLiteral("BBBBBBBBB");
+        QTest::newRow("a run of ten minutes in the middle") << 5 << QStringLiteral("AAABBAAAB");
+        QTest::newRow("a restart the operator asked for in the middle") << 6 << QStringLiteral("AAABAAAB");
+    }
+    void whichWordsInTheWaits() {
+        QFETCH(int, what);
+        QFETCH(QString, texts);
+        FakeFileSystem fs = install(false);
+        UpdateApplier a(fs, kRoot, kData, {}, test::armNow);
+        FakeHost h;
+        FakeUi ui;
+        ui.host = &h;
+        std::string seen;
+        h.onSleep = [&] { seen += ui.text; };
+        for (int i = 0; i < 9; ++i) {
+            Run run;
+            if (what == 1) run.steps = {exitAt(500, 1)};
+            else if (what != 4) run.steps = {beat(1000), healthy(1500), exitAt(3000, what == 3 ? 75 : what == 6 && i == 4 ? 76 : 1)};
+            run.startFails = what == 2;
+            if (what == 5 && i == 5) {
+                run.steps = {beat(1000), healthy(1500)};
+                for (int t = 11000; t < 610000; t += 10000) run.steps.push_back(beat(t));
+                run.steps.push_back(exitAt(610000, 1));
+            }
+            h.runs.push_back(run);
+        }
+        Supervisor s(a, h, ui, config());
+        QCOMPARE(s.run(), 0);
+        QCOMPARE(QString::fromStdString(seen), texts);
     }
 
     // The launcher ends with the app after the operator's quit and the installer's stop: no splash flashes up behind it. Nor with no-restart.

@@ -1,5 +1,6 @@
 // The instant splash: a borderless full-screen window that shows the pre-rendered picture (splash_image.inc) centred on its
-// background colour. Painted synchronously on show() before the launcher does anything slow (journal recovery, hashing, app start).
+// background colour, and below it one of two texts, pictures too (splash_words.inc). Painted synchronously on show() before the launcher does
+// anything slow (journal recovery, hashing, app start).
 // Not topmost: the app's own full-screen window covers it as soon as it appears.
 #pragma once
 
@@ -9,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "launcher/core/splash_words.h"
+
 namespace mithnah::launcher::win {
 
 class Splash {
@@ -16,6 +19,9 @@ public:
     bool create(HINSTANCE instance);
     void show();
     void hide();
+    /// The words below the picture. None until the first call: the first paint is the picture alone, as fast as it can be. A text that cannot be read leaves
+    /// the picture alone. Only repaints: the window never moves, never comes forward.
+    void setText(SplashText text);
     /// Splash timing hook (README section 9): after the first paint, append the phases to this file. `mainEntryMs`: when wWinMain began.
     void setTimingFile(const std::wstring& path, std::int64_t mainEntryMs) {
         timingFile_ = path;
@@ -30,11 +36,14 @@ public:
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void paint(HDC dc);
+    void paintText(HDC dc, int screenW, int screenH) const;
     void writeTiming() const;
 
     HWND hwnd_ = nullptr;
     HBRUSH background_ = nullptr;
     std::vector<std::uint32_t> pixels_;  // BGRA, top-down
+    const StripData* strip_ = nullptr;   // the text shown, or none yet
+    std::vector<std::uint8_t> stripRows_;  // its levels as an 8-bit DIB, top-down, rows padded to 4 bytes; empty: not drawn
     std::wstring timingFile_;
     std::int64_t mainEntryMs_ = -1;
     std::int64_t createdMs_ = -1;

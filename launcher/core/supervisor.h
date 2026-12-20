@@ -54,8 +54,9 @@ public:
 class Ui {
 public:
     virtual ~Ui() = default;
-    /// Never while the app runs. Called again while the splash is up: nothing happens then (it must not come in front of a technician's window).
-    virtual void showSplash() = 0;
+    /// Never while the app runs. `failures`: so many in a row, for the words on it (splash_words.h). Called again while the splash is up, only the words
+    /// may change (it must not come in front of a technician's window).
+    virtual void showSplash(int failures) = 0;
     virtual void hideSplash() = 0;
 };
 
