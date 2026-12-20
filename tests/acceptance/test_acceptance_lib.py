@@ -1095,6 +1095,8 @@ class WordsOnTheSplash(unittest.TestCase):
         self.assertEqual(self.shown({(320, 200): gold}), "none")   # the minaret is not the words
         self.assertEqual(self.shown(wait), "wait")
         self.assertEqual(self.shown(retry), "retry")
+        taskbar = {(x, 399): (1, 2, 3) for x in range(640)}
+        self.assertEqual(self.shown({**wait, **taskbar}), "wait")   # must not pass for the second text
         self.assertEqual(self.shown({k: v for k, v in retry.items() if k != (321, 361)}), "other")
         self.assertEqual(self.shown({(x + 1, y): v for (x, y), v in retry.items()}), "other")
 

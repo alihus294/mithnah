@@ -763,12 +763,7 @@ def words_on_the_splash(screenshot, strips=make_splash.STRIPS):
     for name, path in strips:
         sw, sh, strip = make_splash.read_png(path)
         left, gap = (w - sw) // 2, make_splash.GAP
-        want = [[make_splash.BG] * w for _ in below]
-        if left < 0 or gap + sh > len(below):
-            continue
-        for y, line in enumerate(strip):
-            want[gap + y][left:left + sw] = line
-        if below == want:
+        if left >= 0 and gap + sh <= len(below) and [row[left:left + sw] for row in below[gap:gap + sh]] == strip:   # whatever stands beside it (a taskbar)
             return name
     return "none" if all(pixel == make_splash.BG for row in below for pixel in row) else "other"
 
