@@ -337,6 +337,7 @@ common::Status SettingsModel::acknowledgeClock() {
     if (!source) return fail(codes::kClockUnavailable, "the application has no clock to confirm");
     const common::Status s = source->acknowledgeClock();
     refreshClock();   // the warning (if any) is gone from the next reading
+    if (s.ok() && env_.hub && env_.hub->services.timeConfirmed) env_.hub->services.timeConfirmed();
     return s;
 }
 

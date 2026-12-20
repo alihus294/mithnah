@@ -140,6 +140,9 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
             const auto day = wall::prayerDayFor(h->config.config(), controller_->data(), date).day;
             return day ? std::optional<common::UtcMs>(day->maghrib) : std::nullopt;
         };
+        hub->services.timeConfirmed = [this] {
+            if (controller_) controller_->tick();
+        };
     }
 
     connect(guard_, &ConfigGuard::noticeChanged, window, [this](bool on) {

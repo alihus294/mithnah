@@ -28,6 +28,7 @@
 #include "settings/settings_model.h"
 #include "remote/server/protocol.h"
 #include "wall/wall_data.h"
+#include "wall/wall_strings.h"
 #include "settings/settings_overlay.h"
 #include "shell/toast_host.h"
 #include "shell/overlay_manager.h"
@@ -559,6 +560,28 @@ private slots:
         QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
         in.now.warnings = time::kTimeWarningBeforeLastSeen;     // Doubt keeps both
         QVERIFY(!list(phoneDashboard(in), "eventsToday").isEmpty() && !list(phoneDashboard(in), "upcoming").isEmpty());
+    }
+
+    /// «نعم» in the settings' time tab shows on the wall at once, as a phone's confirmed time does: not at the next minute.
+    void yesInTheSettingsReachesTheWallAtOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("time.json")), "ruined");   // Doubt
+        App a(full_.path(), data.path());
+        QCOMPARE(a.wall().state().countdown, wall::strings::timeUnconfirmed());
+        settings::ModelEnv env;
+        env.config = &a.rt->config();
+        env.secrets = &a.rt->secrets();
+        env.clock = &a.rt->host().clock;
+        env.osClock = &a.clock;
+        env.hub = settingsHub(a);
+        env.dataDir = data.path();
+        env.timeSource = [&a] { return a.integration->timeSource(); };
+        settings::SettingsModel model(env);
+        model.unlock();   // past the PIN gate (no PIN is set)
+        QVERIFY(model.acknowledgeClock().ok());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);   // no tick of the test's own
+        QVERIFY(a.wall().state().countdown != wall::strings::timeUnconfirmed());
     }
 
     /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the
