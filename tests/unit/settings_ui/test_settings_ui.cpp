@@ -2661,11 +2661,17 @@ private slots:
 
     // T1: a toast lies above the tab, closes on one press and is no overlay (the stick's «update is ready», the guard's own refusal): the tab holds its buttons back
     // on the toast's dismissal as well. The case is chosen by measuring where the toast lies over one of the tab's answers; none overlapping is a failure.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab_data() {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("«وقت ويندوز صحيح»") << QStringLiteral("time.windows");
+        QTest::newRow("«وقت الشاشة صحيح»") << QStringLiteral("time.confirm");
+    }
     void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab() {
-        bool ran = false;
+        QFETCH(QString, id);
+        bool ran = false;   // one per row: each answer is pressed
         for (const char* textSize : {"x-large", "large", "normal"}) {
             for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
-                for (const char* id : {"time.windows", "time.confirm"}) {
+                {
                     if (ran) break;
                     SettingsFixture f;
                     f.guardRuns = true;
@@ -2684,7 +2690,7 @@ private slots:
                     t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
                     t.durationMs = 0;
                     f.win().toasts()->post(t);
-                    const QRect hit = f.win().toasts()->geometry().intersected(s->rowRect(QString::fromLatin1(id))).intersected(s->rowsViewport());
+                    const QRect hit = f.win().toasts()->geometry().intersected(s->rowRect(id)).intersected(s->rowsViewport());
                     if (hit.isEmpty()) continue;
                     ran = true;
                     f.guardNowMs += 5000;   // the tab's own guard has long run out
@@ -2698,15 +2704,21 @@ private slots:
                 }
             }
         }
-        QVERIFY2(ran, "at no tried size and text size does the toast lie over an answer of the tab: the case cannot be built");
+        QVERIFY2(ran, qPrintable(QStringLiteral("at no tried size and text size does the toast lie over ") + id + QStringLiteral(": the case cannot be built")));
     }
 
     // T1 on the phone's panel: a toast that lies over one of its buttons and closes on the press holds both answers back, «لا» as well.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnThePhonesPanel_data() {
+        QTest::addColumn<bool>("decline");
+        QTest::newRow("«نعم»") << false;
+        QTest::newRow("«لا»") << true;
+    }
     void aToastThatClosesOnThePressLeavesNothingToTheSecondOnThePhonesPanel() {
-        bool ran = false;
+        QFETCH(bool, decline);
+        bool ran = false;   // one per row: each button is pressed
         for (const char* textSize : {"x-large", "large", "normal"}) {
             for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
-                for (const bool decline : {false, true}) {
+                {
                     if (ran) break;
                     SettingsFixture f;
                     f.guardRuns = true;
@@ -2744,7 +2756,8 @@ private slots:
                 }
             }
         }
-        QVERIFY2(ran, "at no tried size and text size does the toast lie over a button of the panel: the case cannot be built");
+        QVERIFY2(ran, decline ? "at no tried size and text size does the toast lie over «لا» of the panel: the case cannot be built"
+                              : "at no tried size and text size does the toast lie over «نعم» of the panel: the case cannot be built");
     }
 
     // S3 (ruling 735 on the phone's own panel): the panel stood behind Windows' dialog past its guard; the first click back wakes the window and answers nothing.

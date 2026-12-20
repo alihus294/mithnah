@@ -24,6 +24,7 @@
 #include "phone_client.h"
 #include "prayer/prayer_service.h"
 #include "remote/server/address_watch.h"
+#include "settings/click_guard.h"
 #include "settings/hub.h"
 #include "settings/settings_model.h"
 #include "remote/server/protocol.h"
@@ -56,6 +57,16 @@ QString pair(App& a, Phone& phone, const QString& name = QStringLiteral("جوا�
     if (!phone.connected()) return QStringLiteral("not connected");
     return phone.ask(QStringLiteral("auth.pair"), {{"method", "code"}, {"code", backend->state().code}, {"deviceName", name}}, reply);
 }
+
+/// The click guard of the cards that confirm a time (settings/click_guard.h) on a clock the test moves: the guard itself is never shortened or switched off, the
+/// test lets the time pass. Restores the real clock when it goes out of scope.
+struct GuardClock {
+    std::int64_t now = 0;
+    GuardClock() { settings::guard::setClock([this] { return now; }); }
+    ~GuardClock() { settings::guard::setClock({}); }
+    GuardClock(const GuardClock&) = delete;
+    GuardClock& operator=(const GuardClock&) = delete;
+};
 
 /// A key at the wall, where the focus is.
 void press(App& a, Qt::Key key) { QTest::keyClick(QApplication::focusWidget() ? QApplication::focusWidget() : &a.win(), key); }
@@ -821,6 +832,7 @@ private slots:
     // --- part 3: the phone's time -------------------------------------------------------------------------------------------------------
 
     void aConfirmedTimeIsOnDiskAndOnTheWallAtOnce() {
+        GuardClock guardClock;   // the panel counts its click guard on this clock (installed before the question opens)
         QTemporaryDir data;
         seedConfig(data.path());
         App a(full_.path(), data.path());
@@ -845,7 +857,13 @@ private slots:
         const int pushes = phone.received(QStringLiteral("state.dashboard"));
 
         press(a, Qt::Key_Tab);      // a person at the wall moves onto «نعم» (ruling 166: the panel opens on «لا»)
-        press(a, Qt::Key_Return);
+        press(a, Qt::Key_Return);   // inside the first second the question is not answered: it stays pending and nothing is written (the click guard)
+        QVERIFY(backend->current());
+        QVERIFY(a.win().overlays()->top());
+        QVERIFY(!QFile::exists(data.filePath(QStringLiteral("time.json"))));
+        QCOMPARE(a.wall().state().clockTime, before);
+        guardClock.now += settings::kClickGuardMs;
+        press(a, Qt::Key_Return);   // the same key a second later answers
         QVERIFY(!backend->current());
         QVERIFY(a.wall().state().clockTime != before);   // no waiting for the next minute
         {   // what a power cut would leave behind
