@@ -9,14 +9,14 @@ to its test vectors, cross-checked against the `cryptography` package when that 
 | `mkupdate.py full --app-dir APP --version V --out X.mup [--key K]` | full package of the complete `app\` tree |
 | `mkupdate.py delta --app-dir APP --base-dir OLD --base-version B --version V --out X.mup [--key K]` | file-level delta from `B` |
 | `mkupdate.py latest --full F.mup --full-url URL [--delta D.mup --delta-url URL]... --out latest.json [--key K]` | the online feed (+ `.sig`) |
-| `sign.py --key K --mup X.mup` / `sign.py --key K FILE` | sign a package in place / write `FILE.sig` |
+| `sign.py --key K --mup X.mup` / `sign.py --key K FILE` | sign a package in place / write `FILE.sig`. A package that `--verify` would refuse is not signed: `INVALID`, exit 1, the file untouched |
 | `sign.py --verify --pub K.pub --mup X.mup` / `... FILE` | verify (signature, the package rules and every payload hash) |
 
 Formats are defined in `core/update/package.h`, `manifest.h`, `feed.h`; `mup.py` mirrors them. The path and size rules are one written set for the
 app, the launcher and these tools: `docs/rebuild/UPDATE-PACKAGE-RULES.md`.
 `mkupdate.py` refuses a tree that a Windows PC could not hold: unsafe names, two files or two directories that differ only in case, and
 paths of more than 110 characters (UTF-16 units; the arithmetic is at `MAX_BUILD_PATH_UNITS` in `mup.py`). It refuses a path that is not ASCII, and
-every size above the limits of the rule set. `sign.py --verify` and `tools/ci/mup_tool.py check` apply the same rules to a finished package.
+every size above the limits of the rule set. `sign.py` (before it signs, and with `--verify`) and `tools/ci/mup_tool.py check` apply the same rules to a finished package.
 Output is deterministic: fixed zip timestamps, sorted entries, canonical JSON, so CI and the owner build byte-identical packages.
 
 ## Key policy (ruling 14)

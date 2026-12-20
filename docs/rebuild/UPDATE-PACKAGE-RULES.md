@@ -4,8 +4,9 @@ One rule set for the three programs that judge a package (rulings 423, 446, 447)
 
 - the **app** (the "device"), before it stages a package: `core/update`;
 - the **launcher**, before it builds `app.new\` from what was staged: `launcher/core/formats.cpp`;
-- the **builder**: `tools/update/mup.py`, used by `mkupdate.py`, by `sign.py --verify` (the owner's gate before publishing) and by
-  `tools/ci/mup_tool.py check` (`release.yml` runs it on every package it builds).
+- the **builder**: `tools/update/mup.py`, used by `mkupdate.py`, by `sign.py` (it signs nothing that breaks a rule, ruling 826, and `--verify` is the
+  owner's gate before publishing) and by `tools/ci/mup_tool.py check` (`release.yml` runs it on every package it builds). `mup_tool.py unpack` applies
+  only the app's path rules, to the whole package before it writes a file (ruling 827).
 
 **The verdicts are equal.** On every path and tree the launcher says what the app says, in both directions, but for the recorded deviation D2 below. A
 looser launcher would be a gap in the defence; a stricter one would throw away a package that the app then stages again. The builder says what the app
@@ -23,7 +24,7 @@ refuse a path that was published.
 ## Paths
 
 A refused path is `update.bad_path` in the app (a file name in the zip or a path in the manifest), `staging.malformed` in the launcher, and
-`unsafe path ...` with exit code 2 (`mkupdate.py`) or `INVALID` with exit code 1 (`sign.py --verify`, `mup_tool.py check`) in the builder.
+`unsafe path ...` with exit code 2 (`mkupdate.py`) or `INVALID` with exit code 1 (`sign.py`, `mup_tool.py check` and `unpack`) in the builder.
 
 In the app all of them are in `validatePackagePath` of `core/update/path_rules.cpp`, in the launcher in `isSafeRelativePath` of `launcher/core/formats.cpp`, in the
 builder in `check_path` of `tools/update/mup.py`; the table names only what is elsewhere.

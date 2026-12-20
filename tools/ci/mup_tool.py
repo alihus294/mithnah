@@ -2,7 +2,8 @@
 """Release-side checks and helpers for .mup update packages (work order 6C; standard library + tools/update only).
 
   mup_tool.py version PKG.mup                       print the manifest version
-  mup_tool.py unpack  FULL.mup OUTDIR               extract a FULL package into OUTDIR (every file hash-checked); refuses a delta
+  mup_tool.py unpack  FULL.mup OUTDIR               extract a FULL package into OUTDIR (every file hash-checked); refuses a delta, and a package that names
+                                                    a path a device would refuse: then nothing is written (ruling 827)
   mup_tool.py check   PKG.mup APPDIR [--base-dir B] rebuild the tree the package describes (payload + unchanged files taken from B for a
                                                     delta) and require it to be EXACTLY APPDIR: same files, same sizes, same SHA-512.
                                                     First the package rules (docs/rebuild/UPDATE-PACKAGE-RULES.md), the builder's two included
@@ -54,6 +55,18 @@ def rule_violation(pkg):
     return mup.package_violation(pkg) or mup.manifest_violation(_load(pkg)[0])
 
 
+def path_violation(pkg):
+    """Why a device would refuse a path the package names, in the manifest or as a zip entry, or None. Not the builder's own two rules: a package
+    that is published must stay unpackable."""
+    manifest, entries = _load(pkg)
+    listed = [f["path"] for f in manifest["files"]]
+    for p in listed + [n[len(mup.PAYLOAD_PREFIX):] if n.startswith(mup.PAYLOAD_PREFIX) else n for n in entries]:
+        why = mup.check_path(p)
+        if why:
+            return "unsafe path %a: %s" % (p, why)
+    return mup.tree_conflict(listed)
+
+
 def rebuild(pkg, base_dir=None):
     """-> {path: bytes} of the tree the package describes; raises ValueError naming the first problem."""
     manifest, entries = _load(pkg)
@@ -93,6 +106,10 @@ def main(argv=None):
         manifest, _ = _load(a.pkg)
         if manifest.get("kind") != "full":
             mup.fail("%s is not a full package (kind=%s)" % (a.pkg, manifest.get("kind")))
+        why = path_violation(a.pkg)
+        if why:
+            print("INVALID: %s; nothing was unpacked" % why)
+            return 1
         try:
             _, tree = rebuild(a.pkg)
         except ValueError as e:

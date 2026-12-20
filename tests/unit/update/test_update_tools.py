@@ -221,7 +221,8 @@ def test_limits(v, tmp):
 
 
 def test_signing_gate(tmp):
-    """sign.py --verify is the owner's last gate: a signed package that a device would refuse, or that breaks B1 or B2, is INVALID there."""
+    """sign.py --verify is the owner's last gate: a signed package that a device would refuse, or that breaks B1 or B2, is INVALID there. And
+    sign.py signs none of them (ruling 826), so this helper puts the signature in by itself, with the committed test key."""
     key, pub = (os.path.join(TOOLS, "test-keys", "test-key-a" + e) for e in (".key", ".pub"))
     digest = hashlib.sha512(b"a").hexdigest()
 
@@ -230,7 +231,23 @@ def test_signing_gate(tmp):
         pkg = os.path.join(tmp, "gate.mup")
         payload = [("files/" + f["path"], b"a") for f in files if isinstance(f.get("path"), str)]
         mup.write_zip(pkg, [(mup.MANIFEST_ENTRY, manifest), (mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), manifest))] + payload)
-        return run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", pkg, expect=1)
+        rc, out = run(os.path.join(TOOLS, "sign.py"), "--verify", "--pub", pub, "--mup", pkg, expect=1)
+        why = out[len("INVALID: "):].strip()
+        unsigned = [(mup.MANIFEST_ENTRY, manifest)] + payload
+        for state, entries in (("unsigned", unsigned), ("signed", unsigned[:1] + [(mup.SIGNATURE_ENTRY, b"s" * 64)] + payload)):
+            refuses_to_sign(entries, why, "a package (%s) that --verify refuses: %s" % (state, ascii(why)))
+        return rc, out
+
+    def refuses_to_sign(entries, why, what):
+        pkg = os.path.join(tmp, "unsignable", "x.mup")
+        os.makedirs(os.path.dirname(pkg), exist_ok=True)
+        mup.write_zip(pkg, entries)
+        with open(pkg, "rb") as f:
+            before = f.read()
+        rc, out = run(os.path.join(TOOLS, "sign.py"), "--key", key, "--mup", pkg, expect=1)
+        with open(pkg, "rb") as f:
+            same = f.read() == before
+        check(rc == 1 and why and "INVALID: " + why in out and same and os.listdir(os.path.dirname(pkg)) == ["x.mup"], "sign.py leaves as it is " + what)
 
     def entry(path, size=1):
         return {"path": path, "size": size, "sha512": digest, "source": "package"}
@@ -245,6 +262,12 @@ def test_signing_gate(tmp):
     for files in ([], [{"size": 1}], [entry("a", 256 * 1024 * 1024 + 1)]):
         rc, out = gate(files)
         check(rc == 1 and "INVALID" in out, "sign.py --verify refuses a manifest with %d files %r" % (len(files), [sorted(f) for f in files]))
+
+    good = mup.canonical_json({"format": 1, "product": "mithnah", "version": "1.0.0", "kind": "full", "files": [entry("a")]})
+    refuses_to_sign([(mup.MANIFEST_ENTRY, good), ("files/a", b"b")], "hash mismatch: a", "a package with a wrong payload")
+    refuses_to_sign([(mup.MANIFEST_ENTRY, good)], "payload missing: a", "a package without its payload")
+    refuses_to_sign([(mup.MANIFEST_ENTRY, good), ("files/a", b"a"), ("files/b", b"b")], "unexpected entry: files/b", "a package with an unlisted file")
+    refuses_to_sign([("files/a", b"a")], "no manifest", "a package without a manifest")
 
 
 def write(path, data):

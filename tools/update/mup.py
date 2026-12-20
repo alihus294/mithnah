@@ -301,7 +301,11 @@ def manifest_of(path):
 
 
 def set_signature(mup_path, seed):
-    """Rewrite the package with a fresh signature entry (any previous one replaced): manifest, signature, then the payload."""
+    """Rewrite the package with a fresh signature entry (any previous one replaced): manifest, signature, then the payload. Raises ValueError,
+    and leaves the file as it is, if the package breaks a rule of the signing gate: what --verify would refuse is never signed (ruling 826)."""
+    why = _package_fault(mup_path, None, signature=False)
+    if why:
+        raise ValueError(why)
     entries = [(n, d) for n, d in read_zip(mup_path) if n != SIGNATURE_ENTRY]
     manifest = [d for n, d in entries if n == MANIFEST_ENTRY]
     if len(manifest) != 1:
@@ -314,6 +318,11 @@ def set_signature(mup_path, seed):
 
 def verify_package(mup_path, public):
     """The signing gate (sign.py --verify): why this package must not be published, or None. Signature, the full rule set, every payload hash."""
+    return _package_fault(mup_path, public)
+
+
+def _package_fault(mup_path, public, signature=True):
+    """The one gate before and after signing: everything verify_package() promises; only before signing is the signature not looked at."""
     why = package_violation(mup_path)
     if why:
         return why
@@ -323,10 +332,11 @@ def verify_package(mup_path, public):
         return "duplicate zip entry"
     if MANIFEST_ENTRY not in entries:
         return "no manifest"
-    if SIGNATURE_ENTRY not in entries:
-        return "unsigned"
-    if not ed25519.verify(public, entries[MANIFEST_ENTRY], entries[SIGNATURE_ENTRY]):
-        return "bad signature"
+    if signature:
+        if SIGNATURE_ENTRY not in entries:
+            return "unsigned"
+        if not ed25519.verify(public, entries[MANIFEST_ENTRY], entries[SIGNATURE_ENTRY]):
+            return "bad signature"
     manifest = json.loads(entries[MANIFEST_ENTRY].decode("utf-8"))
     why = manifest_violation(manifest)
     if why:
