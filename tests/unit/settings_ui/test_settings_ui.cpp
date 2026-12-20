@@ -2529,6 +2529,27 @@ private slots:
         QCOMPARE(port.acks, 1);
     }
 
+    // The re-read inside the call (the model finds the clock moved when the button is pressed) shows the new time on the screen; a second click at once, such as
+    // the second of a double-click, must not confirm it.
+    void aSecondClickRightAfterARefusedAnswerConfirmsNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        port.reading = readingOf(wallAt(3, 0), kDoubtBits, time::TimeQuestion::Confirm);   // set in Windows' dialog, no window activation seen
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
     // N2: the zone warning appearing under an open Doubt moves the buttons (a step and a line come in above them): the focus goes back to the safe answer.
     void aZoneWarningThatAppearsDuringADoubtTakesTheFocusOffTheConfirmingButton() {
         SettingsFixture f;
@@ -2553,7 +2574,7 @@ private slots:
     void enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt() {
         SettingsFixture f;
         f.startSettings();
-        f.win().resize(1280, 360);
+        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
         SettingsOverlay* s = f.openSettings();
@@ -2579,7 +2600,7 @@ private slots:
     void aTabThatOpensOnAControlBelowTheViewStaysAtItsTop() {
         SettingsFixture f;
         f.startSettings();
-        f.win().resize(1280, 360);
+        f.win().resize(1280, 240);   // the screen unit has a floor of 0.4 (tokens.cpp): only a window this low is shorter than the design height
         FakePort port;
         port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
         SettingsOverlay* s = f.openSettings();

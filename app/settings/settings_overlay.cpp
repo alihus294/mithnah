@@ -101,13 +101,14 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     auto wireProposals = [this] { connect(hub_->timeProposals(), &TimeProposalBackend::changed, this, &SettingsOverlay::refreshClock, Qt::UniqueConnection); };
     wireProposals();
     connect(hub_, &SettingsHub::timeProposalBackendChanged, this, wireProposals);
-    if (QWidget* w = window(); w && w != this) w->installEventFilter(this);
+    // on the application's window itself, not on window(): an overlay is built with no parent and reparented when it opens, so window() is this widget here
+    host_.window.installEventFilter(this);
 
     applyGate(gate_.probe());
 }
 
 bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::WindowActivate && watched == window()) refreshClock();
+    if (event->type() == QEvent::WindowActivate && watched == &host_.window) refreshClock();
     return shell::Overlay::eventFilter(watched, event);
 }
 
@@ -650,6 +651,9 @@ void SettingsOverlay::answerTime(const common::Status& s) {
         // nobody has read (the reviewer's B2)
         focusId_.clear();
         ensureFocus(currentRows());
+        // the model read again inside the call, so the screen now shows the new time: a second click at once would confirm a time nobody has read
+        timeChanged_ = true;
+        timeChangedAtMs_ = guard::nowMs();
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
     }
     else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
