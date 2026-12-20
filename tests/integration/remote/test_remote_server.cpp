@@ -516,7 +516,14 @@ private slots:
             QCOMPARE(codeOf(r), QStringLiteral("pair_expired"));
             QVERIFY(!payloadOf(r).contains(QStringLiteral("reason")));   // the screen is open
         }
-        QCOMPARE(codeOf(pairWithToken(w, w->server().pairing().token)), QStringLiteral("rate_limited"));   // five failures: even the right one waits
+        {   // five failures: even the right one waits. The frame is not parsed then, so the refusal names no request and ask() cannot find it.
+            Phone blocked(w.url());
+            QVERIFY(blocked.connected());
+            (void)blocked.send(QStringLiteral("auth.pair"), {{"method", "qr"}, {"pairToken", w->server().pairing().token}, {"deviceName", "هاتف"}});
+            QVERIFY(blocked.waitClosed());
+            QCOMPARE(blocked.inbox.size(), 1);
+            QCOMPARE(codeOf(blocked.inbox.first()), QStringLiteral("rate_limited"));
+        }
         QCOMPARE(w->secrets().devices().size(), 1);
         OK_OUTGOING(w);
     }
