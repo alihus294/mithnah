@@ -3,7 +3,7 @@
 // An entry holds the before- and after-values of the UNDOABLE leaves one change touched, never a whole snapshot, so undo restores
 // exactly those leaves and can never revert anything else (old defect: undo restored the PIN hash and the kiosk lock).
 // Never undoable (an entry leaves them out; a change of only these makes no entry): onboardingCompleted, features.kioskLock.
-// Coalescing: a change of the same leaf set as the newest entry, within 2 s of that entry's last edit (by the injected clock),
+// Coalescing: a change of the same leaf set as the newest entry, within 2 s of that entry's last edit (real time, Clock::monotonicMs()),
 // merges into it (oldest before kept); when the merged after equals the before again, the entry is dropped (no phantom entry).
 // The store records only changes that were saved; no-ops and failed saves never reach the stack.
 #pragma once
@@ -12,7 +12,6 @@
 
 #include <cstdint>
 
-#include "common/civil_date.h"
 #include "config/diff.h"
 
 namespace mithnah::config {
@@ -24,7 +23,7 @@ constexpr std::int64_t kUndoCoalesceMs = 2000;
 bool isUndoExcluded(const QString& leafKey);
 
 struct UndoEntry {
-    common::UtcMs at;  ///< time of the last change merged into this entry
+    std::int64_t atMs = 0;  ///< Clock::monotonicMs() at the last change merged into this entry; never a date
     FlatConfig before;
     FlatConfig after;
     QVector<FieldChange> changes() const;
@@ -33,7 +32,7 @@ struct UndoEntry {
 class UndoStack {
 public:
     /// Records a saved change (undoable leaves only). Returns false when nothing was recorded.
-    bool record(const QVector<FieldChange>& changes, common::UtcMs now);
+    bool record(const QVector<FieldChange>& changes, std::int64_t nowMs);
     bool isEmpty() const { return entries_.isEmpty(); }
     int size() const { return entries_.size(); }
     /// Newest last.

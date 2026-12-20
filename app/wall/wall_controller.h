@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -26,12 +27,15 @@
 namespace mithnah::wall {
 
 struct WallControllerOptions {
-    const common::Clock* clock = nullptr;     ///< required
+    const common::Clock* osClock = nullptr;   ///< required: the raw clock, the input of the time source it may have to make
     config::ConfigStore* config = nullptr;    ///< required
     WallData data;
     theme::ThemeController* theme = nullptr;
     appstate::AppState* state = nullptr;
-    time::TimeSource* timeSource = nullptr;   ///< shared; null: the controller makes its own
+    time::TimeSource* timeSource = nullptr;   ///< shared; null: `makeTimeSource` is asked
+    /// Gives the shared source for a zone once its rules can be read, or null (asked again at the next change of the settings); the wall then says that it
+    /// has none. Empty: the controller makes its own, for a wall nobody shares a time with.
+    std::function<time::TimeSource*(const QString& zone)> makeTimeSource;
     /// The earliest instant a real clock can show (a PC older than this has a dead CMOS battery). A floor until build metadata exists;
     /// Phase 7 passes the build time.
     common::UtcMs buildTime = common::UtcMs{1767225600000LL};   // 2026-01-01T00:00:00Z
@@ -79,7 +83,7 @@ private:
     WallControllerOptions options_;
     WallData data_;
     WallContext ctx_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     time::MemoryTimeStore store_;
     std::unique_ptr<time::TimeSource> ownTime_;
     time::TimeSource* time_ = nullptr;

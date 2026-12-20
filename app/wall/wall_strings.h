@@ -34,9 +34,12 @@ QString defaultLocationWarning();         // موقع افتراضي — اضغ�
 QString timeTabName();                   // the name of the settings tab where the clock is confirmed (F3, then this tab; ruling 85)
 QString restoreIncomplete();             // a backup restore was cut off: open the settings and run it again (same wording as settings::restoreIncompleteNotice())
 QString restoreWarning();                // the settings are an older backup or the defaults: check the city and the prayer times
-QString timeZoneWarning();                // the Windows offset disagrees with the mosque's zone
+QString timeZoneWarning();                // Windows' zone is not the mosque's: says F3, then the time tab (ruling 625; it does not say the prayer times are wrong)
 QString noTimeSourceWarning();            // the zone data did not load: reinstall or call support (nothing in the settings can fix it; ruling 105)
-QString clockDateWarning();               // the PC date is older than this program or than a date it already showed; says F3, then the time tab
+QString clockDoubtWarning();              // nobody confirmed the time, and it may be wrong: says F3, then the time tab. Never "the date is old" (UX-D26)
+QString clockUnsetWarning();              // the PC's date is older than this program: set it from the phone, or F3, then the time tab
+QString clockUnsetSentence();             // in the place of the prayer times while the clock is not set
+QString timeUnconfirmed();                // in the place of the countdown while the time is not confirmed
 QString prayersUnavailable();             // no prayer times at this latitude
 QString prayersNoData();                  // the zone / region data could not be read
 QString salawat();

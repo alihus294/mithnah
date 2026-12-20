@@ -29,7 +29,7 @@ struct ShellFixture {
     void start(std::vector<shell::FeatureEntry> features = {}, const std::function<void(const QString&)>& beforeStart = nullptr) {
         shell::RuntimeOptions o;
         o.dataDir = dir.path();
-        o.clock = &clock;
+        o.osClock = &clock;
         o.secrets.pinIterations = 100;
         o.features = std::move(features);
         if (beforeStart) beforeStart(dir.path());

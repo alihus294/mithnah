@@ -1,6 +1,5 @@
 #include "settings/settings_model.h"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -99,22 +98,11 @@ QVector<Choice> imamChoices(const ModelEnv&, const Config& c) {
     return v;
 }
 
-/// The Hijri month a correction would belong to: the one the wall shows now, as for the phone (config/day.h). The time is the wall's; Windows' own
-/// only without a time source, as on the wall.
+/// The Hijri month a correction would belong to: the one the wall shows now, as for the phone (config/day.h).
 std::optional<hijri::HijriDate> baseHijriMonth(const ModelEnv& env, const Config& c) {
-    common::CivilDate date;
-    common::UtcMs now;
-    if (time::TimeSource* source = env.timeSource ? env.timeSource() : nullptr) {
-        const time::TimeReading r = source->read();
-        date = r.wall.date;
-        now = r.utc;
-    } else {
-        const common::ClockReading r = env.clock->read();
-        date = r.wall.date;
-        now = r.utc;
-    }
+    const common::ClockReading now = env.clock->read();
     const bool wall = env.hub && env.hub->services.maghribOn;
-    return config::baseHijriDay(c, date, now, wall ? env.hub->services.maghribOn(date) : std::nullopt);
+    return config::baseHijriDay(c, now.wall.date, now.utc, wall ? env.hub->services.maghribOn(now.wall.date) : std::nullopt);
 }
 
 SettingDef toggleDef(const char* id, Str label, bool config::Features::*member, const char* leaf, Tab tab = Tab::Advanced) {
@@ -318,9 +306,19 @@ Row SettingsModel::rowFromDef(const SettingDef& d, const Config& c) const {
     return r;
 }
 
-common::UtcMs SettingsModel::nowUtc() const {
-    if (time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr) return source->read().utc;
-    return common::UtcMs{QDateTime::currentMSecsSinceEpoch()};
+// «آخر اتصال» (ruling 622). secrets.json keeps the PC's own clock, so the line shows how long ago that was, counted back from the wall's now: right
+// unless Windows was set since that visit. While the clock is not set there is no day to name.
+QString SettingsModel::lastSeenText(std::int64_t lastSeenUtcMs) const {
+    const common::ClockReading now = env_.clock->read();
+    const common::UtcMs seen = common::plusMs(common::UtcMs{lastSeenUtcMs}, common::diffMs(now.utc, env_.osClock->nowUtc()));
+    common::CivilDateTime wall;
+    if (time::TimeSource* source = env_.timeSource ? env_.timeSource() : nullptr) {
+        if (time::trustOf(source->read().warnings) == time::TimeTrust::Unset) return QString();
+        wall = source->zone().wallAt(seen);
+    } else {
+        wall = common::utcFieldsFromUtcMs(common::plusMs(seen, static_cast<std::int64_t>(now.osOffsetSeconds) * 1000));
+    }
+    return str(Str::DeviceLastSeen).arg(formatWall(wall, false));
 }
 
 void SettingsModel::refreshClock() {
@@ -339,6 +337,7 @@ common::Status SettingsModel::acknowledgeClock() {
     if (!source) return fail(codes::kClockUnavailable, "the application has no clock to confirm");
     const common::Status s = source->acknowledgeClock();
     refreshClock();   // the warning (if any) is gone from the next reading
+    if (s.ok() && env_.hub && env_.hub->services.timeConfirmed) env_.hub->services.timeConfirmed();
     return s;
 }
 
@@ -523,7 +522,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
 
     // --- ruling 204: the zone and the Fajr angle, which the other tabs do not show ---
     {
-        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), nowUtc());
+        const QString zone = shell::place::zoneValue(c.zone, shell::place::defaultTzDir(), env_.clock->nowUtc());
         const bool angle = c.method == QLatin1String("JafariWide");
         if (!zone.isEmpty() || angle) header(Str::CalcHeader);
         if (!zone.isEmpty()) info(QStringLiteral("loc.zone"), str(Str::LocZone), zone);
@@ -565,8 +564,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             if (connected.contains(d.id)) {
                 r.value = str(Str::DeviceConnected);
             } else {
-                const common::UtcMs local = common::plusMs(common::UtcMs{d.lastSeenUtcMs}, static_cast<std::int64_t>(env_.clock->osOffsetSeconds()) * 1000);
-                r.value = str(Str::DeviceLastSeen).arg(formatWall(common::utcFieldsFromUtcMs(local), false));
+                r.value = lastSeenText(d.lastSeenUtcMs);
             }
             out.push_back(r);
         }
@@ -755,7 +753,7 @@ common::Status SettingsModel::removeLogo() {
 
 common::Result<QString> SettingsModel::exportConfig(const QString& dir) const {
     if (!unlocked_) return common::Result<QString>::failure(codes::kLocked, "export before the gate opened");
-    const common::CivilDateTime t = env_.clock->osWallFields();
+    const common::CivilDateTime t = env_.osClock->osWallFields();
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     const QString stamp = QStringLiteral("%1%2%3-%4%5%6").arg(t.date.y, 4, 10, QLatin1Char('0')).arg(two(t.date.m)).arg(two(t.date.d)).arg(two(t.hour)).arg(two(t.minute)).arg(two(t.second));
     QJsonObject root;
@@ -920,7 +918,7 @@ common::Result<QString> SettingsModel::exportDiagnostics(const QString& dir) con
     req.configPath = env_.config->configPath();
     req.appVersion = env_.hub->services.appVersion;
     req.appRevision = env_.hub->services.appRevision;
-    const auto r = diagnostics::exportDiagnostics(req, *env_.clock);
+    const auto r = diagnostics::exportDiagnostics(req, *env_.osClock);
     if (!r.ok()) return common::Result<QString>::failure(r.error().code, r.error().message);
     return r.value().folder;
 }

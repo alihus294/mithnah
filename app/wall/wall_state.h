@@ -24,19 +24,23 @@ struct PrayerCell {
 enum class PrayerAvailability {
     Available,
     UnavailableHere,   ///< polar guard / invalid result: the friendly "not available at this latitude" state
-    NoData,            ///< the region or zone data could not be read, or the config cannot be calculated
+    NoData,            ///< the region or zone data could not be read, or the config cannot be calculated; wins over ClockUnset (ruling 624)
+    ClockUnset,        ///< the time is certainly wrong: no times are shown until somebody sets it. Not a fault of the install (the health guard)
 };
 
-/// What the clock row of the wall asks about, most important first (ruling 104): a wrong date or a lost correction (ClockDate) says more about the
-/// prayer times than a zone mismatch does, so it wins when both are raised. NoTimeSource is the broken install of ruling 105.
-enum class TimeWarning { None, ZoneOffset, ClockDate, NoTimeSource };
+/// What the clock row of the wall says: one value for each time::TimeTrust that is not Trusted. A wrong or doubtful clock says more about the prayer
+/// times than a zone mismatch does (ruling 104), so trustOf() puts it first. NoTimeSource is the broken install of ruling 105.
+enum class TimeWarning { None, ZoneOffset, ClockDoubt, ClockUnset, NoTimeSource };
 
-/// The ONE place that orders the time warnings: from the bits of time::TimeReading::warnings to the single warning shown. Anything that shows a
-/// clock warning (the wall, the phone page's clockWarning) calls this instead of testing the bits in its own order:
-///   kTimeWarningCorrectionUnconfirmed | kTimeWarningBeforeLastSeen | kTimeWarningBeforeBuild  ->  ClockDate
-///   kTimeWarningOsOffsetDisagrees                                                              ->  ZoneOffset
+/// The time warning of time::TimeReading::warnings, through time::trustOf() (rulings 549, 624): the order of the bits, and what a bit nobody knows
+/// counts as, are decided there. Anything that shows a clock warning (the wall, the phone page's clockWarning) calls this instead of testing bits.
 /// (NoTimeSource has no bit: it is the controller's own state when no time source could be made.)
 TimeWarning timeWarningFor(unsigned timeWarningBits);
+
+/// The sentence of the warning row; empty for None.
+QString timeWarningText(TimeWarning warning);
+/// The sentence in the place of the prayer times; empty for Available.
+QString prayersMissingText(PrayerAvailability prayers);
 
 struct EventLine {
     bool today = false;      ///< today's event (kind label + title) or the upcoming one (label, days, title, meta)

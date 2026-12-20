@@ -41,11 +41,16 @@ QString timeTabName() { return QStringLiteral("الوقت"); }
 QString restoreIncomplete() { return QStringLiteral("الاستعادة لم تكتمل. أعيدوها من الإعدادات (F3) وسيزول التنبيه بنجاحها"); }
 QString restoreWarning() { return QStringLiteral("قد تكون إعدادات المسجد قديمة أو ناقصة. راجع المدينة وأوقات الصلاة — اضغط F3"); }
 QString timeZoneWarning() {
-    return QStringLiteral("فرق التوقيت في ويندوز لا يطابق منطقة المسجد. أوقات الصلاة قد تكون خاطئة — اضبط المنطقة الزمنية في ويندوز");
+    return QStringLiteral("المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد — راجعها من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
-QString clockDateWarning() {
-    return QStringLiteral("تاريخ الجهاز قديم أو غير صحيح، وأوقات الصلاة قد تكون خاطئة. راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
+QString clockDoubtWarning() {
+    return QStringLiteral("لم يتأكد وقت الجهاز، وقد تكون أوقات الصلاة خاطئة — راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
+QString clockUnsetWarning() {
+    return QStringLiteral("وقت الجهاز غير مضبوط — اضبطه من الجوال أو من F3 ثم «") + timeTabName() + QStringLiteral("»");
+}
+QString clockUnsetSentence() { return QStringLiteral("أوقات الصلاة تظهر بعد ضبط وقت الجهاز"); }
+QString timeUnconfirmed() { return QStringLiteral("الوقت غير مؤكد"); }
 QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت البرنامج أو اتصل بالدعم"); }
 QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّروا الموقع من الإعدادات (F3)"); }
 QString prayersNoData() { return QStringLiteral("تعذّر تحميل بيانات أوقات الصلاة. اتصلوا بالدعم"); }
@@ -71,7 +76,7 @@ QStringList all() {
     out << nextPrayerLabel() << countdownPrefix() + QLatin1Char(' ') + hoursWord() + andWord() + minutesWord() + secondsWord()
         << amSuffix() + pmSuffix() + hijriYearSuffix() + nightOf() + noTime() << eventKindShahadah() << eventKindWiladah() << eventKindEid()
         << eventKindOther() << upcomingEventLabel() << today() << tomorrow() << afterDays(12) << defaultLocationWarning() << restoreWarning() << restoreIncomplete()
-        << timeZoneWarning() << clockDateWarning() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
+        << timeZoneWarning() << clockDoubtWarning() << clockUnsetWarning() << clockUnsetSentence() << timeUnconfirmed() << noTimeSourceWarning() << prayersUnavailable() << prayersNoData() << salawat() << dismissAnnouncement();
     for (int d = 0; d < 7; ++d) out << weekdayName(d);
     for (int m = 1; m <= 12; ++m) out << gregorianMonthName(m);
     out << text::toArabicIndic(QStringLiteral("0123456789:"));

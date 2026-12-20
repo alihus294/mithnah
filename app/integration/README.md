@@ -165,5 +165,5 @@ content, the second one with phones over real sockets) and
 app from a staged folder. The script runs on Windows (ci.yml) and under Wine. Windows-only code paths: `SystemChannel` in `instance_guard.cpp`, `SystemSignals` in
 `launcher_link.cpp`, `executableDir()`.
 
-`ConfigGuard`'s retry timer is single-shot, armed from `retryDueInMs()` (ruling 62). Do not make it a poll: the store counts on the wall
-clock, so a clock set forward would end the wait early (`aClockSetForwardDoesNotShortenTheWait`).
+`ConfigGuard`'s retry timer is single-shot, armed from `retryDueInMs()` (ruling 62). The store counts its waits in real time
+(`Clock::monotonicMs()`), so a clock set forward does not end the wait early (`aClockSetForwardDoesNotShortenTheWait`).

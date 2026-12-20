@@ -100,9 +100,10 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     // question, and the panels under it, open (ruling 146: phone input never does).
     // the one time source, before the wall is built: the wall feature takes it from the host
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
-    time_ = std::make_unique<TimeHub>(host.files, host.clock, host.logger, host.dataDir, buildTime);
+    time_ = std::make_unique<TimeHub>(host.files, host.osClock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
-    host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
+    makeTimeSource(host.config.config().zone);
+    host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
@@ -124,10 +125,12 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
         // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
         // makes a source of its own.
-        wallClock_ = std::make_unique<WallClock>(host.clock, [this] { return timeSource(); });
-        todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
+        todaysDua_ = std::make_unique<library::TodayDuaSource>(host.clock, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
-        library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
+        library->setTodayProvider([this, h]() -> std::optional<events::DeckRef> {
+            if (!todaysDua_ || h->timeTrust() == time::TimeTrust::Unset) return std::nullopt;   // no date, no dua of the day (ruling 682)
+            return todaysDua_->pick();
+        });
     }
 
     if (auto* hub = window->findChild<settings::SettingsHub*>()) {
@@ -136,6 +139,9 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
             if (!controller_) return std::nullopt;
             const auto day = wall::prayerDayFor(h->config.config(), controller_->data(), date).day;
             return day ? std::optional<common::UtcMs>(day->maghrib) : std::nullopt;
+        };
+        hub->services.timeConfirmed = [this] {
+            if (controller_) controller_->tick();
         };
     }
 
@@ -164,6 +170,22 @@ QWidget* Integration::buildWall(QWidget* parent) {
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
     }
     return wall;
+}
+
+// At the start, and again from the wall when the settings change while there is none (the settings named a zone without rules): the phone server could
+// not start without it, so it starts now.
+time::TimeSource* Integration::makeTimeSource(const QString& zone) {
+    shell::FeatureHost* h = host_;
+    if (!h || !time_) return nullptr;
+    if (h->timeSource()) return h->timeSource();
+    h->setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), zone));
+    if (h->timeSource() && painted_) {
+        QTimer::singleShot(0, &h->window, [this, h] {
+            const auto* library = library::LibraryService::find(&h->window);
+            if (library && library->isLoaded() && !quitting_) startPhone(*h);   // not loaded yet: startPhone follows the loading by itself
+        });
+    }
+    return h->timeSource();
 }
 
 void Integration::startPhone(shell::FeatureHost& host) {

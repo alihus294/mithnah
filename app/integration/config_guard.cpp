@@ -6,7 +6,7 @@ namespace mithnah::integration {
 
 namespace {
 constexpr int kMinRetryMs = 50;        // "due now" must not become a busy loop
-constexpr int kMaxRetryMs = 60000;     // the store's own longest wait; a clock that jumped must not make it longer
+constexpr int kMaxRetryMs = 60000;     // the store's own longest wait
 constexpr int kSaveAgainMs = 60000;
 }  // namespace
 

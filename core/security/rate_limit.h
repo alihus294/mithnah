@@ -7,7 +7,8 @@
 // instant is pulled back to "now", so the failure keeps counting for a full window from the moment the rollback is seen. That
 // never shortens a lockout, and never stretches it to "until the clock catches up" (which after a CMOS reset could be years).
 // A clock moved FORWARD does shorten it: nothing behind a wall clock can tell that from real time passing (accepted: whoever can
-// change the Windows clock is already at the unlocked PC).
+// change the Windows clock is already at the unlocked PC). The app's corrected time is never "now" here: confirming a phone's time at the wall
+// needs no PIN (ruling 621).
 #pragma once
 
 #include <QVector>

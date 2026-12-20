@@ -17,6 +17,7 @@ const Entry kTable[] = {
     {Str::No, "لا، رجوع"},
     {Str::NearLine, "قرب: %1، %2 كم"},
     {Str::TimesToday, "أوقات الصلاة اليوم"},
+    {Str::ClockUnset, "أوقات الصلاة تظهر بعد ضبط وقت الجهاز"},   // the wall's own sentence (wall::strings::clockUnsetSentence)
     {Str::Fajr, "الفجر"},
     {Str::Dhuhr, "الظهر"},
     {Str::Asr, "العصر"},

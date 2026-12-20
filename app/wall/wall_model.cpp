@@ -68,6 +68,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.restoreWarning = ctx.restoreWarning;
     s.restoreIncomplete = ctx.restoreIncomplete;
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
+    // nobody confirmed this time (or it is another zone's): the times stay, but nothing is counted down to them and no cell is pointed at
+    const bool unsure = s.timeWarning == TimeWarning::ZoneOffset || s.timeWarning == TimeWarning::ClockDoubt || s.timeWarning == TimeWarning::ClockUnset;
     s.gregorian = gregorianText(now.wall.date);
     s.bannerEnabled = cfg.features.announcementBanner;
     s.announcement = cfg.announcementText;
@@ -118,8 +120,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             const QString key = QLatin1String(nextKey(next->name));
             s.nextName = strings::prayerName(key);
             s.nextTime = timeText(next->at);
-            s.countdown = strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);
-            for (PrayerCell& c : s.cells) c.next = c.key == key;   // tomorrow's fajr highlights the fajr cell, as the old row did
+            s.countdown = unsure ? strings::timeUnconfirmed() : strings::countdownPrefix() + QLatin1Char(' ') + countdownText(next->at.ms - now.utc.ms);
+            for (PrayerCell& c : s.cells) c.next = !unsure && c.key == key;   // tomorrow's fajr highlights the fajr cell, as the old row did
         }
         s.prayers = PrayerAvailability::Available;
     }
@@ -159,6 +161,26 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
             }
         }
     }
+    // ---- the clock is not set: nothing that was worked out from it is shown, and a wrong date does not dress the wall (ruling 624) ----
+    if (s.timeWarning == TimeWarning::ClockUnset) {
+        if (s.prayers != PrayerAvailability::NoData) s.prayers = PrayerAvailability::ClockUnset;
+        s.cells.clear();
+        s.hasNext = false;
+        s.nextName.clear();
+        s.nextTime.clear();
+        s.countdown.clear();
+        s.nextAtMs = 0;
+        s.clockTime = strings::noTime();
+        s.clockSuffix.clear();
+        s.hijri.clear();
+        s.gregorian.clear();
+        s.hasEvent = false;
+        s.event = EventLine();
+        todays.clear();
+        out.schedule = tracker::PrayerSchedule();   // the tracker chooses no prayer by a time nobody has (ruling 682)
+        out.schedule.timeUnset = true;
+        out.maghribToday.reset();
+    }
     const events::OccasionOverride ov = events::parseOccasionOverride(cfg.occasionOverride.toStdString());
     s.autoOccasion = mapOccasion(events::occasionFor(todays, events::OccasionOverride::Auto));
     s.occasion = mapOccasion(events::occasionFor(todays, ov));
@@ -166,7 +188,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     // ---- the next instant at which anything shown can differ ----
     qint64 delay = common::kMsPerMinute - (static_cast<qint64>(now.wall.second) * 1000 + now.wall.millisecond);   // the clock's next minute
     if (delay <= 0) delay = common::kMsPerMinute;
-    if (s.hasNext) delay = std::min<qint64>(delay, countdownNextChangeMs(s.nextAtMs - now.utc.ms));
+    if (s.hasNext && !unsure) delay = std::min<qint64>(delay, countdownNextChangeMs(s.nextAtMs - now.utc.ms));
     if (cfg.features.maghribPivot && out.maghribToday && now.utc < *out.maghribToday) delay = std::min<qint64>(delay, common::diffMs(*out.maghribToday, now.utc));
     if (cfg.features.maghribPivot && todayDay && now.utc < todayDay->fajr) delay = std::min<qint64>(delay, common::diffMs(todayDay->fajr, now.utc));   // "ليلة" ends
     if (todays.size() > 1) delay = std::min<qint64>(delay, kEventRotationMs - common::floorMod(now.utc.ms, kEventRotationMs));

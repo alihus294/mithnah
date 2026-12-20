@@ -2,6 +2,8 @@
 
 #include <QPainter>
 
+#include <utility>
+
 #include "common/civil_date.h"
 #include "hijri/hijri_calendar.h"
 #include "time/time_source.h"
@@ -68,14 +70,14 @@ QVector<Scene> extraScenes() {
     }
     {   // the settings were restored from a backup (or the defaults): all three warning rows at once, the hardest case at 720p
         config::Config cfg = config::defaultConfig();   // factory location: default-location warning
-        Scene s = scene(QStringLiteral("restored"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeBuild);
+        Scene s = scene(QStringLiteral("restored"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeLastSeen);
         s.state.restoreWarning = true;
         s.logo = true;
         out.push_back(s);
     }
     {   // ruling 110: a restore was cut off. One row, "run it again"; the older-backup warning is on too and must give way to it
         config::Config cfg = config::defaultConfig();
-        Scene s = scene(QStringLiteral("restore-incomplete"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeBuild);
+        Scene s = scene(QStringLiteral("restore-incomplete"), cfg, baghdadUtc(2027, 1, 23, 9, 15, 5), time::kTimeWarningBeforeLastSeen);
         s.state.restoreWarning = true;
         s.state.restoreIncomplete = true;
         s.logo = true;
@@ -88,6 +90,17 @@ QVector<Scene> extraScenes() {
         s.goldenSize = QSize(1366, 768);
         out.push_back(s);
     }
+    // Phase 2: what the wall says when the time cannot be trusted, each at the three sizes (ruling 628). A state that is not the one a name says
+    // is caught by test_wall_model (the table of the bits).
+    const std::pair<const char*, unsigned> clocks[] = {{"clock-unset", time::kTimeWarningBeforeBuild},
+                                                       {"clock-doubt", time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen},
+                                                       {"zone-only", time::kTimeWarningOsOffsetDisagrees}};
+    for (const auto& [name, bits] : clocks)
+        for (const QSize& size : goldenSizes()) {
+            Scene s = scene(QString::fromLatin1(name), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), bits);
+            s.goldenSize = size;
+            out.push_back(s);
+        }
     return out;
 }
 

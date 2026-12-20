@@ -97,6 +97,8 @@ struct SettingsServices {
     std::function<QSet<QString>()> connectedDevices;
     /// The maghrib of a civil date as the wall shows it (wall::prayerDayFor), for the Hijri month a correction belongs to; none without a wall.
     std::function<std::optional<common::UtcMs>(const common::CivilDate&)> maghribOn;
+    /// The time was confirmed here: the wall shows it now, not at its next minute. None without a wall.
+    std::function<void()> timeConfirmed;
 };
 
 }  // namespace mithnah::settings

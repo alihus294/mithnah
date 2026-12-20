@@ -72,7 +72,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
       host_(host),
       hub_(hub),
       gate_(&host.secrets),
-      model_(ModelEnv{&host.config, &host.secrets, &host.clock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
+      model_(ModelEnv{&host.config, &host.secrets, &host.clock, &host.osClock, hub, host.dataDir, [&host] { return host.timeSource(); }, library::LibraryService::find(&host.window)}),
       panel_(new PinEntryPanel(&host.theme, this)) {
     keys_ = helpKeys();
 

@@ -3,7 +3,7 @@
 namespace mithnah::wall {
 
 WallController::WallController(WallControllerOptions options, QObject* parent)
-    : QObject(parent), options_(std::move(options)), data_(std::move(options_.data)), clock_(*options_.clock) {
+    : QObject(parent), options_(std::move(options)), data_(std::move(options_.data)), osClock_(*options_.osClock) {
     ctx_.config = options_.config->config();
     ctx_.data = &data_;
     timer_.setSingleShot(true);
@@ -42,8 +42,10 @@ void WallController::applyZone() {
     if (!zone.ok()) return;   // keep the previous zone (or the OS clock's own fields)
     if (time_) {
         time_->setZone(std::move(zone.value()));
+    } else if (options_.makeTimeSource) {
+        time_ = options_.makeTimeSource(name);   // one source for the wall and for everybody who asks how far its time can be trusted
     } else {
-        ownTime_ = std::make_unique<time::TimeSource>(clock_, std::move(zone.value()), options_.buildTime, store_);
+        ownTime_ = std::make_unique<time::TimeSource>(osClock_, std::move(zone.value()), options_.buildTime, store_);
         time_ = ownTime_.get();
     }
 }
@@ -58,7 +60,7 @@ Moment WallController::moment() {
         m.warnings = r.warnings;
         ctx_.zone = &time_->zone();
     } else {
-        const common::ClockReading r = clock_.read();
+        const common::ClockReading r = osClock_.read();
         m.utc = r.utc;
         m.wall = r.wall;
         m.offsetSeconds = r.osOffsetSeconds;

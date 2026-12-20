@@ -217,7 +217,7 @@ void PhoneRemote::showLocationProposal() {
         sources.cities = hub->cityIndex();
         sources.regions = hub->regions();
     }
-    const place_confirm::Card card = place_confirm::buildCard(point, sources, h.config.config(), d_.time->read().utc);
+    const place_confirm::Card card = place_confirm::buildCard(point, sources, h.config.config(), h.clock.nowUtc(), h.timeTrust());
     confirmId_ = p->id;
     if (confirm_) {
         confirm_->setCard(card, place_confirm::DefaultFocus::No);   // a newer proposal replaced the one on screen
@@ -255,19 +255,6 @@ void PhoneRemote::tellAboutEviction(const QString& deviceName) {
     t.hint = strings::evictedHint();
     t.durationMs = 20000;
     d_.host->toasts().post(t);
-}
-
-// --- WallClock ------------------------------------------------------------------------------------------------------------------------
-
-common::ClockReading WallClock::read() const {
-    time::TimeSource* s = source_();
-    if (!s) return os_.read();
-    const time::TimeReading r = s->read();
-    common::ClockReading out;
-    out.utc = r.utc;
-    out.wall = r.wall;
-    out.osOffsetSeconds = r.zoneOffsetSeconds;
-    return out;
 }
 
 }  // namespace mithnah::integration

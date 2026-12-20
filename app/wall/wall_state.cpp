@@ -1,14 +1,39 @@
 #include "wall/wall_state.h"
 
 #include "time/time_source.h"
+#include "wall/wall_strings.h"
 
 namespace mithnah::wall {
 
 TimeWarning timeWarningFor(unsigned bits) {
-    // the order of this table IS the rule (ruling 104)
-    if (bits & (time::kTimeWarningCorrectionUnconfirmed | time::kTimeWarningBeforeLastSeen | time::kTimeWarningBeforeBuild)) return TimeWarning::ClockDate;
-    if (bits & time::kTimeWarningOsOffsetDisagrees) return TimeWarning::ZoneOffset;
-    return TimeWarning::None;
+    switch (time::trustOf(bits)) {
+        case time::TimeTrust::Trusted: return TimeWarning::None;
+        case time::TimeTrust::Zone: return TimeWarning::ZoneOffset;
+        case time::TimeTrust::Unset: return TimeWarning::ClockUnset;
+        case time::TimeTrust::Doubt: break;
+    }
+    return TimeWarning::ClockDoubt;
+}
+
+QString timeWarningText(TimeWarning w) {
+    switch (w) {
+        case TimeWarning::ZoneOffset: return strings::timeZoneWarning();
+        case TimeWarning::ClockDoubt: return strings::clockDoubtWarning();
+        case TimeWarning::ClockUnset: return strings::clockUnsetWarning();
+        case TimeWarning::NoTimeSource: return strings::noTimeSourceWarning();
+        case TimeWarning::None: break;
+    }
+    return QString();
+}
+
+QString prayersMissingText(PrayerAvailability a) {
+    switch (a) {
+        case PrayerAvailability::UnavailableHere: return strings::prayersUnavailable();
+        case PrayerAvailability::NoData: return strings::prayersNoData();
+        case PrayerAvailability::ClockUnset: return strings::clockUnsetSentence();
+        case PrayerAvailability::Available: break;
+    }
+    return QString();
 }
 
 unsigned changedGroups(const WallState& a, const WallState& b) {

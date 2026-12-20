@@ -56,7 +56,7 @@ private slots:
         QVERIFY(!fonts::readingFontLoaded());
         shell::RuntimeOptions o;
         o.dataDir = f.dir.path();
-        o.clock = &f.clock;
+        o.osClock = &f.clock;
         f.rt = std::make_unique<shell::AppRuntime>(std::move(o));
         f.rt->start();
         QVERIFY2(fonts::uiFontLoaded(), "the UI font is loaded before the window is shown");
@@ -117,7 +117,7 @@ private slots:
         QStringList order;
         shell::RuntimeOptions o;
         o.dataDir = f.dir.path();
-        o.clock = &f.clock;
+        o.osClock = &f.clock;
         o.features = {{"test", &registerTestFeature}};
         g_featureCalls = 0;
         o.onConfigLoaded = [&](AppRuntime& rt) {
@@ -270,7 +270,7 @@ private slots:
         ShellFixture f;
         shell::RuntimeOptions o;
         o.dataDir = f.dir.path();
-        o.clock = &f.clock;
+        o.osClock = &f.clock;
         f.rt = std::make_unique<shell::AppRuntime>(std::move(o));
         f.rt->start();
         f.win().setExitFunction([](int) {});

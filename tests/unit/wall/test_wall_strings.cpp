@@ -50,9 +50,21 @@ private slots:
 
     /// Ruling 85: the clock warning says where to go (F3, then the time tab by its name); the restore warning says F3 too.
     void theWarningsSayWhereToGo() {
-        const QString clock = wall::strings::clockDateWarning();
-        QVERIFY(clock.contains(QLatin1String("F3")));
-        QVERIFY(clock.contains(wall::strings::timeTabName()));
+        for (const QString& clock : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) {
+            QVERIFY2(clock.endsWith(QStringLiteral("من F3 ثم «") + wall::strings::timeTabName() + QStringLiteral("»")), qPrintable(clock));
+            QVERIFY2(clock.size() <= 82, qPrintable(clock));   // the longest sentence this row has had
+            QVERIFY(wall::strings::all().contains(clock));
+        }
+        QVERIFY(wall::strings::all().contains(wall::strings::clockUnsetSentence()));
+        // ruling 684: one word for one thing, «وقت الجهاز»; «ساعة» is only the clock itself (its battery)
+        for (const QString& s : {wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning(), wall::strings::clockUnsetSentence()}) {
+            QVERIFY2(s.contains(QStringLiteral("وقت الجهاز")), qPrintable(s));
+            QVERIFY2(!s.contains(QStringLiteral("ساعة")), qPrintable(s));
+        }
+        QVERIFY(wall::strings::all().contains(wall::strings::timeUnconfirmed()));
+        // UX-D26: a time nobody confirmed (a lost or damaged time file) is never called an old date: the date may be right
+        QVERIFY(!wall::strings::clockDoubtWarning().contains(QStringLiteral("تاريخ")));
+        QVERIFY(!wall::strings::timeZoneWarning().contains(QStringLiteral("خاطئ")));   // ruling 625
         QVERIFY(wall::strings::restoreWarning().contains(QLatin1String("F3")));
         QVERIFY(wall::strings::all().contains(wall::strings::noTimeSourceWarning()));   // reinstall or call support: no F3, the settings cannot fix it
         QVERIFY(!wall::strings::noTimeSourceWarning().contains(QLatin1String("F3")));

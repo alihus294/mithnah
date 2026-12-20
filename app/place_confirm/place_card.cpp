@@ -38,7 +38,7 @@ QString clockWords(int hour, int minute, bool twelve) {
 }  // namespace
 
 // The times are computed here with the same service the wall uses, so a wrong point shows as wrong times before it is saved.
-Card buildCard(const PointInput& point, const Sources& sources, const config::Config& c, common::UtcMs now) {
+Card buildCard(const PointInput& point, const Sources& sources, const config::Config& c, common::UtcMs now, time::TimeTrust trust) {
     Card card;
     card.name = point.name;
     if (point.showNear) card.coordinates = shell::place::coordinatesText(point.lat, point.lng);
@@ -53,6 +53,10 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
     if (method == "Auto" && !sources.regions) return card;
     auto zone = time::loadZone(tzDir, zoneId);
     if (!zone.ok()) return card;
+    if (trust == time::TimeTrust::Unset) {   // a date from before this build gives the times of another year's day
+        card.clockUnset = true;
+        return card;
+    }
     prayer::DayRequest r = config::prayerRequestFor(c, zone.value().wallAt(now).date);   // the wall's own, for the point on the card
     r.latitude = point.lat;
     r.longitude = point.lng;
@@ -89,10 +93,14 @@ int paintCard(QPainter* p, const kit::Look& look, const QRect& rect, const Card&
         kit::drawLine(p, QRect(inner.left(), y, inner.width(), h), card.nearLine, kit::style(look, 34, look.pal.accentBright, Qt::AlignHCenter));
         y += h;
     }
-    if (card.times.isEmpty()) return y;
+    if (card.times.isEmpty() && !card.clockUnset) return y;
     y += look.px(8);
     // ruling 203: the times are 40 design px (about 29 px on a 720p screen), names in the normal text colour
     const int th = look.px(48);   // tight rows: the pitch of a line allows for tall marks that none of these words has
+    if (card.clockUnset) {
+        kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::ClockUnset), kit::style(look, 34, look.pal.textPrimary, Qt::AlignHCenter));
+        return y + th;
+    }
     kit::drawLine(p, QRect(inner.left(), y, inner.width(), th), str(Str::TimesToday), kit::style(look, 34, look.pal.textMuted, Qt::AlignHCenter));
     y += th + look.px(8);
     const int cellW = inner.width() / card.times.size();

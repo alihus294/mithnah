@@ -53,6 +53,8 @@ public:
     /// Opens the tracker (first step) or, when already open, keeps the step. Always clears display-only. `prayer` applies the preset
     /// (name and rakahs); `rakahs` then applies as setRakahs does. Invalid rakahs are ignored.
     bool open(std::optional<Prayer> prayer = std::nullopt, std::optional<int> rakahs = std::nullopt);
+    /// Opens as open() does, but from closed with no prayer chosen: the wall has no time to choose one by (ruling 682). The rakahs stay.
+    bool openUnchosen(std::optional<int> rakahs = std::nullopt);
     /// Closes: back to the first step and tracking mode. The last prayer and rakahs stay for the next open.
     bool close();
 

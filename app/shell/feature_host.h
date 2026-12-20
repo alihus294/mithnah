@@ -27,13 +27,14 @@ namespace mithnah::shell {
 
 class FeatureHost {
 public:
-    FeatureHost(const common::Clock& clock_, storage::DurableFiles& files_, log::Logger& logger_, config::ConfigStore& config_,
+    FeatureHost(const common::Clock& clock_, const common::Clock& osClock_, storage::DurableFiles& files_, log::Logger& logger_, config::ConfigStore& config_,
                 security::SecretsStore& secrets_, session::SessionStore& session_, appstate::AppState& state_,
                 ForwardingPaginator& paginator_, theme::ThemeController& theme_, MainWindow& window_, QString dataDir_)
-        : clock(clock_), files(files_), logger(logger_), config(config_), secrets(secrets_), session(session_), state(state_),
+        : clock(clock_), osClock(osClock_), files(files_), logger(logger_), config(config_), secrets(secrets_), session(session_), state(state_),
           paginator(paginator_), theme(theme_), window(window_), dataDir(std::move(dataDir_)) {}
 
-    const common::Clock& clock;
+    const common::Clock& clock;     ///< now, as the wall shows it (shell/wall_clock.h): what anything that asks for the time takes
+    const common::Clock& osClock;   ///< the raw clock of this PC: what the time source reads, and the stamps nobody reads off the wall
     storage::DurableFiles& files;
     log::Logger& logger;
     config::ConfigStore& config;
@@ -59,6 +60,12 @@ public:
     /// The integration installs it before the wall is built; until then the wall makes its own, as it always did (null).
     void setTimeSource(time::TimeSource* source) { timeSource_ = source; }
     time::TimeSource* timeSource() const { return timeSource_; }
+    /// Makes the one time source for a zone, or gives null when its rules cannot be read. Set by the integration, so that a wall that starts without
+    /// zone rules and gets them later shares its source with everybody else. Empty: nobody shares, and the wall makes its own.
+    void setTimeSourceMaker(std::function<time::TimeSource*(const QString& zone)> maker) { timeSourceMaker_ = std::move(maker); }
+    const std::function<time::TimeSource*(const QString& zone)>& timeSourceMaker() const { return timeSourceMaker_; }
+    /// How far `clock` can be trusted at this moment. Without a time source there is nothing to compare with, and the wall says that in its own way.
+    time::TimeTrust timeTrust() const { return timeSource_ ? time::trustOf(timeSource_->read().warnings) : time::TimeTrust::Trusted; }
     /// The earliest instant a real clock can show; the default is a floor until the integration passes the build's commit time.
     void setBuildTime(common::UtcMs buildTime) { buildTime_ = buildTime; }
     common::UtcMs buildTime() const { return buildTime_; }
@@ -77,6 +84,7 @@ public:
 private:
     std::function<QWidget*(QWidget*)> wallFactory_;
     time::TimeSource* timeSource_ = nullptr;
+    std::function<time::TimeSource*(const QString& zone)> timeSourceMaker_;
     common::UtcMs buildTime_{1767225600000LL};   // 2026-01-01T00:00:00Z
     std::vector<HelpKeySource> helpSources_;
 };
