@@ -184,8 +184,9 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         f.win().resize(size);
-        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
-        QVERIFY(f.cfg().update([](config::Config& c) {
+        // the text size through the config: every saved change sets the theme's size from it, so a size given to the theme alone is gone with this save
+        QVERIFY(f.cfg().update([&](config::Config& c) {
+            c.textSize = QString::fromLatin1(textSizeName);
             c.features.announcementBanner = true;
             c.announcementText = QStringLiteral("الإعلان الأول");
         }).ok());
