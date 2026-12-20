@@ -2,7 +2,7 @@
  Cold / warm start measurement and the ruling-1 / ruling-3 gates (Phase 2 ruling 8, work order F-A; PHASE4-6-ORDERS ruling 1 + 15, work order 6C;
  PHASE7-RULINGS-1 ruling 3, wave 1b).
  Windows PowerShell 5.1 compatible (CI: shell: powershell, as admin).
- Usage: powershell -File coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -ControlExe ci-control\splash_control.exe [-Runs 5] [-SplashRuns 10] [-RequireSplash]
+ Usage: powershell -File coldstart.ps1 -AppDir stage\app -OutDir out-ci\coldstart -ControlExe ci-control\splash_control.exe [-Runs 5] [-SplashRuns 20] [-RequireSplash]
                                         [-RequireLauncherPhases]
         powershell -File coldstart.ps1 -Gate -OutDir out-ci\coldstart          (re-evaluate an existing coldstart.json)
  Measures process creation -> first paint (outside the app, like footprint.ps1) of the staged mithnah.exe in four legs, -Runs cold runs each
@@ -48,16 +48,20 @@
                 measured also fail (without it a mix of complete and incomplete pairs is still a fail). window_created_ms is reported (entry -> window, window ->
                 paint, launcher and control), not gated. Ruling 41: if the cold differential exceeds the limit, the per-phase split goes to the director.
    gate_splash_warm (ruling 39) WARM launcher splash (process creation -> first paint, hook value): the SLOWEST warm run <= -WarmSplashGateMs (100 ms). No purge needed.
-   gate_splash  (ruling 40) the differential is an ALARM, not a precision gate: -SplashRuns (10) cold PAIRS of launcher and control, alternating order, EVERY pair
+   gate_splash  (ruling 40) the differential is an ALARM, not a precision gate: -SplashRuns (20) cold PAIRS of launcher and control, alternating order, EVERY pair
                 printed; it fails only when the MEDIAN of the per-pair differences (launcher - control; the lower middle value for an even count, as everywhere in this script) exceeds -SplashMedianAlarmMs (1000 ms). The 300 ms
                 per-pair limit of ruling 3 is withdrawn. A control that is missing or never painted still fails (no differential, no alarm). The ABSOLUTE cold
                 splash figures (launcher and control) are REPORTED, not gated.
- RULING 72 (noisy runners) for BOTH cold differentials (gate_phase and gate_splash): a runner is NOISY when the control's cold median entry-to-first-paint is above
- -NoisyControlMs (1000 ms; exactly 1000 is quiet). Quiet: a median over the limit fails (unchanged). Noisy: it fails only when the launcher is also slower in at least
- -NoisySlowerPairs (8) of the 10 pairs; otherwise the state is "inconclusive": a ::warning::, all pairs printed, exit 0, and "conclusive": false in coldstart.json (the
- final SHA needs a conclusive pass: state "pass", which on a noisy runner means a median at or below the limit). Warm limits, size and imports stay absolute.
- Splash states: pass | fail | inconclusive | cold_not_achieved | not_measured (| not_set for the size cap).
-   not_measured   no splash window was seen at all (a warning; -RequireSplash turns it into a fail), or for gate_phase the launcher wrote no phases.
+ RULING 72, AS AMENDED BY RULINGS 575/576 (noisy runners) for BOTH cold differentials (gate_phase and gate_splash): a runner is NOISY when the control's cold median
+ entry-to-first-paint is above -NoisyControlMs (1000 ms; exactly 1000 is quiet). Quiet: a median over the limit fails (unchanged). Noisy: it fails only when the launcher is
+ also slower in at least ceil(-NoisySlowerPairs x pairs / -NoisySlowerOf) pairs (8 of 10, so 16 of 20); otherwise, and for a median within the limit, the state is
+ "not_measured" (a ::warning::, all pairs printed, exit 0): a disturbed machine measures nothing about the launcher, so a noisy "pass" no longer exists.
+ Warm limits and the cold app limit are absolute on every runner but read the same noise state: over the limit on a noisy runner is "over_limit_noisy" (below).
+ Splash states: pass | fail | over_limit_noisy | cold_not_achieved | not_measured (| not_set for the size cap).
+   not_measured   no splash window was seen at all (a warning; -RequireSplash turns it into a fail), or for gate_phase the launcher wrote no phases, or the runner is noisy
+                  (a differential then proves nothing: see RULING 72 above).
+   over_limit_noisy   an ABSOLUTE value (cold app, warm app, warm splash, warm launcher phase) is over its limit while the control says the runner is noisy: not a pass, not a
+                  fail, and the one NOT MEASURED that may hide a real slowdown (ruling 576), so it is printed and stored apart.
    fail           a launcher or control run never painted; the control is missing (-ControlExe absent); a limit is exceeded. Over-limit fails WITHOUT purge
                   proof (a launch that was not cold cannot be slower than a true cold one).
    cold_not_achieved   nothing is over a limit but the purge was not proven for the cold runs involved: numbers reported, neither pass nor fail.
@@ -74,6 +78,17 @@
  Measuring always exits 0 after writing coldstart.json; -Gate exits 1 only when some gate state is fail, prints every state, and emits ::warning::
  for cold_not_achieved and not_measured (never the word PASS for them). The CI step runs LAST in the windows job, so none of the other evidence is skipped.
  Platform access (memory lists, Defender, process launch) lives in coldstart-win.ps1; -StubScript replaces it for tools/ci/test/coldstart.tests.ps1.
+ START-GATE RULE OF 1.0.3 (rulings 574-580; plan: the control decides whether a result MEASURES the product):
+   RUNNER STATE comes only from the control's cold median (-NoisyControlMs, ruling 72's own 1000 ms line), never from the launcher or app numbers. The purge proof is a
+   separate condition: it matters only for the cold gates, and only when nothing is over a limit (an over-limit differential still fails without purge proof).
+   ABSOLUTE gates (cold app, warm app, warm splash, warm launcher entry to paint): within the limit = pass on any runner (an upper bound for that VM); over the limit =
+   fail on a quiet runner and "over_limit_noisy" on a noisy one (its own state: it may be a real slowdown; not a pass, not a fail). Statistic and limit unchanged.
+   DIFFERENTIAL gates (cold phase, splash alarm), -SplashRuns (20) cold pairs: over the limit = fail on a quiet runner; on a noisy runner fail only when the launcher is
+   slower in at least ceil(NoisySlowerPairs x pairs / NoisySlowerOf) pairs (8 of 10 = ruling 72's share, so 16 of 20), else not_measured. Within the limit: pass only on
+   a quiet runner with the purge proven; noisy = not_measured (a noisy "pass" proves nothing), purge not proven = cold_not_achieved.
+   A VERDICT FILE (start-gates-verdict.json, next to coldstart.json) records every gate state, the runner state, the pair count and the SHA/run/attempt of the job;
+   "measured" is true only when every gate is pass or fail. -RequireMeasured makes anything else exit 1; without it the result stays green with a warning.
+   Quiet-runner failures are never remeasured by this script.
 #>
 param(
   [string]$AppDir = 'stage\app',
@@ -87,13 +102,15 @@ param(
   [int]$WarmSplashGateMs = 100,
   [int]$NoisyControlMs = 1000,
   [int]$NoisySlowerPairs = 8,
+  [int]$NoisySlowerOf = 10,
   [int64]$LauncherSizeBaselineBytes = 460800,
   [double]$LauncherSizeGrowth = 1.25,
-  [int]$SplashRuns = 10,
+  [int]$SplashRuns = 20,
   [string]$StageDir = '',
   [string]$ControlExe = '',
   [switch]$RequireSplash,
   [switch]$RequireLauncherPhases,
+  [switch]$RequireMeasured,
   [double]$MinColdOverWarmRatio = 1.25,
   [int]$MinColdOverWarmMs = 150,
   [int]$SettleMs = 300,
@@ -150,7 +167,7 @@ function Get-LegEval($Leg, [double]$Ratio, [int]$MinDiff) {
 }
 
 # COLD app first paint (ruling 1): median over the runs of every proven uncapped leg <= Limit; the max is reported only.
-function Get-ColdGate($Legs, [int]$Limit, [double]$Ratio, [int]$MinDiff) {
+function Get-ColdGate($Legs, [int]$Limit, [double]$Ratio, [int]$MinDiff, [bool]$Noisy = $false) {
   $eval = [ordered]@{}
   $unpainted = @(); $gated = @(); $medians = @(); $maxes = @()
   foreach ($name in $UncappedLegs) {
@@ -164,15 +181,16 @@ function Get-ColdGate($Legs, [int]$Limit, [double]$Ratio, [int]$MinDiff) {
   if ($unpainted.Count) { $state = 'fail' }
   elseif ($gated.Count -eq 0) { $state = 'cold_not_achieved' }
   elseif ($null -ne $worstMedian -and $worstMedian -le $Limit) { $state = 'pass' }
+  elseif ($Noisy -and $null -ne $worstMedian) { $state = 'over_limit_noisy' }   # ruling 576: over the limit on a runner whose own control is disturbed
   else { $state = 'fail' }
-  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit
+  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; noisy_runner = $Noisy
     metric = 'uncapped cold first paint, process creation to first paint: MEDIAN of the runs, worst over the uncapped legs whose purge is proven (the max is reported, not gated)'
     gated_legs = $gated; unpainted_legs = $unpainted; uncapped_cold_median_ms = $worstMedian; uncapped_cold_max_ms = $maxAll; legs = $eval
     criteria = [ordered]@{ min_cold_over_warm_ratio = $Ratio; min_cold_over_warm_ms = $MinDiff } }
 }
 
 # WARM app first paint (ruling 1): the warm controls of every uncapped leg, median per leg, worst leg <= Limit. No purge involved.
-function Get-WarmGate($Legs, [int]$Limit) {
+function Get-WarmGate($Legs, [int]$Limit, [bool]$Noisy = $false) {
   $perLeg = [ordered]@{}
   $worst = $null; $missing = @()
   foreach ($name in $UncappedLegs) {
@@ -181,8 +199,8 @@ function Get-WarmGate($Legs, [int]$Limit) {
     if ($null -eq $m) { $missing += $name } elseif ($null -eq $worst -or $m -gt $worst) { $worst = $m }
   }
   $state = 'pass'
-  if ($missing.Count -or $null -eq $worst) { $state = 'fail' } elseif ($worst -gt $Limit) { $state = 'fail' }
-  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit
+  if ($missing.Count -or $null -eq $worst) { $state = 'fail' } elseif ($worst -gt $Limit) { $state = $(if ($Noisy) { 'over_limit_noisy' } else { 'fail' }) }
+  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; noisy_runner = $Noisy
     metric = 'uncapped WARM first paint, median of the warm controls per leg, worst leg'
     warm_median_ms_per_leg = $perLeg; worst_warm_median_ms = $worst; legs_without_a_reading = $missing }
 }
@@ -234,8 +252,8 @@ function Get-LauncherGate($Static, [int64]$Baseline, [double]$Growth, $Allow, [b
 
 # Ruling 72: a NOISY runner is one where the control program itself (the smallest possible program) takes more than $NoisyControlMs ms cold, wWinMain entry to first
 # paint (its splash_painted_ms - main_entry_ms; when the control wrote no phases, process start to first paint). There the two cold differentials (the phase gate
-# of ruling 55 and the alarm of ruling 40) fail only when the median is over the limit AND the launcher is slower in at least $NoisySlowerPairs of the pairs;
-# a median over the limit with fewer slower pairs is "inconclusive" (a warning, all pairs printed, exit 0, state "inconclusive" in coldstart.json).
+# of ruling 55 and the alarm of ruling 40) fail only when the median is over the limit AND the launcher is slower in at least Get-SlowerNeeded pairs (8 of 10, 16 of 20);
+# otherwise they are "not_measured" (a warning, all pairs printed, exit 0). Rulings 575/576 replaced the "inconclusive" state and the noisy "pass".
 function Get-NoisyRunner($Splash) {
   $cs = @(); $abs = @()
   foreach ($pr in @($Splash.pairs)) {
@@ -245,7 +263,14 @@ function Get-NoisyRunner($Splash) {
     }
   }
   if ($cs.Count) { $m = Get-Median $cs; $basis = 'entry to first paint' } else { $m = Get-Median $abs; $basis = 'process start to first paint' }
-  return [ordered]@{ noisy = ($null -ne $m -and $m -gt $NoisyControlMs); control_cold_median_ms = $m; basis = $basis; floor_ms = $NoisyControlMs; min_slower_pairs = $NoisySlowerPairs }
+  # no control reading at all = "unknown", which is NOT noisy: nothing then softens a fail (a missing control fails the differentials by itself)
+  $st = 'unknown'; if ($null -ne $m) { $st = if ($m -gt $NoisyControlMs) { 'noisy' } else { 'quiet' } }
+  return [ordered]@{ noisy = ($st -eq 'noisy'); state = $st; control_cold_median_ms = $m; basis = $basis; floor_ms = $NoisyControlMs; min_slower_pairs = $NoisySlowerPairs }
+}
+# Ruling 575 (Q8): ruling 72's share of slower pairs (8 of 10) follows the pair count: ceil(NoisySlowerPairs * N / NoisySlowerOf), integer arithmetic (16 of 20; 8 of 10).
+function Get-SlowerNeeded([int]$N) {
+  if ($N -lt 1) { return 1 }
+  return [int][math]::Floor(($NoisySlowerPairs * $N + $NoisySlowerOf - 1) / $NoisySlowerOf)
 }
 # Ruling 40: the differential is an alarm. 10 cold pairs (launcher, control), every pair listed; fails only when the MEDIAN difference exceeds Limit.
 function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
@@ -281,6 +306,7 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   $medDelta = Get-Median $deltas
   $noisy = Get-NoisyRunner $Splash
   $slowerPairs = @($deltas | Where-Object { $_ -gt 0 }).Count
+  $needed = Get-SlowerNeeded $deltas.Count
   $reason = $null
   if (-not $controlMeasured) {
     $state = 'fail'
@@ -289,11 +315,14 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   elseif ($ctlUnpainted.Count) { $state = 'fail'; $reason = ('the control never painted in pair(s) {0}: the differential cannot be computed, so this is not a pass' -f ($ctlUnpainted -join ', ')) }
   elseif ($launcherUnpainted.Count) { $state = 'fail'; $reason = ('the launcher splash never painted in pair(s) {0}' -f ($launcherUnpainted -join ', ')) }
   elseif ($null -eq $medDelta) { $state = 'fail'; $reason = 'no pair gave a difference' }
-  elseif ($medDelta -gt $Limit -and (-not $noisy.noisy -or $slowerPairs -ge $NoisySlowerPairs)) {
-    $state = 'fail'; $reason = ('the median difference launcher - control is {0} ms over {1} pairs, above the alarm limit {2} ms{3}' -f $medDelta, $deltas.Count, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slowerPairs, $deltas.Count, $NoisySlowerPairs) } else { '' }))
+  elseif ($medDelta -gt $Limit -and (-not $noisy.noisy -or $slowerPairs -ge $needed)) {
+    $state = 'fail'; $reason = ('the median difference launcher - control is {0} ms over {1} pairs, above the alarm limit {2} ms{3}' -f $medDelta, $deltas.Count, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slowerPairs, $deltas.Count, $needed) } else { '' }))
   }
   elseif ($medDelta -gt $Limit) {
-    $state = 'inconclusive'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the median difference is {3} ms, above the alarm limit {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so this proves nothing either way' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDelta, $Limit, $slowerPairs, $deltas.Count, $NoisySlowerPairs)
+    $state = 'not_measured'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the median difference is {3} ms, above the alarm limit {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so this proves nothing either way' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDelta, $Limit, $slowerPairs, $deltas.Count, $needed)
+  }
+  elseif ($noisy.noisy) {
+    $state = 'not_measured'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the median difference is {3} ms, within the alarm limit {4} ms, but on a disturbed machine that is not a measurement of the launcher' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDelta, $Limit)
   }
   elseif ($why.Count) { $state = 'cold_not_achieved' }
   else { $state = 'pass' }
@@ -304,12 +333,12 @@ function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
     control_measured = $controlMeasured; pairs = $detail; pair_count = $deltas.Count; median_delta_ms = $medDelta; max_delta_ms = $maxDelta
     launcher_cold_median_ms = (Get-Median $lms); launcher_cold_max_ms = $lmax; control_cold_median_ms = (Get-Median $cms); control_cold_max_ms = $cmax
     pairs_with_different_methods = $mismatch; noisy_runner = $noisy.noisy; control_cold_median_for_noise_ms = $noisy.control_cold_median_ms; slower_pairs = $slowerPairs
-    conclusive = ($state -eq 'pass' -or $state -eq 'fail')
+    conclusive = ($state -eq 'pass' -or $state -eq 'fail'); slower_pairs_needed = $needed
     purge_proven = ($why.Count -eq 0); not_proven_because = $why }
 }
 
 # Ruling 39: warm launcher splash <= Limit ms, the slowest warm run. No purge needed.
-function Get-WarmSplashGate($Splash, [int]$Limit, [bool]$Require) {
+function Get-WarmSplashGate($Splash, [int]$Limit, [bool]$Require, [bool]$Noisy = $false) {
   $metric = ('warm launcher splash (process creation to first paint), slowest warm run <= {0} ms' -f $Limit)
   if (Test-NoSplashSeen $Splash) {
     $state = if ($Require) { 'fail' } else { 'not_measured' }
@@ -321,8 +350,8 @@ function Get-WarmSplashGate($Splash, [int]$Limit, [bool]$Require) {
     return [ordered]@{ state = 'fail'; pass = $false; limit_ms = $Limit; require = $Require; metric = $metric; reason = 'a warm launcher run never painted (or there was none)' }
   }
   $max = ($w | Measure-Object -Maximum).Maximum
-  $state = if ($max -le $Limit) { 'pass' } else { 'fail' }
-  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $Require; metric = $metric; reason = $null
+  $state = if ($max -le $Limit) { 'pass' } elseif ($Noisy) { 'over_limit_noisy' } else { 'fail' }
+  return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $Require; noisy_runner = $Noisy; metric = $metric; reason = $null
     warm_max_ms = $max; warm_median_ms = (Get-Median $w); warm_runs_ms = $w }
 }
 
@@ -375,16 +404,28 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
   $medDiff = Get-Median $diffs
   $slower = @($diffs | Where-Object { $_ -gt 0 }).Count
   $wmax = $null; if ($warmSpan.Count) { $wmax = ($warmSpan | Measure-Object -Maximum).Maximum }
+  $needed = Get-SlowerNeeded $complete
+  # the two halves are decided apart and then combined: fail > over_limit_noisy > not_measured > cold_not_achieved > pass (a warm half that is only over its limit
+  # on a noisy runner must never hide a cold differential that fails)
+  $warmOver = ($null -ne $wmax -and $wmax -gt $Limit)
+  $warmReason = ('the slowest warm launcher run takes {0} ms from wWinMain entry to the first paint, above {1} ms (runs: {2})' -f $wmax, $Limit, ($warmSpan -join ', '))
+  $coldFail = ($null -ne $medDiff -and $medDiff -gt $Limit -and (-not $noisy.noisy -or $slower -ge $needed))
   $reason = $null
   if ($complete -lt $expected -or $missW.Count) {
     $state = 'fail'; $reason = ('phase keys missing: ' + $got + ' - the launcher and the control write them on every run')
   }
-  elseif ($wmax -gt $Limit) { $state = 'fail'; $reason = ('the slowest warm launcher run takes {0} ms from wWinMain entry to the first paint, above {1} ms (runs: {2})' -f $wmax, $Limit, ($warmSpan -join ', ')) }
-  elseif ($medDiff -gt $Limit -and (-not $noisy.noisy -or $slower -ge $NoisySlowerPairs)) {
-    $state = 'fail'; $reason = ('the cold median of (launcher - control) from wWinMain entry to the first paint is {0} ms over {1} pairs, above {2} ms{3}' -f $medDiff, $complete, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slower, $complete, $NoisySlowerPairs) } else { '' }))
+  elseif ($warmOver -and -not $noisy.noisy) { $state = 'fail'; $reason = $warmReason }
+  elseif ($coldFail) {
+    $state = 'fail'; $reason = ('the cold median of (launcher - control) from wWinMain entry to the first paint is {0} ms over {1} pairs, above {2} ms{3}' -f $medDiff, $complete, $Limit, $(if ($noisy.noisy) { (' (noisy runner: the launcher is slower in {0} of {1} pairs, at least {2} needed to fail)' -f $slower, $complete, $needed) } else { '' }))
+  }
+  elseif ($warmOver) {   # noisy: ruling 576, the warm half is over its limit on a runner whose own control is disturbed (a real fail in the cold half would have won above)
+    $state = 'over_limit_noisy'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): ' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms) + $warmReason
   }
   elseif ($medDiff -gt $Limit) {
-    $state = 'inconclusive'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the cold median of (launcher - control) is {3} ms, above {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so the cold phase gate proves nothing either way; it does not count as the conclusive pass' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDiff, $Limit, $slower, $complete, $NoisySlowerPairs)
+    $state = 'not_measured'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the cold median of (launcher - control) is {3} ms, above {4} ms, but the launcher is slower in only {5} of {6} pairs (at least {7} needed to fail), so the cold phase gate proves nothing either way' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDiff, $Limit, $slower, $complete, $needed)
+  }
+  elseif ($noisy.noisy) {
+    $state = 'not_measured'; $reason = ('NOISY runner (the control takes a median {0} ms {1}, over {2} ms): the cold median of (launcher - control) is {3} ms, within {4} ms, but on a disturbed machine that is not a measurement of the launcher' -f $noisy.control_cold_median_ms, $noisy.basis, $noisy.floor_ms, $medDiff, $Limit)
   }
   elseif ($why.Count) { $state = 'cold_not_achieved' }
   else { $state = 'pass' }
@@ -392,7 +433,7 @@ function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhase
   $cmax = $null; if ($cSpan.Count) { $cmax = ($cSpan | Measure-Object -Maximum).Maximum }
   $dmax = $null; if ($diffs.Count) { $dmax = ($diffs | Measure-Object -Maximum).Maximum }
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; require = $RequirePhases; metric = $metric; reason = $reason
-    noisy_runner = $noisy.noisy; control_cold_median_for_noise_ms = $noisy.control_cold_median_ms; slower_pairs = $slower; conclusive = ($state -eq 'pass' -or $state -eq 'fail'); pairs = $pairDetail
+    noisy_runner = $noisy.noisy; control_cold_median_for_noise_ms = $noisy.control_cold_median_ms; slower_pairs = $slower; slower_pairs_needed = $needed; conclusive = ($state -eq 'pass' -or $state -eq 'fail'); pairs = $pairDetail
     cold_pairs_complete = $complete; cold_pairs_measured = $expected; cold_median_diff_ms = $medDiff; cold_max_diff_ms = $dmax
     launcher_cold_median_ms = (Get-Median $lSpan); launcher_cold_max_ms = $lmax; control_cold_median_ms = (Get-Median $cSpan); control_cold_max_ms = $cmax
     warm_max_ms = $wmax; warm_median_ms = (Get-Median $warmSpan); warm_runs_ms = $warmSpan
@@ -433,6 +474,11 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
         Write-Line ("  cold max {0} ms reported (not gated); purge proven on: {1}" -f $g.uncapped_cold_max_ms, (@($g.gated_legs) -join ', '))
       }
     }
+    'over_limit_noisy' {
+      Write-Line ("COLD APP GATE: OVER THE LIMIT ON A NOISY RUNNER - uncapped cold first paint median = {0} ms (limit {1} ms)" -f $g.uncapped_cold_median_ms, $g.limit_ms)
+      Write-Line "  not a pass and not a fail: the control program is disturbed on this machine, so this may or may not be a real slowdown"
+      Write-Line "::warning title=cold start gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
+    }
     default {
       Write-Line "COLD APP GATE: COLD NOT ACHIEVED - the file-cache purge could not be proven, so this is not a pass and not a fail."
       foreach ($k in $UncappedLegs) { $l = $g.legs.$k; foreach ($w in @($l.not_proven_because)) { Write-Line ("  {0}: {1}" -f $k, $w) } }
@@ -440,6 +486,10 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
     }
   }
   if ($gw.state -eq 'pass') { Write-Line ("WARM APP GATE: PASS - warm first paint median = {0} ms (limit {1} ms)" -f $gw.worst_warm_median_ms, $gw.limit_ms) }
+  elseif ($gw.state -eq 'over_limit_noisy') {
+    Write-Line ("WARM APP GATE: OVER THE LIMIT ON A NOISY RUNNER - warm first paint median = {0} ms (limit {1} ms); not a pass, not a fail" -f $gw.worst_warm_median_ms, $gw.limit_ms)
+    Write-Line "::warning title=warm app gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
+  }
   else { Write-Line ("WARM APP GATE: FAIL - warm first paint median = {0} ms (limit {1} ms; legs without a reading: {2})" -f $gw.worst_warm_median_ms, $gw.limit_ms, (@($gw.legs_without_a_reading) -join ', ')) }
 
   # launcher.exe, static
@@ -477,10 +527,6 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
       if ($gs.reason -and $gs.Contains('control_measured')) { Write-Line ("SPLASH ALARM: FAIL - {0}" -f $gs.reason) }
       else { Write-Line ("SPLASH ALARM: FAIL - {0} (-RequireSplash is set)" -f $gs.reason) }
     }
-    'inconclusive' {
-      Write-Line ("SPLASH ALARM: INCONCLUSIVE - {0}" -f $gs.reason)
-      Write-Line "::warning title=splash alarm::inconclusive on a noisy runner (not a failure, not a conclusive pass)"
-    }
     'cold_not_achieved' {
       Write-Line ("SPLASH ALARM: COLD NOT ACHIEVED - median difference {0} ms is within {1} ms, but the file-cache purge was NOT proven for the splash runs (not a pass, not a fail)" -f $gs.median_delta_ms, $gs.limit_ms)
       foreach ($w in @($gs.not_proven_because)) { Write-Line ("  splash: {0}" -f $w) }
@@ -488,12 +534,17 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
     }
     default {
       Write-Line ("SPLASH ALARM: NOT MEASURED - {0}" -f $gs.reason)
-      Write-Line "::warning title=splash alarm::the launcher splash was not measured (no window); -RequireSplash fails it"
+      if ($gs.Contains('noisy_runner') -and $gs.noisy_runner) { Write-Line "::warning title=splash alarm::not measured on a noisy runner (the control is disturbed), re-run" }
+      else { Write-Line "::warning title=splash alarm::the launcher splash was not measured (no window); -RequireSplash fails it" }
     }
   }
   switch ($gsw.state) {
     'pass' { Write-Line ("WARM SPLASH GATE: PASS - slowest warm launcher splash {0} ms (limit {1} ms)" -f $gsw.warm_max_ms, $gsw.limit_ms) }
     'fail' { Write-Line ("WARM SPLASH GATE: FAIL - {0}" -f $(if ($gsw.reason) { $gsw.reason } else { ('slowest warm launcher splash {0} ms, limit {1} ms (runs: {2})' -f $gsw.warm_max_ms, $gsw.limit_ms, (@($gsw.warm_runs_ms) -join ', ')) })) }
+    'over_limit_noisy' {
+      Write-Line ("WARM SPLASH GATE: OVER THE LIMIT ON A NOISY RUNNER - slowest warm launcher splash {0} ms (limit {1} ms; runs: {2}); not a pass, not a fail" -f $gsw.warm_max_ms, $gsw.limit_ms, (@($gsw.warm_runs_ms) -join ', '))
+      Write-Line "::warning title=warm splash gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
+    }
     default {
       Write-Line ("WARM SPLASH GATE: NOT MEASURED - {0}" -f $gsw.reason)
       Write-Line "::warning title=warm splash gate::the warm launcher splash was not measured (no splash window)"
@@ -520,9 +571,9 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
       }
       if ($gp.Contains('launcher_cold_max_ms')) { Write-Line ("  per-phase split for the director (ruling 41): launcher entry to window {0} ms, window to paint {1} ms; control {2} / {3} ms (medians over the cold pairs)" -f $gp.launcher_entry_to_window_median_ms, $gp.launcher_window_to_paint_median_ms, $gp.control_entry_to_window_median_ms, $gp.control_window_to_paint_median_ms) }
     }
-    'inconclusive' {
-      Write-Line ("PHASE GATE: INCONCLUSIVE - {0}" -f $gp.reason)
-      Write-Line "::warning title=phase gate::inconclusive on a noisy runner (not a failure, not a conclusive pass)"
+    'over_limit_noisy' {
+      Write-Line ("PHASE GATE: OVER THE LIMIT ON A NOISY RUNNER - {0}" -f $gp.reason)
+      Write-Line "::warning title=phase gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
     }
     'cold_not_achieved' {
       Write-Line ("PHASE GATE: COLD NOT ACHIEVED - cold median difference {0} ms and warm slowest {1} ms are within {2} ms, but the purge was NOT proven (not a pass, not a fail)" -f $gp.cold_median_diff_ms, $gp.warm_max_ms, $gp.limit_ms)
@@ -531,21 +582,88 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
     }
     default {
       Write-Line ("PHASE GATE: NOT MEASURED - {0}" -f $gp.reason)
-      Write-Line "::warning title=phase gate::the phases (main_entry_ms) were not measured; -RequireLauncherPhases arms the gate"
+      if ($gp.Contains('noisy_runner') -and $gp.noisy_runner) { Write-Line "::warning title=phase gate::not measured on a noisy runner (the control is disturbed), re-run" }
+      else { Write-Line "::warning title=phase gate::the phases (main_entry_ms) were not measured; -RequireLauncherPhases arms the gate" }
     }
   }
 }
 
 function Get-AllGates($J, $Cfg) {
+  $nz = Get-NoisyRunner $J.splash   # the runner state comes from the control only; the absolute gates read it, nothing else
   return [ordered]@{
-    gate = (Get-ColdGate $J.legs $Cfg.limit $Cfg.ratio $Cfg.diff)
-    gate_warm = (Get-WarmGate $J.legs $Cfg.wlimit)
+    gate = (Get-ColdGate $J.legs $Cfg.limit $Cfg.ratio $Cfg.diff $nz.noisy)
+    gate_warm = (Get-WarmGate $J.legs $Cfg.wlimit $nz.noisy)
     gate_launcher = (Get-LauncherGate $J.launcher_static $Cfg.baseline $Cfg.growth $Cfg.allow $Cfg.require)
     gate_splash = (Get-SplashGate $J.splash $Cfg.alarm $Cfg.require)
-    gate_splash_warm = (Get-WarmSplashGate $J.splash $Cfg.warmsplash $Cfg.require)
+    gate_splash_warm = (Get-WarmSplashGate $J.splash $Cfg.warmsplash $Cfg.require $nz.noisy)
     gate_phase = (Get-PhaseGate $J.splash $Cfg.phase $Cfg.require $Cfg.requirephases) }
 }
 function Test-AnyFail($A) { return (@('gate', 'gate_warm', 'gate_launcher', 'gate_splash', 'gate_splash_warm', 'gate_phase') | Where-Object { $A[$_].state -eq 'fail' }).Count -gt 0 }
+# measured = every gate is a pass or a fail; anything else (not_measured, cold_not_achieved, not_set, over_limit_noisy) is NOT MEASURED
+function Test-AnyNotMeasured($A) { return (@('gate', 'gate_warm', 'gate_launcher', 'gate_splash', 'gate_splash_warm', 'gate_phase') | Where-Object { $A[$_].state -ne 'pass' -and $A[$_].state -ne 'fail' }).Count -gt 0 }
+
+# ---- the start-gates verdict (rulings 574-580): one line and one file that say whether this run MEASURED the product --------------------------------------
+$GateLabels = [ordered]@{ gate = 'COLD APP'; gate_warm = 'WARM APP'; gate_launcher = 'LAUNCHER STATIC'; gate_splash = 'SPLASH ALARM'; gate_splash_warm = 'WARM SPLASH'; gate_phase = 'PHASE' }
+function Get-StartVerdict($A, $Splash) {
+  $nz = Get-NoisyRunner $Splash
+  $states = [ordered]@{}
+  $failed = @(); $over = @(); $other = @()
+  foreach ($k in $GateLabels.Keys) {
+    $st = [string]$A[$k].state
+    $states[$k] = $st
+    if ($st -eq 'fail') { $failed += $GateLabels[$k] }
+    elseif ($st -eq 'over_limit_noisy') { $over += $GateLabels[$k] }
+    elseif ($st -ne 'pass') { $other += $GateLabels[$k] }
+  }
+  $measured = (($over.Count + $other.Count) -eq 0)
+  $result = if ($failed.Count) { 'fail' } elseif ($measured) { 'pass' } else { 'not_measured' }
+  $pairs = 0; if ($A.gate_splash.Contains('pair_count') -and $null -ne $A.gate_splash.pair_count) { $pairs = [int]$A.gate_splash.pair_count }
+  $needed = Get-SlowerNeeded $pairs
+  $ctl = if ($null -ne $nz.control_cold_median_ms) { ('{0} ms' -f $nz.control_cold_median_ms) } else { 'none' }
+  $rn = if ($nz.state -eq 'noisy') { 'NOISY' } else { [string]$nz.state }
+  $tail = ('(runner {0}, control cold median {1}, line {2} ms, {3} pairs)' -f $rn, $ctl, $nz.floor_ms, $pairs)
+  $parts = @()
+  if ($failed.Count) { $parts += ('failed: ' + ($failed -join ', ')) }
+  if ($over.Count) { $parts += ('over the limit on a noisy runner: ' + ($over -join ', ')) }
+  if ($other.Count) { $parts += ('not measured: ' + ($other -join ', ')) }
+  if ($result -eq 'pass') { $line = ('START GATES: MEASURED, PASS ' + $tail) }
+  elseif ($result -eq 'fail' -and $measured) { $line = ('START GATES: MEASURED, FAIL - ' + ($parts -join '; ') + ' ' + $tail) }
+  elseif ($result -eq 'fail') { $line = ('START GATES: FAIL - ' + ($parts -join '; ') + ' ' + $tail) }
+  else { $line = ('START GATES: NOT MEASURED - ' + ($parts -join '; ') + ' ' + $tail) }
+  # information only (ruling 575 Q10), no limit: the app's cold median against the control's cold median (process start to first paint)
+  $ratio = $null
+  $am = $A.gate.uncapped_cold_median_ms
+  $cm = if ($A.gate_splash.Contains('control_cold_median_ms')) { $A.gate_splash.control_cold_median_ms } else { $null }
+  if ($null -ne $am -and $null -ne $cm -and [double]$cm -gt 0) { $ratio = [math]::Round(([double]$am / [double]$cm), 2) }
+  return [ordered]@{ measured = $measured; result = $result; line = $line; gates = $states; failed = $failed; over_limit_noisy = $over; not_measured = $other
+    runner = $nz; pairs = $pairs; slower_pairs_needed = $needed; app_over_control_ratio = $ratio }
+}
+function Write-StartVerdict($V) {
+  Write-Line $V.line
+  if ($null -ne $V.app_over_control_ratio) {
+    Write-Line ("START GATES INFO: cold app median / control cold median = {0} (information only, no limit)" -f $V.app_over_control_ratio.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture))
+  }
+  if (-not $V.measured) {
+    Write-Line "  not measured is not a pass: re-run the job on a fresh machine until the line reads START GATES: MEASURED, PASS (a release needs it)"
+    Write-Line "::warning title=start gates::NOT MEASURED - this run did not prove the start times, re-run"
+  }
+}
+# The file the release check reads. UTF-8 WITHOUT a BOM (Out-File -Encoding utf8 writes one under Windows PowerShell 5.1).
+function Write-VerdictFile($V, [string]$Dir) {
+  $o = [ordered]@{ schema = 1
+    sha = $(if ($env:GITHUB_SHA) { [string]$env:GITHUB_SHA } else { $null })
+    run_id = $(if ($env:GITHUB_RUN_ID) { [string]$env:GITHUB_RUN_ID } else { $null })
+    run_attempt = $(if ($env:GITHUB_RUN_ATTEMPT) { [string]$env:GITHUB_RUN_ATTEMPT } else { $null })
+    job = $(if ($env:GITHUB_JOB) { [string]$env:GITHUB_JOB } else { $null })
+    measured = $V.measured; result = $V.result; line = $V.line
+    runner = [ordered]@{ state = $V.runner.state; control_cold_median_ms = $V.runner.control_cold_median_ms; noisy_line_ms = $V.runner.floor_ms; basis = $V.runner.basis }
+    pairs = $V.pairs; slower_pairs_needed = $V.slower_pairs_needed; app_over_control_ratio = $V.app_over_control_ratio
+    gates = $V.gates; over_limit_noisy = @($V.over_limit_noisy) }
+  $json = $o | ConvertTo-Json -Depth 6
+  # .NET resolves a relative path against the process directory, not PowerShell's location: resolve it the PowerShell way first (ci.yml passes out-ci\coldstart)
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
+  [IO.File]::WriteAllText((Join-Path $full 'start-gates-verdict.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 if ($Gate) {
   $path = Join-Path $OutDir 'coldstart.json'
@@ -566,7 +684,11 @@ if ($Gate) {
   if ($j.gate_launcher -and $null -ne $j.gate_launcher.size_baseline_bytes) { $cfg.baseline = [int64]$j.gate_launcher.size_baseline_bytes }
   $all = Get-AllGates $j $cfg
   Write-GateResult $all.gate $all.gate_warm $all.gate_splash $all.gate_phase $all.gate_launcher $all.gate_splash_warm
+  $verdict = Get-StartVerdict $all $j.splash
+  Write-VerdictFile $verdict $OutDir
+  Write-StartVerdict $verdict
   if (Test-AnyFail $all) { exit 1 }
+  if ($RequireMeasured -and -not $verdict.measured) { Write-Line "START GATES: exit 1, -RequireMeasured is set and this run is not measured"; exit 1 }
   exit 0
 }
 
@@ -778,6 +900,7 @@ $cfg = @{ ratio = $MinColdOverWarmRatio; diff = $MinColdOverWarmMs; limit = $Gat
   warmsplash = $WarmSplashGateMs; baseline = $LauncherSizeBaselineBytes; growth = $LauncherSizeGrowth; allow = $LauncherImportAllow
   require = [bool]$RequireSplash; requirephases = [bool]$RequireLauncherPhases }
 $all = Get-AllGates $R $cfg
+$verdict = Get-StartVerdict $all $R.splash
 $g = $all.gate; $gw = $all.gate_warm; $gs = $all.gate_splash; $gp = $all.gate_phase; $gl = $all.gate_launcher; $gsw = $all.gate_splash_warm
 $g.capped_reported_not_gated = [ordered]@{ noexcl_median_ms = $R.legs['noexcl-capped'].cold_median_ms; excl_median_ms = $R.legs['excl-capped'].cold_median_ms
   noexcl_max_ms = $R.legs['noexcl-capped'].cold_max_ms; excl_max_ms = $R.legs['excl-capped'].cold_max_ms }
@@ -802,6 +925,8 @@ if ($R.splash.measured) {
   }
 }
 $md += ''
+$md += "**$($verdict.line)**"
+$md += ''
 $md += "Cold app gate: **$($g.state)** (median of the proven uncapped legs = $($g.uncapped_cold_median_ms) ms, limit $GateMs ms; cold max reported = $($g.uncapped_cold_max_ms) ms; legs with a proven purge: $(@($g.gated_legs) -join ', '))."
 $md += "Warm app gate: **$($gw.state)** (worst warm median = $($gw.worst_warm_median_ms) ms, limit $WarmGateMs ms)."
 $md += "Launcher splash ALARM (ruling 40: median over $($gs.pair_count) cold pairs of launcher - control <= $SplashMedianAlarmMs ms): **$($gs.state)**" + $(if ($gs.Contains('launcher_cold_max_ms')) { " (median difference $($gs.median_delta_ms) ms, slowest pair $($gs.max_delta_ms) ms; absolute cold, reported not gated: launcher median $($gs.launcher_cold_median_ms) / max $($gs.launcher_cold_max_ms) ms, control median $($gs.control_cold_median_ms) / max $($gs.control_cold_max_ms) ms)." } else { " ($($gs.reason))." })
@@ -825,4 +950,6 @@ $md -join "`n" | Out-File -Encoding utf8 (Join-Path $OutDir 'coldstart.md')
 if ($env:GITHUB_STEP_SUMMARY) { $md -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
 Write-Host ($md -join "`n")
 Write-GateResult $g $gw $gs $gp $gl $gsw
+Write-VerdictFile $verdict $OutDir
+Write-StartVerdict $verdict
 exit 0
