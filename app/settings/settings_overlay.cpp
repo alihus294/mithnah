@@ -1,6 +1,7 @@
 #include "settings/settings_overlay.h"
 
 #include <QDir>
+#include <QHash>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -22,11 +23,11 @@ namespace mithnah::settings {
 namespace {
 
 constexpr int kStepFlushMs = 400;
-// The time tab's clock: the box the date (34) is drawn in, as tight as its glyphs allow (the date carries no stacked marks), so that the question, the yes button and
-// the steps to fix the Windows clock all fit under it at 1280x720. The time's box is not a number: it is its digits' own line (ascent + descent of the size it is
-// drawn in, kit::nativeLineHeight), so what hangs below the baseline («م», «ص») is never under the next row (ruling 749).
-constexpr int kClockDateBox = 54;
-constexpr int kClockDateBoxCompact = 44;   // with a warning the clock is smaller: the question, both buttons and both steps must fit at 1280x720
+// The time tab's clock: the box of the date (34) and of the time (58 or 88) is not a number: it is the INK of everything that line can show at the size it is drawn
+// in (the digits, the colon, «ص» and «م»; the weekdays, the months and the digits of a date), measured from the font round the baseline (kit::inkSpan), so what hangs
+// below the baseline is never under the next line and nothing above it is a spare box (ruling 749).
+constexpr double kClockDateSize = 34;
+constexpr double kClockCaptionSize = 28;
 constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 
 Str tabLabel(Tab t) {
@@ -42,14 +43,81 @@ Str tabLabel(Tab t) {
 
 int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28); }
 
-/// The design size the time of a Clock row is drawn in, and the one place its box height comes from (rowHeight, the painter, the accessors of the tests).
+/// The design size the time of a Clock row is drawn in (compact: a warning is on the screen).
 double clockTimeSize(bool compact) { return compact ? 58 : 88; }
-int clockTimeBox(const kit::Look& look, bool compact) { return kit::nativeLineHeight(look, clockTimeSize(compact)); }
-/// The rectangle the time is drawn in, inside the Clock row's rectangle `r` (in whatever coordinates `r` is): under the caption and the date, `pad` below each.
-QRect clockTimeRect(const Row& row, const QRect& r, const kit::Look& look, int pad) {
-    const int dateH = row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);   // two times side by side: no date line
-    const int captionH = row.hint.isEmpty() ? 0 : labelCaptionHeight(look);
-    return QRect(r.left(), r.top() + pad + captionH + pad + dateH, r.width(), clockTimeBox(look, row.compact));
+QString arabicIndicDigits() {
+    QString digits;
+    for (int i = 0; i < 10; ++i) digits += QChar(0x0660 + i);
+    return digits;
+}
+/// Everything the time line can show: the clock's digits (always Arabic-Indic: clockTimeText runs every time through toArabicIndic, so Latin digits never reach this
+/// line), the colon and the two letters after the time. A FIXED union: the row's height never follows the minute that is shown.
+kit::InkSpan clockTimeSpan(const kit::Look& look, bool compact) {
+    static QHash<int, kit::InkSpan> cache;   // by pixel size: the samples are fixed (the strings are constants of the build)
+    const int px = look.textPx(clockTimeSize(compact));
+    if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
+    QStringList samples{arabicIndicDigits(), QStringLiteral(":"), str(Str::TimeAm), str(Str::TimePm)};
+    for (int d = 0; d < 10; ++d) {   // and each digit as the clock sets it: twice, a colon, twice, a space and the letter (both letters)
+        const QString pair = QString(2, QChar(0x0660 + d));
+        const QString clock = text::ltrIsolate(pair + QLatin1Char(':') + pair);
+        samples << clock + QLatin1Char(' ') + str(Str::TimeAm) << clock + QLatin1Char(' ') + str(Str::TimePm);
+    }
+    return cache.insert(px, kit::inkSpan(look, clockTimeSize(compact), samples)).value();
+}
+/// Everything the date line can show: the seven weekdays, the twelve months, the digits of the day and the year.
+kit::InkSpan clockDateSpan(const kit::Look& look) {
+    static QHash<int, kit::InkSpan> cache;
+    const int px = look.textPx(kClockDateSize);
+    if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
+    QStringList samples{arabicIndicDigits()};
+    for (int d = 0; d < 7; ++d) samples << weekdayName(d);
+    for (int m = 1; m <= 12; ++m) samples << monthName(m);
+    for (int d = 0; d < 7; ++d)   // and each weekday with each month, as the date line sets them (a day and a year between)
+        for (int m = 1; m <= 12; ++m) samples << weekdayName(d) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("28")) + QStringLiteral(" ") + monthName(m) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("2025"));
+    return cache.insert(px, kit::inkSpan(look, kClockDateSize, samples)).value();
+}
+int clockGapOf(const kit::Look& look) { return look.px(8); }
+int clockCaptionHeight(const Row& row, const kit::Look& look) { return row.hint.isEmpty() ? 0 : labelCaptionHeight(look); }
+int clockDateHeight(const Row& row, const kit::Look& look) { return row.label.isEmpty() ? 0 : clockDateSpan(look).height(); }   // two times side by side: no date line
+int clockTimeHeight(const Row& row, const kit::Look& look) { return clockTimeSpan(look, row.compact).height(); }
+/// The height of a Clock row: its lines, with the gap above the caption, above the time and under it.
+int clockHeight(const Row& row, const kit::Look& look) {
+    return clockCaptionHeight(row, look) + clockDateHeight(row, look) + clockTimeHeight(row, look) + 3 * clockGapOf(look);
+}
+struct ClockGeom {
+    QRect caption, date, time;
+};
+/// The boxes of the lines inside the Clock row's rectangle `r` (in whatever coordinates `r` is). The one place both the painter and the accessors take them from.
+ClockGeom clockGeom(const Row& row, const QRect& r, const kit::Look& look) {
+    const int gap = clockGapOf(look);
+    ClockGeom g;
+    int y = r.top() + gap;
+    if (const int h = clockCaptionHeight(row, look)) {
+        g.caption = QRect(r.left(), y, r.width(), h);
+        y += h;
+    }
+    if (const int h = clockDateHeight(row, look)) {
+        g.date = QRect(r.left(), y, r.width(), h);
+        y += h;
+    }
+    y += gap;
+    g.time = QRect(r.left(), y, r.width(), clockTimeHeight(row, look));
+    return g;
+}
+/// One line of a Clock row, drawn: the painter calls this for each of the three, and the accessors of the tests call it on an empty image (one path for both).
+void paintClockPart(QPainter* p, const Row& row, ClockPart part, const QRect& r, const kit::Look& look) {
+    const ClockGeom g = clockGeom(row, r, look);
+    switch (part) {
+        case ClockPart::Caption:   // which time it is («وقت الشاشة» / «وقت ويندوز») when two show side by side
+            if (!row.hint.isEmpty()) kit::drawLine(p, g.caption, row.hint, kit::style(look, kClockCaptionSize, look.pal.accent, Qt::AlignHCenter));
+            break;
+        case ClockPart::Date:
+            if (!row.label.isEmpty()) kit::drawInkLine(p, g.date, row.label, kit::style(look, kClockDateSize, look.pal.textSecondary, Qt::AlignHCenter), clockDateSpan(look));
+            break;
+        case ClockPart::Time:
+            kit::drawInkLine(p, g.time, row.value, kit::style(look, clockTimeSize(row.compact), look.pal.accentBright, Qt::AlignHCenter), clockTimeSpan(look, row.compact));
+            break;
+    }
 }
 
 bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKind::Text; }
@@ -200,39 +268,65 @@ int SettingsOverlay::fontPixels(double designPx) const {
 
 int SettingsOverlay::clockTimeBoxHeight(bool compact) const {
     const kit::Look look(&host_.theme, window()->size());
-    return clockTimeBox(look, compact);
+    return clockTimeSpan(look, compact).height();
 }
 
-QRect SettingsOverlay::clockTimeRectOf(const QString& rowId) const {
+int SettingsOverlay::clockDateBoxHeight() const {
+    const kit::Look look(&host_.theme, window()->size());
+    return clockDateSpan(look).height();
+}
+
+int SettingsOverlay::clockGap() const { return clockGapOf(kit::Look(&host_.theme, window()->size())); }
+
+QRect SettingsOverlay::clockPartRect(const QString& rowId, ClockPart part) const {
     const kit::Look look(&host_.theme, window()->size());
     const QVector<Row> rows = currentRows();
     const Layout l = computeLayout(rows, look);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
-        if (row.id == rowId && row.kind == RowKind::Clock) return clockTimeRect(row, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, look.px(8));
+        if (row.id != rowId || row.kind != RowKind::Clock) continue;
+        const ClockGeom geom = clockGeom(row, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look);
+        return part == ClockPart::Caption ? geom.caption : part == ClockPart::Date ? geom.date : geom.time;
     }
     return QRect();
 }
 
-int SettingsOverlay::clockGap() const { return kit::Look(&host_.theme, window()->size()).px(8); }
+namespace {
+/// An image of the window's size with `margin` rows of room all round (so that ink that leaves the window is still seen), and the part drawn on it by the painter's helper.
+QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, const kit::Look& look, QSize window, int margin) {
+    QImage img(window + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);   // as the tab's own painter sets it
+        p.translate(margin, margin);
+        paintClockPart(&p, row, part, rowRect, look);
+    }
+    return img;
+}
+}  // namespace
 
-QRect SettingsOverlay::clockInkRect(const QString& rowId) const {
+QImage SettingsOverlay::clockPartImage(const QString& rowId, ClockPart part) const {
     const kit::Look look(&host_.theme, window()->size());
     const QVector<Row> rows = currentRows();
-    const QRect box = clockTimeRectOf(rowId);
-    if (box.isNull()) return QRect();
-    for (const Row& row : rows) {
-        if (row.id != rowId) continue;
-        // the time drawn alone, by the painter's own helper, on a transparent image with room all round: where its pixels land is where its ink is
+    const Layout l = computeLayout(rows, look);
+    for (const RowGeom& g : l.rows) {
+        const Row& row = rows[g.index];
+        if (row.id != rowId || row.kind != RowKind::Clock) continue;
+        return clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, window()->size(), 0);
+    }
+    return QImage();
+}
+
+QRect SettingsOverlay::clockInkRect(const QString& rowId, ClockPart part) const {
+    const kit::Look look(&host_.theme, window()->size());
+    const QVector<Row> rows = currentRows();
+    const Layout l = computeLayout(rows, look);
+    for (const RowGeom& g : l.rows) {
+        const Row& row = rows[g.index];
+        if (row.id != rowId || row.kind != RowKind::Clock) continue;
         const int margin = kit::linePitch(look, clockTimeSize(row.compact));
-        QImage img(window()->size() + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        {
-            QPainter p(&img);
-            p.setRenderHint(QPainter::Antialiasing);
-            p.translate(margin, margin);
-            kit::drawNativeLine(&p, box, row.value, kit::style(look, clockTimeSize(row.compact), Qt::white, Qt::AlignHCenter));
-        }
+        const QImage img = clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, window()->size(), margin);
         int top = img.height(), bottom = -1, left = img.width(), right = -1;
         for (int y = 0; y < img.height(); ++y) {
             const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
@@ -252,7 +346,7 @@ QRect SettingsOverlay::clockInkRect(const QString& rowId) const {
 
 int SettingsOverlay::clockDigitsHeight(bool compact) const {
     const kit::Look look(&host_.theme, window()->size());
-    return kit::linePitch(look, compact ? 58 : 88);   // the design sizes paintEvent draws the time in
+    return kit::linePitch(look, clockTimeSize(compact));
 }
 
 void SettingsOverlay::endPhoneQuestion() {
@@ -802,8 +896,7 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
         case RowKind::Clock:
-            return (row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox)) + clockTimeBox(look, row.compact) +
-                   pad * 3 + (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
+            return clockHeight(row, look);
         case RowKind::Info:
             if (row.label.isEmpty()) {
                 // measured with the same inset the painter indents by (kRowInset), so a sentence that wraps is given the height it is painted with
@@ -968,16 +1061,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         }
         if (row.kind == RowKind::Clock) {
             // the date and the time of this PC, large enough to read from a few steps away
-            const int dateH = row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);   // two times side by side: no date line
-            const int cpad = look.px(8);   // the gap rowHeight() counts between the lines of a Clock row (not the 14 px inset of the other rows' text)
-            int top = r.top() + cpad;
-            if (!row.hint.isEmpty()) {   // which time it is («وقت الشاشة» / «وقت ويندوز») when two show side by side
-                const int capH = labelCaptionHeight(look);
-                kit::drawLine(&p, QRect(r.left(), top, r.width(), capH), row.hint, kit::style(look, 28, look.pal.accent, Qt::AlignHCenter));
-                top += capH;
-            }
-            if (dateH > 0) kit::drawLine(&p, QRect(r.left(), top, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
-            kit::drawNativeLine(&p, clockTimeRect(row, r, look, cpad), row.value, kit::style(look, clockTimeSize(row.compact), look.pal.accentBright, Qt::AlignHCenter));
+            for (const ClockPart part : {ClockPart::Caption, ClockPart::Date, ClockPart::Time}) paintClockPart(&p, row, part, r, look);
             continue;
         }
         if (row.kind == RowKind::Info) {

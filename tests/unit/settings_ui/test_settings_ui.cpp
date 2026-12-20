@@ -14,6 +14,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
 #include "config/diff.h"
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_v3.h"
@@ -35,7 +39,11 @@
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
 #include "settings_fixture.h"
+#include "settings/kit.h"
+#include "text/arabic_digits.h"
+#include "text/ink.h"
 #include "text/text_layout.h"
+#include "text/text_style.h"
 
 using namespace mithnah;
 using namespace mithnah::settings;
@@ -235,22 +243,57 @@ void fitData(bool twoTimes) {
             }
 }
 
-/// Ruling 749: the time of every Clock row, drawn alone by the painter's own helper, leaves ink only inside its row: nothing of it (the tails of «م» and «ص»)
-/// lies under the next row, and nothing of it reaches up into the caption or the date line. Empty when that holds.
-QString inkProblem(SettingsOverlay* s) {
+/// Ruling 749. Every line of every Clock row (the caption, the date, the time), drawn alone by the painter's own helper, leaves ink only inside the box the row gives
+/// it: nothing of the time (the tails of «م» and «ص») lies under the next row, and no line's ink meets the ink of the line under it. And the same pixels are in the
+/// tab as it is painted: every fully opaque pixel of the time drawn alone has the colour of the time at the same place in the grab (a button or a date painted over it,
+/// or a painter that draws it elsewhere than the helper does, turns that red). Empty when all of that holds.
+QString inkProblem(SettingsOverlay* s, const QImage& grabbed) {
     QString out;
+    const QRect view = s->rowsViewport();
     for (const Row& r : s->currentRows()) {
         if (r.kind != RowKind::Clock) continue;
-        const QRect row = s->rowRect(r.id), box = s->clockTimeRectOf(r.id), ink = s->clockInkRect(r.id);
-        const QString what = QStringLiteral("%1: row %2-%3, time box %4-%5, ink %6-%7 x %8-%9").arg(r.id).arg(row.top()).arg(row.bottom()).arg(box.top()).arg(box.bottom())
-                                 .arg(ink.top()).arg(ink.bottom()).arg(ink.left()).arg(ink.right());
-        if (ink.isNull()) out += QStringLiteral(" -- no ink: ") + what;
-        else if (ink.bottom() > row.bottom()) out += QStringLiteral(" -- the time hangs out of its row at the bottom (under the next row): ") + what;
-        else if (ink.top() < box.top() - s->clockGap()) out += QStringLiteral(" -- the time reaches up into the line above it: ") + what;
-        else if (ink.left() < row.left() || ink.right() > row.right()) out += QStringLiteral(" -- the time leaves its row at the side: ") + what;
+        const QRect row = s->rowRect(r.id);
+        QRect previousInk;
+        QString previousName;
+        const std::pair<ClockPart, QString> parts[] = {{ClockPart::Caption, QStringLiteral("caption")}, {ClockPart::Date, QStringLiteral("date")}, {ClockPart::Time, QStringLiteral("time")}};
+        for (const auto& named : parts) {
+            const ClockPart part = named.first;
+            const QString name = named.second;
+            const QRect box = s->clockPartRect(r.id, part), ink = s->clockInkRect(r.id, part);
+            if (box.isNull()) continue;   // that line is not there (no caption, no date)
+            const QString what = QStringLiteral("%1 of %2: row %3-%4, box %5-%6, ink %7-%8 x %9-%10").arg(name, r.id).arg(row.top()).arg(row.bottom()).arg(box.top()).arg(box.bottom())
+                                     .arg(ink.top()).arg(ink.bottom()).arg(ink.left()).arg(ink.right());
+            if (ink.isNull()) { out += QStringLiteral(" -- no ink: ") + what; continue; }
+            if (part != ClockPart::Caption) {   // (the caption is drawn in a policy line box, as every other text of the tab)
+                if (ink.top() < box.top()) out += QStringLiteral(" -- reaches up out of its box: ") + what;
+                if (ink.bottom() > box.bottom()) out += QStringLiteral(" -- hangs out of its box at the bottom: ") + what;
+            }
+            if (ink.bottom() > row.bottom()) out += QStringLiteral(" -- hangs out of its row (under the next row): ") + what;
+            if (ink.left() < row.left() || ink.right() > row.right()) out += QStringLiteral(" -- leaves its row at the side: ") + what;
+            if (!previousInk.isNull() && ink.top() <= previousInk.bottom())
+                out += QStringLiteral(" -- its ink meets the ink of the %1 above it (%2-%3): ").arg(previousName).arg(previousInk.top()).arg(previousInk.bottom()) + what;
+            previousInk = ink;
+            previousName = name;
+            if (part == ClockPart::Time && view.contains(row) && !grabbed.isNull()) {
+                const QImage alone = s->clockPartImage(r.id, part).convertToFormat(QImage::Format_ARGB32);
+                if (alone.size() != grabbed.size()) { out += QStringLiteral(" -- the grab and the image of the time are not the same size: ") + what; continue; }
+                int opaque = 0, wrong = 0;
+                for (int y = 0; y < alone.height(); ++y)
+                    for (int x = 0; x < alone.width(); ++x) {
+                        const QRgb a = alone.pixel(x, y);
+                        if (qAlpha(a) != 255) continue;
+                        ++opaque;
+                        const QRgb b = grabbed.pixel(x, y);
+                        if (std::abs(qRed(a) - qRed(b)) > 8 || std::abs(qGreen(a) - qGreen(b)) > 8 || std::abs(qBlue(a) - qBlue(b)) > 8) ++wrong;
+                    }
+                if (opaque == 0) out += QStringLiteral(" -- no opaque pixel to compare: ") + what;
+                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
+            }
+        }
     }
     return out;
 }
+QString inkProblem(SettingsOverlay* s) { return inkProblem(s, s->grab().toImage().convertToFormat(QImage::Format_ARGB32)); }
 
 /// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
 /// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
@@ -271,13 +314,17 @@ QString fitReport(SettingsOverlay* s, const QString& where) {
     QString out = where + QStringLiteral(" | applied: ") + (level == 0 ? QStringLiteral("none of (a)(b)(c)(c2)") : level == 1 ? QStringLiteral("(a)") : level == 2 ? QStringLiteral("(a)(b)") : level == 3 ? QStringLiteral("(a)(b)(c)") : QStringLiteral("(a)(b)(c)(c2)")) +
                   QStringLiteral(" | font px: 28 -> %1, 32 -> %2, 58 -> %3 | viewport height %4, scroll %5 | rows (id top-bottom, lines):")
                       .arg(s->fontPixels(28)).arg(s->fontPixels(32)).arg(s->fontPixels(58)).arg(view.height()).arg(s->scrollOffset());
-    out += QStringLiteral(" | compact clock: time box %1 px (its digits' native line: ascent + descent), policy line pitch %2 px (ruling 749) |").arg(s->clockTimeBoxHeight(true)).arg(s->clockDigitsHeight(true));
+    out += QStringLiteral(" | ink boxes (749): time %1 px compact / %2 px large, date %3 px; policy line pitch of the compact time %4 px |").arg(s->clockTimeBoxHeight(true)).arg(s->clockTimeBoxHeight(false))
+               .arg(s->clockDateBoxHeight()).arg(s->clockDigitsHeight(true));
     for (const Row& r : s->currentRows()) {
         const QRect g = s->rowRect(r.id);
         out += QStringLiteral(" %1 %2-%3 x%4").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top()).arg(s->lineCountOf(r.id));
         if (r.kind == RowKind::Clock) {
-            const QRect box = s->clockTimeRectOf(r.id), ink = s->clockInkRect(r.id);
-            out += QStringLiteral(" [time box %1-%2, its ink %3-%4]").arg(box.top() - view.top()).arg(box.bottom() - view.top()).arg(ink.top() - view.top()).arg(ink.bottom() - view.top());
+            const QRect box = s->clockPartRect(r.id, ClockPart::Time), ink = s->clockInkRect(r.id, ClockPart::Time);
+            const QRect dbox = s->clockPartRect(r.id, ClockPart::Date), dink = s->clockInkRect(r.id, ClockPart::Date);
+            out += QStringLiteral(" [time box %1-%2, ink %3-%4").arg(box.top() - view.top()).arg(box.bottom() - view.top()).arg(ink.top() - view.top()).arg(ink.bottom() - view.top());
+            if (!dbox.isNull()) out += QStringLiteral("; date box %1-%2, ink %3-%4").arg(dbox.top() - view.top()).arg(dbox.bottom() - view.top()).arg(dink.top() - view.top()).arg(dink.bottom() - view.top());
+            out += QLatin1Char(']');
         }
         out += QLatin1Char(';');
     }
@@ -3455,6 +3502,75 @@ private slots:
             s->grab();
             qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
             QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
+        }
+    }
+
+    // 749: the box of the time line and of the date line is the union of what the line can show, no more (a later change cannot grow it back silently). The test
+    // measures that union itself, from the baseline Qt uses (outwards to whole pixels), over EVERY time the row can show (all 12-hour times with both letters and the
+    // 24-hour form) and every date the row can show (each weekday with each month), and compares it with the box the row gives: at least the union, at most 2 px more
+    // (the one antialiasing row on each side).
+    void theBoxOfTheTimeAndDateLinesIsTheInkOfWhatTheyCanShowPlusTwoPixelsAtMost_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* text : {"normal", "large", "x-large"})
+                QTest::newRow(qPrintable(QStringLiteral("%1x%2, text %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(text)))) << size << QByteArray(text);
+    }
+    void theBoxOfTheTimeAndDateLinesIsTheInkOfWhatTheyCanShowPlusTwoPixelsAtMost() {
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+        FakePort port;
+        port.reading = fitReading(FitVariant::Plain, true, true);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        const kit::Look look(&f.rt->host().theme, f.win().size());
+        struct Union {
+            int above = 0, below = 0;
+            void take(const QString& sample, int px) {
+                const text::LaidText t = text::layoutText(sample, text::uiStyle(px), px * 40, 1);
+                const QRect ink = text::rasterInk(t, 0, px);
+                if (ink.isNull()) return;
+                const double baseline = t.geometry().baseline();
+                above = std::max(above, static_cast<int>(std::ceil(baseline - ink.top())));
+                below = std::max(below, static_cast<int>(std::ceil(ink.bottom() + 1 - baseline)));
+            }
+        };
+        const QString am = str(Str::TimeAm), pm = str(Str::TimePm);
+        for (const bool compact : {true, false}) {
+            const int px = look.textPx(compact ? 58 : 88);
+            Union u;
+            for (int hour = 1; hour <= 12; ++hour)   // the 12-hour form, both letters
+                for (int minute = 0; minute < 60; ++minute) {
+                    const QString clock = text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(hour).arg(minute, 2, 10, QLatin1Char('0'))));
+                    u.take(clock + QLatin1Char(' ') + am, px);
+                    u.take(clock + QLatin1Char(' ') + pm, px);
+                }
+            for (int hour = 0; hour < 24; ++hour)   // the 24-hour form
+                for (int minute = 0; minute < 60; ++minute)
+                    u.take(text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(hour, 2, 10, QLatin1Char('0')).arg(minute, 2, 10, QLatin1Char('0')))), px);
+            const int inkHeight = u.above + u.below;
+            const int box = s->clockTimeBoxHeight(compact);
+            const QString why = QStringLiteral("time line, %1: box %2 px, ink of every time it can show %3 px (above the baseline %4, below %5)").arg(compact ? "compact" : "large").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
+            QVERIFY2(box >= inkHeight, qPrintable(why + QStringLiteral(": the box is smaller than the ink")));
+            QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
+        }
+        {
+            const int px = look.textPx(34);
+            Union u;
+            for (int weekday = 0; weekday < 7; ++weekday)
+                for (int month = 1; month <= 12; ++month) u.take(weekdayName(weekday) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("28")) + QStringLiteral(" ") + monthName(month) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("2025")), px);
+            u.take(text::toArabicIndic(QStringLiteral("0123456789")), px);
+            const int inkHeight = u.above + u.below;
+            const int box = s->clockDateBoxHeight();
+            const QString why = QStringLiteral("date line: box %1 px, ink of every date it can show %2 px (above the baseline %3, below %4)").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
+            QVERIFY2(box >= inkHeight, qPrintable(why + QStringLiteral(": the box is smaller than the ink")));
+            QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
         }
     }
 

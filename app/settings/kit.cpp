@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "text/line_box.h"
+#include "text/ink.h"
 #include "text/text_style.h"
 
 namespace mithnah::settings::kit {
@@ -29,23 +29,30 @@ int linePitch(const Look& look, double designPx) {
     return h;
 }
 
-int nativeLineHeight(const Look& look, double designPx) {
-    static QHash<int, int> cache;  // by pixel size, like linePitch: a pure function of the bundled font
+InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples) {
+    static QHash<QString, InkSpan> cache;  // by pixel size and samples: a pure function of the bundled font
     const int px = look.textPx(designPx);
-    auto it = cache.constFind(px);
+    const QString key = QString::number(px) + QLatin1Char('|') + samples.join(QLatin1Char('|'));
+    auto it = cache.constFind(key);
     if (it != cache.constEnd()) return it.value();
-    const text::LineGeometry g = text::lineGeometry(text::makeFont(text::uiStyle(px)));
-    const int h = static_cast<int>(std::ceil(g.ascent + g.descent));
-    cache.insert(px, h);
-    return h;
+    int above = 0, below = 0;
+    for (const QString& sample : samples) {
+        const text::LaidText t = text::layoutText(sample, text::uiStyle(px), px * 40, 1);
+        const QRect ink = text::rasterInk(t, 0, px);   // block coordinates: y is measured from the top of the line box
+        if (ink.isNull()) continue;
+        const double baseline = t.geometry().baseline();
+        above = std::max(above, static_cast<int>(std::ceil(baseline - ink.top())));
+        below = std::max(below, static_cast<int>(std::ceil(ink.bottom() + 1 - baseline)));
+    }
+    const InkSpan span{above + kInkMargin, below + kInkMargin};
+    cache.insert(key, span);
+    return span;
 }
 
-void drawNativeLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
+void drawInkLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st, const InkSpan& span) {
     if (s.isEmpty() || rect.width() <= 0) return;
     const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
-    const text::LineGeometry& g = t.geometry();
-    // the policy box's top is `extraTop` above the ascent: the native box is what is centred
-    t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - (g.ascent + g.descent)) / 2.0 - g.extraTop));
+    t.paint(p, QPointF(rect.left(), (rect.top() + span.above) - t.geometry().baseline()));
 }
 
 void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {

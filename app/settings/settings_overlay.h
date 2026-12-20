@@ -22,6 +22,9 @@
 
 namespace mithnah::settings {
 
+/// The three lines of a Clock row: the caption («وقت الشاشة»), the date, the time (ruling 749 gives the last two a box of their own ink).
+enum class ClockPart { Caption, Date, Time };
+
 class SettingsOverlay : public shell::Overlay {
     Q_OBJECT
 public:
@@ -57,14 +60,16 @@ public:
     /// are not wrapped sentences). They say whether a height is out of proportion because of the type size or because of a line that wrapped.
     int fontPixels(double designPx) const;
     int lineCountOf(const QString& rowId) const;
-    /// The height of the box a Clock row gives its time, and the real height of the digits painted in it (ruling 749: at x-large the digits are taller than
-    /// their box; the fit message prints both).
+    /// The height of the ink box a Clock row gives its time and its date, and the policy line pitch of the time's size, for the fit message (ruling 749).
     int clockTimeBoxHeight(bool compact) const;
+    int clockDateBoxHeight() const;
     int clockDigitsHeight(bool compact) const;
-    /// Where the time of a Clock row is drawn (its own line box), and the bounding box of the ink of that time drawn alone there, both in the overlay's coordinates;
-    /// null when the row is no Clock row. The ink of «م» and «ص» must lie inside the row (ruling 749; a test checks it).
-    QRect clockTimeRectOf(const QString& rowId) const;
-    QRect clockInkRect(const QString& rowId) const;
+    /// Where one line of a Clock row is drawn (its box), and the bounding box of the ink of that line drawn alone there, both in the overlay's coordinates; null when
+    /// the row is no Clock row or has no such line. The ink of «م» and «ص» must lie inside the box, and no line's ink may meet the next one's (ruling 749; tests check it).
+    QRect clockPartRect(const QString& rowId, ClockPart part) const;
+    QRect clockInkRect(const QString& rowId, ClockPart part) const;
+    /// That part of the row drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has in the tab, on a transparent image of the window's size.
+    QImage clockPartImage(const QString& rowId, ClockPart part) const;
     /// The gap a Clock row keeps between its lines (the caption, the date, the time) and under the time.
     int clockGap() const;
 
