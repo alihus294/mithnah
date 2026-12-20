@@ -452,8 +452,12 @@ private slots:
             HelpFixture f;
             f.startHelp();
             f.win().resize(1280, 720);
-            f.rt->host().theme.setTextSize(size);
-            QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact.clear(); }).ok());
+            // the size goes in with the config: a save applies the config's own text size, so one set on the theme before it would be lost
+            QVERIFY(f.cfg().update([&size](config::Config& c) {
+                        c.textSize = size;
+                        c.supportContact.clear();
+                    }).ok());
+            QCOMPARE(f.rt->host().theme.textSize(), size);
             HelpOverlay* h = f.openHelp();
             QVERIFY(h);
             QCoreApplication::processEvents();
