@@ -581,6 +581,16 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
     /// UX-D11, ruling 812: the hint of a damaged or missing file of the app says «تثبيت» (G08; «تنصيب» is retired), the newest installer, and what is kept; it names no
     /// support (the surface draws the code and the contact line, ruling 631: one instruction in a message). The list is every entry that takes it, written out:
     /// a new one is added on purpose, after reading that it is a file of the app and not a thing the person did.
+    /// Ruling 838: the support code and the contact line follow every hint on the same panel, so no hint ends by sending the person to the support
+    /// («تواصل مع الدعم», «فاتصل بالدعم», «رمز الدعم»). Hints that name the support as the one who gives a file («اطلب من الدعم ...») are another thing.
+    void noHintSendsToTheSupportItself() {
+        for (const errors::Entry& e : errors::allEntries())
+            for (const QString& tail : {QStringLiteral("تواصل مع الدعم"), QStringLiteral("بالدعم"), QStringLiteral("رمز الدعم")})
+                QVERIFY2(!e.hint.contains(tail), e.code.c_str());
+        QCOMPARE(errors::describe("security.unavailable").hint, QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق."));
+        QCOMPARE(errors::describe("storage.invalid_payload").hint, QStringLiteral("إعداداتك كما هي. حاول مرة أخرى."));
+    }
+
     void theDamagedAppFileHintsSayHowToReinstallAndWhatIsKept() {
         for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("تنصيب")), e.code.c_str());
         const QString shared = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");

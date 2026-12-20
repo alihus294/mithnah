@@ -870,12 +870,14 @@ private slots:
             for (const QSize& win : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                 SettingsFixture f;
                 f.startSettings();
-                f.rt->host().theme.setTextSize(size);
+                // through the config: every saved change sets the theme's size from it, so a size given to the theme alone is gone with the toggle below
+                QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = size; }).ok());
                 f.win().resize(win);
                 QCoreApplication::processEvents();
                 SettingsOverlay* s = f.openSettings();
                 QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
                 QVERIFY(f.win().toasts()->isShowing());
+                QCOMPARE(f.cfg().config().textSize, size);
                 const QString what = size + QLatin1Char(' ') + QString::number(win.width()) + QLatin1Char('x') + QString::number(win.height());
                 const QRect g = f.win().toasts()->geometry();
                 QVERIFY2(f.win().rect().contains(g), qPrintable(what + QStringLiteral(": toast outside the window")));

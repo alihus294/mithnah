@@ -30,7 +30,6 @@ const Entry kTable[] = {
     {Str::Back, "رجوع"},
     {Str::Next, "التالي"},
     {Str::Yes, "نعم"},
-    {Str::Retry, "إعادة المحاولة"},
     {Str::ChooseHere, "اختيار هذا المجلد"},
 
     {Str::GateTitle, "الإعدادات مُقفلة"},

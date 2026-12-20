@@ -493,7 +493,7 @@ private slots:
         QVERIFY(o);
         f.typeAscii(QStringLiteral("2468"));
         f.key(Qt::Key_Return);
-        QVERIFY(!o->isLocked());
+        QTRY_VERIFY_WITH_TIMEOUT(!o->isLocked(), 20000);   // the check runs in its own thread, as in the test below
         f.key(Qt::Key_Escape);
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
         QCOMPARE(f.backend.closes, 1);
