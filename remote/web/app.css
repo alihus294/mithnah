@@ -47,7 +47,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
   background: #fff; border: 2px solid var(--line); border-radius: 10px;
 }
 .input:focus { outline: 3px solid var(--gold); outline-offset: 1px; border-color: var(--gold); }
-.input--code { font-size: 1.8rem; letter-spacing: 0.3em; text-align: center; }
+.input--code { font-size: min(1.8rem, 8.5vw); letter-spacing: min(0.3em, 1.5vw); text-align: center; }   /* six digits must fit at any text size: at 200 % the sixth was clipped */
 .input--area { min-height: 110px; resize: vertical; }
 .input--short { flex: 0 0 9em; }
 

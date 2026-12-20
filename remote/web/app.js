@@ -119,6 +119,13 @@
     $('btn-reconnect').hidden = !showBtn;
   }
 
+  // Scroll a message into view only when it is not wholly visible with a little room (a status that touches the bottom edge, or by a fraction of a pixel under it, is not seen).
+  function bringIntoView(el) {
+    if (!el || !el.scrollIntoView) return;
+    var r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight - 16) el.scrollIntoView({ block: 'center' });
+  }
+
   function pairStatus(text, isErr) {
     var s = $('pair-status');
     fillLines(s, text);
@@ -440,8 +447,7 @@
     if (message) {
       pairStatus(message, true);
       // the message that sends the person here (removed, cut off) must not sit under the fold at a large font
-      var ps = $('pair-status');
-      if (ps.scrollIntoView) ps.scrollIntoView({ block: 'nearest' });
+      bringIntoView($('pair-status'));
     } else pairStatus('', false);
   }
 
@@ -455,8 +461,7 @@
     pairStatus(t, true);
     // At a large font the status sits under the fold: the operator taps «ربط» and sees nothing happen. Bring the refusal into view once (not on the
     // per-second countdown below, which must not fight the reader's scrolling).
-    var st = $('pair-status');
-    if (st.scrollIntoView) st.scrollIntoView({ block: 'nearest' });
+    bringIntoView($('pair-status'));
     if (p.retryAfterSec) {
       var left = p.retryAfterSec;
       $('pair-submit').disabled = true;

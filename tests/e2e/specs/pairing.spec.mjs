@@ -238,3 +238,22 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#screen-app')).toBeVisible();
   });
 }
+
+// The sixth digit of the pairing code was clipped at 200 % font (found while testing UX-C3/C4): six digits with the wide letter spacing did not fit the field. At 360 px and at 130 %
+// and 200 % font (ruling 359) the whole code must fit inside the field without scrolling it.
+for (const v of PHONE_VIEWS) {
+  test(`the six digits of the pairing code fit in the code field (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    await page.goto(wall.url);
+    await expect(page.locator('#screen-pair')).toBeVisible();
+    await page.fill('#pair-code', '٠٥٥١٢٣');
+    for (const code of ['123456', '٩٨٧٦٥٤']) {
+      await page.fill('#pair-code', code);
+      const w = await page.locator('#pair-code').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(w.scroll, code + ' ' + w.scroll + ' against ' + w.client).toBeLessThanOrEqual(w.client);
+    }
+    const m = await page.locator('#pair-code').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(m.scroll, `scrollWidth ${m.scroll} against clientWidth ${m.client}`).toBeLessThanOrEqual(m.client);
+    await expectNoSidewaysScroll(page);
+  });
+}
