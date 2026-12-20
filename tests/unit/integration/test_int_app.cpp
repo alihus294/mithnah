@@ -767,7 +767,8 @@ private slots:
         const auto onDisk = [&] { return parseLedger(readAll(ledgerPath)); };
         QVERIFY(onDisk().has_value());
         QCOMPARE(onDisk()->noticeMinutes, kNoticeMinutes);   // nothing has taken them yet
-        emit QCoreApplication::instance()->aboutToQuit();
+        // a private signal in Qt 5 (QPrivateSignal): no test can emit it as a call, the meta object can
+        QVERIFY(QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection));
         QVERIFY(onDisk().has_value());
         QCOMPARE(int(onDisk()->notice), int(UpdateNotice::Updated));
         QCOMPARE(onDisk()->noticeMinutes, kNoticeMinutes - 7);
