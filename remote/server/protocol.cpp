@@ -16,10 +16,10 @@ struct CodeRow {
 
 // Same order as the enum (checked by the unit test against $defs/ErrorCode).
 constexpr CodeRow kCodes[] = {
-    {ErrorCode::BadJson, "bad_json", "تعذّر فهم الطلب. حدّث الصفحة ثم أعد المحاولة."},
-    {ErrorCode::BadEnvelope, "bad_envelope", "تعذّر فهم الطلب. حدّث الصفحة ثم أعد المحاولة."},
+    {ErrorCode::BadJson, "bad_json", "تعذّر فهم الطلب. أغلق الصفحة ثم افتحها من جديد."},
+    {ErrorCode::BadEnvelope, "bad_envelope", "تعذّر فهم الطلب. أغلق الصفحة ثم افتحها من جديد."},
     {ErrorCode::UnsupportedVersion, "unsupported_version", "صفحة الهاتف قديمة. أغلقها ثم افتحها من جديد."},
-    {ErrorCode::UnknownType, "unknown_type", "هذا الطلب غير معروف. حدّث الصفحة ثم أعد المحاولة."},
+    {ErrorCode::UnknownType, "unknown_type", "هذا الطلب غير معروف. أغلق الصفحة ثم افتحها من جديد."},
     {ErrorCode::InvalidPayload, "invalid_payload", "القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة."},
     {ErrorCode::TooLarge, "too_large", "الطلب أكبر من المسموح."},
     {ErrorCode::AuthRequired, "auth_required", "يلزم اقتران الهاتف بالشاشة أولاً."},

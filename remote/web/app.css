@@ -64,6 +64,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .btn--danger.armed { background: var(--red); color: #fff; }
 .btn--big { width: 100%; min-height: 64px; font-size: 1.2rem; margin-top: 14px; }
 .btn--icon { flex: 0 0 56px; font-size: 1.6rem; padding: 0; }
+/* UX-C10: the refresh button says its word, so a person told to refresh knows which button it is (it asks the wall for its state; it does not reload the page) */
+.btn--refresh { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 64px; flex-direction: column; gap: 0; font-size: 1.5rem; line-height: 1.1; padding: 4px 8px; }
+.btn--refresh .btn__word { font-size: 0.8rem; font-weight: 700; }
 .btn--seg { min-height: 56px; }
 .btn--seg[aria-pressed="true"] { background: var(--green); color: var(--green-ink); }
 

@@ -522,7 +522,7 @@ export class MockWall {
   _stale(c, m, topic) {
     const p = m.payload;
     if (p.ifRev !== undefined && this.topicRev[topic] > p.ifRev) {
-      this._error(c, m.id, 'conflict', 'تغيّرت الحالة، حدّث الصفحة وحاول من جديد', { currentRev: this.topicRev[topic] });
+      this._error(c, m.id, 'conflict', 'تغيّر العرض قبل وصول طلبك. راجع الحالة الجديدة ثم أعد المحاولة.', { currentRev: this.topicRev[topic] });
       return true;
     }
     return false;

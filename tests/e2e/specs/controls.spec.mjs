@@ -159,7 +159,7 @@ test('a stale close is refused by the wall (ifRev conflict) and the page shows t
   wall.mock.holdPushes = true;
   wall.mock.wallOpen('dua', 'tawassul');
   await page.click('#ss-close'); await page.click('#ss-close');
-  await expect(page.locator('#toast')).toContainText('تغيّرت الحالة');
+  await expect(page.locator('#toast')).toContainText('تغيّر العرض قبل وصول طلبك');
   expect(wall.mock.slideshow.active).toBe(true);
   expect(wall.mock.slideshow.deck.id).toBe('tawassul');
   wall.mock.releasePushes();
@@ -238,5 +238,27 @@ for (const v of PHONE_VIEWS) {
     const clear = await page.evaluate(() => document.querySelector('.nav').getBoundingClientRect().top - document.getElementById('btn-forget').getBoundingClientRect().bottom);
     expect(clear, 'the last button is above the tab bar, not under it').toBeGreaterThanOrEqual(0);
     await expectNoSidewaysScroll(page);
+  });
+}
+
+// UX-C10: the refresh button carries its word (before, a bare icon with an aria-label only), so the person who is told to refresh finds it; it stays inside the screen with the
+// mosque name beside it, and a tap still asks the wall for its state (state.get). At 360 px and at 130 % and 200 % font (ruling 359). The server's three messages that said
+// «حدّث الصفحة» now say close and reopen the page (a reload is what they need): the C++ test errorCodesMatchTheSchema pins that, the mock uses the real conflict text.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C10: the refresh button says its word and stays on the screen (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const b = page.locator('#btn-refresh');
+    await expect(b).toBeVisible();
+    await expect(b).toContainText('تحديث');
+    const box = await b.boundingBox();
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(vw);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await expect(page.locator('#mosque-name')).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await b.click();
+    await expect(page.locator('#toast')).toContainText('تم التحديث');
   });
 }
