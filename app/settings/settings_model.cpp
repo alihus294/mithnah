@@ -403,6 +403,7 @@ common::Status SettingsModel::useWindowsTime() {
     }
     const common::Status s = p->useWindowsTime();
     refreshClock();
+    if (s.ok() && env_.hub && env_.hub->services.timeConfirmed) env_.hub->services.timeConfirmed();   // the wall shows the time it has now, as after «نعم»
     return s;
 }
 

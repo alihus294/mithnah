@@ -2477,6 +2477,29 @@ private slots:
         QCOMPARE(tab(common::CivilDateTime{{2025, 10, 10}, 0, 30, 0}), without);   // on the next day
     }
 
+    // The wall shows an answer at once: «نعم» and «وقت ويندوز صحيح» both tell the wall to tick (hub services timeConfirmed), and a refused answer does not.
+    void theWallTicksAfterEveryAnswerThatWasAccepted() {
+        SettingsFixture f;
+        f.startSettings();
+        int ticks = 0;
+        f.hub->services.timeConfirmed = [&ticks] { ++ticks; };
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QVERIFY(s->model()->acknowledgeClock().ok());
+        QCOMPARE(ticks, 1);
+        QCOMPARE(port.acks, 1);
+        QVERIFY(s->model()->useWindowsTime().ok());
+        QCOMPARE(ticks, 2);
+        QCOMPARE(port.windows, 1);
+        port.result = common::Status::failure("store.write_failed", "disk full");
+        QVERIFY(!s->model()->acknowledgeClock().ok());
+        QVERIFY(!s->model()->useWindowsTime().ok());
+        QCOMPARE(ticks, 2);   // a refusal changed nothing: nothing to show
+    }
+
     // ... and the button stays under Unset when Windows' own time is after the build (the wall's time is certainly wrong, Windows' can be taken).
     void anUnsetTimeWithWindowsAfterTheBuildStillOffersWindowsTime() {
         SettingsFixture f;
