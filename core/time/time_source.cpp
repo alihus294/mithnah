@@ -48,10 +48,10 @@ TimeSource::TimeSource(const common::Clock& clock, Zone zone, UtcMs buildTime, T
 void TimeSource::setZone(Zone zone) {
     const ClockReading r = readClock();
     SavedTime s = store_.saved();
-    const int before = zone_.offsetSecondsAt(shownUtc(savedTime(), r));
+    const std::int64_t before = zoneDiffMs(r);
     zone_ = std::move(zone);
     if (!s.zoneDiffMs || absurd(s) || !zonesTracked(s)) return;
-    *s.zoneDiffMs += std::int64_t(before - zone_.offsetSecondsAt(shownUtc(s, r))) * 1000;
+    *s.zoneDiffMs += zoneDiffMs(r) - before;
     if (s.tiedMs) s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
     store_.keep(s, true);
 }
@@ -77,18 +77,17 @@ UtcMs TimeSource::shownUtc(const SavedTime& s, const ClockReading& r) const {
     return s.tiedMs ? common::plusMs(r.utc, *s.tiedMs) : common::plusMs(deriveFromOs(r).osDerivedUtc, s.correctionMs);
 }
 
-std::int64_t TimeSource::zoneDiffMs(const ClockReading& r, UtcMs shown, bool perRun) const {
-    if (perRun) return common::diffMs(deriveFromOs(r).osDerivedUtc, r.utc);
-    return std::int64_t(r.osOffsetSeconds - zone_.offsetSecondsAt(shown)) * 1000;
-}
+std::int64_t TimeSource::zoneDiffMs(const ClockReading& r) const { return common::diffMs(deriveFromOs(r).osDerivedUtc, r.utc); }
 
 void TimeSource::trackZones(const ClockReading& r) {
     if (deriveFromOs(r).osDerivedUtc < buildTime_) return;
-    const bool windowsMoved = lastOsOffsetSeconds_ && *lastOsOffsetSeconds_ != r.osOffsetSeconds;
-    lastOsOffsetSeconds_ = r.osOffsetSeconds;
+    const int windows = lastTracked_ ? r.osOffsetSeconds - lastTracked_->osOffsetSeconds : 0;
+    const int mosque = lastTracked_ ? zone_.offsetSecondsAt(r.utc) - zone_.offsetSecondsAt(lastTracked_->utc) : 0;
+    const bool windowsMoved = windows != 0 && windows != mosque;
+    lastTracked_ = LastTracked{r.utc, r.osOffsetSeconds};
     SavedTime s = store_.saved();
     if (absurd(s) || s.oldForm() || !zonesTracked(s)) return;
-    const std::int64_t diff = zoneDiffMs(r, shownUtc(s, r), false);
+    const std::int64_t diff = zoneDiffMs(r);
     const bool changed = s.zoneDiffMs && *s.zoneDiffMs != diff;
     if (s.zoneDiffMs && !changed && !s.fromLastRun) return;
     const bool start = s.fromLastRun;
@@ -97,7 +96,7 @@ void TimeSource::trackZones(const ClockReading& r) {
         s.zoneDiffMs = diff;
         s.correctionMs = *s.tiedMs - diff;
         if (changed && start) s.unconfirmed = true;
-        else if (changed && windowsMoved) s.askNextStart = true;   // not for the mosque's own summer time, where Windows did nothing
+        else if (changed && windowsMoved) s.askNextStart = true;
     } else if (changed && diff == 0) {
         s.unconfirmed = true;   // zoneDiffMs keeps what it was before the change
     } else {
@@ -147,7 +146,7 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
         case TimeTrust::Trusted: break;
     }
     if (out.question == TimeQuestion::Confirm && saved.unconfirmed && !saved.tiedMs && !saved.oldForm() && saved.zoneDiffMs.value_or(0) != 0 &&
-        zoneDiffMs(r, out.utc, false) == 0) {
+        zoneDiffMs(r) == 0) {
         out.question = TimeQuestion::ZoneChanged;
         if (*saved.zoneDiffMs >= kIgnoreBelowMs || *saved.zoneDiffMs <= -kIgnoreBelowMs) out.wallBeforeChange = zone_.wallAt(common::plusMs(out.utc, *saved.zoneDiffMs));
     }
@@ -255,7 +254,7 @@ Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
     SavedTime s;
     s.tiedMs = common::diffMs(now, r.utc);
     s.perRun = deriveFromOs(r).osDerivedUtc < buildTime_;
-    s.zoneDiffMs = zoneDiffMs(r, now, s.perRun);
+    s.zoneDiffMs = zoneDiffMs(r);
     s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
     s.askNextStart = zonesTracked(s) && store_.saved().askNextStart;
     return store_.confirmTime(s, now);
@@ -264,7 +263,7 @@ Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
 Status TimeSource::savePlain(const ClockReading& r) {
     SavedTime s;
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
-    s.zoneDiffMs = zoneDiffMs(r, windows, false);
+    s.zoneDiffMs = zoneDiffMs(r);
     s.askNextStart = store_.saved().askNextStart;
     return store_.confirmTime(s, windows);
 }

@@ -2,6 +2,8 @@
 // (before build / before last seen), and the ruling-12 correction path (ignore < 2 min, reject before build, confirm at the wall).
 #include <QtTest>
 
+#include <memory>
+
 #include <optional>
 #include <vector>
 
@@ -1088,7 +1090,7 @@ private slots:
                     if (!off) {
                         for (common::UtcMs t = summer; t < winter; t = common::plusMs(t, 10 * common::kMsPerMinute)) {
                             clock.advanceMs(10 * common::kMsPerMinute);
-                            clock.setOsOffsetSeconds(t < at(2027, 10, 31, 0, 50) ? row.offset : row.offsetAfter);
+                            clock.setOsOffsetSeconds(clock.nowUtc() < at(2027, 10, 31, 1, 0) ? row.offset : row.offsetAfter);
                             ts.read();
                         }
                         QVERIFY2(ts.read().question == row.running, row.name);
@@ -1101,6 +1103,36 @@ private slots:
                 const TimeReading r = ts.read();
                 QVERIFY2(r.question == (off ? row.closed : row.running), row.name);
                 QVERIFY2(common::diffMs(r.utc, winter) == row.wrongBy, row.name);
+            }
+        }
+    }
+
+    // Both zones right, a phone's time in force, and Windows' clock off by `k`: Windows and the mosque pass the switch `k` apart by the true time, which is
+    // nobody changing a zone. Not asked in the run, at a start after it, or at a start between the two switches.
+    void aClockThatIsOffPassesTheSwitchWithoutAQuestion() {
+        for (const std::int64_t k : {3 * common::kMsPerMinute, -3 * common::kMsPerMinute, 5 * common::kMsPerHour, -5 * common::kMsPerHour}) {
+            for (const bool spring : {true, false}) {
+                const Zone london = zone("Europe/London");
+                const common::UtcMs change = spring ? at(2027, 3, 28, 1, 0) : at(2027, 10, 31, 1, 0);
+                for (const int restartAt : {-1, 239, 241, 240, 479}) {   // minutes from 4 hours before Windows' switch (it is at 240); -1: never
+                    common::FakeClock clock(common::plusMs(change, -4 * common::kMsPerHour), london.offsetSecondsAt(common::plusMs(change, -1)));
+                    MemoryTimeStore store;
+                    auto ts = std::make_unique<TimeSource>(clock, london, kBuild, store);
+                    QVERIFY(ts->confirmProposal(ts->proposeFromPhone(common::plusMs(clock.nowUtc(), k)).id).ok());
+                    for (int minute = 0; minute <= 10 * 60; ++minute) {
+                        clock.setOsOffsetSeconds(london.offsetSecondsAt(clock.nowUtc()));
+                        if (minute == restartAt) {
+                            store.reload();
+                            ts = std::make_unique<TimeSource>(clock, london, kBuild, store);
+                        }
+                        const TimeReading r = ts->read();
+                        QCOMPARE(common::diffMs(r.utc, clock.nowUtc()), k);
+                        QVERIFY(r.question == TimeQuestion::None);
+                        QVERIFY(!store.saved().askNextStart);
+                        QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(0));
+                        clock.advanceMs(common::kMsPerMinute);
+                    }
+                }
             }
         }
     }
@@ -1217,7 +1249,7 @@ private slots:
         QVERIFY(store.saved().askNextStart);
     }
 
-    // Summer time while the app runs. Windows and the mosque together: nothing has changed between them. The mosque alone: not Windows' doing. Windows
+    // Summer time while the app runs; Windows switches by its own clock, 3 hours behind here. Windows and the mosque together: nothing has changed between them. The mosque alone: not Windows' doing. Windows
     // alone (its rules are old): its offset has changed, the next start asks.
     void summerTimeUnderATiedTimeIsMarkedOnlyWhenWindowsMovesAlone() {
         struct Case { const char* name; common::UtcMs before; int offset; int offsetAfter; bool marked; };
@@ -1230,7 +1262,7 @@ private slots:
             TimeSource ts(clock, zone(c.name), kBuild, store);
             QVERIFY(ts.confirmProposal(ts.proposeFromPhone(c.before).id).ok());
             for (int minute = 0; minute <= 240; minute += 10) {
-                clock.setOsOffsetSeconds(common::plusMs(clock.nowUtc(), behind) < common::plusMs(c.before, 30 * common::kMsPerMinute) ? c.offset : c.offsetAfter);
+                clock.setOsOffsetSeconds(clock.nowUtc() < common::plusMs(c.before, 30 * common::kMsPerMinute) ? c.offset : c.offsetAfter);
                 QCOMPARE(ts.read().utc.ms, c.before.ms + minute * common::kMsPerMinute);
                 QVERIFY(!store.correctionUnconfirmed());
                 clock.advanceMs(10 * common::kMsPerMinute);

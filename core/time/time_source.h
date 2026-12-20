@@ -42,8 +42,8 @@ namespace mithnah::time {
 /// off by something else the next time it starts.
 inline constexpr std::int64_t kDoubtCorrectionMs = common::kMsPerDay;
 
-/// The time that was last confirmed, as it is kept across restarts (ruling 597). With O = Windows' UTC and zoneDiffMs = Windows' offset minus the
-/// mosque's (0 when the zones agree), it has one of three forms:
+/// The time that was last confirmed, as it is kept across restarts (ruling 597). With O = Windows' UTC and zoneDiffMs = what Windows' wall
+/// fields, read with the mosque's rules, are ahead of O (0 when the zones agree; both at Windows' own date), it has one of three forms:
 ///   tied    tiedMs set                          the wall is O + tiedMs. A phone's time. Nobody's zone moves it; 0 is a value like any other.
 ///   plain   tiedMs absent, correctionMs 0       the wall is what Windows' wall fields say: no correction, or Windows' own time.
 ///   old     tiedMs absent, correctionMs not 0   a file of 1.0.0-1.0.2: Windows' wall fields + correctionMs, as that app showed it. It may carry the
@@ -300,9 +300,9 @@ private:
     common::Status saveShownTime(const common::ClockReading& r);
     /// What the wall shows at `r` with `s`, as an instant.
     common::UtcMs shownUtc(const SavedTime& s, const common::ClockReading& r) const;
-    /// Windows' offset at `r` minus the mosque's, at `shown`. For a time of this run only it is what Windows' wall fields are ahead of its UTC:
-    /// Windows' date is years before `shown` then, the mosque's rules may have been others, and an older app reads the file with those.
-    std::int64_t zoneDiffMs(const common::ClockReading& r, common::UtcMs shown, bool perRun) const;
+    /// SavedTime::zoneDiffMs at `r`. Windows' offset and the mosque's at ONE instant, Windows' own: the time shown may lie on the other side of a switch
+    /// of summer time. An older app reads the wall fields the same way, so correctionMs is exactly what it has to add.
+    std::int64_t zoneDiffMs(const common::ClockReading& r) const;
     /// What is kept, without an absurd value.
     SavedTime savedTime() const;
     bool correctionInDoubt() const;
@@ -330,7 +330,13 @@ private:
         std::int64_t monotonicMs = 0;
     };
     std::optional<LastRead> lastRead_;
-    std::optional<int> lastOsOffsetSeconds_;   // in this run, while Windows' time is after the build
+    /// The last reading of this run while Windows' time was after the build. Windows' zone has changed when its offset moved otherwise than the mosque's
+    /// did between the two instants, both by Windows' own clock: an ordinary switch of summer time is no change.
+    struct LastTracked {
+        common::UtcMs utc;
+        int osOffsetSeconds = 0;
+    };
+    std::optional<LastTracked> lastTracked_;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
     std::uint64_t nextProposalId_ = 1;

@@ -1,5 +1,7 @@
 // time.json (core/time/file_time_store.h) with the real TimeSource: the last-seen stamp reaches the disk only through flush(), corrections
 // at once; a dead clock battery warns and breaks nothing; damaged, newer, locked files.
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 #include "common/clock.h"
@@ -149,6 +151,35 @@ private slots:
             QCOMPARE(after.read().utc.ms, source.read().utc.ms);
             r.clock.setOsOffsetSeconds(10800);   // only the plain one follows Windows' zone
             QCOMPARE(after.read().utc.ms, kT0 + c.phoneOff);
+        }
+    }
+
+    // What 1.0.2 does with the file: it knows correctionMs only (file_time_store.cpp at v1.0.2 ignores the other keys) and adds it to Windows' wall fields,
+    // read with the mosque's rules. After a rollback the wall must show the same time, also when a switch of summer time lies between Windows' date and
+    // the true one.
+    void anOlderAppShowsTheSameTimeAfterARollback() {
+        const std::int64_t h = 3600000, day = 24 * h;
+        const std::int64_t spring = 1806195600000LL;   // 2027-03-28 01:00 UTC
+        struct Case { const char* name; const char* zone; std::int64_t right, windowsOff; int offset; };
+        for (const Case& c : {Case{"London, Windows 2 days behind, the switch between", "Europe/London", spring + 35 * h, -2 * day, 0},
+                              Case{"London, Windows 2 days ahead, the switch between", "Europe/London", spring - 12 * h, 2 * day, 3600},
+                              Case{"London, Windows on +3, the switch between", "Europe/London", spring + h, -3 * h, 10800},
+                              Case{"London, right zone, 5 minutes behind", "Europe/London", spring + 5 * h, -300000, 3600},
+                              Case{"Baghdad, Windows on +0", "Asia/Baghdad", kT0, 0, 0}}) {
+            const Zone mosque = loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QString::fromLatin1(c.zone)).value();
+            Rig r;
+            r.clock.setUtc(common::UtcMs{c.right + c.windowsOff});
+            r.clock.setOsOffsetSeconds(c.offset);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, mosque, kBuild, store);
+            QVERIFY2(source.confirmProposal(source.proposeFromPhone(common::UtcMs{c.right}).id).ok(), c.name);
+            source.read();
+            QJsonParseError parsed;
+            const QJsonObject o = QJsonDocument::fromJson(r.fs.readAll(kPath).value(), &parsed).object();
+            const std::int64_t by102 = mosque.fromWall(r.clock.read().wall).value().utc.ms + std::int64_t(o.value(QStringLiteral("correctionMs")).toDouble());
+            QVERIFY2(by102 == c.right, qPrintable(QString::fromLatin1(c.name) + QStringLiteral(": ") + QString::number(qlonglong(by102 - c.right))));
+            QCOMPARE(source.read().utc.ms, c.right);
         }
     }
 
