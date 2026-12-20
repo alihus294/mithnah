@@ -68,7 +68,8 @@ public:
     /// the row is no Clock row or has no such line. The ink of «م» and «ص» must lie inside the box, and no line's ink may meet the next one's (ruling 749; tests check it).
     QRect clockPartRect(const QString& rowId, ClockPart part) const;
     QRect clockInkRect(const QString& rowId, ClockPart part) const;
-    /// That part of the row drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has in the tab, on a transparent image of the window's size.
+    /// That part of the row drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has in the tab, on a transparent image of the size of the
+    /// row's rectangle (its top left is rowRect(rowId).topLeft()).
     QImage clockPartImage(const QString& rowId, ClockPart part) const;
     /// The gap a Clock row keeps between its lines (the caption, the date, the time) and under the time.
     int clockGap() const;

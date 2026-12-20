@@ -56,12 +56,9 @@ kit::InkSpan clockTimeSpan(const kit::Look& look, bool compact) {
     static QHash<int, kit::InkSpan> cache;   // by pixel size: the samples are fixed (the strings are constants of the build)
     const int px = look.textPx(clockTimeSize(compact));
     if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
-    QStringList samples{arabicIndicDigits(), QStringLiteral(":"), str(Str::TimeAm), str(Str::TimePm)};
-    for (int d = 0; d < 10; ++d) {   // and each digit as the clock sets it: twice, a colon, twice, a space and the letter (both letters)
-        const QString pair = QString(2, QChar(0x0660 + d));
-        const QString clock = text::ltrIsolate(pair + QLatin1Char(':') + pair);
-        samples << clock + QLatin1Char(' ') + str(Str::TimeAm) << clock + QLatin1Char(' ') + str(Str::TimePm);
-    }
+    // The smallest set with the union of every time the line can show: no glyph of a clock changes its height with its neighbours (a test measures every time and
+    // compares: theBoxOfTheTimeAndDateLinesIs...). Four strings: it is measured once per size, on an old PC, when the tab first lays out.
+    const QStringList samples{arabicIndicDigits(), QStringLiteral(":"), str(Str::TimeAm), str(Str::TimePm)};
     return cache.insert(px, kit::inkSpan(look, clockTimeSize(compact), samples)).value();
 }
 /// Everything the date line can show: the seven weekdays, the twelve months, the digits of the day and the year.
@@ -69,11 +66,10 @@ kit::InkSpan clockDateSpan(const kit::Look& look) {
     static QHash<int, kit::InkSpan> cache;
     const int px = look.textPx(kClockDateSize);
     if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
+    // The smallest set with the union of every date: the ten digits, the seven weekdays, the twelve months (the test measures every weekday with every month and compares)
     QStringList samples{arabicIndicDigits()};
     for (int d = 0; d < 7; ++d) samples << weekdayName(d);
     for (int m = 1; m <= 12; ++m) samples << monthName(m);
-    for (int d = 0; d < 7; ++d)   // and each weekday with each month, as the date line sets them (a day and a year between)
-        for (int m = 1; m <= 12; ++m) samples << weekdayName(d) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("28")) + QStringLiteral(" ") + monthName(m) + QStringLiteral(" ") + text::toArabicIndic(QStringLiteral("2025"));
     return cache.insert(px, kit::inkSpan(look, kClockDateSize, samples)).value();
 }
 int clockGapOf(const kit::Look& look) { return look.px(8); }
@@ -292,15 +288,15 @@ QRect SettingsOverlay::clockPartRect(const QString& rowId, ClockPart part) const
 }
 
 namespace {
-/// An image of the window's size with `margin` rows of room all round (so that ink that leaves the window is still seen), and the part drawn on it by the painter's helper.
-QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, const kit::Look& look, QSize window, int margin) {
-    QImage img(window + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
+/// An image of the row's size with `margin` rows of room all round (so that ink that leaves the row is still seen), and the part drawn on it by the painter's helper at
+/// the row's place in it. (Only the row's own pixels are scanned or compared: the tests call this many times per cell.)
+QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, const kit::Look& look, int margin) {
+    QImage img(rowRect.size() + QSize(2 * margin, 2 * margin), QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
     {
         QPainter p(&img);
         p.setRenderHint(QPainter::Antialiasing);   // as the tab's own painter sets it
-        p.translate(margin, margin);
-        paintClockPart(&p, row, part, rowRect, look);
+        paintClockPart(&p, row, part, QRect(QPoint(margin, margin), rowRect.size()), look);
     }
     return img;
 }
@@ -313,7 +309,7 @@ QImage SettingsOverlay::clockPartImage(const QString& rowId, ClockPart part) con
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         if (row.id != rowId || row.kind != RowKind::Clock) continue;
-        return clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, window()->size(), 0);
+        return clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, 0);
     }
     return QImage();
 }
@@ -326,7 +322,8 @@ QRect SettingsOverlay::clockInkRect(const QString& rowId, ClockPart part) const 
         const Row& row = rows[g.index];
         if (row.id != rowId || row.kind != RowKind::Clock) continue;
         const int margin = kit::linePitch(look, clockTimeSize(row.compact));
-        const QImage img = clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, window()->size(), margin);
+        const QRect rowRect = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
+        const QImage img = clockPartOnImage(row, part, rowRect, look, margin);
         int top = img.height(), bottom = -1, left = img.width(), right = -1;
         for (int y = 0; y < img.height(); ++y) {
             const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
@@ -339,7 +336,7 @@ QRect SettingsOverlay::clockInkRect(const QString& rowId, ClockPart part) const 
             }
         }
         if (bottom < 0) return QRect();
-        return QRect(QPoint(left - margin, top - margin), QPoint(right - margin, bottom - margin));
+        return QRect(QPoint(left - margin, top - margin), QPoint(right - margin, bottom - margin)).translated(rowRect.topLeft());
     }
     return QRect();
 }

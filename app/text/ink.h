@@ -1,4 +1,5 @@
-// Ink scans for tests and diagnostics: draw one line on an empty canvas and report where pixels landed.
+// Ink scans: draw one line on an empty canvas and report where pixels landed. Tests and diagnostics use it, and so does the product, once per size and set of texts,
+// to measure the box a line of the settings screen needs (settings/kit.cpp inkSpan, ruling 749).
 #pragma once
 
 #include <QRect>

@@ -1,5 +1,6 @@
 #include "settings/kit.h"
 
+#include <QFontMetricsF>
 #include <QHash>
 
 #include <algorithm>
@@ -37,7 +38,9 @@ InkSpan inkSpan(const Look& look, double designPx, const QStringList& samples) {
     if (it != cache.constEnd()) return it.value();
     int above = 0, below = 0;
     for (const QString& sample : samples) {
-        const text::LaidText t = text::layoutText(sample, text::uiStyle(px), px * 40, 1);
+        // a canvas as wide as the line needs (its advance and room for the policy insets), not the 40 em of a block: the scan visits every pixel of it
+        const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(sample))) + 4 * px;
+        const text::LaidText t = text::layoutText(sample, text::uiStyle(px), width, 1);
         const QRect ink = text::rasterInk(t, 0, px);   // block coordinates: y is measured from the top of the line box
         if (ink.isNull()) continue;
         const double baseline = t.geometry().baseline();

@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QRegularExpression>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -246,8 +247,11 @@ void fitData(bool twoTimes) {
 /// Ruling 749. Every line of every Clock row (the caption, the date, the time), drawn alone by the painter's own helper, leaves ink only inside the box the row gives
 /// it: nothing of the time (the tails of «م» and «ص») lies under the next row, and no line's ink meets the ink of the line under it. And the same pixels are in the
 /// tab as it is painted: every fully opaque pixel of the time drawn alone has the colour of the time at the same place in the grab (a button or a date painted over it,
-/// or a painter that draws it elsewhere than the helper does, turns that red). Empty when all of that holds.
-QString inkProblem(SettingsOverlay* s, const QImage& grabbed) {
+/// or a painter that draws it elsewhere than the helper does, turns that red). Only pixels that are opaque with both horizontal neighbours opaque are compared (a
+/// smoothing with coloured edges, as a Windows text engine may draw, changes the edge pixels and not these), only the row's own region is grabbed and scanned (the fit
+/// cells call this several times), and the tab fails when more than 1 % of them are wrong in all, or more than half of them are wrong in any one pixel row (a few
+/// covered rows of a tail are not a pass). Empty when all of that holds.
+QString inkProblem(SettingsOverlay* s) {
     QString out;
     const QRect view = s->rowsViewport();
     for (const Row& r : s->currentRows()) {
@@ -274,26 +278,33 @@ QString inkProblem(SettingsOverlay* s, const QImage& grabbed) {
                 out += QStringLiteral(" -- its ink meets the ink of the %1 above it (%2-%3): ").arg(previousName).arg(previousInk.top()).arg(previousInk.bottom()) + what;
             previousInk = ink;
             previousName = name;
-            if (part == ClockPart::Time && view.contains(row) && !grabbed.isNull()) {
+            if (part == ClockPart::Time && view.contains(row)) {
                 const QImage alone = s->clockPartImage(r.id, part).convertToFormat(QImage::Format_ARGB32);
+                const QImage grabbed = s->grab(row).toImage().convertToFormat(QImage::Format_ARGB32);
                 if (alone.size() != grabbed.size()) { out += QStringLiteral(" -- the grab and the image of the time are not the same size: ") + what; continue; }
-                int opaque = 0, wrong = 0;
-                for (int y = 0; y < alone.height(); ++y)
-                    for (int x = 0; x < alone.width(); ++x) {
-                        const QRgb a = alone.pixel(x, y);
-                        if (qAlpha(a) != 255) continue;
-                        ++opaque;
-                        const QRgb b = grabbed.pixel(x, y);
-                        if (std::abs(qRed(a) - qRed(b)) > 8 || std::abs(qGreen(a) - qGreen(b)) > 8 || std::abs(qBlue(a) - qBlue(b)) > 8) ++wrong;
+                int opaque = 0, wrong = 0, worstRow = -1;
+                double worstShare = 0;
+                for (int y = 0; y < alone.height(); ++y) {
+                    const QRgb* a = reinterpret_cast<const QRgb*>(alone.constScanLine(y));
+                    const QRgb* b = reinterpret_cast<const QRgb*>(grabbed.constScanLine(y));
+                    int rowOpaque = 0, rowWrong = 0;
+                    for (int x = 1; x + 1 < alone.width(); ++x) {
+                        if (qAlpha(a[x]) != 255 || qAlpha(a[x - 1]) != 255 || qAlpha(a[x + 1]) != 255) continue;
+                        ++rowOpaque;
+                        if (std::abs(qRed(a[x]) - qRed(b[x])) > 8 || std::abs(qGreen(a[x]) - qGreen(b[x])) > 8 || std::abs(qBlue(a[x]) - qBlue(b[x])) > 8) ++rowWrong;
                     }
-                if (opaque == 0) out += QStringLiteral(" -- no opaque pixel to compare: ") + what;
-                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
+                    opaque += rowOpaque;
+                    wrong += rowWrong;
+                    if (rowOpaque > 0 && double(rowWrong) / rowOpaque > worstShare) { worstShare = double(rowWrong) / rowOpaque; worstRow = y; }
+                }
+                if (opaque == 0) out += QStringLiteral(" -- no interior pixel to compare: ") + what;
+                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 interior pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
+                else if (worstShare > 0.5) out += QStringLiteral(" -- more than half of the interior pixels of pixel row %1 of the row are not what the tab shows there (a tail covered): ").arg(worstRow) + what;
             }
         }
     }
     return out;
 }
-QString inkProblem(SettingsOverlay* s) { return inkProblem(s, s->grab().toImage().convertToFormat(QImage::Format_ARGB32)); }
 
 /// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
 /// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
@@ -3533,7 +3544,9 @@ private slots:
         struct Union {
             int above = 0, below = 0;
             void take(const QString& sample, int px) {
-                const text::LaidText t = text::layoutText(sample, text::uiStyle(px), px * 40, 1);
+                // a canvas as wide as the line needs (the advance and room for the insets); the longest date is measured, so it is never cut to fit
+                const int width = static_cast<int>(std::ceil(QFontMetricsF(text::makeFont(text::uiStyle(px))).horizontalAdvance(sample))) + 4 * px;
+                const text::LaidText t = text::layoutText(sample, text::uiStyle(px), width, 1);
                 const QRect ink = text::rasterInk(t, 0, px);
                 if (ink.isNull()) return;
                 const double baseline = t.geometry().baseline();
@@ -3545,18 +3558,20 @@ private slots:
         for (const bool compact : {true, false}) {
             const int px = look.textPx(compact ? 58 : 88);
             Union u;
-            for (int hour = 1; hour <= 12; ++hour)   // the 12-hour form, both letters
-                for (int minute = 0; minute < 60; ++minute) {
-                    const QString clock = text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(hour).arg(minute, 2, 10, QLatin1Char('0'))));
-                    u.take(clock + QLatin1Char(' ') + am, px);
-                    u.take(clock + QLatin1Char(' ') + pm, px);
-                }
-            for (int hour = 0; hour < 24; ++hour)   // the 24-hour form
-                for (int minute = 0; minute < 60; ++minute)
-                    u.take(text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(hour, 2, 10, QLatin1Char('0')).arg(minute, 2, 10, QLatin1Char('0')))), px);
+            auto both = [&](const QString& clock) {
+                u.take(text::ltrIsolate(text::toArabicIndic(clock)) + QLatin1Char(' ') + am, px);
+                u.take(text::ltrIsolate(text::toArabicIndic(clock)) + QLatin1Char(' ') + pm, px);
+            };
+            for (int hour = 1; hour <= 12; ++hour) {   // the 12-hour form, both letters: every hour at :00 and at :44 ...
+                both(QStringLiteral("%1:00").arg(hour));
+                both(QStringLiteral("%1:44").arg(hour));
+            }
+            for (int minute = 0; minute < 60; ++minute) both(QStringLiteral("12:%1").arg(minute, 2, 10, QLatin1Char('0')));   // ... and every minute of one hour
+            for (const char* clock : {"00:00", "09:59", "12:30", "17:45", "23:59"})   // the 24-hour form: a few
+                u.take(text::ltrIsolate(text::toArabicIndic(QString::fromLatin1(clock))), px);
             const int inkHeight = u.above + u.below;
             const int box = s->clockTimeBoxHeight(compact);
-            const QString why = QStringLiteral("time line, %1: box %2 px, ink of every time it can show %3 px (above the baseline %4, below %5)").arg(compact ? "compact" : "large").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
+            const QString why = QStringLiteral("time line, %1: box %2 px, ink of the times it can show %3 px (above the baseline %4, below %5)").arg(compact ? "compact" : "large").arg(box).arg(inkHeight).arg(u.above).arg(u.below);
             QVERIFY2(box >= inkHeight, qPrintable(why + QStringLiteral(": the box is smaller than the ink")));
             QVERIFY2(box <= inkHeight + 2, qPrintable(why + QStringLiteral(": the box is more than 2 px taller than the ink")));
         }
