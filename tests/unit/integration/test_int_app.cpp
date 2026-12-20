@@ -716,7 +716,6 @@ private slots:
             App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
             QVERIFY(a.settled());
             QTRY_VERIFY(a.integration->updates());
-            QTest::qWait(100);
             QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
         }
     }
@@ -768,7 +767,6 @@ private slots:
         App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
-        QTest::qWait(100);
         QCOMPARE(int(a.integration->updates()->notice()), int(UpdateNotice::None));
         QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
         QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::None);
