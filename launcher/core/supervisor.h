@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/client/exit_codes.h"  // kExitQuit, kExitApplyUpdate, kExitRestart (README section 4)
 #include "launcher/core/update_applier.h"
 
 namespace mithnah::launcher {
@@ -74,10 +75,6 @@ struct SupervisorConfig {
     std::int64_t confirmRetryMs = 60000; ///< the confirmation of a healthy version could not be written: try again this often
     bool noRestart = false;              ///< run once and return the app's exit code
 };
-
-inline constexpr int kExitQuit = 0;
-inline constexpr int kExitApplyUpdate = 75;
-inline constexpr int kExitRestart = 76;
 
 class Supervisor {
 public:

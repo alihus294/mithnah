@@ -669,6 +669,13 @@ def fallback_rule(p):
     return "fail" if p.get("job") == "previous" else "finding"
 
 
+# The exit code of "apply the staged update now" (launcher/client/exit_codes.h, kExitApplyUpdate). The app builds its log line
+# "armed <version> (<reason>): exit 75" from that constant (app/integration/update_controller.cpp); tools/ci/test/test_exit_codes.py compares this number
+# with the header, so the two cannot drift apart.
+EXIT_APPLY_UPDATE = 75
+ARMED_LINE = re.compile(r"armed (\S+) \((\w+)\): exit %d" % EXIT_APPLY_UPDATE)
+
+
 # Ruling 439 (coherence M2): the launcher's REAL event vocabulary (launcher/main.cpp, launcher/core/supervisor.cpp, launcher/core/update_applier.cpp),
 # each name decided once. Any failure event in launcher.log fails "launcher: no rollback, rejection or failed step", even when a later attempt
 # went on to confirm the update. A name in neither table also fails it (fail closed, quoted with UNKNOWN_EVENT_MARK).
@@ -791,7 +798,7 @@ def evaluate(launcher_text, app_text, old, new, tree_ver, config_before, config_
     armed = [l for l in al if re.search(r"update.* armed %s \(" % re.escape(new), l)]
     ok_arm = False
     if armed:
-        m = re.search(r"armed (\S+) \((\w+)\): exit 75", armed[0])
+        m = ARMED_LINE.search(armed[0])
         lm = app_local_minutes(armed[0], offset_s)
         ok_arm = bool(m and m.group(2) == "window" and lm is not None and WINDOW_START_MIN <= lm < WINDOW_END_MIN)
         armed = [armed[0] + "   [local %02d:%02d, UTC%+d]" % (divmod(lm, 60) + (offset_s // 3600,)) if lm is not None else armed[0]]

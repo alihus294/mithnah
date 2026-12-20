@@ -14,6 +14,7 @@
 #include "place_confirm/confirm_overlay.h"
 #include "integration/usb_prompt.h"
 #include "integration/usb_watch.h"
+#include "launcher/client/exit_codes.h"
 #include "settings/dialogs.h"
 #include "settings/hub.h"
 #include "settings/settings_overlay.h"
@@ -1904,7 +1905,7 @@ private slots:
         QTRY_VERIFY(a.integration->updates()->staged());
         QCOMPARE(a.exits, std::vector<int>());   // never without the yes, and not in the same moment
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// What the wall says then: the question leaves the judgement of prayer time to the person, and the toast says that the screen stops within a
     /// minute; where that is not so, the toast does not say it.
@@ -1986,7 +1987,7 @@ private slots:
         QVERIFY(a.integration->updates()->staged());
         if (!lost) {
             a.integration->updates()->tick();
-            QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+            QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
             return;
         }
         QCOMPARE(int(a.integration->updates()->clockHold()), clock);
@@ -2042,7 +2043,7 @@ private slots:
         else QTest::qWait(200);   // what a «نعم» would have started
         QCOMPARE(a.integration->updates()->staged(), yes);
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, yes ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+        QCOMPARE(a.exits, yes ? std::vector<int>{mithnah::launcher::kExitApplyUpdate} : std::vector<int>());
     }
     /// Ruling 763: the key names say what the keys do at that moment, and the arrow they name is the one that goes to «نعم» as it is drawn.
     /// On adf066b: «زر الإدخال (Enter)» under «نعم» whatever has the focus. The ordinary question is a guard.

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 
+#include "launcher/client/exit_codes.h"
 #include "update/arming.h"
 #include "update/feed.h"
 #include "update/package.h"
@@ -609,10 +610,10 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
         return;
     }
     // warning: the app log keeps warnings and above only, and this is the line that says why the app went away
-    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("armed %1 (%2): exit 75").arg(*stagedVersion_, QString::fromStdString(q.reason)));
+    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("armed %1 (%2): exit %3").arg(*stagedVersion_, QString::fromStdString(q.reason), QString::number(launcher::kExitApplyUpdate)));
     exiting_ = true;
     operatorArm_ = false;
-    d_.exit(kExitUpdate);
+    d_.exit(launcher::kExitApplyUpdate);
 }
 
 // Running time, not the PC's clock, which may be wrong or be set while the notice shows.
@@ -649,9 +650,9 @@ void UpdateController::restartIfDue() {
     ledger_.lastArmNight = night;
     save();
     if (!lastSaveOk_) return;
-    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("weekly restart: exit 76"));
+    if (d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("weekly restart: exit %1").arg(launcher::kExitRestart));
     exiting_ = true;
-    d_.exit(kExitRestart);
+    d_.exit(launcher::kExitRestart);
 }
 
 }  // namespace mithnah::integration

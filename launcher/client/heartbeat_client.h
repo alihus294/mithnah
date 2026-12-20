@@ -4,7 +4,7 @@
 //   c.healthy();                 // once, after the first frame is painted and startup checks passed
 //   if (c.quitRequested()) ...   // poll (or wait on quitEvent()): the installer wants the app to exit 0 without the PIN prompt
 //   LauncherClient::uptimeMs()   // for mithnah::update::armStagedUpdate() (README section 3b), right before exit code 75
-// Exit codes: 0 quit, 75 apply the staged update now, 76 restart (LauncherClient::kExit*).
+// Exit codes: 0 quit, 75 apply the staged update now, 76 restart (launcher::kExit* of launcher/client/exit_codes.h, the one place that spells them).
 // Plain Win32 (kernel32 only), no Qt; on other platforms everything compiles to no-ops.
 #pragma once
 
@@ -16,14 +16,12 @@
 
 #include <cstdint>
 
+#include "launcher/client/exit_codes.h"
+
 namespace mithnah::launcher {
 
 class LauncherClient {
 public:
-    static constexpr int kExitQuit = 0;
-    static constexpr int kExitApplyUpdate = 75;
-    static constexpr int kExitRestart = 76;
-
 #ifdef _WIN32
     LauncherClient() {
         heartbeat_ = open(L"MITHNAH_HEARTBEAT_EVENT");

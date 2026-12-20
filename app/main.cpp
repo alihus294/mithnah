@@ -21,6 +21,7 @@
 #include "integration/instance_guard.h"
 #include "integration/integration.h"
 #include "integration/read_only_file_ops.h"
+#include "launcher/client/exit_codes.h"
 #include "log/logger.h"
 #include "mithnah/version.h"
 #include "shell/app_runtime.h"
@@ -34,9 +35,8 @@ const std::vector<mithnah::shell::FeatureEntry>& featureTable();   // generated:
 
 namespace {
 
-// Exit code of an uncaught exception in main(): not 0 (clean), not 2 (bad command line), so the launcher can tell and restart.
-constexpr int kExitFatal = 70;
-constexpr int kExitBadCommandLine = 2;
+using mithnah::launcher::kExitBadCommandLine;   // 2: a command line the app refuses (launcher/client/exit_codes.h)
+using mithnah::launcher::kExitFatal;            // 70: an uncaught exception in main(): not 0 (clean), not 2, so the launcher can tell and restart
 
 QElapsedTimer g_process;
 

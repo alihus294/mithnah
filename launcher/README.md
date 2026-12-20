@@ -154,7 +154,7 @@ The marker is needed as long as `app\` is still the old version (phases `build` 
 cut), and is deleted when the new version is in place. A trial and a rollback never wait for a marker. If the app exits 75 and the update is
 not applied (not armed, refused, blocked), the next exit 75 is followed by the restart backoff of section 8.
 
-## 4. App <-> launcher contract (Phase 7 wires the app side; `launcher/client/heartbeat_client.h`)
+## 4. App <-> launcher contract (Phase 7 wires the app side; `launcher/client/heartbeat_client.h`, `launcher/client/exit_codes.h`)
 
 Environment variables set for `mithnah.exe` (absent = the app runs without a launcher, e.g. in development):
 
@@ -166,14 +166,19 @@ Environment variables set for `mithnah.exe` (absent = the app runs without a lau
 | `MITHNAH_QUIT_EVENT` | name of a manual-reset event the LAUNCHER sets when the installer asks it to stop: the app must quit (exit 0) without the PIN prompt. |
 | `MITHNAH_DATA_DIR` | the data folder the launcher snapshots (section 5). The app should use it when set (open item: see report). |
 
-Exit codes of `mithnah.exe`:
+Exit codes of `mithnah.exe`. **They are spelled in one place: `launcher/client/exit_codes.h`** (`mithnah::launcher::kExit*`), which the launcher
+core, the app and the tests include. Nothing else may write the numbers (`tools/ci/test/test_exit_codes.py`), and a released value never changes: an old
+`launcher.exe` stays next to a newer app, and the other way round. The app builds its log line `armed <version> (<reason>): exit 75` from the constant;
+`tools/ci/rehearsal.py` reads that line.
 
-| Code | Launcher action |
-|---|---|
-| 0 | operator quit: the launcher exits 0 too (the CI "forwards the exit code" check relies on this) |
-| 75 | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart |
-| 76 | "restart me" (weekly restart): start again at once, no backoff |
-| anything else, or killed | crash: restart with backoff (section 8). During an update trial before healthy: rollback. |
+| Code | Constant | Launcher action |
+|---|---|---|
+| 0 | `kExitQuit` | operator quit: the launcher exits 0 too (the CI "forwards the exit code" check relies on this) |
+| 75 | `kExitApplyUpdate` | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart |
+| 76 | `kExitRestart` | "restart me" (weekly restart): start again at once, no backoff |
+| 70 | `kExitFatal` | the app only: an uncaught exception in `main()`. A crash for the launcher (last row) |
+| 2 | `kExitBadCommandLine` | the app only: a command line it refuses. A crash for the launcher (last row). The launcher's own exit code 2 (section 5, `event=launcher.refused`) is a different thing |
+| anything else, or killed | | crash: restart with backoff (section 8). During an update trial before healthy: rollback. |
 
 Timing (defaults; test flags in section 9 change them):
 - hang: no heartbeat for **60 s** after the first one -> the launcher kills the app (`TerminateProcess`) and treats it as a crash;

@@ -7,6 +7,7 @@
 #include "app_fixture.h"
 #include "config/region_profile.h"
 #include "integration/update_controller.h"
+#include "launcher/client/exit_codes.h"
 #include "text/arabic_digits.h"
 #include "update/staging.h"
 #include "update/http_client.h"
@@ -138,7 +139,7 @@ private slots:
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
         if (!screen.isEmpty()) QVERIFY(openScreen(a, screen));
-        const int code = staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart;
+        const int code = staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart;
         QTRY_VERIFY(a.integration->phone());
         QVERIFY(!a.integration->phone()->restarting());   // ruling 142: not before
         a.integration->updates()->tick();
@@ -240,7 +241,7 @@ private slots:
         else a.clock.advanceMs(-hour);                     // 08:00, before a time already shown: 49 hours
         QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, zoneOnly ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+        QCOMPARE(a.exits, zoneOnly ? std::vector<int>{mithnah::launcher::kExitApplyUpdate} : std::vector<int>());
     }
 
     /// R9 (ruling 641, the gate line of 1.0.3): with the PC's clock before this app's build, "02:30" may be any hour of the real day. Neither the
@@ -269,7 +270,7 @@ private slots:
         a.clock.advanceMs(twentyDays);   // somebody sets Windows' clock: 02:30 of the right day
         QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningNone));
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+        QCOMPARE(a.exits, std::vector<int>{staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart});
     }
     /// Ruling 567 A1: Windows' clock is before the build (a dead battery) and a phone's time was confirmed at the wall. The time shown is right, but a
     /// restart would lose it, and the wall would come back with no prayer times before fajr: at 02:30 neither the update nor the weekly restart goes by
@@ -312,7 +313,7 @@ private slots:
             QVERIFY(time::trustOf(windows.warnings) == time::TimeTrust::Doubt);   // the phone's time has ended, and the wall asks: the night works (ruling 641)
             a.integration->updates()->tick();
         }
-        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+        QCOMPARE(a.exits, std::vector<int>{staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart});
     }
     /// Ruling 750: the settings' line follows the wall's own look at the time, which comes at once when a phone's time is confirmed; not the update's
     /// minute. On 5dc2b6e: it changes only at the next tick of the updates.
@@ -366,7 +367,7 @@ private slots:
         a.clock.advanceMs(day->dhuhr.ms - shown.utc.ms);
         QVERIFY(!a.integration->updates()->insidePrayerWindowNow());
         a.integration->updates()->installNow();
-        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 567 A4: the person at the wall knows whether it is prayer time, and the wrong date does not: "install now" goes ahead at the dhuhr of
     /// that date. Before the change: it waits with near_prayer.
@@ -385,7 +386,7 @@ private slots:
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>());
         a.integration->updates()->installNow();
-        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 641: a time in Doubt, and Windows' zone differing from the mosque's, hold nothing back: the night window works on the time shown.
     /// Guards: green before the change too.
@@ -407,7 +408,7 @@ private slots:
         else a.clock.advanceMs(-60 * minute);              // 02:15, before a time already shown
         QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
 
     /// Rulings 606 and 626: the quiet window and the prayer guard are decided on the time the wall shows, never on Windows' own.
@@ -419,7 +420,7 @@ private slots:
     }
     void theNightIsTheWallsNightNotWindows() {
         QFETCH(bool, staged);
-        const std::vector<int> goes{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart};
+        const std::vector<int> goes{staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart};
         {   // Windows says ten in the morning; it is 02:30 of the next night on the wall
             QTemporaryDir data, install;
             auto app = nightApp(data.path(), install.path(), staged, kNow - 2 * 3600000LL);
@@ -465,7 +466,7 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>());
         confirmTime(a, fajr->ms - 40 * 60000);   // the same night, still inside the window
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitRestart});
+        QCOMPARE(a.exits, std::vector<int>{mithnah::launcher::kExitRestart});
     }
 
     /// Ruling 146: a panel left open at night is closed after its idle time (10 minutes; the slideshow and the tracker after 3 hours) and
@@ -505,7 +506,7 @@ private slots:
         QCOMPARE(idleClosed.first().first().toString(), screen);
         QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+        QCOMPARE(a.exits, std::vector<int>{staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart});
     }
 
     /// Rulings 146-147: the custom-content editor with unsaved text never closes itself, so the night waits for as long as it is open;
@@ -549,7 +550,7 @@ private slots:
         ov.idleCheck();
         QTRY_COMPARE(ov.count(), 0);
         a.integration->updates()->tick();
-        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+        QCOMPARE(a.exits, std::vector<int>{staged ? mithnah::launcher::kExitApplyUpdate : mithnah::launcher::kExitRestart});
     }
 
     /// Every update check is one line in the app log: who asked, what the feed offered, what was done and why (support and the acceptance
