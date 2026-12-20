@@ -1486,16 +1486,20 @@ private slots:
 
     // ---- R9 (rulings 567, 641): nothing goes by itself while the clock is held ----
 
-    /// "Check now" prepares the update; under an unset clock it is not a request to install it, because no prayer time would hold it back.
-    /// The install button is. With a good clock "check now" still installs at the next quiet moment, as before (a guard).
-    /// Before the change: the tick exits with 75 under the unset clock too.
+    /// "Check now" prepares the update; under an unset clock it is not a request to install it, because no prayer time would hold it back, nor while a
+    /// restart would lose the time shown (review N2: nobody has told him so). The install button is. With a good clock "check now" still installs at the next quiet moment, as before (a guard).
+    /// Before the change: the tick exits with 75 under the unset clock too; on d03e282: where the restart would lose the time.
     void checkNowUnderAnUnsetClockDoesNotInstall_data() {
-        QTest::addColumn<bool>("unset");
-        QTest::newRow("unset") << true;
-        QTest::newRow("a good clock") << false;
+        QTest::addColumn<int>("clock");
+        QTest::newRow("unset") << int(update::ClockHold::Unset);
+        QTest::newRow("lost at a restart") << int(update::ClockHold::LostAtRestart);
+        QTest::newRow("a good clock") << int(update::ClockHold::None);
     }
     void checkNowUnderAnUnsetClockDoesNotInstall() {
-        QFETCH(bool, unset);
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, clock);
+        const update::ClockHold hold = update::ClockHold(clock);
+        const bool held = hold != update::ClockHold::None;
         QTemporaryDir root, web;
         Site site;
         offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
@@ -1503,17 +1507,17 @@ private slots:
         connectTo(s, site);
         s.autoOn = false;
         s.hour = 14;
-        s.timeTrusted = !unset;
-        s.hold = unset ? update::ClockHold::Unset : update::ClockHold::None;
+        s.timeTrusted = hold != update::ClockHold::Unset;
+        s.hold = hold;
         s.make().start();
         s.c->checkNow();
         s.settle();
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         // and the settings say so: it does not go by itself
-        QCOMPARE(int(s.c->status().wait), int(unset ? settings::UpdateStatus::Wait::ClockUnset : settings::UpdateStatus::Wait::None));
+        QCOMPARE(int(s.c->status().wait), int(hold == update::ClockHold::Unset ? W::ClockUnset : held ? W::ClockLostAtRestart : W::None));
         s.c->tick();
-        QCOMPARE(s.exits.empty(), unset);
-        if (!unset) return;
+        QCOMPARE(s.exits.empty(), held);
+        if (!held) return;
         QVERIFY(!s.armed());
         s.c->installNow();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});

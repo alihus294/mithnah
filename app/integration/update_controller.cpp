@@ -464,10 +464,10 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
             if (byOperator) {
                 operatorRetry(ledger_);
-                // Under an unset clock no prayer holds a person's request back, so only an explicit yes is one: «نعم» to the stick, or the
-                // install button. "Check now" prepares the update and no more (R9, ruling 567).
+                // While the clock is held only an explicit yes is a request: «نعم» to the stick, or the install button. "Check now" prepares the
+                // update and no more: under an unset clock no prayer holds it back, and a restart may lose the time shown (R9, ruling 567).
                 if (out.confirmed) takeArm(yesToldUnder_ == update::ClockHold::Unset);
-                else if (clockHold() != update::ClockHold::Unset) takeArm(false);
+                else if (clockHold() == update::ClockHold::None) takeArm(false);
             }
             save();
             setPhase(Phase::Ready);
