@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, confirmTap, pauseClock, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -369,16 +369,8 @@ for (const v of PHONE_VIEWS) {
 // height (exactly that: with more, a tap in the last pixels above the bar would land under the element after it moved). After arming a button or a city result that was half behind the bar:
 // its bottom is at or above the bar's top, and the point that was tapped is still on the same element, so the second tap cannot land on another action. 360 px, 130 % and 200 % font.
 async function armHalfBehindTheBar(page, selector) {
-  const el = page.locator(selector);
-  await el.scrollIntoViewIfNeeded();
-  const geo = await page.evaluate((sel) => {
-    const e = document.querySelector(sel), nav = document.querySelector('.nav');
-    const navTop = nav.getBoundingClientRect().top;
-    let r = e.getBoundingClientRect();
-    window.scrollBy(0, r.top + r.height / 2 - navTop);            // the element's middle now at the bar's top: its lower half is behind the bar
-    r = e.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 4, navTop, h: r.height };
-  }, selector);
+  const geo = await putHalfBehindTheBar(page, selector);
+  expect(geo.halfBehind, 'the element really was half behind the tab bar before the tap').toBe(true);
   await page.mouse.click(geo.x, geo.y);                            // a tap on its visible upper half
   return geo;
 }

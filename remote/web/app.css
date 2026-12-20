@@ -145,4 +145,4 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* a telephone number in the support text is a link (ruling 739): the colour of the text around it, underlined */
-.support a, #set-support a { color: inherit; text-decoration: underline; }
+.support a, #set-support a { color: inherit; text-decoration: underline; padding: 10px 4px; margin: -10px -4px; }   /* R2: since ruling 770 a tap beside the number hides the message instead of calling, so the link gets ~10 px of hit area above and below and 4 px inline; negative margin keeps the line box and the layout as they were (vertical padding of an inline box takes no room) */

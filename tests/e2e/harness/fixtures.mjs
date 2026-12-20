@@ -170,7 +170,7 @@ export async function waitOutTwoTapGap(page) {
  *  Taps that must pass the one-second guard then fast-forward past it instead of waiting (a real wait would not move this clock). */
 export async function pauseClock(page) {
   await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.clock.pauseAt(new Date(Date.now() + 5000));   // 5 s ahead: a stalled runner must not find the target already in the past
 }
 
 /** First tap arms, the gap passes, the second tap acts. */
@@ -178,4 +178,21 @@ export async function confirmTap(page, selector) {
   await page.click(selector);
   await waitOutTwoTapGap(page);
   await page.click(selector);
+}
+
+/**
+ * Puts `selector`'s element half behind the fixed tab bar and returns the tap point on its visible upper half (N1, R3 of the page review). The page cannot be scrolled far enough to do it
+ * (at the top of a tab the content cannot move down), so the viewport is made just short enough that the bar's top cuts the element through the middle. `halfBehind` is measured, not assumed.
+ */
+export async function putHalfBehindTheBar(page, selector) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const g = await page.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { top: r.top + window.scrollY, h: r.height, navH: document.querySelector('.nav').getBoundingClientRect().height, w: window.innerWidth };
+  }, selector);
+  await page.setViewportSize({ width: g.w, height: Math.round(g.top + g.h / 2 + g.navH) });
+  return page.evaluate((sel) => {
+    const e = document.querySelector(sel), r = e.getBoundingClientRect(), navTop = document.querySelector('.nav').getBoundingClientRect().top;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 4, navTop, halfBehind: r.top < navTop - 1 && r.bottom > navTop + 1 };
+  }, selector);
 }

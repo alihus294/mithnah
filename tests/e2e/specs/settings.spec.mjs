@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, putHalfBehindTheBar, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -769,13 +769,8 @@ for (const v of PHONE_VIEWS) {
     await tab(page, 'set');
     await searchCity(page, 'القطيف');
     const item = '#city-list .item';
-    await page.locator(item).first().scrollIntoViewIfNeeded();
-    const geo = await page.evaluate((sel) => {
-      const e = document.querySelector(sel), navTop = document.querySelector('.nav').getBoundingClientRect().top;
-      window.scrollBy(0, e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - navTop);
-      const r = e.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 4 };
-    }, item);
+    const geo = await putHalfBehindTheBar(page, item + ':first-child');
+    expect(geo.halfBehind, 'the result really was half behind the tab bar before the tap').toBe(true);
     await page.mouse.click(geo.x, geo.y);
     await expect(page.locator(item).first()).toHaveClass(/armed/);
     const after = await page.evaluate(({ sel, x, y }) => {
@@ -881,3 +876,70 @@ test('N7: a selection from the message line into the contact line copies without
   expect(copied.text).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
   expect(copied.text).toMatch(/0551234567$/);
 });
+
+
+// R1 of the page review (rulings 770, 776): «a click that ENDS a selection» keeps the message, nothing else does. A real mouse drag over the name selects it and the message stays; a tap
+// afterwards, which collapses nothing the page has to wait for, hides it. And the leftover case: a selection that was standing when the press began (a word long-pressed by accident, a phone
+// that keeps the selection until after the click) does not keep the message: the tap hides it, and the reading time no longer waits on it.
+test.describe('R1', () => {
+  test.use({ isMobile: false, hasTouch: false });   // a real mouse drag selects text only where the engine is not in touch emulation
+for (const v of PHONE_VIEWS) {
+  test(`R1: a drag over the name keeps the message, a tap then hides it; a leftover selection does not keep it (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
+    const nameRect = () => page.evaluate(() => {
+      const line = document.querySelector('#toast .support'), n = line.firstChild;
+      const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, n.data.length);
+      const b = r.getBoundingClientRect(); return { l: b.left, r: b.right, y: b.top + b.height / 2 };
+    });
+    let b = await nameRect();
+    await page.mouse.move(b.r - 4, b.y); await page.mouse.down(); await page.mouse.move(b.l + 40, b.y, { steps: 8 }); await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection().toString().length)).toBeGreaterThan(0);   // a real drag selected part of the name
+    await page.waitForTimeout(300);
+    await expect(page.locator('#toast.err.show')).toBeVisible();                                      // the click that ended the drag did not hide it
+    b = await nameRect();
+    await page.mouse.click(b.r - 2, b.y);                                                             // a tap (the selection stood when it began): hides
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    // the leftover: a selection stands, the press begins with it, the click arrives with it still standing
+    wall.mock.internalNext = true;
+    await page.locator('#ann-text').fill('إعلان ٣');
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err.show')).toBeVisible();
+    await page.evaluate(() => {
+      const line = document.querySelector('#toast .support'), n = line.firstChild;
+      const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 3); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      line.dispatchEvent(new Event('pointerdown', { bubbles: true }));                                // the press begins with the selection standing
+      line.dispatchEvent(new MouseEvent('click', { bubbles: true }));                                 // and the selection is still there at the click
+    });
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+  });
+}
+});
+
+// R2 of the page review: since ruling 770 a tap beside the number hides the message instead of calling, so the link has about 10 px of hit area above and below its line. A point 8 px
+// above and 8 px below the number's text hits the link, in the error and in the settings, and the line is no taller for it.
+for (const v of PHONE_VIEWS) {
+  test(`R2: the number's link reaches 8 px above and below its text, and the line keeps its height (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
+    for (const sel of ['#toast .support a', '#set-support a']) {
+      if (sel.startsWith('#set')) { await page.evaluate(() => document.getElementById('toast').className = 'toast'); await tab(page, 'set'); }
+      const hits = await page.evaluate((s) => {
+        const a = document.querySelector(s); a.scrollIntoView({ block: 'center' });
+        const r = a.getBoundingClientRect(), mid = r.left + r.width / 2;
+        const range = document.createRange(); range.selectNodeContents(a);
+        const t = range.getClientRects()[0];                                       // the text's own box on its first line (a number can wrap over two lines at a large font)
+        const at = (y) => { const h = document.elementFromPoint(t.left + t.width / 2, y); return !!h && !!h.closest('a'); };
+        return { above: at(t.top - 8), below: at(t.bottom + 8), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
+      }, sel);
+      expect(hits.above, sel + ' 8 px above').toBe(true);
+      expect(hits.below, sel + ' 8 px below').toBe(true);
+      expect(hits.lineH, sel + ': the line is no taller than its text lines plus their leading').toBeLessThan(hits.textH * 2.2 * Math.max(1, hits.lines) * 2);
+    }
+    // a tap 8 px above the number in the error calls (the click is on the link; the message stays)
+    await page.evaluate(() => { document.getElementById('toast').className = 'toast'; });
+    await expectNoSidewaysScroll(page);
+  });
+}

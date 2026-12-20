@@ -113,15 +113,20 @@
     ev.clipboardData.setData('text/plain', C.plainForCopy(sel.toString()));
     ev.preventDefault();
   });
+  // Whether the selection was empty when the press began (pointerdown, with touchstart and mousedown for engines without pointer events): the click that follows is judged by it.
+  var pressBeganCollapsed = true;
+  function notePress() { var s = window.getSelection && window.getSelection(); pressBeganCollapsed = !s || s.isCollapsed; }
+  ['pointerdown', 'touchstart', 'mousedown'].forEach(function (n) { $('toast').addEventListener(n, notePress, true); });
   $('toast').addEventListener('click', function (e) {
     var t = $('toast');
     if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
     // Ruling 770 (narrowing 596 from the contact line to the number): a tap on the linked number calls and does not also hide the message; a tap anywhere else, the name included, hides it.
-    // Selection (decided here): a click that ends a selection made inside the message, a drag over the name, does not hide it either; the person is copying, and a plain tap collapses the
-    // selection before it clicks, so a tap still hides. endToast already waits while text is selected.
+    // Selection (rulings 770, 776; R1 of the page review): a click that ENDS a selection made inside the message, a drag over the name, does not hide it; the person is copying. That is a
+    // click whose press began with no selection and which leaves one inside the message. A press that began with a selection standing (a word long-pressed by accident, a phone that keeps
+    // the selection until after the click) is a tap, and hides the message.
     if (e.target && e.target.closest && e.target.closest('a')) return;
     var sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) return;
+    if (pressBeganCollapsed && sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) return;
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     t.className = 'toast err';
   });
