@@ -35,6 +35,8 @@ public:
     /// What the card says now, from top to bottom.
     QVector<Line> lines() const;
     QString textOf(Part part) const;
+    /// On how many lines that part stands now.
+    int lineCountOf(Part part) const;
     QRect cardRect() const { return computeLayout().card; }
     QRect backButton() const { return computeLayout().back; }
 

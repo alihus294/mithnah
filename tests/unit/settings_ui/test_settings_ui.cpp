@@ -2498,6 +2498,35 @@ private slots:
         QCOMPARE(f.ov().openIds(), (QStringList{"settings"}));
     }
 
+    /// Ruling 799: each sentence about the stick stands on one line, in both forms of the card, also with the largest text on the smallest screen.
+    void theSentenceAboutTheStickStandsOnOneLine() {
+        QVERIFY(fonts::loadUiFont().ok());
+        for (const bool locked : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            if (!locked) QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact = QStringLiteral("أبو أحمد 055 123 4567"); }).ok());
+            QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            for (int i = 0; locked && i < security::kPinMaxFailures; ++i) QVERIFY(!f.secrets().authorize(QStringLiteral("1357")).granted());
+            QVERIFY(f.openSettings());
+            QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kPinHelp)));
+            PinHelpOverlay* c = helpCard(f);
+            QVERIFY(c);
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                f.rt->host().theme.setTextSize(QLatin1String(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    f.win().resize(size);
+                    QCoreApplication::processEvents();
+                    QCOMPARE(c->size(), size);
+                    for (const PinStick stick : {PinStick::None, PinStick::NoName, PinStick::Found}) {
+                        f.hub->setPinStick(stick);
+                        const int lines = c->lineCountOf(PinHelpOverlay::Part::Stick);
+                        QVERIFY2(lines == 1, qPrintable(QStringLiteral("%1 %2 locked %3 stick %4: %5 lines").arg(QLatin1String(textSize)).arg(size.width()).arg(locked).arg(int(stick)).arg(lines)));
+                    }
+                }
+            }
+        }
+    }
+
     /// The card with its longest texts, and the gate with three buttons, are whole at every size and text size of the order, with every glyph.
     void theForgottenPinCardAndTheGateFit() {
         QVERIFY(fonts::loadUiFont().ok());
