@@ -1,5 +1,5 @@
 {
- "description": "Cases of the phone-number helper, shared by the C++ test (tests/unit/app_shell) and the phone page test. keepPhoneNumbers(input)==output for freeText; contactText(input)==output for contact (trim, ASCII digits to Arabic-Indic, then keepPhoneNumbers). phones: the digit groups of every number the helper keeps whole, in typed order; the visual order of those groups must be left to right when the text is drawn in a right-to-left paragraph. Rule: two or more groups of digits (a group may be in brackets) joined by single spaces or hyphens, optional leading +, 7 to 15 digits in all; a leading + alone is enough for one group; not a list (every group of 1-2 digits), not a date (three groups, 4+1-2+1-2 or 1-2+1-2+4 digits), not years (every group 4 digits from 1300 to 1500 or 1900 to 2100); not part of a longer number joined by : / . , before or after. A match is wrapped in U+202D .. U+202C; anything else stays byte for byte.",
+ "description": "Cases of the phone-number helper, shared by the C++ test (tests/unit/app_shell) and the phone page test. keepPhoneNumbers(input)==output for freeText; contactText(input)==output for contact (trim, ASCII digits to Arabic-Indic, then keepPhoneNumbers). phones: the digit groups of every number the helper keeps whole, in typed order; the visual order of those groups must be left to right when the text is drawn in a right-to-left paragraph. Rule: two or more groups of digits (a group may be in brackets) joined by single spaces or hyphens, optional leading +, 7 to 15 digits in all; a leading + alone is enough for one group; not a list (every group of 1-2 digits), not a date (three groups, 4+1-2+1-2 or 1-2+1-2+4 digits), not years (every group 4 digits from 1300 to 1500 or 1900 to 2100); not part of a longer number joined by : / . , before or after. Rows with a note are cases that cannot be told apart from a telephone number and are kept on purpose (ruling 653). A match is wrapped in U+202D .. U+202C; anything else stays byte for byte.",
  "freeText": [
   {
    "name": "phone, spaced",
@@ -362,7 +362,7 @@
    "phones": []
   },
   {
-   "name": "ambiguous: three numbers of 3 digits",
+   "name": "KEPT ON PURPOSE: three groups of three digits",
    "input": "100 200 300",
    "output": "\u202d100 200 300\u202c",
    "phones": [
@@ -371,10 +371,11 @@
      "200",
      "300"
     ]
-   ]
+   ],
+   "note": "Same case as the thousands row (100 200 300): kept as a telephone number on purpose, ruling 653."
   },
   {
-   "name": "ambiguous: thousands with spaces",
+   "name": "KEPT ON PURPOSE: thousands written with spaces",
    "input": "12 345 678",
    "output": "\u202d12 345 678\u202c",
    "phones": [
@@ -383,7 +384,8 @@
      "345",
      "678"
     ]
-   ]
+   ],
+   "note": "Cannot be told apart from a telephone number (12 345 678 is three groups of 2, 3 and 3 digits, 8 digits). Ruling 653: it is kept as a telephone number, knowingly, because the other choice reverses real numbers, which is the defect the helper fixes. Do not change this row to make it come out unchanged."
   },
   {
    "name": "ambiguous: time before a number",

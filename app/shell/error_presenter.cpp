@@ -28,12 +28,10 @@ ToastSpec ErrorPresenter::specFor(const std::string& code, int durationMs, const
     // The support number stays in Latin digits (the catalogue's rule) inside an LTR isolate so it reads as one number in RTL text.
     s.footer = strings::supportCodeLabel() + QStringLiteral(": ") + text::ltrIsolate(errors::supportNumberText(info.supportNumber));
     // D3: and, on a second line, who to call (an empty or blank contact is "none registered"): the support line when a contact is written, else
-    // (ruling 559) the line that says to call whoever installed the device. Ruling 631: one instruction in a message, so a hint that already
-    // says whom to contact (about 25 of the catalogue's, until the 1.0.4 pass over the shipped strings, ruling 461) gets no second line.
-    if (!errors::hintNamesWhomToContact(info.hint)) {
-        const QString contact = supportContact.trimmed();
-        s.footer += QLatin1Char('\n') + (contact.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(contact));
-    }
+    // (ruling 559) the line that says to call whoever installed the device. Always after a hint (ruling 651): it is the line that carries the
+    // number, even where the hint itself says «تواصل مع الدعم» (45 hints, reworded in 1.0.4 with the other shipped strings, ruling 461).
+    const QString contact = supportContact.trimmed();
+    s.footer += QLatin1Char('\n') + (contact.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(contact));
     s.durationMs = durationMs >= 0 ? durationMs : readingTimeMs(s.title, s.hint, s.footer);
     return s;
 }

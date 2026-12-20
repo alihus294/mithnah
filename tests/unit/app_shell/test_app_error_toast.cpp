@@ -123,23 +123,29 @@ private slots:
         QVERIFY(with.durationMs >= ErrorPresenter::kReadMinMs && with.durationMs <= ErrorPresenter::kReadMaxMs);
     }
 
-    /// Ruling 631: one instruction in a message. The wrong-PIN hint no longer names anyone, so its toast ends with the line that does (the
-    /// support contact, or whoever installed the device); a hint that already says whom to contact («تواصل مع الدعم») gets no second line.
-    void aHintThatNamesWhomToContactGetsNoSecondLine() {
-        const errors::ErrorInfo pin = errors::describe("security.pin_wrong");
-        QCOMPARE(pin.hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
-        for (const QString& contact : {QString(), QStringLiteral("0770 123 4567")}) {
+    /// Rulings 631, 651: the wrong-PIN hint names no one, and the contact line follows EVERY hint: with a contact written the line with the number,
+    /// whatever the hint says; with none, «اتصل بمن ثبّت الجهاز.». A hint that itself says «تواصل مع الدعم» (content.pack_io, storage.corrupt, ...)
+    /// still gets the line, because it is the line that carries the number.
+    void theContactLineFollowsEveryHint() {
+        QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
+        const QString contact = QStringLiteral("0770 123 4567");
+        for (const QString& code : {QStringLiteral("content.pack_io"), QStringLiteral("storage.corrupt"), QStringLiteral("update.wrong_base")}) {
+            const std::string c = code.toStdString();
+            QVERIFY2(errors::describe(c).hint.contains(QStringLiteral("الدعم")), c.c_str());   // the hint does name the support
+            QVERIFY2(ErrorPresenter::specFor(c, -1, contact).footer.contains(strings::supportContactLine(contact)), c.c_str());   // the number is on screen
+            QVERIFY2(ErrorPresenter::specFor(c, -1, QString()).footer.contains(strings::supportContactAskInstaller()), c.c_str());   // none: the installer's line
+        }
+        for (const QString& c : {QString(), contact}) {
             for (const errors::Entry& e : errors::allEntries()) {
-                const ToastSpec s = ErrorPresenter::specFor(e.code, -1, contact);
-                const QStringList lines = s.footer.split(QLatin1Char('\n'));
-                QCOMPARE(lines.size(), errors::hintNamesWhomToContact(e.hint) ? 1 : 2);   // the support code, then (if the hint is silent) who to call
+                const QStringList lines = ErrorPresenter::specFor(e.code, -1, c).footer.split(QLatin1Char('\n'));
+                QCOMPARE(lines.size(), 2);   // the support code, then who to call
                 QVERIFY2(lines[0].contains(strings::supportCodeLabel()), e.code.c_str());
-                if (lines.size() == 2) QCOMPARE(lines[1], contact.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(contact));
+                QCOMPARE(lines[1], c.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(c));
             }
         }
     }
 
-    /// Ruling 559, 631: the none-case toast has one more line. Every catalogue error, at every text size, at the smallest window
+    /// Rulings 559, 651: every toast has the contact line (the none-case «اتصل بمن ثبّت الجهاز.»). Every catalogue error, at every text size, at the smallest window
     /// (1280x720), still sits wholly inside the window.
     void theNoneToastFitsTheWindowAtEveryTextSize() {
         for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
