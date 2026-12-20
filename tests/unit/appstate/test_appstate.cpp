@@ -450,6 +450,22 @@ private slots:
         QCOMPARE(f.state.tracker().snapshot().prayer, std::optional<Prayer>(Prayer::Jumuah));
     }
 
+    /// The clock falls back years and the tracker opens before the wall's next tick: the schedule is still the old day's.
+    void trackerAsksWhetherThereIsATimeWhenItOpens() {
+        Fx f;
+        bool unset = false;
+        f.state.setTimeUnsetCheck([&unset] { return unset; });
+        f.state.setPrayerSchedule(schedule(false));
+        f.clock.setUtc(at(0, 13));
+        f.state.trackerOpen();
+        QCOMPARE(f.state.tracker().snapshot().prayer, std::optional<Prayer>(Prayer::Dhuhr));
+        f.state.trackerClose();
+        unset = true;
+        f.clock.setUtc(at(-6000, 13));
+        QVERIFY(f.state.trackerOpen().applied());
+        QVERIFY(!f.state.tracker().snapshot().prayer.has_value());
+    }
+
     void phoneOpenWithRakahsOverridesThePrayerName() {
         Fx f;
         f.state.setPrayerSchedule(schedule(false));

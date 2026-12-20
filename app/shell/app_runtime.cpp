@@ -73,6 +73,7 @@ void AppRuntime::start() {
 
     window_ = std::make_unique<MainWindow>(&theme_, secrets_.get());
     host_ = std::make_unique<FeatureHost>(clock_, *osClock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
+    state_->setTimeUnsetCheck([this] { return host_ && host_->timeTrust() == time::TimeTrust::Unset; });
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
     if (options_.onFeaturesReady) options_.onFeaturesReady(*host_);

@@ -716,6 +716,23 @@ private slots:
         QVERIFY(!a.rt->state().tracker().snapshot().prayer.has_value());
     }
 
+    /// Ruling 682, the opposite minute: the clock falls to 2009 and F5 comes before the next tick. The last prayer does not stay chosen.
+    void theTrackerDoesNotKeepAPrayerWhenTheClockFalls() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options opt = App::defaults();
+        opt.now = kNow + 2 * 3600000LL;   // Saturday 14:00
+        App a(full_.path(), data.path(), std::move(opt));
+        a.wall().tick();
+        const auto open = [&] { return a.win().overlays()->open(QString::fromLatin1(shell::ids::kTracker)); };
+        QVERIFY(open());
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Dhuhr);
+        QVERIFY(a.rt->state().trackerClose().applied());
+        a.clock.setUtc(common::UtcMs{1230768000000LL});   // and no tick
+        QVERIFY(open());
+        QVERIFY(!a.rt->state().tracker().snapshot().prayer.has_value());
+    }
+
     /// Ruling 682: a time in doubt is still the wall's time: the tracker goes by it as before.
     /// A pin: it passed before the change too, and keeps it from being lost.
     void theTrackerStillChoosesWhileTheTimeIsInDoubt() {

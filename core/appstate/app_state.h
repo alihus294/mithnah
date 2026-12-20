@@ -26,8 +26,10 @@
 #include <QString>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "common/clock.h"
 #include "content/deck.h"
@@ -104,6 +106,8 @@ public:
     // --- tracker --------------------------------------------------------------------------------------------------------------------
     /// The prayer times the tracker chooses its first prayer from (the wall refreshes it with the dashboard). Not a change of state.
     void setPrayerSchedule(const tracker::PrayerSchedule& schedule) { schedule_ = schedule; }
+    /// Whether the wall has no time at this moment: asked when the tracker opens, because the schedule is as old as the wall's last tick.
+    void setTimeUnsetCheck(std::function<bool()> unset) { timeUnset_ = std::move(unset); }
     /// Opens the tracker. From closed it picks the prayer from the schedule and the clock (when it has one; otherwise the last choice
     /// stays; a wall without a time chooses none, ruling 682), then applies `rakahs` if given (Rejected unless 2, 3, 4). Display-only is
     /// always cleared. Already open: the step stays.
@@ -145,6 +149,7 @@ private:
     slideshow::Slideshow slideshow_;
     tracker::Tracker tracker_;
     tracker::PrayerSchedule schedule_;
+    std::function<bool()> timeUnset_;
     qint64 rev_ = 0;
     std::array<qint64, 3> topicRevs_{{0, 0, 0}};
     std::optional<QByteArray> dashboardFingerprint_;
