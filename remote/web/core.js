@@ -150,13 +150,18 @@
   }
 
   /**
-   * What the home tab says in place of the prayer list when the wall sends `prayer.status: "unavailable"` (ruling 624). Two causes look the same on the wire status:
-   * the wall's time is not known (Unset: the server then also warns `clock_behind`), which a person can fix from here, and no prayer data (a location or a data fault),
-   * which the old text already sends to the location. The first says plainly that the wall's time must be set first and where; no time is left on the page.
-   * remote/protocol/vectors.json `prayerUnavailable` pins the rows.
+   * What the home tab shows when the wall sends `prayer.status: "unavailable"` with `clockWarning: "clock_behind"` (rulings 624, 681, 683): the wall does not know the time
+   * (Unset), or it is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). The page then keeps no prayer time,
+   * says one sentence that is true for both, hides the Hijri date and disables the Hijri correction (a day computed from a wrong date is the same error as a prayer
+   * time computed from it). The wall sends today's events and the upcoming ones empty. An `unavailable` without that warning (no prayer data) keeps its older sentence, which
+   * sends to the location. remote/protocol/vectors.json `prayerUnavailable` pins the rows, all three effects together.
+   * CAUTION (reported to the director): the same pair from a far-north mosque in Doubt, whose Hijri date may be right, hides it too, because the page cannot tell the two apart.
    */
   var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
-  var PRAYER_UNSET = 'أوقات الصلاة غير متاحة لأن وقت جهاز الشاشة غير مضبوط. اضبطه من الإعدادات، «ضبط الوقت»، ويوافق القائم على الشاشة.';
+  var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
+  function clockUnknown(dashboard) {
+    return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
+  }
   /** '' while there are times; else the sentence for the cause. */
   function prayerNotice(prayer, clockWarning) {
     if (!prayer || prayer.status !== 'unavailable') return '';
@@ -663,6 +668,7 @@
     PRAYER_UNAVAILABLE: PRAYER_UNAVAILABLE,
     PRAYER_UNSET: PRAYER_UNSET,
     prayerNotice: prayerNotice,
+    clockUnknown: clockUnknown,
     isSupportLine: isSupportLine,
     supportContactText: supportContactText,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,

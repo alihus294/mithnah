@@ -598,6 +598,7 @@
     }
 
     $('hijri-date').textContent = hijriText(d.hijri);
+    $('hijri-card').hidden = C.clockUnknown(d);   // rulings 624, 681: no date computed from a time the wall does not know
 
     var list = $('prayer-list');
     clear(list);
@@ -798,13 +799,14 @@
       $('ann-enabled').checked = d.announcement.text ? d.announcement.enabled : true;
       updateAnnCount();
     }
-    var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500;
+    var unknownClock = C.clockUnknown(d);
+    var ok = d.hijri.year >= 1356 && d.hijri.year <= 1500 && !unknownClock;
     var hb = document.querySelectorAll('[data-hijri]');
     for (var i = 0; i < hb.length; i++) {
       hb[i].disabled = !ok;
       hb[i].setAttribute('aria-pressed', Number(hb[i].getAttribute('data-hijri')) === d.hijri.correction ? 'true' : 'false');
     }
-    $('hj-help').textContent = ok ? 'لهذا الشهر فقط، ثم يعود تلقائيًا.' : 'التصحيح غير متاح لهذه السنة.';
+    $('hj-help').textContent = unknownClock ? 'التصحيح غير متاح حتى يُضبط وقت الشاشة.' : (ok ? 'لهذا الشهر فقط، ثم يعود تلقائيًا.' : 'التصحيح غير متاح لهذه السنة.');
   }
 
   $('ann-text').addEventListener('input', function () {

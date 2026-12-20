@@ -215,6 +215,9 @@ test('prayer unavailable: the page gives each pair of fields the notice remote/p
     assert.equal(got, want, r.name);
   }
   assert.equal(C.prayerNotice(undefined, 'clock_behind'), '');
+  // the state the three effects hang on: unavailable together with clock_behind
+  for (const r of s.rows) assert.equal(C.clockUnknown({ prayer: { status: r.status }, clockWarning: r.clockWarning }), r.hijriDate === 'hidden', r.name);
+  assert.equal(C.clockUnknown(undefined), false);
 });
 
 // UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.

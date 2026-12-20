@@ -95,16 +95,28 @@ for (const v of PHONE_VIEWS) {
     await phoneView(page, v);
     await pairedPage(page, wall);
     await expect(page.locator('#prayer-list .p').first()).toBeVisible();                   // times first
-    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'clock_behind' });
+    await expect(page.locator('#hijri-card')).toBeVisible();
+    await expect(page.locator('#events-today')).toBeVisible();
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'clock_behind', eventsEmpty: true });   // what the wall sends for an Unset one (rulings 624, 681)
     await expect(page.locator('#prayer-list')).toHaveText(MSG.prayerUnavailable.unset);
+    // the three effects together: no times, no events, no Hijri date, no Hijri correction
+    await expect(page.locator('#hijri-card')).toBeHidden();
+    await expect(page.locator('#events-today')).toBeHidden();
+    await expect(page.locator('#upcoming')).toBeHidden();
     await expect(page.locator('#prayer-list .p')).toHaveCount(0);                          // no stale row
     await expect(page.locator('#prayer-list')).not.toContainText('الموقع');
     await expect(page.locator('#next-name')).toHaveText('—');
     await expect(page.locator('#next-time')).toHaveText('—');
     expect(await page.locator('#next-countdown').textContent()).not.toMatch(/[٠-٩0-9]/);
     await expectNoSidewaysScroll(page);
-    // another cause (no prayer data): the old sentence, which sends to the location
-    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none' });
+    await tab(page, 'set');
+    await expect(page.locator('[data-hijri]')).toHaveCount(3);
+    for (const b of await page.locator('[data-hijri]').all()) await expect(b).toBeDisabled();
+    await expect(page.locator('#hj-help')).toContainText('حتى يُضبط وقت الشاشة');
+    await tab(page, 'home');
+    // another cause (no prayer data): the old sentence, which sends to the location, and nothing else changes
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none', eventsEmpty: false });
+    await expect(page.locator('#hijri-card')).toBeVisible();
     await expect(page.locator('#prayer-list')).toContainText('تأكد من الموقع');
     await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
   });

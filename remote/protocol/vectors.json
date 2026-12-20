@@ -321,38 +321,58 @@
     }
   },
   "prayerUnavailable": {
-    "rule": "Ruling 624. When the wall does not know the time (Unset) the server sends prayer.status 'unavailable' instead of times, and also clockWarning 'clock_behind' (to be confirmed by Phase 2's builder: the page reads exactly this pair). The home tab then shows, in place of the prayer list, one sentence that says the wall's time must be set first and where: unset. With 'unavailable' for any other reason (no prayer data) it keeps the sentence it always had (generic: it sends the person to the location). While status is 'ok' no notice is shown. In every case the list holds no times and the next prayer shows nothing. The page, and the wall's own panel in its words, read this section; rows say which notice a pair of fields gets.",
-    "unset": "أوقات الصلاة غير متاحة لأن وقت جهاز الشاشة غير مضبوط. اضبطه من الإعدادات، «ضبط الوقت»، ويوافق القائم على الشاشة.",
+    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). In that state the wall sends eventsToday and upcoming empty, and the page: shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
+    "unset": "أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.",
     "rows": [
       {
         "name": "times present",
         "status": "ok",
         "clockWarning": "none",
-        "notice": "none"
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
       },
       {
         "name": "times present, the clock warning is about something else",
         "status": "ok",
         "clockWarning": "clock_behind",
-        "notice": "none"
+        "notice": "none",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
       },
       {
-        "name": "unavailable and the wall's time is not known",
+        "name": "unavailable and the wall's time is not known (or Doubt without computable times)",
         "status": "unavailable",
         "clockWarning": "clock_behind",
-        "notice": "unset"
+        "notice": "unset",
+        "eventsToday": "empty",
+        "upcoming": "empty",
+        "hijriDate": "hidden",
+        "hijriCorrection": "disabled"
       },
       {
         "name": "unavailable, no clock warning (no prayer data)",
         "status": "unavailable",
         "clockWarning": "none",
-        "notice": "generic"
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
       },
       {
         "name": "unavailable, the zone differs (not the time itself)",
         "status": "unavailable",
         "clockWarning": "tz_mismatch",
-        "notice": "generic"
+        "notice": "generic",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
+        "hijriDate": "shown",
+        "hijriCorrection": "enabled"
       }
     ]
   }

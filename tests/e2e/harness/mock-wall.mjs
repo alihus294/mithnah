@@ -186,7 +186,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact', 'eventsEmpty']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -478,8 +478,8 @@ export class MockWall {
       mosque: { nameAr: 'مسجد الإمام الحسين عليه السلام', imamNameAr: 'الشيخ أحمد' },
       clockFormat: this.clockFormat, tz: 'Asia/Riyadh', serverTimeUtcMs: Date.now(), clockWarning: this.clockWarning,
       prayer, hijri: this.hijri,
-      eventsToday: [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
-      upcoming: [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],
+      eventsToday: this.eventsEmpty ? [] : [{ id: 'fatima-zahra-birth', kind: 'wiladah', titleAr: 'ولادة السيدة فاطمة الزهراء عليها السلام' }],
+      upcoming: this.eventsEmpty ? [] : [{ id: 'imam-ali-birth', kind: 'wiladah', titleAr: 'ولادة الإمام علي عليه السلام', hijri: { year: 1447, month: 7, day: 13 }, daysAway: 23 }],
       location: this.location,
       method: { id: 'Jafari', nameAr: 'الجعفري (معهد الجيوفيزياء، قم)' },
       announcement: this.announcement,
