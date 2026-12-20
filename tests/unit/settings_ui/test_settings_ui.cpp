@@ -1088,6 +1088,91 @@ private slots:
         QVERIFY(!rowOf(QStringLiteral("update.action")));
     }
 
+    /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
+    /// on the screen, an Enter pressed again does nothing, and the arrows go on from there. When the button is back it has the focus.
+    /// On 97e348e: the focus and the list jump to the first row of the tab.
+    void theFocusStaysWhereTheInstallButtonWas() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.action"), line = QStringLiteral("update.wait");
+        s->focusRow(button);
+        s->grab();   // the list scrolls to the focus as it is painted
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+        f.key(Qt::Key_Down);   // nothing to press after it
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        fake.set(UpdateStatus::Phase::Checking);   // the same place while a check runs
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.status"))));
+        f.key(Qt::Key_Up);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.auto"));   // the control before it
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), button);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 2);
+    }
+    /// Each of the four lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
+    void theUpdateLinesFitAtEveryTextSize() {
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
+            fake.st.version = QStringLiteral("10.20.30");
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                QCoreApplication::processEvents();
+                QCOMPARE(s->size(), size);
+                s->setTab(Tab::Advanced);
+                using W = UpdateStatus::Wait;
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart}) {
+                    s->focusRow(QStringLiteral("update.action"));
+                    fake.st.wait = W::None;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    fake.st.wait = wait;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    const QString what = QStringLiteral("%1 %2 wait %3").arg(textSize).arg(size.width()).arg(int(wait));
+                    for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+                        const QRect r = s->rowRect(id);
+                        QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
+                    }
+                    const QRect button = s->rowRect(QStringLiteral("update.action"));
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
+                }
+                f.ov().closeTop();
+                QTRY_COMPARE(f.ov().count(), 0);
+            }
+        }
+    }
+
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {

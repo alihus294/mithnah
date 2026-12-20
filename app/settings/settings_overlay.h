@@ -88,6 +88,9 @@ private:
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
+    /// The index of the row that has the focus; -1: none. While the update's button is away (a check is running, or the line about what the
+    /// update waits for stands in its place) that line keeps the place, so that the list does not jump to its top.
+    int focusPlace(const QVector<Row>& rows) const;
     void applyGate(const GateStatus& s);
     void report(const common::Status& status, const QString& okMessage = QString());
     void present(const common::Error& error);

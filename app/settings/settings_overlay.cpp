@@ -143,9 +143,18 @@ QVector<Row> SettingsOverlay::currentRows() const {
     return rows;
 }
 
+int SettingsOverlay::focusPlace(const QVector<Row>& rows) const {
+    int line = -1;
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows[i].id == focusId_) return i;
+        if (rows[i].id == QLatin1String("update.status") || rows[i].id == QLatin1String("update.wait")) line = i;
+    }
+    return focusId_ == QLatin1String("update.action") ? line : -1;
+}
+
 void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
-    for (const Row& r : rows)
-        if (r.id == focusId_ && r.focusable()) return;
+    const int place = focusPlace(rows);
+    if (place >= 0 && (rows[place].focusable() || rows[place].id != focusId_)) return;
     focusId_.clear();
     for (const Row& r : rows) {
         if (r.focusable()) {
@@ -157,15 +166,24 @@ void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
 
 void SettingsOverlay::moveFocus(int delta) {
     const QVector<Row> rows = currentRows();
+    const int place = focusPlace(rows);
     QVector<int> idx;
     int cur = -1;
+    int lineAt = -1;   // the focus is on a line of text: how many controls stand before it
     for (int i = 0; i < rows.size(); ++i) {
+        if (i == place && !rows[i].focusable()) lineAt = idx.size();
         if (!rows[i].focusable()) continue;
-        if (rows[i].id == focusId_) cur = idx.size();
+        if (i == place) cur = idx.size();
         idx.push_back(i);
     }
     if (idx.isEmpty()) return;
-    const int wanted = cur < 0 ? 0 : cur + delta;
+    if (lineAt == idx.size() && delta > 0) {   // no control after it: the arrow only scrolls to the end
+        scroll_ = std::numeric_limits<int>::max() / 2;
+        update();
+        return;
+    }
+    if (lineAt >= 0) cur = delta > 0 ? lineAt - 1 : lineAt;
+    const int wanted = cur < 0 && lineAt < 0 ? 0 : cur + delta;
     const int next = std::clamp(wanted, 0, static_cast<int>(idx.size()) - 1);
     focusId_ = rows[idx[next]].id;
     // Past the last (first) control the arrow scrolls to the end (start) of the list: text that follows the last control, such as the steps
@@ -634,8 +652,7 @@ void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); 
 
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
-    for (int i = 0; i < rows.size(); ++i) {
-        if (rows[i].id != focusId_) continue;
+    if (const int i = focusPlace(rows); i >= 0) {
         const QRect r = l.rows[i].rect;
         if (r.top() < scroll_) scroll_ = r.top();
         if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
