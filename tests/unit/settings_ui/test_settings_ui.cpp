@@ -1123,6 +1123,143 @@ private slots:
         QCOMPARE(list->items().size(), 2);   // «إضافة» and the new name: the list was rebuilt
     }
 
+    /// Rulings 662, 796: a second change by a phone, after the warning, warns again; a text is never replaced without having been shown.
+    /// Before the change: the second change was replaced at the second save without a word.
+    void aSecondChangeFromAPhoneWarnsAgain() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.features.announcementBanner = true;
+            c.announcementText = QStringLiteral("الإعلان الأول");
+        }).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("إعلان المسجد"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("من الجوال ١"); }).ok());
+        d->submit();
+        QCOMPARE(d->error(), str(Str::TextChanged));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("من الجوال ٢"); }).ok());   // newer than what the warning showed
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->error(), str(Str::TextChanged));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("من الجوال ٢"));
+        d->submit();   // nothing newer: this one replaces
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان المسجد"));
+    }
+
+    /// Ruling 796: after the warning the dialog stays armed while the person goes on typing: the sentence stays, and the next save saves what is typed.
+    /// Before the change: typing took the sentence away (and, with the bool, the next save replaced without it).
+    void typingAfterTheWarningKeepsTheSentenceAndTheNextSaveSaves() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.features.announcementBanner = true;
+            c.announcementText = QStringLiteral("الإعلان الأول");
+        }).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("إعلان المسجد"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("من الجوال"); }).ok());
+        d->submit();
+        QCOMPARE(d->message(), str(Str::TextChanged));
+        d->edit()->setText(QStringLiteral("إعلان المسجد الجديد"));   // the person goes on typing
+        QCOMPARE(d->message(), str(Str::TextChanged));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("من الجوال"));
+        d->submit();
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان المسجد الجديد"));
+        // «إلغاء» takes the sentence away with the dialog and changes nothing
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* e = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(e);
+        e->edit()->setText(QStringLiteral("نص آخر"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("من الجوال مرة أخرى"); }).ok());
+        e->submit();
+        QCOMPARE(e->message(), str(Str::TextChanged));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("من الجوال مرة أخرى"));
+    }
+
+    /// Ruling 795: a write that fails keeps the dialog and the text, the toast says why, and Esc leaves; nothing is saved. Before the change: the dialog closed
+    /// and the typed text was lost. (Needs the store's write to fail: a file layer in memory.)
+    void aFailedWriteKeepsTheDialogAndTheTextAndEscLeaves() {
+        storage::MemoryFileOps mem;
+        SettingsFixture f;
+        f.startSettingsWithLibrary(repoContent(), &mem);
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        const QString before = f.cfg().config().mosqueName;
+        const QString typed = QStringLiteral("مسجد الهدى");
+        d->edit()->setText(typed);
+        mem.injectFailure(storage::MemoryFileOps::Op::Replace, f.dir.path() + QLatin1String("/config.json"), storage::kErrIo, 1000);
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->edit()->text(), typed);
+        QVERIFY2(f.win().toasts()->isShowing(), "the toast says why");
+        QCOMPARE(f.cfg().config().mosqueName, before);
+        mem.clearFailures();
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().mosqueName, before);
+    }
+
+    /// The painted buttons of the dialog take the mouse where measured() says they are: «حفظ» saves, «إلغاء» leaves without saving.
+    void theSaveAndCancelButtonsTakeAClickAtTheirCentres() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        const QString before = f.cfg().config().mosqueName;
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("مسجد الإيمان"));
+        QTest::mouseClick(d, Qt::LeftButton, Qt::NoModifier, d->measured().cancel.center());
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().mosqueName, before);
+        s->activateRow(QStringLiteral("mosqueName"));
+        d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("مسجد الإيمان"));
+        QTest::mouseClick(d, Qt::LeftButton, Qt::NoModifier, d->measured().save.center());
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد الإيمان"));
+    }
+
+    /// Ruling 795: the toast lies over the buttons of the dialog on some sizes; a click on it hides it and does not press the button under it. The toast is the
+    /// topmost child of the window (the click goes to it first) and its press handler takes the click.
+    void aClickOnAToastOverAButtonHidesTheToastAndDoesNotPressTheButton() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        const QString before = f.cfg().config().mosqueName;
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("مسجد الإيمان"));
+        shell::ToastSpec t;
+        t.key = QStringLiteral("test.over");
+        t.kind = shell::ToastSpec::Kind::Error;
+        t.title = QStringLiteral("تعذّر الحفظ");
+        f.win().toasts()->post(t);
+        const QRect save = d->measured().save;
+        f.win().toasts()->setGeometry(save);   // the toast lies exactly over «حفظ»
+        const QPoint at = save.center();
+        QWidget* hit = f.win().childAt(at);
+        QCOMPARE(hit, static_cast<QWidget*>(f.win().toasts()));
+        QTest::mouseClick(hit, Qt::LeftButton, Qt::NoModifier, hit->mapFrom(&f.win(), at));
+        QVERIFY(!f.win().toasts()->isShowing());
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(f.cfg().config().mosqueName, before);
+    }
+
     /// T1 in the dialog (ruling 645): the Latin-letters line replaces the layout line while the text has Latin letters and no Arabic letter, and never blocks.
     /// Before the change: there was no hint.
     void theLatinLettersLineShowsWhileTheTextIsLatinAndNeverBlocksASave() {

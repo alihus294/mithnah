@@ -191,7 +191,7 @@ TextDialog::TextDialog(const QString& id, theme::ThemeController* theme, const Q
       theme_(theme),
       title_(title),
       hint_(hint),
-      opened_(initial),
+      seen_(initial),
       maxChars_(maxChars),
       edit_(new kit::LineEdit(initial, this)) {
     edit_->setMaxLength(maxChars);
@@ -200,7 +200,9 @@ TextDialog::TextDialog(const QString& id, theme::ThemeController* theme, const Q
     edit_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     connect(edit_, &QLineEdit::returnPressed, this, [this] { submit(); });
     connect(edit_, &QLineEdit::textChanged, this, [this] {
-        error_.clear();   // what was refused is not what is typed now; the limit line and the Latin-letters hint follow the text too
+        // what was refused is not what is typed now; the limit line and the Latin-letters hint follow the text too. The «changed meanwhile» sentence stays
+        // until «حفظ» or «إلغاء» (ruling 796): it is about the phone's text, not about what is typed.
+        if (error_ != str(Str::TextChanged)) error_.clear();
         update();
     });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
@@ -240,11 +242,12 @@ void TextDialog::submit() {
         case typing::Problem::NoLetter: return refuse(str(Str::TextNoLetter));
         case typing::Problem::None: break;
     }
-    // Written from a phone while this was typed: the first save says so and keeps the text, the second replaces it (ruling 662).
-    if (liveText && !replaceArmed_) {
+    // Written from a phone while this was typed: the save says so and keeps the text, and remembers the phone's text it showed; the next save replaces it. A
+    // second change by a phone after that warns again (rulings 662, 796). Typing does not disarm it.
+    if (liveText) {
         const QString now = liveText();
-        if (now != opened_ && now != v) {
-            replaceArmed_ = true;
+        if (now != seen_ && now != v) {
+            seen_ = now;
             return refuse(str(Str::TextChanged));
         }
     }
@@ -276,17 +279,26 @@ TextDialog::Layout TextDialog::computeLayout() const {
     const int pitch = kit::linePitch(look, theme::type::kSmall);
     const int titleH = kit::blockHeight(title_, titleStyle, inner);
     const QString msg = message();
-    const int msgH = kit::blockHeight(msg, smallStyle, inner);
     const int fieldH = kit::linePitch(look, 40) + look.px(16);
     const int bh = kit::linePitch(look, theme::type::kBody) + look.px(24);
-    // Ruling 663: the dialog measures itself. What is never cut: the title, the field, the message and the two buttons. What goes, from its last line: the
-    // hint. The room of the hint is the longer of its two forms (the Latin-letters line may be longer), so that the field does not move while typing.
-    const int fixed = pad + titleH + pad / 2 + fieldH + msgH + pad / 2 + bh + pad;
+    // Ruling 663: the dialog measures itself. What is never cut: the title, the field, the message and the two buttons. What goes, from its last line: the hint.
+    // Ruling 793: «حفظ» and «إلغاء» do not move when a message comes or goes, at any size. The hint and the message share one region of small lines.
+    //   - Where the whole hint fits with two lines kept free for a message, those two lines are kept free always (slotReserved): the region is hint + 2.
+    //   - Where it does not, the region is what ruling 663 gives the hint with no message (the whole hint if it fits, else its first lines), and a message takes
+    //     its own lines out of the hint's, so the card stays as tall as it was.
+    //   A message longer than the room it has pushes the hint out first, and only then the card grows.
+    // The hint's room is the longer of its two forms (the Latin-letters line may be longer), so the field does not jump while typing.
+    const int fixed0 = pad + titleH + pad / 2 + fieldH + pad / 2 + bh + pad;
+    constexpr int kSlotLines = 2;
     l.hintLinesFull = std::max(linesOf(hint_, smallStyle, inner), linesOf(hintLatin_, smallStyle, inner));
-    int room = l.hintLinesFull;
-    while (room > 0 && pitch > 0 && fixed + room * pitch > height()) --room;
-    l.hintLines = std::min(room, linesOf(shownHint(), smallStyle, inner));
     l.messageLines = linesOf(msg, smallStyle, inner);
+    l.slotReserved = pitch > 0 && fixed0 + (kSlotLines + l.hintLinesFull) * pitch <= height();
+    int region = l.slotReserved ? l.hintLinesFull + kSlotLines : l.hintLinesFull;   // lines of hint and message together, at rest
+    while (!l.slotReserved && region > 0 && pitch > 0 && fixed0 + region * pitch > height()) --region;
+    const int taken = std::max(l.messageLines, l.slotReserved ? kSlotLines : 0);     // lines the place of the message takes
+    const int room = std::max(0, std::min(l.hintLinesFull, region - taken));
+    l.hintLines = std::min(room, linesOf(shownHint(), smallStyle, inner));
+    const int msgH = taken * pitch;
     int y = pad;
     l.title = QRect(pad, y, inner, titleH);
     y += titleH;
@@ -317,6 +329,7 @@ TextDialog::Geometry TextDialog::measured() const {
     g.hintLines = l.hintLines;
     g.hintLinesFull = l.hintLinesFull;
     g.messageLines = l.messageLines;
+    g.slotReserved = l.slotReserved;
     return g;
 }
 

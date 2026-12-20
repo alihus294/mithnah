@@ -99,8 +99,9 @@ public:
     /// Instead of onAccept when the caller can refuse: true = taken, the dialog closes; false = refused, the dialog stays with the text as typed (ruling 645).
     std::function<bool(const QString&)> onSubmit;
     std::function<void()> onCancel;
-    /// The text the setting holds now. If it is not what the dialog opened on and not what is being saved, the first save says so (Str::TextChanged) and a
-    /// second save replaces it (ruling 662): a phone may have written the announcement while this one was typed.
+    /// The text the setting holds now. If it is not the text the dialog last saw (what it opened on, or what the last warning showed) and not what is being
+    /// saved, the save says so (Str::TextChanged), keeps everything and remembers what it saw; the next save replaces (rulings 662, 796). A second change by a
+    /// phone in between warns again: a text is never replaced without having been shown.
     std::function<QString()> liveText;
 
     /// The hint shown instead of the one given at construction while the text has Latin letters and no Arabic letter (ruling 645); empty: the same hint.
@@ -122,6 +123,7 @@ public:
         int hintLines = 0;      ///< lines of the hint drawn
         int hintLinesFull = 0;  ///< lines the hint takes when nothing is dropped
         int messageLines = 0;
+        bool slotReserved = false;   ///< two small lines are kept free for a message even while there is none (ruling 793)
     };
     Geometry measured() const;
 
@@ -139,17 +141,18 @@ private:
     struct Layout {
         QRect card, title, hint, field, error, save, cancel;
         int hintLines = 0, hintLinesFull = 0, messageLines = 0;
+        bool slotReserved = false;
     };
-    /// Measures the card from what is to be shown: title, message, field and buttons are never cut; the hint loses lines from its last line (ruling 663).
+    /// Measures the card from what is to be shown: title, message, field and buttons are never cut; the hint loses lines from its last line (ruling 663), and
+    /// «حفظ» and «إلغاء» stay where they are when a message comes or goes (ruling 793).
     Layout computeLayout() const;
     void placeEdit();
 
     theme::ThemeController* theme_;
-    QString title_, hint_, hintLatin_, error_, opened_, emptyMessage_;
+    QString title_, hint_, hintLatin_, error_, seen_, emptyMessage_;
     int maxChars_ = 0;
     QLineEdit* edit_;
     bool accepted_ = false;
-    bool replaceArmed_ = false;   ///< the «changed meanwhile» sentence was shown: the next save replaces
 };
 
 class PinFlowDialog : public shell::Overlay {

@@ -210,7 +210,7 @@ private slots:
             const QString report = where + QStringLiteral(", ") + what + QStringLiteral(": window ") + QString::number(d->width()) + QLatin1Char('x') + QString::number(d->height()) +
                                    QStringLiteral(", card y ") + QString::number(g.card.top()) + QStringLiteral("..") + QString::number(g.card.bottom()) + QStringLiteral(" (") +
                                    QString::number(g.card.height()) + QStringLiteral(" high), hint lines ") + QString::number(g.hintLines) + QLatin1Char('/') + QString::number(g.hintLinesFull) +
-                                   QStringLiteral(", message lines ") + QString::number(g.messageLines) + QStringLiteral(", small line ") + QString::number(pitch) + QStringLiteral(" px");
+                                   QStringLiteral(", message lines ") + QString::number(g.messageLines) + (g.slotReserved ? QStringLiteral(", slot RESERVED") : QStringLiteral(", slot not reserved")) + QStringLiteral(", small line ") + QString::number(pitch) + QStringLiteral(" px");
             qInfo().noquote() << "TEXTDIALOG" << report;
             QVERIFY2(d->rect().contains(g.card), qPrintable(report + QStringLiteral(" -- the card is not inside the window")));
             for (const QRect& r : {g.field, g.save, g.cancel}) QVERIFY2(g.card.contains(r), qPrintable(report + QStringLiteral(" -- the field or a button is outside the card")));
@@ -219,9 +219,20 @@ private slots:
             QVERIFY2(!g.save.intersects(g.cancel) && g.save.top() > g.field.bottom(), qPrintable(report + QStringLiteral(" -- the buttons are not below the field, side by side")));
             // the hint gives way last line first, and only when one more line would not fit
             QVERIFY2(g.hintLines <= g.hintLinesFull && g.hintLines >= 0, qPrintable(report));
-            if (g.hintLines < g.hintLinesFull) QVERIFY2(g.card.height() + pitch > d->height(), qPrintable(report + QStringLiteral(" -- a hint line was dropped that would have fitted")));
+            // (with no message: with one, the hint also gives up the room the message takes, ruling 793)
+            if (g.messageLines == 0 && g.hintLines < g.hintLinesFull)
+                QVERIFY2(g.card.height() + pitch > d->height(), qPrintable(report + QStringLiteral(" -- a hint line was dropped that would have fitted")));
         };
         check(QStringLiteral("no message"));
+        const TextDialog::Geometry none = d->measured();
+        QVERIFY(none.messageLines == 0);
+        // the Arabic form of the layout line instead of the Latin one: nothing moves (the room of the hint is the longer of its two forms)
+        d->edit()->setText(QStringLiteral("صلاة الجمعة في الساعة الواحدة"));
+        QVERIFY(d->shownHint().startsWith(str(Str::TypeHint)));
+        const TextDialog::Geometry arabic = d->measured();
+        QVERIFY2(arabic.card == none.card && arabic.field == none.field && arabic.save == none.save && arabic.cancel == none.cancel,
+                 qPrintable(where + QStringLiteral(": the layout moved with the other form of the hint")));
+        d->edit()->setText(QStringLiteral("Friday prayer is at one"));
         // a phone writes the announcement while this one is typed: the first save says it in the longest sentence of the dialog and keeps everything
         QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان من الجوال"); }).ok());
         d->submit();
@@ -229,6 +240,13 @@ private slots:
         QVERIFY(d->measured().messageLines > 0);
         check(QStringLiteral("longest message"));
         QVERIFY2(d->measured().messageLines > 0, "the message stays whatever the hint gives up");
+        // ruling 793: «حفظ» and «إلغاء» (and the card) stand where they stood when the message came; where the slot is kept free the field does too
+        const TextDialog::Geometry with = d->measured();
+        QVERIFY2(with.save == none.save && with.cancel == none.cancel && with.card == none.card,
+                 qPrintable(where + QStringLiteral(": the buttons or the card moved when the message came (slot ") + (with.slotReserved ? QStringLiteral("reserved") : QStringLiteral("not reserved")) +
+                            QStringLiteral(", hint lines ") + QString::number(none.hintLines) + QStringLiteral(" -> ") + QString::number(with.hintLines) + QLatin1Char(')')));
+        QCOMPARE(with.slotReserved, none.slotReserved);
+        if (with.slotReserved) QVERIFY2(with.field == none.field && with.hintLines == none.hintLines, qPrintable(where + QStringLiteral(": the field or the hint moved with the slot reserved")));
         QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
     }
 
