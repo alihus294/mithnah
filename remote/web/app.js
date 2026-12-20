@@ -578,7 +578,7 @@
     var next = pr.next;
     $('next-name').textContent = next ? PRAYER_AR[next.name] : '—';
     $('next-time').textContent = next ? C.formatLocal(next.local, d.clockFormat) : '—';
-    if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'مواقيت الصلاة غير متاحة';
+    if (!next) $('next-countdown').textContent = pr.status === 'ok' ? '—' : 'أوقات الصلاة غير متاحة';   // ruling 710 (G46)
     tickCountdown();
     var doubt = C.timeUncertain(d);   // ruling 696: no ticking countdown and no highlight while the wall's time is in doubt
 

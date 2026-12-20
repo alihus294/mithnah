@@ -50,6 +50,7 @@ test('prayer times unavailable: no crash, a clear message', async ({ page, wall 
   wall.mock.setDashboard({ prayerStatus: 'unavailable' });
   await expect(page.locator('#prayer-list')).toContainText('غير متاحة');
   await expect(page.locator('#next-name')).toHaveText('—');
+  await expect(page.locator('#next-countdown')).toHaveText('أوقات الصلاة غير متاحة');   // ruling 710: G46's word, not the retired «مواقيت»
 });
 
 test('a push from the wall (location changed on the wall) updates the settings tab', async ({ page, wall }) => {
