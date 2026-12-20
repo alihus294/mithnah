@@ -172,7 +172,8 @@ test('server full (4503): the phone waits retryAfterSec, then connects', async (
   await pairedPage(page, wall);
   wall.mock.failAuthWithFull = true;
   await page.reload();
-  await expect(page.locator('#conn')).toContainText('انقطع الاتصال');
+  await expect(page.locator('#conn')).toHaveText('الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.');   // ruling 742: busy, no Wi-Fi advice
+  await expect(page.locator('#conn')).not.toContainText('الواي فاي');
   await expect(page.locator('#screen-app')).toBeVisible();       // not the pairing screen
   await page.waitForTimeout(1000);
   wall.mock.failAuthWithFull = false;
@@ -252,7 +253,7 @@ for (const v of PHONE_VIEWS) {
     await wall.mock.stop();
     const c = page.locator('#conn');
     await expect(c).toContainText('انقطع الاتصال بالشاشة');
-    await expect(c).toContainText('تأكّد أنك على نفس الواي فاي');
+    await expect(c).toHaveText('انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.');   // ruling 742: the commonest cause first
     await expect(c).toHaveClass(/bad/);
     const px = await c.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const rootPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
@@ -315,3 +316,16 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// Ruling 742: when the pairing socket cannot even open, the sentence says the same Wi-Fi in the glossary's words (G38), not «شبكة المسجد».
+test('pairing with the wall unreachable says to check the Wi-Fi in the glossary words', async ({ page, wall }) => {
+  requireMock(test);
+  await wall.openPairing();
+  await page.goto(wall.url);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await page.fill('#pair-code', '123456');
+  await page.fill('#pair-name', 'هاتف الإمام');
+  await wall.mock.stop();
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status.err')).toHaveText('تعذّر الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي ثم حاول مرة أخرى.');
+});

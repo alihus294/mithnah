@@ -353,3 +353,12 @@ test('unknown phone sentence: quotes the pairing button as labelled on the page,
   assert.equal(C.PAIR_UNKNOWN_PHONE, 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + label + '» لإقرانه من جديد.');
   assert.equal(/هاتف|اربط/.test(C.PAIR_UNKNOWN_PHONE), false);
 });
+
+// Ruling 742: the connection banners. A lost connection names the screen first, then the Wi-Fi; a busy wall (4503) says it is busy and gives no Wi-Fi advice; neither says «شبكة المسجد» (G38).
+test('connection banners: the commonest cause first, no Wi-Fi advice for a busy wall', () => {
+  assert.equal(C.CONN_LOST, 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.');
+  assert.equal(C.CONN_BUSY, 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.');
+  assert.equal(C.CONN_BUSY.includes('الواي فاي'), false);
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal(app.includes('شبكة المسجد'), false);
+});

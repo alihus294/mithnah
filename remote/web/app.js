@@ -263,9 +263,9 @@
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
   }
 
-  function scheduleReconnect(ms) {
+  function scheduleReconnect(ms, busyWall) {
     clearTimers();
-    setConn('انقطع الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.', true, false);   // UX-C9: what happened, then what to check
+    setConn(busyWall ? C.CONN_BUSY : C.CONN_LOST, true, false);   // UX-C9, ruling 742: what happened, then the commonest cause; a busy wall gets no Wi-Fi advice
     reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
   }
 
@@ -284,7 +284,7 @@
     if (mode === 'pair' && !wasAuthed) {
       // pairing attempt ended: the reply (if any) was already shown
       if (!pairBlockTimer) $('pair-submit').disabled = false;
-      if (!authReplyErr) pairStatus('تعذّر الاتصال بالشاشة. تأكد أنك على شبكة المسجد ثم حاول مرة أخرى.', true);
+      if (!authReplyErr) pairStatus('تعذّر الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي ثم حاول مرة أخرى.', true);
       return;
     }
 
@@ -320,7 +320,7 @@
       var sec = (authReplyErr && authReplyErr.retryAfterSec) || lastRetryAfter || 10;
       lastRetryAfter = sec;
       attempt++;
-      scheduleReconnect(Math.max(sec * 1000, C.backoffDelay(attempt - 1)));
+      scheduleReconnect(Math.max(sec * 1000, C.backoffDelay(attempt - 1)), true);
       return;
     }
     attempt++;

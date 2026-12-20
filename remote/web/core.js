@@ -330,6 +330,9 @@
   var PAIR_BUTTON_LABEL = 'ربط';
   /** Ruling 741: what the pairing screen says when the wall no longer knows this phone; the button it names is the one beside it, quoted by its label (tied to index.html by a test). */
   var PAIR_UNKNOWN_PHONE = 'لم تعد الشاشة تعرف هذا الجوال. اضغط «' + PAIR_BUTTON_LABEL + '» لإقرانه من جديد.';
+  /** Ruling 742: the connection banners name the commonest cause first. A lost connection: is the screen working and on the same Wi-Fi; a full screen (4503, «wait»): nothing is wrong with the Wi-Fi, so none is advised. */
+  var CONN_LOST = 'انقطع الاتصال بالشاشة. تأكّد أن الشاشة تعمل وأنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.';
+  var CONN_BUSY = 'الشاشة مشغولة. سيعود الاتصال وحده بعد قليل.';
   var PAIR_NAME_REQUIRED = 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + PAIR_BUTTON_LABEL + '».';
 
   // ---- strict JSON (README 2.1): duplicate names and lone surrogates -> reject ----
@@ -840,6 +843,8 @@
     PAIR_BUTTON_LABEL: PAIR_BUTTON_LABEL,
     PAIR_NAME_REQUIRED: PAIR_NAME_REQUIRED,
     PAIR_UNKNOWN_PHONE: PAIR_UNKNOWN_PHONE,
+    CONN_LOST: CONN_LOST,
+    CONN_BUSY: CONN_BUSY,
     strictParse: strictParse,
     checkEnvelope: checkEnvelope,
     RevTracker: RevTracker,
