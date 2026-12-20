@@ -1,0 +1,29 @@
+steady-run	the app starts once, runs ten minutes without a restart and is stopped by the installer's stop request
+operator-quit	the operator quits the app (exit 0): the launcher ends with 0 too
+weekly-restart	the app exits 76 (the weekly restart) and is started again at once
+crash-and-hang	the app is killed, then hangs, then never beats: each is restarted with the backoff of README section 8
+cannot-start	app\mithnah.exe cannot be started (a missing DLL, a blocked file): the launcher waits and tries again
+suspended	the PC sleeps past the heartbeat deadline: the app gets fresh windows instead of a kill
+refused	a --launcher-data-dir that fails the rule, then an app --data-dir among the forwarded arguments: refused, exit 2
+update-applied	the app arms the staged 1.0.1 and exits 75; the launcher builds, swaps and starts it on trial; it is healthy and confirmed
+update-not-armed	a staged update that the app never armed is not applied, even when the app exits 75
+bad-version	1.0.1 crashes in its trial and is rolled back; staged again, the launcher refuses it
+snapshot-fails	the data folder cannot be copied into the snapshot: the build fails, the update waits, the old wall still starts
+swap-rename-fails	app.new\ cannot be renamed to app\ (an open handle): the swap is undone and tried again
+swap-undone	the first trial start cannot be recorded after the swap: the swap is undone
+swap-app-new-invalid	a file of app.new\ is gone after a power cut (antivirus): it is not swapped in, the tree is built again
+swap-obsolete	staging\ vanished after the build: app.new\ no longer matches anything and is thrown away
+journal-unreadable	update\journal.txt is garbage after a power cut: the launcher repairs from the folders
+journal-lost	update\journal.txt is gone in the middle of a trial: the launcher resumes from the folders
+journal-foreign	a journal of another install (the installer could not delete update\): the launcher repairs without it
+tree-unreadable	app\.mithnah-tree is there but cannot be read (a bad sector): the version is unknown, nothing is decided on it
+old-tree-in-place	in a trial, app\ cannot say which version it is and nothing can be renamed: the old tree is started where it is
+cleanup-fails	a leftover (the marker) cannot be deleted: logged, never in the way of the start
+last-result-fails	the result of the update cannot be written (a full disk): logged, the update goes on
+bad-versions-unreadable	bad-versions.txt is there but cannot be read: nothing is applied that it may name
+bad-versions-fails	the failed version cannot be put on the list (the journal was lost after the rollback)
+staged-file-damaged	a staged file is not what the manifest says (zeros after a power cut): the update is rejected, and the notice cannot be written
+disk-space-unknown	the free space cannot be found out: the update is postponed
+confirm-fails	the healthy trial cannot be recorded as confirmed: logged, tried again a minute later
+confirm-unfinished	the version is confirmed but its journal cannot be closed
+rollback-fails	the trial fails and the settings cannot be copied back: the rollback is blocked
