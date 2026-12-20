@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -165,6 +166,84 @@ private slots:
             *s.roots << stick.path();
             QTRY_VERIFY(prompt(a));
         }
+    }
+    /// UX-D10 guards, green before the recovery card exists (rulings 620, 636). Only the marker's presence is asked: one that cannot be written
+    /// or cannot even be read, and a write-protected stick, reset the PIN like any other, and stay as they were.
+    void aMarkerOrStickThatIsWriteProtectedOrUnreadableStillWorks_data() {
+        QTest::addColumn<int>("markerPermissions");
+        QTest::addColumn<bool>("stickReadOnly");
+        QTest::newRow("read-only marker") << int(QFile::ReadOwner | QFile::ReadUser) << false;
+#ifndef Q_OS_WIN   // Windows has no such permission here: Qt refuses to set it
+        QTest::newRow("marker nobody may read") << 0 << false;
+#endif
+        QTest::newRow("write-protected stick") << int(QFile::ReadOwner | QFile::ReadUser) << true;
+    }
+    void aMarkerOrStickThatIsWriteProtectedOrUnreadableStillWorks() {
+        QFETCH(int, markerPermissions);
+        QFETCH(bool, stickReadOnly);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        const QString marker = stick.filePath(QStringLiteral("mithnah-reset-pin.txt"));
+        writeAll(marker, "");
+        const QFile::Permissions dirBefore = QFile::permissions(stick.path());
+        const auto restore = qScopeGuard([&] {   // so that the folder can be removed at the end, also after a failure
+            QFile::setPermissions(stick.path(), dirBefore);
+            QFile::setPermissions(marker, QFile::ReadOwner | QFile::WriteOwner);
+        });
+        QVERIFY(QFile::setPermissions(marker, QFile::Permissions(markerPermissions)));
+        if (stickReadOnly) QVERIFY(QFile::setPermissions(stick.path(), QFile::ReadOwner | QFile::ExeOwner));
+        const QFile::Permissions markerBefore = QFile::permissions(marker);
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(QDir(stick.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{QStringLiteral("mithnah-reset-pin.txt")});
+        QCOMPARE(QFileInfo(marker).size(), qint64(0));
+        QVERIFY(QFile::permissions(marker) == markerBefore);
+    }
+    /// The marker counts in the root only, not even in the Mithnah folder where update packages are looked for.
+    void aMarkerInAFolderAsksNothing_data() {
+        QTest::addColumn<QString>("folder");
+        QTest::newRow("the folder of the update packages") << QStringLiteral("Mithnah");
+        QTest::newRow("another folder") << QStringLiteral("ملفات");
+    }
+    void aMarkerInAFolderAsksNothing() {
+        QFETCH(QString, folder);
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(folder));
+        writeAll(stick.filePath(folder + QStringLiteral("/mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App::Options o = options(s);
+        auto looks = std::make_shared<int>(0);
+        o.integration.usbRoots = [r = s.roots, looks] {
+            ++*looks;
+            return *r;
+        };
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        *s.roots << stick.path();
+        const int before = *looks;
+        QTRY_VERIFY(*looks >= before + 3);   // the stick was noticed, its scan ran (in the same turn, here) and its answer came back
+        QCoreApplication::processEvents();
+        QVERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+        // the same stick with the marker in its root does ask: the silence above was the folder's
+        s.roots->clear();
+        const int out = *looks;
+        QTRY_VERIFY(*looks >= out + 2);
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->title(), strings::usbResetTitle());
     }
     /// Rulings 373, 374 (they amend ruling 146 for the USB question): a key or a mouse movement keeps the question open, however long the
     /// operator takes; after five minutes with neither it answers "no", exactly once, and closes. It never answers "yes" by itself, the panel

@@ -18,6 +18,7 @@
 #include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
 #include "library/library_service.h"
+#include "security/rate_limit.h"
 #include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
 #include "storage/memory_file_ops.h"
@@ -1268,6 +1269,91 @@ private slots:
         QVERIFY(!f.ov().isOpen(QStringLiteral("settings")));
         QTest::qWait(2500);
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);   // a PIN nobody confirmed is not kept
+    }
+
+    // ---- UX-D10 guards, green before the recovery card exists (rulings 620, 635 d and e, 636) ---------------------------------------------
+
+    /// The keyboard belongs to the pad from the moment the prompt opens, with no click or other key first: digits fill it and Enter submits them
+    /// and opens nothing, also after a wrong PIN. (No widget focus is pinned: the pad never has it, the overlay hands the keys down.)
+    void digitsAndEnterSubmitThePinOnEveryPromptOfThisScreen_data() {
+        QTest::addColumn<QString>("row");
+        QTest::newRow("the gate") << QString();
+        QTest::newRow("current PIN, to change it") << QStringLiteral("pin.change");
+        QTest::newRow("current PIN, to remove it") << QStringLiteral("pin.clear");
+    }
+    void digitsAndEnterSubmitThePinOnEveryPromptOfThisScreen() {
+        QFETCH(QString, row);
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        PinEntryPanel* panel = s->gatePanel();
+        if (!row.isEmpty()) {
+            submitGate(s, QStringLiteral("2468"));
+            QVERIFY(!s->isLocked());
+            s->setTab(Tab::Advanced);
+            s->activateRow(row);
+            auto* d = qobject_cast<PinFlowDialog*>(f.ov().top());
+            QVERIFY(d);
+            panel = d->panel();
+        }
+        const QPointer<shell::Overlay> prompt = f.ov().top();
+        const int open = f.ov().count();
+        f.typeAscii(QStringLiteral("1357"));
+        QCOMPARE(panel->pad()->pin(), QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->message().contains(shell::strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(panel->pad()->pin(), QString());
+        QCOMPARE(f.ov().top(), prompt.data());
+        QCOMPARE(f.ov().count(), open);   // Enter opened nothing
+        f.typeAscii(QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        if (row.isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
+        else if (row == QLatin1String("pin.change")) QTRY_COMPARE_WITH_TIMEOUT(panel->title(), str(Str::FlowNewTitle), 20000);
+        else QTRY_COMPARE_WITH_TIMEOUT(f.secrets().pinState(), security::PinState::NotSet, 20000);
+    }
+
+    /// How long a PIN prompt of this screen stays without input: the ten minutes of every panel, to the millisecond, with digits typed or the
+    /// store unreadable. A card opened from it has to go by the same rule.
+    void anIdlePinPromptOfThisScreenClosesAfterTenMinutes_data() {
+        QTest::addColumn<QString>("row");
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("the gate") << QString() << true;
+        QTest::newRow("the gate, store unreadable") << QString() << false;
+        QTest::newRow("current PIN") << QStringLiteral("pin.change") << true;
+    }
+    void anIdlePinPromptOfThisScreenClosesAfterTenMinutes() {
+        QFETCH(QString, row);
+        QFETCH(bool, readable);
+        SettingsFixture f;
+        f.start({{"settings", &mithnah::app::registerFeature_settings}}, [readable](const QString& dir) {
+            if (!readable) QVERIFY(!writeFileAt(dir + QStringLiteral("/secrets.json"), "{ this is not json").isEmpty());
+        });
+        if (readable) QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s && s->isLocked());
+        QCOMPARE(s->gateStatus().kind, readable ? GateStatus::Kind::NeedPin : GateStatus::Kind::Unavailable);
+        if (!row.isEmpty()) {
+            submitGate(s, QStringLiteral("2468"));
+            QVERIFY(!s->isLocked());
+            s->setTab(Tab::Advanced);
+            s->activateRow(row);
+            QVERIFY(qobject_cast<PinFlowDialog*>(f.ov().top()));
+        }
+        const QString id = f.ov().top()->overlayId();
+        QCOMPARE(f.ov().idleTimeoutFor(f.ov().top()), qint64(10 * 60 * 1000));
+        f.typeAscii(QStringLiteral("13"));
+        now = 10 * 60 * 1000 - 1;
+        f.ov().idleCheck();
+        QVERIFY(f.ov().isOpen(id));
+        now += 1;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(id));
+        QCOMPARE(f.ov().count(), 0);   // the dialog and the screen under it go together
+        QCOMPARE(f.secrets().pinState(), readable ? security::PinState::Set : security::PinState::Unavailable);
     }
 
     void aWrongPinAfterCheckingSaysHowManyAttemptsAreLeft() {

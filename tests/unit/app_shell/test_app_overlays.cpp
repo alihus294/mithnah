@@ -4,6 +4,7 @@
 #include <QPushButton>
 
 #include "errors/catalogue.h"
+#include "security/rate_limit.h"
 #include "shell/floating_menu.h"
 #include "shell/idle_monitor.h"
 #include "shell/quit_dialog.h"
@@ -611,6 +612,62 @@ private slots:
         auto* again = qobject_cast<QuitDialog*>(f.ov().top());
         QVERIFY(again && again != q);
         QCOMPARE(again->pad()->pin(), QString());
+    }
+
+    /// UX-D10 guards, green before the recovery card exists (rulings 620, 635 d and e, 636). The quit dialog draws its own pad, so it is asked
+    /// separately from the settings and pairing gates: the keyboard is the pad's from the start, and Enter submits the typed digits and opens
+    /// nothing, also after a wrong PIN.
+    void digitsAndEnterSubmitThePinInTheQuitDialog() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Pin);
+        f.typeAscii(QStringLiteral("1357"));
+        QCOMPARE(q->pad()->pin(), QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(q->message().contains(strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(q->pad()->pin(), QString());
+        QCOMPARE(ids(f), (QStringList{"quit"}));   // Enter opened nothing
+        QVERIFY(f.exits.empty());
+        f.typeAscii(QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(f.exits, (std::vector<int>{0}), 20000);
+    }
+
+    /// It goes after the ten minutes of every panel, to the millisecond, also when the store is unreadable. A card opened from it has to go by
+    /// the same rule.
+    void anIdleQuitPromptClosesAfterTenMinutes_data() {
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("PIN asked") << true;
+        QTest::newRow("store unreadable") << false;
+    }
+    void anIdleQuitPromptClosesAfterTenMinutes() {
+        QFETCH(bool, readable);
+        ShellFixture f;
+        f.start({}, [readable](const QString& dir) {
+            if (readable) return;
+            QFile file(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{ this is not json");
+        });
+        if (readable) QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), readable ? QuitDialog::Mode::Pin : QuitDialog::Mode::Unavailable);
+        QCOMPARE(f.ov().idleTimeoutFor(q), qint64(10 * 60 * 1000));
+        now = 10 * 60 * 1000 - 1;
+        f.ov().idleCheck();
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        now += 1;
+        f.ov().idleCheck();
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
     }
 
     void theSlideshowAndTheTrackerWaitThreeHoursAndReturnToTheWall() {
