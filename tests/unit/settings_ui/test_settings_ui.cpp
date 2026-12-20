@@ -2087,9 +2087,12 @@ private slots:
         QVERIFY2(clock->label.contains(QStringLiteral("٢٠٢٥")) && clock->value.contains(QStringLiteral("٥٣")), qPrintable(clock->label + clock->value));
         QCOMPARE(yes->label, str(Str::TimeYes));
         QCOMPARE(questions, 1);
-        int buttons = 0;
-        for (const Row& r : rows) buttons += r.kind == RowKind::Action ? 1 : 0;
-        QCOMPARE(buttons, 1);
+        // two buttons, both wanted: the answer, and the launcher of Windows' date and time dialog that the way to fix the time opens with (ruling 379, M-G5
+        // Phase 3 B; the typed steps stay under it for a PC where the dialog does not open). Named by id, not counted.
+        QStringList buttons;
+        for (const Row& r : rows)
+            if (r.kind == RowKind::Action) buttons << r.id;
+        QCOMPARE(buttons, (QStringList{QStringLiteral("time.confirm"), QStringLiteral("time.open")}));
         QVERIFY(!clock->focusable());
     }
 
@@ -2270,8 +2273,11 @@ private slots:
         s->grab();
         QCOMPARE(s->rowRect(QStringLiteral("time.clock")).top(), s->rowRect(QStringLiteral("time.windowsclock")).top());
         QVERIFY(s->rowRect(QStringLiteral("time.clock")).left() > s->rowRect(QStringLiteral("time.windowsclock")).left());
-        QCOMPARE(s->rowRect(QStringLiteral("time.confirm")).left(), s->rowRect(QStringLiteral("time.clock")).left());
-        QCOMPARE(s->rowRect(QStringLiteral("time.windows")).left(), s->rowRect(QStringLiteral("time.windowsclock")).left());
+        // (in the one-row form of ruling 706 b the three answers share a line and no longer stand under their times: that form is tested on its own)
+        if (s->fitLevel() < 2) {
+            QCOMPARE(s->rowRect(QStringLiteral("time.confirm")).left(), s->rowRect(QStringLiteral("time.clock")).left());
+            QCOMPARE(s->rowRect(QStringLiteral("time.windows")).left(), s->rowRect(QStringLiteral("time.windowsclock")).left());
+        }
         // the tab opens on «neither»; Enter and Space confirm nothing
         QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
         const std::int64_t correction = store.correctionMs();
@@ -2434,7 +2440,7 @@ private slots:
                 QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
                 const QRect view = s->rowsViewport();
                 for (const char* id : {"time.zonechanged", "time.no", "time.confirm"})
-                    QVERIFY2(view.contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id)));
+                    QVERIFY2(view.contains(s->rowRect(QString::fromLatin1(id))), qPrintable(fitReport(s, where) + QStringLiteral(" -- not in view: ") + QString::fromLatin1(id)));
                 // no sentence of the tab says that nothing more will be asked after an answer (a question may follow at the next start, ruling 657)
                 for (const Row& r : rows)
                     for (const QString& t : {r.label, r.hint, r.value})
