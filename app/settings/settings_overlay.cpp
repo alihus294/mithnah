@@ -24,6 +24,7 @@ namespace {
 constexpr int kStepFlushMs = 400;
 // The time tab's clock: the boxes the date (34) and the time (88) are drawn in, as tight as their glyphs allow (digits and the date carry no
 // stacked marks), so that the question, the yes button and the steps to fix the Windows clock all fit under it at 1280x720.
+constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 constexpr int kClockDateBox = 54;
 constexpr int kClockTimeBox = 120;
 constexpr int kClockDateBoxCompact = 44;   // with a warning the clock is smaller: the question, both buttons and both steps must fit at 1280x720
@@ -98,7 +99,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
 
     // The time may have changed without a key at this screen: after a phone's proposal was applied or ended (the panel closing), and when the window
     // is active again after Windows' own dialog. The tab reads again each time (the guard under the buttons also looks, but the screen should be right).
-    auto wireProposals = [this] { connect(hub_->timeProposals(), &TimeProposalBackend::changed, this, &SettingsOverlay::refreshClock, Qt::UniqueConnection); };
+    auto wireProposals = [this] { connect(hub_->timeProposals(), &TimeProposalBackend::changed, this, &SettingsOverlay::onProposalsChanged, Qt::UniqueConnection); };
     wireProposals();
     connect(hub_, &SettingsHub::timeProposalBackendChanged, this, wireProposals);
     // on the application's window itself, not on window(): an overlay is built with no parent and reparented when it opens, so window() is this widget here
@@ -107,8 +108,31 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     applyGate(gate_.probe());
 }
 
+void SettingsOverlay::startTimeGuard() {
+    timeChanged_ = true;
+    timeChangedAtMs_ = guard::nowMs();
+}
+
+// A proposal that came, was answered or ended: the panel that covered the tab may have closed under a press, and the next press of the same click (the second of a
+// double click) falls on the button beneath. The tab holds its buttons back every time, whether or not the reading changed (review R1, ruling 735).
+void SettingsOverlay::onProposalsChanged() {
+    startTimeGuard();
+    refreshClock();
+}
+
+int SettingsOverlay::timeScreenKey() const {
+    const std::optional<SettingsModel::ClockView>& v = model_.clockView();
+    const bool sameDay = v && v->windowsWall && v->windowsWall->date == v->wall.date;
+    return model_.clockShape() * 100 + fitLevel() * 10 + (sameDay ? 1 : 0);
+}
+
 bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::WindowActivate && watched == &host_.window) refreshClock();
+    // Every activation of the window holds the buttons back: a click or key that only wakes the window never answers a time question, whatever the re-read finds
+    // (ruling 735: the operator comes back from Windows' own dialog, behind which the minute reading may already have caught the new time)
+    if (event->type() == QEvent::WindowActivate && watched == &host_.window) {
+        startTimeGuard();
+        refreshClock();
+    }
     return shell::Overlay::eventFilter(watched, event);
 }
 
@@ -147,11 +171,30 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
 int SettingsOverlay::fitLevel() const {
     if (!open_ || tab_ != Tab::Time) return 0;
     const kit::Look look(&host_.theme, window()->size());
-    for (int level = 0; level <= 3; ++level) {
+    for (int level = 0; level <= 4; ++level) {
         const QVector<Row> rows = model_.rows(Tab::Time, level);
         if (essentialFits(rows, computeLayout(rows, look, level))) return level;
     }
-    return 3;   // nothing more may yield: the rest is for the director (ruling 706 e)
+    return 4;   // nothing more may yield: the rest is for the director (ruling 706 e)
+}
+
+int SettingsOverlay::fontPixels(double designPx) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return look.textPx(designPx);
+}
+
+int SettingsOverlay::lineCountOf(const QString& rowId) const {
+    const kit::Look look(&host_.theme, window()->size());
+    const QVector<Row> rows = currentRows();
+    const Layout l = computeLayout(rows, look);
+    for (const RowGeom& g : l.rows) {
+        const Row& r = rows[g.index];
+        if (r.id != rowId) continue;
+        if (r.kind != RowKind::Info || !r.label.isEmpty()) return 1;
+        const int textW = l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
+        return std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
+    }
+    return 0;
 }
 
 bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l) const {
@@ -182,7 +225,7 @@ bool SettingsOverlay::moreLiesBelow() const {
     if (!open_) return false;
     const kit::Look look(&host_.theme, window()->size());
     const Layout l = computeLayout(currentRows(), look);
-    return l.contentHeight > l.viewport.height();   // the condition under which paintEvent draws the scroll mark
+    return moreLiesBelow(l);   // the very condition paintEvent draws the scroll mark by
 }
 
 QVector<Row> SettingsOverlay::currentRows() const {
@@ -263,17 +306,15 @@ void SettingsOverlay::refreshClock() {
     clockTimer_.stop();
     if (!open_ || tab_ != Tab::Time) return;
     const int shape = model_.clockShape();
+    const int screenBefore = timeScreenKey();
     model_.refreshClock();
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
-    if (model_.clockShape() != shape || model_.clockMovedAtLastRefresh()) {
+    if (timeScreenKey() != screenBefore || model_.clockMovedAtLastRefresh()) {
         // A tab that already had a reading and found it changed (the window active again after Windows' dialog, a proposal that ended, the minute reading)
         // refuses the buttons that confirm a time for a moment: the click that woke the window must not land on a time nobody has read. The first reading
         // of a tab and an ordinary running minute start nothing.
-        if (shape != -1) {
-            timeChanged_ = true;
-            timeChangedAtMs_ = guard::nowMs();
-        }
+        if (shape != -1) startTimeGuard();
         focusId_.clear();
         ensureFocus(currentRows());
         focusSeen_ = focusId_;   // the screen under the operator's eyes does not jump to the control that has the focus now
@@ -573,8 +614,9 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     for (const Row& r : rows)
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
-    if (row->answersTime && timeAnswerGuarded()) {
-        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // «تغيّر الوقت قبل لحظات...»: nothing is answered
+    // (the single «نعم» of a trusted time is not an answersTime row, because the default focus of ruling 639 hangs on that, but it confirms a time too)
+    if ((row->answersTime || rowId == QLatin1String("time.confirm")) && timeAnswerGuarded()) {
+        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // one sentence wherever the guard refuses a press (ruling 734): nothing is answered
         return;
     }
     switch (row->kind) {
@@ -665,8 +707,7 @@ void SettingsOverlay::answerTime(const common::Status& s) {
         focusId_.clear();
         ensureFocus(currentRows());
         // the model read again inside the call, so the screen now shows the new time: a second click at once would confirm a time nobody has read
-        timeChanged_ = true;
-        timeChangedAtMs_ = guard::nowMs();
+        startTimeGuard();
         postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
     }
     else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
@@ -685,7 +726,11 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
             return (row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox)) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) +
                    pad * 3 + (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
         case RowKind::Info:
-            if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(hintFor(row, width - 2 * pad, look), kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
+            if (row.label.isEmpty()) {
+                // measured with the same inset the painter indents by (kRowInset), so a sentence that wraps is given the height it is painted with
+                const int textW = width - 2 * look.px(kRowInset);
+                return std::max(smallP, kit::blockHeight(hintFor(row, textW, look), kit::style(look, 28, look.pal.textMuted), textW)) + pad;
+            }
             return labelP + pad * 2;
         default: break;
     }
@@ -791,7 +836,7 @@ void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& ro
         if (rows[i].id != focusId_) continue;
         const QRect r = l.rows[i].rect;
         if (r.top() < scroll_) scroll_ = r.top();
-        if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
+        if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
 }
@@ -828,7 +873,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
 
     p.save();
     p.setClipRect(l.viewport);
-    const int pad = look.px(14);
+    const int pad = look.px(kRowInset);
     for (const RowGeom& g : l.rows) {
         const Row& row = rows[g.index];
         const QRect r = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
@@ -902,7 +947,7 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     }
     p.restore();
     // a thin scroll indicator at the left edge of the viewport
-    if (l.contentHeight > l.viewport.height()) {
+    if (moreLiesBelow(l)) {
         const double frac = double(l.viewport.height()) / l.contentHeight;
         const int bh = std::max(look.px(40), int(l.viewport.height() * frac));
         const int by = l.viewport.top() + int((l.viewport.height() - bh) * (double(scroll_) / std::max(1, l.contentHeight - l.viewport.height())));

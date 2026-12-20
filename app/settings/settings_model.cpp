@@ -574,6 +574,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
         info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
     };
 
+    auto beforeLine = [&] {
+        info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*clock_->wallBeforeChange), formatWall(clock_->wall)));
+    };
+
     if (!clock_) {
         info(QStringLiteral("time.none"), str(Str::TimeNoSource));
         header(Str::TimeFixHeader);
@@ -611,7 +615,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
     }
     if (v.question == time::TimeQuestion::ZoneChanged) {
         info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
-        if (v.wallBeforeChange) info(QStringLiteral("time.before"), str(Str::TimeBeforeChange).arg(formatWall(*v.wallBeforeChange), formatWall(v.wall)));
+        if (v.wallBeforeChange && timeFit < 4) beforeLine();
     }
 
     if (pair) {
@@ -649,6 +653,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out, int timeFit) const {
             action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true, 1);
         }
     }
+    if (v.question == time::TimeQuestion::ZoneChanged && v.wallBeforeChange && timeFit >= 4) beforeLine();   // below the answers (ruling 736): it stays on the tab
     if (unset) info(QStringLiteral("time.battery"), str(Str::TimeBattery));
     if (asks) {
         fixBlock(zoneBit, true, pair ? 0 : 2);   // (the first step of a doubt with one time is in view at normal and large text, ruling 691)

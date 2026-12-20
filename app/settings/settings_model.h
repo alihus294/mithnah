@@ -152,7 +152,8 @@ public:
 
     QVector<Row> rows(Tab tab) const { return rows(tab, 0); }
     /// The time tab in the form that fits (ruling 706): 0 as it is, 2 the three answers in one row with short labels where the long ones do not fit,
-    /// 3 the zone warning in its one-line name while a question is open. (Level 1 is the overlay's own: no subtitle, tight spacing.) Other tabs ignore it.
+    /// 3 the zone warning in its one-line name while a question is open, 4 the line of the time before a zone change moved below the answers (ruling 736).
+    /// (Level 1 is the overlay's own: no subtitle, tight spacing.) Other tabs ignore it.
     QVector<Row> rows(Tab tab, int timeFit) const;
     const Row* findRow(const QString& rowId) const;  ///< searches every tab; valid until the next call
 

@@ -53,6 +53,10 @@ public:
     int fitLevel() const;
     /// True when the list is longer than its viewport: the scroll mark at the edge is drawn, which is the tab's way of saying that more lies below (ruling 691).
     bool moreLiesBelow() const;
+    /// For the fit tests' failure messages: the font size in pixels that a design size paints at now, and how many lines a row's text takes (1 for rows that
+    /// are not wrapped sentences). They say whether a height is out of proportion because of the type size or because of a line that wrapped.
+    int fontPixels(double designPx) const;
+    int lineCountOf(const QString& rowId) const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
@@ -105,6 +109,12 @@ private:
     void moveFocus(int delta);
     /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
     bool timeAnswerGuarded() const;
+    void startTimeGuard();            ///< (re)starts the guard from now
+    void onProposalsChanged();        ///< a proposal came, was answered or ended: the buttons beneath are held back, then the tab reads again
+    /// What the operator sees of the time tab apart from the times themselves: the shape of the reading, the form that fits, and whether the two times share a
+    /// day (a date line goes or comes). A change of any of them moves the buttons under the pointer.
+    int timeScreenKey() const;
+    bool moreLiesBelow(const Layout& l) const { return l.contentHeight > l.viewport.height(); }
     /// Enter / Space on a button that confirms a time and that is not fully in view: scrolls to it and does nothing else (true = handled).
     bool scrolledToAnswer();
     void applyGate(const GateStatus& s);

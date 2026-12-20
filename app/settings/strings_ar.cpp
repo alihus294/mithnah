@@ -244,12 +244,12 @@ const Entry kTable[] = {
     // the same answers without their last word, for the one-row form where the long ones do not fit (ruling 706 b); the question above is «أيّ الوقتين صحيح؟»
     {Str::TimeKeepWallShort, "وقت الشاشة"},
     {Str::TimeTakeWindowsShort, "وقت ويندوز"},
-    // the zone warning in its one-line name, while a time question is open (ruling 706 c); the sentence and the step stay below
+    // the zone warning in its one-line name, while a time question is open (ruling 706 c); its step stays below the view
     {Str::TimeWarnZoneShort, "المنطقة الزمنية في ويندوز مختلفة"},
     {Str::TimeWarnZoneShorter, "المنطقة الزمنية مختلفة"},   // only where the line above does not fit on one line (measured when painted, as the short answers are)
     // the wait after a lapsed question, said in words where it is ten minutes (feature.cpp derives which wait applies from core's constants)
     {Str::TimeTenMinutes, "عشر دقائق"},
-    {Str::TimeMoved, "تغيّر الوقت قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر"},
+    {Str::TimeMoved, "تغيّرت الشاشة قبل لحظات. اقرأ الوقت مرة أخرى ثم اختر."},   // wherever the guard refuses a press (ruling 734): one sentence
     {Str::TimeStepPhone, "من جوال مقترن: افتح صفحة الجوال، واضغط «اقتراح وقت هذا الهاتف»، ثم وافق على الاقتراح هنا."},
     {Str::TimeStepZone, "لتصحيح المنطقة الزمنية: افتح ضبط التاريخ والوقت، ثم غيّر المنطقة الزمنية إلى منطقة المسجد."},
     {Str::TimeOpen, "افتح ضبط التاريخ والوقت في ويندوز"},
