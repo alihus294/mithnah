@@ -16,10 +16,25 @@ class ErrorPresenter {
 public:
     explicit ErrorPresenter(ToastHost* toasts) : toasts_(toasts) {}
 
-    /// The toast for an error (the same code refreshes the visible toast instead of stacking another).
-    static ToastSpec specFor(const std::string& code, int durationMs = 8000);
-    void show(const common::Error& error) { toasts_->post(specFor(error.code)); }
-    void show(const std::string& code) { toasts_->post(specFor(code)); }
+    /// D2: an error toast stays long enough to be read, or until it is tapped (a tap anywhere on it dismisses it; the countdown also pauses
+    /// while the pointer is over it). The time is the reading time of the toast's own words: a base for noticing it, plus a slow, elderly
+    /// pace per word, held between a floor (a short message is still not gone in a blink) and a ceiling (a stuck error must not stay for ever).
+    static constexpr int kReadBaseMs = 6000;
+    static constexpr int kReadPerWordMs = 800;
+    static constexpr int kReadMinMs = 15000;
+    static constexpr int kReadMaxMs = 60000;
+    /// Words separated by white space (the support-number isolate counts as one).
+    static int wordCount(const QString& text);
+    /// How long the toast with this title, hint and footer stays, in ms.
+    static int readingTimeMs(const QString& title, const QString& hint, const QString& footer);
+
+    /// The toast for an error (the same code refreshes the visible toast instead of stacking another). `durationMs` < 0: the reading time.
+    /// D3: the footer says who to call: the support code, then a second line with the operator's support contact when one is registered, else
+    /// where to register one. `supportContact` is a parameter of every call (ruling 414: no stored provider, no global): the caller passes
+    /// config.supportContact from the config it has at that point; empty or blank means none registered.
+    static ToastSpec specFor(const std::string& code, int durationMs, const QString& supportContact);
+    void show(const common::Error& error, const QString& supportContact) { toasts_->post(specFor(error.code, -1, supportContact)); }
+    void show(const std::string& code, const QString& supportContact) { toasts_->post(specFor(code, -1, supportContact)); }
     /// The problem is gone (a retry worked): removes its toast if it is the visible one.
     void recovered(const std::string& code) { toasts_->dismiss(QString::fromStdString(code)); }
 

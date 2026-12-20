@@ -8,7 +8,8 @@
 //                              integration.cpp); it lifts the back-off
 //   arming                     once a minute: something staged, not stopped, update.auto on (or the operator asked), at most once per night
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
-//                              exit 75. Never without a launcher to apply it, never beside another wall
+//                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
+//                              each time the reason changes (rulings 231c, 432, 433)
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
 //
 // Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
@@ -62,10 +63,17 @@ struct UpdateDeps {
     std::function<std::optional<update::QuietInputs>()> quietNow;
     const update::ActivityView* activity = nullptr;
     std::function<bool()> mayExit;            ///< a launcher supervises this app and it is not beside another wall
+    /// What holds the screen when mayExit() says no (an overlay's id, "slideshow", "consent_prompt"); empty when nothing does (no launcher,
+    /// beside another wall). Only for the log line of ruling 432; null: no such line.
+    std::function<QString()> screenHolder;
     std::function<void(int)> exit;            ///< MainWindow::quitNow
     /// Runs `work` off the UI thread; null: one worker thread of this object. Tests run it inline.
     std::function<void(std::function<void()> work)> runAsync;
 };
+
+/// Ruling 231b: `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
+/// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
+bool insidePrayerWindow(const update::QuietInputs& in);
 
 class UpdateController final : public settings::UpdateBackend {
     Q_OBJECT
@@ -99,6 +107,9 @@ public:
     update::VerifyContext verifyContext() const;
     /// Something is staged and waits for a quiet moment.
     bool staged() const { return stagedVersion_.has_value(); }
+    /// Ruling 231b: the wall's time now is inside a prayer window (insidePrayerWindow); an update confirmed now waits until after the prayer.
+    /// False without a time source.
+    bool insidePrayerWindowNow() const;
 
 private:
     /// What the worker found; handled on the UI thread.
@@ -119,6 +130,7 @@ private:
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
     void restartIfDue();
+    void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
     void readStaged();
     void setPhase(settings::UpdateStatus::Phase phase, const std::string& error = std::string());
@@ -140,6 +152,9 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
+    QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
+    bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
+    std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night
     std::atomic<bool> cancel_{false};
     QThreadPool pool_;
 };

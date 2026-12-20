@@ -25,10 +25,10 @@ The paths in `SHA256SUMS` are relative to `tools/golden` (`../../tests/golden/<f
 
 - **gen-prayer.mjs**
   - It also exports the shared helpers: the city list, civil-date helpers, the adhan loader, and the writer/checker.
-  - The legacy code under `src/main` calls `require('adhan')`. The script redirects every such call to `tools/golden/node_modules/adhan` and asserts version 4.4.3, so both layers use one adhan instance.
-  - The 15 methods come from the old `src/main/prayer-times/methods.js` factories, loaded unmodified. The generator asserts that there are exactly 15.
+  - The legacy code (the frozen copy `tests/fixtures/legacy-src/main`, see its README.md; the Electron-era `src/` is never read) calls `require('adhan')`. The script redirects every such call to `tools/golden/node_modules/adhan` and asserts version 4.4.3, so both layers use one adhan instance.
+  - The 15 methods come from the old `prayer-times/methods.js` factories (`tests/fixtures/legacy-src/main/`), loaded unmodified. The generator asserts that there are exactly 15.
 - **gen-legacy.mjs**
-  - It loads `src/main/prayer-times/{calculator,defaults,cache,index}.js` unmodified.
+  - It loads `tests/fixtures/legacy-src/main/prayer-times/{calculator,defaults,cache,index}.js` unmodified.
   - Each case runs with `process.env.TZ` set to the case's `machineTz`. Node applies a runtime TZ change, and the script asserts it took effect.
   - `getTodayAndNext` runs against a fresh module state in a temporary directory under the OS temp dir, which is deleted afterwards.
 - **gen-tz.mjs**

@@ -102,6 +102,22 @@ private slots:
         QCOMPARE(decideQuiet(in, a).verdict == QuietVerdict::Wait, blocked);
     }
 
+    /// The one prayer-window rule (decideQuiet's rule 2, also the USB question's text, ruling 231b): both bounds included, to the
+    /// millisecond, and agreeing with decideQuiet on each side.
+    void nearPrayerEdgesToTheMillisecond() {
+        FakeActivity a;
+        const common::UtcMs fajr = utcAtLocal(2, 40);
+        const std::vector<common::UtcMs> prayers = {fajr};
+        for (const std::int64_t delta : {-kBeforePrayerMs - 1, -kBeforePrayerMs, std::int64_t(0), kAfterPrayerMs, kAfterPrayerMs + 1}) {
+            const bool inWindow = delta >= -kBeforePrayerMs && delta <= kAfterPrayerMs;
+            QCOMPARE(nearPrayer(common::UtcMs{fajr.ms + delta}, prayers), inWindow);
+            QuietInputs in = at(2, 40, prayers);
+            in.now = common::UtcMs{fajr.ms + delta};
+            QCOMPARE(decideQuiet(in, a).reason == "near_prayer", inWindow);
+        }
+        QVERIFY(!nearPrayer(fajr, {}));
+    }
+
     void operatorIgnoresWindow() {
         FakeActivity a;
         QuietInputs in = at(14, 0);

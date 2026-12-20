@@ -105,13 +105,27 @@ void PhoneTime::decline(std::uint64_t id) {
 // --- server ---------------------------------------------------------------------------------------------------------------------------
 
 PhoneRemote::PhoneRemote(const Deps& deps, remote::RemoteOptions options, QObject* parent)
-    : QObject(parent), d_(deps), controller_(deps.controller), cities_(deps.contentDir + QStringLiteral("/data/cities.json"), deps.host->logger),
+    : QObject(parent), d_(deps), controller_(deps.controller), cities_(QString(deps.contentDir + QStringLiteral("/data/cities.json")), deps.host->logger),
       devices_(deps.host->secrets) {
     shell::FeatureHost& h = *d_.host;
     const remote::RemoteDeps rd{h.state, devices_, h.config, *d_.library, cities_, *d_.time, *this, security::systemRandom()};
     server_ = std::make_unique<remote::RemoteServer>(rd, std::move(options));
     pairing_ = new PhonePairing(*server_, this);
     time_ = new PhoneTime(*server_, *d_.time, [this] { if (controller_) controller_->tick(); }, this);
+    // Plan 3 of 1.0.2: the city list is read in the background as soon as a phone is on its way (pairing opened, a phone paired, or an
+    // already paired one at work), so it is ready by the time the operator reaches the location screen; before that a city command answers
+    // Busy. A wall that no phone ever touches never reads it. The server has no signal for a resumed device (auth.resume), so its first
+    // successful command stands in for it; preload() does nothing once started.
+    connect(server_.get(), &remote::RemoteServer::pairingChanged, this, [this] {
+        if (server_->pairing().open) cities_.preload();
+    });
+    connect(server_.get(), &remote::RemoteServer::devicePaired, this, [this] { cities_.preload(); });
+    connect(server_.get(), &remote::RemoteServer::commandApplied, this, [this] { cities_.preload(); });
+    // The dashboard's location.cityId is null until the list is read and the city's id after it (inputs() below). Push that change as soon as it
+    // happens, once: left alone it would ride on whatever refresh comes next and reach the phones at a time nobody chose.
+    cities_.setOnReady([this] {
+        if (server_) server_->refreshDashboard();
+    });
     connect(server_.get(), &remote::RemoteServer::deviceEvicted, this, [this](const QString&, const QString& name) { tellAboutEviction(name); });
     connect(server_.get(), &remote::RemoteServer::locationProposalChanged, this, &PhoneRemote::showLocationProposal);
     // Ruling 146: a phone driving the open slideshow or tracker (a lecture from the phone) is input for the idle close; no other phone
@@ -213,7 +227,7 @@ void PhoneRemote::showLocationProposal() {
     connect(overlay, &place_confirm::ConfirmOverlay::accepted, this, [this] {
         const common::Result<bool> kept = server_->confirmLocationProposal(confirmId_);
         if (!kept.ok()) {
-            d_.host->errors().show(kept.error());
+            d_.host->errors().show(kept.error(), d_.host->config.config().supportContact);
         } else if (kept.value()) {
             shell::ToastSpec t;
             t.key = QStringLiteral("phone.location.saved");

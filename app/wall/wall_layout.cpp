@@ -59,7 +59,6 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     const double u = theme::Metrics(in.size).unit();
     L.unit = u;
     L.textScale = s;
-    L.narrow = isNarrow(in.size.width());
     const double W = in.size.width(), H = in.size.height();
 
     L.frameOuter = QRectF(28 * u, 28 * u, W - 56 * u, H - 56 * u);
@@ -153,7 +152,7 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     }
 
     // ---- prayer cells ----
-    L.cellCount = in.prayersAvailable ? (L.narrow ? 4 : 5) : 0;
+    L.cellCount = in.prayersAvailable ? 5 : 0;   // five cells at every width (B11): the text fits its cell by shrinking, nothing is dropped
     const double cellGap = 16 * u;
     if (L.cellCount > 0) {
         const double cw = (L.prayerRow.width() - cellGap * (L.cellCount - 1)) / L.cellCount;

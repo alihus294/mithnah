@@ -11,7 +11,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -340,6 +342,666 @@ class Seed(unittest.TestCase):
         self.assertEqual(set(seed.config()["features"]) ^ feats, set())
         self.assertEqual(seed.config()["method"], "Auto")
         self.assertTrue(seed.config()["onboardingCompleted"])
+
+
+class CitySearchHelpers(unittest.TestCase):
+    """The pieces of the city-weak step that can run anywhere (plan 3 of 1.0.2, rulings 469-480): asking again after `busy`, the probe's rate and what it
+    counts as an answer, the gap rule and when a pass is "not measured"."""
+
+    class Ph:
+        def __init__(self, replies):
+            self.replies, self.calls = list(replies), []
+
+        def request(self, type_, payload=None, timeout=None):
+            self.calls.append((type_, payload))
+            return self.replies.pop(0)
+
+    @staticmethod
+    def busy(sec=2):
+        return {"type": "error", "payload": {"code": "busy", "retryAfterSec": sec}}
+
+    def test_busy_is_asked_again_after_the_walls_own_retry_time_and_counted(self):
+        from lib import citycheck
+        ok = {"type": "location.cities", "payload": {"items": [{"cityId": 1}]}}
+        ph = self.Ph([self.busy(2), self.busy(3), ok])
+        slept, seen = [], []
+        r, busy = citycheck.search_cities_retrying(ph, "q", 10, sleep=slept.append, on_busy=lambda t, s: seen.append(s))
+        self.assertEqual(r, ok)
+        self.assertEqual(busy, [2, 3])
+        self.assertEqual(slept, [2, 3])
+        self.assertEqual(seen, [2, 3])
+        self.assertEqual([c[0] for c in ph.calls], ["location.searchCities"] * 3)
+        self.assertEqual(ph.calls[0][1], {"query": "q", "limit": 10})
+
+    def test_no_busy_means_one_request_and_nothing_slept(self):
+        from lib import citycheck
+        ok = {"type": "location.cities", "payload": {"items": []}}
+        slept = []
+        r, busy = citycheck.search_cities_retrying(self.Ph([ok]), "q", sleep=slept.append)
+        self.assertEqual((r, busy, slept), (ok, [], []))
+
+    def test_other_errors_are_not_retried(self):
+        from lib import citycheck
+        err = {"type": "error", "payload": {"code": "internal"}}
+        ph = self.Ph([err])
+        r, busy = citycheck.search_cities_retrying(ph, "q", sleep=lambda s: self.fail("slept"))
+        self.assertEqual((r, busy, len(ph.calls)), (err, [], 1))
+
+    def test_a_list_that_never_gets_ready_gives_up_with_the_last_busy(self):
+        from lib import citycheck
+        now = [0.0]
+
+        def sleep(s):
+            now[0] += s
+        ph = self.Ph([self.busy(2) for _ in range(50)])
+        r, busy = citycheck.search_cities_retrying(ph, "q", wait_s=10, clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(r["payload"]["code"], "busy")
+        self.assertEqual(len(busy), 6)   # t = 0, 2, 4, 6, 8, 10: the sixth is the last one asked
+
+    # -- the gap rule: between consecutive answers, minus the interval, and the end of the window counts ----------------------------------
+    def test_the_gap_is_the_longest_stretch_between_answers_minus_the_interval(self):
+        from lib import citycheck
+        answers = [0.00, 0.125, 0.25, 1.30, 1.425]    # the wall was silent from 0.25 to 1.30
+        self.assertEqual(citycheck.longest_gap_ms(answers, 0.0, 1.5, 0.125), round((1.30 - 0.25 - 0.125) * 1000))
+        self.assertEqual(citycheck.longest_gap_ms(answers, 0.0, 1.5, 0.125), 925)
+
+    def test_the_stretch_from_the_last_answer_to_the_end_of_the_window_counts(self):
+        from lib import citycheck
+        answers = [0.0, 0.125, 0.25]                  # then nothing: the search answered at 2.25 and the wall never spoke again in between
+        self.assertEqual(citycheck.longest_gap_ms(answers, 0.0, 2.25, 0.125), round((2.25 - 0.25 - 0.125) * 1000))
+
+    def test_the_stretch_from_the_start_counts_from_the_last_answer_before_it_or_from_the_start(self):
+        from lib import citycheck
+        # a stall that straddles the window's start: the last answer before it is at 1.0, the window starts at 2.0, the next answer is at 3.0
+        self.assertEqual(citycheck.longest_gap_ms([0.0, 0.5, 1.0, 3.0, 3.125, 3.25], 2.0, 3.25, 0.125), round((3.0 - 1.0 - 0.125) * 1000))
+        # nothing before the start (a cold window starts at the probe's first send): counted from the start itself
+        self.assertEqual(citycheck.longest_gap_ms([1.5, 1.625, 1.75], 0.0, 1.75, 0.125), round((1.5 - 0.0 - 0.125) * 1000))
+
+    def test_a_regular_probe_shows_no_block_and_no_answers_at_all_is_the_whole_window(self):
+        from lib import citycheck
+        answers = [i * 0.13 + 0.005 for i in range(40)]
+        self.assertLessEqual(citycheck.longest_gap_ms(answers, 0.5, 4.0, 0.125), 20)
+        self.assertEqual(citycheck.longest_gap_ms([], 1.0, 3.0, 0.125), 1875)   # a probe that heard nothing is not a clean 0
+
+    def test_an_answer_after_the_window_does_not_end_a_stall_inside_it(self):
+        from lib import citycheck
+        self.assertEqual(citycheck.longest_gap_ms([0.0, 0.125, 9.0], 0.0, 2.0, 0.125), round((2.0 - 0.125 - 0.125) * 1000))
+
+    # -- a pass is measured only when it is valid ---------------------------------------------------------------------------------------
+    @staticmethod
+    def regular(first=0.0, last=2.0, step=0.125, lag=0.004):
+        out, t = [], first
+        while t <= last:
+            out.append((t, t + lag))
+            t += step
+        return out
+
+    def test_a_valid_window_is_measured(self):
+        from lib import citycheck
+        j = citycheck.judge_window(self.regular(0, 2), 0.0, 2.0)
+        self.assertTrue(j["measured"], j)
+        self.assertLessEqual(j["gap_ms"], 20)
+        self.assertGreaterEqual(j["answers"], 5)
+
+    def test_too_few_answers_is_not_measured(self):
+        from lib import citycheck
+        j = citycheck.judge_window(self.regular(0, 0.375), 0.0, 1.0)   # 4 answers, a 1 s window
+        self.assertFalse(j["measured"])
+        self.assertIn("answered probes", j["reason"])
+        self.assertIsNone(j["gap_ms"])
+
+    def test_an_error_on_the_probe_connection_is_not_measured_whatever_else_is_true(self):
+        from lib import citycheck
+        j = citycheck.judge_window(self.regular(0, 2), 0.0, 2.0, error="error rate_limited on the probe's connection (re=None)")
+        self.assertFalse(j["measured"])
+        self.assertIn("rate_limited", j["reason"])
+
+    def test_a_short_window_is_not_measured(self):
+        from lib import citycheck
+        j = citycheck.judge_window(self.regular(0, 0.6), 0.0, 0.69)
+        self.assertFalse(j["measured"])
+        self.assertIn("700", j["reason"])
+        self.assertTrue(citycheck.judge_window(self.regular(0, 0.8), 0.0, 0.7)["measured"])   # exactly 700 ms is long enough
+
+    def test_an_unanswered_probe_inside_the_window_is_not_measured(self):
+        from lib import citycheck
+        stamps = self.regular(0, 2) + [(1.0625, None)]
+        j = citycheck.judge_window(stamps, 0.0, 2.0)
+        self.assertFalse(j["measured"])
+        self.assertEqual(j["unanswered"], 1)
+        # one sent after the window is no one's business
+        self.assertTrue(citycheck.judge_window(self.regular(0, 2) + [(2.5, None)], 0.0, 2.0)["measured"])
+
+    def test_with_a_busy_some_answer_must_have_come_before_it(self):
+        from lib import citycheck
+        stamps = self.regular(0.5, 2.5)
+        self.assertFalse(citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.4)["measured"])   # the first probe is sent at 0.5
+        j = citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.6)
+        self.assertTrue(j["measured"], j)
+        self.assertTrue(citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=None)["measured"])
+
+    def test_the_busy_rule_judges_on_send_time_not_on_the_two_threads_stamps(self):
+        """The probe stamps its answer after parsing a big snapshot, the main thread stamps the Busy after a tiny error: the answer's stamp can be the later
+        one although the probe was sent, and alive, before the Busy."""
+        from lib import citycheck
+        stamps = self.regular(0.5, 2.5)                       # the first probe: sent 0.500, answered 0.504
+        j = citycheck.judge_window(stamps, 0.0, 2.5, first_busy_at=0.502)   # the Busy is stamped between the send and the answer
+        self.assertTrue(j["measured"], j)
+        self.assertEqual(j["reason"], "")
+        # a probe sent before the Busy that never got its answer does not count as alive (and a question left unanswered fails the pass anyway)
+        gone = [(0.5, None)] + [(t, t + 0.004) for t, _ in self.regular(0.625, 2.5)]
+        j = citycheck.judge_window(gone, 0.0, 2.5, first_busy_at=0.6)
+        self.assertFalse(j["measured"])
+        # the send must be at or after the window start
+        self.assertFalse(citycheck.judge_window(self.regular(0.5, 2.5), 0.5001, 2.5, first_busy_at=0.6)["measured"])
+
+    # -- the report of a pass: what the step turns into checks ------------------------------------------------------------------------------
+    class FakeSt:
+        def __init__(self):
+            self.checks, self.notes = [], []
+
+        def check(self, ok, text):
+            self.checks.append((bool(ok), text))
+            return bool(ok)
+
+        def note(self, text):
+            self.notes.append(text)
+
+    class FakeProbe:
+        def __init__(self, stamps, error=None):
+            self.stamps, self.error = stamps, error
+
+    def test_a_cold_gap_over_250_ms_fails_a_check(self):
+        import acceptance
+        st = self.FakeSt()
+        stamps = [(t, t + 0.004) for t in (0.0, 0.125, 0.25, 0.375, 0.5)] + [(1.2, 1.204)] + [(1.2 + 0.125 * i, 1.204 + 0.125 * i) for i in range(1, 6)]
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(stamps), 0.0, 1.9, None, True)
+        self.assertTrue(j["measured"], j)
+        self.assertGreater(j["gap_ms"], 250)
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("cold pass", st.checks[0][1])
+        self.assertEqual(st.notes, [])
+
+    def test_a_cold_gap_within_250_ms_passes_the_check(self):
+        import acceptance
+        st = self.FakeSt()
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 2.0)), 0.0, 2.0, None, True)
+        self.assertTrue(j["measured"], j)
+        self.assertLessEqual(j["gap_ms"], 250)
+        self.assertEqual([ok for ok, _ in st.checks], [True])
+
+    def test_not_measured_fails_a_check_when_gated(self):
+        import acceptance
+        st = self.FakeSt()
+        j = acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 2.0), error="rate_limited"), 0.0, 2.0, None, True)
+        self.assertFalse(j["measured"])
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("NOT MEASURED", st.checks[0][1])
+        self.assertIn("rate_limited", st.checks[0][1])
+        # a window that is too short or an answer missing is the same: a failed check, never a quiet pass
+        st = self.FakeSt()
+        acceptance._report_window(st, "cold pass", self.FakeProbe(self.regular(0.0, 0.3)), 0.0, 0.3, None, True)
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("NOT MEASURED", st.checks[0][1])
+
+    def test_not_measured_is_only_a_note_when_not_gated(self):
+        import acceptance
+        st = self.FakeSt()
+        acceptance._report_window(st, "normal pass", self.FakeProbe([], error="boom"), 0.0, 2.0, None, False)
+        self.assertEqual(st.checks, [])
+        self.assertIn("NOT MEASURED", st.notes[0])
+
+    # -- the cold pass finds the app again on any port of its own range -------------------------------------------------------------------------
+    def test_cold_connections_try_the_whole_port_range_of_the_app(self):
+        import acceptance
+        tried, opened = [], []
+
+        class Ph:
+            def __init__(self, host, port):
+                tried.append(port)
+                if port != 3103:
+                    raise ConnectionRefusedError(port)
+                self.port = port
+                opened.append(self)
+
+            def resume(self, token):
+                pass
+
+            def close(self):
+                pass
+
+        with mock.patch.object(acceptance.phone, "Phone", Ph), mock.patch.object(acceptance.time, "sleep"):
+            conns = acceptance._cold_connections("127.0.0.1", 3100, "tok", 5)
+        self.assertEqual(len(conns), 2)
+        self.assertEqual({c.port for c in conns}, {3103})
+        self.assertEqual(tried[:5], [3100, 3101, 3102, 3103, 3103])    # the old port first, then the rest of 3100-3109, both connections on the one port
+        self.assertEqual(acceptance.APP_PORTS, tuple(range(3100, 3110)))
+
+    def test_cold_connections_give_up_after_the_bounded_time(self):
+        import acceptance
+
+        class Ph:
+            def __init__(self, host, port):
+                raise ConnectionRefusedError(port)
+
+        clock = [0.0]
+
+        def mono():
+            clock[0] += 0.3
+            return clock[0]
+
+        def nap(_s):
+            clock[0] += 0.5
+
+        with mock.patch.object(acceptance.phone, "Phone", Ph), mock.patch.object(acceptance.time, "sleep", nap), mock.patch.object(acceptance.time, "monotonic", mono):
+            self.assertIsNone(acceptance._cold_connections("127.0.0.1", 3100, "tok", 5))
+
+    # -- the probe itself ----------------------------------------------------------------------------------------------------------------
+    class FakeClock:
+        def __init__(self):
+            self.t = 0.0
+
+        def now(self):
+            return self.t
+
+        def sleep(self, s):
+            self.t += s
+
+    class ProbePhone:
+        """A phone whose wall answers each state.get after `delay` seconds of fake time. `script[n]`: what happens to question n instead: a message
+        (returned in place of the answer, once; for an error frame that is all), or "stray" (a snapshot answering some other id, then silence)."""
+        def __init__(self, clock, delay=0.004, stop_at=3.0):
+            self.clock, self.delay, self.stop_at, self.probe = clock, delay, stop_at, None
+            self.sent, self.pushes, self._n, self._strayed = [], [], 0, False
+            self.script = {}
+
+        def send(self, type_, payload=None, id_=None):
+            self._n += 1
+            self.sent.append((self.clock.now(), type_))
+            return "a%d" % self._n
+
+        def recv(self, timeout=None):
+            import socket
+            n = self._n
+            what = self.script.get(n)
+            if what == "stray":
+                if not self._strayed:
+                    self._strayed = True
+                    return {"type": "state.snapshot", "re": "not-mine", "payload": {}}
+                self._strayed = False
+                self.clock.t += timeout
+                raise socket.timeout("timed out")
+            self.clock.t += self.delay
+            if self.clock.t >= self.stop_at and self.probe is not None:
+                self.probe.stop()
+            if isinstance(what, dict):
+                return what
+            return {"type": "state.snapshot", "re": "a%d" % n, "payload": {}}
+
+    def run_probe(self, delay=0.004, stop_at=3.0, script=None):
+        from lib import citycheck
+        clock = self.FakeClock()
+        ph = self.ProbePhone(clock, delay, stop_at)
+        probe = citycheck.Probe(ph, clock=clock.now, sleep=clock.sleep)
+        ph.probe = probe
+        ph.script = script or {}
+        probe.run()   # in this thread: the fake clock makes it finish
+        return probe, ph
+
+    def test_the_probe_never_sends_more_than_eight_a_second(self):
+        probe, ph = self.run_probe(stop_at=3.0)
+        times = [t for t, _ in ph.sent]
+        self.assertGreater(len(times), 15)
+        self.assertLessEqual(len(times), 8 * 3 + 1)
+        for a, b in zip(times, times[1:]):
+            self.assertGreaterEqual(b - a, 0.125 - 1e-9)
+        for i in range(len(times)):                       # and in any whole second
+            self.assertLessEqual(len([t for t in times if times[i] <= t < times[i] + 1.0]), 8)
+        self.assertTrue(all(ty == "state.get" for _t, ty in ph.sent))
+        self.assertIsNone(probe.error)
+        self.assertTrue(all(b is not None for _a, b in probe.stamps))
+
+    def test_a_slow_answer_does_not_make_the_probe_catch_up_with_a_burst(self):
+        probe, ph = self.run_probe(delay=0.6, stop_at=3.0)   # the wall takes 600 ms for every answer
+        times = [t for t, _ in ph.sent]
+        for a, b in zip(times, times[1:]):
+            self.assertGreaterEqual(b - a, 0.125 - 1e-9)
+
+    def test_only_the_reply_to_its_own_id_counts(self):
+        # question 2 is "answered" only by a snapshot of another id: that is read and dropped, the question stays unanswered, the probe goes on
+        probe, ph = self.run_probe(stop_at=2.0, script={2: "stray"})
+        self.assertIsNone(probe.error)
+        self.assertIsNone(probe.stamps[1][1])
+        self.assertTrue(all(b is not None for i, (_a, b) in enumerate(probe.stamps) if i != 1))
+        j = citycheck_judge(probe)
+        self.assertFalse(j["measured"])
+        self.assertEqual(j["unanswered"], 1)
+
+    def test_any_error_frame_ends_the_probe_and_is_kept(self):
+        err = {"type": "error", "payload": {"code": "rate_limited", "retryAfterSec": 1}}   # refused without a `re`, as the 1.0.0 probe was
+        probe, ph = self.run_probe(stop_at=5.0, script={3: err})
+        self.assertIsNotNone(probe.error)
+        self.assertIn("rate_limited", probe.error)
+        self.assertEqual(len(ph.sent), 3)   # it stopped asking
+        self.assertIsNone(probe.stamps[-1][1])
+        self.assertFalse(citycheck_judge(probe)["measured"])
+        self.assertIn("rate_limited", citycheck_judge(probe)["reason"])
+
+    def test_the_artifact_stamps_are_milliseconds_after_the_origin(self):
+        from lib import citycheck
+        self.assertEqual(citycheck.stamps_ms([(10.0, 10.004), (10.125, None)], 10.0), [[0, 4], [125, None]])
+
+
+class CityUncapped(unittest.TestCase):
+    """The uncapped cold pass (ruling 506) and the wall's log line about the city list read."""
+
+    class FakeSt:
+        def __init__(self):
+            self.checks, self.notes = [], []
+
+        def check(self, ok, text):
+            self.checks.append((bool(ok), text))
+            return bool(ok)
+
+        def note(self, text):
+            self.notes.append(text)
+
+    # a read of 300 ms that ended at perf 1.5 s: the probe asks every 60 ms from 0 s
+    @staticmethod
+    def stamps(lat=0.002, first=0.0, last=2.6, step=0.06, skip=()):
+        out, t, i = [], first, 0
+        while t <= last:
+            out.append((t, None if i in skip else t + lat))
+            t, i = t + step, i + 1
+        return out
+
+    def judge(self, stamps, read_ms=300, end=1.5, error=None, w1=2.65, busy=None):
+        from lib import citycheck
+        start, stop = end + citycheck.CLOCK_TICK_S - read_ms / 1000.0, end
+        return citycheck.judge_read(stamps, [0.0] + [0.06] * (len(stamps) - 1), 0.0, w1, read_ms, start, stop, error, busy)
+
+    # -- placement ------------------------------------------------------------------------------------------------------------------------
+    def test_a_log_stamp_is_utc_milliseconds(self):
+        from lib import citycheck
+        self.assertEqual(citycheck.log_stamp_to_epoch("1970-01-01T00:00:01.250Z"), 1.25)
+        self.assertEqual(citycheck.log_stamp_to_epoch("2026-12-12T10:11:12.345Z"), 1797070272.345)
+
+    def test_the_read_is_placed_on_the_probe_clock_from_its_log_stamp(self):
+        from lib import citycheck
+        # the log says the read ended at epoch 1000.500 and took 300 ms; the pair says epoch 1000.0 was perf 50.0
+        stamp = "1970-01-01T00:16:40.500Z"
+        start, end = citycheck.place_read(stamp, 300, 1000.0, 50.0)
+        self.assertAlmostEqual(end, 50.5, places=6)                                   # the stamp is cut to its tick: the end is at least this
+        self.assertAlmostEqual(start, 50.5 + citycheck.CLOCK_TICK_S - 0.3, places=6)   # the start is at most this late: what is certainly inside is D - tick long
+        self.assertAlmostEqual(end - start, 0.3 - citycheck.CLOCK_TICK_S, places=6)
+
+    def test_sync_clocks_waits_for_the_wall_clock_to_tick(self):
+        from lib import citycheck
+        walls = iter([10.0, 10.0, 10.0, 10.0156, 10.0156])
+        perfs = iter([1.0, 1.002, 1.01, 1.0156, 1.02])
+        w, p = citycheck.sync_clocks(wall=lambda: next(walls), perf=lambda: next(perfs))
+        self.assertEqual((w, p), (10.0156, 1.0156))   # the pair is taken at the tick, not mid-tick
+        w, p = citycheck.sync_clocks(wall=lambda: 5.0, perf=iter([0.0, 0.0, 0.2, 0.2]).__next__, limit_s=0.1)   # a clock that never ticks: gives up
+        self.assertEqual(w, 5.0)
+
+    # -- the pass is valid only when it measured something ----------------------------------------------------------------------------------
+    def test_a_clean_pass_is_measured_with_every_inside_probe_fast_and_a_small_gap(self):
+        j = self.judge(self.stamps())
+        self.assertTrue(j["measured"], j)
+        self.assertGreaterEqual(j["probes_inside_read"], 3)
+        self.assertEqual(j["slow"], [])
+        self.assertLessEqual(j["max_latency_ms"], 2.1)
+        self.assertLessEqual(j["gap_ms"], 10)
+        json.dumps(j)
+
+    def test_a_read_under_80_ms_is_not_measured(self):
+        j = self.judge(self.stamps(), read_ms=79)
+        self.assertFalse(j["measured"])
+        self.assertIn("79 ms", j["reason"])
+        self.assertTrue(self.judge(self.stamps(), read_ms=80)["measured"])
+
+    def test_a_read_nobody_logged_is_not_measured(self):
+        from lib import citycheck
+        j = citycheck.judge_read(self.stamps(), [0.0] + [0.06] * 100, 0.0, 2.7, None, 0.0, 0.0)
+        self.assertFalse(j["measured"])
+        self.assertIn("no 'event=city.list", j["reason"])
+
+    def test_a_read_with_no_probe_sent_inside_it_is_not_measured(self):
+        # the probe asked only at 0 and 2.0 s ... (a probe thread that was starved)
+        j = self.judge([(0.0, 0.002), (0.9, 0.902), (1.9, 1.902), (2.0, 2.002), (2.1, 2.102), (2.2, 2.202), (2.3, 2.302), (2.4, 2.402)], read_ms=300, end=1.5)
+        self.assertEqual(j["probes_inside_read"], 0)
+        self.assertFalse(j["measured"])
+        self.assertIn("no probe was sent inside the read", j["reason"])
+
+    def test_a_read_placed_outside_the_window_is_not_measured(self):
+        # after the window: the log stamp says the read ended at 3.5 s, the window ends at 2.65 s
+        j = self.judge(self.stamps(), read_ms=300, end=3.5)
+        self.assertFalse(j["measured"])
+        self.assertIn("outside the probe's window", j["reason"])
+        # well before it: the read ended at 0.1 s, started before the first probe by more than the slack
+        j = self.judge(self.stamps(), read_ms=300, end=0.1)
+        self.assertFalse(j["measured"])
+        self.assertIn("outside the probe's window", j["reason"])
+        # a read that began a little before the first probe (within 150 ms) is fine
+        self.assertTrue(self.judge(self.stamps(), read_ms=300, end=0.3)["measured"])
+
+    def test_a_probe_error_or_a_short_window_is_not_measured(self):
+        self.assertFalse(self.judge(self.stamps(), error="error rate_limited on the probe's connection (re=None)")["measured"])
+        self.assertFalse(self.judge(self.stamps(last=0.5), w1=0.6)["measured"])
+
+    # -- the hard rules ------------------------------------------------------------------------------------------------------------------------
+    def test_a_probe_inside_the_read_answered_after_20_ms_is_slow(self):
+        st = self.stamps()
+        k = next(i for i, (a, _b) in enumerate(st) if a >= 1.3)       # sent inside the read
+        st[k] = (st[k][0], st[k][0] + 0.021)
+        j = self.judge(st)
+        self.assertTrue(j["measured"])
+        self.assertEqual(len(j["slow"]), 1)
+        self.assertEqual(j["slow"][0][1], 21.0)
+        st[k] = (st[k][0], st[k][0] + 0.020)                          # exactly 20 ms is allowed
+        self.assertEqual(self.judge(st)["slow"], [])
+
+    def test_a_slow_probe_outside_the_read_is_not_slow_for_the_read_rule(self):
+        st = self.stamps()
+        st[3] = (st[3][0], st[3][0] + 0.05)                           # sent at 0.18 s, before the read started (1.2 s)
+        j = self.judge(st)
+        self.assertEqual(j["slow"], [])
+
+    def test_a_probe_inside_the_read_never_answered_is_slow_or_the_pass_is_not_measured(self):
+        st = self.stamps()
+        k = next(i for i, (a, _b) in enumerate(st) if a >= 1.3)
+        st[k] = (st[k][0], None)
+        j = self.judge(st)
+        self.assertFalse(j["measured"])          # an unanswered question inside the window: judge_window refuses the pass, which fails the step
+        self.assertIn("never got their answer", j["reason"])
+
+    def test_the_gap_counts_the_whole_window_with_the_probes_own_cadence_taken_off(self):
+        from lib import citycheck
+        st = self.stamps(last=2.4)
+        # nothing answered between 0.9 s and 1.4 s: the 60 ms cadence is taken off the 500 ms
+        st = [(a, b) if not (0.9 < a < 1.4) else (a, a + 0.5 + (1.4 - a) - 0.5 + 0.002) for a, b in st]
+        j = self.judge(st, w1=2.5)
+        self.assertTrue(j["measured"], j)
+        self.assertTrue(440 <= j["gap_ms"] <= 520, j["gap_ms"])
+        gap = citycheck.longest_gap_ms_cadence(self.stamps(), [0.0] + [0.06] * 100, 0.0, 2.6)
+        self.assertLessEqual(gap, 70)   # a quiet wall: the closing stretch to the window's end is one cadence
+
+    def test_a_silence_at_the_end_of_the_window_counts(self):
+        from lib import citycheck
+        st = [(t / 16.0, t / 16.0 + 0.002) for t in range(0, 17)]          # answers to 1.0 s
+        self.assertGreaterEqual(citycheck.longest_gap_ms_cadence(st, [0.0] + [0.0625] * 16, 0.0, 2.0), 900)
+
+    def test_the_cadence_changes_after_the_fast_phase(self):
+        from lib import citycheck
+        st = [(0.0, 0.002), (0.06, 0.062), (0.12, 0.122), (0.245, 0.247), (0.37, 0.372)]
+        self.assertEqual(citycheck.longest_gap_ms_cadence(st, [0.0, 0.06, 0.06, 0.125, 0.125], 0.0, 0.372), 2)   # the first answer's own 2 ms
+
+    # -- the probe's fast phase -----------------------------------------------------------------------------------------------------------------
+    def test_the_fast_phase_stays_inside_the_connections_bucket(self):
+        from lib import citycheck
+        # README 7.2: 10 a second, burst 20. n(t) = t / 0.06 + 2 messages (the auth.resume and the first probe included) by t against 20 + 10 t.
+        t = citycheck.FAST_PHASE_S
+        n = t / citycheck.FAST_INTERVAL_S + 2
+        self.assertLessEqual(n, 20 + 10 * t)
+        self.assertLess(n, 20 + 10 * t - 1)                      # with a message of spare, as the 8 a second of the slow phase has
+        # and the slow phase after it refills the bucket
+        self.assertLess(1 / citycheck.PROBE_INTERVAL_S, 10)
+        self.assertLessEqual(citycheck.FAST_PHASE_S, 2.5)       # not the 3 s of the first sketch: at 60 ms the bucket is empty at 2.7 s
+
+    def test_a_probe_with_a_fast_phase_changes_its_pause_and_records_it(self):
+        from lib import citycheck
+        clock = SimpleClock()
+        ph = FastPhone(clock)
+        pr = citycheck.Probe(ph, interval=0.125, clock=clock.now, sleep=clock.sleep, fast_interval=0.06, fast_s=0.3)
+        stop_at = 0.9
+
+        def on_time(t):
+            if t >= stop_at:
+                pr.stop()
+        clock.on_time = on_time
+        pr.run()
+        sent = [a for a, _b in pr.stamps]
+        self.assertEqual(len(pr.stamps), len(pr.intervals))
+        self.assertEqual(pr.intervals[0], 0.0)
+        self.assertEqual(set(pr.intervals[1:6]), {0.06})                 # 0.06 .. 0.30
+        self.assertEqual(set(pr.intervals[7:]), {0.125})
+        self.assertAlmostEqual(sent[1] - sent[0], 0.06, delta=0.025)
+        self.assertAlmostEqual(sent[-1] - sent[-2], 0.125, delta=0.025)
+
+    # -- what the step does with it -------------------------------------------------------------------------------------------------------
+    def test_the_step_checks_are_hard_and_a_not_measured_pass_fails(self):
+        import acceptance
+        st = self.FakeSt()
+        acceptance._check_uncapped(st, self.judge(self.stamps()))
+        self.assertEqual([ok for ok, _ in st.checks], [True, True, True])
+        st = self.FakeSt()
+        acceptance._check_uncapped(st, self.judge(self.stamps(), read_ms=40))
+        self.assertEqual([ok for ok, _ in st.checks], [False])
+        self.assertIn("40 ms", st.checks[0][1])
+        sl = self.stamps()
+        k = next(i for i, (a, _b) in enumerate(sl) if a >= 1.3)
+        sl[k] = (sl[k][0], sl[k][0] + 0.05)
+        st = self.FakeSt()
+        acceptance._check_uncapped(st, self.judge(sl))
+        self.assertEqual([ok for ok, _ in st.checks], [True, False, True])
+        self.assertIn("late", st.checks[1][1])
+        gappy = [(a, b) if not (0.9 < a < 1.4) else (a, 1.41) for a, b in self.stamps()]
+        st = self.FakeSt()
+        acceptance._check_uncapped(st, self.judge(gappy))
+        self.assertEqual([ok for ok, _ in st.checks][2], False)
+
+    def test_judge_uncapped_puts_the_logged_read_on_the_probe_clock(self):
+        import acceptance
+        probe = SimpleNamespace(stamps=self.stamps(), intervals=[0.0] + [0.06] * 100, error=None)
+        r = {"probe": probe, "w0": 0.0, "w1": 2.7, "busy_at": None}
+        # the pair: epoch 1000.0 is perf 50.0; the log says the read ended at epoch 1000.0 + (perf 1.5 - 50.0 + 50.0) ... i.e. at perf 51.5 -> shift the probe by 50
+        shift = [(a + 50.0, b + 50.0) for a, b in probe.stamps]
+        probe.stamps = shift
+        r["w0"], r["w1"] = 50.0, 52.7
+        j = acceptance._judge_uncapped(r, [("1970-01-01T00:16:41.500Z", 300, 90)], (1000.0, 50.0))
+        self.assertTrue(j["measured"], j)
+        self.assertEqual(j["read_ms"], 300)
+        self.assertEqual(j["read_window_ms"][1], 1500)
+        j = acceptance._judge_uncapped(r, [], (1000.0, 50.0))
+        self.assertFalse(j["measured"])
+
+    def test_city_list_reads_come_from_the_wall_logs_oldest_first(self):
+        import acceptance
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "logs"))
+            with open(os.path.join(d, "logs", "mithnah.log"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T10:00:05.100Z WARN  mithnah.phone event=city.list result=ready ms=983 cpu_ms=120\n"
+                        "2026-12-20T10:00:00.000Z WARN  mithnah.config event=config.write result=ok bytes=1\n"
+                        "2026-12-20T10:00:06.000Z WARN  mithnah.phone city list: city.read_failed\n")
+            with open(os.path.join(d, "logs", "mithnah.1.log"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T09:00:05.100Z WARN  mithnah.phone event=city.list result=ready ms=1078 cpu_ms=-1\n")
+            with open(os.path.join(d, "logs", "other.txt"), "w", encoding="utf-8") as f:
+                f.write("2026-12-20T11:00:00.000Z WARN  mithnah.phone event=city.list result=ready ms=1 cpu_ms=1\n")
+            self.assertEqual(acceptance.city_list_reads(d), [("2026-12-20T09:00:05.100Z", 1078, -1), ("2026-12-20T10:00:05.100Z", 983, 120)])
+            self.assertEqual(acceptance.city_list_reads(os.path.join(d, "nothing")), [])
+
+    def test_the_reads_sentence(self):
+        import acceptance
+        self.assertIn("no 'event=city.list", acceptance._reads_text([]))
+        self.assertEqual(acceptance._reads_text([("t", 983, 120), ("u", 900, -1)]), "983 ms wall clock, 120 ms CPU; 900 ms wall clock")
+
+    def test_a_cold_pass_that_finds_no_connection_returns_none(self):
+        import acceptance
+        with mock.patch.object(acceptance, "_cold_connections", return_value=None) as cc:
+            self.assertIsNone(acceptance._cold_search_pass("127.0.0.1", 3100, "tok", connect_s=7))
+        cc.assert_called_once_with("127.0.0.1", 3100, "tok", 7)
+
+    def test_the_cold_data_is_json(self):
+        import acceptance
+        probe = SimpleNamespace(stamps=[(0.0, 0.002), (0.125, 0.127)], interval=0.125, error=None)
+        r = {"search_ms": 2004, "busy": [2], "busy_at": 1.1, "probe": probe, "w0": 0.0, "w1": 2.0, "s0": 0.1}
+        d = acceptance._cold_data(r, {"measured": True})
+        self.assertEqual((d["city_search_ms"], d["busy_shown"], d["busy_retry_after_sec"], d["search_sent_at_ms"], d["window_ms"]), (2004, 1, [2], 100, [0, 2000]))
+        json.dumps(d)
+
+    def test_the_gates_of_the_step_are_as_ruled(self):
+        import acceptance
+        import inspect
+        src = inspect.getsource(acceptance.step_city_weak)
+        # ruling 505: the capped cold pass keeps its hard total and Busy limits; its gap is a note (gate False) naming the cap; the uncapped pass is hard
+        self.assertIn("cold_ms <= 5000", src)
+        self.assertIn("len(busyc) <= 2", src)
+        self.assertIn('"cold pass (capped)", probe2, w0, w1, r["busy_at"], False)', src)
+        self.assertIn("50292183779", src)
+        self.assertIn("launch(True)", src)
+        self.assertIn("_check_uncapped(st, ju)", src)
+        self.assertIn('"fast_interval": citycheck.FAST_INTERVAL_S', src)
+        self.assertNotIn("spin", src.lower())
+        self.assertEqual(citycheck_const("MAX_GAP_MS"), 250)
+        self.assertEqual(citycheck_const("READ_ANSWER_MS"), 20)
+        self.assertEqual(citycheck_const("READ_MIN_MS"), 80)
+
+
+class SimpleClock:
+    """A clock the probe's sleep advances; `on_time` sees every reading."""
+
+    def __init__(self):
+        self.t = 0.0
+        self.on_time = None
+
+    def now(self):
+        if self.on_time:
+            self.on_time(self.t)
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class FastPhone:
+    """A phone whose every question is answered at once with its own state.snapshot."""
+
+    def __init__(self, clock):
+        self.clock, self.n, self.queue, self.pushes = clock, 0, [], {}
+        self.pushes = _Clearable()
+
+    def send(self, type_, payload):
+        self.n += 1
+        self.queue.append({"type": "state.snapshot", "re": "q%d" % self.n})
+        return "q%d" % self.n
+
+    def recv(self, timeout=None):
+        return self.queue.pop(0)
+
+
+class _Clearable(dict):
+    pass
+
+
+def citycheck_const(name):
+    from lib import citycheck
+    return getattr(citycheck, name)
+
+
+def citycheck_judge(probe):
+    from lib import citycheck
+    end = probe.stamps[-1][0] + 1.0 if probe.stamps else 1.0
+    return citycheck.judge_window(probe.stamps, 0.0, end, probe.error)
 
 
 class Steps(unittest.TestCase):

@@ -50,7 +50,6 @@ struct WallLayout {
     QSize size;
     double unit = 1;
     double textScale = 1;      ///< the effective text scale: the operator's, reduced when the clock would get less than clockMin
-    bool narrow = false;       ///< window narrower than kNarrowBelowPx: four cells, sunrise dropped
     int cellCount = 0;
 
     QRectF frameOuter, frameInner;

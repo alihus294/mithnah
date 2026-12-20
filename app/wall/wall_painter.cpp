@@ -468,13 +468,10 @@ void WallPainter::paintEventStrip(QPainter* p, const WallState& s, const WallLay
 
 void WallPainter::paintRow(QPainter* p, const WallState& s, const WallLayout& L, const theme::Palette& pal, double) {
     if (L.cellCount <= 0 || !dirtyRect(p).intersects(L.prayerRow)) return;
-    QVector<const PrayerCell*> shown;
-    for (const PrayerCell& c : s.cells)
-        if (!(L.narrow && c.key == QLatin1String("sunrise"))) shown.push_back(&c);
     p->setRenderHint(QPainter::Antialiasing, true);
-    const int n = std::min(shown.size(), L.cells.size());
+    const int n = std::min(s.cells.size(), L.cells.size());
     for (int i = 0; i < n; ++i) {
-        const PrayerCell& c = *shown[i];
+        const PrayerCell& c = s.cells[i];
         const QRectF cell = L.cells[i];
         if (!dirtyRect(p).intersects(cell)) continue;
         if (c.next) {

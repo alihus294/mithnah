@@ -264,7 +264,7 @@ void RemoteServer::acceptSome(Listener* listener) {
         const QHostAddress ip = socket->peerAddress();
         int fromIp = 0;
         for (const Connection* c : qAsConst(connections_)) {
-            if (c->phase() != Connection::Phase::Authed && c->peer() == ip) ++fromIp;
+            if (!c->closing() && c->phase() != Connection::Phase::Authed && c->peer() == ip) ++fromIp;  // closing: no place (ruling 412)
         }
         if (fromIp >= options_.limits.maxPreAuthPerIp) {
             ++stats_.refusedPerIp;
@@ -285,7 +285,7 @@ void RemoteServer::enforcePreAuthTotal() {
         QHash<QHostAddress, QVector<ConnectionId>> byIp;
         int total = 0;
         for (const Connection* c : qAsConst(connections_)) {
-            if (c->phase() == Connection::Phase::Authed) continue;
+            if (c->closing() || c->phase() == Connection::Phase::Authed) continue;  // closing ones are bounded by maxClosing instead
             byIp[c->peer()].append(c->id());
             ++total;
         }
@@ -343,7 +343,37 @@ void RemoteServer::connectionWritable(ConnectionId id) {
     if (holdPushes_ == 0) flushPushes(id);
 }
 
+void RemoteServer::connectionClosing(ConnectionId id) {
+    // Ruling 412: a connection in its close handshake holds no pre-auth or authenticated place, so a peer that provokes closes and never
+    // answers could pile them up. At most maxClosing linger. Ruling 452, the eviction rule of README 7.3 (as for pre-auth): abort the
+    // oldest closing connection of the address holding the most; between addresses holding as many, the one with the oldest goes.
+    // "Oldest" is the order of entering Closing (closingOrder_), so a flooding host evicts its own connections, not a revoked phone's.
+    closingOrder_.append(id);
+    while (closingOrder_.size() > options_.limits.maxClosing) {
+        QHash<QHostAddress, int> perIp;
+        for (const ConnectionId cid : qAsConst(closingOrder_)) {
+            if (const Connection* c = connections_.value(cid, nullptr)) ++perIp[c->peer()];
+        }
+        int most = 0;
+        for (const int n : qAsConst(perIp)) most = qMax(most, n);
+        int victim = 0;  // the first in order whose address holds the most: the oldest of those addresses' oldest
+        for (int i = 0; i < closingOrder_.size(); ++i) {
+            const Connection* c = connections_.value(closingOrder_.at(i), nullptr);
+            if (c == nullptr || perIp.value(c->peer()) == most) {
+                victim = i;
+                break;
+            }
+        }
+        const ConnectionId oldest = closingOrder_.takeAt(victim);
+        if (Connection* c = connections_.value(oldest, nullptr)) {
+            ++stats_.abortedClosing;
+            c->abortNow();  // connectionGone follows at once
+        }
+    }
+}
+
 void RemoteServer::connectionGone(ConnectionId id) {
+    closingOrder_.removeOne(id);
     if (Connection* c = connections_.take(id)) c->deleteLater();
 }
 

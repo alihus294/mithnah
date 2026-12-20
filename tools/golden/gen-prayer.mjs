@@ -21,7 +21,8 @@ import crypto from 'node:crypto';
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '..', '..');
 export const OUT_DIR = path.join(REPO, 'tests', 'golden');
-export const LEGACY_DIR = path.join(REPO, 'src', 'main');
+// The old calculator, frozen byte for byte in tests/fixtures/legacy-src (not the Electron-era src/ tree).
+export const LEGACY_DIR = path.join(REPO, 'tests', 'fixtures', 'legacy-src', 'main');
 export const ADHAN_VERSION = '4.4.3';
 
 const require = createRequire(import.meta.url);

@@ -101,7 +101,7 @@ class PackTests(unittest.TestCase):
 
     def test_real_corpus(self):
         if len(D.deck_files(D.DECKS_DIR)) < 560:
-            self.skipTest("content/decks not migrated")
+            self.fail("content/decks is missing or short (560 decks expected): a missing corpus fails, it never skips")
         self.assertTrue(pack.check(D.DECKS_DIR))
 
 

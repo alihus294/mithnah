@@ -30,12 +30,16 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 3. **Repository variables** (Settings, Secrets and variables, Variables). The release stops with an error when a required one is wrong:
    - `MITHNAH_UPDATE_PUBKEY_A`: the production public key, 64 lowercase hex characters (the `.pub` file from `tools/update/keygen.py`).
      Required. Test keys committed in the repository are refused (`tools/ci/check_release_keys.py`).
-   - `MITHNAH_UPDATE_PUBKEY_B`: the second (reserve) public key. Optional.
+   - `MITHNAH_UPDATE_PUBKEY_B`: the second (reserve) public key, 64 lowercase hex characters, different from A. Required (ruling 440): it is the
+     only way to update the installed screens if key A is lost or leaked.
    - `MITHNAH_UPDATE_FEED_URL`: `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. Required.
    - `MITHNAH_REGION_PROFILE`: the region profile id (a file in `content/profiles/`). Default `ahsa`. A place still marked `"proposed": true`
      in the profile stops the release.
    - `MITHNAH_RELEASE_WITHOUT_UPDATE_KEY=true`: lets a release be built with no update key. Such a release can **never** accept an update. Do not set it
      for a real release.
+   - `MITHNAH_RELEASE_SINGLE_KEY=true`: lets a release be built with key A only (B unset). If A is lost or leaked, such installs can never be updated
+     again. Do not set it for a real release. Each override must be exactly lowercase `true` and prints a warning in the release log
+     (`docs/KEYS-PROCEDURE.md` section 6).
 4. **No code signing certificate yet.** Windows SmartScreen shows an "unknown publisher" warning on first install (see
    `docs/SIGNPATH-APPLICATION.md`). `docs/FOR-MOSQUE-OPERATORS.md` explains the two buttons to the operator.
 
@@ -44,6 +48,10 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 1. **Bump the version** in `CMakeLists.txt` (`project(Mithnah VERSION x.y.z ...)`, line 3; it was `1.0.1` when this was written). Semver. Never reuse a version
    number: go forward, not back. Commit and push the branch.
 2. **Wait for `ci.yml` to go green on exactly that commit.** `release.yml` refuses a SHA with no successful `ci.yml` run.
+2a. **Reconcile the release's list with the commits (the gate, ruling 541; from 1.0.3 on).** Before the tag, list every row of
+   `docs/rebuild/phase8/UX-AUDIT-TABLE.md` and every coherence finding or ruled item that is assigned to this release, and beside each the commit that
+   closes it (check with `git merge-base --is-ancestor <sha> <the SHA of record>` and by reading what the commit changed). A row with no commit is built or moved
+   to a later release with a line in the table, by a ruling. Put the list in `docs/rebuild/phase7/FINAL-TABLE.md`, as it stands for 1.0.2 under "Reconciliation of 1.0.2 as shipped".
 3. **Tag and push the tag**, `v<version>` (it must equal the version in `CMakeLists.txt`, or the workflow stops):
    ```sh
    git tag -a v<version> -m "Mithnah v<version>"
@@ -86,4 +94,4 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
 
 - Nothing in this file was run. The workflow steps are described from `release.yml` and `rehearsal.yml` as they were committed.
 - The GitHub behaviours marked above, and the exact page layout of the Releases UI.
-- That `rehearsal.yml` has completed a real run (its comments say the first meaningful run is 1.0.1 over 1.0.0).
+- That the nightly schedule of `rehearsal.yml` has rehearsed a release by itself. The schedule has fired every night since 2026-12-15 (runs 49653785522 to 50542700108, all green), but each of those runs only planned and found nothing to rehearse. The real rehearsals are run 50178688125 (1.0.0 to 1.0.1, by the delta package) and run 50546805389 (1.0.2: job `previous` by the delta package from 1.0.1, job `two-back` by the full package from 1.0.0), both started by hand and green; their evidence is in `docs/rebuild/phase7/FINAL-TABLE.md`.

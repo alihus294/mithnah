@@ -34,7 +34,7 @@ void registerFeature_settings(shell::FeatureHost& host) {
         }, parent);
         panel->onApplied = [h](const common::Status& s) {
             if (!s.ok()) {
-                h->errors().show(s.error());
+                h->errors().show(s.error(), h->config.config().supportContact);
                 return;
             }
             shell::ToastSpec t;

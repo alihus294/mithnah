@@ -102,6 +102,43 @@ test('closeAction follows README 3.3', () => {
   for (const c of [1000, 1001, 1006, 1009, 4400, 4429]) assert.equal(C.closeAction(c), 'backoff');
 });
 
+// Rulings 301(i), 305: a close frame lost on the way (1006) must not hide a reason the page already heard.
+test('effectiveClose: a received session.closing reason stands for the lost close code', () => {
+  for (const [reason, want] of [['revoked', 4403], ['forgotten', 4403], ['evicted', 4409], ['replaced', 4409], ['server_shutdown', 1001]]) {
+    assert.equal(C.effectiveClose(1006, reason, null), want, reason);
+    assert.equal(C.effectiveClose(1005, reason, null), want, reason + ' (no status)');
+    assert.equal(C.effectiveClose(1000, reason, null), want, reason + ' (1000 is not a code the wall sends)');
+  }
+});
+
+test('effectiveClose: a received refusal stands for the lost close code (README 6)', () => {
+  const cases = [['auth_failed', 4401], ['pair_expired', 4401], ['pair_code_locked', 4401], ['rate_limited', 4401], ['auth_required', 4401],
+    ['busy', 4401], ['server_full', 4503], ['token_revoked', 4403], ['bad_json', 4400], ['bad_envelope', 4400], ['invalid_payload', 4400],
+    ['unsupported_version', 4400], ['unknown_type', 4400]];
+  for (const [code, want] of cases) assert.equal(C.effectiveClose(1006, null, { code, messageAr: 'x' }), want, code);
+  // busy keeps its retryAfterSec: the page reads it from the refusal itself, the code only picks the 4401 path
+  assert.equal(C.closeAction(C.effectiveClose(1006, null, { code: 'busy', retryAfterSec: 30 })), 'pair');
+});
+
+test('effectiveClose: a code the wall sent is never overridden', () => {
+  for (const real of [1001, 1002, 1003, 1007, 1009, 4400, 4401, 4403, 4409, 4429, 4503]) {
+    assert.equal(C.effectiveClose(real, 'revoked', null), real);
+    assert.equal(C.effectiveClose(real, 'replaced', { code: 'auth_failed' }), real);
+    assert.equal(C.effectiveClose(real, null, { code: 'server_full' }), real);
+  }
+  assert.equal(C.effectiveClose(4409, 'revoked', null), 4409);
+  assert.equal(C.effectiveClose(4403, 'evicted', null), 4403);
+});
+
+test('effectiveClose: nothing heard, or something unknown, keeps the code', () => {
+  assert.equal(C.effectiveClose(1006, null, null), 1006);
+  assert.equal(C.effectiveClose(1006, undefined, undefined), 1006);
+  assert.equal(C.effectiveClose(1006, 'something_new', { code: 'something_new' }), 1006);
+  assert.equal(C.effectiveClose(1006, '__proto__', { code: 'constructor' }), 1006);
+  assert.equal(C.effectiveClose(1006, 'toString', { code: 'hasOwnProperty' }), 1006);
+  assert.equal(C.effectiveClose(1006, null, {}), 1006);
+});
+
 test('backoff grows and is capped', () => {
   assert.equal(C.backoffDelay(0, 0.5), 1000);
   assert.equal(C.backoffDelay(3, 0.5), 8000);

@@ -27,9 +27,9 @@ bool looksLikeJson(const QString& path) {
 
 QStringList contentProblems(const QString& contentDir, const QString& zone) {
     QStringList out;
-    // the same list as tools/ci/stage-required.txt
-    for (const char* name : {"regions.json", "events.json", "cities.json", "marjas.json", "display-order.json", "aliases.json", "tasbih.json",
-                             "auto-content.json"}) {
+    // the same list as the app/content/data entries of tools/ci/stage-required.txt (test_int_content_check holds the two together)
+    for (const char* name : {"regions.json", "events.json", "cities.json", "marjas.json", "display-order.json", "aliases.json", "countries-ar.json",
+                             "tasbih.json", "auto-content.json"}) {
         if (!looksLikeJson(contentDir + QStringLiteral("/data/") + QLatin1String(name))) out << QStringLiteral("data.missing:") + QLatin1String(name);
     }
     const QString tz = contentDir + QStringLiteral("/tz");

@@ -1,5 +1,5 @@
 # Job Object helper shared by footprint.ps1 and coldstart.ps1 (dot-source it: . .\jobrun.ps1). Windows PowerShell 5.1 compatible.
-# [JobRun]::StartInJob(exe, args, affinityMask, cpuRate, memBytes, cwd) starts a process inside a Job Object with a hard CPU cap.
+# [JobRun]::StartInJob(exe, args, affinityMask, cpuRate, memBytes, cwd) starts a process inside a Job Object with a hard CPU cap (cpuRate 0: none).
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
@@ -26,7 +26,7 @@ public static class JobRun {
     try { Marshal.StructureToPtr(s, p, false); if (!SetInformationJobObject(Job, cls, p, n)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject " + cls); }
     finally { Marshal.FreeHGlobal(p); }
   }
-  // affinityMask: 1 = single core. cpuRate: hard cap in 1/100 percent of TOTAL system CPU. memBytes: per-process commit limit.
+  // affinityMask: 1 = single core. cpuRate: hard cap in 1/100 percent of TOTAL system CPU (0: no cap). memBytes: per-process commit limit.
   public static int StartInJob(string exe, string args, ulong affinityMask, uint cpuRate, ulong memBytes, string cwd) {
     Job = CreateJobObject(IntPtr.Zero, null);
     if (Job == IntPtr.Zero) throw new Win32Exception();
@@ -34,7 +34,7 @@ public static class JobRun {
     e.Basic.LimitFlags = 0x10 /*AFFINITY*/ | 0x100 /*PROCESS_MEMORY*/ | 0x2000 /*KILL_ON_JOB_CLOSE*/;
     e.Basic.Affinity = new UIntPtr(affinityMask); e.ProcessMemoryLimit = new UIntPtr(memBytes);
     Set(9, e);
-    CPURATE c = new CPURATE(); c.ControlFlags = 1 /*ENABLE*/ | 4 /*HARD_CAP*/; c.CpuRate = cpuRate; Set(15, c);
+    if (cpuRate > 0) { CPURATE c = new CPURATE(); c.ControlFlags = 1 /*ENABLE*/ | 4 /*HARD_CAP*/; c.CpuRate = cpuRate; Set(15, c); }   // 0: no CPU cap (capped-run.ps1 -CpuPercentOfOneCore 0)
     STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); PI pi;
     if (!CreateProcess(exe, "\"" + exe + "\" " + args, IntPtr.Zero, IntPtr.Zero, false, 0x4 /*SUSPENDED*/, IntPtr.Zero, cwd, ref si, out pi)) throw new Win32Exception();
     if (!AssignProcessToJobObject(Job, pi.hProcess)) { int err = Marshal.GetLastWin32Error(); TerminateProcess(pi.hProcess, 1); throw new Win32Exception(err, "AssignProcessToJobObject"); }

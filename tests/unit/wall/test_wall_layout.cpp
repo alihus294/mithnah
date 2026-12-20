@@ -1,5 +1,5 @@
 // The layout is a pure function of (size, text scale, which rows exist). Every text-bearing zone stays inside the window and the inner
-// frame, no two overlap, the narrow rule changes the cell count at 1440, the banner pushes the content down, the logo keeps clear.
+// frame, no two overlap, five prayer cells at every width (B11), the banner pushes the content down, the logo keeps clear.
 #include <QtTest>
 
 #include "wall/wall_layout.h"
@@ -168,23 +168,37 @@ private slots:
             }
     }
 
-    void narrowRuleAt1440() {
-        for (int w : {1280, 1366, 1439}) {
-            LayoutInput in;
-            in.size = QSize(w, 800);
-            const WallLayout L = computeLayout(in);
-            QVERIFY(L.narrow);
-            QCOMPARE(L.cellCount, 4);
-            QCOMPARE(L.cells.size(), 4);
-        }
-        for (int w : {1440, 1441, 1920, 2560}) {
-            LayoutInput in;
-            in.size = QSize(w, 900);
-            const WallLayout L = computeLayout(in);
-            QVERIFY(!L.narrow);
-            QCOMPARE(L.cellCount, 5);
-            QCOMPARE(L.cells.size(), 5);
-        }
+    /// B11: five prayer cells at every width, none dropped. The three sizes the wall meets on small panels, plus both sides of the old
+    /// 1440 px breakpoint and a 4K. Every cell lies inside its row and inside the frame, the zones (including the row) do not overlap, at
+    /// all three text sizes.
+    void fiveCellsAtEveryWidth() {
+        const QSize sizes[] = {QSize(1366, 768), QSize(1280, 720), QSize(1024, 768), QSize(1439, 810), QSize(1440, 900), QSize(1920, 1080), QSize(2560, 1440)};
+        for (const QSize& sz : sizes)
+            for (double scale : {1.0, 1.25, 1.5}) {
+                LayoutInput in;
+                in.size = sz;
+                in.textScale = scale;
+                const WallLayout L = computeLayout(in);
+                const QString why = QStringLiteral("%1x%2 scale %3").arg(sz.width()).arg(sz.height()).arg(scale);
+                QCOMPARE(L.cellCount, 5);
+                QCOMPARE(L.cells.size(), 5);
+                QVERIFY2(!L.prayerRow.isEmpty(), qPrintable(why));
+                for (int i = 0; i < L.cells.size(); ++i) {
+                    const QRectF c = L.cells[i];
+                    QVERIFY2(c.width() > 0 && c.height() > 0, qPrintable(why + QStringLiteral(" cell %1 empty").arg(i)));
+                    QVERIFY2(L.prayerRow.adjusted(-0.01, -0.01, 0.01, 0.01).contains(c), qPrintable(why + QStringLiteral(" cell %1 outside its row").arg(i)));
+                    QVERIFY2(L.frameInner.contains(c.adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" cell %1 outside the frame").arg(i)));
+                    if (i + 1 < L.cells.size()) QVERIFY2(L.cells[i + 1].right() < c.left(), qPrintable(why + QStringLiteral(" cells %1 and %2 touch or overlap").arg(i).arg(i + 1)));
+                }
+                const QVector<QRectF> zones = L.zones();
+                const QRectF window(QPointF(0, 0), QSizeF(sz));
+                for (int i = 0; i < zones.size(); ++i) {
+                    QVERIFY2(window.contains(zones[i]), qPrintable(why + QStringLiteral(" zone %1 outside the window").arg(i)));
+                    QVERIFY2(L.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside the frame").arg(i)));
+                    for (int j = i + 1; j < zones.size(); ++j)
+                        QVERIFY2(!zones[i].adjusted(0.01, 0.01, -0.01, -0.01).intersects(zones[j]), qPrintable(why + QStringLiteral(" zones %1 and %2 overlap").arg(i).arg(j)));
+                }
+            }
         LayoutInput none;
         none.size = QSize(1920, 1080);
         none.prayersAvailable = false;
@@ -211,7 +225,7 @@ private slots:
             LayoutInput in;
             in.size = size;
             const WallLayout L = computeLayout(in);
-            QVERIFY(L.cellCount == 4 || L.cellCount == 5);
+            QCOMPARE(L.cellCount, 5);
             QCOMPARE(L.cells.size(), L.cellCount);
             for (int i = 0; i + 1 < L.cells.size(); ++i) {
                 QVERIFY2(L.cells[i].center().x() > L.cells[i + 1].center().x(), qPrintable(QStringLiteral("cell %1 is not right of cell %2 at %3x%4").arg(i).arg(i + 1).arg(size.width()).arg(size.height())));

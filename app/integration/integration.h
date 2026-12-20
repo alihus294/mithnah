@@ -123,7 +123,8 @@ private:
     std::unique_ptr<UpdateController> updates_;       // the same
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
-    struct Question { QString title, body; std::function<void()> yes; };
+    /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
+    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
     bool usbStaging_ = false;      ///< a USB package is being staged: say so when it is ready

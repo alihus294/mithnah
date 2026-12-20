@@ -21,6 +21,7 @@
 #include "content/pack_reader.h"
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
+#include "shell/error_presenter.h"
 #include "shell/strings_ar.h"
 #include "text/line_box.h"
 #include "text/text_layout.h"
@@ -268,9 +269,11 @@ private slots:
             for (const errors::Entry& e : errors::allEntries()) {
                 checkBlock({e.title}, style, 1500, &f, QString::fromStdString(e.code) + QStringLiteral(" title"));
                 checkBlock({e.hint}, style, 1500, &f, QString::fromStdString(e.code) + QStringLiteral(" hint"));
-                // the footer exactly as the toast builds it: Arabic label + LTR isolate + Latin digits
-                const QString footer = shell::strings::supportCodeLabel() + QStringLiteral(": ⁦") + errors::supportNumberText(e.supportNumber) + QStringLiteral("⁩");
-                checkBlock({footer}, style, 1500, &f, QString::fromStdString(e.code) + QStringLiteral(" footer"));
+                // the footer exactly as the toast builds it (D3): the support code line, then the contact line (a registered contact, and none)
+                for (const QString& contact : {QStringLiteral("0770123456"), QString()}) {
+                    const QString footer = shell::ErrorPresenter::specFor(e.code, -1, contact).footer;
+                    checkBlock(footer.split(QLatin1Char('\n')), style, 1500, &f, QString::fromStdString(e.code) + (contact.isEmpty() ? QStringLiteral(" footer (no contact)") : QStringLiteral(" footer")));
+                }
             }
         }
         QTextStream(stdout) << "ui strings (" << errors::allEntries().size() << " catalogue entries): " << summary(f) << "\n";

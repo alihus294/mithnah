@@ -17,8 +17,7 @@
 # Marker "already rehearsed" (no write permission needed): an ARTIFACT of this workflow named rehearsal-<tag>-from-<base>-ok or -failed (90 days of retention),
 # one per job, written ONLY when the wall step started (ruling 271; a cancelled or timed-out wall step writes -failed). A failure BEFORE the wall (installer
 # download, feed missing or not verifying, the feed offering the base another kind of package than the job expects, no 206) is not a rehearsal: the night is
-# red, its logs go to prewall-<tag>-from-<base>-<run id>-<attempt> (no marker lookup matches it); the next night tries again. The one-job workflow's old
-# rehearsal-v1.0.1-ok still counts for the previous job of v1.0.1 only (Q5c; rehearsal.py LEGACY_MARKER_TAG, deleted after v1.0.2 is published). The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
+# red, its logs go to prewall-<tag>-from-<base>-<run id>-<attempt> (no marker lookup matches it); the next night tries again. The repository is public, so a fork pull request could upload an artifact of a marker's name: the Plan step saves the API answers and
 # rehearsal.py counts a marker only from a run of THIS repository's rehearsal.yml on the default branch with the event schedule or workflow_dispatch (ruling 276).
 # A rehearsal that ran and failed is never retried by itself: start it by hand with force when the cause is fixed. No marker and ready more than 85 days ago
 # (e.g. an expired marker) is "needs attention" (green, with a warning), not a rerun. A run that cannot start in tonight's window, for a release without a

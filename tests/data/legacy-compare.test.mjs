@@ -20,7 +20,9 @@ const goldenRequire = createRequire(path.join(REPO, 'tools', 'golden', 'package.
   const orig = Module._resolveFilename;
   Module._resolveFilename = function (request, ...rest) { return request === 'adhan' ? ADHAN : orig.call(this, request, ...rest); };
 }
-const old = (rel) => require(path.join(REPO, 'src/main', rel));
+// The old modules come from the frozen copy tests/fixtures/legacy-src (a missing file throws: the test fails, it never skips).
+const LEGACY_MAIN = path.join(REPO, 'tests/fixtures/legacy-src/main');
+const old = (rel) => require(path.join(LEGACY_MAIN, rel));
 const data = (name) => JSON.parse(fs.readFileSync(path.join(REPO, 'content/data', name), 'utf8'));
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -116,7 +118,7 @@ test('auto-content: tables equal the exports; data-driven pickAutoDeck equals th
   const ids = new Set(events.map((e) => e.id));
   for (const k of Object.keys(d.eventToDeck)) assert.ok(ids.has(k), `eventToDeck key ${k} is an event id`);
   // deck ids exist in the old registries
-  const dir = path.join(REPO, 'src/main/shia-content/data');
+  const dir = path.join(LEGACY_MAIN, 'shia-content/data');
   const ziyarat = new Set(old('shia-content/ziyarat.js').ALL.map((z) => z.id));
   const taqibat = new Set(old('shia-content/taqibat.js').ALL.map((z) => z.id));
   for (const t of [...Object.values(d.eventToDeck), ...Object.values(d.weekdayFallback), d.rules.ramadan.deck]) {

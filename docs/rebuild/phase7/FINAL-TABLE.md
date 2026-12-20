@@ -546,7 +546,7 @@ test_remote_flood failed three times after the event-loop fix 0769883, all on Li
 
 Note on the earlier scan: it missed attempt-1 and cancelled runs (the scan read only the latest attempt of each job and did not list cancelled runs). Checked in this pass: `fin2/flood2/j151092858147.log` (ccd4d15: `phone answers 290`, `pings: 0`, `longestStallMs 31`, `flood: 2 runs, 1 failed, ... 0 sanitizer lines`); `fin2/flood2/j151253690514.log` (najaf attempt 1: `phone answers 289`, `pings: 0`, `longestStallMs 61`, same flood summary); `flood/asan.log` (asan UTC run 13: `phone answers 288`, `pings: 0`, `longestStallMs 19`, `flood: 20 runs, 1 failed, ... 0 sanitizer lines`).
 
-e2e-testhost reconnect.spec.mjs:4, R attempt 1: a lost close frame (server reset after the close), same symptom; the mechanism was proven on one captured case in the diagnostic (run 49490450578, index 13); product fix in 1.0.2
+e2e-testhost reconnect.spec.mjs:4, R attempt 1: a lost close frame (server reset after the close), same symptom; the mechanism was proven on one captured case in the diagnostic (run 49490450578, index 13); product fix in 1.0.2. Update: 1.0.2 does it (the server completes the close handshake, Lane R; `remote/protocol/README.md` section 7.3, rulings 301, 305, 412, 452).
 
 ### Z..N diff stat (ruling 251 item 8)
 
@@ -594,3 +594,208 @@ The only path outside `docs/`, `tests/` and `tools/` is `content/profiles/ahsa.j
   - tests: diag/request-revoke.txt, e2e/diag/*, unit/update/CMakeLists.txt, unit/update/test_update_package.cpp;
   - tools/ci: rehearsal.py, test/test_check_release_feed.py, test/test_rehearsal.py.
 - Tag v1.0.0 moved from be723fe to 4312785 with the owner's yes (ruling 321).
+- 1.0.2 plan 3, the weak-PC cap measured (ci run 50292183779 on f814995, acceptance `city-weak`; rulings 498-511): the cap is a Job Object with a hard CPU cap, so the
+  whole process stops when its budget for the interval is spent.
+  - E2, a process of ours burning 109 ms of CPU inside the same job while the wall idled: the wall went silent twice, for 490 ms and 469 ms.
+  - Cold city search, capped: the probe's longest silence 798 ms (search 2004 ms, one Busy with retryAfterSec 2). The same search with the cap removed (one core and 512 MB kept):
+    every probe answered within 0-1 ms, longest gap 1 ms. The normal pass under the cap: 4 ms and 3 ms.
+  - Rule: under this cap no latency under about 1 s can be measured, by any step.
+  - Inference, not measured on 1.0.0: the 1078 ms of 1.0.0 was measured under the same cap, so part or most of it may have been the cap's standstill; the cap acts like a CPU
+    about 10x slower, so a real weak PC may show a similar time. What a real weak PC shows is unknown from CI.
+
+## 1.0.2 gate: SHA of record
+
+SHA of record: `4a4cff93fcad9bec6468c1acd9a4fc5d30553bb0`, the commit the tag `v1.0.2` points at. It is bd8f063 plus 8ed9984 (version line), 34b9fbc (this section), 79df845 (the strings of ruling 520) and 4a4cff9 (docs only: the G14/G20 note, rulings 512-526; ruling 526). `git diff --name-only 79df845 v1.0.2` prints three files: `docs/rebuild/GLOSSARY.md`, `docs/rebuild/PHASE8-RULINGS.md`, `docs/rebuild/phase7/FINAL-TABLE.md`. No compiled file changed after 79df845 (ruling 526).
+
+Every number below is quoted from the job logs of the ci runs named (`gh api .../actions/jobs/<job>/logs`, timestamp prefix stripped), not from memory. Where a start gate failed and the windows job was rerun, both attempts are listed as they happened (rulings 467, 514); no gate was loosened and no limit changed.
+
+### Start gates that failed on a first or second attempt (rulings 467, 514)
+
+Gate lines are the `windows` job's `coldstart.ps1 -Gate` output. "Control" is the run's own splash control program; "NOISY" and "quiet" are the gate's own words for the phase control's cold median (noisy above 1000 ms).
+
+**1. COH-M2/COH-D1, branch l102-gate, b368fb8, ci run 50185215031 (ruling 467).** Every other job was green in both attempts (acceptance, wine-installer, wine-ten-minutes, linux, goldens, e2e).
+- Attempt 1, windows job 154768139757, FAILED:
+  - `COLD APP GATE: FAIL - uncapped cold first paint median = 11981 ms (limit 10000 ms)`, cold max 23540 ms reported, purge proven on noexcl-uncapped and excl-uncapped;
+  - `WARM APP GATE: PASS` 416 ms; `WARM SPLASH GATE: PASS` 42 ms; `PHASE GATE: PASS` -473 ms (runner NOISY, control cold median 1752 ms); `LAUNCHER STATIC GATE: PASS`;
+  - the splash control's cold median 3470 ms, max 12225 ms.
+- Attempt 2 (rerun), windows job 154937645353, FAILED on a different gate:
+  - `WARM SPLASH GATE: FAIL - slowest warm launcher splash 226 ms, limit 100 ms (runs: 29, 169, 226)`;
+  - `COLD APP GATE: PASS` 6963 ms (cold max 10435 ms); `WARM APP GATE: PASS` 345 ms; `LAUNCHER STATIC GATE: PASS`;
+  - `SPLASH ALARM: COLD NOT ACHIEVED` and `PHASE GATE: COLD NOT ACHIEVED`: the purge was not proven (`control ctl-cold5: standby did not shrink (123.7 -> 181.2 MB)`), so neither is a pass or a fail;
+  - runner NOISY, control cold median 2364 ms, the control itself at 8476 ms in pair 10.
+- Accepted by ruling 467, option (b), on the proof that no compiled code changed between 47d329b and b368fb8: `git diff --stat 47d329b..b368fb8 -- app core launcher remote packaging content ':(glob)**/CMakeLists.txt'` prints nothing (re-run for this table; the whole diff is 12 files under docs, .github/workflows, tools/ci and tools/update). No third attempt was made.
+- The start-gate check of record is therefore the merged runs in items 3 and 5, not this branch run.
+
+**2. Lane L, branch l102-launcher, 39346a9, ci run 50183592667 (ruling 467).** The `windows` job's PHASE gate:
+- Attempt 1, windows job 154762682374, FAILED: `PHASE GATE: FAIL - the cold median of (launcher - control) from wWinMain entry to the first paint is 112 ms over 10 pairs, above 100 ms`; per-phase split launcher entry to window 124 ms, window to paint 452 ms, control 125 / 391 ms. The run's own control was quiet by the gate's rule (phase control cold median 502 ms). The same attempt: `COLD APP GATE: PASS` 2639 ms, `WARM APP GATE: PASS` 280 ms, `WARM SPLASH GATE: PASS` 38 ms, `LAUNCHER STATIC GATE: PASS`.
+- Attempt 2 (rerun), windows job 154937633265, PASSED: `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -216 ms over 10 pairs` (runner NOISY, control cold median 1503 ms); `COLD APP GATE: PASS` 6009 ms, `WARM APP GATE: PASS` 212 ms, `WARM SPLASH GATE: PASS` 33 ms, `LAUNCHER STATIC GATE: PASS`. All other jobs of the run passed, acceptance included.
+- Ruling 467 accepted attempt 2 with the purge proven and recorded attempt 1's 112 ms as runner noise (given before ruling 514). Corrected by ruling 575: attempt 1 was on a quiet runner and attempt 2 on a noisy one, so attempt 1 is closed as "undecided, leaning sampling variance"; the acceptance stands on five later quiet runs of `rebuild` with unchanged launcher source (-112 to -51 ms; two quiet branch runs gave -17 and -20 ms).
+
+**3. Merged `rebuild` after the lanes, 07caba6, ci run 50248112502 (ruling 467's record).** Windows job 154976580449 passed every start gate on its first attempt:
+- `COLD APP GATE: PASS` 2612 ms; `WARM APP GATE: PASS` 277 ms; `SPLASH ALARM: PASS` 27 ms; `WARM SPLASH GATE: PASS` 47 ms; `PHASE GATE: PASS` -51 ms (runner quiet, control cold median 532 ms); `LAUNCHER STATIC GATE: PASS`.
+- The run's own conclusion was `failure`, from the `goldens` job (154976580214), not from a start gate: `test_usb_prompt_golden` failed in four cases (for example `usb-prompt-1280x720: 238976 pixels differ (allowed 921)`). The goldens were regenerated by 0dc9d86 (update_goldens run 50261912396 on 5fd8bf2), and ci run 50266057488 on 0dc9d86 is green.
+
+**4. Plan 3, branch l102-city, final branch run 50323216633 on 8730b01.**
+- Attempt 1, windows job 155231490308, FAILED two gates:
+  - `COLD APP GATE: FAIL - uncapped cold first paint median = 11522 ms (limit 10000 ms)`, cold max 19246 ms reported;
+  - `WARM SPLASH GATE: FAIL - slowest warm launcher splash 112 ms, limit 100 ms (runs: 112, 28, 25)`;
+  - `WARM APP GATE: PASS` 386 ms; `PHASE GATE: PASS` -42 ms (runner NOISY, control cold median 1560 ms, control max 4207 ms); `SPLASH ALARM: PASS` 15 ms; `LAUNCHER STATIC GATE: PASS`.
+  - The spread 112/28/25 and a cold start several times the control's are the runner's signature, so ruling 514 allowed one rerun without a call.
+- Attempt 2 (rerun), windows job 155290649848, PASSED: `COLD APP GATE: PASS` 2917 ms; `WARM APP GATE: PASS` 303 ms; `WARM SPLASH GATE: PASS - slowest warm launcher splash 41 ms (limit 100 ms)`; `PHASE GATE: PASS` -20 ms (runner quiet, control cold median 641 ms); `LAUNCHER STATIC GATE: PASS`.
+- Every other job of both attempts passed (attempt 1 acceptance 155272316281, attempt 2 acceptance 155326195395). The two attempts are the same run on the same SHA.
+
+**Omitted at the 1.0.2 gate (ruling 575, found by the start-gate plan).** `rebuild` at 4bc44e6, push run 50265938221, windows job 155035852187, FAILED: `WARM SPLASH GATE: FAIL - slowest warm launcher splash 189 ms, limit 100 ms (runs: 189, 56, 26)`, on a noisy runner (control cold median 2009 ms); `COLD APP GATE: PASS` 8029 ms; `SPLASH ALARM: PASS` -837 ms; `PHASE GATE: PASS` -933 ms. The release does not depend on it.
+
+**The tagged SHAs were measured (ruling 578).** `coldstart.ps1 -Gate` exits 0 on `inconclusive` and on `cold_not_achieved`, so a green run alone does not prove a measurement. All three tagged SHAs were measured on quiet runners with every start gate passing: v1.0.0 (4312785, control cold median 480 ms), v1.0.1 (b31998e, 532 ms), v1.0.2 (4a4cff9, 611 ms). Phase A of the start-gate plan (1.0.3) makes the release check read it.
+
+### Plan 3 numbers: the city list read off the UI thread (rulings 504-512)
+
+The E2 numbers (the cap's standstill) and the rule of ruling 507 are in the plan-3 list under R2 above; they are not repeated here.
+
+**Box run: ci run 50308333522 on 9197262 (branch l102-city), acceptance job 155212207094, `city-weak` PASS (26.1 s):**
+- normal pass (pairing, then the search a second later): `the first city search ... took at most 3000 ms (4 ms)`, `0 busy answer(s)`, the second search at once;
+- cold pass, capped (Job Object CPU cap): `the wall's log says the city list read took 541 ms wall clock, 140 ms CPU`; `the longest silence of the wall's UI thread was about 477 ms (11 answered probes in a 2005 ms window; limit 250 ms)`, recorded as a note (the cap's standstill, not a gate, ruling 505); `cold pass: 1 Busy answer(s), retryAfterSec [2], city search 2005 ms`;
+- uncapped cold pass (one core, 512 MB kept): `city list read took 146 ms wall clock, 140 ms CPU`; `2 probe(s) sent inside the read of 146 ms, 34 answers in 2006 ms`; `every probe sent inside the read (2, the slowest answered in 1.1 ms) was answered within 20 ms`; `the longest silence of the wall's UI thread was about 1 ms in a 2006 ms window (limit 250 ms)`.
+- That run's overall conclusion was `failure`: job linux-asan (UTC), 155179825088, failed `test_int_remote` `noMessageReachesThePinAnUpdateAResetOrTheExit` (a `logs/` file the data-folder check did not expect). Test fixes followed (commits 73d105a and 8730b01); the acceptance job above passed.
+
+**Merged `rebuild`: ci run 50355456323 on bd8f063, all 16 jobs green on attempt 1.**
+- windows job 155343525336 (start gates, first attempt):
+  - `COLD APP GATE: PASS - uncapped cold first paint median = 4726 ms (limit 10000 ms)`
+  - `WARM APP GATE: PASS - warm first paint median = 199 ms (limit 1000 ms)`
+  - `WARM SPLASH GATE: PASS - slowest warm launcher splash 52 ms (limit 100 ms)`
+  - `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -555 ms over 10 pairs` (runner NOISY, control cold median 2227 ms; limit 100 ms, slowest pair 1435 ms; warm launcher slowest run 15 ms)
+  - `LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only`
+  - `SPLASH ALARM: PASS` -635 ms.
+- acceptance job 155374949304, `city-weak` PASS (25.9 s):
+  - normal pass: `took at most 3000 ms (3 ms)`, `0 busy answer(s)`;
+  - cold pass, capped: `city list read took 616 ms wall clock, 109 ms CPU`; `the longest silence of the wall's UI thread was about 450 ms (14 answered probes in a 2004 ms window; limit 250 ms)` (note, not a gate); `1 Busy answer(s), retryAfterSec [2], city search 2004 ms`;
+  - uncapped cold pass: `city list read took 116 ms wall clock, 109 ms CPU`; `1 probe(s) sent inside the read of 116 ms, 34 answers in 2004 ms`; `the slowest answered in 0.9 ms`; `the longest silence of the wall's UI thread was about 5 ms in a 2004 ms window (limit 250 ms)`.
+
+### Finding for the 1.0.3 list (ruling 514)
+
+Three lanes failed a start gate on a first attempt in one day (items 1, 2 and 4; item 2 on a quiet control, items 1 and 4 on a noisy one). Items 2 and 4 passed on the rerun; item 1 failed a different gate on its rerun and was accepted by ruling 467 on the proof that no compiled code changed, not by a passing rerun. The failing gates differed each time (cold app, warm splash, phase, cold app with warm splash). This is a finding about the measurement, not about the product. Candidates (not decided here): more runs with a median, or a warm-up before the timed runs. The plan goes to the director; nothing is changed inside the 1.0.2 gate.
+
+### Pre-tag greps (ruling 513)
+
+Run first at 8ed9984, then re-run on the SHA of record `4a4cff9` from a `git archive` export of exactly that commit (not from the working tree).
+
+- (a) the version line: `grep -n VERSION CMakeLists.txt` on 4a4cff9 prints `3:project(Mithnah VERSION 1.0.2 LANGUAGES C CXX)` (the first line is `cmake_minimum_required(VERSION 3.16)`). Holds.
+- (b) ruling 460's strings. At 8ed9984 NOT satisfied: `app/settings/strings_ar.cpp:215` (TimeWarnZone) and `:224` (TimeStillZone) said «منطقة الوقت», which the glossary's row G14 retires in favour of «المنطقة الزمنية»; `python3 tools/ci/glossary_lint.py` flagged `:215` and `:224` (G14), and `:223` (TimeStillOld: G09 «البرنامج», and R-TAN, a tanwin on «صحيحًا»). It blocked the tag under ruling 513. Satisfied at 79df845 (rulings 519-521). **Re-run on 4a4cff9:** `grep -rn 'منطقة الوقت' app core remote launcher packaging docs/FOR-MOSQUE-OPERATORS.md docs/card` prints nothing; `strings_ar.cpp:215` reads «المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد، وقد يظهر الوقت بفارق ساعات» and `:224` «المنطقة الزمنية في ويندوز ما زالت تختلف عن منطقة المسجد»; `python3 tools/ci/glossary_lint.py | tail -1` prints `glossary-lint: 291 hits in 67 of 78 rules, 25 exempt, 42 files with Arabic text (report-only)` (296 before; the five hits removed are G14 twice, G09 and R-TAN in the three strings, and the guide's quote at OPS:354). «منطقة المسجد» in these two lines is the short second mention allowed by the rule written into G14 (rulings 523-524).
+- (c) `docs/card/card-ar.html` is in `DOCS` of `tools/ci/glossary_lint.py` (line 32 on 4a4cff9: `DOCS = ("docs/FOR-MOSQUE-OPERATORS.md", "docs/CARD-AR.md", "docs/card/card-ar.html")`). The lint reports three lines in the card (40, 42, 49), each a quotation of a shipped on-screen string that changes in 1.0.4 (ruling 461). The release attached `Mithnah-1.0.2-card-ar.html`, 5054 bytes, sha256 d66a4402eeabe4cf4f6424bdeed63780caaddb1b4fd8265962cb616eb8b8191c.
+- (d) the "done" claims: every commit named in a "fixed in 1.0.2" row of `UX-AUDIT-TABLE.md` (983b388, 1000234, 423c2b6, e9f0911, 4f7eab1, and for UX-D3 3adcd3d, 9be8523, 2b7d261, and for UX-D4's false "confirmed" 79c8884) is an ancestor of 4a4cff9 (`git merge-base --is-ancestor <sha> 4a4cff9` succeeds for each). The 1.0.3 items (launcher rules, splash pictures UX-B7/D25, the event table, the r103 link cycle) are not described as done in the four documents. The post-release docs commit (rulings 527-530) states which rows shipped and which did not.
+- (e) the path check of ruling 269: a count of the added lines of `git diff 0dc9d86..4a4cff9` that hold a home-directory path, a scratch-directory path or a personal mail address prints `0`. (The command is not written out here, because its own pattern would match the line that quotes it.)
+- (f) ruling 526: `git diff --stat 79df845..v1.0.2` shows 3 files changed, 52 insertions, 12 deletions, all under `docs/`.
+
+### Item 5. The SHA of record: ci run 50505131447 on 4a4cff9 (ruling 513, 515)
+
+All 16 jobs green on attempt 1 (no rerun; the start gates passed the first time): e2e-app, keyed-release-config, content, e2e-testhost, goldens, e2e-mock, linux-asan (Asia/Baghdad), linux-asan (America/New_York), linux-asan (UTC), windows (job 155836903445), linux-najaf, linux, pack-windows, wine-ten-minutes (155854634617), acceptance (155854634648), wine-installer (155854634667).
+
+- Start gates, `windows` job 155836903445, first attempt:
+  - `COLD APP GATE: PASS - uncapped cold first paint median = 2652 ms (limit 10000 ms)`
+  - `WARM APP GATE: PASS - warm first paint median = 283 ms (limit 1000 ms)`
+  - `WARM SPLASH GATE: PASS - slowest warm launcher splash 37 ms (limit 100 ms)`
+  - `PHASE GATE: PASS - cold median (launcher - control) entry to first paint = -58 ms over 10 pairs` (runner quiet: control cold median 611 ms; slowest pair 97 ms, limit 100 ms; warm launcher slowest run 24 ms)
+  - `SPLASH ALARM: PASS - median difference launcher - control = -82 ms over 10 pairs` (slowest pair 164 ms)
+  - `LAUNCHER STATIC GATE: PASS - size within baseline + 25%, load-time imports only` (launcher.exe 530944 bytes, baseline 460800, cap 576000).
+- Acceptance job 155854634648, the acceptance run of record: 13 stages, each `PASS`: install (5.2 s), mup-check (3.6 s), phone (600.3 s), ten-minutes (600.3 s), city-weak (25.2 s), kill-hang (39.3 s), mid-apply (259.9 s), unarmed (6.8 s), bad-version (108.6 s), usb-full (187.2 s), feed-delta (185.1 s), no-firewall (31.5 s), screens (94.2 s). Every stage line of the log reads `0 failed, 0 waiting for commit 3, 0 not run here`, and the run had `ACCEPTANCE_REQUIRE_ALL: 1`, so the final step (which throws on any waiting or not-run stage) did not throw: acceptance of record is 0 failed / 0 waiting / 0 not run. (The totals line itself goes to the step summary, which the job log does not hold.)
+- `city-weak` on the SHA of record (plan 3, rulings 504-512): normal pass `took at most 3000 ms (3 ms)`, `0 busy answer(s)`; capped cold pass `city list read took 587 ms wall clock, 93 ms CPU`, `the longest silence of the wall's UI thread was about 476 ms (11 answered probes in a 2004 ms window; limit 250 ms)` (recorded as the cap's standstill, not a gate, ruling 505), `1 Busy answer(s), retryAfterSec [2], city search 2004 ms`; uncapped cold pass `city list read took 114 ms wall clock, 109 ms CPU` and `the longest silence of the wall's UI thread was about 4 ms in a 2004 ms window (limit 250 ms)` (PASS, the UI-thread gate).
+
+### Soak B on the SHA of record: run 50513636323, job 155863265875 (ruling 515.2)
+
+Started 2026-12-19 16:52:35 UTC, finished 21:53:50 UTC; installer of ci run 50505131447 (commit 4a4cff9); `SOAK_HOURS: 5`; job `soak-a` skipped, as intended. Run conclusion `success`, attempt 1. All lines `PASS`:
+- the launcher and the app ran for the whole time; 0 kills and 0 restarts in launcher.log (starts: 1);
+- ws_mb grew by 0.41 MB after the first 30 minutes (baseline median 20.41, last 10 samples median 20.82; limit 5.0); gdi grew by 0.0 (limit 5); user grew by 0.5 (limit 5);
+- phone_commands rose by 16 in every cycle: 299 cycles done, 4784 commands sent (4784 expected); the longest hole between cycle starts 60 s (limit 180 s);
+- no scripted phone command went unanswered (0 lost in 0 resumes, 0 errors); the connection was resumed 0 times (limit 3).
+
+### Signing and publication (ruling 515.3)
+
+- Release run 50544586306: event `push` of the tag `v1.0.2` on 4a4cff9, one job `release` (155959796354), conclusion `success`, attempt 1. From its log: `KEY_MODE: two` (both production keys compiled in), the feed URL variable set, "update public key(s) are not known test keys (7 known test keys checked)"; ctest `100% tests passed, 0 tests failed out of 138`; `test_update_package reported 'MITHNAH-KEYED-BRANCH: keyed'`; `PASS  stage/app/mithnah.exe holds none of the 4 acceptance switches and none of the 7 test public keys`.
+- Signed locally by the owner's procedure (no key in GitHub), then published: `publishedAt` 2026-12-19T22:16:21Z, `isDraft` false, `isPrerelease` false. Assets (name, bytes, sha256), as listed by `gh release view v1.0.2` after the release notes were edited:
+  - `latest.json` 625, ed06b9e6d6686dcd980292be916ed605542ad3e97c33aaea3becf54f3e787504
+  - `latest.json.sig` 64, 27a46fb5cab6756639ffa2728212e11399242c2aef1b148cbb957a0925c57eb1
+  - `Mithnah-1.0.1-to-1.0.2-delta.mup` 1978211, 732a680ded7d3a585c8658bb346ea2281601831a7f79ed20aaef5656e27942a2
+  - `Mithnah-1.0.2-card-ar.html` 5054, d66a4402eeabe4cf4f6424bdeed63780caaddb1b4fd8265962cb616eb8b8191c
+  - `Mithnah-1.0.2-full.mup` 16926211, 96b2575223b9fff5a413e8a9090a9d23434ddeb3e9c9ef7f2762969b3bf0910c
+  - `Mithnah-1.0.2-setup.exe` 12778520, ae47952c8c183453be8a6a67400a8da2e097f86dadaa9505559cfd6fe20a6cbb
+  - `SHA256SUMS` 371, f697f5f3fd704b326ea6c53a2c3843fdb5ea875838354eb77c43d1ab850bceb0
+
+### The two confirmations of ruling 527
+
+Re-run for this table, on the coordinator's saved copies of the signed files (the saved copies of the four `Mithnah-*` assets and of `SHA256SUMS` carry the digests listed above; nothing was downloaded for this table).
+
+1. The public assets' digests, listed again after the notes were edited, equal `SHA256SUMS`: the digests of the four `Mithnah-*` assets from `gh release view v1.0.2` match, line by line, the four lines of the saved `SHA256SUMS`, and `sha256sum` of that saved `SHA256SUMS` is f697f5f3fd70...0bceb0 (equal to the published asset's digest). `sha256sum -c SHA256SUMS` prints `OK` for `Mithnah-1.0.1-to-1.0.2-delta.mup`, `Mithnah-1.0.2-card-ar.html`, `Mithnah-1.0.2-full.mup`, `Mithnah-1.0.2-setup.exe`.
+2. Both releases were signed with key A alone. With the public keys read from the repository variables `MITHNAH_UPDATE_PUBKEY_A` and `MITHNAH_UPDATE_PUBKEY_B`, `python3 -I tools/update/sign.py --verify --pub <key> ...` exits 0 with key A and 1 with key B for each of: 1.0.1's `latest.json` and `Mithnah-1.0.0-to-1.0.1-delta.mup`, and 1.0.2's `latest.json` and `Mithnah-1.0.1-to-1.0.2-delta.mup`. The release notes say slot A; ruling 515 said "exactly as for 1.0.1", and this shows it. (The saved files of 1.0.1 are the coordinator's copy; they were not downloaded again. Only public keys were read.)
+
+### Published-release review (ruling 515.4, 516)
+
+By the critical-reviewer (opus/medium, read-only), before the rehearsal. The verdict, verbatim: "VERDICT: ACCEPTED. Nothing found that should stop the v1.0.2 link being given to the owner. The notes have minor wording points only." The wording points were corrected in the release notes afterwards; no asset changed (the digests above are those listed after the edit). Not checked by it: a real Windows installation or update, a USB stick, a phone. (The verdict text is copied from the coordinator's report; it is not among the saved files, ruling 527.)
+
+### Rehearsal of 1.0.2 on the real feed (rulings 242, 515.5, 517, 527)
+
+Run 50546805389, `workflow_dispatch`, created 2026-12-19 22:17:09 UTC = 01:17 Riyadh on 2026-12-20, inside the start window of ruling 389 (22:30-02:15 Riyadh; correction to ruling 515.5 in ruling 527), no force. Conclusion `success`, attempt 1; both jobs passed. The signed feed is `https://github.com/alihus294/mithnah/releases/latest/download/latest.json`, verified with production key A. Both walls armed by the window rule (02:00-03:30 Riyadh), not by the 48 h grace, and the clock was not touched (ruling 259). Read from the two saved `evidence.md` files, the points of ruling 261:
+
+| | `rehearse (two-back)`, job 155966718120 | `rehearse (previous)`, job 155966718384 |
+|---|---|---|
+| wall | 1.0.0 (installer sha256 be910796ad70...c323f, equal to the release asset digest), full package | 1.0.1 (installer sha256 6eeb2c302a8c...ff83, equal to the release asset digest), delta package |
+| staged line | `update.check by=auto installed=1.0.0 offered=1.0.2 result=staged package=full` (22:17:43Z) | `update.check by=auto installed=1.0.1 offered=1.0.2 result=staged package=delta` (22:17:42Z) |
+| package | `1.0.2-full.mup`, 16926211 bytes; sha512 7ded16852d3c5cde... equal to the feed's | `1.0.2-delta.mup`, base 1.0.1, 1978211 bytes; sha512 20a0cefd80e8e3a2... equal to the feed's |
+| armed | `update armed 1.0.2 (window): exit 75   [local 02:00, UTC+3]` | the same line, at 23:00:40Z |
+| launcher order | `launcher.start` 01:17:38, `app.started trial=0`, `app.apply_update` 02:00:39, `update.staged version=1.0.2 armed=1`, `app.started trial=1` 02:00:43, `update.confirmed version=1.0.2`, `trial.confirmed` | the same seven events, 01:17:39 to 02:00:44 |
+| rollback, rejection, failed step | none | none |
+| version after | 1.0.2 (`app\.mithnah-tree`) | 1.0.2 |
+| `config.json` sha256 before and after | equal (cd92e583fd05...ace25a) | equal |
+| `.part` file | first size seen 8463105 (the placed prefix), never smaller, largest 16926211, completed by rename | first size seen 989105 (the placed prefix), never smaller, largest 1978211, completed by rename |
+
+- Resume is worded as the evidence words it: a true prefix was placed by the rehearsal, a range request to the real asset URL answered 206 with the Content-Range headers (`bytes 0-8463104/16926211` and the wall's own form `bytes=8463105-` answered 206 `8463105-16926210/16926211` for the full package; `bytes 0-989104/1978211` and `989105-1978210/1978211` for the delta), and the `.part` never shrank: "consistent with a resume from the offset" (the exe logs no resume line, so this is the evidence there is).
+- The rehearsal installs the previous release's launcher, so it never runs the new launcher code (ruling 451); the acceptance job above, which installs the current build, is where the 1.0.2 launcher is proven.
+- By ruling 528 these two walls, with the 1.0.0 to 1.0.1 delta wall (run 50178688125, ruling 419), are what "online update is proven by rehearsal" rests on: the delta package (1.0.0 to 1.0.1 and 1.0.1 to 1.0.2) and the full package (1.0.0 to 1.0.2).
+
+### Verdict of the 1.0.2 gate (ruling 527)
+
+Ruling 527 closes the gate of ruling 396: ci on the SHA of record green on the first attempt (start gates included), acceptance of record 0/0/0, soak B clean, the published-release check accepted, both walls read from their saved evidence. Nothing of rulings 513-517 is open. This table quotes and lists; the verdict is the ruling.
+
+### What is not shown
+
+- A real Windows installation or update on a physical PC, a USB stick, and a phone were not exercised by any check above (the walls are GitHub Windows runners; the published-release check did not cover them either).
+- On the real feed: a download cut in the middle, and the operator's «تثبيت التحديث الآن» button (rulings 262, 263). They stay in `RESIDUAL-RISKS.md`.
+- Online update on Windows 7.
+- The launcher fix of 1.0.2 (the data-folder rule) reaches an already installed wall only by a reinstall from a stick (ruling 451); the rehearsals do not run it.
+- The two start-gate findings of ruling 514 (the gate fails first and passes on rerun) are not fixed here; they go to 1.0.3 (ruling 532).
+
+### Reconciliation of 1.0.2 as shipped (ruling 541)
+
+Ids carry their family (ruling 538): `UX-` is a row of `UX-AUDIT-TABLE.md`, `COH-` a coherence finding. Every row of the table and every item or finding that the table or a ruling assigned to 1.0.2 is listed with the commit that closes it in `v1.0.1..v1.0.2`, or "none". Each commit was checked with `git merge-base --is-ancestor <sha> v1.0.2` (all succeed) and with `git merge-base --is-ancestor <sha> v1.0.1` (all fail, so each is new in 1.0.2), and its changed files and message were read. Made by the docs builder after the tag; this is the first run of the step, over the whole table and the coherence list.
+
+| item | assigned by | closing commit(s) in v1.0.1..v1.0.2, and what they changed |
+|---|---|---|
+| UX-B2 | table, rulings 372-374, 435 | 983b388 (`app/integration` usb prompt: «لا» after 5 minutes, on-screen buttons); 1000234 (rulings 432-435: Enter guard, wait-log fixes); 62b489a (the card stays on screen at every text size); 1f5640e (a closing place confirmation no longer restarts the question's time); goldens 0dc9d86 |
+| UX-B11 | table, ruling 354 | 423c2b6 (`app/wall`: five cells at every width); goldens 0dc9d86 |
+| UX-D2 | table, ruling 354 | e9f0911 (`app/shell` error toasts stay long enough, or until tapped); 4f7eab1 (settings' local toasts use the same time) |
+| UX-D3 | table, ruling 414 | 3adcd3d (toasts say who to call); 9be8523 (the contact is a parameter of every toast call); 8570cd4 (tab name spelled «متقدّم»); 2b7d261 (no arrow glyph, tests). No toast golden exists in v1.0.2 |
+| UX-D4, the false "confirmed" part | table, ruling 349, 380 | 79c8884 (M-G5 Phase 0, `settings_overlay.cpp`, test red before); strings reworded by 79df845 |
+| UX-D13 | table (moved from 1.0.3) | 983b388 (as UX-B2) |
+| UX-C1, UX-C3, UX-C4, UX-C8, UX-C11, UX-C12, UX-C20 | table, rulings 349, 355, 371, 393 | none (ruling 537; moved to 1.0.3 by ruling 539) |
+| the relative data folder (first-update list, ruling 230, plan 1, Lane L) | rulings 257, 393, 411, 436 | c5d01a9 (`launcher/core/data_dir.*`: a folder that is not plain drive-absolute and a forwarded `--data-dir` are refused, exit 2); f17cd95 (the environment's APPDATA keeps its folder unless empty or relative; one reserved-name rule); 39346a9 (the device's path rule equals the launcher's for COM0, LPT0 and CLOCK$, ruling 447, accepted in ruling 453; this part of ruling 447's package rules is thus in 1.0.2, the rest is 1.0.3) |
+| the USB wording near prayer time (ruling 231b) | ruling 393 | 0ba4378 |
+| the wait log (ruling 231c) | rulings 393, 432, 433 | a20af90; 1000234 |
+| the city list off the UI thread (ruling 126, plan 3) | rulings 393, 413, 465-511 | 368d34f, 59ff50a, c27eec0, 5e62757, 40ac2bb, 9197262 (code); 7859fc8, 4859a41 (acceptance measurement); bd8f063 (merge) |
+| the close handshake (item five, rulings 301, 305, 314, 412, 443, 452) | ruling 393 | bb30d9d (`remote/server` and the page's `effectiveClose`); f3898a1 (linear scan, per-IP eviction of Closing connections, README 7.3); c39719e (the ruling-452 test) |
+| the flood test's failing bound on tries (ruling 376: "set in 1.0.2 from the numbers of 1.0.1's ci runs") | rulings 376, 393 ("last, tests only") | **none.** `tests/integration/remote/flood_suite.py` still prints `FLOOD-PINGS-TRIES` and has no failing bound; nothing in the range touches it. Not one of the seven. Comes back to the director. Added for 1.0.3 after this gate (ruling 556) |
+| the time-persistence hole named in RESIDUAL-RISKS (ruling 380: "RESIDUAL-RISKS for 1.0.2 names the hole") | ruling 380 | **none.** `docs/rebuild/RESIDUAL-RISKS.md` has the CMOS-battery row (clock moved) but no row for the hole (a dead battery, a phone correction, and a power cut within about an hour). Not one of the seven. Comes back to the director. Added for 1.0.3 after this gate (ruling 555) |
+| COH-M2 (the rehearsal's failed-step check) | rulings 438, 439 | c727447 (`tools/ci/rehearsal.py` reads the launcher's real events, test added); b368fb8 (full 1.0.1 launcher.log fixture, guard); 07caba6 (launcher.refused and launcher.data_dir classified) |
+| COH-N2 (the health gate's file list) | rulings 438, 440 | f2ae17d (`app/integration/content_check.cpp` checks `countries-ar.json`, test added) |
+| COH-D1 (the key policy) | rulings 438, 440, 445 | 76310c2 (`release.yml` requires both keys A and B; KEYS-PROCEDURE, `check_release_keys.py`, tests). Slot B was already compiled in 1.0.0 and 1.0.1 (ruling 445), so no value was set |
+| COH-Q1 and the first half of COH-N1 | ruling 441 | 3a5e15c (glyph gate reads the shipped font; deck ids as strict as the reader) |
+| COH-P3 (every taggable SHA gets a ci run) | ruling 422 | 0b62deb; 6133b4c (runs on `rebuild` are never replaced, ruling 436) |
+| COH-P2 and COH-C17 (no dependence on `src/`) | ruling 422 | 7d33baf; 6133b4c |
+| M-G5 Phase 0 and ruling 460's strings | rulings 380, 460, 519-521 | 79c8884; 79df845 |
+| the rehearsal's two walls, markers per tag and base | rulings 395, 415 | 3ea3fdb; 47d329b |
+| `update_goldens` CI mode | ruling 384 | ee1e769 (its first use: 0dc9d86) |
+| the glossary and its report-only lint | rulings 455-461 | 459ee6a, fc34073, b1551dc; 5a0b46f (merge) |
+| the guide, handover, risks and the printable card | rulings 396, 486-497 | 72e71c6, 73ea2cf, 7356f40, db79118, 3508c9b; 1166974 (merge) |
+| `docs/ARCHITECTURE.md` marked old; `.claude/worktrees/` ignored | ruling 409 | d48ab3b |
+| the version line | ruling 513 | 8ed9984 |
+
+Result: every row and item has a closing commit except the seven known (UX-C1, UX-C3, UX-C4, UX-C8, UX-C11, UX-C12, UX-C20) and two more, found by this step: the flood test's failing bound (ruling 376) and the time-persistence hole's line in RESIDUAL-RISKS (ruling 380).
+

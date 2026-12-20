@@ -41,14 +41,14 @@ class ReviewListTests(unittest.TestCase):
     def test_committed_lists_are_current(self):
         files = D.deck_files(D.DECKS_DIR)
         if len(files) < 560:
-            self.skipTest("content/decks not migrated")
+            self.fail("content/decks is missing or short (560 decks expected): a missing corpus fails, it never skips")
         decks = [D.load_deck(p) for p in files]
         self.assertEqual(reviews.stale(decks), [], "run: python3 tools/content/validate.py --write-reviews")
 
     def test_corpus_lists_cover_everything(self):
         files = D.deck_files(D.DECKS_DIR)
         if len(files) < 560:
-            self.skipTest("content/decks not migrated")
+            self.fail("content/decks is missing or short (560 decks expected): a missing corpus fails, it never skips")
         decks = [D.load_deck(p) for p in files]
         q = rows((D.REVIEW_DIR / "pending-quran-text-review.tsv").read_bytes())
         self.assertEqual(q[0], reviews.QURAN_HEADER)

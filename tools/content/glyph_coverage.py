@@ -4,9 +4,9 @@
   python3 tools/content/glyph_coverage.py [--decks content/decks] [--font FILE] [--cities FILE|'']
                                           [--hidden] [--report out.tsv]
 
-Reads the cmap of Scheherazade New 4.500 (default spikes/arabic/fonts/ScheherazadeNew-Regular.ttf, SIL OFL 1.1,
+Reads the cmap of Scheherazade New 4.500 (default app/fonts/data/ScheherazadeNew-Regular.ttf: the file the app embeds, the ONLY copy, SIL OFL 1.1,
 upstream https://github.com/silnrsi/font-scheherazade/releases/download/v4.500/ScheherazadeNew-4.500.zip, release
-asset SHA-256 49c789c2...dbd9; the TTF itself must hash to FONT_SHA256 below) and checks that every code point of every
+asset SHA-256 49c789c2...dbd9; the TTF itself must hash to FONT_SHA256, which is read from the table of app/fonts/README.md) and checks that every code point of every
 VISIBLE deck (not hidden in the file, not auto-hidden by autohide.py) has a glyph. Checked text = every string field of
 the deck that is displayed: title, subtitle, occasion, source, and every slide field (ar, heading, subtitle, latin).
 Also checked, in a second section, the Arabic names of content/data/cities.json (shown by the UI when present) and, in a third, the country
@@ -28,6 +28,7 @@ import argparse
 import collections
 import hashlib
 import json
+import re
 import struct
 import sys
 import unicodedata
@@ -36,8 +37,23 @@ from pathlib import Path
 import autohide
 import deckio as D
 
-FONT_SHA256 = "794bac8dc9e83d1d620bc471ea694f5f31d0965ce8006490a79dfc51a2d283b3"
-DEFAULT_FONT = D.REPO / "spikes" / "arabic" / "fonts" / "ScheherazadeNew-Regular.ttf"
+# The font the app ships (app/fonts/fonts.qrc embeds it); the gate reads this file and no spike copy (ruling 441).
+DEFAULT_FONT = D.REPO / "app" / "fonts" / "data" / "ScheherazadeNew-Regular.ttf"
+FONTS_README = D.REPO / "app" / "fonts" / "README.md"
+
+
+def _recorded_font_sha256(readme=FONTS_README, name="ScheherazadeNew-Regular.ttf"):
+    """The TTF SHA-256 of `name` from the table of app/fonts/README.md: the one place the hash is written for the gate."""
+    for line in readme.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0] == "`data/%s`" % name and len(cells) >= 6:
+            m = re.fullmatch(r"`([0-9a-f]{64})`", cells[5])
+            if m:
+                return m.group(1)
+    raise SystemExit("no TTF SHA-256 for %s in the table of %s" % (name, readme))
+
+
+FONT_SHA256 = _recorded_font_sha256()
 CITIES = D.REPO / "content" / "data" / "cities.json"
 COUNTRIES = D.REPO / "content" / "data" / "countries-ar.json"
 DRAWN_CF = set(range(0x0600, 0x0606)) | {0x06DD, 0x08E2}

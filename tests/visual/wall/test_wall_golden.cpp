@@ -12,6 +12,7 @@
 #include <QFile>
 
 #include "fonts/font_set.h"
+#include "wall/wall_layout.h"
 #include "wall_scenes.h"
 
 using namespace mithnah;
@@ -61,6 +62,22 @@ private slots:
             QCOMPARE(scenes[i].state.autoOccasion, scenes[i].state.occasion);
         }
         QVERIFY2(scenes[0].state.hasEvent && !scenes[0].state.event.today, "the normal day shows an upcoming event");
+    }
+
+    /// B11: the 1366x768 scene really lays out and paints five cells, with the maghrib one highlighted.
+    void fiveCellsSceneHasAllFiveCells() {
+        const QVector<Scene> extra = extraScenes();
+        const Scene* five = nullptr;
+        for (const Scene& s : extra)
+            if (s.name == QLatin1String("five-cells")) five = &s;
+        QVERIFY(five != nullptr);
+        QCOMPARE(five->goldenSize, QSize(1366, 768));
+        QCOMPARE(five->state.cells.size(), 5);
+        QCOMPARE(five->state.cells[1].key, QStringLiteral("sunrise"));
+        QVERIFY(five->state.cells[3].next);
+        const wall::WallLayout L = wall::computeLayout(wall::layoutInputFor(five->state, five->goldenSize, five->textScale, five->banner, five->logo));
+        QCOMPARE(L.cellCount, 5);
+        QCOMPARE(L.cells.size(), 5);
     }
 
     void goldens_data() {

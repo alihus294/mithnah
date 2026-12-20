@@ -38,6 +38,16 @@ public:
     virtual QVector<City> search(const QString& query, int limit) const = 0;
     virtual std::optional<City> byId(int id) const = 0;
     virtual std::optional<City> nearest(double lat, double lng) const = 0;
+
+    // A directory that is read in the background (the app's CityTable, plan 3 of 1.0.2) is not ready at first. The commands that use it answer
+    // Busy with retryAfterSec while it loads and Internal when it could not be read; they never wait for it on the wall's thread.
+    // The defaults are for directories that are always there (JsonCityDirectory, the tests').
+    /// The list can be searched now.
+    virtual bool ready() const { return true; }
+    /// The one attempt to read the list ended in an error: not ready now, and not going to be.
+    virtual bool failed() const { return false; }
+    /// Starts reading the list in the background when that has not been started yet; never blocks. A no-op once started.
+    virtual void warm() const {}
 };
 
 /// Compact: names and search keys stay UTF-8 in one buffer each (about 3 MB for 34,277 cities), nothing is folded at query time but

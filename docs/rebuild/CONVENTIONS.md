@@ -143,6 +143,7 @@ builds its own copy with `tools/content/pack.py pack content/decks -o <build dir
 - Log lines are English, key=value style, one event per line (`event=config.write result=ok bytes=1234`). They never contain Arabic user text
   from content, PINs, PIN hashes, device tokens, or full config; paths are fine.
 - Until the Phase 3 logging module exists (rotating 5 x 1 MB files in `%APPDATA%\Mithnah\logs`), use `qInfo/qWarning` only.
+- The app log keeps WARNING and above (`AppRuntime` `logLevel`), so a line that support or an acceptance step must find is logged at WARNING, once per run or per day, and is not a fault (precedent: `update_controller.cpp:301`, the update check; the city list's `event=city.list result=ready`).
 - The wall never shows a log line or a Qt message box. Anything the operator may see is a designed Arabic message.
 - Windows GUI builds have no console: do not rely on stdout/stderr in shipped behaviour (tests may). `QCommandLineParser::process()` and
   `--help` pop a modal box on Windows GUI builds: use `parse()` and handle errors yourself, as `app/main.cpp` does.
@@ -157,6 +158,8 @@ builds its own copy with `tools/content/pack.py pack content/decks -o <build dir
 - Timers use the wall clock for anything shown to the user (clock ticks are aligned to the second; check W6 measures their lateness).
 
 ## 7. Arabic text rules
+- Every new or touched Arabic string (app, phone page, errors catalogue, installer, guide, card) follows `docs/rebuild/GLOSSARY.md` (ruling 460). `tools/ci/glossary_lint.py`
+  flags retired words from the glossary's own rule block (run it locally: `python3 tools/ci/glossary_lint.py`); it is report-only until 1.0.4 (`--strict` fails on any hit).
 - Source files are UTF-8 **without BOM**. Arabic literals are written directly as `QStringLiteral("...")` (the compiler's input and execution
   charset is UTF-8). Never `QString::fromLatin1`, `tr()`, or locale-dependent conversions on Arabic. Test fixtures may contain literal Arabic.
 - UI strings live in one table per module (Phase 4 defines it), not inline in logic. One language, one direction: the application layout

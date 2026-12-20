@@ -4,7 +4,7 @@
 
 | Output | Generator | Inputs |
 |---|---|---|
-| `content/data/{events,marjas,methods,regions,tasbih,auto-content,aliases,display-order}.json`, `tools/content/legacy-places.json` | `node tools/content/extract-legacy.mjs` (`--check` compares without writing) | old modules under `src/main/` (never edited), adhan 4.4.3 from `tools/golden/node_modules` |
+| `content/data/{events,marjas,methods,regions,tasbih,auto-content,aliases,display-order}.json`, `tools/content/legacy-places.json` | `node tools/content/extract-legacy.mjs` (`--check` compares without writing) | old modules in the frozen copy `tests/fixtures/legacy-src/main/` (see its README.md; never edited, and the Electron-era `src/` is not read), adhan 4.4.3 from `tools/golden/node_modules` |
 | `content/data/cities.json`, `content/review/cities-ar-review.tsv` | `python3 tools/content/build-cities.py --dir <geonames cache> [--download]` | GeoNames dumps pinned by SHA-256 in `geonames-sources.json`; `legacy-places.json`; `legacy-geoname-map.json` (hand-reviewed) |
 | `content/data/countries-ar.json` | `python3 tools/content/build-countries.py --dir <cldr cache> [--download] [--check]` | Unicode CLDR 46.0 `territories.json` (ar), URL and SHA-256 pinned in `cldr-sources.json`; licence text `tools/content/cldr/LICENSE` (Unicode License V3; `packaging/licenses/manifest.json` must list it) |
 | `content/tz/**`, `content/tz/manifest.json` | `python3 tools/content/build-tz.py [--check]` (needs docker + image `mithnah-qt`; downloads tzdata/tzcode from data.iana.org, hashes pinned in the script) | zone list = zones of `cities.json` + `tests/golden/tz-offsets.json` + old timezone table + UTC |

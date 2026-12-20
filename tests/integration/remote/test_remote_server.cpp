@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <utility>
 
 #include <QDir>
 #include <QJsonArray>
@@ -154,18 +155,68 @@ private:
     storage::FileOps& real_ = storage::platformFileOps();
 };
 
+/// A city list that is still being read (the app's CityTable at first, plan 3 of 1.0.2) or whose read failed. It counts every question.
+class UnreadyCities final : public CityDirectory {
+public:
+    QVector<City> search(const QString&, int) const override {
+        ++searched;
+        return {};
+    }
+    std::optional<City> byId(int) const override {
+        ++looked;
+        return std::nullopt;
+    }
+    /// Only the question of the test's own setCoords point counts: the fake wall's dashboard asks for the wall's place at every snapshot.
+    std::optional<City> nearest(double lat, double lng) const override {
+        if (lat == kAskedLat && lng == kAskedLng) ++nearestAsked;
+        return std::nullopt;
+    }
+    static constexpr double kAskedLat = 35.6892, kAskedLng = 51.389;
+    bool ready() const override { return isReady; }
+    bool failed() const override { return isFailed; }
+    void warm() const override { ++warmed; }
+
+    bool isReady = false, isFailed = false;
+    mutable int searched = 0, looked = 0, nearestAsked = 0, warmed = 0;
+};
+
+/// A city list that becomes ready while a phone is at work, as the app's CityTable does when its background read ends: until then the commands answer Busy
+/// and the wall is not at a city (location.cityId null); after it the wall's place is the city `cityId` (the app then asks the server to refresh its
+/// dashboard). Changing `cityId` later stands for any other dashboard that comes at any moment.
+class LateCities final : public CityDirectory {
+public:
+    QVector<City> search(const QString&, int) const override { return {}; }
+    std::optional<City> byId(int) const override { return std::nullopt; }
+    std::optional<City> nearest(double lat, double lng) const override {
+        if (!isReady) return std::nullopt;
+        City c;
+        c.id = cityId;
+        c.name = QStringLiteral("Late");
+        c.lat = exact ? lat : lat + 1.0;   // exactly the asked point: the fake wall then reports it as a city; one degree away it is the nearest city, not the place
+        c.lng = lng;
+        c.zone = QStringLiteral("Asia/Riyadh");
+        return c;
+    }
+    bool ready() const override { return isReady; }
+    bool isReady = false;
+    bool exact = true;
+    int cityId = 777;
+};
+
 struct Wall {
     QTemporaryDir dir;
     std::unique_ptr<FakeWall> wall;
     QVector<QHostAddress> addresses;
 
-    explicit Wall(const RemoteLimits& limits = RemoteLimits(), storage::FileOps* fileOps = nullptr) : limits_(limits), fileOps_(fileOps) { start(); }
+    explicit Wall(const RemoteLimits& limits = RemoteLimits(), storage::FileOps* fileOps = nullptr, const CityDirectory* cities = nullptr)
+        : limits_(limits), fileOps_(fileOps), cities_(cities) { start(); }
     void start(quint16 port = 0) {
         wall.reset();
         testhost::WallOptions o;
         o.dataDir = dir.path();
         o.contentDir = QStringLiteral(MITHNAH_CONTENT_DIR);
         o.fileOps = fileOps_;
+        o.cities = cities_;
         o.remote.port = port;
         o.remote.limits = limits_;
         o.remote.addresses = [this] { return addresses; };
@@ -179,6 +230,7 @@ struct Wall {
 private:
     RemoteLimits limits_;
     storage::FileOps* fileOps_;
+    const CityDirectory* cities_;
 };
 
 /// A paired phone, snapshot received. Opens the pairing screen when needed.
@@ -267,6 +319,57 @@ private slots:
         QCOMPARE(payloadOf(reply).value(QStringLiteral("deviceId")).toString(), p.deviceId);
         QVERIFY(payloadOf(reply).value(QStringLiteral("epoch")).toString() != epoch);
         QVERIFY(!payloadOf(reply).contains(QStringLiteral("deviceToken")));
+        OK_OUTGOING(w);
+    }
+
+    /// Plan 3 of 1.0.2: while the city list is read in the background the three city commands answer busy with retryAfterSec, ask it to start,
+    /// and touch nothing; a list that could not be read answers internal; a ready one answers as before.
+    void searchWhileNotReadyIsBusy() {
+        UnreadyCities cities;
+        Wall w(RemoteLimits(), nullptr, &cities);
+        const Paired p = pair(w);
+        const config::Location before = w->config().config().location;
+        const auto sourceBefore = w->config().config().locationSource;
+        QSignalSpy applied(&w->server(), &RemoteServer::commandApplied);
+        const QJsonObject search{{"query", "كربلاء"}, {"limit", 5}};
+        const QJsonObject setCity{{"cityId", 1}, {"confirmFar", true}};
+        const QJsonObject setCoords{{"lat", UnreadyCities::kAskedLat}, {"lng", UnreadyCities::kAskedLng}, {"source", "manual"}, {"confirmFar", true}};
+        const auto expectBusy = [&](const QString& type, const QJsonObject& payload) {
+            w->advance(10000);   // the per-session buckets
+            const QJsonObject r = p.phone->ask(type, payload);
+            QCOMPARE(codeOf(r), QStringLiteral("busy"));
+            QCOMPARE(payloadOf(r).value(QStringLiteral("retryAfterSec")).toInt(), 2);
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("reason")));
+        };
+        expectBusy(QStringLiteral("location.searchCities"), search);
+        expectBusy(QStringLiteral("location.setCity"), setCity);
+        expectBusy(QStringLiteral("location.setCoords"), setCoords);
+        QCOMPARE(cities.warmed, 3);   // each one asked the list to start
+        QCOMPARE(cities.searched + cities.looked + cities.nearestAsked, 0);
+        QCOMPARE(applied.size(), 0);
+        QVERIFY(!w->server().locationProposal().has_value());
+        QVERIFY(w->config().config().location.lat == before.lat && w->config().config().location.lng == before.lng);
+        QCOMPARE(w->config().config().locationSource, sourceBefore);
+
+        cities.isFailed = true;   // the one read failed: not busy for ever
+        const QVector<std::pair<QString, QJsonObject>> asked{{QStringLiteral("location.searchCities"), search}, {QStringLiteral("location.setCity"), setCity}, {QStringLiteral("location.setCoords"), setCoords}};
+        for (const auto& a : asked) {
+            w->advance(10000);
+            const QJsonObject r = p.phone->ask(a.first, a.second);
+            QCOMPARE(codeOf(r), QStringLiteral("internal"));
+            QVERIFY(!payloadOf(r).contains(QStringLiteral("retryAfterSec")));
+        }
+        QCOMPARE(cities.warmed, 3);   // and nothing starts it again
+        QCOMPARE(cities.searched + cities.looked + cities.nearestAsked, 0);
+
+        cities.isFailed = false;
+        cities.isReady = true;
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.searchCities"), search)), QStringLiteral("location.cities"));
+        QCOMPARE(cities.searched, 1);
+        w->advance(10000);
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCity"), setCity)), QStringLiteral("not_found"));
+        QCOMPARE(cities.warmed, 3);
         OK_OUTGOING(w);
     }
 
@@ -543,6 +646,79 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Plan 3 of 1.0.2 and README 4.4: the city list becomes ready while a phone is at work, and its dashboard (location.cityId null, then the city's id)
+    /// is pushed at that moment, and any other dashboard may come at any moment too. The protocol promises nothing about what arrives between the ack of
+    /// location.setCoords and location.decided, except that the dashboard the decision itself caused comes after it (S14). Forced here: busy, the list
+    /// becomes ready (a dashboard), the retry is acked "wall_confirm", another dashboard comes (the list's answer changed), then the key press.
+    void aDashboardMayComeBetweenTheAckAndTheDecision() {
+        LateCities cities;
+        Wall w(RemoteLimits(), nullptr, &cities);
+        const Paired p = pair(w);
+        const config::Config before = w->config().config();
+        const QJsonObject point{{"lat", before.location.lat + 0.01}, {"lng", before.location.lng}, {"source", "manual"}, {"nameAr", "مسجد الحي"}};
+        const auto dashboards = [&] {
+            QVector<QJsonObject> out;
+            for (const QJsonObject& m : p.phone->inbox)
+                if (m.value(QStringLiteral("type")) == QLatin1String("state.dashboard")) out.append(m.value(QStringLiteral("payload")).toObject().value(QStringLiteral("dashboard")).toObject());
+            return out;
+        };
+        const auto cityOf = [](const QJsonObject& d) { return d.value(QStringLiteral("location")).toObject().value(QStringLiteral("cityId")); };
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        p.phone->inbox.clear();
+        // No w->advance() here: the clock stays where it is, so no dashboard can come from the time of day; the burst of 2 of setCoords' bucket covers both asks.
+
+        QCOMPARE(codeOf(p.phone->ask(QStringLiteral("location.setCoords"), point)), QStringLiteral("busy"));   // the list is still being read
+        QCOMPARE(dashboards().size(), 0);                                                                     // and no dashboard has come
+
+        cities.isReady = true;                  // the read ended between the command and its retry ...
+        w->server().refreshDashboard();         // ... and the app (PhoneRemote's setOnReady) asks the server to push the dashboard
+        QVERIFY(QTest::qWaitFor([&] { return dashboards().size() == 1; }, 5000));
+        QCOMPARE(cityOf(dashboards().first()).toInt(), 777);
+        w->server().refreshDashboard();         // asking again, or loading again, with nothing changed: nothing is sent
+        QTest::qWait(150);
+        QCOMPARE(dashboards().size(), 1);
+
+        QCOMPARE(outcome(p.phone->ask(QStringLiteral("location.setCoords"), point)), QStringLiteral("wall_confirm"));
+        cities.cityId = 778;                    // between the ack and the decision: another dashboard (the list's answer changed)
+        w->server().refreshDashboard();
+        QVERIFY(QTest::qWaitFor([&] { return dashboards().size() == 2; }, 5000));
+        QCOMPARE(cityOf(dashboards().last()).toInt(), 778);
+        QVERIFY(p.phone->received(QStringLiteral("location.decided")) == 0);   // still waiting for the wall
+
+        const auto view = w->server().locationProposal();
+        QVERIFY(view);
+        const auto kept = w->server().confirmLocationProposal(view->id);
+        QVERIFY(kept.ok() && kept.value());
+        QVERIFY(QTest::qWaitFor([&] { return p.phone->received(QStringLiteral("location.decided")) == 1 && dashboards().size() == 3; }, 5000));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("confirmed"));
+        // the order on the wire: the dashboards of the list come before, the one the decision caused comes after the outcome (S14)
+        const QStringList types = p.phone->types();
+        const int ack = types.indexOf(QStringLiteral("ack")), decided = types.indexOf(QStringLiteral("location.decided"));
+        QVERIFY(ack >= 0 && decided > ack);
+        QCOMPARE(types.mid(ack), (QStringList{QStringLiteral("ack"), QStringLiteral("state.dashboard"), QStringLiteral("location.decided"), QStringLiteral("state.dashboard")}));
+        QCOMPARE(dashboards().last().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), before.location.lat + 0.01);
+        QVERIFY(p.phone->schemaErrors.isEmpty());
+        OK_OUTGOING(w);
+    }
+
+    /// The list becoming ready pushes a dashboard only when the wall's place really is a city (location.cityId changes from null to its id): for a place that is
+    /// no city the dashboard is the same and nothing is sent (the fingerprint in AppState::dashboardChanged).
+    void theListBecomingReadyPushesNothingWhenTheWallIsNoCity() {
+        LateCities cities;
+        cities.exact = false;
+        Wall w(RemoteLimits(), nullptr, &cities);
+        const Paired p = pair(w);
+        p.phone->inbox.clear();
+        cities.isReady = true;
+        w->server().refreshDashboard();
+        QTest::qWait(200);
+        QCOMPARE(p.phone->received(QStringLiteral("state.dashboard")), 0);
+        cities.exact = true;   // the same list, now at the wall's own point: that is a change
+        w->server().refreshDashboard();
+        QVERIFY(QTest::qWaitFor([&] { return p.phone->received(QStringLiteral("state.dashboard")) == 1; }, 5000));
+        QCOMPARE(p.phone->waitFor(QStringLiteral("state.dashboard")).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("cityId")].toInt(), 777);
+    }
+
     /// Phase 7 rulings 193 and 200-202 (README 4.4): typed coordinates wait for a key press at the wall; the phone hears "wall_confirm" and
     /// then the outcome; a newer one replaces it; a decline or expiry quiets that device (and only it) for 60 s.
     void coordinatesWaitForTheWall() {
@@ -586,7 +762,23 @@ private slots:
         QCOMPARE(p.phone->waitFor(QStringLiteral("location.decided")).value(QStringLiteral("outcome")).toString(), QStringLiteral("confirmed"));
         QCOMPARE(p.phone->waitFor(QStringLiteral("state.dashboard")).value(QStringLiteral("dashboard"))[QStringLiteral("location")][QStringLiteral("lat")].toDouble(),
                  before.location.lat + 0.01);
-        QCOMPARE(p.phone->types().first(), QStringLiteral("location.decided"));
+        // README 4.4 promises nothing about what else arrives between the ack and location.decided: a dashboard pushed earlier (the clock moved 30 s a
+        // moment ago) may still be on its way and is read here. The server's own order is kept (S14): nothing but dashboards before the outcome, and the
+        // dashboard the key press caused (the new place) after it.
+        const QStringList seen = p.phone->types();
+        const int decidedAt = seen.indexOf(QStringLiteral("location.decided"));
+        QVERIFY(decidedAt >= 0);
+        for (int i = 0; i < decidedAt; ++i) QCOMPARE(seen.at(i), QStringLiteral("state.dashboard"));
+        int newPlaceAt = -1;
+        for (int i = 0; i < p.phone->inbox.size(); ++i) {
+            const QJsonObject& m = p.phone->inbox.at(i);
+            if (m.value(QStringLiteral("type")) == QLatin1String("state.dashboard") &&
+                qFuzzyCompare(m.value(QStringLiteral("payload")).toObject().value(QStringLiteral("dashboard")).toObject().value(QStringLiteral("location")).toObject().value(QStringLiteral("lat")).toDouble(), before.location.lat + 0.01)) {
+                newPlaceAt = i;
+                break;
+            }
+        }
+        QVERIFY2(newPlaceAt > decidedAt, "the dashboard that the key press caused must come after the outcome");
         const auto again = w->server().confirmLocationProposal(view->id);   // a second press after it ended changes nothing
         QVERIFY(again.ok() && !again.value());
 

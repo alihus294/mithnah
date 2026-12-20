@@ -97,6 +97,9 @@ export class MockWall {
     this.httpRequests = [];          // {method, url}
     this.timeProposals = [];
     this.suppressTime = false;
+    // Test switch (rulings 301, 305): every close loses its close frame on the way, as when the wall's kernel reset the connection. What
+    // was sent before it (session.closing, the refusal) still arrives; then the TCP connection ends and the page sees 1006, wasClean false.
+    this.dropCloseFrame = false;
     this.decks = buildDecks();
     this.location = { nameAr: 'القطيف', lat: 26.5196, lng: 50.0115, cityId: 109435 };
     this.pendingLoc = null;                // the location.setCoords prompt waiting at the wall (one at most)
@@ -192,11 +195,12 @@ export class MockWall {
     this.pendingLoc = null;
     if (outcome === 'confirmed') {
       this.location = { nameAr: pend.point.nameAr || 'موقع مخصص', lat: pend.point.lat, lng: pend.point.lng, cityId: null };
-      this._commit('dashboard');
     } else if (outcome === 'declined' || outcome === 'expired') {
       this.locSuppressUntil.set(pend.deviceId, Date.now() + 60000);
     }
+    // the outcome first, then the dashboard it caused, as the real wall does (remote_server.cpp confirmLocationProposal holds the pushes; README 4.4 items 3 and 8, S14)
     this._decided(pend.deviceId, outcome, outcome === 'failed' ? 'internal' : undefined);
+    if (outcome === 'confirmed') this._commit('dashboard');
     return true;
   }
   /** Ends the quiet period of every device (a test then asks again without waiting 60 s). */
@@ -277,11 +281,23 @@ export class MockWall {
     if (c.closing) return;
     c.closing = true;
     clearTimeout(c.timer);
-    try { c.ws.close(code); } catch { /* ignore */ }
+    if (this.dropCloseFrame) {
+      // end() sends what is queued (session.closing, the error), then a FIN; no close frame. The terminate() below is the backstop.
+      try { c.ws._socket.end(); } catch { /* ignore */ }
+    } else {
+      try { c.ws.close(code); } catch { /* ignore */ }
+    }
     setTimeout(() => { try { c.ws.terminate(); } catch { /* ignore */ } }, 1000).unref();
   }
 
   _send(c, type, payload, re) {
+    // test hook `delayNext = { type, ms }`: the next frame of that type is sent that late, once (a slow wall; the person has asked for something else meanwhile)
+    if (this.delayNext && this.delayNext.type === type) {
+      const d = this.delayNext.ms;
+      this.delayNext = null;
+      setTimeout(() => this._send(c, type, payload, re), d);
+      return;
+    }
     if (c.closing && type !== 'session.closing' && type !== 'error') return;
     const msg = { v: 1, type, id: `s${++this._seq}`, payload };
     if (re) msg.re = re;
@@ -290,6 +306,30 @@ export class MockWall {
   }
 
   _error(c, re, code, messageAr, extra = {}) { this._send(c, 'error', { code, messageAr, ...extra }, re); }
+
+  /**
+   * Test hook: while `this.cityBusy.left` > 0 the three city commands answer `busy`, as the wall does while it reads its city list in the
+   * background (plan 3 of 1.0.2). `cityBusy = { left, retryAfterSec, reason, delayMs }`: retryAfterSec undefined sends none, reason undefined none,
+   * delayMs answers the next busy that long after its command, once (a late busy for a request the page has already replaced); offSchema sends retryAfterSec unvalidated.
+   * Counts every busy answer in `cityBusySent`. Returns true when it answered.
+   */
+  _cityListBusy(c, m) {
+    const b = this.cityBusy;
+    if (!b || b.left <= 0) return false;
+    b.left--;
+    this.cityBusySent = (this.cityBusySent || 0) + 1;
+    const extra = {};
+    if (b.retryAfterSec !== undefined) extra.retryAfterSec = b.retryAfterSec;
+    if (b.reason !== undefined) extra.reason = b.reason;
+    const answer = () => {
+      if (!b.offSchema) return this._error(c, m.id, 'busy', 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', extra);
+      // offSchema: a retryAfterSec the schema forbids (0, a string, a fraction), sent as it is: the page's own clamp is under test, not the wall's
+      const msg = { v: 1, type: 'error', id: `s${++this._seq}`, payload: { code: 'busy', messageAr: 'الشاشة مشغولة الآن. أعد المحاولة بعد قليل.', ...extra }, re: m.id };
+      try { c.ws.send(JSON.stringify(msg)); } catch { /* ignore */ }
+    };
+    if (b.delayMs) { const d = b.delayMs; delete b.delayMs; setTimeout(answer, d); } else answer();   // only the first busy is late
+    return true;
+  }
 
   _failure(ip) {
     const f = this.ipFailures.get(ip) || { n: 0, until: 0 };
@@ -554,11 +594,13 @@ export class MockWall {
         T._apply(c, m, 'dashboard', () => { T.hijri = { ...T.hijri, correction: p.delta }; });
       },
       'location.searchCities'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const q = fold(p.query);
         const items = CITIES.filter((x) => fold(x.nameAr).includes(q) || x.nameEn.toLowerCase().includes(p.query.toLowerCase())).slice(0, p.limit);
         T._send(c, 'location.cities', { items }, m.id);
       },
       'location.setCity'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const city = CITIES.find((x) => x.cityId === p.cityId);
         if (!city) return T._error(c, m.id, 'not_found', 'المدينة غير موجودة');
         const km = distanceKm(T.location, city);
@@ -566,6 +608,7 @@ export class MockWall {
         T._apply(c, m, 'dashboard', () => { T.location = { nameAr: city.nameAr, lat: city.lat, lng: city.lng, cityId: city.cityId }; });
       },
       'location.setCoords'(c, m, p) {
+        if (T._cityListBusy(c, m)) return;
         const km = distanceKm(T.location, p);
         if (km > 50 && !p.confirmFar) return T._error(c, m.id, 'confirm_required', `الموقع الجديد يبعد ${arDigits(Math.round(km))} كم — هل أنت متأكد؟`, { distanceKm: Math.round(km * 10) / 10 });
         // never saved by the phone alone: the wall asks first (README 4.4)

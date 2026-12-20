@@ -23,6 +23,13 @@ try:
     import yaml
 except ImportError:
     yaml = None
+UNDER_CI = bool(os.environ.get("CI"))          # GitHub Actions sets CI=true: there a missing tool fails these tests instead of skipping them
+
+
+class ToolsUnderCI(unittest.TestCase):
+    @unittest.skipUnless(UNDER_CI, "only under CI")
+    def test_the_tools_these_tests_need_are_there(self):
+        self.assertIsNotNone(yaml, "PyYAML is missing under CI: the release.yml tests of this file would not run")
 
 
 def rel(tag, assets=(), draft=False, pre=False):
@@ -389,27 +396,15 @@ class MarkerFilter(unittest.TestCase):
         self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.0-ok", 10)], [run_obj(10)], names=two), (1, 0))
         self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-ok", 10)], [run_obj(10)]), (0, 0))          # previous of v1.0.2: no legacy name
 
-    def test_legacy_marker_counts_only_for_previous(self):
-        # Q5c: the old rehearsal-v1.0.1-ok counts only for the literal tag v1.0.1 and only in the previous job (three listings there)
+    def test_the_one_job_marker_name_counts_for_no_release(self):
+        # rehearsal-<tag>-ok (no base) was the one-job workflow's name; its one exception, v1.0.1, ended when v1.0.2 was published (rulings 415, 419, 530)
+        for tag, base, n in (("v1.0.1", "v1.0.0", 2), ("v1.0.2", "v1.0.1", 2), ("v1.0.10", "v1.0.1", 2), ("V1.0.1", "v1.0.0", 0)):
+            for job in ("previous", "two-back"):
+                names = rh.marker_names(tag, base, job)
+                self.assertEqual(len(names), n, (tag, job))
+                self.assertNotIn("rehearsal-%s-ok" % tag, [x[0] for x in names])
         prev = rh.marker_names("v1.0.1", "v1.0.0", "previous")
-        self.assertEqual(prev, [("rehearsal-v1.0.1-from-v1.0.0-ok", "ok"), ("rehearsal-v1.0.1-from-v1.0.0-failed", "failed"), ("rehearsal-v1.0.1-ok", "ok")])
-        legacy = pages([artifact(1, "rehearsal-v1.0.1-ok", 10)])
-        self.log = []
-        self.assertEqual(rh.count_markers([pages([]), pages([]), legacy], {10: run_obj(10)}, REPO_JSON, WF_JSON, prev, NOW, log=self.log.append), (1, 0))
-        self.assertEqual(rh.count_markers([pages([]), pages([]), legacy], {10: run_obj(10, event="pull_request")}, REPO_JSON, WF_JSON, prev, NOW,
-                                          log=self.log.append), (0, 0))             # every trust rule of ruling 276 still applies to it
-        with self.assertRaises(ValueError):                                         # the previous job of v1.0.1 must look up all three names
-            rh.count_markers([pages([]), legacy], {10: run_obj(10)}, REPO_JSON, WF_JSON, prev, NOW, log=self.log.append)
-        self.assertNotIn(("rehearsal-v1.0.1-failed", "failed"), prev)               # only the -ok name, as the ruling names it
-        two = rh.marker_names("v1.0.1", "v0.9.0", "two-back")
-        self.assertEqual(len(two), 2)
-        self.assertEqual(rh.count_markers([legacy, pages([])], {10: run_obj(10)}, REPO_JSON, WF_JSON, two, NOW, log=self.log.append), (0, 0))
-        for tag, base, n in (("v1.0.2", "v1.0.1", 2), ("v1.0.10", "v1.0.1", 2), ("v1.0.0", "v0.9.0", 2), ("V1.0.1", "v1.0.0", 0), ("v1.0.01", "v1.0.0", 2)):
-            self.assertEqual(len(rh.marker_names(tag, base, "previous")), n, tag)
-        self.assertEqual(rh.LEGACY_MARKER_TAG, "v1.0.1")
-        with open(os.path.join(CI, "rehearsal.py"), encoding="utf-8") as f:
-            src = f.read()
-        self.assertRegex(src, r"(?s)LEGACY_MARKER_TAG = \"v1\.0\.1\".{0,40}#.{0,300}deleted in the first commit after v1\.0\.2 is published")
+        self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.1-ok", 10)], [run_obj(10)], names=prev), (0, 0))
 
     def test_a_trusted_marker_counts(self):
         self.assertEqual(self.count([artifact(1, "rehearsal-v1.0.2-from-v1.0.1-ok", 10)], [run_obj(10)]), (1, 0))
@@ -572,7 +567,7 @@ class MarkerFilter(unittest.TestCase):
                 with contextlib.redirect_stdout(buf):
                     self.assertEqual(rh.main(["marker-names", "--releases", rels, "--latest", latest, "--base", base]), 0)
                 return buf.getvalue()
-            self.assertEqual(names("v1.0.1", "previous").split(), ["rehearsal-v1.0.1-from-v1.0.0-ok", "rehearsal-v1.0.1-from-v1.0.0-failed", "rehearsal-v1.0.1-ok"])
+            self.assertEqual(names("v1.0.1", "previous").split(), ["rehearsal-v1.0.1-from-v1.0.0-ok", "rehearsal-v1.0.1-from-v1.0.0-failed"])
             self.assertEqual(names("v1.0.1", "two-back"), "")                              # no release two back: nothing is looked up
             self.assertEqual(names("", "previous"), "")
             self.assertEqual(names("v1.0.0", "previous"), "")
@@ -1240,7 +1235,7 @@ class Seed(unittest.TestCase):
                 self.assertEqual(f.read(), rh.sha(os.path.join(data, "config.json")))
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class Workflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1462,7 +1457,7 @@ def gh_value(text, ctx):
     return eval(_gh_py(m.group(1), ctx, fns=True), {"__builtins__": {}}, {"fromJSON": json.loads})
 
 
-@unittest.skipIf(yaml is None, "PyYAML is not installed")
+@unittest.skipIf(yaml is None and not UNDER_CI, "PyYAML is not installed (under CI this fails instead)")
 class Nights(unittest.TestCase):
     """Nights in a row, through the real pieces: the marker filter, plan(), finish's outcome and rehearsal.yml's own upload conditions and names."""
 
@@ -1539,15 +1534,13 @@ class Nights(unittest.TestCase):
         for base in rh.BASES:                                                          # next night: each job sees its own marker
             self.assertEqual(self.night(NOW + D, IN_TIME, rels, base=base, tag="v1.0.2")[0]["action"], "neutral", base)
 
-    def test_the_legacy_marker_stops_the_previous_job_of_v1_0_1_only(self):
+    def test_the_one_job_marker_stops_no_job(self):
         rels = [stamped(full("v1.0.1", "v1.0.0"), (NOW - 2 * H).strftime("%Y-%m-%dT%H:%M:%SZ")), full("v1.0.0"), full("v0.9.0")]
         self.artifacts.append(artifact(1, "rehearsal-v1.0.1-ok", 4000))                # written by the one-job workflow before Plan 5
         self.runs[4000] = run_obj(4000)
-        p, colour, up = self.night(NOW, IN_TIME, rels, base="previous")
-        self.assertEqual((p["action"], up), ("neutral", []))
-        self.assertIn("already rehearsed (ok)", p["reason"])
-        p, colour, up = self.night(NOW, IN_TIME, rels, base="two-back")
-        self.assertEqual((p["action"], up), ("rehearse", ["rehearsal-v1.0.1-from-v0.9.0-ok"]))
+        for base, marker in (("previous", "rehearsal-v1.0.1-from-v1.0.0-ok"), ("two-back", "rehearsal-v1.0.1-from-v0.9.0-ok")):
+            p, _colour, up = self.night(NOW, IN_TIME, rels, base=base)
+            self.assertEqual((p["action"], up), ("rehearse", [marker]))
 
 
 if __name__ == "__main__":

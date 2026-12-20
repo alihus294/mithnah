@@ -173,7 +173,7 @@ Steps 4, 5, 6 (`unknown_type` only) and 8 count toward the S12 bad-message abuse
 
 For `auth.pair`, "succeeds its secret check" means the token or code compared equal; the secrets are consumed only after room is made. The pairing device is new, so it never triggers rule 1.
 
-Close codes: 1000 normal; 1001 server shutdown (after `session.closing {reason:"server_shutdown"}`); 1003 binary frame; 1009 message too large; **4400** malformed message before auth, or bad-message abuse after auth; **4401** auth required, failed or timed out, or pre-auth rate-limited; **4403** token revoked or forgotten; **4409** replaced by a newer connection of the same device, or evicted for a new device (`session.closing` says which); **4429** rate-limit abuse; **4503** connection capacity full (`server_full`). The phone page MUST NOT auto-reconnect after 4401 or 4403; it shows the pairing screen instead (0c showed the "no retry loop" pattern). After 4503 it MAY retry once `retryAfterSec` has passed, with backoff. After 4409 it MUST NOT reconnect by itself (that would evict the newer connection in turn); it shows a "reconnect" button.
+Close codes (the server sends no other; no server path sends 1000): 1001 server shutdown (after `session.closing {reason:"server_shutdown"}`); 1002 protocol error, 1007 bad UTF-8 and 1009 message too large (sent by QWebSocket itself on a frame it refuses); 1003 binary frame; **4400** malformed message before auth, or bad-message abuse after auth; **4401** auth required, failed or timed out, or pre-auth rate-limited; **4403** token revoked or forgotten; **4409** replaced by a newer connection of the same device, or evicted for a new device (`session.closing` says which); **4429** rate-limit abuse; **4503** connection capacity full (`server_full`). The phone page MUST NOT auto-reconnect after 4401 or 4403; it shows the pairing screen instead (0c showed the "no retry loop" pattern). After 4503 it MAY retry once `retryAfterSec` has passed, with backoff. After 4409 it MUST NOT reconnect by itself (that would evict the newer connection in turn); it shows a "reconnect" button.
 
 ### 3.4 Auth rate limits (decision 8 [D]; numbers [P])
 
@@ -212,7 +212,7 @@ Close codes: 1000 normal; 1001 server shutdown (after `session.closing {reason:"
 
 `ifRev` (optional on navigation and tracker steps): if the command's topic (slideshow or tracker) changed after revision `ifRev` (its last change has a `rev` greater than `ifRev`), the command is not executed and the reply is `conflict` with `currentRev` (the `rev` of that topic's last change). This replaces the old 409 path. A phone that acts on a stale screen, for example CLOSE after someone else opened a new deck, gets the fresh state instead of a surprise.
 
-Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding; an update armed or the app exiting, with `reason: "restarting"`), every mutating command gets `busy`.
+Commands that need state: slideshow navigation, blank and close with no open deck get `no_deck`. Tracker steps while the tracker is closed get `tracker_closed`. While the wall is in a state where remote changes must wait (onboarding; an update armed or the app exiting, with `reason: "restarting"`), every mutating command gets `busy`. The three city commands (`location.searchCities`, `location.setCity`, `location.setCoords`) also get `busy` with `retryAfterSec: 2` while the city list is still being read in the background (the wall's thread never reads it); if that read failed they get `internal`.
 
 ### 4.2 Wall to phone (`$defs/ServerType`)
 
@@ -261,6 +261,7 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 5. **At most one pending.** A newer `location.setCoords`, from any device, replaces it: the earlier device gets `location.decided {outcome:"replaced"}`. A replacement, from the same device or another, keeps the first point's 60 s: while a chain of proposals is pending the 60 s never restarts, so re-sending (by one phone or several taking turns) never keeps the prompt up longer. When such a chain expires, every device that proposed in it is quiet for 60 s (item 6), not only the last one. If the wall cannot show the question at all (another prompt holds its place), the device gets `location.decided {outcome:"failed", code:"busy"}` at once.
 6. **No nagging (ruling 202):** for **60 s** after a decline or an expiry (for an expiry: every device of the chain, item 5), that device's next `location.setCoords` is answered `ack {outcome:"suppressed"}`; nothing is shown or saved. Other devices are not affected.
 7. While the prompt is up the wall does not close it or anything under it for idle time, and it does not restart for an update (phase 7 ruling 146). A device removed at the wall takes its pending prompt with it; a server stop ends it without a reply (the phones get `session.closing`).
+8. **Nothing is promised about what arrives between the `ack` and `location.decided`** except the order of S14: a `state.dashboard` may arrive at any moment, between those two included (a clock or prayer change, the offline city list becoming ready so that `location.cityId` is no longer null, a change from the wall), and a client must read on to `location.decided`. The dashboard that the decision itself caused (item 3) comes after `location.decided`.
 
 `location.setCity` is not asked at the wall: a city is chosen by its name already.
 
@@ -309,7 +310,7 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | `tracker_closed` | Tracker step while the tracker is closed | Stays |
 | `conflict` | `ifRev` stale, or `forMonth` is not the current month; `currentRev` set. `reason: "hijri_month_edge"` when an active correction moved the shown day into the neighbouring month and the phone sent that month: `messageAr` then says the correction is changed at the wall's own settings that day (ruling 117) | Stays |
 | `confirm_required` | Location move over 50 km without `confirmFar`; `distanceKm` set | Stays |
-| `busy` | Wall cannot take remote changes now (onboarding; an update armed or the app exiting: `reason: "restarting"`, `messageAr` "the screen is restarting, try again in a minute", ruling 142), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth) | After auth: stays. Pre-auth: close 4401 |
+| `busy` | Wall cannot take remote changes now (onboarding; an update armed or the app exiting: `reason: "restarting"`, `messageAr` "the screen is restarting, try again in a minute", ruling 142), or its settings file is locked by another program or not loaded yet (nothing was changed; the save waits at most 250 ms), or its device store cannot be read or written (pre-auth), or the city list is still loading (`location.searchCities`, `location.setCity` and `location.setCoords` only: the wall reads it in the background once a phone is on its way; `retryAfterSec: 2`, nothing was changed, ask again; the phone page asks again by itself for this answer only, up to 5 sends, never for a `busy` with a `reason` or without `retryAfterSec`) | After auth: stays. Pre-auth: close 4401 |
 | `time_too_early` | `time.sync` with a phone clock earlier than the app's build date (4.3) | Stays |
 | `server_full` | No room for another authenticated connection and no idle one to evict (3.3); `retryAfterSec` set. Nothing was consumed | Close 4503 |
 | `internal` | Server fault; details only in the wall log with a support code | Stays |
@@ -344,8 +345,8 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 
 | Item | Limit | Source |
 |---|---|---|
-| Pre-auth connections (head pending or `WS_PREAUTH`) per source IP | 4. A 5th from that IP is refused at once; other IPs' connections are never evicted for it | [D] rule, [P] number |
-| Pre-auth connections total | 16. Beyond that, evict the oldest pre-auth connection **of the IP holding the most**, so one LAN host cannot starve the others (fixes the 0c starvation note) | [0c] number, [P] policy |
+| Pre-auth connections (head pending or `WS_PREAUTH`) per source IP | 4. A 5th from that IP is refused at once; other IPs' connections are never evicted for it. Connections in their close handshake (below) are not counted | [D] rule, [P] number |
+| Pre-auth connections total | 16. Beyond that, one is evicted by the **eviction rule** below, so one LAN host cannot starve the others (fixes the 0c starvation note). Connections in their close handshake are not counted | [0c] number, [P] policy |
 | Authenticated connections total | 8. A 9th evicts the oldest idle connection of the device holding the most; if that device has none idle, the newcomer gets `server_full` and close 4503 (3.3) | [0c] number, [R12] rule |
 | Authenticated connections per device | 2 (section 3.3) | [P] |
 | Idle (for eviction) | No client message for 60 s; pings and pongs do not count | [P] |
@@ -354,7 +355,11 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | `location.setCoords` wall confirmation | Prompt times out after 60 s; that device's coordinates answered `suppressed` for 60 s after a decline or expiry | phase 7 rulings 193, 202 |
 | Auth timeout | 5 s | [0c] |
 | Ping | every 15 s; dropped after two intervals without any frame or pong | [0c] |
+| Close handshake (linger) | The server writes its close frame itself, then reads and skips what the phone still sends until the phone's close frame or EOF, and only then closes TCP, with nothing unread, so with a FIN, not a reset (rulings 301, 314, 412). At most 2 s; then it drains once more and aborts. A closing connection holds no pre-auth or authenticated place | [P] number, ruling 412 |
+| Closing connections total | 16 at once (as many as pre-auth connections: at most 16 read buffers of 64 KiB and 16 sockets). Beyond that, one is aborted by the **eviction rule** below, so a host that provokes closes evicts its own, not a revoked phone's close handshake | rulings 412, 452 |
 | Outbound queue per connection | 512 KiB of `bytesToWrite()` (S6), at least four worst-case messages | [D] rule, [P] number |
+
+**Eviction rule** (pre-auth and closing connections alike; ruling 452): when one of these totals is exceeded, the server aborts the **oldest** connection of that kind **of the source IP holding the most** of them. Between IPs holding as many, the one whose oldest connection is older loses it. "Oldest" is the order of acceptance for pre-auth connections and the order of entering the close handshake for closing ones.
 
 ## 8. Server requirements (decision 8 [D], normative for Phase 5)
 

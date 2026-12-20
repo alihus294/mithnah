@@ -51,7 +51,10 @@ logo copy and the exports of the settings screen (all need the operator).
   correction month is the month of the current Hijri day (after maghrib: the next one's) BEFORE the correction. On the one day at a
   month's edge where an active correction moves the shown day into the neighbouring month, the phone sends that month and gets `conflict`.
 - The dashboard is rebuilt when the wall's dates, prayers, names or look change, not every minute. `location.cityId` stays null until the
-  city list is loaded, and that happens when a phone first searches or sets a place (`city_table.h`).
+  city list is loaded, and that happens on a background thread once a phone is on its way (pairing opened, a phone paired, or a paired one
+  sends a command) or when a city command asks for it; until it is ready those commands answer `busy` with `retryAfterSec: 2` (`city_table.h`).
+  The worker logs one line when a read succeeds (at WARNING, because the app log keeps warnings and above only), for support and for the weak-PC acceptance: `event=city.list result=ready ms=<wall clock of the read>
+  cpu_ms=<its CPU time, -1 when unknown>` (on Windows the CPU time ticks at 15.6 ms). A failed read logs `city list: <code>` as before.
 - Changes from a phone are answered `busy` while the first-run screen is open (`PhoneRemote::acceptsRemoteChanges`).
 - No network: the server listens on 127.0.0.1 only, no toast, no log line, no file. A taken port: ten are tried; if none works one line is
   logged, the pairing screen says "stopped", and it is tried again every 8 s.
@@ -91,8 +94,9 @@ logo copy and the exports of the settings screen (all need the operator).
 - No exit 75 or 76 while anything is open at the wall: an overlay or dialog of any kind, the slideshow, a USB question, the consent
   prompt (ruling 141). The arming waits for the next quiet moment of the same window.
 - Panels close after 10 minutes without input, the slideshow and the tracker after 3 hours (ruling 146, `shell::OverlayManager`), so a
-  panel left open does not hold off the night's restart for good. The integration's idle blocker stops every idle close while a USB
-  question or the consent prompt is open. A phone command that moves the open slideshow or marks the tracker (next, prev, first, last, goto,
+  panel left open does not hold off the night's restart for good. The integration's idle blocker stops every idle close while the consent
+  prompt or the place confirmation (rulings 193, 202) is open. A USB question does not block (rulings 373, 374 amend 146 for it): it has an
+  idle time of its own, 5 minutes, and closes as "no". A phone command that moves the open slideshow or marks the tracker (next, prev, first, last, goto,
   blank; tracker next, prev, reset, setRakahs; carried out, and only while that screen is the top overlay) calls `noteActivity()`, so a lecture driven from the phone is not cut; no other phone command does, so a phone never keeps a
   forgotten panel open (the custom-content editor with unsaved text blocks its own close).
 
@@ -129,9 +133,18 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
 ## USB (decision 1; rulings 76, 132)
 
 - `usb_watch.h` looks at the removable drives every 3 s from the first features-ready (also on a wall that is not healthy); a new drive is read once, on a worker. Nothing is ever written to a drive.
-- `mithnah-reset-pin.txt` in a drive's root, when a PIN is set or the secrets store cannot be read: the wall asks (`usb_prompt.h`, Enter yes,
-  Esc no), then `security::UsbPinReset::run`. That is its only caller; a phone cannot open, see or answer the question.
-- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other.
+- `mithnah-reset-pin.txt` in a drive's root, when a PIN is set or the secrets store cannot be read: the wall asks (`usb_prompt.h`: Enter
+  or the large «نعم» button yes, Esc or the «لا» button no, the keys named in Arabic under the buttons), then `security::UsbPinReset::run`.
+  That is its only caller; a phone cannot open, see or answer the question.
+- After 5 minutes with no key and no mouse input the question answers "no", once, and closes (rulings 373, 374; the overlay manager's idle
+  close, each queued question counting from its own opening). The card says so. It never answers "yes" by itself; the same stick asks again
+  at the next start or when it is put in again.
+- Enter answers on its release, after a fresh press at least 1 s after the card appeared; auto-repeat never answers, so a held Enter does
+  not answer the next queued question (ruling 435). Esc is immediate.
+- A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
+  prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
+  screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 
 ## Notes for others
 
