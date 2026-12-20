@@ -577,6 +577,20 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
     }
 
+    /// UX-D11: the damaged-file hints say «تثبيت» (G08; «تنصيب» is retired) and what the reinstall keeps, the way the operators page says it, and no hint says
+    /// «تنصيب». On the old catalogue: «أعد تنصيب التطبيق» in every one of them.
+    void theDamagedFileHintsSayHowToReinstallAndWhatIsKept() {
+        for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("تنصيب")), e.code.c_str());
+        for (const char* code : {"zone.read_failed", "zone.no_footer", "hijri.table_corrupt", "events.json_invalid", "autocontent.json_invalid", "legacy_import.city_table",
+                                 "content.pack_bad_header", "content.library_bad_data", "content.tasbih_bad"}) {
+            const QString hint = errors::describe(code).hint;
+            QVERIFY2(hint.contains(QStringLiteral("أعد تثبيت التطبيق بملف التثبيت نفسه")), code);
+            QVERIFY2(hint.contains(QStringLiteral("إعداداتك لا تُمحى")), code);
+        }
+        for (const char* code : {"content.pack_bad_deck", "content.deck_bad_json", "content.deck_bad_shape"})
+            QVERIFY2(errors::describe(code).hint.contains(QStringLiteral("أعد تثبيت التطبيق بملف التثبيت نفسه")), code);
+    }
+
     void noHintNamesTheInstaller() {
         QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
         for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("من ثبّت")), e.code.c_str());

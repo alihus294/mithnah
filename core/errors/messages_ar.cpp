@@ -22,7 +22,7 @@ std::vector<Entry> buildEntries() {
 
     // Shared hints.
     const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.");
-    const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تنصيب التطبيق، ولو ظلّت المشكلة تواصل مع الدعم وأعطهم رمز الدعم.");
+    const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بملف التثبيت نفسه، وإعداداتك لا تُمحى. ولو ظلّت المشكلة تواصل مع الدعم وأعطهم رمز الدعم.");   // UX-D11: «تثبيت» (G08), the way the operators page says it, and what is kept
 
     // ---- 1xxx storage (core/storage) ----
     add("storage.not_found", 1001, QStringLiteral("تعذّر العثور على ملف أو مجلد بيانات التطبيق"), contactSupport);
@@ -259,11 +259,11 @@ std::vector<Entry> buildEntries() {
     add("content.pack_not_found", 8206, QStringLiteral("هذا الدعاء غير موجود في المكتبة"),
         QStringLiteral("اختر دعاءً آخر من المكتبة."));
     add("content.pack_bad_deck", 8207, QStringLiteral("نص هذا الدعاء تالف"),
-        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بملف التثبيت نفسه."));
     add("content.deck_bad_json", 8208, QStringLiteral("نص هذا الدعاء تالف"),
-        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بملف التثبيت نفسه."));
     add("content.deck_bad_shape", 8209, QStringLiteral("نص هذا الدعاء ناقص"),
-        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تنصيب التطبيق."));
+        QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بملف التثبيت نفسه."));
     add("content.library_not_found", 8210, QStringLiteral("هذا العنصر غير موجود في المكتبة"),
         QStringLiteral("ربما حُذف. حدّث القائمة وحاول مرة أخرى."));
     add("content.library_bad_data", 8211, QStringLiteral("بيانات ترتيب المكتبة تالفة"),
