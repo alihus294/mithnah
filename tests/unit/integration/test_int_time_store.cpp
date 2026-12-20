@@ -121,6 +121,7 @@ private slots:
             r.clock.advanceMs(20 * kMin);
             QCOMPARE(source.read().warnings, unsigned(kTimeWarningNone));
             QCOMPARE(source.read().utc.ms, kT0 + 20 * kMin);
+            QVERIFY(source.read().lostAtRestart);   // ruling 568: the file store says so too
         }
         r.clock.setUtc(common::plusMs(kBios, kMin));
         FileTimeStore store(r.df, kPath);
@@ -129,6 +130,7 @@ private slots:
         const TimeReading shown = source.read();
         QVERIFY2(shown.warnings & kTimeWarningBeforeBuild, qPrintable(QString::number(qlonglong(shown.utc.ms - kT0))));
         QCOMPARE(shown.correctionMs, std::int64_t(0));
+        QVERIFY(!shown.lostAtRestart);
         QVERIFY(!(shown.warnings & kTimeWarningCorrectionUnconfirmed));   // no question: the date before the build speaks for itself
         // the next flush saves the drop, and a start after that finds the same
         QVERIFY(store.flush().ok());
@@ -318,6 +320,7 @@ private slots:
             QCOMPARE(store.correctionMs(), std::int64_t(600000));   // in this run it holds
             r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
             QVERIFY(!store.confirmTime(0, common::UtcMs{kT0}, false).ok());   // refused: the mark stays with its correction
+            QVERIFY(store.perRun());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 7200000}).ok());
             QVERIFY(store.flush().ok());
             QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
