@@ -573,9 +573,12 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     shell::ToastSpec t;
     t.key = QStringLiteral("usb-update");
     t.title = strings::usbStagedTitle();
-    // R9: under an unset clock it goes at the next minute, unless another screen is open (the question that was just answered may still be closing)
+    // R9: under an unset clock it goes at the next minute, but only where an update can be installed and nothing holds the screen: no question that is
+    // open or comes next, no firewall prompt, no other screen (the question that was just answered may still be closing)
     const QStringList open = h->overlays().openIds();
-    const bool free = !h->state.slideshow().active() && std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
+    const bool free = launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && questions_.isEmpty() && !askingFirewall_ &&
+                      !h->state.slideshow().active() && !h->state.tracker().isOpen() &&
+                      std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
     t.hint = strings::usbStagedHint(free && updates_ && updates_->clockHold() == update::ClockHold::Unset);
     t.durationMs = 15000;
     h->toasts().post(t);

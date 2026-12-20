@@ -1318,16 +1318,18 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
     /// What the wall says then: the question leaves the judgement of prayer time to the person, and the toast says that the screen stops within a
-    /// minute; with the settings open under the question it does not, so the toast does not say it.
+    /// minute; where that is not so, the toast does not say it.
     /// Before the change: "in a quiet moment, away from the prayer times", which nobody can keep with this clock.
     void theQuestionUnderAnUnsetClock_data() {
-        QTest::addColumn<bool>("settingsOpen");
-        QTest::newRow("nothing else is open") << false;
-        QTest::newRow("over the settings") << true;
+        QTest::addColumn<QString>("hold");
+        QTest::newRow("nothing else is open") << QString();
+        QTest::newRow("over the settings") << QStringLiteral("settings");
+        QTest::newRow("another stick's question comes next") << QStringLiteral("question");
+        QTest::newRow("started without the launcher") << QStringLiteral("no launcher");
     }
     void theQuestionUnderAnUnsetClock() {
-        QFETCH(bool, settingsOpen);
-        QTemporaryDir data, stick, root;
+        QFETCH(QString, hold);
+        QTemporaryDir data, stick, other, root;
         seedConfig(data.path());
         putPackage(stick.path(), QStringLiteral("99.0.0"));
         Sticks s;
@@ -1336,13 +1338,25 @@ private slots:
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
-        if (settingsOpen) QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
-        sayYes(a, s, stick.path(), [&] {
-            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
-            QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
-        });
+        if (hold == QLatin1String("settings")) QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        if (hold == QLatin1String("no launcher")) a.launcher->present = false;
+        if (hold == QLatin1String("question")) {
+            QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            writeAll(other.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        }
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
+        QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
+        if (hold == QLatin1String("question")) {
+            *s.roots << other.path();
+            QTest::qWait(200);   // seen while the first question is open
+        }
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(!settingsOpen));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(hold.isEmpty()));
+        if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
         QVERIFY(strings::usbStagedHint(true) != strings::usbStagedHint(false));
     }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
