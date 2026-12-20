@@ -3280,11 +3280,11 @@ private slots:
             if (t.hint.isEmpty()) return Class::TitleOnly;
             return t.footer.isEmpty() ? Class::OnTheSpot : Class::Full;
         };
-        struct Row {
+        struct PlaceRow {
             QString place;
             Class expected, got;
         };
-        QVector<Row> rows;
+        QVector<PlaceRow> rows;
         const QString contact = QStringLiteral("0770 123 4567");
         // the PIN gate, the quit dialog (same function) and the pairing gate
         security::PinResult r;
@@ -3371,7 +3371,7 @@ private slots:
             rows.push_back({QStringLiteral("library editor: body over the limit"), Class::OnTheSpot, classOfText(over->statusLine())});
             delete over;
         }
-        for (const Row& row : rows) QVERIFY2(row.got == row.expected, qPrintable(row.place + QStringLiteral(": class ") + QString::number(static_cast<int>(row.got)) +
+        for (const PlaceRow& row : rows) QVERIFY2(row.got == row.expected, qPrintable(row.place + QStringLiteral(": class ") + QString::number(static_cast<int>(row.got)) +
                                                                                 QStringLiteral(", expected ") + QString::number(static_cast<int>(row.expected))));
         // the codes that are on the spot (catalogue entries) can never mean that the app is broken: no hint names the support or the installer, none is a damaged-file hint
         for (const char* code : {"security.pin_wrong", "security.pin_format", "security.pin_not_set", "geo.short_link", "geo.short_plus_code", "geo.out_of_range", "geo.too_long",
@@ -3422,7 +3422,7 @@ private slots:
                 panel->setMessage(said);
             }
             QVERIFY2(said.contains(errors::describe(unavailable ? security::kErrUnavailable : security::kErrPinWrong).hint), qPrintable(said));
-            if (unavailable) QVERIFY2(said.contains(f.cfg().config().supportContact), "the number written is on the screen (the wiring passes it)");
+            if (unavailable) QVERIFY2(said.contains(text::contactText(f.cfg().config().supportContact)), "the number written is on the screen, as the contact line writes it (the wiring passes it)");
             for (const char* textSize : {"normal", "large", "x-large"}) {
                 f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
                 for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
