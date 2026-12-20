@@ -61,6 +61,8 @@ public:
     /// The key table, for the help screen while settings are closed (the live map is a copy of it).
     static const shell::KeyMap& helpKeys();
     bool handleKey(QKeyEvent* event) override;
+    /// The main window becoming active again (the operator comes back from Windows' own dialog): the time tab reads again.
+    bool eventFilter(QObject* watched, QEvent* event) override;
     bool onAction(const QString& action) override;
     bool requestClose() override;
     void aboutToClose() override;
@@ -112,6 +114,7 @@ private:
     bool open_ = false;
     Tab tab_ = Tab::Basics;
     QString focusId_;
+    QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
     shell::KeyMap keys_;
     QTimer stepTimer_;

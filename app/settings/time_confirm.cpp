@@ -47,12 +47,20 @@ void TimeConfirmPanel::gone() {
 void TimeConfirmPanel::refresh() {
     if (answered_) return;
     const auto cur = backend_ ? backend_->current() : std::nullopt;
-    if (!cur || cur->id != info_.id) {
+    if (!cur) {
         gone();
         return;
     }
+    const bool replaced = cur->id != info_.id;
     info_ = *cur;
-    update();
+    if (replaced) {
+        // A newer proposal took the place of the one this panel shows (the server keeps one): the panel takes it over, back on the safe answer, and
+        // is not closed (closing it here let the first panel's closing hide the second proposal, which was then never seen).
+        applyFocused_ = false;
+        update();
+    } else {
+        update(computeLayout().card);   // the card only: the scrim behind it does not change
+    }
 }
 
 TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
@@ -62,9 +70,11 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
     t.now = str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall);
     if (!info_.ackOnly) {
         t.proposed = str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall);
-        // phone minus wall: a phone ahead of the wall means the wall is behind
-        if (info_.offsetMs != 0)
-            t.difference = str(info_.offsetMs > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(info_.offsetMs < 0 ? -info_.offsetMs : info_.offsetMs));
+        // From the two times on the screen, not from the offset at arrival: they run on and a Windows clock set meanwhile changes the real distance.
+        // The phone's time minus the wall's: a phone ahead of the wall means the wall is behind.
+        auto secondsOf = [](const common::CivilDateTime& c) { return common::daysFromCivil(c.date) * 86400 + c.hour * 3600 + c.minute * 60 + c.second; };
+        const std::int64_t diffMs = (secondsOf(info_.proposedWall) - secondsOf(info_.currentWall)) * 1000;
+        if (diffMs != 0) t.difference = str(diffMs > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(diffMs < 0 ? -diffMs : diffMs));
     }
     const std::int64_t seconds = (std::max<std::int64_t>(0, info_.expiresInMs) + 999) / 1000;
     t.left = seconds > 0 ? str(Str::TimeLeft).arg(countedUnit(Unit::Second, seconds)) : str(Str::TimeLeftNow);
@@ -75,8 +85,17 @@ common::Status TimeConfirmPanel::apply() {
     if (answered_ || !backend_) return common::Status::failure("time.no_pending_proposal", "panel without proposal");
     answered_ = true;
     const common::Status s = backend_->confirm(info_.id);
+    // The proposal is over when it was applied or when core says it is gone (expired, replaced, nothing pending: ruling 597). A failed save leaves it
+    // pending ("the proposal stays pending"), so the panel stays too, on «لا», and the operator may try again or decline.
+    const std::string code = s.ok() ? std::string() : s.error().code;
+    const bool over = s.ok() || code == "time.proposal_expired" || code == "time.proposal_mismatch" || code == "time.no_pending_proposal";
+    if (!over) {
+        answered_ = false;
+        applyFocused_ = false;
+    }
     if (onApplied) onApplied(s);
-    emit closeRequested();
+    if (over) emit closeRequested();
+    else update();
     return s;
 }
 

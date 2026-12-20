@@ -215,7 +215,7 @@ const Entry kTable[] = {
     {Str::TimeAckText, "صاحب الجوال «%1» يقول إن وقت الشاشة صحيح. أتوافق؟"},
     {Str::TimeAckApply, "نعم، الوقت صحيح"},
     {Str::TimeAckApplied, "تم تأكيد الوقت"},
-    {Str::TimeAckExpired, "تغيّر الوقت أو انتهت المهلة قبل أن توافق. أرسل الوقت من الجوال مرة أخرى."},
+    {Str::TimeAckExpired, "تغيّر الوقت أو انتهت المهلة قبل أن توافق. أرسل الوقت من الجوال مرة أخرى بعد %1."},
 
     {Str::TimeTabHeader, "تاريخ هذا الجهاز ووقته"},
     {Str::TimeQuestion, "هل التاريخ والوقت المعروضان أعلاه صحيحان؟ إن لم يكونا صحيحين فاضغط السهم للأسفل لتقرأ طريقة تصحيحهما."},
@@ -288,7 +288,8 @@ QString monthName(int month1) {
 }
 
 namespace {
-// One, two, 3 to 10, 11 and over (Arabic counting: one and two are the noun itself, 3 to 10 the plural, 11 and over the singular in the accusative).
+// One, two, 3 to 10, 11 and over (Arabic counting: one is the noun itself, two the dual, 3 to 10 the plural, 11 and over the singular in the accusative).
+// The dual is the GENITIVE one (ساعتين, not ساعتان): every sentence that counts a length of time puts it after «بمقدار» or «بعد».
 struct UnitForms {
     const char* one;
     const char* two;
@@ -296,10 +297,10 @@ struct UnitForms {
     const char* many;
 };
 constexpr UnitForms kUnits[4] = {
-    {"يوم", "يومان", "أيام", "يوماً"},
-    {"ساعة", "ساعتان", "ساعات", "ساعة"},
-    {"دقيقة", "دقيقتان", "دقائق", "دقيقة"},
-    {"ثانية", "ثانيتان", "ثوانٍ", "ثانية"},
+    {"يوم", "يومين", "أيام", "يوماً"},
+    {"ساعة", "ساعتين", "ساعات", "ساعة"},
+    {"دقيقة", "دقيقتين", "دقائق", "دقيقة"},
+    {"ثانية", "ثانيتين", "ثوانٍ", "ثانية"},
 };
 }  // namespace
 
@@ -307,7 +308,10 @@ QString countedUnit(Unit unit, std::int64_t n) {
     const UnitForms& f = kUnits[static_cast<int>(unit)];
     if (n == 1) return QString::fromUtf8(f.one);
     if (n == 2) return QString::fromUtf8(f.two);
-    return mithnah::text::arabicIndicNumber(n) + QLatin1Char(' ') + QString::fromUtf8(n >= 3 && n <= 10 ? f.few : f.many);
+    // from 100 on the last two digits decide: 100, 101, 102 take the plain noun («١٠٠ يوم»), 103 to 110 the plural («١٠٣ أيام»), 111 to 199 the accusative
+    const std::int64_t r = n % 100;
+    const char* noun = r <= 2 ? f.one : r <= 10 ? f.few : f.many;
+    return mithnah::text::arabicIndicNumber(n) + QLatin1Char(' ') + QString::fromUtf8(noun);
 }
 
 QString durationText(std::int64_t ms) {

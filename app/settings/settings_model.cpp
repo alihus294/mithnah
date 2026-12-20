@@ -559,8 +559,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
 
     // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
     // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
-    auto fixBlock = [&](bool zoneStep) {
-        info(QStringLiteral("time.fix"), str(zoneStep ? Str::TimeStepZone : Str::TimeStepPhone));
+    // A zone warning gets its step FIRST, whatever else is wrong with the time (ruling 693: a Doubt with a zone warning shows both, one launcher for both).
+    auto fixBlock = [&](bool zoneStep, bool phoneStep) {
+        if (zoneStep) info(QStringLiteral("time.fix"), str(Str::TimeStepZone));
+        if (phoneStep) info(zoneStep ? QStringLiteral("time.fixphone") : QStringLiteral("time.fix"), str(Str::TimeStepPhone));
         action(QStringLiteral("time.open"), str(Str::TimeOpen));
         info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
     };
@@ -568,10 +570,11 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
     if (!clock_) {
         info(QStringLiteral("time.none"), str(Str::TimeNoSource));
         header(Str::TimeFixHeader);
-        fixBlock(false);
+        fixBlock(false, true);
         return;
     }
     const ClockView& v = *clock_;
+    const bool zoneBit = (v.warnings & time::kTimeWarningOsOffsetDisagrees) != 0;
     const bool unset = v.trust == time::TimeTrust::Unset;
     const bool trusted = v.trust == time::TimeTrust::Trusted;
     const bool asks = v.question == time::TimeQuestion::Confirm || v.question == time::TimeQuestion::ZoneChanged;
@@ -585,7 +588,7 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         info(QStringLiteral("time.question"), str(Str::TimeQuestion));
         action(QStringLiteral("time.confirm"), str(Str::TimeYes));
         header(Str::TimeFixHeader);
-        fixBlock(false);
+        fixBlock(false, true);
         return;
     }
 
@@ -610,8 +613,9 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         action(QStringLiteral("time.no"), str(Str::TimeNeither));
     } else {
         clockRow(QStringLiteral("time.clock"), v.wall, QString(), true, false);
-        if (two) {
-            // before the build, or only the zone is wrong: the wall's time cannot be called right here, Windows' can be taken
+        if (two && unset) {
+            // Unset with Windows' own time after the build (a lost correction): the wall's time is certainly wrong, Windows' can be taken. A zone warning
+            // alone offers no such button (ruling 690): a tied time is not mended by Windows' hour, and the zone is mended in Windows' dialog.
             info(QStringLiteral("time.windowsline"), str(Str::TimeCapWindows) + QStringLiteral(": ") + formatWall(*v.windowsWall));
             action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), false, true);
         }
@@ -623,15 +627,15 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
     }
     if (unset) info(QStringLiteral("time.battery"), str(Str::TimeBattery));
     if (asks) {
-        fixBlock(false);
+        fixBlock(zoneBit, true);
         info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
     } else if (v.trust == time::TimeTrust::Zone) {
-        fixBlock(true);
+        fixBlock(true, false);
     } else if (unset) {
-        fixBlock(false);
+        fixBlock(zoneBit, true);
     } else {
         header(Str::TimeFixHeader);
-        fixBlock(false);
+        fixBlock(zoneBit, true);
     }
 }
 

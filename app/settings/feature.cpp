@@ -13,7 +13,32 @@
 #include "text/arabic_digits.h"
 #include "time/time_source.h"
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace mithnah::app {
+
+namespace {
+#ifdef Q_OS_WIN
+// control.exe by its full path in the system folder (as systemDir() in integration/firewall_step.cpp does), never by a name that a PATH or the working
+// folder could answer: the button runs with the wall's rights.
+QString controlExePath() {
+    wchar_t buf[MAX_PATH + 1] = {};
+    const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
+    if (n == 0 || n > MAX_PATH) return QString();
+    return QDir::toNativeSeparators(QString::fromWCharArray(buf, static_cast<int>(n)) + QStringLiteral("/control.exe"));
+}
+#endif
+
+/// How long after a lapsed question the phone's next question is not shown (core decides: 10 minutes after a decline at a trusted time, 1 minute
+/// when the time was not trusted, README 4.3, TimeSource::kDeclineQuietMs / kDeclineQuietUntrustedMs). Said in words, from the constants.
+QString quietWaitText(std::int64_t ms) {
+    const std::int64_t minutes = ms / common::kMsPerMinute;
+    if (minutes == 10) return QStringLiteral("عشر دقائق");   // the one count that has a word here
+    return mithnah::settings::countedUnit(mithnah::settings::Unit::Minute, minutes);
+}
+}  // namespace
 
 void registerFeature_settings(shell::FeatureHost& host) {
     using namespace mithnah::settings;
@@ -24,7 +49,8 @@ void registerFeature_settings(shell::FeatureHost& host) {
     // administrator itself when the time is set; elsewhere (the Linux test builds) there is no such dialog.
     hub->services.openWindowsTime = [] {
 #ifdef Q_OS_WIN
-        return QProcess::startDetached(QStringLiteral("control.exe"), QStringList{QStringLiteral("timedate.cpl")});
+        const QString control = controlExePath();
+        return !control.isEmpty() && QProcess::startDetached(control, QStringList{QStringLiteral("timedate.cpl")});
 #else
         return false;
 #endif
@@ -49,9 +75,11 @@ void registerFeature_settings(shell::FeatureHost& host) {
                 // An ackOnly question that lapsed proposed no correction: the catalogue's «انتهت صلاحية اقتراح تصحيح الوقت» (2003) would name one that
                 // never existed, so it says what happened to the question instead. Every other error is the catalogue's.
                 if (ackOnly && s.error().code == "time.proposal_expired") {
+                    // the sentence says the wait core really applies: it declined the question at the reading it has now (trusted: 10 minutes, else 1)
+                    const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
                     shell::ToastSpec t;
                     t.key = QStringLiteral("time.proposal_expired");
-                    t.title = str(Str::TimeAckExpired);
+                    t.title = str(Str::TimeAckExpired).arg(quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs));
                     t.durationMs = 8000;
                     h->toasts().post(t);
                     return;

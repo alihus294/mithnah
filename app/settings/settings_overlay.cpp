@@ -95,7 +95,19 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     connect(hub_, &SettingsHub::updateBackendChanged, this, [this] { update(); });
     connect(hub_->update(), &UpdateBackend::changed, this, [this] { update(); });
 
+    // The time may have changed without a key at this screen: after a phone's proposal was applied or ended (the panel closing), and when the window
+    // is active again after Windows' own dialog. The tab reads again each time (the guard under the buttons also looks, but the screen should be right).
+    auto wireProposals = [this] { connect(hub_->timeProposals(), &TimeProposalBackend::changed, this, &SettingsOverlay::refreshClock, Qt::UniqueConnection); };
+    wireProposals();
+    connect(hub_, &SettingsHub::timeProposalBackendChanged, this, wireProposals);
+    if (QWidget* w = window(); w && w != this) w->installEventFilter(this);
+
     applyGate(gate_.probe());
+}
+
+bool SettingsOverlay::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::WindowActivate && watched == window()) refreshClock();
+    return shell::Overlay::eventFilter(watched, event);
 }
 
 void SettingsOverlay::applyGate(const GateStatus& s) {
@@ -180,6 +192,7 @@ void SettingsOverlay::moveFocus(int delta) {
 
 void SettingsOverlay::focusRow(const QString& rowId) {
     focusId_ = rowId;
+    focusSeen_.clear();   // asked for by name: the list scrolls to it when painted
     update();
 }
 
@@ -193,6 +206,7 @@ void SettingsOverlay::refreshClock() {
     if (model_.clockShape() != shape || model_.clockMovedAtLastRefresh()) {
         focusId_.clear();
         ensureFocus(currentRows());
+        focusSeen_ = focusId_;   // the screen under the operator's eyes does not jump to the control that has the focus now
     }
     // the next reading is when the minute changes on the clock just read (never while painting; a hidden tab reads nothing)
     const int secs = model_.clockView() ? model_.clockView()->wall.second : 0;
@@ -209,6 +223,7 @@ void SettingsOverlay::setTab(Tab tab) {
     focusId_.clear();
     refreshClock();   // does nothing unless this is the time tab
     ensureFocus(currentRows());
+    focusSeen_ = focusId_;   // a tab opens at its top, on its default control, even when that control is below the view (ruling 691)
     update();
 }
 
@@ -683,7 +698,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
     const QVector<Row> rows = currentRows();
     ensureFocus(rows);
     Layout l = computeLayout(rows, look);
-    ensureFocusVisible(l, rows);
+    // The list scrolls to the focused control when the focus MOVES; a focus that was only given (a tab that has just opened on its default answer, a screen that
+    // was read again) leaves the scroll where it is, so that the question is never scrolled out of view by a button that sits below it (ruling 691).
+    if (focusId_ != focusSeen_) {
+        ensureFocusVisible(l, rows);
+        focusSeen_ = focusId_;
+    } else {
+        scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    }
 
     kit::drawLine(&p, l.title, str(Str::Title), kit::style(look, 52, look.pal.textPrimary, Qt::AlignRight));
     kit::drawLine(&p, l.subtitle, str(Str::Subtitle), kit::style(look, 28, look.pal.textMuted, Qt::AlignRight));
