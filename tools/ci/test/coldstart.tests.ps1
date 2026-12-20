@@ -412,8 +412,7 @@ foreach ($case in @(
     @{ n = 'purgefailed'; why = 'purge status' },
     @{ n = 'noshrink'; why = 'did not shrink' },
     @{ n = 'nullcounters'; why = 'not readable' },
-    @{ n = 'notslower'; why = 'not measurably slower' },
-    @{ n = 'notslower-slow'; why = 'not measurably slower' })) {
+    @{ n = 'notslower'; why = 'not measurably slower' })) {
   Write-Host ("scenario {0} (purge not proven -> cold not achieved)" -f $case.n)
   $r = Measure-Scenario $case.n
   Assert ($r.json.gate.state -eq 'cold_not_achieved') 'cold gate.state = cold_not_achieved'
@@ -421,9 +420,21 @@ foreach ($case in @(
   Assert ($r.gateLog -match 'COLD NOT ACHIEVED' -and $r.gateLog -notmatch 'COLD APP GATE: PASS') 'says COLD NOT ACHIEVED, never PASS for the cold gate'
   Assert ($r.gateLog -match '::warning') 'emits a ::warning::'
   Assert ($r.gateLog -match [regex]::Escape($case.why)) ("names the reason ('" + $case.why + "')")
-  if ($case.n -eq 'notslower-slow') { Assert ($r.json.gate_warm.state -eq 'fail' -and $r.gateExit -eq 1) 'the warm gate (no purge needed) still fails: exit 1' }
-  else { Assert ($r.gateExit -eq 0) '-Gate exits 0' }
+  Assert ($r.gateExit -eq 0) '-Gate exits 0'
 }
+
+Write-Host "ruling 648: an app leg whose purge is NOT proven but whose median is OVER the limit is not set aside"
+$r = Measure-Scenario 'notslower-slow'
+Assert ($r.json.gate.state -eq 'fail' -and @($r.json.gate.over_limit_unproven_legs).Count -eq 2 -and $r.json.gate.uncapped_cold_median_ms -ge 12000) 'cold 12 s with cold == warm (criterion 3 unproven), both legs: fail, both named'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'COLD APP GATE: FAIL' -and ($r.gateLog -replace '\s+', ' ') -match 'over the limit in leg\(s\) whose purge is NOT proven: noexcl-uncapped, excl-uncapped' -and $r.json.gate_warm.state -eq 'fail') '-Gate exits 1 and names the legs'
+foreach ($sc in @('purgefailed,fail', 'noshrink,fail', 'nullcounters,fail')) {
+  $r = Measure-Scenario $sc
+  Assert ($r.json.gate.state -eq 'fail' -and @($r.json.gate.gated_legs).Count -eq 0 -and $r.gateExit -eq 1) "$sc : no leg is proven and the median is over the limit: fail (was cold_not_achieved)"
+}
+$r = Measure-Scenario 'nz1500s0,purgefailed,fail'
+Assert ($r.json.gate.state -eq 'over_limit_noisy' -and $r.gateExit -eq 0 -and ($r.gateLog -replace '\s+', ' ') -match 'over the limit in leg\(s\) whose purge is NOT proven') 'on a noisy runner: over_limit_noisy'
+$r = Measure-Scenario 'purgefailed'
+Assert ($r.json.gate.state -eq 'cold_not_achieved') 'both legs unproven and within the limit: still cold_not_achieved (unchanged)'
 
 Write-Host "scenario unpainted (one uncapped cold run never paints)"
 $r = Measure-Scenario 'unpainted'
@@ -486,7 +497,7 @@ function New-CaseJson($c) {
   foreach ($name in @('noexcl-uncapped', 'excl-uncapped')) {
     $leg = $c.legs.$name
     $runs = @(); $i = 0
-    foreach ($v in @($leg.cold)) { $i++; $runs += [ordered]@{ tag = "$name-cold$i"; first_paint_ms_outside = [int]$v; cache_purge = (New-PurgeRecord ([bool]$c.legs_purge_ok)) } }
+    foreach ($v in @($leg.cold)) { $i++; $runs += [ordered]@{ tag = "$name-cold$i"; first_paint_ms_outside = [int]$v; cache_purge = (New-PurgeRecord $(if ($null -ne $leg.purge_ok) { [bool]$leg.purge_ok } else { [bool]$c.legs_purge_ok })) } }
     # a warm run that never painted is a run with no reading (null): the gate must see 3 runs and fewer readings
     $warmRuns = @(); $wi = 0
     foreach ($v in @($leg.warm)) { $wi++; $warmRuns += [ordered]@{ tag = "$name-warm$wi"; first_paint_ms_outside = $(if ($null -ne $v) { [int]$v } else { $null }) } }

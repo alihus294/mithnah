@@ -75,6 +75,8 @@
    (3) cold is measurably slower than the warm control: cold median >= warm median x MinColdOverWarmRatio AND cold median - warm median >= MinColdOverWarmMs.
  States of the app gates: pass | fail | cold_not_achieved (cold gate only: no leg has a proven purge: numbers reported, neither pass nor fail).
  A cold leg in which some run never painted is a fail (the app is broken; independent of the purge).
+ Ruling 648: a leg whose purge is NOT proven but whose median is over the limit is not set aside: fail (quiet runner) or over_limit_noisy (noisy runner). Both legs
+ unproven and nothing over the limit stays cold_not_achieved.
  Measuring always exits 0 after writing coldstart.json; -Gate exits 1 only when some gate state is fail, prints every state, and emits ::warning::
  for cold_not_achieved and not_measured (never the word PASS for them). The CI step runs LAST in the windows job, so none of the other evidence is skipped.
  Platform access (memory lists, Defender, process launch) lives in coldstart-win.ps1; -StubScript replaces it for tools/ci/test/coldstart.tests.ps1.
@@ -169,23 +171,31 @@ function Get-LegEval($Leg, [double]$Ratio, [int]$MinDiff) {
 # COLD app first paint (ruling 1): median over the runs of every proven uncapped leg <= Limit; the max is reported only.
 function Get-ColdGate($Legs, [int]$Limit, [double]$Ratio, [int]$MinDiff, [bool]$Noisy = $false) {
   $eval = [ordered]@{}
-  $unpainted = @(); $gated = @(); $medians = @(); $maxes = @()
+  $unpainted = @(); $gated = @(); $medians = @(); $maxes = @(); $overLegs = @(); $overUnproven = @(); $overMedians = @()
   foreach ($name in $UncappedLegs) {
     $e = Get-LegEval $Legs.$name $Ratio $MinDiff
     if (-not $e.all_runs_painted) { $unpainted += $name }
     $eval[$name] = $e
     if ($e.purge_proven) { $gated += $name; if ($null -ne $e.cold_median_ms) { $medians += $e.cold_median_ms }; if ($null -ne $e.cold_max_ms) { $maxes += $e.cold_max_ms } }
+    # ruling 648: a leg whose purge is NOT proven is not set aside when its median is OVER the limit: an unproven purge can only make a start look faster,
+    # so "over the limit" needs no proof (the same principle as the splash gate). Within the limit it stays unproven.
+    if ($null -ne $e.cold_median_ms -and $e.cold_median_ms -gt $Limit) {
+      $overLegs += $name; $overMedians += $e.cold_median_ms
+      if (-not $e.purge_proven) { $overUnproven += $name }
+    }
   }
   $worstMedian = $null; if ($medians.Count) { $worstMedian = ($medians | Measure-Object -Maximum).Maximum }
+  if ($overMedians.Count) { $worstMedian = ($overMedians | Measure-Object -Maximum).Maximum }
   $maxAll = $null; if ($maxes.Count) { $maxAll = ($maxes | Measure-Object -Maximum).Maximum }
   if ($unpainted.Count) { $state = 'fail' }
+  elseif ($overLegs.Count) { $state = $(if ($Noisy) { 'over_limit_noisy' } else { 'fail' }) }   # ruling 576 for a noisy runner
   elseif ($gated.Count -eq 0) { $state = 'cold_not_achieved' }
   elseif ($null -ne $worstMedian -and $worstMedian -le $Limit) { $state = 'pass' }
   elseif ($Noisy -and $null -ne $worstMedian) { $state = 'over_limit_noisy' }   # ruling 576: over the limit on a runner whose own control is disturbed
   else { $state = 'fail' }
   return [ordered]@{ state = $state; pass = ($state -eq 'pass'); limit_ms = $Limit; noisy_runner = $Noisy
-    metric = 'uncapped cold first paint, process creation to first paint: MEDIAN of the runs, worst over the uncapped legs whose purge is proven (the max is reported, not gated)'
-    gated_legs = $gated; unpainted_legs = $unpainted; uncapped_cold_median_ms = $worstMedian; uncapped_cold_max_ms = $maxAll; legs = $eval
+    metric = 'uncapped cold first paint, process creation to first paint: MEDIAN of the runs, worst over the uncapped legs whose purge is proven; a leg whose purge is not proven still fails (or is over_limit_noisy) when its median is over the limit (the max is reported, not gated)'
+    gated_legs = $gated; unpainted_legs = $unpainted; over_limit_legs = $overLegs; over_limit_unproven_legs = $overUnproven; uncapped_cold_median_ms = $worstMedian; uncapped_cold_max_ms = $maxAll; legs = $eval
     criteria = [ordered]@{ min_cold_over_warm_ratio = $Ratio; min_cold_over_warm_ms = $MinDiff } }
 }
 
@@ -481,10 +491,12 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
       else {
         Write-Line ("COLD APP GATE: FAIL - uncapped cold first paint median = {0} ms (limit {1} ms)" -f $g.uncapped_cold_median_ms, $g.limit_ms)
         Write-Line ("  cold max {0} ms reported (not gated); purge proven on: {1}" -f $g.uncapped_cold_max_ms, (@($g.gated_legs) -join ', '))
+        if (@($g.over_limit_unproven_legs).Count) { Write-Line ("  over the limit in leg(s) whose purge is NOT proven: {0} (an unproven purge can only make a start look faster)" -f (@($g.over_limit_unproven_legs) -join ', ')) }
       }
     }
     'over_limit_noisy' {
       Write-Line ("COLD APP GATE: OVER THE LIMIT ON A NOISY RUNNER - uncapped cold first paint median = {0} ms (limit {1} ms)" -f $g.uncapped_cold_median_ms, $g.limit_ms)
+      if (@($g.over_limit_unproven_legs).Count) { Write-Line ("  over the limit in leg(s) whose purge is NOT proven: {0}" -f (@($g.over_limit_unproven_legs) -join ', ')) }
       Write-Line "  not a pass and not a fail: the control program is disturbed on this machine, so this may or may not be a real slowdown"
       Write-Line "::warning title=cold start gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
     }

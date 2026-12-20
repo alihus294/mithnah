@@ -110,5 +110,17 @@ class StartGatesModel(unittest.TestCase):
         self.assertEqual(M._span(0), 0)
 
 
+    def test_ruling_648_an_unproven_leg_over_the_limit_is_not_set_aside(self):
+        got = {c['id'].split()[0]: M.evaluate(c)['gates']['gate'] for c in CASES if c['id'][:3] in ('S15', 'S16', 'S17', 'S18', 'S19')}
+        self.assertEqual(got, {'S15': 'fail', 'S16': 'over_limit_noisy', 'S17': 'fail', 'S18': 'cold_not_achieved', 'S19': 'pass'})
+
+    def test_ruling_648_costs_the_31_history_rows_nothing(self):
+        # every one of the 62 recorded legs has a proven purge, so no leg was ever set aside; the two legs over 10 s (A and D) were proven and noisy
+        legs = [(c, l) for c in HISTORY for l in c['legs'].values()]
+        self.assertEqual(len(legs), 62)
+        self.assertEqual([1 for c, l in legs if not M.leg_proven(l, c['legs_purge_ok'])], [])
+        self.assertEqual(sorted(c['named'] for c, l in legs if M.median(l['cold']) > 10000 and 'named' in c), ['A', 'D'])
+
+
 if __name__ == '__main__':
     unittest.main()

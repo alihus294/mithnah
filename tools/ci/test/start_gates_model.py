@@ -70,12 +70,14 @@ def evaluate(case, lim=LIMITS):
     out = {}
     legs = [case['legs'][k] for k in ('noexcl-uncapped', 'excl-uncapped')]
     purge_legs = case.get('legs_purge_ok', True)
-    proven = [l for l in legs if leg_proven(l, purge_legs, lim)]
-    if not proven:
+    proven = [l for l in legs if leg_proven(l, l.get('purge_ok', purge_legs), lim)]
+    over = [median(l['cold']) for l in legs if median(l['cold']) is not None and median(l['cold']) > lim['cold']]   # ruling 648: proven or not
+    if over:
+        out['gate'] = 'over_limit_noisy' if noisy else 'fail'
+    elif not proven:
         out['gate'] = 'cold_not_achieved'
     else:
-        worst = max(median(l['cold']) for l in proven)
-        out['gate'] = 'pass' if worst <= lim['cold'] else ('over_limit_noisy' if noisy else 'fail')
+        out['gate'] = 'pass'
     if any(len(_readings(l['warm'])) != len(l['warm']) or not l['warm'] for l in legs):   # a warm run that never painted: a crash is not a measurement
         out['gate_warm'] = 'fail'
     else:
