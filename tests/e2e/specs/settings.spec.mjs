@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -164,7 +164,7 @@ async function searchCity(page, name) {
 async function setBase(page) {
   await tab(page, 'set');
   await searchCity(page, 'الدمام');
-  await page.locator('#city-list .item').first().click();
+  await chooseCity(page.locator('#city-list .item').first());
   // either the wall moved at once or it asks the far-move question
   await page.waitForFunction(() => !document.getElementById('far-box').hidden || document.getElementById('set-loc').textContent.includes('الدمام'));
   if (await page.locator('#far-box').isVisible()) { await settle(page); await page.click('#far-yes'); }
@@ -179,7 +179,7 @@ test('location by city search: a near city is set at once', async ({ page, wall 
   await pairedPage(page, wall);
   await setBase(page);
   await searchCity(page, 'القطيف');
-  await page.locator('#city-list .item').first().click();      // about 13 km from the base: no question
+  await chooseCity(page.locator('#city-list .item').first());      // about 13 km from the base: no question
   await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
   await expect(page.locator('#set-loc')).toContainText('القطيف');
   await expect(page.locator('#far-box')).toBeHidden();
@@ -191,7 +191,7 @@ test('location by city search: a far city asks first, "no" changes nothing, "yes
   await setBase(page);
   const mark = wall.kind === 'mock' ? wall.mock.commands.length : 0;
   await searchCity(page, 'الرياض');
-  await page.locator('#city-list .item').first().click();
+  await chooseCity(page.locator('#city-list .item').first());
   await expect(page.locator('#far-box')).toBeVisible();
   await expect(page.locator('#far-text')).toContainText('يبعد');
   await expect(page.locator('#far-text')).toContainText('كم');
@@ -200,7 +200,7 @@ test('location by city search: a far city asks first, "no" changes nothing, "yes
   await expect(page.locator('#far-box')).toBeHidden();
   expect((await wall.state()).location.nameAr).toContain('الدمام');
   await settle(page);
-  await page.locator('#city-list .item').first().click();
+  await chooseCity(page.locator('#city-list .item').first());
   await settle(page);
   await page.click('#far-yes');
   await expect(page.locator('#set-loc')).toContainText('الرياض');
@@ -520,3 +520,42 @@ test('B1: an unbroken group between two words keeps the words in reading order',
   await expect(page.locator('#toast.err')).toContainText('للمساعدة اتصل بالدعم: ');
   await expectGroupsRightToLeft(page, '#toast.err', ['مكتب', '١٤', 'الدعم']);
 });
+
+// UX-C2 (ruling 295): a result of the city search is set by the second tap, not the first. The first tap arms it and names the city; a tap on another result or elsewhere, or 4 s,
+// disarm it; nothing is sent until the second tap. Before, one tap (a slip while scrolling the list) changed the location of the whole wall. At 360 px and at 130 % and 200 % font.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C2: a city result needs a second tap and the first one names the city (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await searchCity(page, 'القطيف');
+    const item = page.locator('#city-list .item').first();
+    const cmds = () => wall.mock.commands.filter((c) => c.type === 'location.setCity' || (c.type || '').startsWith('location.set')).length;
+    const before = cmds();
+    await item.click();
+    await expect(item).toHaveClass(/armed/);
+    await expect(item.locator('.item__ask')).toContainText('اضغط مرة أخرى لتغيير الموقع إلى');
+    await expect(item.locator('.item__ask')).toContainText('القطيف');
+    await expect(item.locator('.item__ask')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+    await page.waitForTimeout(700);
+    expect(cmds()).toBe(before);                                          // nothing sent by the first tap
+    await expect(page.locator('#toast')).not.toContainText('تم تغيير الموقع');
+    // a tap elsewhere disarms
+    await page.click('#city-q');
+    await expect(item).not.toHaveClass(/armed/);
+    await expect(item.locator('.item__ask')).toHaveCount(0);
+    expect(cmds()).toBe(before);
+    // arming again, then waiting out the time, disarms too
+    await item.click();
+    await expect(item).toHaveClass(/armed/);
+    await expect(item).not.toHaveClass(/armed/, { timeout: 6000 });
+    expect(cmds()).toBe(before);
+    // the second tap acts
+    await item.click();
+    await item.click();
+    await expect(page.locator('#toast')).toContainText('تم تغيير الموقع');
+    await expect(page.locator('#set-loc')).toContainText('القطيف');
+  });
+}

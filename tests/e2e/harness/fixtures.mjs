@@ -145,3 +145,9 @@ export async function openDeckViaLibrary(page, deck) {
   await expect(page.locator('#toast')).toContainText('فُتح على الشاشة');
   await page.fill('#lib-search', '');
 }
+
+/** Choose a city in the search results: since UX-C2 the first tap arms the result and the second one sets it. */
+export async function chooseCity(item) {
+  await item.click();
+  await item.click();
+}

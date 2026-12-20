@@ -998,13 +998,37 @@
   }
   onTap('city-search', searchCities, true);
   $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
+  // UX-C2 (ruling 295): one tap on a search result used to change the mosque's location at once, so a slip of the thumb while scrolling the list moved the prayer times of the whole
+  // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, 4 s, another tap elsewhere disarms) and the armed result names the city it will set.
+  var armedCity = null;
+  var armedCityTimer = null;
+  function disarmCity() {
+    if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
+    if (armedCity) {
+      armedCity.classList.remove('armed');
+      var q = armedCity.querySelector('.item__ask');
+      if (q) armedCity.removeChild(q);
+    }
+    armedCity = null;
+  }
   $('city-list').addEventListener('click', function (ev) {
     var b = ev.target;
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-city-id'))) b = b.parentNode;
     if (!b || b === this) return;
+    if (b.getAttribute('aria-busy') === 'true') return;   // its own request is still waiting: a tap does nothing, it does not arm
+    if (armedCity !== b) {
+      disarmCity();
+      armedCity = b;
+      b.classList.add('armed');
+      b.appendChild(mk('div', 'item__ask', 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent));
+      armedCityTimer = setTimeout(disarmCity, 4000);
+      return;
+    }
+    disarmCity();
     hideFar();
     sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);
   });
+  document.addEventListener('click', function (ev) { if (armedCity && !$('city-list').contains(ev.target)) disarmCity(); });
 
   function parseCoord(s) {
     var t = C.toAsciiDigits(s).replace(/[٫،]/g, '.').replace(/\s+/g, '').replace('−', '-');

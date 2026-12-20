@@ -110,6 +110,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .item:active { background: #eef3ef; }
 .item__t { font-weight: 700; }
 .item__s { color: var(--muted); font-size: 0.85rem; }
+.item.armed { background: #fbe9d0; box-shadow: inset 4px 0 0 var(--gold); }   /* UX-C2: a result that waits for its second tap */
+.item__ask { margin-top: 4px; font-weight: 700; color: #6b3d00; }
 .item__b { display: inline-block; margin-inline-start: 8px; font-size: 0.75rem; color: #6b3d00; background: #fbe9d0; border-radius: 6px; padding: 0 6px; }
 #panel-lib > .input, #panel-lib > .muted, #panel-lib > .btn { margin-inline: 14px; }
 #panel-lib > .input { width: calc(100% - 28px); }
