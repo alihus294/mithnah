@@ -35,7 +35,7 @@ QString controlExePath() {
 /// when the time was not trusted, README 4.3, TimeSource::kDeclineQuietMs / kDeclineQuietUntrustedMs). Said in words, from the constants.
 QString quietWaitText(std::int64_t ms) {
     const std::int64_t minutes = ms / common::kMsPerMinute;
-    if (minutes == 10) return QStringLiteral("عشر دقائق");   // the one count that has a word here
+    if (minutes == 10) return mithnah::settings::str(mithnah::settings::Str::TimeTenMinutes);   // the one count that has a word here (in the strings file)
     return mithnah::settings::countedUnit(mithnah::settings::Unit::Minute, minutes);
 }
 }  // namespace

@@ -88,6 +88,12 @@ private:
     bool applyFocused_ = false;   // opens on «لا»
     std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
     bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
+    // The difference line: from the two times on screen, but held still against the jitter of two reads taken a few milliseconds apart (the proposed time and
+    // the wall's are read one after the other, so near a half minute the line would flip between two lengths): a new value is taken only when it differs from
+    // the shown one by more than kDifferenceJitterMs, or when the proposal is another one.
+    static constexpr std::int64_t kDifferenceJitterMs = 2000;
+    void updateDifference(bool force);
+    std::int64_t differenceMs_ = 0;
     QTimer tick_;
     mutable bool noTitle_ = false;
 };

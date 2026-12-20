@@ -42,6 +42,7 @@ TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeCon
     shownAtMs_ = guardNowMs();
     if (backend_) {
         if (const auto cur = backend_->current()) info_ = *cur;
+        updateDifference(true);
         connect(backend_, &TimeProposalBackend::changed, this, [this] { refresh(); });
         // The times run on (the phone's time as it is now, the wall's as it is now) and the seconds left count down: one read a second (F10, D15).
         tick_.setInterval(1000);
@@ -68,7 +69,9 @@ void TimeConfirmPanel::refresh() {
         return;
     }
     const bool replaced = cur->id != info_.id;
+    const QRect oldCard = computeLayout().card;   // the card as it was drawn: a card that shrinks must not leave its edge behind
     info_ = *cur;
+    updateDifference(replaced);
     if (replaced) {
         // A newer proposal took the place of the one this panel shows (the server keeps one): the panel takes it over, back on the safe answer, and
         // is not closed (closing it here let the first panel's closing hide the second proposal, which was then never seen).
@@ -77,8 +80,17 @@ void TimeConfirmPanel::refresh() {
         replaced_ = true;
         update();
     } else {
-        update(computeLayout().card);   // the card only: the scrim behind it does not change
+        update(oldCard.united(computeLayout().card));   // the card only, old and new: the scrim behind it does not change
     }
+}
+
+void TimeConfirmPanel::updateDifference(bool force) {
+    // From the two times on screen, not from the offset at arrival: they run on and a Windows clock set meanwhile changes the real distance.
+    // The phone's time minus the wall's: a phone ahead of the wall means the wall is behind.
+    auto secondsOf = [](const common::CivilDateTime& c) { return common::daysFromCivil(c.date) * 86400 + c.hour * 3600 + c.minute * 60 + c.second; };
+    const std::int64_t now = (secondsOf(info_.proposedWall) - secondsOf(info_.currentWall)) * 1000;
+    const std::int64_t moved = now > differenceMs_ ? now - differenceMs_ : differenceMs_ - now;
+    if (force || moved > kDifferenceJitterMs) differenceMs_ = now;
 }
 
 TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
@@ -88,11 +100,8 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
     t.now = str(Str::TimeNow) + QStringLiteral(": ") + format_(info_.currentWall);
     if (!info_.ackOnly) {
         t.proposed = str(Str::TimeProposed) + QStringLiteral(": ") + format_(info_.proposedWall);
-        // From the two times on the screen, not from the offset at arrival: they run on and a Windows clock set meanwhile changes the real distance.
-        // The phone's time minus the wall's: a phone ahead of the wall means the wall is behind.
-        auto secondsOf = [](const common::CivilDateTime& c) { return common::daysFromCivil(c.date) * 86400 + c.hour * 3600 + c.minute * 60 + c.second; };
-        const std::int64_t diffMs = (secondsOf(info_.proposedWall) - secondsOf(info_.currentWall)) * 1000;
-        if (diffMs != 0) t.difference = str(diffMs > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(diffMs < 0 ? -diffMs : diffMs));
+        if (differenceMs_ != 0)
+            t.difference = str(differenceMs_ > 0 ? Str::TimeDiffBehind : Str::TimeDiffAhead).arg(durationText(differenceMs_ < 0 ? -differenceMs_ : differenceMs_));
     }
     const std::int64_t seconds = (std::max<std::int64_t>(0, info_.expiresInMs) + 999) / 1000;
     t.left = seconds > 0 ? str(Str::TimeLeft).arg(countedUnit(Unit::Second, seconds)) : str(Str::TimeLeftNow);
