@@ -224,7 +224,7 @@
     var el = $(id);
     var label = el.textContent;
     var timer = null;
-    var armedAt = 0;
+    var guard = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true);   // a clock step back must not let the second tap act at once
     function disarm() {
       if (timer) { clearTimeout(timer); timer = null; }
       if (el.classList.contains('armed')) announceArmed('', el);
@@ -233,12 +233,12 @@
     }
     el.addEventListener('click', function () {
       if (el.classList.contains('armed')) {
-        if (Date.now() - armedAt < C.TWO_TAP_MIN_GAP_MS) return;
+        if (guard.tooSoon()) return;
         disarm(); fn(el); return;
       }
       el.classList.add('armed');
       el.textContent = armedLabel;
-      armedAt = Date.now();
+      guard.mark();
       announceArmed(armedLabel, el);
       showArmed(el);
       timer = setTimeout(disarm, C.TWO_TAP_MS);
@@ -748,10 +748,10 @@
   // UX-C16 (ruling 801): the banner over a doubtful time leads to the card it names, «ضبط الوقت», and its button: the card is in view below the page's top bar and above the tab bar, and the
   // button has the focus. Nothing is sent: the proposal is the button's own press. The card is in the settings of every paired phone (no permission hides it): if a page ever lacks it, the
   // settings tab is what opens, as before. switchTab has scrolled to the top by then; at a large text size the card is longer than the room, and then the button is what must be whole.
-  var timeCardShownAt = -1e9;   // when the banner last brought the card up: a second tap of the same double tap may land on the button that is now under the finger
+  var timeCardGuard = C.tapGuard(C.TIME_CARD_TAP_GAP_MS, false);   // the banner's tap stamps it: a second tap of the same double tap may land on the button that is now under the finger; a clock step back only ends the guard
   function showTimeCard() {
     switchTab('set');
-    timeCardShownAt = Date.now();
+    timeCardGuard.mark();
     var card = $('time-card'), btn = $('time-sync');
     if (!card || !btn) return;
     var top = document.querySelector('.top'), nav = document.querySelector('.nav');
@@ -1145,7 +1145,7 @@
   // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
   var armedCity = null;
   var armedCityTimer = null;
-  var armedCityAt = 0;
+  var armedCityGuard = C.tapGuard(C.TWO_TAP_MIN_GAP_MS, true);   // as the two-tap buttons: a step back never lets the second tap act at once
   function disarmCity() {
     if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
     if (armedCity) {
@@ -1169,13 +1169,13 @@
       var s = b.querySelector('.item__s');
       var ask = 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent + (s && s.textContent ? '، ' + s.textContent : '');
       b.appendChild(mk('div', 'item__ask', ask));
-      armedCityAt = Date.now();
+      armedCityGuard.mark();
       announceArmed(ask, 'city');
       showArmed(b);
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
-    if (Date.now() - armedCityAt < C.TWO_TAP_MIN_GAP_MS) return;   // too soon after arming (ruling 737): ignored, still armed
+    if (armedCityGuard.tooSoon()) return;   // too soon after arming (ruling 737): ignored, still armed
     disarmCity();
     hideFar();
     sendLocation('location.setCity', { cityId: Number(b.getAttribute('data-city-id')) }, null, b);
@@ -1220,7 +1220,7 @@
   }, true);
 
   onTap('time-sync', function () {
-    if (Date.now() - timeCardShownAt < 700) return;   // the other half of a double tap on the banner: it proposes nothing (ruling 801: the button's own press does)
+    if (timeCardGuard.tooSoon()) return;   // the other half of a double tap on the banner: it proposes nothing (ruling 801: the button's own press does)
     return cmd('time.sync', { phoneUtcMs: Date.now() }, null, function (m) {
       if (m.type === 'error') return false;
       var o = m.payload.outcome;

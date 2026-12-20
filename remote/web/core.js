@@ -325,6 +325,27 @@
   var TWO_TAP_MS = 10000;
   /** The shortest gap between the first tap and the second (ruling 737, the same idea as the wall's guard: an answer counts only for what was read): a second tap sooner than this is ignored and the button stays armed. One number for every two-tap button. */
   var TWO_TAP_MIN_GAP_MS = 1000;
+  /** The gap after the banner's tap (ruling 801) in which a press of the time card's button is taken for the second half of a double tap and proposes nothing. Shorter than TWO_TAP_MIN_GAP_MS on purpose: here the first tap is only a trip to the card, nothing to read before acting, so a deliberate press soon after must work; the gap only has to outlast one double tap. */
+  var TIME_CARD_TAP_GAP_MS = 700;
+  /** Is a press `elapsedMs` after its first tap inside the gap? True only for 0 <= elapsed < gap: a negative elapsed (the phone's clock stepped back) is outside it, so a guard never goes silent until the clock catches up. */
+  function insideGap(elapsedMs, gapMs) { return elapsedMs >= 0 && elapsedMs < gapMs; }
+  /**
+   * The guard of a second tap, on the phone's clock (`now`, Date.now when not given). mark() stamps the first tap; tooSoon() says whether a press now is to be ignored.
+   * When the clock has stepped back since the stamp, the elapsed time is unknown: `ignoreWhenClockStepped` decides. A two-tap button that asks for a second tap AFTER the gap passes true
+   * (a step must never turn a double tap into the act; the button disarms by its own timer within TWO_TAP_MS, so nothing stays silent); a guard that only ignores a double tap passes false.
+   */
+  function tapGuard(gapMs, ignoreWhenClockStepped, now) {
+    var stamp = null;
+    var clock = now || function () { return Date.now(); };
+    return {
+      mark: function () { stamp = clock(); },
+      tooSoon: function () {
+        if (stamp === null) return false;
+        var elapsed = clock() - stamp;
+        return elapsed < 0 ? !!ignoreWhenClockStepped : insideGap(elapsed, gapMs);
+      }
+    };
+  }
   function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
@@ -859,6 +880,9 @@
     timeUncertain: timeUncertain,
     TWO_TAP_MS: TWO_TAP_MS,
     TWO_TAP_MIN_GAP_MS: TWO_TAP_MIN_GAP_MS,
+    TIME_CARD_TAP_GAP_MS: TIME_CARD_TAP_GAP_MS,
+    insideGap: insideGap,
+    tapGuard: tapGuard,
     TIME_UNCERTAIN: TIME_UNCERTAIN,
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,

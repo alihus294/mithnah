@@ -187,7 +187,7 @@ function Invoke-Route([string]$name, $ctx) {
               order = @($top | ForEach-Object { $_.hwnd }); shot = $shot }
   $checks = @(Test-FrontFacts $facts)
   foreach ($c in $checks) { Say ('  {0,-5} {1}: {2}' -f $(if ($c.ok) { 'PASS' } else { 'FAIL' }), $c.name, $c.detail) }
-  $listText = (@($top | Select-Object -First 6 | ForEach-Object { '[' + $_.process + ' ' + $_.pid + ' "' + $_.title + '"]' }) -join ' ')
+  $listText = (@($top | Select-Object -First 6 | ForEach-Object { '[' + $_.process + ' ' + $_.pid + ' ' + $_.cls + ' "' + $_.title + '"]' }) -join ' ')
   Say "  window list, top first: $listText"
   # close it again, for the next route and for the runner
   if ($dlg) { Close-Window $dlg.hwnd $dlg.pid; Nap 500 }
