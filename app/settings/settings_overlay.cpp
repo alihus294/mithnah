@@ -582,7 +582,7 @@ shell::ToastSpec SettingsOverlay::errorToast(const common::Error& e, const QStri
         {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
         {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
         {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
-        {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, false},
+        {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},   // the installer of the newer version comes from the support
         {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
         {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
         {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},

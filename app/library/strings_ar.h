@@ -42,6 +42,10 @@ QString bodyCounter(int used, int max);// ١٢٣ / ٢٠٬٠٠٠
 QString discardTitle();                // تجاهل النص؟
 QString discardText();
 QString discardYes();                  // نعم، تجاهله
+QString editorBadCharTitle();           // the editor's own words (UX-D1): the text holds a character that cannot be saved
+QString editorBadCharHint();
+QString editorGoneTitle();              // the item being edited is no longer in the library
+QString editorGoneHint();
 QString notSavedYet();                 // لم يُحفظ بعد (the editor holds typed text that is not saved; ruling 146)
 QString importDone(int added, int skipped, int rejected);
 QString exportDone();

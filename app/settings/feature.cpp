@@ -40,6 +40,18 @@ QString quietWaitText(std::int64_t ms) {
     if (minutes == 10) return mithnah::settings::str(mithnah::settings::Str::TimeTenMinutes);   // the one count that has a word here (in the strings file)
     return mithnah::settings::countedUnit(mithnah::settings::Unit::Minute, minutes);
 }
+
+/// The toast that says why a question of the phone ended without an answer of the wall's own: the sentence says the wait core really applies (it declined the
+/// question at the reading it has now: trusted 10 minutes, else 1). Shared by the two ways a lapse reaches the screen, so that they cannot drift. Long enough to read.
+shell::ToastSpec lapsedQuestionToast(shell::FeatureHost* h, bool ackOnly) {
+    using namespace mithnah::settings;
+    const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
+    shell::ToastSpec t;
+    t.key = QStringLiteral("time.proposal_expired");
+    t.title = str(ackOnly ? Str::TimeAckExpired : Str::TimeProposalLapsed).arg(quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs));
+    t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer);
+    return t;
+}
 }  // namespace
 
 void registerFeature_settings(shell::FeatureHost& host) {
@@ -82,13 +94,7 @@ void registerFeature_settings(shell::FeatureHost& host) {
                 // An ackOnly question that lapsed proposed no correction: the catalogue's «انتهت صلاحية اقتراح تصحيح الوقت» (2003) would name one that
                 // never existed, so it says what happened to the question instead. Every other error is the catalogue's.
                 if (ackOnly && s.error().code == "time.proposal_expired") {
-                    // the sentence says the wait core really applies: it declined the question at the reading it has now (trusted: 10 minutes, else 1)
-                    const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
-                    shell::ToastSpec t;
-                    t.key = QStringLiteral("time.proposal_expired");
-                    t.title = str(Str::TimeAckExpired).arg(quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs));
-                    t.durationMs = 8000;
-                    h->toasts().post(t);
+                    h->toasts().post(lapsedQuestionToast(h, true));
                     return;
                 }
                 h->errors().show(s.error(), h->config.config().supportContact);
@@ -104,16 +110,14 @@ void registerFeature_settings(shell::FeatureHost& host) {
         };
         // UX-D15: a proposal that ended before the answer closes the panel, and a toast says why (the panel went without a word before)
         panel->onLapsed = [h](bool ackOnly, bool expired) {
+            if (expired) {
+                h->toasts().post(lapsedQuestionToast(h, ackOnly));
+                return;
+            }
             shell::ToastSpec t;
             t.key = QStringLiteral("time.proposal_expired");
-            t.durationMs = 8000;
-            if (!expired) {
-                t.title = str(Str::TimeProposalGone);
-            } else {
-                const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
-                const QString wait = quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs);
-                t.title = str(ackOnly ? Str::TimeAckExpired : Str::TimeProposalLapsed).arg(wait);
-            }
+            t.title = str(Str::TimeProposalGone);
+            t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer);
             h->toasts().post(t);
         };
         return panel;

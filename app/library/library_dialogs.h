@@ -81,6 +81,7 @@ public:
     bool statusHasHint() const;
     /// The support contact a save error that is not the person's to mend says to call (UX-D1; empty: none registered). The owner reads it as it opens the dialog.
     void setSupportContact(const QString& supportContact);
+    QString supportContact() const { return supportContact_; }
     /// The parts of the card in this widget's coordinates (tests: each stays whole inside the window, the field above the status line and the status above the buttons).
     QRect cardRect() const { return card_; }
     QRect statusRect() const { return counter_; }

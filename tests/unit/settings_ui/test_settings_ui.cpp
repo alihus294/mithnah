@@ -2252,10 +2252,11 @@ private slots:
         info.id = 6;
         info.expiresInMs = 1000;
         fake.set(info);
-        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QPointer<TimeConfirmPanel> p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
         QVERIFY(p);
         p->decline();
-        fake.info.reset();
+        fake.info.reset();   // the backend has no proposal any more, as after a real decline
+        if (p) p->refresh();   // a tick between the decline and the panel's going: it must not call the declined question «lapsed»
         QVERIFY(!f.win().toasts()->isShowing());
     }
 
@@ -3229,7 +3230,7 @@ private slots:
             {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
             {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
             {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
-            {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, false},
+            {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},
             {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
             {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
             {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},
@@ -3269,7 +3270,11 @@ private slots:
     /// full (title, hint, then the support code and whom to call, rulings 651, 753). The class is the place's, written here; the text is produced by the real code and
     /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
     /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
-    /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...).
+    /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...). Three more places live in modules this test does not link, and are
+    /// the table's rows by this note: the onboarding's «تعذّر حفظ الموقع» is a title-only line in its panel beside the full toast of ErrorPresenter::show (the row
+    /// above); the USB refusals are full toasts, the one good-news refusal (not newer) an Info toast of title and hint with no support lines (pinned in test_int_usb,
+    /// theRefusalsAreFullToastsAndTheGoodNewsOneIsNot); the notes of an old-app import (legacy_import.*) are one Info toast of the first note's title and hint, a report of
+    /// what was done and no error, so no support lines.
     void everyPlaceThatShowsAnErrorHasItsClass() {
         enum class Class { TitleOnly, OnTheSpot, Full };
         auto classOfText = [](const QString& t) {
@@ -3330,13 +3335,17 @@ private slots:
             Class expected;
         } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
                       {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot},
-                      {codes::kImportNewer, Class::OnTheSpot}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
+                      {codes::kImportNewer, Class::Full}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
                       {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
         for (const auto& t : toasts) {
             common::Error e;
             e.code = t.code;
             rows.push_back({QStringLiteral("settings toast ") + QString::fromLatin1(t.code), t.expected, classOfToast(SettingsOverlay::errorToast(e, contact))});
         }
+        // every catalogue error posted through ErrorPresenter::show (the onboarding's «تعذّر حفظ الموقع» beside its title-only line in the panel, the library, the
+        // wiring of the shell): the full toast
+        for (const char* code : {"storage.io", "config.save_failed", "security.storage"}) rows.push_back({QStringLiteral("ErrorPresenter toast ") + QString::fromLatin1(code), Class::Full,
+                                                                                                         classOfToast(shell::ErrorPresenter::specFor(code, -1, contact))});
         // the update panel's row
         {
             SettingsFixture f;
@@ -3355,15 +3364,18 @@ private slots:
             theme::ThemeController theme;
             QWidget host;
             host.resize(1280, 720);
-            for (const char* code : {"content.tab_full", "content.title_too_long", "content.item_invalid", "storage.io"}) {
+            for (const char* code : {"content.tab_full", "content.title_too_long", "content.item_invalid", "content.not_found", "storage.io"}) {
                 const std::string c = code;
                 auto* ed = new library::CustomEditorOverlay(&theme, 0, nullptr, [c](const QString&, const QString&, const QString&) { return common::Status::failure(c, "refused"); }, &host);
                 ed->setSupportContact(contact);
                 ed->titleEdit()->setText(QStringLiteral("عنوان"));
                 ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
                 ed->submit();
-                const bool mend = std::string(code) == "content.tab_full" || std::string(code) == "content.title_too_long";
+                // item_invalid and not_found are worded by the editor itself (the catalogue speaks of a file, and of a list refresh the editor has no button for)
+                const bool mend = std::string(code) != "storage.io";
                 rows.push_back({QStringLiteral("library editor: refused save ") + QString::fromLatin1(code), mend ? Class::OnTheSpot : Class::Full, classOfText(ed->statusLine())});
+                if (std::string(code) == "content.item_invalid" || std::string(code) == "content.not_found")
+                    QVERIFY2(!ed->statusLine().contains(QStringLiteral("حدّث القائمة")) && !ed->statusLine().contains(QStringLiteral("الملف")), qPrintable(ed->statusLine()));
                 delete ed;
             }
             auto* over = new library::CustomEditorOverlay(&theme, 0, nullptr, [](const QString&, const QString&, const QString&) { return common::Status::success(); }, &host);
@@ -3379,6 +3391,14 @@ private slots:
                                  "content.body_too_long", "content.tab_full"}) {
             const QString hint = errors::describe(std::string(code)).hint;
             QVERIFY2(!hint.isEmpty() && !hint.contains(QStringLiteral("الدعم")) && !hint.contains(QStringLiteral("تثبيت")) && !hint.contains(QStringLiteral("تالف")), code);
+        }
+        // and the settings' own hints that stand on the spot say the same: what the person chose is mended by choosing again, nothing about the support, the installer or a
+        // damaged file
+        for (const Str hint : {Str::ImportInvalidHint, Str::ImportOldHint, Str::ImportTooBigHint, Str::LogoNotPngHint}) {
+            const QString h = str(hint);
+            QVERIFY2(!h.isEmpty() && !h.contains(QStringLiteral("الدعم")) && !h.contains(QStringLiteral("تثبيت")) && !h.contains(QStringLiteral("ثبّت")) && !h.contains(QStringLiteral("تالف")),
+                     qPrintable(h));
+            QVERIFY2(!h.contains(QRegularExpression(QStringLiteral("[A-Za-z]"))), qPrintable(h));   // no Latin abbreviation reaches the operator
         }
     }
 

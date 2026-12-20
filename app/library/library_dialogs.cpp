@@ -224,10 +224,16 @@ bool CustomEditorOverlay::submit() {
     if (!s.ok()) {
         // UX-D1: the title and the hint. What the person mends in the dialog (an empty or too long field, a full list) says no more; anything else (the library
         // is not loaded, the store cannot write) is not his to mend, so the support code and whom to call follow.
-        static const char* const mended[] = {"content.title_empty", "content.title_too_long", "content.source_too_long", "content.body_empty",
-                                             "content.body_too_long", "content.tab_full"};
+        static const char* const mended[] = {content::kErrTitleEmpty, content::kErrTitleTooLong, content::kErrSourceTooLong, content::kErrBodyEmpty,
+                                             content::kErrBodyTooLong, content::kErrTabFull};
         const bool mend = std::find_if(std::begin(mended), std::end(mended), [&](const char* c) { return s.error().code == c; }) != std::end(mended);
-        error_ = shell::ErrorPresenter::panelText(s.error().code, mend ? shell::ErrorPresenter::Help::OnTheSpot : shell::ErrorPresenter::Help::CallSupport, supportContact_);
+        if (s.error().code == content::kErrItemInvalid) {   // the catalogue speaks of a file, the editor has none: its own words, mended at the spot
+            error_ = strings::editorBadCharTitle() + QLatin1Char('\n') + strings::editorBadCharHint();
+        } else if (s.error().code == content::kErrNotFound) {   // the catalogue says «حدّث القائمة», which this screen has no button for
+            error_ = strings::editorGoneTitle() + QLatin1Char('\n') + strings::editorGoneHint();
+        } else {
+            error_ = shell::ErrorPresenter::panelText(s.error().code, mend ? shell::ErrorPresenter::Help::OnTheSpot : shell::ErrorPresenter::Help::CallSupport, supportContact_);
+        }
         relayout();
         update();
         return false;

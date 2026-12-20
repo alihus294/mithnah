@@ -55,6 +55,10 @@ QString save() { return QStringLiteral("حفظ"); }
 QString discardTitle() { return QStringLiteral("تجاهل النص؟"); }
 QString discardText() { return QStringLiteral("النص الذي كتبته لم يُحفظ بعد، وإن تجاهلته فلن تستعيده."); }
 QString discardYes() { return QStringLiteral("نعم، تجاهله"); }
+QString editorBadCharTitle() { return QStringLiteral("في النص حرف لا يمكن حفظه"); }
+QString editorBadCharHint() { return QStringLiteral("امسح الجزء الذي لصقته واكتبه من جديد ثم احفظ."); }
+QString editorGoneTitle() { return QStringLiteral("هذا العنصر لم يعد في القائمة"); }
+QString editorGoneHint() { return QStringLiteral("ربما حُذف. أغلق هذه الشاشة ثم افتح القائمة من جديد."); }
 QString notSavedYet() { return QStringLiteral("لم يُحفظ بعد"); }
 QString bodyCounter(int used, int max) { return text::arabicIndicNumber(used) + QStringLiteral(" / ") + text::arabicIndicNumber(max); }
 QString importDone(int added, int skipped, int rejected) {
@@ -86,7 +90,7 @@ QStringList all() {
     l << title() << favouritesTitle() << searchPlaceholder() << sectionFavourites() << sectionRecents() << sectionAll() << sectionOwn() << pages(1) << pages(2) << pages(5) << pages(34)
       << close() << importLabel() << exportLabel() << editLabel() << deleteLabel() << favouriteLabel(true) << favouriteLabel(false) << todayTitle()
       << openLabel() << noResults() << noFavourites() << libraryUnavailable() << deleteConfirmTitle() << deleteConfirmText(QStringLiteral("دعاء كميل"))
-      << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save() << notSavedYet() << discardTitle() << discardText() << discardYes()
+      << deleteConfirmYes() << cancel() << fieldTitle() << fieldSource() << fieldBody() << save() << editorBadCharTitle() << editorBadCharHint() << editorGoneTitle() << editorGoneHint() << notSavedYet() << discardTitle() << discardText() << discardYes()
       << bodyCounter(123, content::kBodyMax) << importDone(2, 1, 1) << exportDone() << keyUp() << keyDown() << keyPageUp() << keyPageDown() << keyFirst() << keyLast()
       << keyOpen() << keyTabNext() << keyTabPrev() << keyFavourite() << keyNew() << keyEdit() << keyDelete() << keySearch();
     return l;

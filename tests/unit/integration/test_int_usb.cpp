@@ -19,6 +19,7 @@
 #include "settings/settings_overlay.h"
 #include "settings/strings_ar.h"
 #include "shell/error_presenter.h"
+#include "shell/strings_ar.h"
 #include "shell/key_map.h"
 #include "shell/overlay_manager.h"
 #include "text/arabic_digits.h"
@@ -2379,6 +2380,19 @@ private slots:
         QCOMPARE(log.count("usb package refused: update.package_mismatch"), 1);
         QVERIFY(!log.contains("planted-name"));
         QVERIFY(!log.contains("99.0.0"));
+    }
+    /// UX-D1 (ruling 810): the refusals are full toasts (title, hint, the support code and whom to call); the one good-news refusal, a file that is not newer, is an
+    /// Info toast of title and hint with no support lines.
+    void theRefusalsAreFullToastsAndTheGoodNewsOneIsNot() {
+        const QString contact = QStringLiteral("0770 000 0000");
+        for (const char* c : {update::errors::kOpenFailed, update::errors::kNotAPackage, update::errors::kBadSignature, update::errors::kNoTrustedKey, update::errors::kWrongBase,
+                              update::errors::kBadVersion, update::errors::kNotConfirmed}) {
+            const shell::ToastSpec t = updateRefusalToast(c, contact);
+            QVERIFY2(!t.title.isEmpty() && !t.hint.isEmpty() && t.footer.contains(shell::strings::supportCodeLabel()), c);
+        }
+        const shell::ToastSpec good = updateRefusalToast(update::errors::kNotNewer, contact);
+        QVERIFY(!good.title.isEmpty() && !good.hint.isEmpty() && good.footer.isEmpty());
+        QCOMPARE(good.kind, shell::ToastSpec::Kind::Info);
     }
     /// Every message, with a support contact, stays inside the window at every text size the settings offer.
     /// On 3842c20: the function that makes the toast is new; a guard on the length of the texts.

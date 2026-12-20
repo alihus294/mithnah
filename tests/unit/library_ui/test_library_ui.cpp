@@ -668,9 +668,10 @@ private slots:
             }
         }
     }
-    /// UX-D1: the contact the owner wrote in the settings is the one the editor says to call (the overlay reads it as it opens the editor). A text the store refuses as
-    /// damaged (a lone surrogate) is not the person's to mend: title, hint, support code and the number written.
-    void theEditorOpenedByTheLibrarySaysTheContactWrittenInTheSettings() {
+    /// UX-D1: the contact the owner wrote in the settings is the one the editor holds to say whom to call (the overlay reads it as it opens the editor; the line itself is
+    /// pinned in aRefusedSaveSaysWhatToDo...). A text with a lone surrogate is refused with the editor's own words, not the catalogue's, which speak of a file the editor
+    /// does not have (reviewer): what to do at the spot, no support lines.
+    void theEditorOpenedByTheLibraryHoldsTheContactWrittenInTheSettingsAndWordsItsOwnRefusals() {
         startWall();
         const QString contact = QStringLiteral("أبو أحمد 055 123 4567");
         QVERIFY(f.rt->config().update([&](config::Config& c) { c.supportContact = contact; }).ok());
@@ -681,8 +682,10 @@ private slots:
         ed->titleEdit()->setText(QString(QChar(0xD800)) + QLatin1Char('x'));
         ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
         QVERIFY(!ed->submit());
-        QVERIFY2(ed->statusLine().contains(errors::describe(std::string(content::kErrItemInvalid)).hint), qPrintable(ed->statusLine()));
-        QVERIFY2(ed->statusLine().contains(shell::strings::supportContactLine(contact)), qPrintable(ed->statusLine()));
+        QCOMPARE(ed->supportContact(), contact);
+        QCOMPARE(ed->statusLine(), library::strings::editorBadCharTitle() + QLatin1Char('\n') + library::strings::editorBadCharHint());
+        QVERIFY2(!ed->statusLine().contains(errors::describe(std::string(content::kErrItemInvalid)).title), qPrintable(ed->statusLine()));
+        QVERIFY2(!ed->statusLine().contains(shell::strings::supportCodeLabel()), qPrintable(ed->statusLine()));
     }
     void customItemOpensLikeAnyDeck() {
         startWall();
