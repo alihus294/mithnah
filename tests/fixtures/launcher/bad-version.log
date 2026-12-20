@@ -1,0 +1,22 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:04.003 event=update.space need=132 free=1099511627776
+2026-12-20T02:11:04.004 event=journal phase=build version=1.0.1 attempts=1
+2026-12-20T02:11:04.005 event=journal phase=swap version=1.0.1 attempts=1
+2026-12-20T02:11:04.006 event=journal phase=trial version=1.0.1 attempts=1
+2026-12-20T02:11:04.007 event=app.started trial=1
+2026-12-20T02:11:04.300 event=app.failed reason=trial.crash code=9 ran_ms=300 trial=1
+2026-12-20T02:11:04.301 event=journal phase=rollback version=1.0.1 attempts=1
+2026-12-20T02:11:04.302 event=update.rollback version=1.0.1 reason=trial.crash
+2026-12-20T02:11:04.303 event=journal phase=rollback version=1.0.1 attempts=1
+2026-12-20T02:11:04.304 event=app.started trial=0
+2026-12-20T02:11:34.300 event=app.quit
+2026-12-20T02:11:34.301 event=launcher.exit code=0
+2026-12-20T02:11:34.302 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:34.303 event=launcher.data_dir source=appdata
+2026-12-20T02:11:34.304 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:34.305 event=update.rejected version=1.0.1 result=rejected reason=staging.bad_version
+2026-12-20T02:11:34.306 event=app.started trial=0
+2026-12-20T02:12:04.300 event=app.quit
+2026-12-20T02:12:04.301 event=launcher.exit code=0

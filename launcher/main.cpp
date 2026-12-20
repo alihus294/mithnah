@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher/client/events.h"
 #include "launcher/core/data_dir.h"
 #include "launcher/core/supervisor.h"
 #include "launcher/core/update_applier.h"
@@ -118,7 +119,7 @@ int refuse(const char* reason) {
     CreateDirectoryW((root + L"\\update").c_str(), nullptr);
     Log log;
     log.open(root + L"\\update\\launcher.log");
-    log.line(std::string("event=launcher.refused reason=") + reason);
+    log.line(refusedLine(reason));
     return 2;
 }
 
@@ -166,10 +167,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Log log;
     CreateDirectoryW((root + L"\\update").c_str(), nullptr);
     log.open(root + L"\\update\\launcher.log");
-    log.line("event=launcher.start splash_painted_ms=" + std::to_string(splash.paintedMs()));
+    log.line(startLine(splash.paintedMs()));
     // The source only: this line and the refusal never log the folder (it holds the user name). Detail messages of the supervisor and the
     // applier (an I/O error naming a file, for instance) still may.
-    log.line(std::string("event=launcher.data_dir source=") + dataDirSource);
+    log.line(dataDirLine(dataDirSource));
     auto logFn = [&log](const std::string& line) { log.line(line); };
 
     Win32FileSystem fs;
@@ -196,7 +197,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     Supervisor supervisor(applier, host, ui, config, logFn);
     const int code = supervisor.run();
-    log.line("event=launcher.exit code=" + std::to_string(code));
+    log.line(exitLine(code));
     if (stop) CloseHandle(stop);
     if (guard) CloseHandle(guard);
     return code;

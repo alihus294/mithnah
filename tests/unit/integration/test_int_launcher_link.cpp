@@ -29,9 +29,11 @@ private slots:
 
     void theIntervalKeepsTheContract() {
         QVERIFY(LauncherLink::kBeatIntervalMs <= 10000);   // launcher/README.md section 4: at least every 10 s
-        QCOMPARE(int(mithnah::launcher::LauncherClient::kExitQuit), 0);
-        QCOMPARE(int(mithnah::launcher::LauncherClient::kExitApplyUpdate), 75);
-        QCOMPARE(int(mithnah::launcher::LauncherClient::kExitRestart), 76);
+        QCOMPARE(mithnah::launcher::kExitQuit, 0);                  // the values the launcher acts on (README section 4): pinned here, once
+        QCOMPARE(mithnah::launcher::kExitApplyUpdate, 75);
+        QCOMPARE(mithnah::launcher::kExitRestart, 76);
+        QCOMPARE(mithnah::launcher::kExitFatal, 70);                // the app only; the launcher treats both as a crash
+        QCOMPARE(mithnah::launcher::kExitBadCommandLine, 2);
     }
 
     void theQuitEventIsHeardAtOnceAndOnce() {

@@ -1,5 +1,7 @@
 #include "launcher/win/util.h"
 
+#include "launcher/client/events.h"
+
 #include <cstdio>
 
 namespace mithnah::launcher::win {
@@ -121,10 +123,7 @@ void Log::line(const std::string& text) {
     if (h == INVALID_HANDLE_VALUE) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
-    char stamp[48];
-    std::snprintf(stamp, sizeof stamp, "%04u-%02u-%02uT%02u:%02u:%02u.%03u ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
-                  st.wMilliseconds);
-    const std::string out = stamp + text + "\r\n";
+    const std::string out = stampedLine(st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, text);
     DWORD written = 0;
     WriteFile(h, out.data(), static_cast<DWORD>(out.size()), &written, nullptr);
     CloseHandle(h);

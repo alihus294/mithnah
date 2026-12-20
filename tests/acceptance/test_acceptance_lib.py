@@ -1013,6 +1013,87 @@ class Steps(unittest.TestCase):
             self.assertIn(name, acceptance.ALL_STEPS)
 
 
+class SplashInTheWait(unittest.TestCase):
+    """kill-hang, ruling 829: what counts as "the splash was up in the wait"."""
+    T0 = 1797732751.0   # 2026-12-20T02:12:31Z
+
+    def watch(self, up_at, failures=2, line_at=0.0, zone=0, **kw):
+        import acceptance
+        now = [self.T0 + line_at - 0.3 - zone]
+        line = ("2026-12-20T02:12:00.000 event=backoff ms=1000 failures=1\n2026-12-20T02:12:31.000 event=backoff ms=2000 failures=2\n")
+
+        def sleep(s):
+            now[0] += s
+
+        def up():
+            now[0] += 0.02
+            return up_at(now[0] + zone - self.T0)
+        return acceptance.watch_wait(lambda: line if now[0] + zone >= self.T0 + line_at else "", up, failures, 10, clock=lambda: now[0], sleep=sleep, **kw)
+
+    def test_up_all_the_time(self):
+        length, seen = self.watch(lambda t: True)
+        self.assertEqual(length, 2.0)
+        self.assertGreater(len(seen), 20)
+        self.assertTrue(all(seen))
+
+    def test_the_old_launcher_put_it_up_only_after_the_wait(self):
+        _, seen = self.watch(lambda t: t >= 2.0)
+        self.assertGreater(len(seen), 20)
+        self.assertFalse(any(seen))
+
+    def test_the_stamp_is_local_time_in_any_zone(self):
+        for hours in (3, -8, 5.75):
+            _, seen = self.watch(lambda t: 0 <= t < 2.0, zone=hours * 3600)
+            self.assertGreater(len(seen), 20)
+            self.assertTrue(all(seen), hours)
+
+    def test_a_look_that_comes_too_late_counts_for_nothing(self):
+        self.assertEqual(self.watch(lambda t: True, line_at=2.5), (2.0, []))
+
+    def test_a_wait_that_never_comes(self):
+        self.assertEqual(self.watch(lambda t: True, failures=7), (None, []))
+
+    def test_during_runs_once_and_can_end_the_watch(self):
+        calls = []
+        _, seen = self.watch(lambda t: True, during=lambda: calls.append(1))
+        self.assertEqual((len(calls), len(seen) > 1), (1, True))
+        self.assertEqual(self.watch(lambda t: True, during=lambda: True)[1], [True])
+
+
+class KillHangCleansUp(unittest.TestCase):
+    """kill-hang, the review of 99dab14: the click beside the Task Manager, and what must not stay behind."""
+
+    def test_a_point_beside_the_window_in_front(self):
+        import acceptance
+        size, splash = (1024, 768), (7, "launcher.exe")
+
+        def window(left, top, right, bottom):
+            return lambda x, y: (9, "taskmgr.exe") if left <= x < right and top <= y < bottom else splash
+        for rect in ((100, 100, 900, 700), (0, 0, 900, 768), (0, 0, 1024, 700)):
+            at = acceptance.point_of(7, size, window(*rect))
+            self.assertEqual(window(*rect)(*at), splash)
+            self.assertTrue(0 < at[0] < 1024 and 0 < at[1] < 768)
+        self.assertIsNone(acceptance.point_of(7, size, window(0, 0, 1024, 768)))
+
+    def test_ends_its_own_task_manager_and_every_wall(self):
+        import acceptance
+        from unittest import mock
+        ctx, killed = mock.Mock(inst="i", wine=False), []
+        with mock.patch.object(acceptance.osx, "pids_of", lambda exe: [11, 12]), mock.patch.object(acceptance.ri, "wall_pids", lambda inst: [21, 22]), \
+                mock.patch.object(acceptance.osx, "kill_pid", lambda pid, wine: killed.append(pid)):
+            left = acceptance.end_leftovers(ctx, [11])
+        self.assertEqual(killed, [12, 21, 22])
+        self.assertEqual(left, [("taskmgr.exe", 12), ("mithnah.exe", 21), ("mithnah.exe", 22)])
+
+    def test_reads_tasklist(self):
+        from unittest import mock
+        from lib import osx
+        for out, want in (('"Taskmgr.exe","4711","Console","1","30,000 K"\n"Taskmgr.exe","12","Console","1","1 K"\n', [4711, 12]),
+                          ("INFO: No tasks are running which match the specified criteria.\n", [])):
+            with mock.patch.object(osx, "IS_WINDOWS", True), mock.patch.object(osx, "run", lambda argv: mock.Mock(stdout=out)):
+                self.assertEqual(osx.pids_of("taskmgr.exe"), want)
+
+
 class UpdateSteps(unittest.TestCase):
     """CI 49092251697: the feed stages never saw the app read a feed. These pin the two causes."""
 

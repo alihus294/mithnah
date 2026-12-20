@@ -9,11 +9,13 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 
 #include <utility>
 
 #include "common/clock.h"
+#include "launcher/client/exit_codes.h"
 #include "log/logger.h"
 #include "integration/update_controller.h"
 #include "update/update_errors.h"
@@ -300,7 +302,7 @@ private slots:
         QVERIFY(s.exits.empty());
         QVERIFY(!s.armed());
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QVERIFY(s.armed());
     }
     /// CR-2 B1: the needs-attention notice survives a restart without a new last-result, and the tick neither arms nor clears it.
@@ -356,7 +358,7 @@ private slots:
         s.lastResult(result("postponed", "2.0.0", "build_interrupted", 2));
         s.make().start();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     void aBaseMismatchAsksForTheFullPackage() {
         QTemporaryDir root;
@@ -393,7 +395,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.idle.slideshow = false;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QVERIFY(s.armed());
     }
     /// A launcher that does not apply (no space, an old marker) brings the app back: the same night is not armed again, so N starts are not N
@@ -430,7 +432,7 @@ private slots:
         s.c->tick();
         QVERIFY(s.exits.empty());
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     void installNowWaitsForAQuietMomentToo() {
         QTemporaryDir root;
@@ -443,7 +445,7 @@ private slots:
         s.idle.slideshow = false;
         s.hour = 15;   // the operator asked: no window needed, only no slideshow and no prayer
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
 
     /// Ruling 231b: the prayer window of the USB text is the one the arming waits by (quiet_time.h rule 2), both bounds included, to the
@@ -476,7 +478,7 @@ private slots:
         s.clock.setUtc(common::UtcMs{P + update::kAfterPrayerMs + 1});
         QVERIFY(!s.c->insidePrayerWindowNow());
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});   // and goes the first minute after it
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});   // and goes the first minute after it
         s.prayers.clear();
         QVERIFY(!s.c->insidePrayerWindowNow());
     }
@@ -519,10 +521,42 @@ private slots:
         QVERIFY(lines().at(3).contains(QStringLiteral("waiting 2.0.0 (operator): near_prayer")));
         s.prayers.clear();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QCOMPARE(lines().size(), 5);
         QVERIFY(lines().at(4).contains(QStringLiteral("armed 2.0.0 (operator)")));
         s.c.reset();   // before the logger it writes to
+    }
+    /// Ruling 448: the line tools/ci/rehearsal.py parses ("armed <version> (<reason>): exit 75") is what the app writes, byte for byte. The text is
+    /// built from launcher::kExitApplyUpdate now; this test is what guards that change from a typed literal, with the rehearsal's own regex.
+    void armedLineMatchesTheRehearsal() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        s.c->tick();   // 02:30, inside the window, no prayer known: armed by the scheduled rule
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+        s.c.reset();   // before the logger it writes to
+        const QStringList armed = logLines(logs.path(), "armed ");
+        QCOMPARE(armed.size(), 1);
+        QVERIFY2(armed.at(0).contains(QStringLiteral(" WARN ")), qPrintable(armed.at(0)));   // the app log keeps warnings and above only
+        QVERIFY2(armed.at(0).endsWith(QStringLiteral(" armed 2.0.0 (window): exit 75")), qPrintable(armed.at(0)));   // the literal text, pinned
+        // the regex the rehearsal uses, read from its source: ARMED_LINE = re.compile(r"armed (\S+) \((\w+)\): exit %d" % EXIT_APPLY_UPDATE)
+        QFile py(QStringLiteral(MITHNAH_SOURCE_DIR "/tools/ci/rehearsal.py"));
+        QVERIFY2(py.open(QIODevice::ReadOnly), "tools/ci/rehearsal.py is not readable");
+        const QRegularExpressionMatch def = QRegularExpression(QStringLiteral("^ARMED_LINE = re\\.compile\\(r\"(.*)\" % EXIT_APPLY_UPDATE\\)$"),
+                                                               QRegularExpression::MultilineOption).match(QString::fromUtf8(py.readAll()));
+        QVERIFY2(def.hasMatch(), "ARMED_LINE is not defined in tools/ci/rehearsal.py as this test expects");
+        QString pattern = def.captured(1);
+        pattern.replace(QStringLiteral("%d"), QString::number(mithnah::launcher::kExitApplyUpdate));
+        const QRegularExpressionMatch hit = QRegularExpression(pattern).match(armed.at(0));
+        QVERIFY2(hit.hasMatch(), qPrintable(pattern + QLatin1String(" does not match ") + armed.at(0)));
+        QCOMPARE(hit.captured(1), QStringLiteral("2.0.0"));
+        QCOMPARE(hit.captured(2), QStringLiteral("window"));
     }
     /// Ruling 432: a tick held at the screen gate says what holds the screen, once per change; the missing launcher is not the screen and
     /// writes nothing.
@@ -552,7 +586,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.launcher = true;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         s.c.reset();
     }
     /// Ruling 432 on the scheduled path: "already armed tonight" once per night (not per tick), "auto-update off" once per start.
@@ -587,7 +621,7 @@ private slots:
         QCOMPARE(logLines(logs2.path(), "waiting").size(), 1);
         QVERIFY(logLines(logs2.path(), "waiting").at(0).contains(QStringLiteral("waiting 2.0.0 (scheduled): auto-update off")));
         s.c->installNow();   // the operator still can
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QCOMPARE(logLines(logs2.path(), "auto-update off").size(), 1);
         s.c.reset();
     }
@@ -640,7 +674,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.launcher = true;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitRestart});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitRestart});
         QVERIFY(!s.armed());
     }
 
@@ -784,7 +818,7 @@ private slots:
             QVERIFY(!s.armed());
             s.hour = 2;
             s.c->tick();
-            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+            QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         }
         QTemporaryDir root;
         Start s(root);
@@ -795,7 +829,7 @@ private slots:
         s.settle();
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QVERIFY(s.armed());
     }
     /// An offline PC with a prepared update and nothing stopped: still "ready", with its version and no error, after the check at the start
@@ -881,7 +915,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.wall = common::UtcMs{staged.ms + 49 * kHour};
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         QVERIFY(update::test::readAll(s.updateDir() + QStringLiteral("/armed")).contains("utc_ms " + QByteArray::number(static_cast<qlonglong>(windows.ms)) + "\n"));
     }
     /// The stamp found in the ledger at a start, at 14:30: one that cannot be true gives no grace, so the update waits for the night, and
@@ -916,7 +950,7 @@ private slots:
         QCOMPARE(s.exits.empty(), !grace);
         s.hour = 2;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Staged while the time was in Doubt or Unset: no stamp, also when the time is put right afterwards; only the night window.
     /// Before the change: the stamp is written, and 49 hours later the update goes at 14:30.
@@ -938,7 +972,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.hour = 2;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 642: neither end may be in Doubt. Windows runs 49 hours ahead under a confirmed correction; the update is staged on the right
     /// time, then the correction is lost (Doubt) and the wall shows Windows' time: an hour after the staging the 48 hours look over. It waits
@@ -979,7 +1013,7 @@ private slots:
             s.hour = 2;
         }
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
 
     // ---- Ruling 659: the same version staged again is the same wait ----
@@ -1022,7 +1056,7 @@ private slots:
                 s.timeTrusted = true;       // confirmed
                 s.c->tick();
             }
-            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+            QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         }
     }
     /// Another version is another wait, also when the ledger already named it (a bad download of it was counted while the older one waited).
@@ -1222,7 +1256,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.hour = 2;
         s.c->tick();
-        QCOMPARE(s.exits, prepared ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+        QCOMPARE(s.exits, prepared ? std::vector<int>{mithnah::launcher::kExitApplyUpdate} : std::vector<int>());
     }
     /// Three swapped sticks are not three bad packages: the code of the swap each time, no count, no stop.
     /// On c9e4346 each is staged. A guard against counting it: red if the refusal were taken for a bad package.
@@ -1328,7 +1362,7 @@ private slots:
         s.idle.tracker = s.idle.slideshow = false;
         s.prayers.clear();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// The settings stay open while a prayer comes and goes: the line follows within a minute, each way. On c9e4346: no line.
     void theWaitFollowsThePrayer() {
@@ -1481,7 +1515,7 @@ private slots:
         QVERIFY(s.exits.empty());
         if (!prepared) return;
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
 
     // ---- R9 (rulings 567, 641): nothing goes by itself while the clock is held ----
@@ -1520,7 +1554,7 @@ private slots:
         if (!held) return;
         QVERIFY(!s.armed());
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// The settings name the clock for as long as it holds a prepared update that nobody has asked for; it follows within a minute. Once asked for, it is
     /// on its way, and only what that waits for is said. Without a launcher nothing can be installed here, so nothing is promised.
@@ -1558,7 +1592,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.holder.clear();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 700: a request made five minutes before the prayer was promised to wait for it. The clock falls before the build, where no prayer is known:
     /// the request ends, for the install button, "check now" and the «نعم» to a stick alike, and the settings name the clock and offer the button again.
@@ -1633,7 +1667,7 @@ private slots:
         } else {
             s.c->installNow();
         }
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         s.c.reset();
     }
     /// Ruling 703: the clock is lost, and within the minute before the settings say so somebody presses "install now": the press shows the line and asks
@@ -1668,7 +1702,7 @@ private slots:
         QVERIFY(s.exits.empty());
         QVERIFY(!s.armed());
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 750, the same rule for every reason of the clock: pressed before the line changed, the button refreshes it and asks for nothing; the next
     /// press counts. A press under a line that still warns, after the clock was put right, is the same.
@@ -1704,7 +1738,7 @@ private slots:
         QVERIFY(s.exits.empty());   // no request stands
         QVERIFY(!s.armed());
         s.c->installNow();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// A request made under the unset clock, by somebody who read that the app does not know the prayer times, stands (ruling 641). A guard for ruling 700.
     void aRequestUnderAnUnsetClockStands_data() {
@@ -1732,7 +1766,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.holder.clear();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 751, the one rule of 700 and 750 as well: a request is valid for the hold that was on the screen when it was made, and for no worse one.
     /// Where it ends the settings give the clock's reason again, although somebody had asked, and the next press counts.
@@ -1795,7 +1829,7 @@ private slots:
             QVERIFY(!s.armed());
             s.c->installNow();   // under the line
         }
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         s.c.reset();
     }
     /// Ruling 716: with automatic updates off a prepared update never goes by itself, and the status says so until somebody asks for it. The clock's
@@ -1849,7 +1883,7 @@ private slots:
         QCOMPARE(wait(), int(W::CloseSettings));
         s.holder.clear();
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
     }
     /// Ruling 729: the app was started with automatic updates off. Switched on, it looks online once, as the start would have, and the settings' line
     /// changes; off and on again looks no second time.
@@ -2022,7 +2056,7 @@ private slots:
         QVERIFY(s.exits.empty());
         s.hold = update::ClockHold::None;
         s.c->tick();
-        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
         s.c.reset();
     }
 

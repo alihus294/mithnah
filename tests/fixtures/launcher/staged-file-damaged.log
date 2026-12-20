@@ -1,0 +1,10 @@
+2026-12-20T02:11:04.000 event=launcher.start splash_painted_ms=544
+2026-12-20T02:11:04.001 event=launcher.data_dir source=appdata
+2026-12-20T02:11:04.002 event=update.staged version=1.0.1 armed=1
+2026-12-20T02:11:04.003 event=update.space need=132 free=1099511627776
+2026-12-20T02:11:04.004 event=journal phase=build version=1.0.1 attempts=1
+2026-12-20T02:11:04.005 event=update.rejected version=1.0.1 result=rejected reason=staging.hash_mismatch
+2026-12-20T02:11:04.006 event=discards.failed code=fake.injected
+2026-12-20T02:11:04.007 event=app.started trial=0
+2026-12-20T02:11:14.000 event=app.quit
+2026-12-20T02:11:14.001 event=launcher.exit code=0

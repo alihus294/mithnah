@@ -22,7 +22,7 @@
 
 namespace mithnah::update {
 
-/// Size limits (DoS guards; the real app tree is ~40 MB in ~100 files).
+/// Size limits L1-L5 of docs/rebuild/UPDATE-PACKAGE-RULES.md, the same in the launcher and the builder (DoS guards; the real app tree is 44 MB in 411 files).
 constexpr qint64 kMaxManifestBytes = 4 * 1024 * 1024;
 constexpr int kMaxFiles = 5000;
 constexpr qint64 kMaxFileBytes = 256LL * 1024 * 1024;

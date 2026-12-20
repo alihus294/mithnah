@@ -61,7 +61,7 @@ common::Result<Feed> parseSignedFeed(const QByteArray& json, const QByteArray& s
     feed.version = *v;
     if (!o.value(QStringLiteral("packages")).isArray()) return bad("packages is not an array");
     const QJsonArray pkgs = o.value(QStringLiteral("packages")).toArray();
-    if (pkgs.isEmpty() || pkgs.size() > 16) return bad("bad package count");
+    if (pkgs.isEmpty() || pkgs.size() > kMaxFeedPackages) return bad("bad package count");
     for (const QJsonValue& pv : pkgs) {
         if (!pv.isObject()) return bad("package is not an object");
         const QJsonObject p = pv.toObject();

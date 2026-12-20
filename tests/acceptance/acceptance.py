@@ -14,7 +14,8 @@ Steps (--only takes a comma list; the CI job runs each as its own workflow step 
   phone          pairing by CODE (ruling 116: read from the file the app writes under the test switch), method Auto shows five prayer cells and
                  events, city search answers, one command changes the wall
   city-weak      ruling 126: the first city search under the weak-PC cap; how long the UI thread was blocked
-  kill-hang      the app killed, then hung (all threads suspended): the launcher restarts it both times
+  kill-hang      the healthy app killed and hung (all threads suspended): the launcher restarts it each time; five failures in a row, its splash up in
+                 every wait (ruling 829); then the technician's way out: the Task Manager over the splash, launcher.exe ended, nothing comes back
   mid-apply      the launcher killed at three points of an apply (build, swap, trial): the next start completes or rolls back, app\\ is complete
   unarmed        a staged update that was never armed is not applied by a launcher restart
   bad-version    a version that never reports healthy rolls back by itself, is marked bad and is not applied again
@@ -31,7 +32,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from collections import Counter
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -40,6 +44,7 @@ sys.path.insert(0, os.path.join(REPO, "tests", "integration", "launcher"))
 sys.path.insert(0, os.path.join(REPO, "tests", "integration", "app"))
 import run_scenarios as s  # noqa: E402
 import run_installed as ri  # noqa: E402
+import launcher_log as ll  # noqa: E402  (the launcher's event names, by its own table)
 from lib import feed as feedlib, hooks, install_info, osx, pairing_ui, phone, report, seed, simtime  # noqa: E402
 from lib import citycheck  # noqa: E402
 from lib.citycheck import Probe, judge_window, longest_gap_ms, search_cities_retrying, stamps_ms  # noqa: E402,F401
@@ -372,7 +377,7 @@ def step_ten_minutes(ctx, st):
             if proc.poll() is not None:
                 st.check(False, "the launcher is still running after %.0f s (it ended with %s)" % (now - t0, proc.returncode))
                 break
-            if app_started_at is None and log_of(ctx.inst)[base_len:].count("event=app.started") > base_started:
+            if app_started_at is None and ll.app_starts(log_of(ctx.inst)[base_len:]) > base_started:
                 app_started_at = now
             if osx.IS_WINDOWS and not ctx.wine and splash_gone is None:
                 mine = [w for w in osx.visible_windows() if w[0] == proc.pid]
@@ -389,7 +394,7 @@ def step_ten_minutes(ctx, st):
             if now >= next_sample:
                 next_sample = now + 30
                 log = log_of(ctx.inst)[base_len:]
-                if "event=app.failed" in log or "event=backoff" in log:
+                if ll.shows_kill_or_restart(log):
                     st.note("launcher.log shows a failure at %.0f s" % (now - t0))
                     break
             time.sleep(0.25)
@@ -402,8 +407,8 @@ def step_ten_minutes(ctx, st):
     ctx.report.end(phone_step)
     log = log_of(ctx.inst)[base_len:]
     st.check(rc == 0, "the stop request ended the launcher with 0 (rc=%s)" % rc)
-    st.check(log.count("event=app.started") - base_started == 1, "the app was started once (starts: %d)" % (log.count("event=app.started") - base_started))
-    st.check("event=app.failed" not in log and "event=backoff" not in log and "event=app.start_failed" not in log,
+    st.check(ll.app_starts(log) - base_started == 1, "the app was started once (starts: %d)" % (ll.app_starts(log) - base_started))
+    st.check(not ll.shows_kill_or_restart(log) and not ll.shows_start_failure(log),
              "0 kills and 0 restarts in launcher.log over %.0f minutes" % minutes)
     if osx.IS_WINDOWS and not ctx.wine:
         st.check(splash_seen is not None, "the splash was seen")
@@ -702,45 +707,172 @@ def step_city_weak(ctx, st):
         shut_down(ps)
 
 
+def backoff_of(log, failures, now):
+    """(start, length) in seconds of the wait after failure number `failures` in a row, from the launcher's own line; or None. The stamp of the line is the
+    PC's local time without a zone, and every zone is a whole number of quarter hours off: the line is read within seconds, so its age is what is left."""
+    for line in reversed(ll.lines(log, "backoff")):
+        m = re.search(r"^(\S+) .*\bms=(\d+) failures=%d$" % failures, line)
+        if m:
+            stamp = datetime.strptime(m.group(1) + "+0000", "%Y-%m-%dT%H:%M:%S.%f%z").timestamp()
+            return now - ((now - stamp + 450) % 900 - 450), int(m.group(2)) / 1000.0
+    return None
+
+
+def watch_wait(read_log, splash_up, failures, timeout, during=None, clock=time.time, sleep=time.sleep):
+    """Watch the launcher's wait after failure number `failures`: -> (length in seconds, [was the splash up, ...]); (None, []) when it never came.
+    Only a look inside the wait counts: the launcher puts the splash up before it starts the app, so one taken a moment late would prove nothing.
+    `during` runs once, after the first look; the watch ends there when it returns True."""
+    end = clock() + timeout
+    wait = None
+    while wait is None and clock() < end:
+        wait = backoff_of(read_log(), failures, clock())
+        if wait is None:
+            sleep(0.05)
+    if wait is None:
+        return None, []
+    seen = []
+    while clock() < wait[0] + wait[1]:
+        up = splash_up()
+        if clock() >= wait[0] + wait[1]:
+            break
+        seen.append(up)
+        if during and during():
+            break
+        during = None
+        sleep(0.05)
+    return wait[1], seen
+
+
+def point_of(pid, size, shown_at):
+    """A point of the screen at which a window of `pid` is seen, the corners first; None when something else covers all that is looked at."""
+    xs, ys = ([int(n * k / 20) for k in (1, 19, 4, 16, 7, 13, 10)] for n in size)
+    return next(((x, y) for x in xs for y in ys if shown_at(x, y)[0] == pid), None)
+
+
+def end_leftovers(ctx, managers_before):
+    """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation stays behind for the next steps. -> what was ended."""
+    left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(ctx.inst)]
+    for _, pid in left:
+        try:
+            osx.kill_pid(pid, ctx.wine)
+        except OSError:
+            pass   # gone by itself
+    return left
+
+
 def step_kill_hang(ctx, st):
     if not installed_ok(ctx, st):
         return
     data = os.path.join(ctx.work, "kh-data")
     shutil.rmtree(data, ignore_errors=True)
     seed.write(data)
-    base = log_of(ctx.inst).count("event=app.started")
-    proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=True)
+    log_base = len(log_of(ctx.inst))
+    # on Windows the real waits: 1, 2, 5, 10, 30 s
+    proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=ctx.wine)
+    managers_before = osx.pids_of("taskmgr.exe")
+    middle = []   # (pid, exe) seen in the middle of the screen, one for each look
+
+    def log():
+        return log_of(ctx.inst)[log_base:]
 
     def started():
-        return log_of(ctx.inst).count("event=app.started") - base
+        return ll.app_starts(log())
+
+    def splash_up():
+        return any(w[0] == proc.pid for w in osx.visible_windows())
+
+    def look():
+        w, h = osx.screen_size()
+        middle.append(osx.shown_at(w // 2, h // 2))
+        return splash_up()
+
+    def healthy_app(want):
+        """The process ids of start number `want`, once it has sent its healthy signal: only then is the splash gone."""
+        ok = poll(lambda: started() >= want and not splash_up(), 90, 0.25)
+        pids = ri.wall_pids(ctx.inst)
+        st.check(ok and started() == want and len(pids) == 1 and not splash_up(), "start %d: the app is healthy and the splash is gone (%s)" % (want, pids))
+        return pids
+
+    def check_wait(failures, timeout, during=None):
+        del middle[:]
+        length, seen = watch_wait(log, look, failures, timeout, during)
+        st.check(seen and all(seen), "wait %d (%s s): a window of the launcher is up at each look (%d of %d)" % (failures, length, sum(seen), len(seen)))
+        ours = sum(pid == proc.pid for pid, _ in middle)
+        st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
+                (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
+                 ours, len(middle)))
+        st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
+
+    def kill_healthy(failures, during=None):
+        pids = healthy_app(failures)
+        killer = threading.Thread(target=lambda: [osx.kill_pid(pid) for pid in pids])   # beside the watch: taskkill takes its time, the first wait is 1 s
+        killer.start()
+        check_wait(failures, 30, during)
+        killer.join()
+
+    def picture_of_the_wait():
+        st.note("wait 4: splash-wait-4.png %s" % ("taken" if osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")) else "could not be taken"))
+
+    def way_out():
+        """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
+        osx.press_chord(0x5B)
+        time.sleep(1)
+        st.note("the Windows key in the wait: in front is '%s' (splash-windows-key.png)" % osx.foreground()[1])
+        osx.desktop_screenshot(os.path.join(ctx.shots, "splash-windows-key.png"))
+        osx.press_chord(0x1B)
+        osx.press_chord(0x11, 0x10, 0x1B)
+        ok = poll(lambda: osx.foreground()[1] == "taskmgr.exe", 15, 0.25)
+        manager, exe = osx.foreground()
+        st.check(ok and splash_up() and started() == 5, "Ctrl+Shift+Esc in the wait: the Task Manager is in front of the splash (in front: '%s')" % exe)
+        osx.desktop_screenshot(os.path.join(ctx.shots, "splash-task-manager.png"))
+        beside = point_of(proc.pid, osx.screen_size(), osx.shown_at) if ok else None
+        if beside:
+            osx.click(*beside)
+            time.sleep(0.5)
+        st.check(beside and osx.foreground()[0] == manager, "a click on the splash beside the Task Manager, at %s, leaves it in front (in front: '%s')" %
+                 (beside, osx.foreground()[1]))
+        st.check(proc.poll() is None, "the launcher kept running throughout")
+        osx.kill_pid(proc.pid)
+        if ok:
+            osx.kill_pid(manager)
+        return True
 
     try:
         st.check(poll(lambda: started() >= 1 and ri.wall_pids(ctx.inst), 60, 0.25), "the app runs under the launcher")
         time.sleep(8)
-        pids = ri.wall_pids(ctx.inst)
-        st.check(len(pids) == 1, "one app process to kill (%s)" % pids)
-        want = 1
         if ctx.wine:
             # Wine reports a killed process as exit code 0, which the launcher rightly reads as a clean quit; real Windows' taskkill /F gives 1
-            st.note("the kill leg needs real Windows (Wine reports a killed process as exit code 0); the hang leg runs here")
+            st.note("the kill leg and the splash need real Windows (Wine reports a killed process as exit code 0); the hang leg runs here")
+            pids, want = ri.wall_pids(ctx.inst), 2
+            st.check(len(pids) == 1, "one app process to hang (%s)" % pids)
         else:
-            for pid in pids:
-                osx.kill_pid(pid, ctx.wine)
-            want = 2
-            st.check(poll(lambda: started() >= 2, 90, 0.25) and "event=app.failed reason=crash" in log_of(ctx.inst),
+            kill_healthy(1)
+            st.check(poll(lambda: started() >= 2, 90, 0.25) and ll.has(log(), "app.failed", " reason=crash"),
                      "killed: restarted (starts %d, reason=crash logged)" % started())
-            time.sleep(10)
-            pids = ri.wall_pids(ctx.inst)
-            st.check(len(pids) == 1, "the restarted app runs (%s)" % pids)
+            pids, want = healthy_app(2), 3
         ri.freeze(pids)
-        want += 1
-        st.check(poll(lambda: started() >= want, 120, 0.5) and "event=app.failed reason=hang" in log_of(ctx.inst),
+        if not ctx.wine:
+            check_wait(2, 60)
+        st.check(poll(lambda: started() >= want, 120, 0.5) and ll.has(log(), "app.failed", " reason=hang"),
                  "hung (every thread suspended): killed as hung and started again (starts %d)" % started())
-        time.sleep(5)
-        st.check(proc.poll() is None, "the launcher kept running throughout")
+        if ctx.wine:
+            time.sleep(5)
+            st.check(proc.poll() is None, "the launcher kept running throughout")
+        else:
+            kill_healthy(3)
+            kill_healthy(4, picture_of_the_wait)
+            kill_healthy(5, way_out)
+            st.check(poll(lambda: proc.poll() is not None and not splash_up(), 10, 0.25), "launcher.exe ended by the technician: the splash is gone")
+            over = backoff_of(log(), 5, time.time())
+            time.sleep(max(0, over[0] + over[1] + 5 - time.time()) if over else 0)   # past the moment the launcher would have started it
+            st.check(started() == 5 and not ri.wall_pids(ctx.inst), "and nothing comes back over the desktop (starts %d)" % started())
     finally:
         st.note("launcher.log tail: " + " | ".join(log_of(ctx.inst).splitlines()[-8:]))
-        stop_launcher(ctx, proc)
+        if proc.poll() is None:
+            stop_launcher(ctx, proc)
+        left = end_leftovers(ctx, managers_before)
+        if left:
+            st.note("left over and ended: %s" % left)
 
 
 def _v1(ctx, **kw):
@@ -757,7 +889,7 @@ def step_mid_apply(ctx, st):
     points = (("build", lambda root: journal_phase(root) == "build" and os.path.isdir(os.path.join(root, "app.new")) and
                                      any(fs for _, _, fs in os.walk(os.path.join(root, "app.new")))),
               ("swap", lambda root: journal_phase(root) == "swap"),
-              ("trial", lambda root: journal_phase(root) == "trial" and "event=app.started trial=1" in log_of(root)))
+              ("trial", lambda root: journal_phase(root) == "trial" and ll.has(log_of(root), "app.started", " trial=1")))
     for name, cond in points:
         hit_root = None
         for attempt in range(1, 4):
@@ -836,7 +968,7 @@ def step_bad_version(ctx, st):
     time.sleep(6)
     ri.stop(proc) if proc.poll() is None else None
     log = log_of(root)
-    st.check(s.tree_version(app) == "1.0.0" and "event=update.rejected" in log, "staged again: rejected by the launcher, never applied (update.rejected logged)")
+    st.check(s.tree_version(app) == "1.0.0" and ll.has(log, "update.rejected"), "staged again: rejected by the launcher, never applied (update.rejected logged)")
     # the app side (ruling 170, a real assert): the REAL app's update controller is offered the bad version by a signed feed and must not download or stage it;
     # the same feed then offers a good 2.0.1, which it must stage: that is the proof the controller really looked at the feed
     need = ("test_hooks", "update_feed", "update_pub")
@@ -1221,7 +1353,7 @@ STEPS = {"install": step_install, "mup-check": step_mup_check, "ten-minutes": st
          "no-firewall": step_no_firewall, "screens": step_screens}
 TITLES = {"install": "Real installer, silent, no firewall switch", "mup-check": "mup_tool check on the installed tree (ruling 23)",
           "ten-minutes": "Installer + launcher + real app, 10 minutes, 0 kills, 0 restarts, splash hidden, healthy",
-          "city-weak": "First city search under the weak-PC cap (ruling 126)", "kill-hang": "Kill and hang the app: restarted both times",
+          "city-weak": "First city search under the weak-PC cap (ruling 126)", "kill-hang": "Kill and hang the app: restarted, the splash up in every wait, the Task Manager opens over it",
           "mid-apply": "Launcher killed at three points mid-apply", "unarmed": "Staged but unarmed update is not applied by a launcher restart",
           "bad-version": "A version that never reports healthy rolls back, is marked bad, is not applied again",
           "usb-full": "Full package from a USB-style folder, applied with the real app", "feed-delta": "Delta package from a local feed, applied with the real app",

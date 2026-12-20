@@ -42,13 +42,13 @@ common::Result<VerifiedPackage> run(const QString& mupPath, const VerifyContext&
         } else if (name == QLatin1String(kSignatureEntry)) {
             signatureEntry = &e;
         } else if (name.startsWith(QLatin1String(kPayloadPrefix))) {
-            const QString path = name.mid(static_cast<int>(qstrlen(kPayloadPrefix)));
-            auto ok = validatePackagePath(path);
+            const int prefix = static_cast<int>(qstrlen(kPayloadPrefix));
+            auto ok = validatePackagePathUtf8(e.name.mid(prefix));
             if (!ok) return ok.error();
-            payload.insert(path, &e);
+            payload.insert(name.mid(prefix), &e);
         } else {
             // Also catches "../x", "/x", "C:/x", "a\\b" outside files/: unknown entries are never tolerated.
-            auto ok = validatePackagePath(name);
+            auto ok = validatePackagePathUtf8(e.name);
             if (!ok) return ok.error();
             return common::Error{errors::kPackageMismatch, "unexpected zip entry: " + name.toStdString()};
         }

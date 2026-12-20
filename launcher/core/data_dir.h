@@ -11,7 +11,7 @@ namespace mithnah::launcher {
 /// Longest accepted data folder, in UTF-16 units: `<dir>\logs\...` and the snapshot copies must stay inside MAX_PATH (260).
 inline constexpr std::size_t kMaxDataDirUnits = 200;
 
-/// Reasons of `event=launcher.refused` (the launcher then exits 2 without starting anything).
+/// Reasons of the launcher.refused event (the launcher then exits 2 without starting anything).
 inline constexpr const char kRefuseDataDir[] = "data_dir_not_absolute";   ///< --launcher-data-dir= fails isAcceptableDataDir
 inline constexpr const char kRefuseAppDataDir[] = "data_dir_forwarded";   ///< an app --data-dir would be forwarded (ruling 411, Q1c)
 

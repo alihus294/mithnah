@@ -14,7 +14,7 @@ common::Result<void> bad(const QString& path, const char* why) {
 bool isDeviceName(const QString& segment) {
     QString base = segment.section(QLatin1Char('.'), 0, 0).toUpper();
     while (base.endsWith(QLatin1Char(' '))) base.chop(1);  // Windows ignores spaces before the extension: "CON .txt" is CON
-    // Exactly the launcher's rule (launcher/core/formats.h isReservedDeviceName, ruling 447): a path the launcher refuses is never staged.
+    // P11, exactly the launcher's rule (launcher/core/formats.h isReservedDeviceName, ruling 447): a path the launcher refuses is never staged.
     static const char* const kFixed[] = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"};
     for (const char* name : kFixed) {
         if (base == QLatin1String(name)) return true;
@@ -66,6 +66,13 @@ common::Result<void> validatePackagePath(const QString& path) {
         }
     }
     return {};
+}
+
+common::Result<void> validatePackagePathUtf8(const QByteArray& utf8) {
+    // Decoded behind one ASCII letter: fromUtf8() drops a byte order mark at the start of its input, and here U+FEFF is a character of the name.
+    const QString path = QString::fromUtf8(QByteArray("x") + utf8).mid(1);
+    if (path.toUtf8() != utf8) return bad(path, "not valid UTF-8");
+    return validatePackagePath(path);
 }
 
 QString collisionKey(const QString& path) { return path.toCaseFolded(); }

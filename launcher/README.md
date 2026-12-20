@@ -63,17 +63,13 @@ file <sha512> <size> <path>
 ```
 
 - `<sha512>`: 128 lowercase hex digits of the SHA-512 of the file's bytes. `<size>`: decimal byte count, no sign, at most 12 digits.
-- `<path>`: the rest of the line, relative to the tree root, `/` separators, UTF-8. The launcher refuses the whole manifest if any path:
-  is empty, starts with `/`, contains `\`, `:`, a control char (< 0x20 or 0x7F), `*?"<>|`, an empty, `.` or `..` segment, a segment that ends
-  in `.` or space, a Windows reserved device name as a segment's base name (`CON PRN AUX NUL CONIN$ CONOUT$ CLOCK$ COM0-9 LPT0-9`, COM/LPT with
-  the superscripts `¹²³`, any case, any extension, spaces before the dot ignored: `isReservedDeviceName` in `core/formats.h`, the same rule
-  as 6B's `core/update/path_rules.h`),
-  is longer than 200 bytes, equals `.mithnah-tree`, equals another path case-insensitively (ASCII folding), is also a directory of another
-  path, or spells a directory differently from another path (`Plugins/a` and `plugins/b` are one folder on Windows).
+- `<path>`: the rest of the line, relative to the tree root, `/` separators, UTF-8. The launcher refuses the whole manifest if one path breaks a path rule
+  (P1-P11) or two of them break a tree rule (S1-S3) of **`docs/rebuild/UPDATE-PACKAGE-RULES.md`**, the one written rule set of the app, the launcher and
+  the builder. The launcher's verdict equals the app's, with one recorded deviation: it folds case in ASCII only.
 - `version`: 1-32 chars of `[0-9A-Za-z.+-]`. Only `N.N.N` (what 6B stages) has an order; see the refusals in section 3.
 - The build tools stop much earlier than 200 bytes: `mkupdate.py` refuses a path of more than 110 characters, so that
   `R\update\staging.tmp\files\<path>` stays inside the 260-character Windows limit under any usual user folder (`tools/update/mup.py`).
-- At least one `file` line; at most 20000. Unknown keys, a missing/unknown header, duplicates or trailing garbage: the manifest is refused.
+- At least one `file` line and at most 5000, each file at most 256 MiB, all together at most 1 GiB (L1-L3 there). Unknown keys, a missing/unknown header, duplicates or trailing garbage: the manifest is refused.
 
 ## 3. Staged update layout (written by 6B, consumed by the launcher)
 
@@ -154,7 +150,7 @@ The marker is needed as long as `app\` is still the old version (phases `build` 
 cut), and is deleted when the new version is in place. A trial and a rollback never wait for a marker. If the app exits 75 and the update is
 not applied (not armed, refused, blocked), the next exit 75 is followed by the restart backoff of section 8.
 
-## 4. App <-> launcher contract (Phase 7 wires the app side; `launcher/client/heartbeat_client.h`)
+## 4. App <-> launcher contract (Phase 7 wires the app side; `launcher/client/heartbeat_client.h`, `launcher/client/exit_codes.h`)
 
 Environment variables set for `mithnah.exe` (absent = the app runs without a launcher, e.g. in development):
 
@@ -166,14 +162,19 @@ Environment variables set for `mithnah.exe` (absent = the app runs without a lau
 | `MITHNAH_QUIT_EVENT` | name of a manual-reset event the LAUNCHER sets when the installer asks it to stop: the app must quit (exit 0) without the PIN prompt. |
 | `MITHNAH_DATA_DIR` | the data folder the launcher snapshots (section 5). The app should use it when set (open item: see report). |
 
-Exit codes of `mithnah.exe`:
+Exit codes of `mithnah.exe`. **They are spelled in one place: `launcher/client/exit_codes.h`** (`mithnah::launcher::kExit*`), which the launcher
+core, the app and the tests include. Nothing else may write the numbers (`tools/ci/test/test_exit_codes.py`), and a released value never changes: an old
+`launcher.exe` stays next to a newer app, and the other way round. The app builds its log line `armed <version> (<reason>): exit 75` from the constant;
+`tools/ci/rehearsal.py` reads that line.
 
-| Code | Launcher action |
-|---|---|
-| 0 | operator quit: the launcher exits 0 too (the CI "forwards the exit code" check relies on this) |
-| 75 | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart |
-| 76 | "restart me" (weekly restart): start again at once, no backoff |
-| anything else, or killed | crash: restart with backoff (section 8). During an update trial before healthy: rollback. |
+| Code | Constant | Launcher action |
+|---|---|---|
+| 0 | `kExitQuit` | operator quit: the launcher exits 0 too (the CI "forwards the exit code" check relies on this) |
+| 75 | `kExitApplyUpdate` | "apply the staged update now" (the app chose a quiet moment and wrote the marker of section 3b): apply, then start the app again. Without a valid marker: only a restart. **During an update trial that is not confirmed yet (before the healthy signal) 75 counts as a crash**: rollback, not apply |
+| 76 | `kExitRestart` | "restart me" (weekly restart): start again at once, no backoff. **During an unconfirmed trial 76 is a crash too** (rollback) |
+| 70 | `kExitFatal` | the app only: an uncaught exception in `main()`. A crash for the launcher (last row) |
+| 2 | `kExitBadCommandLine` | the app only: a command line it refuses. A crash for the launcher (last row). The launcher's own exit code 2 (section 5, `event=launcher.refused`) is a different thing |
+| anything else, or killed | | crash: restart with backoff (section 8). During an update trial before healthy: rollback. |
 
 Timing (defaults; test flags in section 9 change them):
 - hang: no heartbeat for **60 s** after the first one -> the launcher kills the app (`TerminateProcess`) and treats it as a crash;
@@ -188,6 +189,36 @@ Timing (defaults; test flags in section 9 change them):
 Other names: single-instance mutex `Local\MithnahLauncher` (a second launcher exits 0 at once). Stop request for the installer: the named
 manual-reset event `Local\MithnahLauncher.Stop` - set it, the launcher sets the app's quit event, waits up to 5 s, then terminates
 the app and exits 0. The installer should then wait for `launcher.exe` to end.
+
+## 4b. The log: one table of event names (`launcher/client/events.h`)
+
+Every line of `update\launcher.log` is `<local time> event=<name> key=value ...`. The names are listed **once**, in `launcher/client/events.h`
+(`MITHNAH_LAUNCHER_EVENTS`). The launcher writes a line only through `eventLine(EventName)`, and an `EventName` can only be one of the table's constants
+(`event::AppStarted` ...): a string literal does not compile, so a name outside the table cannot be written, and nothing else in `launcher/` may spell
+`event=` (`tools/ci/test/test_launcher_events.py`).
+
+Each name is `Normal` or `Fault`. What that means to the readers, exactly: the rehearsal (`tools/ci/rehearsal.py`) lets a `Normal` name pass and fails its
+check "no rollback, rejection or failed step" on **any** `Fault` name, even if a later attempt succeeded, and on a name it does not know. The soak and the
+acceptance run look for less: `app.failed`, `backoff` and `app.start_failed`, and the number of `app.started` (`tests/integration/launcher/launcher_log.py`).
+They do not fail on every `Fault`.
+
+A released name and the text of its line never change: an old `launcher.exe` stays in the field, and a newer rehearsal reads its log. **A name is never
+taken out of the table.** If the launcher stops writing one, its row stays, its entry in `tools/ci/rehearsal.py` starts with `legacy:`, and **every** test that
+wants a story or a use for each row is told so in the same commit, reviewed with the retirement. The C++ test alone is not enough. They are:
+- `tests/unit/launcher/test_launcher_events.cpp`: a story writes every row;
+- `test_the_stories_together_write_every_name_of_the_table` (`tools/ci/test/test_launcher_events.py`): the same, read from the fixtures;
+- `test_the_launcher_sources_write_the_events_the_table_lists` (`tools/ci/test/test_rehearsal_launcher_events.py`): a launcher source uses every row;
+- `test_each_failure_event_fails_the_check` and `test_each_benign_event_leaves_the_check_green` (the same file): they take a real line of the fixtures for
+  every event the rehearsal classifies, the `legacy:` ones included.
+
+The producer-side test `tests/unit/launcher/test_launcher_events.cpp` (ctest `test_launcher_events`) drives the real supervisor and update applier over the
+in-memory file system until **every** name of the table has been written, and compares what they wrote with the files in `tests/fixtures/launcher/`
+(byte for byte, CR LF and time stamp included; `index.txt` lists the stories). The stories do not stop at the names: a name that several places of
+`update_applier.cpp` write (`cleanup.failed`, `journal.foreign`, `last_result.failed`) has a story for each of those places, and a story that stops
+reaching its place fails, even when another place writes the same name. Every log call of the launcher core is reached by at least one story. Those files are what the consumers' tests read
+(`tools/ci/launcher_events.py` gives them the table and the files; `tools/ci/test/test_rehearsal*.py`, `tests/acceptance/test_launcher_log_consumers.py`),
+so a consumer is never tested against a log line somebody typed. After a deliberate change of a line:
+`test_launcher_events --write tests/fixtures/launcher` and commit the files.
 
 ## 5. Data-folder snapshot (config rollback)
 
@@ -350,9 +381,17 @@ and a rollback puts the old version back as usual but stays open, trying again a
 
 Crash or hang -> restart after a backoff of 1, 2, 5, 10, 30, 60, 120, 300, 300 ... seconds (consecutive failures); the count resets once the
 app has run 10 minutes. The launcher never gives up on a version that is not under trial (a wall display must keep trying). The splash is
-shown whenever the app is not running, and stays until the app reports healthy or 15 s after the first heartbeat of that run, the same at every start: after
+shown as soon as a run has ended and through the whole wait before the next start (up to 1.0.2 only from the next start on: an app that had been healthy left
+the desktop in view for the wait; ruling 829), and stays until the app reports healthy or 15 s after the first heartbeat of that run, the same at every start: after
 a crash, a rollback, in a trial, from `app.old\`. An app that beats but never gets healthy (restored settings, a missing pack) is thus not hidden behind it.
 That does not make it healthy: a trial still ends after its 60 s. An app that ends because Windows shuts down or logs off counts as a quit, not as a crash.
+After the operator's quit and after the installer's stop request no splash comes up: the launcher ends too.
+
+**The way to the desktop while the splash stands** (a crash loop has no end). The splash is an ordinary window, not topmost, and the launcher has no keyboard
+hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, sets no mouse pointer of its own,
+and ignores Alt+F4 and clicks (a click does not activate it: `WM_MOUSEACTIVATE`). So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
+come forward again; but an app that starts covers the screen, so end the launcher first. Running the installer also ends it (section 4). The acceptance step
+`kill-hang` does it on the runner; on Windows 7 and 10 nobody has tried it.
 
 ## 9. Flags
 
@@ -396,7 +435,7 @@ priority. The thread is cancelled and joined before any update step touches `app
   rolled back like the first time.
 - **A rollback whose journal is lost at once.** If the journal vanishes before anything else of the rollback was done, the version that failed looks like
   one that was still on trial and gets one more start.
-- **Odd file names.** The path rules of section 2 accept 8.3 aliases like `MITHNA~1.EXE`, which Windows treats specially. 6B refuses them
-  before anything is staged (`core/update/path_rules.h`). The device names (`CON .txt`, `CONIN$`, `CLOCK$`, `COM0`, `COM¹` ...) are refused by both.
+- **Odd file names.** 8.3 aliases like `MITHNA~1.EXE`, which Windows treats specially, are refused by the path rules of section 2 and by 6B before
+  anything is staged (`core/update/path_rules.h`; rule P10 of `docs/rebuild/UPDATE-PACKAGE-RULES.md`). The device names (`CON .txt`, `CONIN$`, `CLOCK$`, `COM0`, `COM¹` ...) are refused by both.
 - **Long paths.** No `\\?\` support: a path over 259 characters cannot be built. `mkupdate.py` keeps package paths short enough (section 2).
 - **Marker and a dead battery**: the last sentence of "Why two clocks" in section 3b.

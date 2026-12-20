@@ -110,8 +110,6 @@ public:
     static constexpr std::int64_t kCheckEveryMs = 24LL * 3600 * 1000;
     static constexpr std::int64_t kWeeklyRestartMs = 7LL * 24 * 3600 * 1000;
     static constexpr std::int64_t kNoticeSaveMs = 3600LL * 1000;   ///< how often the notice's remaining time is saved: a restart repeats at most that
-    static constexpr int kExitUpdate = 75;
-    static constexpr int kExitRestart = 76;
 
     explicit UpdateController(UpdateDeps deps, QObject* parent = nullptr);
     ~UpdateController() override;

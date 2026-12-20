@@ -48,3 +48,7 @@ CMakeLists.txt               text eol=lf
 
 # The frozen copy of the old Electron app's data (tests/fixtures/legacy-src/README.md): never converted, its SHA-256 sums are in MANIFEST.sha256.
 /tests/fixtures/legacy-src/**  -text
+
+# The launcher's own output, byte for byte, CR LF line ends included (tests/unit/launcher/test_launcher_events.cpp compares it with what the real
+# launcher code writes; the Python consumers' tests read it). No checkout may convert it.
+/tests/fixtures/launcher/**  -text

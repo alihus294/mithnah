@@ -146,7 +146,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             return 0;
         }
         if (mode == "healthy" && elapsed >= runMs) {
-            if (armMode != "0" && arm(dir.substr(0, dir.find_last_of(L'\\')), armMode == "stale-first" && firstStart)) return 75;
+            if (armMode != "0" && arm(dir.substr(0, dir.find_last_of(L'\\')), armMode == "stale-first" && firstStart)) return mithnah::launcher::kExitApplyUpdate;
             return exitCode;
         }
         Sleep(200);

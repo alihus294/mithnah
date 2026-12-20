@@ -2,9 +2,10 @@
 """Sign (or verify) update artifacts with an Ed25519 key from keygen.py.
 
   sign.py --key K.key --mup PKG.mup            add/replace the signature entry inside a .mup (CI builds unsigned packages; the
-                                               owner signs offline, ruling 14)
+                                               owner signs offline, ruling 14). A package that --verify would
+                                               refuse is not signed: INVALID, exit 1, the file untouched (ruling 826)
   sign.py --key K.key FILE                     write FILE.sig (64 raw bytes), e.g. latest.json -> latest.json.sig
-  sign.py --verify --pub K.pub --mup PKG.mup   check signature + every payload hash; exit 0 when valid
+  sign.py --verify --pub K.pub --mup PKG.mup   check signature, package rules and every payload hash; exit 0 when valid
   sign.py --verify --pub K.pub FILE            check FILE against FILE.sig
 """
 
@@ -48,7 +49,11 @@ def main(argv=None):
         mup.fail("signing needs --key")
     seed = mup.read_seed(args.key)
     if args.mup:
-        mup.set_signature(args.mup, seed)
+        try:
+            mup.set_signature(args.mup, seed)
+        except ValueError as e:
+            print("INVALID: %s; %s was not signed" % (e, args.mup))
+            return 1
         print("signed %s" % args.mup)
     else:
         with open(args.file, "rb") as f:

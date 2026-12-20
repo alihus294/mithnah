@@ -1,7 +1,7 @@
 // End to end: tools/update (Python: mkupdate.py, sign.py, committed TEST key) -> core/update (C++: verify, stage, feed) -> the real
 // launcher apply (6A's UpdateApplier from launcher/core, over 6A's in-memory FakeFileSystem loaded from the staged files on disk).
-// The applied app\ must equal the new version byte for byte, for a full and a delta package. Also checks that every path core/update
-// accepts is accepted by the launcher's own rule.
+// The applied app\ must equal the new version byte for byte, for a full and a delta package. The path and size
+// rules the two share are in test_update_rules.
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -15,7 +15,6 @@
 #include "update/arming.h"
 #include "update/feed.h"
 #include "update/package.h"
-#include "update/path_rules.h"
 #include "update/staging.h"
 #include "update/update_errors.h"
 #include "update_test_support.h"
@@ -116,7 +115,7 @@ private slots:
         writeTreeFile(v2_, "mithnah.exe", "exe 1.1.0 (bigger)");
         writeTreeFile(v2_, "Qt5Core.dll", QByteArray(300000, 'q'));
         writeTreeFile(v2_, "platforms/qwindows.dll", "platform");
-        writeTreeFile(v2_, QStringLiteral("content/أدعية.json"), "{\"a\":1}");
+        writeTreeFile(v2_, "content/duas.json", "{\"a\":1}");
     }
 
     void fullPackageFromPython() {
@@ -153,7 +152,7 @@ private slots:
         auto s = stagePackage(mup, ctx, staging);
         QVERIFY2(s.ok(), s.ok() ? "" : s.error().message.c_str());
         QVERIFY(!QFile::exists(s.value().dir + "/files/Qt5Core.dll"));  // unchanged: not shipped
-        QCOMPARE(launcherApply(v1_, s.value().dir), tree(v2_));  // obsolete.dll gone, new Arabic-named file present
+        QCOMPARE(launcherApply(v1_, s.value().dir), tree(v2_));  // obsolete.dll gone, content/duas.json new
         // Same delta on another base: refused.
         ctx.installed = Version{1, 0, 1};
         QCOMPARE(verifyPackage(mup, ctx).error().code, std::string(errors::kWrongBase));
@@ -264,21 +263,19 @@ private slots:
         QCOMPARE(QByteArray::fromStdString(fs.files["/R/app/Qt5Core.dll"]), QByteArray(300000, 'q'));
     }
 
-    void pathRulesAreASubsetOfTheLaunchers() {
-        const QStringList accepted{"mithnah.exe", "platforms/qwindows.dll", QStringLiteral("content/أدعية كميل.json"), "a.b.c", "COM10.txt",
-                                   "console.dll", "~x", QString(100, QChar(0x0639))};  // 100 Arabic letters = 200 UTF-8 bytes
-        for (const QString& p : accepted) {
-            QVERIFY2(validatePackagePath(p).ok(), qPrintable(p));
-            QVERIFY2(launcher::isSafeRelativePath(p.toUtf8().toStdString()), qPrintable(p));
-        }
-        const QStringList refused{"../x", "/x", "C:/x", "//srv/share/x", "a\\b", "a:b", "a//b", "a.", "a ", "CON", "lpt1.txt",
-                                  ".mithnah-tree", QString(101, QChar(0x0639)),  // 202 bytes
-                                  // the device rule is the same on both sides (ruling 447)
-                                  "COM0", "lpt0.x", "Clock$", "CON .txt", QStringLiteral("COM¹"), "a/conin$", "CONOUT$.log", QStringLiteral("lpt³.dll")};
-        for (const QString& p : refused) {
-            QVERIFY2(!validatePackagePath(p).ok(), qPrintable(p));
-            QVERIFY2(!launcher::isSafeRelativePath(p.toUtf8().toStdString()), qPrintable(p));
-        }
+    // The builder makes ASCII paths only (rule B2), the device and the launcher take more: a package with Arabic names is still staged and applied.
+    void arabicNamesAreStagedAndApplied() {
+        const QString arabic = QStringLiteral("content/أدعية كميل.json");
+        const QString mup = tmp_.filePath("arabic.mup");
+        writePackage(mup, manifestObject(QStringLiteral("1.1.0"), QJsonArray{fileEntry(QStringLiteral("mithnah.exe"), "exe"), fileEntry(arabic, "{}")}),
+                     {{QStringLiteral("mithnah.exe"), "exe"}, {arabic, "{}"}});
+        VerifyContext ctx;
+        ctx.trusted = trustA();
+        ctx.installed = Version{1, 0, 0};
+        auto s = stagePackage(mup, ctx, tmp_.filePath("staging-arabic"));
+        QVERIFY2(s.ok(), s.ok() ? "" : s.error().message.c_str());
+        const QMap<QString, QByteArray> want{{QStringLiteral("mithnah.exe"), "exe"}, {arabic, "{}"}};
+        QCOMPARE(launcherApply(v1_, s.value().dir), want);
     }
 
     void feedFromPython() {

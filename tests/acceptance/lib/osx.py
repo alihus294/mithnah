@@ -143,6 +143,80 @@ def press_key(hwnd, vk):
     return True
 
 
+def press_chord(*vks):
+    """Press keys together, for whatever window is in front (Windows only): 0x11, 0x10, 0x1B is Ctrl+Shift+Esc."""
+    if not IS_WINDOWS:
+        return False
+    import ctypes
+    for vk in vks:
+        ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.03)
+    for vk in reversed(vks):
+        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+    return True
+
+
+def _pid_of_window(hwnd):
+    import ctypes
+    from ctypes import wintypes
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def _pid_and_exe(hwnd):
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    pid = _pid_of_window(hwnd) if hwnd else 0
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid) if pid else None   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return pid, ""
+    try:
+        buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        ok = k32.QueryFullProcessImageNameW(wintypes.HANDLE(h), 0, buf, ctypes.byref(n))
+        return pid, buf.value.rsplit("\\", 1)[-1].lower() if ok else ""
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(h))
+
+
+def foreground():
+    """(pid, exe file name in lower case) of the window in front; (0, "") when there is none (Windows only)."""
+    if not IS_WINDOWS:
+        return 0, ""
+    import ctypes
+    from ctypes import wintypes
+    ctypes.windll.user32.GetForegroundWindow.restype = wintypes.HWND
+    return _pid_and_exe(ctypes.windll.user32.GetForegroundWindow())
+
+
+def screen_size():
+    """(width, height) of the primary screen (Windows only)."""
+    import ctypes
+    return ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+
+
+def shown_at(x, y):
+    """(pid, exe file name in lower case) of the window seen at a point of the screen; (0, "") when there is none (Windows only)."""
+    if not IS_WINDOWS:
+        return 0, ""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    return _pid_and_exe(user32.WindowFromPoint(wintypes.POINT(x, y)))
+
+
+def pids_of(exe):
+    """Process ids of every process of that exe file name (Windows only)."""
+    if not IS_WINDOWS:
+        return []
+    out = run(["tasklist", "/FI", "IMAGENAME eq " + exe, "/FO", "CSV", "/NH"]).stdout
+    return [int(cells[1]) for cells in (line.split('","') for line in out.splitlines()) if len(cells) > 1 and cells[1].isdigit()]
+
+
 def children_of(pid):
     """Process ids whose parent is `pid` (Windows: CIM)."""
     if not IS_WINDOWS:
