@@ -1,5 +1,6 @@
 #include "time/file_time_store.h"
 
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -188,7 +189,7 @@ common::Status FileTimeStore::load() {
     return {};
 }
 
-common::Status FileTimeStore::write() {
+common::Status FileTimeStore::write(qint64* tookMs) {
     if (loadPending_) {
         if (const common::Status s = load(); !s.ok()) return s;
     }
@@ -205,8 +206,12 @@ common::Status FileTimeStore::write() {
     storage::PauseBudget budget{kMaxPauseMs};
     QString issue;
     QString markIssue;
+    QElapsedTimer timer;   // monotonic
+    timer.start();
     const common::Status s = files_.writeDurable(path_, QJsonDocument(o).toJson(QJsonDocument::Compact), &FileTimeStore::judge, within(budget),
                                                  storage::StuckLastGood::SkipAndMark, &issue, &markIssue);
+    const qint64 ms = timer.elapsed();   // the flush to the disk and the retry pauses included
+    if (tookMs) *tookMs = ms;
     if (!markIssue.isEmpty()) qCWarning(lcTime).noquote().nospace() << "event=time_store.last_good_mark result=failed code=" << markIssue;
     if (issue != lastGoodIssue_ && (s.ok() || !issue.isEmpty())) {
         lastGoodIssue_ = issue;
@@ -217,7 +222,7 @@ common::Status FileTimeStore::write() {
         dirty_ = false;
         heldInMemory_ = false;
     } else {
-        qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=failed reason=" << s.error().code.c_str();
+        qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=failed reason=" << s.error().code.c_str() << " ms=" << ms;
     }
     return s;
 }
@@ -249,7 +254,11 @@ void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     saved_ = time;
     if (same) return;
     dirty_ = true;
-    if (atOnce || (firstDifference && onDisk_)) (void)flush();   // as in endPerRun()
+    if (!(atOnce || (firstDifference && onDisk_)) || readOnly_) return;
+    // On failure as in endPerRun(). A success is logged here only: the first frame may be waiting for this write (ruling 784). A WARNING on purpose: the
+    // app's log keeps warnings and above only (AppRuntime's logLevel; city_table.cpp does the same), and the cold-start step reads the number there.
+    qint64 ms = 0;
+    if (write(&ms).ok()) qCWarning(lcTime).noquote().nospace() << "event=time_store.write result=ok ms=" << ms;
 }
 
 common::Status FileTimeStore::confirmTime(const SavedTime& time, common::UtcMs now) {
