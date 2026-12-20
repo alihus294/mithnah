@@ -1200,7 +1200,7 @@
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
       if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
-      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها اعتماده.', false);
+      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
     });
