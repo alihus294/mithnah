@@ -302,7 +302,7 @@ std::vector<Entry> buildEntries() {
     add("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
         QStringLiteral("الإصدار الحالي مثل الذي على الفلاش أو أحدث منه. أخرج الفلاش."));
     add("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
-        QStringLiteral("التطبيق يعمل بالإصدار السابق. انتظر التحديث القادم، أو اتصل بالدعم."));
+        QStringLiteral("لم يُثبَّت شيء. التطبيق يعمل كما هو. انتظر التحديث القادم، أو اتصل بالدعم."));
     add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب الإصدار الحالي"),
         QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق يعمل كما هو."));
     add("update.package_mismatch", 9113, QStringLiteral("ملف التحديث تالف أو ناقص"),

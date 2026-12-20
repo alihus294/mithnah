@@ -659,6 +659,27 @@ private slots:
         *s.roots << stick.path();
         QTRY_COMPARE(toastKey(a), code);
     }
+    /// The barred version can be OLDER than the one that runs: 1.0.3 was rolled back, 1.0.4 went in fine, then the old 1.0.3 stick comes back
+    /// (the bar is checked before "not newer", and nothing lifts it). The words must be true there too: nothing about a previous version.
+    /// On 3842c20: no toast. On 14fb255: the hint says that the app runs the previous version.
+    void aBarredVersionOlderThanTheInstalledOne() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("1.0.3"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.installed = Version{1, 0, 4};
+        update::test::writeTreeFile(root.path(), QStringLiteral("update/bad-versions.txt"), "mithnah-bad-versions 1\n1.0.3\n");
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        *s.roots << stick.path();
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kBadVersion));
+        const QString hint = a.win().toasts()->current()->hint;
+        QVERIFY(!hint.contains(QStringLiteral("السابق")));
+        QVERIFY(hint.startsWith(QStringLiteral("لم يُثبَّت شيء.")));
+        QVERIFY(!prompt(a));
+    }
     /// A stick that is not about us raises nothing: documents, other programs' .mup files, empty ones, the shadow files of macOS.
     /// On 3842c20: the log line is missing there; the silence itself is a guard (it fails when the "ours" rule is taken out of refusalToAnnounce).
     void anUnrelatedStickIsSilent() {
