@@ -243,6 +243,7 @@ QString fitReport(SettingsOverlay* s, const QString& where) {
     QString out = where + QStringLiteral(" | applied: ") + (level == 0 ? QStringLiteral("none of (a)(b)(c)(c2)") : level == 1 ? QStringLiteral("(a)") : level == 2 ? QStringLiteral("(a)(b)") : level == 3 ? QStringLiteral("(a)(b)(c)") : QStringLiteral("(a)(b)(c)(c2)")) +
                   QStringLiteral(" | font px: 28 -> %1, 32 -> %2, 58 -> %3 | viewport height %4, scroll %5 | rows (id top-bottom, lines):")
                       .arg(s->fontPixels(28)).arg(s->fontPixels(32)).arg(s->fontPixels(58)).arg(view.height()).arg(s->scrollOffset());
+    out += QStringLiteral(" | compact clock: time box %1 px, digits %2 px (ruling 749) |").arg(s->clockTimeBoxHeight(true)).arg(s->clockDigitsHeight(true));
     for (const Row& r : s->currentRows()) {
         const QRect g = s->rowRect(r.id);
         out += QStringLiteral(" %1 %2-%3 x%4;").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top()).arg(s->lineCountOf(r.id));
@@ -2576,10 +2577,14 @@ private slots:
     }
     void aDoubleClickOnThePanelsButtonConfirmsNothingOnTheTabBeneath() {
         QFETCH(bool, expiry);
-        {
+        // the case only exists where the panel's button lies over the tab's «وقت الشاشة صحيح»: the sizes below are tried in turn, the first where they overlap
+        // runs it, and a run where none does fails instead of skipping the case for ever
+        bool ran = false;
+        for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480)}) {
             SettingsFixture f;
             f.guardRuns = true;
             f.startSettings();
+            f.win().resize(size);
             FakePort port;
             port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
             FakeTime fake;
@@ -2597,15 +2602,48 @@ private slots:
             fake.set(info);
             auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
             QVERIFY(p);
-            f.guardNowMs += 5000;   // well past the opening: the panel answers
             const QRect hit = (expiry ? p->applyButtonRect() : p->declineButtonRect()).intersected(s->rowRect(QStringLiteral("time.confirm")));
-            if (hit.isEmpty()) QSKIP("the panel's button does not lie over the tab's button at this size");
+            if (hit.isEmpty()) continue;
+            ran = true;
+            f.guardNowMs += 5000;   // well past the opening: the panel answers
             QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
             QCOMPARE(port.acks, 0);
             f.guardNowMs += kClickGuardMs;
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
             QCOMPARE(port.acks, 1);
+            break;
+        }
+        QVERIFY2(ran, "at no tried window size does the panel's button lie over the tab's «وقت الشاشة صحيح»: the case cannot be built");
+    }
+
+    // Ruling 747: a phone asks, the operator answers the time in the settings: the phone's panel goes and the next key answers nothing.
+    void answeringTheTimeInTheSettingsTakesThePhonesPanelAway() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            FakeTime fake;
+            fake.changedOnAnswer = true;   // as the real backend: declining the question says `changed`
+            f.hub->setTimeProposalBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            TimeProposalInfo info;
+            info.id = 12;
+            info.expiresInMs = 50000;
+            fake.set(info);
+            QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            s->activateRow(QString::fromLatin1(answer));    // answered in the settings
+            QCOMPARE(port.acks + port.windows, 1);
+            QCOMPARE(fake.declined, 12);
+            QVERIFY2(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the phone's panel is gone");
+            f.key(Qt::Key_Return);
+            f.key(Qt::Key_Space);
+            QCOMPARE(fake.confirmed, 0);                      // the keys after it answered nothing of the phone's
+            QCOMPARE(fake.declined, 12);
+            QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
         }
     }
 

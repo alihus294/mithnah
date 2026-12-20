@@ -183,6 +183,22 @@ int SettingsOverlay::fontPixels(double designPx) const {
     return look.textPx(designPx);
 }
 
+int SettingsOverlay::clockTimeBoxHeight(bool compact) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return look.px(compact ? kClockTimeBoxCompact : kClockTimeBox);
+}
+
+int SettingsOverlay::clockDigitsHeight(bool compact) const {
+    const kit::Look look(&host_.theme, window()->size());
+    return kit::linePitch(look, compact ? 58 : 88);   // the design sizes paintEvent draws the time in
+}
+
+void SettingsOverlay::endPhoneQuestion() {
+    TimeProposalBackend* backend = hub_->timeProposals();
+    const std::optional<TimeProposalInfo> cur = backend->current();
+    if (cur) backend->decline(cur->id);   // its `changed` closes the panel, and a key pressed next answers nothing
+}
+
 int SettingsOverlay::lineCountOf(const QString& rowId) const {
     const kit::Look look(&host_.theme, window()->size());
     const QVector<Row> rows = currentRows();
@@ -692,6 +708,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
 void SettingsOverlay::answerTime(const common::Status& s) {
     update();
     if (s.ok()) {
+        endPhoneQuestion();
         const std::optional<SettingsModel::ClockView>& v = model_.clockView();
         if (!v || v->trust == time::TimeTrust::Trusted) {
             report(s, str(Str::TimeConfirmedToast));

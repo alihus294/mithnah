@@ -57,6 +57,10 @@ public:
     /// are not wrapped sentences). They say whether a height is out of proportion because of the type size or because of a line that wrapped.
     int fontPixels(double designPx) const;
     int lineCountOf(const QString& rowId) const;
+    /// The height of the box a Clock row gives its time, and the real height of the digits painted in it (ruling 749: at x-large the digits are taller than
+    /// their box; the fit message prints both).
+    int clockTimeBoxHeight(bool compact) const;
+    int clockDigitsHeight(bool compact) const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
@@ -110,7 +114,9 @@ private:
     /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
     bool timeAnswerGuarded() const;
     void startTimeGuard();            ///< (re)starts the guard from now
-    void onProposalsChanged();        ///< a proposal came, was answered or ended: the buttons beneath are held back, then the tab reads again
+    void onProposalsChanged();
+    /// The operator answered the time here: a phone's question that is still up is moot (ruling 747), so it is declined through the backend and its panel goes.
+    void endPhoneQuestion();        ///< a proposal came, was answered or ended: the buttons beneath are held back, then the tab reads again
     /// What the operator sees of the time tab apart from the times themselves: the shape of the reading, the form that fits, and whether the two times share a
     /// day (a date line goes or comes). A change of any of them moves the buttons under the pointer.
     int timeScreenKey() const;
