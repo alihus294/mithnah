@@ -108,6 +108,7 @@ def flood(h, run, rnd):
 
     ping_why = {}  # why a non-reader's try did not get in (ruling 364): reported when the flood did not get in
     ping_tries = {}  # tries per non-reader thread (ruling 376): printed on every run, a run fails above PINGS_TRIES_MAX
+    # A thread that is not in when the victim is revoked stops on auth_failed: the bound covers it only until then (ruling 364 asks for one ping, not two).
     ping_in = {}     # whether that thread got its auth.ok
 
     def why(reason):
