@@ -545,7 +545,8 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         update();
     } else if (rowId == QLatin1String("time.confirm")) {
         const common::Status s = model_.acknowledgeClock();   // refreshes the clock (SettingsModel::acknowledgeClock)
-        if (!s.ok() || !model_.clockSuspect()) {
+        const bool beforeBuild = !s.ok() && s.error().code == codes::kClockBeforeBuild;   // refused: said in the words of this tab, below
+        if (!beforeBuild && (!s.ok() || !model_.clockSuspect())) {
             report(s, str(Str::TimeConfirmedToast));
         } else {
             postInfo(QStringLiteral("settings.info"), stillText(model_.clockView()->warnings));   // a warning stays: never «تم تأكيد»

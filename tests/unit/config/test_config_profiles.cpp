@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <optional>
 
+#include "config/day.h"
 #include "config/region_profile.h"
 #include "config/schema.h"
 #include "hijri/calendar_id.h"
@@ -144,14 +145,7 @@ std::optional<int> prayerIndex(const QString& name) {
 /// profile's zone), or an error text.
 QString computedTime(const config::RegionProfile& r, const time::Zone& zone, const common::CivilDate& date, int prayer) {
     const config::Config c = config::defaultConfigFor(r);
-    prayer::DayRequest q;  // what wall::prayerRequestFor builds from that config
-    q.latitude = c.location.lat;
-    q.longitude = c.location.lng;
-    q.date = date;
-    q.method = c.method.toStdString();
-    q.madhab = prayer::adhan::Madhab::Shafi;
-    q.maghribDelayMinutes = c.maghribDelayMinutes;
-    auto day = prayer::calculateDay(q, *data().regions);
+    auto day = prayer::calculateDay(config::prayerRequestFor(c, date), *data().regions);
     if (!day) return QStringLiteral("error ") + QString::fromStdString(day.error().code);
     const common::UtcMs at[] = {day.value().fajr, day.value().sunrise, day.value().dhuhr,
                                 day.value().asr,  day.value().maghrib, day.value().isha};

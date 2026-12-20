@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "config/day.h"
 #include "events/events.h"
 #include "hijri/calendar_id.h"
 #include "hijri/maghrib_pivot.h"
@@ -77,7 +78,7 @@ QJsonObject prayerJson(const Day& day) {
     }
     out.insert(QStringLiteral("status"), QStringLiteral("ok"));
     out.insert(QStringLiteral("times"), times);
-    const auto next = prayer::nextPrayer(wall::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
+    const auto next = prayer::nextPrayer(config::prayerRequestFor(*in.config, d), in.now.utc, day.regions());
     if (next.ok() && next.value().next && inRange(next.value().next->at)) {
         QJsonObject n = timeJson(*in.zone, next.value().next->at);
         n.insert(QStringLiteral("name"), QLatin1String(nameOf(next.value().next->name)));
@@ -102,11 +103,10 @@ QString calendarName(const config::Config& c) {
 }
 
 std::optional<remote::HijriMonth> monthOf(const Day& day) {
-    const auto base = hijri::HijriCalendar::create(calendarOf(*day.in.config));
-    if (!base.ok()) return std::nullopt;
-    const auto h = base.value().toHijri(day.pivot.civil);
-    if (!h.ok()) return std::nullopt;
-    return remote::HijriMonth{h.value().y, h.value().m};
+    const auto h = config::baseHijriDay(*day.in.config, day.in.now.wall.date, day.in.now.utc,
+                                        day.today ? std::optional<common::UtcMs>(day.today->maghrib) : std::nullopt);
+    if (!h) return std::nullopt;
+    return remote::HijriMonth{h->y, h->m};
 }
 
 QJsonObject hijriJson(const Day& day) {
@@ -195,7 +195,9 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
                                                  {QStringLiteral("lng"), c.location.lng},
                                                  {QStringLiteral("cityId"), in.cityId ? QJsonValue(*in.cityId) : QJsonValue(QJsonValue::Null)}}},
         {QStringLiteral("method"), QJsonObject{{QStringLiteral("id"), c.method}, {QStringLiteral("nameAr"), remote::wireText(settings::methodNameAr(c.method), 80)}}},
-        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}}};
+        {QStringLiteral("announcement"), QJsonObject{{QStringLiteral("text"), c.announcementText}, {QStringLiteral("enabled"), c.features.announcementBanner}}},
+        // Who to call, as the wall's settings hold it (UX-C11): the phone shows it where a message says to call support. Empty: none registered.
+        {QStringLiteral("supportContact"), remote::wireText(c.supportContact.trimmed(), 200)}};
 }
 
 std::optional<remote::HijriMonth> correctionMonth(const DashboardInputs& in) { return monthOf(Day(in)); }

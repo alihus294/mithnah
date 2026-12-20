@@ -1,0 +1,230 @@
+{
+  "schema": "mithnah-protocol-vectors/1",
+  "note": "Shared vectors of the remote protocol (ruling 404, lane P step 1 of 1.0.3). One set of example data, read by every side that applies the rule, so they cannot drift: the C++ validator and the real server (tests/integration/remote/test_remote_protocol.cpp, test_remote_server.cpp; tests/unit/integration/test_int_remote.cpp for the wall's dashboard), the ajv schema check (tools/protocol/validate.mjs), the phone page's core.js (tests/e2e/unit/core.test.mjs), the strict mock wall (tests/e2e/unit/mock-wall.test.mjs) and tools/ci/test/test_protocol_vectors.py. A section's rule is stated in its `rule`; `reply` is what the real server answers to the command (`ack`, or the error code), `schemaAccepts` what the schema alone says about the frame.",
+  "announcement": {
+    "rule": "X1 (ruling 442). announcement.set payload.text: the wall stores at most 240 UTF-16 units (core/config kMaxAnnouncement, QString::size, the same as JavaScript String.length). The schema's maxLength can only count code points, so it is an outer bound and a text of 240 code points may be refused by the wall: invalid_payload with field `text`. The phone page counts and clips in UTF-16 units, never splitting a surrogate pair (pageClipUnits is the unit length of the page's clip to 240). `parts` is a list of [text, repeat]; the text is the concatenation of the repeats.",
+    "maxUtf16Units": 240,
+    "vectors": [
+      {
+        "name": "240 BMP letters, at the limit",
+        "parts": [["ا", 240]],
+        "utf16Units": 240,
+        "codePoints": 240,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "241 BMP letters, one over (the schema refuses it too)",
+        "parts": [["ا", 241]],
+        "utf16Units": 241,
+        "codePoints": 241,
+        "pageClipUnits": 240,
+        "schemaAccepts": false,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a, 119 emoji, b: 240 UTF-16 units but 121 code points",
+        "parts": [["a", 1], ["👍", 119], ["b", 1]],
+        "utf16Units": 240,
+        "codePoints": 121,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "two letters and 119 emoji: exactly 240 units",
+        "parts": [["ب", 2], ["👍", 119]],
+        "utf16Units": 240,
+        "codePoints": 121,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "a and 120 emoji: 241 units, 121 code points; the schema accepts, the wall refuses",
+        "parts": [["a", 1], ["👍", 120]],
+        "utf16Units": 241,
+        "codePoints": 121,
+        "pageClipUnits": 239,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "two letters and 120 emoji: 242 units",
+        "parts": [["a", 2], ["👍", 120]],
+        "utf16Units": 242,
+        "codePoints": 122,
+        "pageClipUnits": 240,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a and 239 emoji: 479 units, 240 code points (the old test row)",
+        "parts": [["a", 1], ["👍", 239]],
+        "utf16Units": 479,
+        "codePoints": 240,
+        "pageClipUnits": 239,
+        "schemaAccepts": true,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "a and 240 emoji: 481 units, 241 code points (over the schema's bound too)",
+        "parts": [["a", 1], ["👍", 240]],
+        "utf16Units": 481,
+        "codePoints": 241,
+        "pageClipUnits": 239,
+        "schemaAccepts": false,
+        "reply": "invalid_payload"
+      },
+      {
+        "name": "empty text clears the announcement",
+        "parts": [],
+        "utf16Units": 0,
+        "codePoints": 0,
+        "pageClipUnits": 0,
+        "schemaAccepts": true,
+        "reply": "ack"
+      }
+    ]
+  },
+  "coordinates": {
+    "rule": "X2 (ruling 442). location.setCoords: the point (0, 0) is never a mosque (core/config validLatLng). A phone may not propose it: the schema refuses it (invalid_payload, field `lng`), so the wall never asks the operator about it and never ends in `internal`. The page does not send it. Any other point on either axis, however close, is accepted by the schema.",
+    "vectors": [
+      {
+        "name": "the null island point (0, 0)",
+        "lat": 0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "negative zero latitude and zero longitude",
+        "lat": -0.0,
+        "lng": 0,
+        "schemaAccepts": false,
+        "reply": "invalid_payload",
+        "field": "lng"
+      },
+      {
+        "name": "zero latitude, real longitude",
+        "lat": 0,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "real latitude, zero longitude",
+        "lat": 26.5196,
+        "lng": 0,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "a point near (0, 0)",
+        "lat": 0.0001,
+        "lng": 0.0001,
+        "schemaAccepts": true,
+        "reply": "ack"
+      },
+      {
+        "name": "the mosque's own region",
+        "lat": 26.5196,
+        "lng": 50.0115,
+        "schemaAccepts": true,
+        "reply": "ack"
+      }
+    ]
+  },
+  "supportContact": {
+    "rule": "UX-C11 (ruling 414 Q4b, 442). The wall's configured support contact (core/config supportContact, set in the wall's settings, at most 200 UTF-16 units) travels to the phone as dashboard.supportContact: trimmed, the empty string when none is registered. Where a phone message says to call support, the page adds the contact line: the wall's D3 wording (app/shell/strings_ar.cpp supportContactLine) with the digits in Eastern Arabic inside an LTR isolate, or, with none registered, noneLine and, muted on its own line, noneDetail (ruling 559); with the contact not known (before the dashboard, null) only noneLine. `codesThatPointToSupport` lists the error codes whose messageAr says to call support (today only `internal`); the C++ test fails when a messageAr starts or stops saying it without this list changing. Each digit run of the contact is forced left to right (U+202D before, U+202C after) inside the isolate: the digits are Eastern Arabic (bidi class AN), and without it the groups of `055 123 4567` showed as `4567 123 055`. A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a digit or a closing bracket. A name before or after a number keeps its own direction. The page, the wall and Python test_protocol_vectors.py implement the same rule; the `lines` rows pin it.",
+    "codesThatPointToSupport": [
+      "internal"
+    ],
+    "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
+    "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
+    "preAuth": "The server never sends `internal` before authentication, so this is a guard, not a real case: should a future path answer auth.pair or auth.resume with a message that says to call support, the page adds only noneLine, which is true and promises no contact (ruling 558, P2; nothing before authentication carries the contact). The `lines` row with a null contact is that guard.",
+    "dashboard": [
+      {
+        "name": "no contact registered",
+        "config": "",
+        "dashboard": ""
+      },
+      {
+        "name": "a number",
+        "config": "0555123456",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "surrounding spaces are not sent",
+        "config": "  0555123456 ",
+        "dashboard": "0555123456"
+      },
+      {
+        "name": "a name and a number",
+        "config": "Office 0555123456",
+        "dashboard": "Office 0555123456"
+      },
+      {
+        "name": "200 letters, the config's bound",
+        "parts": [["م", 200]],
+        "dashboard": {
+          "parts": [["م", 200]]
+        }
+      }
+    ],
+    "lines": [
+      {
+        "name": "no contact registered",
+        "contact": "",
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "a number",
+        "contact": "0555123456",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+      },
+      {
+        "name": "a spaced number (the groups stay in order)",
+        "contact": "055 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a dashed number",
+        "contact": "055-123-4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d٠٥٥-١٢٣-٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "an international number",
+        "contact": "+966 55 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a number in brackets",
+        "contact": "(011) 123-4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066\u202d(٠١١) ١٢٣-٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "a name and a number",
+        "contact": "Office 0555123456",
+        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥٥١٢٣٤٥٦\u202c\u2069"
+      },
+      {
+        "name": "a name and a spaced number",
+        "contact": "Office 055 123 4567",
+        "line": "للمساعدة اتصل بالدعم: \u2066Office \u202d٠٥٥ ١٢٣ ٤٥٦٧\u202c\u2069"
+      },
+      {
+        "name": "whitespace only (the page is defensive; the wall trims it away)",
+        "contact": "   ",
+        "line": "اتصل بمن ثبّت جهاز الشاشة.\nلم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم"
+      },
+      {
+        "name": "not known yet (no dashboard: before pairing is done)",
+        "contact": null,
+        "line": "اتصل بمن ثبّت جهاز الشاشة."
+      }
+    ]
+  }
+}

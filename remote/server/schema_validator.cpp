@@ -143,8 +143,8 @@ int SchemaValidator::add(const QJsonValue& schema, const QString& where, QString
         const QString k = it.key();
         const QJsonValue x = it.value();
         bool ok = true;
-        if (k == QLatin1String("description")) {
-            // annotation only
+        if (k == QLatin1String("description") || k == QLatin1String("$comment")) {
+            // annotation only ($comment: ruling 558, P1; nothing is enforced from it)
         } else if (k == QLatin1String("type")) {
             static const QHash<QString, unsigned> kTypes = {
                 {QStringLiteral("object"), kObject}, {QStringLiteral("array"), kArray},     {QStringLiteral("string"), kString},

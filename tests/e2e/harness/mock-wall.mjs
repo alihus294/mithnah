@@ -80,6 +80,9 @@ function buildDecks() {
 const deckRef = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 const pub = (d) => { const o = { kind: d.kind, id: d.id, titleAr: d.titleAr, review: d.review }; if (d.subtitleAr) o.subtitleAr = d.subtitleAr; return o; };
 
+/** core/config kMaxAnnouncement, counted in UTF-16 units. */
+const ANNOUNCEMENT_MAX_UNITS = 240;
+
 /** Decision 6 (phase 7): eight paired phones, no time-based expiry. */
 export const MAX_DEVICES = 8;
 
@@ -121,6 +124,7 @@ export class MockWall {
     this.tracker = { open: false, rakahs: 4, phase: 'rakah', rakah: 1, displayOnly: false, prayer: null };
     this.hijri = { year: 1447, month: 6, day: 20, monthNameAr: 'جمادى الآخرة', calendarNameAr: 'أم القرى', correction: 0, nightOf: false };
     this.announcement = { text: '', enabled: false };
+    this.supportContact = '';    // who to call, as the wall's settings hold it (UX-C11); '' = none registered
     this.clockFormat = '12';
     this.clockWarning = 'none';
     this.prayerStatus = 'ok';
@@ -180,7 +184,7 @@ export class MockWall {
     if (patch.location) this.location = { ...this.location, ...patch.location };
     if (patch.announcement) this.announcement = { ...this.announcement, ...patch.announcement };
     if (patch.hijri) this.hijri = { ...this.hijri, ...patch.hijri };
-    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus']) if (patch[k] !== undefined) this[k] = patch[k];
+    for (const k of ['clockFormat', 'clockWarning', 'prayerStatus', 'supportContact']) if (patch[k] !== undefined) this[k] = patch[k];
     this._commit('dashboard');
   }
 
@@ -385,6 +389,9 @@ export class MockWall {
 
   _pair(c, m) {
     const p = this.pairing, pl = m.payload;
+    // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists. The real server never does
+    // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
+    if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
     if (!p) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
     if (pl.method === 'qr') {
       const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
@@ -439,7 +446,10 @@ export class MockWall {
     const m = r.value;
     if (!validateClient(m)) {
       this.violations.push({ dir: 'client', type: m && m.type, errors: (validateClient.errors || []).map((e) => `${e.instancePath} ${e.message}`).slice(0, 4) });
-      return this._error(c, m && m.id, 'invalid_payload', 'بيانات غير صالحة');
+      // `field` as the real server names it: the member of the payload that breaks the schema, joined with dots (README 6)
+      const bad = (validateClient.errors || []).find((e) => /^\/payload\/[A-Za-z0-9_/-]+$/.test(e.instancePath));
+      const extra = bad ? { field: bad.instancePath.slice('/payload/'.length).replace(/\//g, '.') } : {};
+      return this._error(c, m && m.id, 'invalid_payload', 'بيانات غير صالحة', extra);
     }
     if (m.type.startsWith('auth.')) return this._error(c, m.id, 'already_authenticated', 'الهاتف مرتبط بالفعل');
     this.commands.push({ type: m.type, payload: m.payload });
@@ -469,6 +479,7 @@ export class MockWall {
       location: this.location,
       method: { id: 'Jafari', nameAr: 'الجعفري (معهد الجيوفيزياء، قم)' },
       announcement: this.announcement,
+      supportContact: this.supportContact,
       connection: { url: this.url },
     };
   }
@@ -585,6 +596,11 @@ export class MockWall {
       },
       'announcement.set'(c, m, p) {
         const text = p.text.trim();
+        // The wall's own bound (core/config kMaxAnnouncement): 240 UTF-16 units, which JavaScript's length is. The schema, counting code points, let
+        // more through; the real server answers invalid_payload with the field (ruling 442, X1; remote/protocol/vectors.json).
+        if (text.length > ANNOUNCEMENT_MAX_UNITS) return T._error(c, m.id, 'invalid_payload', 'القيمة المدخلة غير مقبولة. راجعها ثم أعد المحاولة.', { field: 'text' });
+        // Test hook (UX-C11): `internalNext = true` makes the next announcement.set fail as the wall's catalogue text says an unexpected fault does.
+        if (T.internalNext) { T.internalNext = false; return T._error(c, m.id, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.'); }
         T._apply(c, m, 'dashboard', () => { T.announcement = { text, enabled: p.enabled !== undefined ? p.enabled : T.announcement.enabled }; });
       },
       'hijri.correction.set'(c, m, p) {
@@ -620,7 +636,10 @@ export class MockWall {
       'time.sync'(c, m, p) {
         const offsetMs = p.phoneUtcMs - (Date.now() + (T.wallClockOffset || 0));
         T.timeProposals.push(p.phoneUtcMs);
-        const outcome = Math.abs(offsetMs) < 120000 ? 'ignored' : (T.suppressTime ? 'suppressed' : 'wall_confirm');
+        // README 4.3 (ruling 544): under 2 minutes is `ignored` unless the wall's time is in Doubt (`timeDoubt`, a test hook): then it asks (the panel
+        // asks whether the time shown is right) or, in the quiet window, is suppressed like any other proposal.
+        const small = Math.abs(offsetMs) < 120000;
+        const outcome = small && !T.timeDoubt ? 'ignored' : (T.suppressTime ? 'suppressed' : 'wall_confirm');
         T._send(c, 'time.synced', { offsetMs, outcome }, m.id);
       },
       'device.forget'(c, m) {

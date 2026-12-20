@@ -1,6 +1,7 @@
 #include "clock.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 
 namespace mithnah::common {
 
@@ -21,6 +22,15 @@ public:
 };
 
 }  // namespace
+
+std::int64_t Clock::monotonicMs() const {
+    static const QElapsedTimer timer = [] {
+        QElapsedTimer t;
+        t.start();
+        return t;
+    }();
+    return timer.elapsed();
+}
 
 const Clock& systemClock() {
     static const SystemClock kClock;

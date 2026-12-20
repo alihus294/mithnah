@@ -4,10 +4,15 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const C = require(join(here, '..', '..', '..', 'remote', 'web', 'core.js'));
+
+// remote/protocol/vectors.json: the example data every side of the protocol is held to (ruling 404; README 8).
+const VECTORS = JSON.parse(readFileSync(join(here, '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
+const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
 
 test('digits', () => {
   assert.equal(C.toArabicDigits('2026'), '٢٠٢٦');
@@ -172,4 +177,48 @@ test('parseCoordinateText is total: odd input gives an answer, never an exceptio
     const r = C.parseCoordinateText(s);
     assert.ok(r && (r.error || (typeof r.lat === 'number' && typeof r.lng === 'number')), JSON.stringify(s));
   }
+});
+
+// X1 (ruling 442): the page counts an announcement as the wall's config does, in UTF-16 units, so what it lets through is never refused for length.
+test('announcement length: the page counts and clips in UTF-16 units (remote/protocol/vectors.json)', () => {
+  const section = VECTORS.announcement;
+  assert.equal(C.ANNOUNCEMENT_MAX_UNITS, section.maxUtf16Units);
+  assert.ok(section.vectors.length >= 8);
+  for (const v of section.vectors) {
+    const text = expand(v.parts);
+    assert.equal(C.utf16Length(text), v.utf16Units, v.name);
+    assert.equal(Array.from(text).length, v.codePoints, v.name);
+    const clipped = C.clipUtf16(text, C.ANNOUNCEMENT_MAX_UNITS);
+    assert.equal(C.utf16Length(clipped), v.pageClipUnits, v.name);
+    assert.ok(text.startsWith(clipped), v.name);
+    assert.doesNotMatch(clipped, /[\uD800-\uDBFF]$/, v.name + ': no half pair is left');
+    // what the page lets through is exactly what the wall answers ack to (the schema's code-point bound is the outer one)
+    assert.equal(C.utf16Length(clipped) === C.utf16Length(text), v.reply === 'ack', v.name);
+    if (v.reply === 'ack') assert.equal(clipped, text, v.name);
+  }
+});
+
+// X2 (ruling 442): the page does not propose (0, 0), the only point the wall can never keep.
+test('coordinates: the page proposes every point of the shared vectors except (0, 0)', () => {
+  const section = VECTORS.coordinates;
+  assert.ok(section.vectors.length >= 5);
+  for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
+});
+
+// UX-C11 (ruling 414 Q4b, 442): where a message says to call support the page adds whom, from the dashboard's supportContact.
+test('support contact: the page names the same codes and builds the same lines as remote/protocol/vectors.json', () => {
+  const s = VECTORS.supportContact;
+  assert.deepEqual([...C.SUPPORT_CODES].sort(), [...s.codesThatPointToSupport].sort());
+  for (const code of s.codesThatPointToSupport) assert.equal(C.pointsToSupport(code), true, code);
+  for (const code of ['busy', 'rate_limited', 'invalid_payload', 'unauthorized']) assert.equal(C.pointsToSupport(code), false, code);
+  for (const l of s.lines) assert.equal(C.supportLine(l.contact), l.line, l.name);
+  assert.equal(C.supportLine(undefined), s.noneLine);   // the dashboard is not known yet (pre-auth): the first line only, no promise of a contact
+  assert.equal(C.SUPPORT_NONE_DETAIL, s.noneDetail);
+  assert.ok(C.supportLine('0555123456').includes('\u2066\u202D\u0660\u0665\u0665\u0665\u0661\u0662\u0663\u0664\u0665\u0666\u202C\u2069'));   // Eastern Arabic digits, the run forced left to right, inside an LTR isolate
+  // B1: every digit run is one forced-LTR run, so its groups cannot swap; the settings row and the toast line use the one helper
+  assert.equal(C.supportContactText('055 123 4567'), '\u2066\u202D\u0660\u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
+  assert.equal(C.supportContactText('+966 55 123 4567'), '\u2066\u202D+\u0669\u0666\u0666 \u0665\u0665 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667\u202C\u2069');
+  assert.equal(C.supportContactText('أبو أحمد - 055-123'), '\u2066أبو أحمد - \u202D\u0660\u0665\u0665-\u0661\u0662\u0663\u202C\u2069');   // a name keeps its own direction, a bare dash is not a run
+  assert.equal(C.supportContactText('(011) 123.'), '\u2066\u202D(\u0660\u0661\u0661) \u0661\u0662\u0663\u202C.\u2069');    // a trailing full stop is not part of the run
+  for (const d of s.dashboard) assert.ok(typeof d.dashboard === 'string' || Array.isArray(d.dashboard.parts), d.name);
 });

@@ -12,9 +12,6 @@
 
 namespace mithnah::wall {
 
-/// The request for the prayer times of one civil date of the mosque's wall clock (location, method, madhab, adjustments, maghrib delay).
-prayer::DayRequest prayerRequestFor(const config::Config& config, const common::CivilDate& date);
-
 struct PrayerDayResult {
     std::optional<prayer::PrayerDay> day;                          ///< fajr, sunrise, dhuhr, asr, maghrib (with its delay), isha, midnight (UTC instants)
     PrayerAvailability availability = PrayerAvailability::NoData;  ///< Available when `day` is set; else why not (the wall's wording)

@@ -1709,6 +1709,7 @@ private slots:
             QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
             f.key(Qt::Key_Left);                                       // the deliberate move to «نعم»
             QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+            if (c.expected == Str::TimeStillOld) QCOMPARE(s->model()->acknowledgeClock().error().code, std::string(codes::kClockBeforeBuild));   // core's code
             f.key(Qt::Key_Return);
             QVERIFY2(s->model()->clockView()->warnings & c.warning, c.name);   // the warning is still there after «نعم»
             const shell::ToastSpec* t = f.win().toasts()->current();
