@@ -561,7 +561,7 @@ private slots:
     void thePinHasOneName() {
         for (const QString& s : strings::all()) QVERIFY2(!s.contains(QString::fromUtf8("\xd8\xb1\xd9\x85\xd8\xb2")), qPrintable(s));   // «رمز»
         const QString pin = QString::fromUtf8("\xd8\xa7\xd9\x84\xd8\xb1\xd9\x82\xd9\x85 \xd8\xa7\xd9\x84\xd8\xb3\xd8\xb1\xd9\x8a");   // «الرقم السري»
-        for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
+        for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(true), strings::usbResetBody(false), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
     }
 
     void theOldAppsSettingsAreOnTheFirstFrame() {

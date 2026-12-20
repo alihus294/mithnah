@@ -22,7 +22,9 @@ QString usbUpdateTitle(const QString& version);
 /// (update_controller.h insidePrayerWindow: 10 minutes before to 30 after a prayer) it waits until after the prayer.
 QString usbUpdateBody(bool insidePrayerWindow = false);
 QString usbResetTitle();
-QString usbResetBody();
+/// Ruling 635(a): what «نعم» removes. A store that cannot be used is deleted whole, with every pairing (core/security resetPinFromUsb), so that
+/// body never says that the phones stay.
+QString usbResetBody(bool storeUsable);
 QString resetDoneTitle();
 QString resetDoneHint();
 QString usbStagedTitle();

@@ -458,7 +458,9 @@ void Integration::askAboutUsb(UsbFindings found) {
     }
     const QString package = found.package, version = found.version;
     if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
-        questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
+        // ruling 635(a): read when the question comes on the screen; with a store that cannot be used, «نعم» removes the pairings too
+        const auto body = [h] { return strings::usbResetBody(h->secrets.pinState() != security::PinState::Unavailable); };
+        questions_ << Question{strings::usbResetTitle(), body, [this] { resetPinFromUsb(); }};
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so

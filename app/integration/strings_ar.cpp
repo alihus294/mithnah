@@ -26,7 +26,10 @@ QString usbUpdateBody(bool insidePrayerWindow) {
     return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
 }
 QString usbResetTitle() { return QStringLiteral("إعادة تعيين الرقم السري"); }
-QString usbResetBody() { return QStringLiteral("على الفلاش ملف إعادة تعيين الرقم السري. سيُلغى الرقم السري وتبقى الجوالات المقترنة."); }
+QString usbResetBody(bool storeUsable) {
+    if (storeUsable) return QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
+    return QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+}
 QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
 QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رقم سري، ويمكن تعيين رقم سري جديد منها. أخرج الفلاش."); }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
@@ -38,7 +41,7 @@ QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المس
 QStringList all() {
     return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
             usbUpdateBody(true),
-            usbResetTitle(), usbResetBody(), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
+            usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 
 }  // namespace mithnah::integration::strings

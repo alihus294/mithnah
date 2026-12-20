@@ -353,6 +353,44 @@ private slots:
         QTRY_VERIFY(!prompt(a));
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
     }
+    /// Ruling 635(a): the question says what «نعم» removes. A usable store loses the PIN only; one that cannot be used is deleted whole, with
+    /// every pairing, so there the question warns of it and never promises that the phones stay.
+    /// Before the change: one body for all, and it promises the phones; every row fails, the last two on a false promise.
+    void theResetQuestionSaysWhatGoes_data() {
+        QTest::addColumn<QByteArray>("secrets");
+        QTest::addColumn<QString>("body");
+        const QString all = QStringLiteral("على الفلاش طلب إزالة الرقم السري، وتعذّرت قراءة ملف الأمان. إن اخترت «نعم» يُزال الرقم السري وإقران كل الجوالات، وتبقى الإعدادات.");
+        QTest::newRow("usable") << QByteArray()
+                                << QStringLiteral("على الفلاش طلب إزالة الرقم السري. إن اخترت «نعم» يُزال الرقم السري، وتبقى الإعدادات والجوالات المقترنة.");
+        QTest::newRow("damaged") << QByteArray("{ not json") << all;
+        QTest::newRow("written by a newer version") << QByteArray("{\"schema\":2}") << all;
+    }
+    void theResetQuestionSaysWhatGoes() {
+        QFETCH(QByteArray, secrets);
+        QFETCH(QString, body);
+        const bool usable = secrets.isEmpty();
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        if (!usable) writeAll(data.filePath(QStringLiteral("secrets.json")), secrets);
+        writeAll(stick.filePath(QStringLiteral("mithnah-reset-pin.txt")), "");
+        Sticks s;
+        App a(full_.path(), data.path(), options(s));
+        QVERIFY(a.settled());
+        if (usable) {
+            QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            QVERIFY(a.rt->secrets().addDevice(QStringLiteral("جوال الإمام")).ok());
+        }
+        QCOMPARE(a.rt->secrets().pinState(), usable ? security::PinState::Set : security::PinState::Unavailable);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body().contains(QStringLiteral("الجوالات المقترنة")), usable);   // the promise
+        QCOMPARE(prompt(a)->body(), body);
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QCOMPARE(a.rt->secrets().devices().size(), usable ? 1 : 0);   // as the body said
+    }
     /// Without a PIN the marker means nothing: no question.
     void noPinNoQuestion() {
         QTemporaryDir data, stick;
@@ -448,7 +486,7 @@ private slots:
         QTRY_VERIFY(!prompt(a));
     }
     /// The whole card (the buttons and the key names under them included) stays inside the window at every text size the settings offer, at
-    /// the two smallest sizes of the order, with each of the three texts.
+    /// the two smallest sizes of the order, with each of the texts.
     void theCardFitsAtEveryTextSize() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -458,7 +496,8 @@ private slots:
         const QVector<QPair<QString, QString>> texts = {
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false)},
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true)},
-            {strings::usbResetTitle(), strings::usbResetBody()}};
+            {strings::usbResetTitle(), strings::usbResetBody(true)},
+            {strings::usbResetTitle(), strings::usbResetBody(false)}};
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
             theme::ThemeController theme;
             theme.setTextSize(textSize);
