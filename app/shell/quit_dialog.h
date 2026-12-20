@@ -9,6 +9,8 @@
 //                 and nothing quits; closing the dialog during the check drops it
 //   Unavailable   secrets.json cannot be trusted or read: FAIL CLOSED, nothing quits; a "try again" button re-reads the store (phase 4-6
 //                 ruling 7: friendly message, retry scheduled by the store)
+// Set and Unavailable also offer «نسيت الرقم السري؟» (UX-D10; rulings 634, 635 e, 664) when the app has the card for it: Down or Tab selects the
+// button while no digit is typed, a digit takes the selection away, so Enter with digits always submits the PIN. The mouse opens it at any time.
 // quitNow() is called exactly once, only after a granted PIN or an explicit confirmation when no PIN is set.
 #pragma once
 
@@ -52,25 +54,37 @@ public:
     /// Unavailable mode: reads the store again; the dialog changes mode when it became usable.
     void retry();
 
+    /// Offers the button of the forgotten PIN (never in Confirm mode). The owner opens the card at helpRequested().
+    void setHelpOffered(bool offered);
+    bool helpOffered() const { return helpOffered_ && mode_ != Mode::Confirm; }
+    bool helpSelected() const { return helpSelected_ && helpOffered(); }
+    /// The button in this widget's coordinates (null when it is not offered).
+    QRect helpButton() const;
+
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
     void aboutToClose() override;
 
+signals:
+    void helpRequested();
+
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
 
 private:
     struct Layout {
-        QRect card, title, body, hint, message, pad, primary, secondary;
+        QRect card, title, body, hint, message, pad, primary, help, secondary;
     };
     Layout computeLayout() const;
     void refreshMode();
     void applyResult(const security::PinResult& result);
     void finishCheck(const security::PinResult& result);
     void activatePrimary();
+    void askForHelp();
 
     security::SecretsStore* secrets_;
     theme::ThemeController* theme_;
@@ -79,6 +93,9 @@ private:
     Mode mode_ = Mode::Confirm;
     QString message_;
     bool stopSelected_ = false;  ///< Confirm mode: which button Enter activates (cancel by default)
+    bool helpOffered_ = false;
+    bool helpSelected_ = false;  ///< Enter opens the card; only while no digit is typed
+    bool helpWaits_ = false;     ///< clicked while a PIN was being checked: opened when the answer is there and the dialog still asks
     bool quitting_ = false;
     bool checking_ = false;   ///< a PIN check is running: input is ignored
     bool closed_ = false;     ///< aboutToClose() ran: a late result is dropped

@@ -29,7 +29,10 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
     setMouseTracking(true);
 
     overlays_->registerFactory(QString::fromLatin1(ids::kQuit), [this](QWidget* parent) -> Overlay* {
-        return new QuitDialog(secrets_, theme_, [this] { quitNow(0); }, parent);
+        auto* quit = new QuitDialog(secrets_, theme_, [this] { quitNow(0); }, parent);
+        quit->setHelpOffered(overlays_->hasFactory(QString::fromLatin1(ids::kPinHelp)));   // the settings module has the card (UX-D10)
+        connect(quit, &QuitDialog::helpRequested, this, [this] { overlays_->open(QString::fromLatin1(ids::kPinHelp)); });
+        return quit;
     });
     menu_->attach();
     // A toast (a saved setting, a friendly error) must be readable whatever is open: every screen that opens is raised above the host, so the

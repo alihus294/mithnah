@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QPainter>
+#include <QRect>
 #include <QRectF>
 #include <QString>
 
@@ -30,6 +31,38 @@ inline void drawCentered(QPainter* p, const QString& s, const text::TextStyle& s
     st.align = Qt::AlignHCenter;
     const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
     t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - t.height()) / 2));
+}
+
+/// The largest design size, from `design` down to `smallest` in steps of 2, at which `s` stays on one line of `width`. `textPx` gives the pixels
+/// of a design size. A label that is drawn on one line would otherwise lose its second line.
+template <typename TextPx>
+double oneLineDesign(const QString& s, double design, double smallest, double width, TextPx textPx) {
+    for (double d = design; d > smallest; d -= 2)
+        if (text::layoutText(s, text::uiStyle(static_cast<int>(textPx(d))), width).lineCount() <= 1) return d;
+    return smallest;
+}
+
+/// The buttons under a PIN prompt, right to left: cancel, «نسيت الرقم السري؟» when it is offered (UX-D10), the main button. The help label is the
+/// longest, so the three are not equally wide. One place for the quit dialog and the settings' panel (settings/pin_entry_panel.h).
+struct PromptButtons {
+    QRect cancel, help, primary;
+};
+inline PromptButtons promptButtons(int left, int top, int width, int height, int gap, bool withHelp) {
+    PromptButtons b;
+    if (!withHelp) {
+        const int w = (width - gap) / 2;
+        b.cancel = QRect(left + width - w, top, w, height);
+        b.primary = QRect(left, top, w, height);
+        return b;
+    }
+    const int room = width - 2 * gap;
+    const int help = room * 43 / 100;
+    const int primary = room * 35 / 100;
+    const int cancel = room - help - primary;
+    b.primary = QRect(left, top, primary, height);
+    b.help = QRect(left + primary + gap, top, help, height);
+    b.cancel = QRect(left + width - cancel, top, cancel, height);
+    return b;
 }
 
 }  // namespace mithnah::shell

@@ -46,6 +46,7 @@ inline constexpr char kSlideshow[] = "slideshow";
 inline constexpr char kOnboarding[] = "onboarding";
 inline constexpr char kMenu[] = "menu";
 inline constexpr char kQuit[] = "quit";
+inline constexpr char kPinHelp[] = "pin-help";   ///< the way back from a forgotten PIN (app/settings/pin_help_overlay.h; UX-D10)
 }  // namespace ids
 
 class Overlay : public QWidget {
