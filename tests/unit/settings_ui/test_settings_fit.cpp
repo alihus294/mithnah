@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFontMetricsF>
 #include <QRegularExpression>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 
 #include "config/diff.h"
+#include "config/schema.h"
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
@@ -37,6 +39,7 @@
 #include "settings/pin_flow.h"
 #include "settings/pin_gate.h"
 #include "settings/restore_marker.h"
+#include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
 #include "settings_fixture.h"
@@ -157,6 +160,76 @@ private slots:
                 QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
             }
         }
+    }
+
+    // ---- ruling 663 (UX-D9 part one): the text dialog measures itself ------------------------------------------------------------------------
+    // Nine combinations (three window sizes, three text sizes), with the longest hint (the announcement's, in its Latin-letters form, with the longest phone line)
+    // and then with the longest message beside the field. In every one the card is inside the window, the field and both buttons are whole and inside the
+    // card, the message stays, and the hint has lost lines only when one more would not fit. Runs with the real font (loadTestFonts).
+    void theTextDialogFitsTheWindowAtEveryWindowAndTextSize_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QByteArray>("textSizeName");
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const char* text : {"normal", "large", "x-large"})
+                QTest::newRow(qPrintable(QStringLiteral("%1x%2 %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(text)))) << size << QByteArray(text);
+    }
+    void theTextDialogFitsTheWindowAtEveryWindowAndTextSize() {
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        const QString where = QStringLiteral("%1x%2, %3 text").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSizeName));
+        // the claims of the test, so that it measures the longest ones: the message is the longest sentence the dialog says, the phone line the longest of its three
+        for (const Str other : {Str::LimitReached, Str::TextBadChars, Str::TextNoLetter, Str::NameEmpty}) QVERIFY(str(Str::TextChanged).size() >= str(other).size());
+        for (const Str other : {Str::PhoneHintNone, Str::PhoneHintOffline}) QVERIFY(str(Str::PhoneHintConnected).size() >= str(other).size());
+        QVERIFY(str(Str::TypeHintLatin).size() >= str(Str::TypeHint).size());
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.announcementBanner = true;
+            c.announcementText = QStringLiteral("الإعلان الأول");
+        }).ok());
+        const auto paired = f.secrets().addDevice(QStringLiteral("هاتف الإمام"));
+        QVERIFY(paired.ok());
+        const QSet<QString> connected{paired.value().info.id};
+        f.hub->services.connectedDevices = [connected] { return connected; };   // the announcement's hint then has its longest phone line
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QCoreApplication::processEvents();
+        QCOMPARE(d->size(), f.win().size());
+        d->edit()->setText(QStringLiteral("Friday prayer is at one"));   // Latin letters only: the longer form of the layout line
+        QVERIFY(d->shownHint().startsWith(str(Str::TypeHintLatin)) && d->shownHint().contains(str(Str::PhoneHintConnected)));
+        const kit::Look look(&f.rt->host().theme, size);
+        const int pitch = kit::linePitch(look, theme::type::kSmall);
+        const int fieldH = kit::linePitch(look, 40) + look.px(16);
+        const int buttonH = kit::linePitch(look, theme::type::kBody) + look.px(24);
+        const auto check = [&](const QString& what) {
+            const TextDialog::Geometry g = d->geometry();
+            const QString report = where + QStringLiteral(", ") + what + QStringLiteral(": window ") + QString::number(d->width()) + QLatin1Char('x') + QString::number(d->height()) +
+                                   QStringLiteral(", card y ") + QString::number(g.card.top()) + QStringLiteral("..") + QString::number(g.card.bottom()) + QStringLiteral(" (") +
+                                   QString::number(g.card.height()) + QStringLiteral(" high), hint lines ") + QString::number(g.hintLines) + QLatin1Char('/') + QString::number(g.hintLinesFull) +
+                                   QStringLiteral(", message lines ") + QString::number(g.messageLines) + QStringLiteral(", small line ") + QString::number(pitch) + QStringLiteral(" px");
+            qInfo().noquote() << "TEXTDIALOG" << report;
+            QVERIFY2(d->rect().contains(g.card), qPrintable(report + QStringLiteral(" -- the card is not inside the window")));
+            for (const QRect& r : {g.field, g.save, g.cancel}) QVERIFY2(g.card.contains(r), qPrintable(report + QStringLiteral(" -- the field or a button is outside the card")));
+            QVERIFY2(d->rect().contains(g.save) && d->rect().contains(g.cancel), qPrintable(report + QStringLiteral(" -- a button is outside the window")));
+            QVERIFY2(g.field.height() >= fieldH && g.save.height() >= buttonH && g.cancel.height() >= buttonH, qPrintable(report + QStringLiteral(" -- the field or a button is cut")));
+            QVERIFY2(!g.save.intersects(g.cancel) && g.save.top() > g.field.bottom(), qPrintable(report + QStringLiteral(" -- the buttons are not below the field, side by side")));
+            // the hint gives way last line first, and only when one more line would not fit
+            QVERIFY2(g.hintLines <= g.hintLinesFull && g.hintLines >= 0, qPrintable(report));
+            if (g.hintLines < g.hintLinesFull) QVERIFY2(g.card.height() + pitch > d->height(), qPrintable(report + QStringLiteral(" -- a hint line was dropped that would have fitted")));
+        };
+        check(QStringLiteral("no message"));
+        // a phone writes the announcement while this one is typed: the first save says it in the longest sentence of the dialog and keeps everything
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان من الجوال"); }).ok());
+        d->submit();
+        QCOMPARE(d->error(), str(Str::TextChanged));
+        QVERIFY(d->geometry().messageLines > 0);
+        check(QStringLiteral("longest message"));
+        QVERIFY2(d->geometry().messageLines > 0, "the message stays whatever the hint gives up");
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
     }
 
 private:

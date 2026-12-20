@@ -938,6 +938,159 @@ private slots:
         QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("abc"));
     }
 
+    // ---- UX-D9 part one (rulings 645, 662): what the text dialog does with a text it cannot take ----------------------------------------
+    /// T2: a text with a character the wall never holds keeps the dialog and the text, and says why beside the field. Before the change: the dialog closed
+    /// on the 6001 toast and the typed text was gone.
+    void aRefusedTextKeepsTheDialogTheTextAndSaysWhy() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        ChangeLog log(f.cfg());
+        const QString bad = QStringLiteral("مس\u200bجد");   // a zero-width space: the line edit takes it (a paste), the wall never holds it
+        d->edit()->setText(bad);
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->edit()->text(), bad);
+        QCOMPARE(d->error(), str(Str::TextBadChars));
+        QCOMPARE(d->message(), str(Str::TextBadChars));
+        QVERIFY(log.changes.isEmpty());
+        d->edit()->setText(QStringLiteral("---"));   // only symbols: the other refusal
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->error(), str(Str::TextNoLetter));
+        QVERIFY(log.changes.isEmpty());
+        d->edit()->setText(QStringLiteral("مسجد النور"));   // typing again takes the refusal away, and the same dialog saves
+        QVERIFY(d->error().isEmpty());
+        d->submit();
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("مسجد النور"));
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+    }
+
+    /// T3: the limit is said at the limit and not before; an emoji is two units, as the line edit and the config count them.
+    /// Before the change: nothing was said, the field cut the text without a word.
+    void theLimitIsSaidAtTheLimitAndNotBefore() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QString(config::kMaxMosqueName - 1, QLatin1Char('a')));
+        QVERIFY2(d->message().isEmpty(), "one before the limit says nothing");
+        d->edit()->setText(QString(config::kMaxMosqueName, QLatin1Char('a')));
+        QCOMPARE(d->message(), str(Str::LimitReached));
+        QCOMPARE(d->edit()->text().size(), config::kMaxMosqueName);
+        QTest::keyClick(f.win().windowHandle(), 'b');   // one more is cut, the sentence stays
+        QCOMPARE(d->edit()->text().size(), config::kMaxMosqueName);
+        QCOMPARE(d->message(), str(Str::LimitReached));
+        d->edit()->setText(QString(config::kMaxMosqueName - 2, QLatin1Char('a')) + QStringLiteral("\U0001F600"));   // an emoji is two units
+        QCOMPARE(d->message(), str(Str::LimitReached));
+        d->edit()->setText(QString(config::kMaxMosqueName - 3, QLatin1Char('a')) + QStringLiteral("\U0001F600"));
+        QVERIFY(d->message().isEmpty());
+        d->edit()->setText(QString(config::kMaxMosqueName, QLatin1Char('a')));
+        d->edit()->backspace();   // a character deleted: the sentence goes
+        QVERIFY(d->message().isEmpty());
+    }
+
+    /// T4: an empty mosque name is refused beside the field (it would become «مئذنة» silently); an empty announcement is allowed (it clears it).
+    /// Before the change: the empty name was saved as «مئذنة» and the dialog closed.
+    void anEmptyMosqueNameIsRefusedAndAnEmptyAnnouncementIsNot() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.announcementBanner = true;
+            c.announcementText = QStringLiteral("إعلان قديم");
+        }).ok());
+        SettingsOverlay* s = f.openSettings();
+        const QString before = f.cfg().config().mosqueName;
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("   "));
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->error(), str(Str::NameEmpty));
+        QCOMPARE(f.cfg().config().mosqueName, before);
+        d->edit()->clear();
+        d->submit();
+        QCOMPARE(d->error(), str(Str::NameEmpty));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* a = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(a);
+        a->edit()->clear();
+        a->submit();
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QVERIFY(f.cfg().config().announcementText.isEmpty());
+    }
+
+    /// T5 (ruling 662): a text a phone changed while this one was typed needs a second «حفظ». The first says so in the shortened sentence and changes nothing.
+    /// Before the change: the first save replaced the phone's text without a word.
+    void aTextChangedFromAPhoneMeanwhileNeedsASecondSave() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.announcementBanner = true;
+            c.announcementText = QStringLiteral("الإعلان الأول");
+        }).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("إعلان المسجد"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان من الجوال"); }).ok());   // what the phone page does
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->error(), str(Str::TextChanged));
+        QCOMPARE(d->edit()->text(), QStringLiteral("إعلان المسجد"));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان من الجوال"));
+        d->submit();   // the second one replaces
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان المسجد"));
+        // no change meanwhile: one save is enough, and a phone that wrote the very text being saved is no conflict
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* e = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(e);
+        e->edit()->setText(QStringLiteral("نص ثالث"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("نص ثالث"); }).ok());
+        e->submit();
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* g = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(g);
+        g->edit()->setText(QStringLiteral("نص رابع"));
+        g->submit();
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("نص رابع"));
+    }
+
+    /// T1 in the dialog (ruling 645): the Latin-letters line replaces the layout line while the text has Latin letters and no Arabic letter, and never blocks.
+    /// Before the change: there was no hint.
+    void theLatinLettersLineShowsWhileTheTextIsLatinAndNeverBlocksASave() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("mosqueName"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("مسجد"));
+        QCOMPARE(d->shownHint(), str(Str::TypeHint));
+        d->edit()->setText(QStringLiteral("Masjid"));
+        QCOMPARE(d->shownHint(), str(Str::TypeHintLatin));
+        d->edit()->setText(QStringLiteral("Masjid ١٢"));
+        QCOMPARE(d->shownHint(), str(Str::TypeHintLatin));
+        d->edit()->setText(QStringLiteral("Masjid مسجد"));
+        QCOMPARE(d->shownHint(), str(Str::TypeHint));
+        d->edit()->setText(QStringLiteral("Al-Noor Mosque"));
+        d->submit();   // a Latin name is legal
+        QCOMPARE(f.cfg().config().mosqueName, QStringLiteral("Al-Noor Mosque"));
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+    }
+
     // ---- a failed write shows the truth --------------------------------------------------------------------------------------------------
 
     void aRefusedWriteShowsAnErrorAndTheRowKeepsTheTrueValue() {

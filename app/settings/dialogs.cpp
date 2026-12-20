@@ -11,6 +11,7 @@
 #include "settings/kit.h"
 #include "security/pin.h"
 #include "settings/strings_ar.h"
+#include "settings/typing_hint.h"
 #include "shell/pin_pad.h"
 
 namespace mithnah::settings {
@@ -176,36 +177,83 @@ void ListDialog::wheelEvent(QWheelEvent* e) {
 
 // ---- TextDialog ------------------------------------------------------------------------------------------------------------------
 
+namespace {
+/// Lines `s` takes in a block `width` wide (0 for nothing).
+int linesOf(const QString& s, const text::TextStyle& st, int width) {
+    if (s.isEmpty() || width <= 0) return 0;
+    return text::layoutText(s, st, width).lineCount();
+}
+}  // namespace
+
 TextDialog::TextDialog(const QString& id, theme::ThemeController* theme, const QString& title, const QString& hint, const QString& initial,
                        int maxChars, QWidget* parent)
-    : shell::Overlay(id, shell::level::kModal, parent), theme_(theme), title_(title), hint_(hint), edit_(new kit::LineEdit(initial, this)) {
+    : shell::Overlay(id, shell::level::kModal, parent),
+      theme_(theme),
+      title_(title),
+      hint_(hint),
+      opened_(initial),
+      maxChars_(maxChars),
+      edit_(new kit::LineEdit(initial, this)) {
     edit_->setMaxLength(maxChars);
     edit_->setFrame(false);
     edit_->setLayoutDirection(Qt::RightToLeft);
     edit_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     connect(edit_, &QLineEdit::returnPressed, this, [this] { submit(); });
     connect(edit_, &QLineEdit::textChanged, this, [this] {
-        if (!error_.isEmpty()) {
-            error_.clear();
-            update();
-        }
+        error_.clear();   // what was refused is not what is typed now; the limit line and the Latin-letters hint follow the text too
+        update();
     });
     connect(theme_, &theme::ThemeController::changed, this, [this] { update(); });
     placeEdit();
 }
 
+void TextDialog::setHintLatin(const QString& hint) {
+    hintLatin_ = hint;
+    update();
+}
+
+QString TextDialog::shownHint() const {
+    return !hintLatin_.isEmpty() && typing::latinWithoutArabic(edit_->text()) ? hintLatin_ : hint_;
+}
+
+QString TextDialog::message() const {
+    if (!error_.isEmpty()) return error_;
+    return typing::atLimit(edit_->text(), maxChars_) ? str(Str::LimitReached) : QString();   // said at the limit and not before (ruling 645)
+}
+
 void TextDialog::submit() {
-    const QString v = edit_->text();
+    const QString v = edit_->text().trimmed();
+    // A refused text keeps the dialog and the text, and says why beside the field (ruling 645); nothing is closed and nothing reaches the 6001 toast.
+    const auto refuse = [this](const QString& why) {
+        error_ = why;
+        update();
+    };
     if (validate) {
         const QString err = validate(v);
-        if (!err.isEmpty()) {
-            error_ = err;
-            update();
-            return;
+        if (!err.isEmpty()) return refuse(err);
+    }
+    switch (typing::check(v)) {
+        case typing::Problem::Empty:
+            if (!emptyMessage_.isEmpty()) return refuse(emptyMessage_);
+            break;
+        case typing::Problem::BadChars: return refuse(str(Str::TextBadChars));
+        case typing::Problem::NoLetter: return refuse(str(Str::TextNoLetter));
+        case typing::Problem::None: break;
+    }
+    // Written from a phone while this was typed: the first save says so and keeps the text, the second replaces it (ruling 662).
+    if (liveText && !replaceArmed_) {
+        const QString now = liveText();
+        if (now != opened_ && now != v) {
+            replaceArmed_ = true;
+            return refuse(str(Str::TextChanged));
         }
     }
+    if (onSubmit) {
+        if (!onSubmit(v)) return;   // refused by the setting: the dialog stays, the text stays
+    } else if (onAccept) {
+        onAccept(v);
+    }
     accepted_ = true;
-    if (onAccept) onAccept(v);
     emit closeRequested();
 }
 
@@ -223,27 +271,53 @@ TextDialog::Layout TextDialog::computeLayout() const {
     const int pad = look.px(theme::space::k5);
     const int cardW = std::min(width() - 2 * pad, look.px(1100));
     const int inner = cardW - 2 * pad;
-    int y = pad;
-    auto place = [&](QRect* r, const QString& s, double design) {
-        const int h = kit::blockHeight(s, kit::style(look, design, look.pal.textPrimary, Qt::AlignHCenter), inner);
-        *r = QRect(pad, y, inner, h);
-        y += h;
-    };
-    place(&l.title, title_, theme::type::kTitle * 0.75);
-    place(&l.hint, hint_, theme::type::kSmall);
-    y += pad / 2;
+    const text::TextStyle titleStyle = kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter);
+    const text::TextStyle smallStyle = kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter);
+    const int pitch = kit::linePitch(look, theme::type::kSmall);
+    const int titleH = kit::blockHeight(title_, titleStyle, inner);
+    const QString msg = message();
+    const int msgH = kit::blockHeight(msg, smallStyle, inner);
     const int fieldH = kit::linePitch(look, 40) + look.px(16);
+    const int bh = kit::linePitch(look, theme::type::kBody) + look.px(24);
+    // Ruling 663: the dialog measures itself. What is never cut: the title, the field, the message and the two buttons. What goes, from its last line: the
+    // hint. The room of the hint is the longer of its two forms (the Latin-letters line may be longer), so that the field does not move while typing.
+    const int fixed = pad + titleH + pad / 2 + fieldH + msgH + pad / 2 + bh + pad;
+    l.hintLinesFull = std::max(linesOf(hint_, smallStyle, inner), linesOf(hintLatin_, smallStyle, inner));
+    int room = l.hintLinesFull;
+    while (room > 0 && pitch > 0 && fixed + room * pitch > height()) --room;
+    l.hintLines = std::min(room, linesOf(shownHint(), smallStyle, inner));
+    l.messageLines = linesOf(msg, smallStyle, inner);
+    int y = pad;
+    l.title = QRect(pad, y, inner, titleH);
+    y += titleH;
+    l.hint = QRect(pad, y, inner, room * pitch);
+    y += room * pitch;
+    y += pad / 2;
     l.field = QRect(pad, y, inner, fieldH);
     y += fieldH;
-    place(&l.error, error_, theme::type::kSmall);
+    l.error = QRect(pad, y, inner, msgH);
+    y += msgH;
     y += pad / 2;
-    const int bh = kit::linePitch(look, theme::type::kBody) + look.px(24);
     const int bw = (inner - pad) / 2;
     l.cancel = QRect(pad + inner - bw, y, bw, bh);  // RTL: cancel at the right
     l.save = QRect(pad, y, bw, bh);
     y += bh + pad;
     l.card = QRect((width() - cardW) / 2, std::max(0, std::min((height() - y) / 3, height() - y)), cardW, y);
     return l;
+}
+
+TextDialog::Geometry TextDialog::geometry() const {
+    const Layout l = computeLayout();
+    Geometry g;
+    const QPoint o = l.card.topLeft();
+    g.card = l.card;
+    g.field = l.field.translated(o);
+    g.save = l.save.translated(o);
+    g.cancel = l.cancel.translated(o);
+    g.hintLines = l.hintLines;
+    g.hintLinesFull = l.hintLinesFull;
+    g.messageLines = l.messageLines;
+    return g;
 }
 
 void TextDialog::placeEdit() {
@@ -279,12 +353,15 @@ void TextDialog::paintEvent(QPaintEvent*) {
     kit::drawCard(&p, look, l.card);
     const QPoint o = l.card.topLeft();
     kit::drawBlock(&p, l.title.translated(o), title_, kit::style(look, theme::type::kTitle * 0.75, look.pal.textPrimary, Qt::AlignHCenter));
-    kit::drawBlock(&p, l.hint.translated(o), hint_, kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+    if (l.hintLines > 0) {   // the hint loses lines from its last line when the window is too small for all of it (ruling 663)
+        const text::LaidText hint = text::layoutText(shownHint(), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), l.hint.width(), l.hintLines);
+        hint.paint(&p, l.hint.translated(o).topLeft());
+    }
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(look.pal.bgInset);
     p.setPen(QPen(edit_->hasFocus() ? look.pal.accentBright : look.pal.hairlineBright, 3));
     p.drawRoundedRect(l.field.translated(o), look.m.px(theme::radius::kSm), look.m.px(theme::radius::kSm));
-    kit::drawBlock(&p, l.error.translated(o), error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter));
+    kit::drawBlock(&p, l.error.translated(o), message(), kit::style(look, theme::type::kSmall, error_.isEmpty() ? look.pal.textPrimary : look.pal.dangerText, Qt::AlignHCenter));
     kit::drawButton(&p, look, l.cancel.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     kit::drawButton(&p, look, l.save.translated(o), str(Str::Save), kit::ButtonKind::Primary, false);
 }

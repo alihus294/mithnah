@@ -1,7 +1,8 @@
 // The inner dialogs of the settings screens. Each is an ordinary overlay (shell/overlay.h) at level kModal, so Esc closes exactly that
 // dialog and nothing below it (old defect 10), a modal swallows the F-keys, and the parent screen keeps its state.
 //   ListDialog       a list of choices (options of a setting, a yes/no confirmation, the files of a folder). Up/Down/Home/End/Enter, mouse, wheel.
-//   TextDialog       one line of text in a real line edit (so typing never reaches key maps), Enter saves, Esc cancels.
+//   TextDialog       one line of text in a real line edit (so typing never reaches key maps), Enter saves, Esc cancels. A refused text keeps the dialog
+//                    and the text and says why beside the field; the limit is said at the limit; the dialog measures itself (UX-D9, rulings 645, 662, 663).
 //   PinFlowDialog    set / change / remove the settings PIN (PinFlow) on the keypad.
 #pragma once
 
@@ -93,13 +94,36 @@ public:
     QLineEdit* edit() { return edit_; }
     /// The error text for a value, empty when it is fine; shown under the field and the value is not accepted.
     std::function<QString(const QString&)> validate;
-    /// Called with the accepted value; the dialog closes afterwards.
+    /// Called with the accepted value (trimmed); the dialog closes afterwards.
     std::function<void(const QString&)> onAccept;
+    /// Instead of onAccept when the caller can refuse: true = taken, the dialog closes; false = refused, the dialog stays with the text as typed (ruling 645).
+    std::function<bool(const QString&)> onSubmit;
     std::function<void()> onCancel;
+    /// The text the setting holds now. If it is not what the dialog opened on and not what is being saved, the first save says so (Str::TextChanged) and a
+    /// second save replaces it (ruling 662): a phone may have written the announcement while this one was typed.
+    std::function<QString()> liveText;
+
+    /// The hint shown instead of the one given at construction while the text has Latin letters and no Arabic letter (ruling 645); empty: the same hint.
+    void setHintLatin(const QString& hint);
+    /// An empty text is refused with this message (the mosque's name); empty: an empty text is allowed.
+    void setEmptyMessage(const QString& message) { emptyMessage_ = message; }
 
     /// Enter / the save button.
     void submit();
+    /// The message under the field: what a refused text was refused for, else the limit line while the field holds its limit; empty otherwise.
+    QString message() const;
     const QString& error() const { return error_; }
+    /// The hint as it is drawn now (before it is shortened to fit).
+    QString shownHint() const;
+
+    /// Where everything stands, in the dialog's own coordinates (the window's), for the fit test (ruling 663). Computed the way painting does.
+    struct Geometry {
+        QRect card, field, save, cancel;
+        int hintLines = 0;      ///< lines of the hint drawn
+        int hintLinesFull = 0;  ///< lines the hint takes when nothing is dropped
+        int messageLines = 0;
+    };
+    Geometry geometry() const;
 
     bool isModal() const override { return true; }
     void aboutToClose() override;
@@ -114,14 +138,18 @@ protected:
 private:
     struct Layout {
         QRect card, title, hint, field, error, save, cancel;
+        int hintLines = 0, hintLinesFull = 0, messageLines = 0;
     };
+    /// Measures the card from what is to be shown: title, message, field and buttons are never cut; the hint loses lines from its last line (ruling 663).
     Layout computeLayout() const;
     void placeEdit();
 
     theme::ThemeController* theme_;
-    QString title_, hint_, error_;
+    QString title_, hint_, hintLatin_, error_, opened_, emptyMessage_;
+    int maxChars_ = 0;
     QLineEdit* edit_;
     bool accepted_ = false;
+    bool replaceArmed_ = false;   ///< the «changed meanwhile» sentence was shown: the next save replaces
 };
 
 class PinFlowDialog : public shell::Overlay {

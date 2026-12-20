@@ -725,7 +725,14 @@ void SettingsOverlay::chooseFor(const QString& rowId) {
 void SettingsOverlay::editText(const QString& rowId) {
     const TextSpec spec = model_.textSpec(rowId);
     auto* d = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
-    d->onAccept = [this, rowId](const QString& v) { report(model_.setText(rowId, v.trimmed())); };
+    d->setHintLatin(spec.hintLatin);
+    d->setEmptyMessage(spec.emptyMessage);
+    d->liveText = [this, rowId] { return model_.currentText(rowId); };
+    d->onSubmit = [this, rowId](const QString& v) {   // a refusal keeps the dialog and the text (ruling 645)
+        const common::Status st = model_.setText(rowId, v);
+        report(st);
+        return st.ok();
+    };
     host_.overlays().open(d);
 }
 
@@ -755,7 +762,9 @@ void SettingsOverlay::openImamList() {
     build(d);
     d->onChoose = [this, d, build](int i) {
         if (i == 0) {
-            auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, str(Str::ImamAdd), QString(), QString(), config::kMaxImamName, nullptr);
+            const TextSpec spec = model_.imamAddSpec();
+            auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
+            t->setHintLatin(spec.hintLatin);
             t->onAccept = [this, d, build](const QString& v) {
                 report(model_.addImam(v));
                 if (d) build(d);
