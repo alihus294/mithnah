@@ -48,6 +48,18 @@
   // ---------------------------------------------------------------- UI helpers
   var toastTimer = null;
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
+  /** Fills `el` with a drawn contact text (ruling 739): a telephone number the rule found is its own tel: link with plain digits, the rest stays text. DOM calls only, never innerHTML. */
+  function fillContact(el, text) {
+    var parts = C.phoneSegments(text);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].number) {
+        var a = document.createElement('a');
+        a.href = parts[i].tel;
+        a.textContent = parts[i].number;
+        el.appendChild(a);
+      } else el.appendChild(document.createTextNode(parts[i].text));
+    }
+  }
   /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
   function fillLines(el, text, blocks) {
     var lines = String(text).split('\n');
@@ -58,7 +70,7 @@
       if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted support-none';
       else if (C.isContactLine(lines[i])) d.className = 'support';
       else if (C.isSupportLine(lines[i])) d.className = 'support-none';
-      d.textContent = lines[i];
+      if (d.className === 'support') fillContact(d, lines[i]); else d.textContent = lines[i];
       el.appendChild(d);
     }
   }
@@ -88,6 +100,15 @@
     }
     t.className = 'toast' + (isErr ? ' err' : '');
   }
+  // A copy of the support text yields plain digits with no direction mark (ruling 739); the drawn text stays as it is.
+  document.addEventListener('copy', function (ev) {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !ev.clipboardData) return;
+    var node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentNode);
+    if (!node || !node.closest || !node.closest('.support, #set-support')) return;
+    ev.clipboardData.setData('text/plain', C.plainForCopy(sel.toString()));
+    ev.preventDefault();
+  });
   $('toast').addEventListener('click', function (e) {
     var t = $('toast');
     if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
@@ -841,7 +862,10 @@
     $('set-calendar').textContent = d.hijri.calendarNameAr;
     $('set-url').textContent = d.connection.url;
     // a contact that is blank once drawn (only spaces or marks) is no contact: the same words as none (F14)
-    $('set-support').textContent = (d.supportContact ? C.supportContactText(d.supportContact) : '') || 'لم يُكتب بعد';
+    var sup = $('set-support');
+    sup.textContent = '';
+    var supText = d.supportContact ? C.supportContactText(d.supportContact) : '';
+    if (supText) fillContact(sup, supText); else sup.textContent = 'لم يُكتب بعد';
     $('set-loc').textContent = d.location.nameAr || (C.toArabicDigits(d.location.lat) + '، ' + C.toArabicDigits(d.location.lng));
     if (!annDirty) {
       $('ann-text').value = d.announcement.text;

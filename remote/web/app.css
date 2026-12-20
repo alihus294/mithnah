@@ -143,3 +143,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* text for a screen reader only (the armed sentence of a two-tap button: F4 of the page review) */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* a telephone number in the support text is a link (ruling 739): the colour of the text around it, underlined */
+.support a, #set-support a { color: inherit; text-decoration: underline; }

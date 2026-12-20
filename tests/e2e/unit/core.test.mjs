@@ -301,3 +301,40 @@ test('device name: only a typed name is carried, and the empty-name sentence quo
   assert.equal(label, C.PAIR_BUTTON_LABEL);
   assert.equal(C.PAIR_NAME_REQUIRED, 'اكتب اسمك أو اسم الجوال، ثم اضغط «' + label + '».');
 });
+
+// Ruling 739: where the telephone rule finds a number, that number alone is a tel: link with plain digits (a leading + kept); the drawn text is unchanged; a copy yields plain digits and
+// no direction mark. Targets for a number typed in each script and with +; no number, no link; a name beside a number is not in the link.
+test('telephone links: the target of each number, the drawn text unchanged, no number no link', () => {
+  const rows = [
+    ['055 123 4567', 'tel:0551234567'],
+    ['٠٥٥ ١٢٣ ٤٥٦٧', 'tel:0551234567'],
+    ['۰۵۵ ۱۲۳ ۴۵۶۷', 'tel:0551234567'],
+    ['055-123-4567', 'tel:0551234567'],
+    ['+966 55 123 4567', 'tel:+966551234567'],
+    ['+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧', 'tel:+966551234567'],
+    ['+966551234567', 'tel:+966551234567'],
+    ['(055) 123 4567', 'tel:0551234567'],
+  ];
+  for (const [input, tel] of rows) {
+    const drawn = C.contactText(input);
+    const parts = C.phoneSegments(drawn);
+    const numbers = parts.filter((p) => p.number);
+    assert.equal(numbers.length, 1, input);
+    assert.equal(numbers[0].tel, tel, input);
+    assert.equal(parts.map((p) => p.number || p.text).join(''), drawn, input);          // the drawn text is unchanged
+  }
+  // a name beside the number is a text part, not in the link; two numbers are two links
+  const named = C.phoneSegments(C.contactText('أبو أحمد 055 123 4567'));
+  assert.deepEqual(named.map((p) => (p.number ? 'N' : p.text)), ['أبو أحمد ', 'N']);
+  assert.equal(C.phoneSegments(C.contactText('Ali 055 123 4567 / 055 999 8888')).filter((p) => p.number).length, 2);
+  // no number, no link
+  for (const input of ['', 'مكتب الدعم', 'أبو أحمد', '1 2 3', '0551234567', '12 03 2026']) assert.equal(C.phoneSegments(C.contactText(input)).some((p) => p.number), false, input);
+});
+
+test('telephone links: a copy yields plain digits, a leading + kept, no direction mark anywhere', () => {
+  assert.equal(C.plainForCopy(C.contactText('055 123 4567')), '0551234567');
+  assert.equal(C.plainForCopy(C.contactText('+966 55 123 4567')), '+966551234567');
+  assert.equal(C.plainForCopy(C.contactText('أبو أحمد 055 123 4567')), 'أبو أحمد 0551234567');
+  assert.equal(C.plainForCopy('١٢٣ ٤٥٦٧'), '123 4567');                                      // a partial selection: the digits only change script
+  for (const s of ['055 123 4567', '+966 55 123 4567', 'Ali 055 123 4567']) assert.equal(/[\u202A-\u202E\u2066-\u2069]/.test(C.plainForCopy(C.contactText(s))), false, s);
+});

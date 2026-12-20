@@ -208,6 +208,38 @@
     return s ? keepPhoneNumbers(toArabicDigits(s)) : '';
   }
 
+  /**
+   * Ruling 739: where the telephone rule found a number (the run wrapped in U+202D .. U+202C by keepPhoneNumbers), that number and nothing else is a tel: link with plain digits,
+   * a leading + kept. Splits a drawn text into parts in order: {text} or {number, tel}. The drawn text of a number part is unchanged (controls included); a name beside it stays
+   * a text part; a text with no number is one text part. (A single unbroken group without a +, «0555123456», is not found by the rule and so has no link.)
+   */
+  function phoneSegments(text) {
+    var out = [];
+    var re = /\u202D([^\u202C]*)\u202C/g;
+    var last = 0, m;
+    var s = String(text);
+    while ((m = re.exec(s))) {
+      if (m.index > last) out.push({ text: s.slice(last, m.index) });
+      out.push({ number: m[0], tel: 'tel:' + plainNumber(m[1]) });
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  }
+  /** The digits of a drawn number, ASCII, with no separator and no direction mark; a leading + is kept. */
+  function plainNumber(drawn) {
+    var t = String(drawn).replace(/[\u202A-\u202E\u2066-\u2069\s]/g, '');
+    return (t.charAt(0) === '+' ? '+' : '') + toAsciiDigits(t).replace(/[^0-9]/g, '');
+  }
+  /**
+   * What a copy of drawn support text puts on the clipboard (ruling 739): every number the rule wrapped becomes its plain digits (no separator, a leading + kept), no direction mark
+   * is left anywhere, and the digits of what remains (a partial selection of a number) are ASCII. A name beside a number is copied as it is.
+   */
+  function plainForCopy(text) {
+    var s = String(text).replace(/\u202D([^\u202C]*)\u202C/g, function (all, inner) { return plainNumber(inner); });
+    return toAsciiDigits(s.replace(/[\u202A-\u202E\u2066-\u2069]/g, ''));
+  }
+
   /** A line of the support block of a message: the contact line, or the none-case lines. A tap on one keeps the toast up (ruling 596), so the number can be selected. */
   var SUPPORT_CONTACT_PREFIX = 'للمساعدة اتصل بالدعم: ';
   /** Only the line that carries the wall's contact (a number or a name to copy), not the «none» lines (F8b). */
@@ -787,6 +819,9 @@
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,
     isContactLine: isContactLine,
+    phoneSegments: phoneSegments,
+    plainNumber: plainNumber,
+    plainForCopy: plainForCopy,
     supportContactText: supportContactText,
     contactText: supportContactText,
     keepPhoneNumbers: keepPhoneNumbers,

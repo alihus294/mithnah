@@ -476,13 +476,14 @@ for (const v of PHONE_VIEWS) {
     requireMock(test);
     await phoneView(page, v);
     await internalToastWith(page, wall, '055 123 4567');
+    await page.evaluate(() => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }));   // the number is a tel: link (ruling 739): the test never follows it
     const contactLine = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
     await expect(contactLine).toContainText(toArabic('055'));
     await contactLine.click();                                              // a tap on the contact line
     await page.waitForTimeout(400);
     await expect(page.locator('#toast.err.show')).toBeVisible();
     const mid = await page.evaluate(() => {                                 // the middle of the first group of the number, as drawn
-      const node = [...document.querySelectorAll('#toast .support')].map((el) => el.firstChild).find((n) => n && n.data.includes('\u0660\u0665\u0665'));
+      const node = [...document.querySelectorAll('#toast .support a, #toast .support')].map((el) => el.firstChild).find((n) => n && n.data && n.data.includes('\u0660\u0665\u0665'));   // the number is its own link since ruling 739
       const at = node.data.indexOf('\u0660\u0665\u0665');
       const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 3);
       const b = r.getBoundingClientRect();
@@ -506,6 +507,7 @@ test('UX-C12 (596): a long press on the number leaves the error up, and the line
   requireMock(test);
   await phoneView(page, PHONE_VIEWS[0]);
   await internalToastWith(page, wall, '055 123 4567');
+  await page.evaluate(() => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }));   // the number is a tel: link (ruling 739): the test never follows it
   const line = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
   expect(await line.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
   const box = await line.boundingBox();
@@ -643,3 +645,80 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+
+// Ruling 739: where the telephone rule finds a number, that number alone is a tel: link with plain digits (a leading + kept), in the support line of an error and in the settings; the drawn
+// text is unchanged. A copy yields plain digits with no direction mark. In the error toast a tap on the number calls and does not also hide the toast. No number, no link. Built with DOM
+// calls (the page spec's CSP and innerHTML rules stand). At 360 px and at 130 % and 200 % font.
+const TEL_ROWS = [['055 123 4567', 'tel:0551234567'], ['٠٥٥ ١٢٣ ٤٥٦٧', 'tel:0551234567'], ['+966 55 123 4567', 'tel:+966551234567'], ['أبو أحمد 055-123-4567', 'tel:0551234567']];
+for (const v of PHONE_VIEWS) {
+  test(`ruling 739: the number is a tel: link with plain digits, in the settings and in the error, and nothing else is a link (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    for (const [contact, tel] of TEL_ROWS) {
+      wall.mock.setDashboard({ supportContact: contact });
+      await expect(page.locator('#set-support a')).toHaveCount(1);
+      await expect(page.locator('#set-support a')).toHaveAttribute('href', tel);
+      const drawn = await page.locator('#set-support').textContent();
+      expect(drawn).toBe(await page.evaluate((c) => window.MithnahCore.contactText(c), contact));          // the drawn text is the rule's, unchanged
+      expect((await page.locator('#set-support a').textContent()).replace(/[\u202A-\u202E]/g, '')).not.toMatch(/[A-Za-z\u0621-\u064A]/);      // a name beside it is not in the link
+    }
+    for (const none of ['مكتب الدعم', '', '0551234567']) {                                                     // no number the rule finds: no link
+      wall.mock.setDashboard({ supportContact: none });
+      await expect(page.locator('#set-support a')).toHaveCount(0);
+    }
+    await expectNoSidewaysScroll(page);
+  });
+
+  test(`ruling 739: in the error toast a tap on the number calls and does not hide the toast, a tap elsewhere hides it, and a copy yields plain digits (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, '+966 55 123 4567');
+    const link = page.locator('#toast.err .support a');
+    await expect(link).toHaveAttribute('href', 'tel:+966551234567');
+    await page.evaluate(() => {                                                // observe the click after the page's own handlers; never follow the link in the test
+      window.__tap = null;
+      document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a'); if (a) { window.__tap = { href: a.getAttribute('href'), prevented: e.defaultPrevented }; e.preventDefault(); } });
+    });
+    await link.click();
+    expect(await page.evaluate(() => window.__tap)).toEqual({ href: 'tel:+966551234567', prevented: false });   // the page did not cancel the call
+    await page.waitForTimeout(300);
+    await expect(page.locator('#toast.err.show')).toBeVisible();               // and did not hide the toast
+    // a copy of the whole number
+    const copied = async () => page.evaluate(() => {
+      const r = document.createRange(); r.selectNodeContents(document.querySelector('#toast .support a')); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      const dt = new DataTransfer();
+      const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true });
+      document.dispatchEvent(ev);
+      return { text: dt.getData('text/plain'), prevented: ev.defaultPrevented };
+    });
+    expect(await copied()).toEqual({ text: '+966551234567', prevented: true });
+    await page.locator('#toast.err > div').first().click();                    // a tap on the message hides it
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  });
+}
+
+test('ruling 739: a copy from the settings line yields plain digits with no direction mark, and a name stays as typed', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  wall.mock.setDashboard({ supportContact: 'أبو أحمد 055 123 4567' });
+  await expect(page.locator('#set-support a')).toHaveCount(1);
+  const copy = (sel) => page.evaluate((selector) => {
+    const r = document.createRange(); r.selectNodeContents(document.querySelector(selector)); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    const dt = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return dt.getData('text/plain');
+  }, sel);
+  expect(await copy('#set-support a')).toBe('0551234567');
+  const all = await copy('#set-support');
+  expect(all).toBe('أبو أحمد 0551234567');
+  expect(all).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+  // a copy from elsewhere on the page is left alone
+  await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#panel-set h2')); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); });
+  const other = await page.evaluate(() => { const dt = new DataTransfer(); const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }); document.dispatchEvent(ev); return { text: dt.getData('text/plain'), prevented: ev.defaultPrevented }; });
+  expect(other).toEqual({ text: '', prevented: false });
+});

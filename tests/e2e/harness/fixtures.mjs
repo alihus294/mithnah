@@ -104,15 +104,16 @@ export async function groupLefts(page, selector, groups) {
   return page.evaluate(({ selector, groups }) => {
     const root = document.querySelector(selector);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);   // a number may be a link of its own (ruling 739): the groups are searched in the text nodes in order
     const lefts = [];
-    let from = 0, node = null;
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.data.includes(groups[0])) { node = n; break; }
-    if (!node) return null;
+    let ni = 0, from = 0;
     for (const g of groups) {
-      const at = node.data.indexOf(g, from);
-      if (at < 0) return null;
+      let at = -1;
+      while (ni < nodes.length && (at = nodes[ni].data.indexOf(g, from)) < 0) { ni++; from = 0; }
+      if (ni >= nodes.length) return null;
       const r = document.createRange();
-      r.setStart(node, at); r.setEnd(node, at + g.length);
+      r.setStart(nodes[ni], at); r.setEnd(nodes[ni], at + g.length);
       lefts.push(r.getBoundingClientRect().left);
       from = at + g.length;
     }
