@@ -56,7 +56,8 @@ void Splash::show() {
         // window of this thread; a click on an active window brings it forward without asking (no WM_MOUSEACTIVATE).
         const UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         if (!SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, keep | SWP_SHOWWINDOW)) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-        SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
+        // Once more if it fails: a splash that stayed topmost would cover the Task Manager.
+        if (!SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, keep)) SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
     } else {
         ShowWindow(hwnd_, SW_SHOW);
     }

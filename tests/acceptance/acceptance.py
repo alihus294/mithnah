@@ -838,6 +838,7 @@ def step_kill_hang(ctx, st):
         ok = poll(lambda: started() >= want and not splash_up(), 90, 0.25)
         pids = ri.wall_pids(ctx.inst)
         st.check(ok and started() == want and len(pids) == 1 and not splash_up(), "start %d: the app is healthy and the splash is gone (%s)" % (want, pids))
+        st.note("start %d: in front is '%s'" % (want, osx.foreground()[1]))   # a note: whether the restarted app has the keyboard is not decided here
         return pids
 
     def check_wait(failures, timeout, during=None):

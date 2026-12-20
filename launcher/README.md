@@ -399,10 +399,10 @@ repaints: the window does not come forward. An update that takes long is not a f
 the picture stands alone.
 
 **Above the other windows** (ruling 849). At the start of the launcher the splash is shown like any window. When it comes back after the app had been on
-the wall, after the app's end was seen, it is raised once above every window that is open (topmost and at once not topmost again), without taking the focus.
-Until 1.0.2 it was shown in the ordinary way, and Windows left it below the window that then had the front. It is raised once for each run that had
-reached the wall (healthy, or 15 s after its first heartbeat) and not at each try: a run that ended before that never hid the splash. A window opened later
-comes in front of it and stays there until the app covers the screen again.
+the wall, after the app's end was seen, it is raised once above every window that is open and not itself topmost (topmost and at once not
+topmost again), without taking the focus. Until 1.0.2 it did not come back for the wait at all, only before the next start. It is raised once for each run
+that had reached the wall (healthy, or 15 s after its first heartbeat) and not at each try: a run that ended before that never hid the splash. A window opened
+later comes in front of it and stays there until the app is on the wall again: a try that ends before that leaves it in front.
 
 **The way to the desktop while the splash stands** (a crash loop has no end). The splash is an ordinary window, not topmost, and the launcher has no keyboard
 hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, sets no mouse pointer of its own,
