@@ -665,6 +665,23 @@ private slots:
         QVERIFY(!o->shownPresets().contains(tracker::Prayer::Jumuah));
     }
 
+    /// Ruling 682, the minute after: Windows is set right and F5 comes before the wall's next tick. The prayers of 2009 are all over by now, and
+    /// the last of them, isha, is not the prayer of this noon.
+    void theTrackerDoesNotChooseByThePrayersOfAnUnsetDay() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options opt = App::defaults();
+        opt.now = 1230768000000LL;
+        App a(full_.path(), data.path(), std::move(opt));
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockUnset);
+        QVERIFY(!a.wall().computation().maghribToday);
+        a.clock.setUtc(common::UtcMs{kNow});   // Saturday noon, and no tick
+        auto* o = qobject_cast<tracker::TrackerOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kTracker)));
+        QVERIFY(o);
+        QVERIFY(!a.rt->state().tracker().snapshot().prayer.has_value());
+    }
+
     /// Ruling 682: a time in doubt is still the wall's time: the tracker goes by it as before.
     void theTrackerStillChoosesWhileTheTimeIsInDoubt() {
         QTemporaryDir data;

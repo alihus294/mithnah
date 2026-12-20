@@ -228,8 +228,9 @@ private slots:
         QVERIFY(c.schedule.timeUnset);
         QVERIFY(!c.schedule.yesterdayIsha && !c.schedule.fajr && !c.schedule.dhuhr && !c.schedule.asr && !c.schedule.maghrib && !c.schedule.isha);
         QVERIFY(!c.schedule.todayIsFriday);
+        QVERIFY(!c.maghribToday);   // nor is there a maghrib for the dua of the day or the Hijri day to turn at
         const WallComputation doubt = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeLastSeen));
-        QVERIFY(!doubt.schedule.timeUnset && doubt.schedule.dhuhr && doubt.schedule.yesterdayIsha);
+        QVERIFY(!doubt.schedule.timeUnset && doubt.schedule.dhuhr && doubt.schedule.yesterdayIsha && doubt.maghribToday);
         cfg.occasionOverride = QStringLiteral("eid");   // the operator's own choice is not a guess from the date
         const WallState chosen = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeBuild)).state;
         QVERIFY(chosen.occasion == theme::Occasion::Eid);
