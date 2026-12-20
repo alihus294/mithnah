@@ -29,8 +29,10 @@ struct GateStatus {
     bool open() const { return kind == Kind::Open; }
 };
 
-/// The friendly text for a refused PIN attempt (wrong with attempts left, locked for N minutes, store problems from the catalogue).
-QString messageForPinResult(const security::PinResult& result);
+/// The friendly text for a refused PIN attempt (wrong with attempts left, locked for N minutes, store problems from the catalogue): the catalogue's title AND
+/// its hint (UX-D1), and for a store that cannot answer the support code and whom to call, from `supportContact` (what the caller reads from its config;
+/// empty: none registered). The lockout, "try again" and "busy" are the shell's own sentences, each of which already says what to do.
+QString messageForPinResult(const security::PinResult& result, const QString& supportContact = QString());
 
 class PinGate {
 public:
@@ -41,12 +43,12 @@ public:
     PinGate(const PinGate&) = delete;
     PinGate& operator=(const PinGate&) = delete;
 
-    /// The state when the screen opens. Counts nothing.
-    GateStatus probe();
+    /// The state when the screen opens. Counts nothing. `supportContact`: see messageForPinResult (every call below takes the one the owner reads at that moment).
+    GateStatus probe(const QString& supportContact = QString());
     /// One counted attempt with the check off the UI thread. A PIN that is too short, or a gate that is no longer asking (the PIN was removed, the
     /// store is unavailable or locked), answers at once, before this returns. Otherwise `done` is called once, later, on the UI thread, with
     /// Open (granted), NeedPin (wrong, locked, "try again", busy) or Unavailable. Starting another attempt cancels the one running.
-    void attemptAsync(const QString& pin, Done done);
+    void attemptAsync(const QString& pin, Done done, const QString& supportContact = QString());
     /// Drops a running attempt: `done` is never called for it and nothing is counted for it. Call when the screen closes.
     void cancel();
     /// An attempt is waiting for its worker.
@@ -54,10 +56,10 @@ public:
     /// Tests only: runs on the worker thread before its work (to hold it). Set while idle.
     void setWorkerHook(std::function<void()> hook) { worker_->setWorkerHook(std::move(hook)); }
     /// Unavailable: reads the store again (one try, no pause), then probes.
-    GateStatus retry();
+    GateStatus retry(const QString& supportContact = QString());
 
 private:
-    GateStatus statusOf(const security::PinResult& r) const;
+    GateStatus statusOf(const security::PinResult& r, const QString& supportContact) const;
 
     security::SecretsStore* secrets_;
     std::unique_ptr<security::PinWorker> worker_;

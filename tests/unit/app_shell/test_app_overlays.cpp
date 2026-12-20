@@ -348,6 +348,8 @@ private slots:
         QVERIFY(f.exits.empty());
         QVERIFY2(!q->message().isEmpty(), "a wrong PIN must say so");
         QVERIFY2(q->message().contains(strings::wrongPinAttemptsLeft(4)), qPrintable(q->message()));
+        QVERIFY2(q->message().contains(errors::describe("security.pin_wrong").hint), qPrintable(q->message()));   // UX-D1: and what to do about it
+        QVERIFY2(q->message().contains(strings::supportContactAskInstaller()), qPrintable(q->message()));        // rulings 651, 753
         QCOMPARE(q->pad()->pin(), QString());   // the entry is cleared
         // right, typed with an Arabic keyboard layout (Arabic-Indic digits)
         const QString indic = QString::fromUtf16(u"٢٤٦٨");

@@ -158,7 +158,8 @@ private:
 class PinFlowDialog : public shell::Overlay {
     Q_OBJECT
 public:
-    PinFlowDialog(security::SecretsStore* secrets, theme::ThemeController* theme, PinFlow::Kind kind, QWidget* parent);
+    /// `supportContact`: what the owner reads from its config as it opens the dialog (UX-D1, see PinFlow).
+    PinFlowDialog(security::SecretsStore* secrets, theme::ThemeController* theme, PinFlow::Kind kind, QWidget* parent, const QString& supportContact = QString());
 
     const PinFlow& flow() const { return flow_; }
     PinEntryPanel* panel() { return panel_; }

@@ -37,6 +37,24 @@ public:
     static ToastSpec specFor(const std::string& code, int durationMs, const QString& supportContact);
     void show(const common::Error& error, const QString& supportContact) { toasts_->post(specFor(error.code, -1, supportContact)); }
     void show(const std::string& code, const QString& supportContact) { toasts_->post(specFor(code, -1, supportContact)); }
+    /// Who to call, the one line (rulings 559, 651, 753): the support line when a contact is written, else «اتصل بمن ثبّت الجهاز.», and NO line in the one case of
+    /// ruling 753 (`needsNoAction` and no contact written; empty then). The toast's footer and the panels below use this one function.
+    static QString contactLine(const QString& supportContact, bool needsNoAction);
+    /// The footer of an error: «رمز الدعم: N», then `contactLine` on its own line (what specFor puts under the hint).
+    static QString supportFooter(const std::string& code, const QString& supportContact);
+
+    /// UX-D1: the words of an error inside a panel (a dialog, an overlay's message line), where a toast is not the place: the catalogue's title, then its
+    /// hint on its own paragraph, so that no screen says what happened and leaves out what to do. `titleExtra` follows the title after « — » (the attempts
+    /// left). `help` says what the person does about it:
+    ///   OnTheSpot    ruling 535's «the operator can fix it alone»: a pasted link of a kind the app cannot read, a field over its limit, a full list: title and hint
+    ///                only. Never for a hint that names the support, and never for a PIN (ruling 753: `pin_wrong` keeps its contact line);
+    ///   CallSupport  every other catalogue error: the footer of the toast follows (the support code and whom to call: ruling 651, the line after every hint,
+    ///                left out only under a hint that asks nothing, ruling 753), so the number the hint tells him to give is on the screen.
+    ///                The caller decides, one place at a time: never read back from the hint's words (ruling 753).
+    /// The text has '\n' between its paragraphs; every screen draws it through text::layoutText, which splits there.
+    enum class Help { OnTheSpot, CallSupport };
+    static QString panelText(const std::string& code, Help help, const QString& supportContact, const QString& titleExtra = QString());
+
     /// The problem is gone (a retry worked): removes its toast if it is the visible one.
     void recovered(const std::string& code) { toasts_->dismiss(QString::fromStdString(code)); }
 

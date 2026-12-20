@@ -25,7 +25,9 @@ public:
     enum class Stage { Current, New, Confirm, Done, Failed };
 
     /// `kind` is corrected to the store's truth: no PIN yet -> Set; a PIN exists and Set was asked -> Change; Clear with no PIN -> Failed.
-    PinFlow(security::SecretsStore* secrets, Kind kind);
+    /// `supportContact`: what the owner reads from its config when it opens the flow (empty: none registered); the messages of a store that cannot be used say
+    /// whom to call with it (UX-D1).
+    PinFlow(security::SecretsStore* secrets, Kind kind, const QString& supportContact = QString());
     ~PinFlow();
     PinFlow(const PinFlow&) = delete;
     PinFlow& operator=(const PinFlow&) = delete;
@@ -59,6 +61,7 @@ private:
     security::SecretsStore* secrets_;
     Kind kind_;
     Stage stage_ = Stage::Current;
+    QString supportContact_;
     QString message_;
     std::unique_ptr<security::PinWorker> worker_;
     QString current_;

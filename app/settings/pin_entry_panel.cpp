@@ -118,6 +118,17 @@ bool PinEntryPanel::handleKey(QKeyEvent* e) {
 }
 
 PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
+    // UX-D1: the message under the prompt now holds the title AND the hint of an error (and, for a store that cannot answer, the support code and whom to call),
+    // so it can be several lines. The card must stay whole in the window, so what gives way, in this order, is: (1) the line «٤ إلى ٨ أرقام» (the prompt above
+    // it says to type the PIN, and the hint of the error says what was wrong); (2) the prompt itself where there is no keypad (nothing can be typed: the store
+    // cannot be used), since the message says what to do; (3) the keypad's height, down to a floor. The message itself is never cut.
+    Layout l = layoutWith(true, true);
+    if (l.card.height() > height()) l = layoutWith(false, true);
+    if (l.card.height() > height() && mode_ != Mode::Entry) l = layoutWith(false, false);
+    return l;
+}
+
+PinEntryPanel::Layout PinEntryPanel::layoutWith(bool withHint, bool withBody) const {
     const kit::Look look(theme_, window()->size());
     Layout l;
     const int pad = look.px(theme::space::k6);
@@ -132,15 +143,15 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
         y += h;
     };
     place(&l.title, title_, theme::type::kTitle);
-    place(&l.body, text_, theme::type::kBody);
-    place(&l.hint, entry ? hint_ : QString(), theme::type::kSmall);
+    place(&l.body, withBody ? text_ : QString(), theme::type::kBody);
+    place(&l.hint, entry && withHint ? hint_ : QString(), theme::type::kSmall);
     place(&l.message, message_, theme::type::kSmall);
     y += pad / 2;
     const int bh = look.px(110);
     if (entry) {
         const int fixedBelow = pad / 2 + bh + pad;
         const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
-        const int ph = std::max(look.px(240), std::min(look.px(640), room));
+        const int ph = std::max(look.px(kPadFloor), std::min(look.px(640), room));
         const int pw = ph * 520 / 640;
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
@@ -174,8 +185,8 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     const QPoint o = l.card.topLeft();
     auto st = [&](double design, const QColor& c) { return kit::style(look, design, c, Qt::AlignHCenter); };
     kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
-    kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
-    if (mode_ == Mode::Entry) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
+    if (!l.body.isEmpty()) kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
+    if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
     kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
     const bool ready = !checking_ && ((mode_ == Mode::Unavailable && !helpSelected()) || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);

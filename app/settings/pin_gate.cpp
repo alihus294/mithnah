@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "errors/catalogue.h"
+#include "shell/error_presenter.h"
 #include "shell/pin_pad.h"
 #include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
@@ -14,21 +14,25 @@ namespace {
 int minutesCeil(std::int64_t ms) { return std::max(1, static_cast<int>(std::ceil(ms / 60000.0))); }
 }  // namespace
 
-QString messageForPinResult(const security::PinResult& r) {
+QString messageForPinResult(const security::PinResult& r, const QString& supportContact) {
     using security::PinOutcome;
+    using Help = shell::ErrorPresenter::Help;
     switch (r.outcome) {
         case PinOutcome::Granted: return QString();
         case PinOutcome::Wrong:
-            if (r.attemptsLeft > 0) return errors::describe(r.code).title + QStringLiteral(" — ") + shell::strings::wrongPinAttemptsLeft(r.attemptsLeft);
+            // the title with the attempts left, then the hint, the support code and whom to call (rulings 651 and 753: a hint is always followed by the contact line,
+            // and «pin_wrong» keeps it)
+            if (r.attemptsLeft > 0) return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact, shell::strings::wrongPinAttemptsLeft(r.attemptsLeft));
             return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
         case PinOutcome::Locked: return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
         case PinOutcome::TryAgain: return shell::strings::pinCheckAgain();   // the check was overtaken: nothing counted
         case PinOutcome::Busy: return shell::strings::pinCheckBusy();        // another check holds the store
-        default: return errors::describe(r.code).title;
+        // a PIN of the wrong shape, «no PIN to remove», a store that cannot save or answer: the catalogue's title and hint, with the contact line after the hint
+        default: return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact);
     }
 }
 
-GateStatus PinGate::probe() {
+GateStatus PinGate::probe(const QString& supportContact) {
     GateStatus s;
     switch (secrets_->pinState()) {
         case security::PinState::NotSet:
@@ -43,7 +47,7 @@ GateStatus PinGate::probe() {
         case security::PinState::Unavailable: {
             s.kind = GateStatus::Kind::Unavailable;
             // asked of the store without any PIN attempt (authorize(QString()) could count an empty PIN as wrong if the store recovered in between)
-            s.message = shell::secretsUnavailableMessage(secrets_);
+            s.message = shell::secretsUnavailableMessage(secrets_, supportContact);
             break;
         }
     }
@@ -54,7 +58,7 @@ PinGate::PinGate(security::SecretsStore* secrets) : secrets_(secrets), worker_(n
 
 PinGate::~PinGate() = default;
 
-GateStatus PinGate::statusOf(const security::PinResult& r) const {
+GateStatus PinGate::statusOf(const security::PinResult& r, const QString& supportContact) const {
     GateStatus s;
     if (r.granted()) {
         s.kind = GateStatus::Kind::Open;
@@ -62,32 +66,32 @@ GateStatus PinGate::statusOf(const security::PinResult& r) const {
     }
     if (r.outcome == security::PinOutcome::Unavailable) {
         s.kind = GateStatus::Kind::Unavailable;
-        s.message = shell::secretsUnavailableMessage(secrets_);
+        s.message = shell::secretsUnavailableMessage(secrets_, supportContact);
         return s;
     }
     s.kind = GateStatus::Kind::NeedPin;
-    s.message = messageForPinResult(r);
+    s.message = messageForPinResult(r, supportContact);
     return s;
 }
 
 void PinGate::cancel() { worker_->cancel(); }
 
-void PinGate::attemptAsync(const QString& rawPin, Done done) {
+void PinGate::attemptAsync(const QString& rawPin, Done done, const QString& supportContact) {
     worker_->cancel();
-    const GateStatus now = probe();
+    const GateStatus now = probe(supportContact);
     const QString pin = shell::PinPad::normalizeDigits(rawPin);
     if (now.kind != GateStatus::Kind::NeedPin || pin.size() < security::kPinMinDigits) {   // Open meanwhile, Unavailable, or still being typed
         if (done) done(now);
         return;
     }
-    worker_->checkPin(pin, [this, done = std::move(done)](const security::PinResult& r) {
-        if (done) done(statusOf(r));
+    worker_->checkPin(pin, [this, supportContact, done = std::move(done)](const security::PinResult& r) {
+        if (done) done(statusOf(r, supportContact));
     });
 }
 
-GateStatus PinGate::retry() {
+GateStatus PinGate::retry(const QString& supportContact) {
     secrets_->retryIfDue();
-    return probe();
+    return probe(supportContact);
 }
 
 }  // namespace mithnah::settings
