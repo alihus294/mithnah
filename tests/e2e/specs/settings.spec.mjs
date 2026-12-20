@@ -78,7 +78,7 @@ test('an internal error that says to call support names the contact the wall hol
   await page.click('#ann-save');
   await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
   await expect(page.locator('#toast.err')).toContainText('اتصل بمن ثبّت الجهاز.');                  // ruling 559, line 1: the card's sentence
-  await expect(page.locator('#toast.err .muted')).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
+  await expect(page.locator('#toast.err .muted', { hasText: 'لم يُكتب' })).toHaveText('لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم');   // line 2, muted
   await settle(page);
   wall.mock.setDashboard({ supportContact: 'أبو أحمد 0555123456' });
   await expect(page.locator('#set-support')).toHaveText('أبو أحمد ٠٥٥٥١٢٣٤٥٦');
@@ -379,3 +379,32 @@ test('settings info rows and refresh button', async ({ page, wall }) => {
   await page.click('#btn-refresh');
   await expect(page.locator('#toast')).toContainText('تم التحديث');
 });
+
+// UX-C12 (ruling 539, following UX-D2): an error stays as long as its words take to read (the wall's rule: 6 s plus 0.8 s a word, 15 s at least) or until it is
+// tapped. Before, every error vanished after 5 s, before an elderly reader reached the end of a 70-90 character message. Proven at 360 px and at 130 % and
+// 200 % font (ruling 359). The wait is real: the mock is local and the page's timers are not faked.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C12: an error is still there after 5 s and a tap hides it; a plain confirmation still goes at 3 s (${v.name})`, async ({ page, wall }) => {
+    test.setTimeout(60_000);
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await page.locator('#ann-text').fill('إعلان');
+    wall.mock.internalNext = true;
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err')).toContainText('فاتصل بالدعم');
+    await expect(page.locator('#toast.err')).toContainText('اضغط على الرسالة لإخفائها');
+    await page.waitForTimeout(6000);                                       // past the old 5 s
+    await expect(page.locator('#toast.err.show')).toBeVisible();
+    await page.locator('#toast.err.show').click();                         // a tap anywhere on it
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    await expect(page.locator('#toast')).toHaveCSS('opacity', '0');
+    // a plain confirmation is unchanged: it goes by itself
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.show')).toContainText('تم حفظ نص الإعلان');
+    await page.waitForTimeout(3600);
+    await expect(page.locator('#toast.show')).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  });
+}

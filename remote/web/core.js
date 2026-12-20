@@ -95,6 +95,19 @@
   var SUPPORT_CODES = ['internal'];
   function pointsToSupport(code) { return SUPPORT_CODES.indexOf(code) >= 0; }
 
+  /**
+   * UX-C12 (ruling 539; UX-D2's rule, ruling 371): an error stays long enough to read, or until it is tapped. The numbers are the wall's
+   * (app/shell/error_presenter.h) and are held equal by remote/protocol/vectors.json `errorToast`: base + per word, between a floor and a ceiling.
+   */
+  var ERROR_READ = { baseMs: 6000, perWordMs: 800, minMs: 15000, maxMs: 60000 };
+  function wordCount(text) {
+    var t = String(text).replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    return t ? t.split(' ').length : 0;
+  }
+  function errorReadingMs(text) {
+    return Math.max(ERROR_READ.minMs, Math.min(ERROR_READ.maxMs, ERROR_READ.baseMs + ERROR_READ.perWordMs * wordCount(text)));
+  }
+
   /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md), so the phone and the paper in the operator's hand say the same (ruling 559). */
   var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت الجهاز.';
   /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
@@ -607,6 +620,9 @@
     ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
     isProposablePoint: isProposablePoint,
     pointsToSupport: pointsToSupport,
+    ERROR_READ: ERROR_READ,
+    wordCount: wordCount,
+    errorReadingMs: errorReadingMs,
     supportLine: supportLine,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
     SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,

@@ -125,6 +125,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .toast { position: fixed; inset-inline: 14px; bottom: 84px; z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { background: #fdecec; color: var(--red); border: 2px solid var(--red); }
+.toast.show.err { pointer-events: auto; cursor: pointer; }   /* UX-C12: tap anywhere on an error to dismiss it */
 
 .nav { position: fixed; inset-inline: 0; bottom: 0; z-index: 4; display: flex; background: #fff; border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .nav__btn { flex: 1; min-height: 68px; padding: 6px 2px; font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--muted); background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }

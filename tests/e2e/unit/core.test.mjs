@@ -205,6 +205,19 @@ test('coordinates: the page proposes every point of the shared vectors except (0
   for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
 });
 
+// UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.
+test('error reading time: the page follows the wall\'s rule, by remote/protocol/vectors.json', () => {
+  const s = VECTORS.errorToast;
+  assert.deepEqual(C.ERROR_READ, { baseMs: s.baseMs, perWordMs: s.perWordMs, minMs: s.minMs, maxMs: s.maxMs });
+  for (const r of s.rows) assert.equal(C.errorReadingMs(Array.from({ length: r.words }, () => 'كلمة').join(' ')), r.ms, `${r.words} words`);
+  assert.equal(C.wordCount('  تعذّر   حفظ  الإعدادات '), 3);
+  assert.equal(C.wordCount('a\tb\nc d'), 4);
+  assert.equal(C.wordCount(''), 0);
+  // a support line counts with the rest, so the two-line message of UX-C11 is read for longer, up to the ceiling
+  const internal = 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.\n' + C.supportLine('');
+  assert.ok(C.errorReadingMs(internal) > 15000 && C.errorReadingMs(internal) <= 60000);
+});
+
 // UX-C11 (ruling 414 Q4b, 442): where a message says to call support the page adds whom, from the dashboard's supportContact.
 test('support contact: the page names the same codes and builds the same lines as remote/protocol/vectors.json', () => {
   const s = VECTORS.supportContact;

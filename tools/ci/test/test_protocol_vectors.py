@@ -20,6 +20,7 @@ READERS = [
     "tests/e2e/unit/mock-wall.test.mjs",                   # the strict mock wall
     "tools/protocol/validate.mjs",                         # ajv on the schema
     "tests/unit/integration/test_int_remote.cpp",          # the wall that builds the dashboard (supportContact)
+    "tests/unit/app_shell/test_app_error_toast.cpp",       # the wall's error toast: the reading-time rule the phone follows (UX-C12)
 ]
 
 
@@ -112,6 +113,20 @@ class Coordinates(unittest.TestCase):
             payload = json.load(f)["$defs"]["ClientPayload.location.setCoords"]
         self.assertEqual(payload["if"]["properties"]["lat"], {"const": 0})
         self.assertEqual(payload["then"]["properties"]["lng"], {"not": {"const": 0}})
+
+
+class ErrorToast(unittest.TestCase):
+    """UX-C12: the phone's reading time is the wall's rule; this holds the file to the constants of app/shell/error_presenter.h."""
+
+    def test_rule_and_rows(self):
+        s = load()["errorToast"]
+        with open(os.path.join(ROOT, "app", "shell", "error_presenter.h"), encoding="utf-8") as f:
+            header = f.read()
+        for key, const in (("baseMs", "kReadBaseMs"), ("perWordMs", "kReadPerWordMs"), ("minMs", "kReadMinMs"), ("maxMs", "kReadMaxMs")):
+            self.assertRegex(header, const + r" = " + str(s[key]) + r";", key)
+        for row in s["rows"]:
+            self.assertEqual(row["ms"], max(s["minMs"], min(s["maxMs"], s["baseMs"] + s["perWordMs"] * row["words"])), row)
+        self.assertTrue(any(r["ms"] == s["minMs"] for r in s["rows"]) and any(r["ms"] == s["maxMs"] for r in s["rows"]))
 
 
 class SchemaAnnotation(unittest.TestCase):

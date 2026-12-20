@@ -201,5 +201,50 @@
         "line": "اتصل بمن ثبّت الجهاز."
       }
     ]
+  },
+  "errorToast": {
+    "rule": "UX-C12 (ruling 539, following UX-D2, ruling 371): an error stays long enough to read, or until it is tapped. The wall's rule (app/shell/error_presenter.h: kReadBaseMs, kReadPerWordMs, kReadMinMs, kReadMaxMs) is the phone's too: base + perWord x words, held between min and max; words are the text's white-space separated words. The page counts the whole message it shows (a support line included). Read by core.js (core.test.mjs) and by the C++ ErrorPresenter test, so the two cannot drift.",
+    "baseMs": 6000,
+    "perWordMs": 800,
+    "minMs": 15000,
+    "maxMs": 60000,
+    "rows": [
+      {
+        "words": 0,
+        "ms": 15000
+      },
+      {
+        "words": 1,
+        "ms": 15000
+      },
+      {
+        "words": 11,
+        "ms": 15000
+      },
+      {
+        "words": 12,
+        "ms": 15600
+      },
+      {
+        "words": 20,
+        "ms": 22000
+      },
+      {
+        "words": 29,
+        "ms": 29200
+      },
+      {
+        "words": 67,
+        "ms": 59600
+      },
+      {
+        "words": 68,
+        "ms": 60000
+      },
+      {
+        "words": 100,
+        "ms": 60000
+      }
+    ]
   }
 }

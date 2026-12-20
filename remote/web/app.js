@@ -49,9 +49,9 @@
   var toastTimer = null;
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
   /** Fills `el` with the lines of `text` (separated by "\n"), one block each; the support detail line is muted (ruling 559). textContent only. */
-  function fillLines(el, text) {
+  function fillLines(el, text, blocks) {
     var lines = String(text).split('\n');
-    if (lines.length === 1) { el.textContent = text; return; }
+    if (lines.length === 1 && !blocks) { el.textContent = text; return; }
     el.textContent = '';
     for (var i = 0; i < lines.length; i++) {
       var d = document.createElement('div');
@@ -63,11 +63,24 @@
   function toast(text, isErr) {
     var t = $('toast');
     toastHeld = false;
-    fillLines(t, text);
+    fillLines(t, text, isErr);
+    if (isErr) {
+      // UX-C12: an error stays as long as its words take to read (the wall's rule, UX-D2), or until it is tapped; it says so
+      var how = document.createElement('div');
+      how.className = 'muted';
+      how.textContent = 'اضغط على الرسالة لإخفائها';
+      t.appendChild(how);
+    }
     t.className = 'toast show' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 5000 : 3000);
+    toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? C.errorReadingMs(text) : 3000);
   }
+  $('toast').addEventListener('click', function () {
+    var t = $('toast');
+    if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    t.className = 'toast err';
+  });
   /** A neutral toast with no timeout, until releaseToast() or any other toast replaces it. */
   function holdToast(text) {
     toast(text, false);
