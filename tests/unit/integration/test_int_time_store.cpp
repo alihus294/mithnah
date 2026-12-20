@@ -319,6 +319,27 @@ private slots:
         }
     }
 
+    // Ruling 784, the other side: an ordinary start (the file already holds the present difference) writes nothing at a reading and says nothing, and nor does a
+    // start over a newer app's file, which is never written.
+    void anOrdinaryStartAndANewerAppsFileLogNoWrite() {
+        for (const bool newer : {false, true}) {
+            Rig r;
+            if (newer) r.clock.setOsOffsetSeconds(18000);
+            r.fs.putDurable(kPath, newer ? kNewer : timeJson(0));
+            FileTimeStore store(r.df, kPath);
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(store.load().ok());
+            const TimeLog log;
+            for (int i = 0; i < 3; ++i) source.read();
+            if (newer) {   // a zone that changes while the app runs is the other thing written at once
+                r.clock.setOsOffsetSeconds(0);
+                source.read();
+            }
+            QVERIFY2(TimeLog::lines().isEmpty(), qPrintable(TimeLog::lines().join(QLatin1Char('\n'))));
+            QCOMPARE(r.fs.readAll(kPath).value(), newer ? kNewer : timeJson(0));
+        }
+    }
+
     // A PC that has saved nothing yet stays untouched, whether its data folder exists and is empty or is not there: the first difference waits for the
     // flush, as the stamp does.
     void aFirstRunLeavesTheDataFolderAsItWas() {
