@@ -69,6 +69,19 @@ struct Shadow {
         paint(&img);
         return img;
     }
+    /// The widget's own layout and state, painted with the last update's note taken away: the notice row stays where the widget has it and is left empty.
+    /// What the widget shows differs from this only where the note is drawn (D8: a layout that moved would differ everywhere, and hide a painter that draws nothing).
+    QImage withoutNote(UpdateNote instead = UpdateNote::None) {
+        const WallState& real = controller->state();
+        const WallLayout layout = computeLayout(layoutInputFor(real, widget->size(), rig->theme.textScale(), widget->banner().visible(), widget->hasLogo()));
+        WallState st = real;
+        st.updateNote = instead;
+        QImage img(widget->size(), QImage::Format_RGB32);
+        img.fill(Qt::black);
+        QPainter p(&img);
+        painter.paint(&p, st, layout, rig->theme.palette(), rig->theme.textScale(), widget->bannerFrame());
+        return img;
+    }
     WallWidget* widget;
     WallController* controller;
     Rig* rig;
@@ -209,20 +222,29 @@ private slots:
             const QString why = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
             QVERIFY2(f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
             const QImage plain = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            QImage shown[2];
+            int k = 0;
             for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
                 f.controller->setUpdateNote(note);
                 settle();
                 QVERIFY2(!f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
+                const QRect row = f.widget->layout().restoreWarning.toAlignedRect();
                 const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                // the same layout with and without the note: the pictures differ in the row, and only there
                 QRect where;
-                QVERIFY2(differingPixels(with, plain, &where, kStrongDiff) > 0 && where.intersects(f.widget->layout().restoreWarning.toAlignedRect()), qPrintable(why));
+                QVERIFY2(differingPixels(with, shadow.withoutNote(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
+                QVERIFY2(row.contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));
                 int peak = 0;
                 QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
+                shown[k++] = with;
                 f.controller->setUpdateNote(UpdateNote::None);
                 settle();
                 QVERIFY2(f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
                 QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
             }
+            // the two sentences are two pictures (layout is the same: both fill the one row)
+            QRect where;
+            QVERIFY2(differingPixels(shown[0], shown[1], &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": Updated and RolledBack look alike")));
         }
     }
 

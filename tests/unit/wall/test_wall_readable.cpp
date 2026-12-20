@@ -4,6 +4,8 @@
 #include <QPainter>
 #include <QtTest>
 
+#include <cstdlib>
+
 #include "fonts/font_set.h"
 #include "theme/theme_controller.h"
 #include "wall/wall_layout.h"
@@ -34,12 +36,17 @@ int drawnPx(const QSize& size, double scale, const WallState& state, bool banner
     return painter.lastPx(role);
 }
 
-/// Whether painting `state` puts anything in the notice row that painting it without the note does not (the row is drawn, and by the note).
-bool theNoteIsDrawn(const QSize& size, double scale, WallState state, bool banner, bool logo) {
-    auto paint = [&](const WallState& st, QRectF* row) {
-        theme::ThemeController theme;
-        const WallLayout layout = computeLayout(layoutInputFor(st, size, scale, banner, logo));
-        if (row) *row = layout.restoreWarning;
+/// The wall painted twice on ONE layout (the one the state's own notice row makes): `state` as it is, and the same state with the note taken away. The two
+/// images differ only where the note is drawn, so a painter that draws nothing, or the wrong thing, in the row cannot hide behind a layout that moved.
+struct NoteImages {
+    QImage with, without;
+    QRect row;
+};
+
+NoteImages paintNote(const QSize& size, double scale, const WallState& state, bool banner, bool logo, UpdateNote other = UpdateNote::None) {
+    theme::ThemeController theme;
+    const WallLayout layout = computeLayout(layoutInputFor(state, size, scale, banner, logo));
+    auto paint = [&](const WallState& st) {
         WallPainter painter;
         QImage img(size, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::black);
@@ -51,16 +58,39 @@ bool theNoteIsDrawn(const QSize& size, double scale, WallState state, bool banne
         p.end();
         return img;
     };
-    QRectF row, none;
-    const QImage with = paint(state, &row);
-    state.updateNote = UpdateNote::None;
-    const QImage without = paint(state, &none);
-    if (row.isEmpty() || !none.isEmpty()) return false;   // the row exists with the note and only then
-    const QRect r = row.toAlignedRect().intersected(with.rect());
-    for (int y = r.top(); y <= r.bottom(); ++y)
-        for (int x = r.left(); x <= r.right(); ++x)
-            if (with.pixel(x, y) != without.pixel(x, y)) return true;
-    return false;
+    NoteImages out;
+    out.row = layout.restoreWarning.toAlignedRect().intersected(QRect(QPoint(0, 0), size));
+    out.with = paint(state);
+    WallState instead = state;
+    instead.updateNote = other;
+    out.without = paint(instead);
+    return out;
+}
+
+/// Pixels inside `row` that differ between two images of one layout.
+int differingIn(const QImage& a, const QImage& b, const QRect& row) {
+    int n = 0;
+    for (int y = row.top(); y <= row.bottom(); ++y)
+        for (int x = row.left(); x <= row.right(); ++x)
+            if (a.pixel(x, y) != b.pixel(x, y)) ++n;
+    return n;
+}
+
+/// How many pixels of `row` have this colour (to within `tol` in each channel): text of one colour has its solid pixels in it.
+int pixelsOfColour(const QImage& img, const QRect& row, const QColor& c, int tol = 2) {
+    int n = 0;
+    for (int y = row.top(); y <= row.bottom(); ++y)
+        for (int x = row.left(); x <= row.right(); ++x) {
+            const QRgb p = img.pixel(x, y);
+            if (std::abs(qRed(p) - c.red()) <= tol && std::abs(qGreen(p) - c.green()) <= tol && std::abs(qBlue(p) - c.blue()) <= tol) ++n;
+        }
+    return n;
+}
+
+/// The note is drawn: the row differs from the same layout painted without it.
+bool theNoteIsDrawn(const QSize& size, double scale, const WallState& state, bool banner, bool logo) {
+    const NoteImages i = paintNote(size, scale, state, banner, logo);
+    return !i.row.isEmpty() && differingIn(i.with, i.without, i.row) > 0;
 }
 
 /// A real state (prayer cells, countdown) with every optional line switched on.
@@ -144,6 +174,46 @@ private slots:
         const int loc = drawnPx(size, scale, s, banner, logo, TextRole::Location);
         QVERIFY2(warn >= kMinPx, qPrintable(QStringLiteral("a warning row %1 px").arg(warn)));
         QVERIFY2(loc >= kMinPx, qPrintable(QStringLiteral("location line %1 px").arg(loc)));
+    }
+
+    /// The note alone in the masthead's warning rows (no default-location row, no time row, no restore warning): its own size is what lastPx(Warning) says,
+    /// and a painter that leaves the note out reads -1. Its sentence and colour: Updated and RolledBack differ from each other and from no note, and the
+    /// calm colour (the secondary text colour) is in the row and the warning colour is not (the note is not an alarm).
+    void theLastUpdateRowAloneIsDrawnAtLeast20pxInTheCalmColour_data() {
+        QTest::addColumn<double>("scale");
+        QTest::addColumn<int>("note");
+        QTest::addColumn<bool>("banner");
+        QTest::addColumn<bool>("logo");
+        for (double sc : {1.0, 1.25, 1.5})
+            for (int n : {1, 2})
+                for (int b : {0, 1})
+                    for (int l : {0, 1})
+                        QTest::newRow(qPrintable(QStringLiteral("scale %1 note %2 banner %3 logo %4").arg(sc).arg(n).arg(b).arg(l))) << sc << n << bool(b) << bool(l);
+    }
+    void theLastUpdateRowAloneIsDrawnAtLeast20pxInTheCalmColour() {
+        QFETCH(double, scale);
+        QFETCH(int, note);
+        QFETCH(bool, banner);
+        QFETCH(bool, logo);
+        WallState s = crowded(TimeWarning::None);
+        s.restoreWarning = false;
+        s.defaultLocation = false;   // the note is the only line of the warning role
+        s.updateNote = static_cast<UpdateNote>(note);
+        const QSize size(1280, 720);
+        QVERIFY(theNoteIsDrawn(size, scale, s, banner, logo));
+        const int px = drawnPx(size, scale, s, banner, logo, TextRole::Warning);
+        QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("the note alone: %1 px (-1 = not drawn)").arg(px)));
+        // the sentence: the other note is another picture in the same row, on the same layout
+        const UpdateNote other = (s.updateNote == UpdateNote::Updated) ? UpdateNote::RolledBack : UpdateNote::Updated;
+        const NoteImages both = paintNote(size, scale, s, banner, logo, other);
+        QVERIFY2(differingIn(both.with, both.without, both.row) > 0, "Updated and RolledBack are not drawn alike");
+        // the colour
+        theme::ThemeController theme;
+        const NoteImages i = paintNote(size, scale, s, banner, logo);
+        QVERIFY(theme.palette().textSecondary.rgb() != theme.palette().dangerText.rgb());
+        QVERIFY2(pixelsOfColour(i.with, i.row, theme.palette().textSecondary) > 0, "the calm colour is in the note's row");
+        QCOMPARE(pixelsOfColour(i.with, i.row, theme.palette().dangerText), 0);
+        QCOMPARE(pixelsOfColour(i.with, i.row, theme.palette().danger), 0);
     }
 
     /// The same through the model, as it ships: a note with the logo, the banner and the default location, and a clock that is trusted.
