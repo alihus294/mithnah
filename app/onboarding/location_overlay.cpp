@@ -132,7 +132,7 @@ void LocationOverlay::prepareRegionCard() {
     in.zone = c.zone;
     place_confirm::Sources src;
     src.regions = hub_ ? hub_->regions() : nullptr;
-    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.read().utc);   // the config's own method: «نعم» keeps it
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), host_.timeTrust());   // the config's own method: «نعم» keeps it
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
@@ -387,7 +387,7 @@ void LocationOverlay::prepareConfirm() {
     place_confirm::Sources src;
     src.cities = hub_ ? hub_->cityIndex() : nullptr;
     src.regions = hub_ ? hub_->regions() : nullptr;
-    card_ = place_confirm::buildCard(in, src, host_.config.config(), host_.clock.read().utc);
+    card_ = place_confirm::buildCard(in, src, host_.config.config(), host_.clock.nowUtc(), host_.timeTrust());
 }
 
 void LocationOverlay::activate() {

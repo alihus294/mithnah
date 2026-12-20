@@ -66,6 +66,8 @@ QJsonObject prayerJson(const Day& day) {
     QJsonObject out{{QStringLiteral("status"), QStringLiteral("unavailable")},
                     {QStringLiteral("date"), QStringLiteral("%1-").arg(std::clamp(d.y, 0, 9999), 4, 10, QLatin1Char('0')) + two(d.m) + QLatin1Char('-') + two(d.d)},
                     {QStringLiteral("next"), QJsonValue(QJsonValue::Null)}};
+    // the clock is not set: the wall shows no times, so the page gets none (ruling 624)
+    if (time::trustOf(in.now.warnings) == time::TimeTrust::Unset) return out;
     // The schema wants all seven times or none; the midnight is missing only next to a day without prayer times (far north).
     if (!day.today || !day.today->midnight) return out;
     const prayer::PrayerDay& p = *day.today;
@@ -174,7 +176,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
     // the wall's order of the time warnings (ruling 104): a wrong date or a lost correction before a zone mismatch
     const char* warning = "none";
     switch (wall::timeWarningFor(in.now.warnings)) {
-        case wall::TimeWarning::ClockDate: warning = "clock_behind"; break;
+        case wall::TimeWarning::ClockDoubt:
+        case wall::TimeWarning::ClockUnset: warning = "clock_behind"; break;
         case wall::TimeWarning::ZoneOffset: warning = "tz_mismatch"; break;
         case wall::TimeWarning::None:
         case wall::TimeWarning::NoTimeSource: break;   // never returned for time bits

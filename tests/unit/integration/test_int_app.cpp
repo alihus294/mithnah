@@ -26,6 +26,7 @@
 #include "settings/restore_marker.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
+#include "wall/prayer_instants.h"
 #include "wall/wall_widget.h"
 
 using namespace mithnah;
@@ -68,7 +69,8 @@ private slots:
         QCOMPARE(source->read().utc.ms, utcMs);
     }
     /// The night window with a weekly restart due (`staged` false: exit 76) or an update staged (true: exit 75), nothing open yet.
-    std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged) {
+    /// `now`: what Windows' clock says.
+    std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged, std::int64_t now = kNow + 52200000) {
         seedConfig(data);
         if (staged) {
             const QByteArray exe("new mithnah.exe");
@@ -81,7 +83,7 @@ private slots:
             if (!QDir().mkpath(install + QStringLiteral("/update")) || !update::stagePackage(mup, ctx, install + QStringLiteral("/update")).ok()) return nullptr;
         }
         App::Options o = App::defaults();
-        o.now = kNow + 52200000;   // 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
+        o.now = now;   // the default: 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
         o.integration.update.installRoot = install;
         o.integration.update.trusted = update::test::trustA();
         o.integration.update.monotonicMs = [staged] { return staged ? std::int64_t(1000) : std::int64_t(8) * 86400000; };   // the run's own uptime
@@ -153,6 +155,62 @@ private slots:
         QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{code});
+    }
+
+    /// Rulings 606 and 626: the quiet window and the prayer guard are decided on the time the wall shows, never on Windows' own.
+    void theNightIsTheWallsNightNotWindows_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("weekly restart") << false;
+        QTest::newRow("staged update") << true;
+    }
+    void theNightIsTheWallsNightNotWindows() {
+        QFETCH(bool, staged);
+        const std::vector<int> goes{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart};
+        {   // Windows says ten in the morning; it is 02:30 of the next night on the wall
+            QTemporaryDir data, install;
+            auto app = nightApp(data.path(), install.path(), staged, kNow - 2 * 3600000LL);
+            QVERIFY(app);
+            QVERIFY(app->settled());
+            QTRY_VERIFY(app->integration->updates());
+            app->integration->updates()->tick();
+            QCOMPARE(app->exits, std::vector<int>());
+            confirmTime(*app, kNow + 52200000);
+            app->integration->updates()->tick();
+            QCOMPARE(app->exits, goes);
+        }
+        {   // Windows says 02:30; it is ten in the morning on the wall
+            QTemporaryDir data, install;
+            auto app = nightApp(data.path(), install.path(), staged);
+            QVERIFY(app);
+            QVERIFY(app->settled());
+            QTRY_VERIFY(app->integration->updates());
+            confirmTime(*app, kNow + 52200000 + 27000000);
+            app->integration->updates()->tick();
+            QCOMPARE(app->exits, std::vector<int>());
+        }
+    }
+    void thePrayerGuardIsTheWallsDay() {
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), false);   // Windows: 02:30 of a December night, hours before fajr
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        // a June night whose fajr falls inside the window: five minutes before it the restart waits, forty minutes before it goes
+        std::optional<common::UtcMs> fajr;
+        for (int d = 1; d <= 30 && !fajr; ++d) {
+            const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), common::CivilDate{2027, 6, d}).day;
+            if (!day) continue;
+            const common::CivilDateTime w = a.integration->timeSource()->zone().wallAt(day->fajr);
+            if (w.hour * 60 + w.minute >= 2 * 60 + 45 && w.hour * 60 + w.minute <= 3 * 60 + 35) fajr = day->fajr;
+        }
+        QVERIFY2(fajr.has_value(), "no June fajr between 02:45 and 03:35 at the build's default place");
+        confirmTime(a, fajr->ms - 5 * 60000);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        confirmTime(a, fajr->ms - 40 * 60000);   // the same night, still inside the window
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitRestart});
     }
 
     /// Ruling 146: a panel left open at night is closed after its idle time (10 minutes; the slideshow and the tracker after 3 hours) and
@@ -543,7 +601,7 @@ private slots:
         src.regions = a.win().findChild<onboarding::OnboardingHub*>()->regions();
         const auto timesAt = [&](std::int64_t utcMs) {
             QStringList out;
-            for (const place_confirm::TimeCell& c : place_confirm::buildCard(in, src, a.rt->config().config(), common::UtcMs{utcMs}).times) out << c.time;
+            for (const place_confirm::TimeCell& c : place_confirm::buildCard(in, src, a.rt->config().config(), common::UtcMs{utcMs}, time::TimeTrust::Trusted).times) out << c.time;
             return out;
         };
         QStringList shown;
@@ -620,10 +678,76 @@ private slots:
         a.clock.setUtc(common::UtcMs{1230768000000LL});   // 2009
         auto* controller = a.win().findChild<wall::WallController*>();
         controller->tick();
-        QCOMPARE(controller->state().timeWarning, wall::TimeWarning::ClockDate);
+        QCOMPARE(controller->state().timeWarning, wall::TimeWarning::ClockUnset);
+        QVERIFY(controller->state().prayers == wall::PrayerAvailability::ClockUnset);
         QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, 20000);
         a.win().quitNow(0);
         QCOMPARE(readAll(data.filePath(QStringLiteral("time.json"))), stamp);
+    }
+
+    /// The 1.0.3 gate, both halves (ruling 624). An Unset wall is healthy: nothing is wrong with the install, so an update is not rolled back for a
+    /// dead battery. And a broken install is not healthy because the clock is unset too.
+    void anUnsetWallIsHealthyFromTheFirstTick() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.now = 1230768000000LL;   // 2009, and it never was another time in this run
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::ClockUnset);
+        QTRY_VERIFY_WITH_TIMEOUT(a.launcher->healthy == 1, 20000);
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::ClockUnset);
+    }
+    void aBrokenInstallIsNotHealthyWhileTheClockIsUnset() {
+        QTemporaryDir content, data;
+        copyTree(full_.path(), content.path());
+        QVERIFY(QFile::remove(content.filePath(QStringLiteral("data/regions.json"))));
+        seedConfig(data.path());
+        App::Options o = App::defaults();
+        o.now = 1230768000000LL;
+        o.runtime.onConfigLoaded = [](shell::AppRuntime& rt) { QVERIFY(rt.config().update([](config::Config& c) { c.method = QStringLiteral("Auto"); }).ok()); };
+        App a(content.path(), data.path(), std::move(o));
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockUnset);
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::NoData);
+        QVERIFY(a.settled());
+        QTest::qWait(300);
+        QCOMPARE(a.launcher->healthy, 0);
+        QVERIFY2(a.integration->health()->missing().contains(QStringLiteral("prayers")), qPrintable(a.integration->health()->missing().join(' ')));
+    }
+
+    /// UX-D26: the saved time is damaged, the date may be right: the wall asks for the time to be confirmed and never calls the date old.
+    void aDamagedTimeFileAsksForTheTimeAndDoesNotBlameTheDate() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("time.json")), "ruined");
+        App a(full_.path(), data.path());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
+        QCOMPARE(wall::timeWarningText(a.wall().state().timeWarning), wall::strings::clockDoubtWarning());
+        QVERIFY(!wall::timeWarningText(a.wall().state().timeWarning).contains(QStringLiteral("تاريخ")));
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::Available);   // the times stay
+        QCOMPARE(a.wall().state().countdown, wall::strings::timeUnconfirmed());
+        QVERIFY(a.integration->timeSource()->acknowledgeClock().ok());
+        a.wall().tick();
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);
+        QVERIFY(a.wall().state().countdown != wall::strings::timeUnconfirmed());
+    }
+
+    /// COH-W2: the place card shows no times the wall would not show; choosing the place still works.
+    void thePlaceCardSaysTheClockIsNotSet() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options opt = App::defaults();
+        opt.now = 1230768000000LL;
+        App a(full_.path(), data.path(), std::move(opt));
+        auto* o = qobject_cast<onboarding::LocationOverlay*>(a.win().overlays()->open(QString::fromLatin1(onboarding::ids::kLocationPicker)));
+        QVERIFY(o && !o->items().isEmpty());
+        o->choose(0);
+        QCOMPARE(static_cast<int>(o->stage()), static_cast<int>(onboarding::LocationOverlay::Stage::Confirm));
+        QVERIFY(o->confirmCard().clockUnset);
+        QVERIFY(o->confirmCard().times.isEmpty());
+        const QString name = o->pending()->displayName();
+        o->confirmYes();
+        QCOMPARE(a.rt->config().config().location.name, name);
+        QCOMPARE(place_confirm::str(place_confirm::Str::ClockUnset), wall::strings::clockUnsetSentence());   // one sentence, two tables
     }
 
     /// Ruling 94 through the app's own wiring: when the settings are read, the warning is already on disk, whether load() itself wrote

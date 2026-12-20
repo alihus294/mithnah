@@ -305,7 +305,7 @@ private slots:
         a.clock.setOsOffsetSeconds(7200);
         // back before a time this PC has already shown AND a zone mismatch: the wrong date wins, on the wall and the phone (ruling 104)
         a.wall().tick();
-        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDate);
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
         QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
     }
 
@@ -511,6 +511,27 @@ private slots:
             QCOMPARE(warning(bits), QStringLiteral("clock_behind"));
             QCOMPARE(warning(bits | T::kTimeWarningOsOffsetDisagrees), QStringLiteral("clock_behind"));   // the zone never hides a wrong date
         }
+    }
+
+    /// Ruling 624: while the clock is not set the phone gets no prayer times, as the wall shows none. In Doubt, and with another zone, it keeps them.
+    void thePhoneGetsNoPrayerTimesWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const auto prayer = [&] { return dashboardNow(a).value(QStringLiteral("prayer")).toObject(); };
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{kNow - 3 * 86400000LL});   // before a time already shown: Doubt
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{1230768000000LL});         // 2009: Unset
+        a.wall().tick();
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::ClockUnset);
+        const QJsonObject unset = prayer();
+        QCOMPARE(unset.value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
+        QVERIFY(!unset.contains(QStringLiteral("times")));
+        QVERIFY(unset.value(QStringLiteral("next")).isNull());
+        QVERIFY2(schemaProblems(dashboardNow(a)).isEmpty(), qPrintable(schemaProblems(dashboardNow(a)).join(' ')));
     }
 
     /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the

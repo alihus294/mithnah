@@ -19,7 +19,10 @@ private slots:
         const QSize sizes[] = {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080), QSize(1024, 768), QSize(1440, 900), QSize(1439, 810), QSize(2560, 1440)};
         int renders = 0;
         QStringList bad;
-        for (const Scene& base : scenes)
+        QStringList seen;
+        for (const Scene& base : scenes) {
+            if (seen.contains(base.name)) continue;   // the same state with a golden at another size: every size is drawn here anyway
+            seen << base.name;
             for (const QSize& sz : sizes)
                 for (double scale : {1.0, 1.25, 1.5})
                     for (int variant = 0; variant < 4; ++variant) {
@@ -34,6 +37,7 @@ private slots:
                         for (const QString& o : overflows)
                             bad << QStringLiteral("%1 %2x%3 scale %4 banner %5 logo %6: %7").arg(s.name).arg(sz.width()).arg(sz.height()).arg(scale).arg(s.banner).arg(s.logo).arg(o);
                     }
+        }
         QVERIFY(renders > 500);
         QVERIFY2(bad.isEmpty(), qPrintable(QStringLiteral("%1 of %2 renders overflow; first:\n%3").arg(bad.size()).arg(renders).arg(bad.mid(0, 12).join(QLatin1Char('\n')))));
     }

@@ -296,7 +296,7 @@ private slots:
         Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
         auto c = rig.make();
         c->start();
-        QCOMPARE(c->state().timeWarning, TimeWarning::ClockDate);
+        QCOMPARE(c->state().timeWarning, TimeWarning::ClockUnset);
     }
 
     void withoutZoneDataTheOsClockIsUsedAndTheWallSaysSo() {

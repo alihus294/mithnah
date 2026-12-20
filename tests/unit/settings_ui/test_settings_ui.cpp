@@ -1447,7 +1447,7 @@ private slots:
         QCOMPARE(str(Str::TabTime), wall::strings::timeTabName());
         QCOMPARE(kTabCount, 5);
         QCOMPARE(static_cast<int>(Tab::Time), 3);   // between the location and the advanced tab
-        QVERIFY(wall::strings::clockDateWarning().contains(str(Str::TabTime)));
+        for (const QString& s : {wall::strings::timeZoneWarning(), wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning()}) QVERIFY(s.contains(str(Str::TabTime)));
     }
 
     void timeTabShowsThePcClockAndOneYesButton() {

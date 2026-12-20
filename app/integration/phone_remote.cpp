@@ -217,7 +217,7 @@ void PhoneRemote::showLocationProposal() {
         sources.cities = hub->cityIndex();
         sources.regions = hub->regions();
     }
-    const place_confirm::Card card = place_confirm::buildCard(point, sources, h.config.config(), d_.time->read().utc);
+    const place_confirm::Card card = place_confirm::buildCard(point, sources, h.config.config(), h.clock.nowUtc(), h.timeTrust());
     confirmId_ = p->id;
     if (confirm_) {
         confirm_->setCard(card, place_confirm::DefaultFocus::No);   // a newer proposal replaced the one on screen
