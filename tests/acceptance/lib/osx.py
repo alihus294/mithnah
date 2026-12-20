@@ -164,15 +164,10 @@ def _pid_of_window(hwnd):
     return pid.value
 
 
-def foreground():
-    """(pid, exe file name in lower case) of the window in front; (0, "") when there is none (Windows only)."""
-    if not IS_WINDOWS:
-        return 0, ""
+def _pid_and_exe(hwnd):
     import ctypes
     from ctypes import wintypes
-    k32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
-    user32.GetForegroundWindow.restype = wintypes.HWND
-    hwnd = user32.GetForegroundWindow()
+    k32 = ctypes.windll.kernel32
     pid = _pid_of_window(hwnd) if hwnd else 0
     k32.OpenProcess.restype = wintypes.HANDLE
     h = k32.OpenProcess(0x1000, False, pid) if pid else None   # PROCESS_QUERY_LIMITED_INFORMATION
@@ -186,17 +181,40 @@ def foreground():
         k32.CloseHandle(wintypes.HANDLE(h))
 
 
-def pid_at_middle():
-    """The process whose window is seen in the middle of the primary screen (Windows only)."""
+def foreground():
+    """(pid, exe file name in lower case) of the window in front; (0, "") when there is none (Windows only)."""
     if not IS_WINDOWS:
-        return 0
+        return 0, ""
+    import ctypes
+    from ctypes import wintypes
+    ctypes.windll.user32.GetForegroundWindow.restype = wintypes.HWND
+    return _pid_and_exe(ctypes.windll.user32.GetForegroundWindow())
+
+
+def screen_size():
+    """(width, height) of the primary screen (Windows only)."""
+    import ctypes
+    return ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+
+
+def shown_at(x, y):
+    """(pid, exe file name in lower case) of the window seen at a point of the screen; (0, "") when there is none (Windows only)."""
+    if not IS_WINDOWS:
+        return 0, ""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     user32.WindowFromPoint.restype = wintypes.HWND
     user32.WindowFromPoint.argtypes = [wintypes.POINT]
-    hwnd = user32.WindowFromPoint(wintypes.POINT(user32.GetSystemMetrics(0) // 2, user32.GetSystemMetrics(1) // 2))
-    return _pid_of_window(hwnd) if hwnd else 0
+    return _pid_and_exe(user32.WindowFromPoint(wintypes.POINT(x, y)))
+
+
+def pids_of(exe):
+    """Process ids of every process of that exe file name (Windows only)."""
+    if not IS_WINDOWS:
+        return []
+    out = run(["tasklist", "/FI", "IMAGENAME eq " + exe, "/FO", "CSV", "/NH"]).stdout
+    return [int(cells[1]) for cells in (line.split('","') for line in out.splitlines()) if len(cells) > 1 and cells[1].isdigit()]
 
 
 def children_of(pid):

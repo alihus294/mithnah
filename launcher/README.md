@@ -388,8 +388,8 @@ That does not make it healthy: a trial still ends after its 60 s. An app that en
 After the operator's quit and after the installer's stop request no splash comes up: the launcher ends too.
 
 **The way to the desktop while the splash stands** (a crash loop has no end). The splash is an ordinary window, not topmost, and the launcher has no keyboard
-hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, shows no mouse pointer, and
-ignores Alt+F4 and clicks. So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
+hook: every Windows shortcut works, and a window opened by one comes in front. It has no taskbar button and no Alt+Tab entry, sets no mouse pointer of its own,
+and ignores Alt+F4 and clicks (a click does not activate it: `WM_MOUSEACTIVATE`). So: Ctrl+Shift+Esc (or Ctrl+Alt+Del), then end `launcher.exe` in the Task Manager; or the Windows key. While it stands it does not
 come forward again; but an app that starts covers the screen, so end the launcher first. Running the installer also ends it (section 4). The acceptance step
 `kill-hang` does it on the runner; on Windows 7 and 10 nobody has tried it.
 
@@ -435,7 +435,7 @@ priority. The thread is cancelled and joined before any update step touches `app
   rolled back like the first time.
 - **A rollback whose journal is lost at once.** If the journal vanishes before anything else of the rollback was done, the version that failed looks like
   one that was still on trial and gets one more start.
-- **Odd file names.** The path rules of section 2 accept 8.3 aliases like `MITHNA~1.EXE`, which Windows treats specially. 6B refuses them
-  before anything is staged (`core/update/path_rules.h`). The device names (`CON .txt`, `CONIN$`, `CLOCK$`, `COM0`, `COM¹` ...) are refused by both.
+- **Odd file names.** 8.3 aliases like `MITHNA~1.EXE`, which Windows treats specially, are refused by the path rules of section 2 and by 6B before
+  anything is staged (`core/update/path_rules.h`; rule P10 of `docs/rebuild/UPDATE-PACKAGE-RULES.md`). The device names (`CON .txt`, `CONIN$`, `CLOCK$`, `COM0`, `COM¹` ...) are refused by both.
 - **Long paths.** No `\\?\` support: a path over 259 characters cannot be built. `mkupdate.py` keeps package paths short enough (section 2).
 - **Marker and a dead battery**: the last sentence of "Why two clocks" in section 3b.
