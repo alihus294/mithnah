@@ -3,6 +3,10 @@
 #include <QDir>
 #include <QFileInfo>
 
+#include <algorithm>
+
+#include "update/usb_verdict.h"
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -25,36 +29,60 @@ QStringList removableDriveRoots() {
     return out;
 }
 
-QStringList findPackageFiles(const QStringList& roots) {
-    QStringList out;
+namespace {
+
+struct FoundFile {
+    QString root;
+    QString path;
+    const char* refused;   ///< the code of a file refused by its size, never opened; null: worth opening
+};
+
+std::vector<FoundFile> findFiles(const QStringList& roots) {
+    std::vector<FoundFile> out;
     for (const QString& root : roots) {
         QStringList dirs{root};
         const QFileInfoList subdirs = QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
         for (const QFileInfo& d : subdirs) {
             if (!d.isSymLink() && d.fileName().compare(QLatin1String("Mithnah"), Qt::CaseInsensitive) == 0) dirs << d.absoluteFilePath();
         }
-        int found = 0;
+        int found = 0, refused = 0;
         for (const QString& dir : dirs) {
             const QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Name);
             for (const QFileInfo& f : files) {
-                if (found >= kMaxCandidatesPerRoot) break;
                 if (f.isSymLink() || !f.fileName().endsWith(QLatin1String(".mup"), Qt::CaseInsensitive)) continue;
-                if (f.size() <= 0 || f.size() > kMaxPackageBytes) continue;
-                out << f.absoluteFilePath();
-                ++found;
+                const QString path = f.absoluteFilePath();
+                if (f.size() <= 0 || f.size() > kMaxPackageBytes) {
+                    if (!isOursByName(path) || refused >= kMaxCandidatesPerRoot) continue;
+                    ++refused;
+                    out.push_back({root, path, f.size() <= 0 ? errors::kNotAPackage : errors::kTooLarge});
+                } else if (found < kMaxCandidatesPerRoot) {
+                    ++found;
+                    out.push_back({root, path, nullptr});
+                }
             }
         }
     }
-    out.sort();
+    std::sort(out.begin(), out.end(), [](const FoundFile& a, const FoundFile& b) { return a.path < b.path; });
+    return out;
+}
+
+}  // namespace
+
+QStringList findPackageFiles(const QStringList& roots) {
+    QStringList out;
+    for (const FoundFile& f : findFiles(roots))
+        if (!f.refused) out << f.path;
     return out;
 }
 
 UsbScanResult scanForPackages(const QStringList& roots, const VerifyContext& ctx) {
     UsbScanResult r;
-    for (const QString& path : findPackageFiles(roots)) {
+    for (const FoundFile& f : findFiles(roots)) {
         UsbCandidate c;
-        c.path = path;
-        c.result = verifyPackage(path, ctx);
+        c.root = f.root;
+        c.path = f.path;
+        if (f.refused) c.result = common::Error{f.refused, "refused by its size"};
+        else c.result = verifyPackage(f.path, ctx);
         r.candidates.push_back(c);
         const int idx = static_cast<int>(r.candidates.size()) - 1;
         if (!r.candidates.back().result) continue;

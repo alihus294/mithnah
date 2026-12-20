@@ -7,6 +7,7 @@ get_target_property(_update_bin mithnah_update BINARY_DIR)
 target_include_directories(test_update_package PRIVATE "${_update_bin}/generated")
 mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
 mithnah_add_unit_test(test_update_quiet)
+mithnah_add_unit_test(test_update_usb_verdict)
 
 # Resume tests need sockets: QtNetwork is linked into this test only (core/update stays QtCore-only).
 find_package(Qt5 5.15 REQUIRED COMPONENTS Network)

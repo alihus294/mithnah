@@ -22,7 +22,7 @@ configure_file(trusted_keys_config.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/u
 
 set(_update_sources
   path_rules.cpp crypto.cpp manifest.cpp zip_reader.cpp package.cpp staging.cpp arming.cpp feed.cpp
-  quiet_time.cpp usb_scan.cpp resumable_download.cpp)
+  quiet_time.cpp usb_scan.cpp usb_verdict.cpp resumable_download.cpp)
 if(WIN32)
   list(APPEND _update_sources wininet_http_client.cpp)
 endif()

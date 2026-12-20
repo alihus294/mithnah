@@ -26,6 +26,7 @@
 #include "place_confirm/confirm_overlay.h"
 #include "settings/hub.h"
 #include "settings/settings_overlay.h"
+#include "shell/error_presenter.h"
 #include "shell/platform.h"
 #include "time/build_time.h"
 #include "update/crypto.h"
@@ -287,6 +288,14 @@ private:
     const appstate::AppState& state_;
 };
 
+bool updateBusy(settings::UpdateStatus::Phase p) {
+    return p == settings::UpdateStatus::Phase::Checking || p == settings::UpdateStatus::Phase::Downloading;
+}
+
+storage::Verdict judgeUsbMarks(const QByteArray& bytes) {
+    return update::parseUsbMarks(bytes) ? storage::Verdict::Intact : storage::Verdict::Corrupt;
+}
+
 }  // namespace
 
 void Integration::startUpdates(shell::FeatureHost& host) {
@@ -351,17 +360,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     updates_ = std::make_unique<UpdateController>(std::move(d));
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
     updates_->start();
-    connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this, h] {
-        if (!usbStaging_ || !updates_ || updates_->status().phase == settings::UpdateStatus::Phase::Checking) return;
-        usbStaging_ = false;
-        if (updates_->status().phase != settings::UpdateStatus::Phase::Ready) return;   // a refusal is in the settings panel and the log
-        shell::ToastSpec t;
-        t.key = QStringLiteral("usb-update");
-        t.title = strings::usbStagedTitle();
-        t.hint = strings::usbStagedHint();
-        t.durationMs = 15000;
-        h->toasts().post(t);
-    });
+    connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
 }
@@ -370,7 +369,15 @@ void Integration::watchUsb() {
     // USB: at the start and whenever a drive is put in (decision 1). From features-ready, not from "healthy": a forgotten PIN must be
     // resettable on a wall that is not healthy; packages wait for the update path (startUpdates looks again).
     usb_ = std::make_unique<UsbWatch>(options_.usbRoots, options_.usbPollMs);
-    connect(usb_.get(), &UsbWatch::arrived, this, [this](const QStringList& roots) { onUsb(roots, true); });
+    connect(usb_.get(), &UsbWatch::arrived, this, [this](const QStringList& roots, bool atStart) {
+        // Remembered also before the update path exists: a drive put in during the first seconds is answered like any other then.
+        if (!atStart)
+            for (const QString& r : roots)
+                if (!usbPutIn_.contains(r)) usbPutIn_ << r;
+        onUsb(roots, true);
+    });
+    // a refusal that waited for another toast (sayUsbRefusal)
+    if (host_) connect(&host_->toasts(), &shell::ToastHost::dismissed, this, [this] { QTimer::singleShot(0, this, [this] { askNext(); }); });
     usb_->start();
 }
 
@@ -385,41 +392,158 @@ void Integration::onUsb(const QStringList& roots, bool marker) {
     std::optional<update::VerifyContext> ctx;
     if (updates_) ctx = updates_->verifyContext();
     if (!wantMarker && !ctx) return;
-    const auto scan = [this, roots, wantMarker, ctx] {
-        bool found = false;
+    const auto scan = [this, roots, wantMarker, ctx, putIn = usbPutIn_] {
+        UsbFindings found;
         if (wantMarker)
-            for (const QString& r : roots) found = found || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
-        QString path, version;
+            for (const QString& r : roots) found.marker = found.marker || QFileInfo(QDir(r).filePath(QStringLiteral("mithnah-reset-pin.txt"))).isFile();
         if (ctx) {
             const update::UsbScanResult r = update::scanForPackages(roots, *ctx);
             if (r.best >= 0) {
                 const update::UsbCandidate& c = r.candidates[static_cast<size_t>(r.best)];
-                path = c.path;
-                version = QString::fromStdString(versionToString(c.result.value().manifest.version));
+                found.package = c.path;
+                found.version = QString::fromStdString(versionToString(c.result.value().manifest.version));
+            }
+            for (const update::UsbCandidate& c : r.candidates) {
+                if (c.result.ok()) continue;
+                update::UsbRefusal f;
+                f.code = c.result.error().code;
+                // a file that is gone by now was on a drive taken out during the look: nothing to say about it
+                f.ours = update::isOurPackage(c.path, f.code) && QFileInfo::exists(c.path);
+                if (f.ours) f.mark = update::usbFileMark(c.path);
+                f.atStart = !putIn.contains(c.root);
+                found.refused.push_back(f);
             }
         }
-        QMetaObject::invokeMethod(this, [this, found, path, version] { askAboutUsb(found, path, version); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, found] { askAboutUsb(found); }, Qt::QueuedConnection);
     };
     if (options_.update.runAsync) options_.update.runAsync(scan);
     else workers_.start(scan);
 }
 
-void Integration::askAboutUsb(bool marker, const QString& package, const QString& version) {
+void Integration::askAboutUsb(UsbFindings found) {
     shell::FeatureHost* h = host_;
     if (!h) return;
-    if (marker && h->secrets.pinState() != security::PinState::NotSet) {
+    // UX-D7: why each package was refused. The code only: the name and the verifier's detail come from a file nobody has vouched for.
+    bool fromStart = false;
+    for (const update::UsbRefusal& r : found.refused) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package refused: %1").arg(QString::fromStdString(r.code)));
+        fromStart = fromStart || (r.ours && r.atStart);
+    }
+    if (!found.package.isEmpty()) {   // a good package is the answer to whatever was wrong with the one before it
+        usbRefusal_.reset();
+        if (!usbRefusalToast_.isEmpty()) h->toasts().dismiss(usbRefusalToast_);
+        usbRefusalToast_.clear();
+    }
+    if (fromStart) {
+        const QByteArrayList known = usbMarks();
+        for (update::UsbRefusal& r : found.refused) r.announced = known.contains(r.mark);
+    }
+    const int say = update::refusalToAnnounce(found.refused, !found.package.isEmpty());
+    if (say >= 0) {
+        const update::UsbRefusal& chosen = found.refused[static_cast<size_t>(say)];
+        UsbRefusalToSay next{chosen.code, {}, chosen.atStart};
+        // one message speaks for every refused file of this look, so the others do not take turns at the next starts
+        for (const update::UsbRefusal& r : found.refused)
+            if (r.ours) next.marks << r.mark;
+        usbRefusal_ = next;
+    }
+    const QString package = found.package, version = found.version;
+    if (found.marker && h->secrets.pinState() != security::PinState::NotSet) {
         questions_ << Question{strings::usbResetTitle(), [] { return strings::usbResetBody(); }, [this] { resetPinFromUsb(); }};
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
         const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package] {
-                                   if (!updates_) return;
-                                   usbStaging_ = true;
-                                   updates_->stageFromUsb(package);
-                               }};
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version] { stageUsb(package, version); }};
     }
     askNext();
+}
+
+// The toast of a refused package: after the questions, and not on top of a toast that has its own news (the PIN reset; at the start, any).
+void Integration::sayUsbRefusal() {
+    shell::FeatureHost* h = host_;
+    if (!h || !usbRefusal_) return;
+    const shell::ToastHost& t = h->toasts();
+    if (t.remainingMs() >= 0 && (usbRefusal_->atStart || t.currentKey() == QLatin1String("pin-reset"))) return;   // dismissed() asks again
+    const UsbRefusalToSay say = *usbRefusal_;
+    usbRefusal_.reset();
+    showUpdateRefusal(say.code);
+    rememberUsbMarks(say.marks);
+}
+
+shell::ToastSpec updateRefusalToast(const std::string& code, const QString& supportContact) {
+    shell::ToastSpec t = shell::ErrorPresenter::specFor(code, -1, supportContact);
+    if (code == update::errors::kNotNewer) {   // good news, not a fault: no support number
+        t.kind = shell::ToastSpec::Kind::Info;
+        t.footer.clear();
+        t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer);
+    }
+    return t;
+}
+
+void Integration::showUpdateRefusal(const std::string& code) {
+    if (!host_) return;
+    host_->toasts().post(updateRefusalToast(code, host_->config.config().supportContact));
+    usbRefusalToast_ = QString::fromStdString(code);
+}
+
+// Ruling 569: a refused file on a drive left in is announced once, not after every power cut. <data>/usb-refused.txt holds one hash a file
+// (update::usbFileMark: name, size and date). A memory that cannot be read or written costs a repeated message, nothing else.
+QByteArrayList Integration::usbMarks() const {
+    const auto r = host_->files.readDurable(dataDir_ + QStringLiteral("/usb-refused.txt"), &judgeUsbMarks);
+    return r.ok() ? update::parseUsbMarks(r.value().bytes).value_or(QByteArrayList()) : QByteArrayList();
+}
+
+void Integration::rememberUsbMarks(const QByteArrayList& marks) {
+    const QByteArrayList known = usbMarks();
+    const QByteArrayList next = update::withUsbMarks(known, marks);
+    if (next == known) return;
+    const common::Status s = host_->files.writeDurable(dataDir_ + QStringLiteral("/usb-refused.txt"), update::renderUsbMarks(next), &judgeUsbMarks,
+                                                       std::nullopt, storage::StuckLastGood::Skip);
+    if (!s.ok()) host_->logger.warning(QStringLiteral("update"), QStringLiteral("usb refusal not remembered: %1").arg(QString::fromStdString(s.error().code)));
+}
+
+void Integration::stageUsb(const QString& package, const QString& version) {
+    if (!updates_) return;
+    if (updateBusy(updates_->status().phase)) {   // busy: it would drop the request without a word
+        usbWaiting_ = UsbPackage{package, version};
+        return;
+    }
+    usbStaging_ = UsbPackage{package, version};
+    updates_->stageFromUsb(package);
+}
+
+void Integration::onUpdateChanged() {
+    shell::FeatureHost* h = host_;
+    if (!h || !updates_) return;
+    const settings::UpdateStatus now = updates_->status();
+    if (updateBusy(now.phase)) return;
+    if (usbWaiting_) {
+        QTimer::singleShot(0, this, [this] {
+            if (!usbWaiting_) return;
+            const UsbPackage p = *usbWaiting_;
+            usbWaiting_.reset();
+            stageUsb(p.path, p.version);
+        });
+    }
+    if (!usbStaging_) return;
+    const UsbPackage asked = *usbStaging_;
+    usbStaging_.reset();
+    const bool ready = now.phase == settings::UpdateStatus::Phase::Ready;
+    if (!ready || now.version != asked.version) {
+        // Ready with another version: an older staged update is still there, and this one failed for a reason the status does not carry
+        std::string code = ready ? std::string() : now.errorCode;
+        if (code.empty()) code = QFileInfo::exists(asked.path) ? update::errors::kIo : update::errors::kOpenFailed;
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(code)));
+        showUpdateRefusal(code);
+        return;
+    }
+    shell::ToastSpec t;
+    t.key = QStringLiteral("usb-update");
+    t.title = strings::usbStagedTitle();
+    t.hint = strings::usbStagedHint();
+    t.durationMs = 15000;
+    h->toasts().post(t);
 }
 
 void Integration::resetPinFromUsb() {
@@ -443,7 +567,11 @@ void Integration::resetPinFromUsb() {
 
 void Integration::askNext() {
     shell::FeatureHost* h = host_;
-    if (asking_ || questions_.isEmpty() || !h) return;
+    if (asking_ || !h) return;
+    if (questions_.isEmpty()) {
+        sayUsbRefusal();
+        return;
+    }
     const Question q = questions_.takeFirst();
     if (options_.answerUsbQuestionsYes) {
         h->logger.warning(QStringLiteral("app"), QStringLiteral("usb question answered yes without a person: %1").arg(q.title));
@@ -461,6 +589,7 @@ void Integration::askNext() {
     if (!h->overlays().open(prompt)) {   // another overlay refused to give way: asked again at the next drive
         asking_ = false;
         questions_.clear();
+        sayUsbRefusal();
     }
 }
 

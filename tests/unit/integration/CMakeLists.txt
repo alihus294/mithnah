@@ -78,3 +78,5 @@ add_subdirectory("${PROJECT_SOURCE_DIR}/tests/integration/app" "${CMAKE_CURRENT_
 
 # The USB question's screenshot goldens (rulings 373, 374), CONVENTIONS 2b.
 add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/usb_prompt" "${CMAKE_CURRENT_BINARY_DIR}/visual_usb_prompt")
+# The message about a refused package (UX-D7).
+add_subdirectory("${PROJECT_SOURCE_DIR}/tests/visual/usb_message" "${CMAKE_CURRENT_BINARY_DIR}/visual_usb_message")

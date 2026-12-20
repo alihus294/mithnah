@@ -20,15 +20,17 @@ public:
     explicit UsbWatch(std::function<QStringList()> roots = {}, int pollMs = kPollMs, QObject* parent = nullptr);
     /// The drives already there count as arrived.
     void start();
-    /// One look (the timer's; tests call it).
-    void poll();
+    /// One look (the timer's; tests call it). What it finds was put in while the app runs.
+    void poll() { look(false); }
     /// The removable roots seen at the last look.
     QStringList present() const { return QStringList(known_.begin(), known_.end()); }
 
 signals:
-    void arrived(const QStringList& roots);
+    /// `atStart`: already in when the watch started.
+    void arrived(const QStringList& roots, bool atStart);
 
 private:
+    void look(bool atStart);
     std::function<QStringList()> roots_;
     QSet<QString> known_;
     QTimer timer_;

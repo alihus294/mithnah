@@ -13,7 +13,8 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 | `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads the launcher's `bad-versions.txt` and `last-result.txt` (`readApplyResult`) |
 | `arming.h` | writes `update\armed`, the app's permission for the launcher to apply the staged update now (`launcher/README.md` section 3b) |
 | `quiet_time.h` | when a staged update may be applied (activity, prayer margins, 02:00-03:30, startup/operator, 48 h grace) |
-| `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
+| `usb_scan.h` | finds `.mup` files on removable drives and verifies them; reports our empty or oversized files as refused, unopened |
+| `usb_verdict.h` | which refused package the wall speaks about, if any (what counts as ours, the order, the start), and the memory of files already announced; verifies nothing |
 | `feed.h` | signed `latest.json` + `latest.json.sig`; package choice (delta for this base, else full); URL policy (https only) |
 | `http_client.h`, `resumable_download.h` | the one network seam and the portable resume/verify logic above it |
 | `wininet_http_client.h` | Windows implementation over WinINet (no TLS library shipped). **Unverified on real Windows until CI**; one manual run of this source under Wine 6 passed (Range, cut, redirect, abort) |

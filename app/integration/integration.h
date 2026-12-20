@@ -7,6 +7,7 @@
 // Commit 3 adds its parts here: window().quitNow(75 / 76) for update and restart.
 #pragma once
 
+#include <QByteArrayList>
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -16,6 +17,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "integration/config_guard.h"
 #include "integration/health_monitor.h"
@@ -27,9 +30,14 @@
 #include "integration/usb_watch.h"
 #include "library/today_dua.h"
 #include "shell/app_runtime.h"
+#include "update/usb_verdict.h"
 #include "wall/wall_controller.h"
 
 namespace mithnah::integration {
+
+/// UX-D7: the toast of an update.* code a USB package was refused with (the catalogue's words; "not newer" is no fault and has no support
+/// number).
+shell::ToastSpec updateRefusalToast(const std::string& code, const QString& supportContact);
 
 struct IntegrationOptions {
     QString contentDir;                             ///< empty: wall::resolveContentDir() (next to the exe, wherever it runs from)
@@ -103,8 +111,20 @@ private:
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
     void runDetached(std::function<bool()> work, std::function<void(bool)> done);
     void watchUsb();
+    /// What one look at the drives found (made on the worker, read on the UI thread).
+    struct UsbFindings {
+        bool marker = false;
+        QString package, version;                  ///< the package to offer, empty: none
+        std::vector<update::UsbRefusal> refused;   ///< `announced` is filled on the UI thread
+    };
     void onUsb(const QStringList& roots, bool marker);
-    void askAboutUsb(bool marker, const QString& package, const QString& version);
+    void askAboutUsb(UsbFindings found);
+    void sayUsbRefusal();
+    void showUpdateRefusal(const std::string& code);
+    QByteArrayList usbMarks() const;
+    void rememberUsbMarks(const QByteArrayList& marks);
+    void stageUsb(const QString& package, const QString& version);
+    void onUpdateChanged();
     void resetPinFromUsb();
     void askNext();
     void writePairingCode();
@@ -127,7 +147,13 @@ private:
     struct Question { QString title; std::function<QString()> body; std::function<void()> yes; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
-    bool usbStaging_ = false;      ///< a USB package is being staged: say so when it is ready
+    struct UsbPackage { QString path, version; };
+    std::optional<UsbPackage> usbStaging_;   ///< a USB package is being staged: say how it ended
+    std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
+    QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)
+    struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; };
+    std::optional<UsbRefusalToSay> usbRefusal_;   ///< waits until no question and no toast that must be read is in its way
+    QString usbRefusalToast_;                     ///< key of the last refusal shown: a good package takes it away
     // children of the window or of the runtime; gone with them, hence QPointer
     QPointer<LegacyMigration> legacy_;
     QPointer<ConfigGuard> guard_;

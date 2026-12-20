@@ -609,6 +609,34 @@ private slots:
         QCOMPARE(rejected, 1);
         QCOMPARE(scanForPackages({usb.filePath("nope")}, ctxFor("1.0.0")).best, -1);
     }
+
+    /// UX-D7: a copy cut short leaves an empty file. Ours by name or folder, it is reported as refused, unopened; a foreign one is not.
+    /// On 3842c20: no candidate at all.
+    void usbScanReportsOurFilesOfAWrongSize() {
+        QTemporaryDir usb;
+        QDir().mkpath(usb.filePath("Mithnah"));
+        writeTreeFile(usb.path(), "mithnah-1.1.0-full.mup", "");
+        writeTreeFile(usb.path(), "Mithnah/update.mup", "");
+        writeTreeFile(usb.path(), "other.mup", "");
+        {
+            QFile big(usb.filePath("Mithnah-9.9.9-full.MUP"));   // sparse: no real bytes are written
+            QVERIFY(big.open(QIODevice::WriteOnly));
+            QVERIFY(big.resize(kMaxPackageBytes + 1));
+        }
+        QCOMPARE(findPackageFiles({usb.path()}).size(), 0);   // nothing worth opening
+        const UsbScanResult r = scanForPackages({usb.path()}, ctxFor("1.0.0"));
+        QCOMPARE(r.best, -1);
+        QCOMPARE(r.candidates.size(), size_t(3));
+        int empty = 0, large = 0;
+        for (const auto& c : r.candidates) {
+            QCOMPARE(c.root, usb.path());
+            QVERIFY(!c.result.ok());
+            if (c.result.error().code == errors::kNotAPackage) ++empty;
+            if (c.result.error().code == errors::kTooLarge) ++large;
+        }
+        QCOMPARE(empty, 2);
+        QCOMPARE(large, 1);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestUpdatePackage)

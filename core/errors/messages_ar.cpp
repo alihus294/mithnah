@@ -282,33 +282,33 @@ std::vector<Entry> buildEntries() {
 
     // ---- 91xx updates (core/update) ----
     add("update.open_failed", 9101, QStringLiteral("تعذّر فتح ملف التحديث"),
-        QStringLiteral("تأكّد أن الفلاش موصول بالجهاز ثم حاول مرة أخرى."));
-    add("update.not_a_package", 9102, QStringLiteral("هذا الملف ليس ملف تحديث صالحاً"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.too_large", 9103, QStringLiteral("ملف التحديث أكبر من المسموح"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.unsigned", 9104, QStringLiteral("ملف التحديث غير موثّق"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+        QStringLiteral("أخرج الفلاش ثم ركّبه من جديد. إن تكرّر ذلك فاتصل بالدعم."));
+    add("update.not_a_package", 9102, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
+    add("update.too_large", 9103, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
+    add("update.unsigned", 9104, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
+        QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
     add("update.no_trusted_key", 9105, QStringLiteral("هذه النسخة لا تقبل التحديث"),
         QStringLiteral("ثبّت نسخة رسمية من التطبيق، أو تواصل مع الدعم وأعطهم رمز الدعم."));
     add("update.bad_signature", 9106, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.bad_manifest", 9107, QStringLiteral("ملف التحديث تالف"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.bad_path", 9108, QStringLiteral("ملف التحديث غير آمن"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.wrong_product", 9109, QStringLiteral("هذا التحديث ليس لهذا التطبيق"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+        QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
+    add("update.bad_manifest", 9107, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
+    add("update.bad_path", 9108, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
+    add("update.wrong_product", 9109, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
+        QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
     add("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
-        QStringLiteral("النسخة المثبّتة مثل هذا التحديث أو أحدث منه. لا تحتاج إلى فعل شيء."));
+        QStringLiteral("الإصدار الحالي مثل الذي على الفلاش أو أحدث منه. أخرج الفلاش."));
     add("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
-        QStringLiteral("رجع التطبيق إلى النسخة السابقة وهي تعمل. انتظر التحديث القادم."));
-    add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب النسخة المثبّتة"),
-        QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق الحالي يعمل كما هو."));
-    add("update.package_mismatch", 9113, QStringLiteral("ملف التحديث ناقص أو فيه زيادة"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.hash_mismatch", 9114, QStringLiteral("ملف التحديث تالف"),
-        QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
+        QStringLiteral("التطبيق يعمل بالإصدار السابق. انتظر التحديث القادم، أو اتصل بالدعم."));
+    add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب الإصدار الحالي"),
+        QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق يعمل كما هو."));
+    add("update.package_mismatch", 9113, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
+    add("update.hash_mismatch", 9114, QStringLiteral("ملف التحديث تالف أو ناقص"),
+        QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
     add("update.io", 9115, QStringLiteral("تعذّر تجهيز التحديث"),
         QStringLiteral("تأكّد من وجود مساحة على القرص. التطبيق الحالي يعمل كما هو."));
     add("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),

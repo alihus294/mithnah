@@ -143,6 +143,12 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   not answer the next queued question (ruling 435). Esc is immediate.
 - A package that verifies (scanned off the UI thread) is offered the same way; Enter stages it and it is armed like any other. Inside a
   prayer window (`update::nearPrayer`) the text says it is installed after the prayer (ruling 231b).
+- A package that is refused says why (UX-D7): one toast a look, with the catalogue's words, after any question. Only for a file that is clearly
+  ours (`update/usb_verdict.h`), and never when a good package is there too. A drive put in while the app runs always gets its answer. One
+  already in at the start is spoken about once for each file (ruling 569), and not at all for "not newer" and "failed here before".
+  `<data>/usb-refused.txt` remembers the announced files: a hash of name, size and date each, at most 64, nothing read from inside a file.
+- Each refusal is one log line with the result code only; the verifier's detail can quote names from an unverified file. A «نعم» that ends in
+  a failure gets the same toast; one given while an online check runs is kept until the check is over.
 - Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
   screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 
