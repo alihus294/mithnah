@@ -56,6 +56,11 @@ private slots:
             QVERIFY(wall::strings::all().contains(clock));
         }
         QVERIFY(wall::strings::all().contains(wall::strings::clockUnsetSentence()));
+        // ruling 684: one word for one thing, «وقت الجهاز»; «ساعة» is only the clock itself (its battery)
+        for (const QString& s : {wall::strings::clockDoubtWarning(), wall::strings::clockUnsetWarning(), wall::strings::clockUnsetSentence()}) {
+            QVERIFY2(s.contains(QStringLiteral("وقت الجهاز")), qPrintable(s));
+            QVERIFY2(!s.contains(QStringLiteral("ساعة")), qPrintable(s));
+        }
         QVERIFY(wall::strings::all().contains(wall::strings::timeUnconfirmed()));
         // UX-D26: a time nobody confirmed (a lost or damaged time file) is never called an old date: the date may be right
         QVERIFY(!wall::strings::clockDoubtWarning().contains(QStringLiteral("تاريخ")));

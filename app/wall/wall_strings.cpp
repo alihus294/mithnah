@@ -47,9 +47,9 @@ QString clockDoubtWarning() {
     return QStringLiteral("لم يتأكد وقت الجهاز، وقد تكون أوقات الصلاة خاطئة — راجعه من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
 QString clockUnsetWarning() {
-    return QStringLiteral("ساعة الجهاز غير مضبوطة — اضبطها من الجوال أو من F3 ثم «") + timeTabName() + QStringLiteral("»");
+    return QStringLiteral("وقت الجهاز غير مضبوط — اضبطه من الجوال أو من F3 ثم «") + timeTabName() + QStringLiteral("»");
 }
-QString clockUnsetSentence() { return QStringLiteral("أوقات الصلاة تظهر بعد ضبط ساعة الجهاز"); }
+QString clockUnsetSentence() { return QStringLiteral("أوقات الصلاة تظهر بعد ضبط وقت الجهاز"); }
 QString timeUnconfirmed() { return QStringLiteral("الوقت غير مؤكد"); }
 QString noTimeSourceWarning() { return QStringLiteral("تعذّر تحميل بيانات الوقت — أعد تثبيت البرنامج أو اتصل بالدعم"); }
 QString prayersUnavailable() { return QStringLiteral("أوقات الصلاة غير متاحة في هذا الموقع. غيّروا الموقع من الإعدادات (F3)"); }
