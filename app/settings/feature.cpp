@@ -66,7 +66,7 @@ void registerFeature_settings(shell::FeatureHost& host) {
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kPinHelp), [h, hub](QWidget* parent) -> shell::Overlay* {
         shell::Overlay* prompt = h->overlays().top();
         if (!prompt || !PinHelpOverlay::asksForPin(prompt->overlayId())) return nullptr;
-        h->logger.info(QStringLiteral("security"), QStringLiteral("pin help: opened from %1").arg(prompt->overlayId()));
+        h->logger.warning(QStringLiteral("security"), QStringLiteral("pin help: opened from %1").arg(prompt->overlayId()));
         return new PinHelpOverlay(*h, hub, prompt, parent);
     });
 
