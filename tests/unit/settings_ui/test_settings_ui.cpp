@@ -2157,6 +2157,57 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(p->texts().left, str(Str::TimeLeft).arg(QStringLiteral("٣٠ ثانية")), 3000);
     }
 
+    /// UX-D15: a proposal that lapses while the panel is open closes it WITH a word: the toast says that the time ran out and that nothing changed, and when to send it
+    /// again (the quiet wait the core applies, the same as the question of a phone that only agrees). A proposal that vanished with time to spare says that it is no longer
+    /// there. On the old code: the panel closed and nothing was said.
+    void aProposalThatLapsesWhileThePanelIsOpenSaysSo() {
+        for (const bool expired : {true, false}) {
+            for (const bool ackOnly : {false, true}) {
+                SettingsFixture f;
+                f.startSettings();
+                FakeTime fake;
+                f.hub->setTimeProposalBackend(&fake);
+                TimeProposalInfo info;
+                info.id = 5;
+                info.ackOnly = ackOnly;
+                info.expiresInMs = expired ? 1000 : 40000;
+                fake.set(info);
+                auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                QVERIFY(p);
+                QVERIFY(!f.win().toasts()->isShowing());
+                fake.info.reset();   // gone on the server: no signal reached the panel
+                p->refresh();
+                QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                const shell::ToastSpec* t = f.win().toasts()->current();
+                const QString what = QStringLiteral("expired=%1 ackOnly=%2").arg(expired).arg(ackOnly);
+                QVERIFY2(t, qPrintable(what));
+                QCOMPARE(t->key, QStringLiteral("time.proposal_expired"));
+                if (!expired) {
+                    QCOMPARE(t->title, str(Str::TimeProposalGone));
+                } else {
+                    QVERIFY2(t->title.contains(QStringLiteral("بعد ")), qPrintable(t->title));   // when to send it again
+                    QVERIFY2(ackOnly ? t->title.startsWith(str(Str::TimeAckExpired).section(QLatin1Char('.'), 0, 0)) : t->title.contains(str(Str::TimeProposalLapsed).section(QLatin1Char('،'), 0, 0)),
+                             qPrintable(t->title));
+                }
+                QVERIFY2(!t->title.contains(QStringLiteral("الهاتف")) && !t->title.contains(QStringLiteral("%1")), qPrintable(t->title));
+            }
+        }
+        // an answer of the wall's own is not «lapsed»: declining closes the panel and says nothing more
+        SettingsFixture f;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 6;
+        info.expiresInMs = 1000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        p->decline();
+        fake.info.reset();
+        QVERIFY(!f.win().toasts()->isShowing());
+    }
+
     void aTickThatFindsTheProposalGoneClosesThePanelWithoutDeclining() {
         SettingsFixture f;
         f.startSettings();

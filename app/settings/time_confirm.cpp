@@ -102,13 +102,16 @@ void TimeConfirmPanel::gone() {
 }
 
 void TimeConfirmPanel::refresh() {
-    if (answered_) return;
+    if (answered_ || declining_) return;
     // (two returns, not a conditional expression: GCC 8 takes a conditional that makes an optional for a use of an uninitialised value)
     const std::optional<TimeProposalInfo> cur = [this]() -> std::optional<TimeProposalInfo> {
         if (backend_) return backend_->current();
         return std::nullopt;
     }();
     if (!cur) {
+        // UX-D15: the proposal ended without an answer from the wall: say so before the panel goes (one tick of the timer plus slack is what «about to run out» means)
+        const bool expired = info_.expiresInMs <= 2500;
+        if (onLapsed) onLapsed(info_.ackOnly, expired);   // before the panel closes: the owner may delete it as it goes
         gone();
         return;
     }
@@ -171,7 +174,11 @@ common::Status TimeConfirmPanel::apply() {
     return s;
 }
 
-void TimeConfirmPanel::decline() { emit closeRequested(); }
+void TimeConfirmPanel::decline() {
+    declining_ = true;   // the wall's own answer: a tick that comes before the panel is gone must not report a lapse (UX-D15); requestClose() still tells the backend
+    tick_.stop();
+    emit closeRequested();
+}
 
 bool TimeConfirmPanel::onAction(const QString& action) {
     if (action == QLatin1String("move")) {

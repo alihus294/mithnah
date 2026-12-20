@@ -101,6 +101,20 @@ void registerFeature_settings(shell::FeatureHost& host) {
             t.title = (!h->timeSource() || after.warnings == 0) ? str(ackOnly ? Str::TimeAckApplied : Str::TimeApplied) : timeStillText(after.warnings);
             h->toasts().post(t);
         };
+        // UX-D15: a proposal that ended before the answer closes the panel, and a toast says why (the panel went without a word before)
+        panel->onLapsed = [h](bool ackOnly, bool expired) {
+            shell::ToastSpec t;
+            t.key = QStringLiteral("time.proposal_expired");
+            t.durationMs = 8000;
+            if (!expired) {
+                t.title = str(Str::TimeProposalGone);
+            } else {
+                const bool trusted = h->timeSource() && time::trustOf(h->timeSource()->read().warnings) == time::TimeTrust::Trusted;
+                const QString wait = quietWaitText(trusted ? time::TimeSource::kDeclineQuietMs : time::TimeSource::kDeclineQuietUntrustedMs);
+                t.title = str(ackOnly ? Str::TimeAckExpired : Str::TimeProposalLapsed).arg(wait);
+            }
+            h->toasts().post(t);
+        };
         return panel;
     });
     auto watchProposals = [h, hub] {
