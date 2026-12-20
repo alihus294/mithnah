@@ -890,6 +890,47 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+    /// Ruling 642: both ends have to be Trusted. Windows runs 49 hours ahead under a confirmed correction; the update is staged on the right
+    /// time, then the correction is lost (Doubt) and the wall shows Windows' time: an hour after the staging the 48 hours look over. It waits
+    /// for the night window, which holds in Doubt as before. With the time confirmed again, the hours that have really passed count.
+    /// Before the change: the first tick in Doubt exits with 75 at 14:30.
+    void aLostCorrectionDoesNotEndTheGraceEarly_data() {
+        QTest::addColumn<bool>("confirmedAgain");
+        QTest::newRow("still in doubt at night") << false;
+        QTest::newRow("confirmed again") << true;
+    }
+    void aLostCorrectionDoesNotEndTheGraceEarly() {
+        QFETCH(bool, confirmedAgain);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs staged{1797200000000LL};
+        s.clock.setUtc(common::UtcMs{staged.ms + 49 * kHour});
+        s.wall = staged;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);
+        s.wall.reset();   // the correction is lost
+        s.timeTrusted = false;
+        s.clock.advanceMs(kHour);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(s.c->ledger().stagedAtMs, staged.ms);   // the stamp itself stays
+        if (confirmedAgain) {
+            s.timeTrusted = true;
+            s.wall = common::UtcMs{staged.ms + 2 * kHour};
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            s.wall = common::UtcMs{staged.ms + 48 * kHour};
+        } else {
+            s.hour = 2;
+        }
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
 };
 
 QTEST_GUILESS_MAIN(TestIntUpdate)

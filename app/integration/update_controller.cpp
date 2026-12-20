@@ -422,8 +422,11 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
         return;
     }
     in->trigger = trigger;
-    // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace
-    if (ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= in->now.ms) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
+    // Ruling 642: nor while the present time is not Trusted (a lost correction puts `now` on another clock than the stamp).
+    const bool trusted = d_.trustedNow && d_.trustedNow().has_value();
+    if (trusted && ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= in->now.ms)
+        in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
