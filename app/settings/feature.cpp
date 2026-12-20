@@ -6,6 +6,7 @@
 
 #include "mithnah/version.h"
 #include "settings/feature.h"
+#include "shell/error_presenter.h"
 #include "settings/hub.h"
 #include "settings/pin_help_overlay.h"
 #include "settings/settings_model.h"
