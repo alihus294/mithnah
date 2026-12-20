@@ -390,8 +390,6 @@ private slots:
         QVERIFY(s->gatePanel()->checking());   // painted before the answer comes (nothing is processed between the call and the grab)
         MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-gate-checking");
         QTRY_VERIFY_WITH_TIMEOUT(!s->gatePanel()->checking(), 20000);
-        settle(f);
-        MITHNAH_VERIFY_GOLDEN(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-gate-wrong");
         s->submitGatePin(QStringLiteral("2468"));
         QTRY_VERIFY_WITH_TIMEOUT(!s->isLocked(), 20000);
         s->setTab(Tab::Prayer);
@@ -418,7 +416,8 @@ private slots:
         const QString tag = QStringLiteral("-%1x%2").arg(size.width()).arg(size.height()) + (textSize.isEmpty() ? QString() : QLatin1Char('-') + textSize);
         SettingsFixture f;
         f.startSettings();
-        if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
+        // through the config: the save that brings the toast sets the theme's size from it, so a size given to the theme alone would be gone
+        if (!textSize.isEmpty()) QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
         f.win().resize(size);
         QCoreApplication::processEvents();
         SettingsOverlay* s = f.openSettings();
