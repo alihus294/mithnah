@@ -678,7 +678,7 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
             emit pairingChanged();
             return;
         }
-    } else if (!pairing_.tokenMatches(frame.payload.value(QStringLiteral("pairToken")).toString())) {
+    } else if (!pairing_.tokenMatches(frame.payload.value(QStringLiteral("pairToken")).toString(), now())) {
         refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
         return;
     }
@@ -772,21 +772,20 @@ void RemoteServer::onDeviceRemoved(const QString& deviceId) {
 
 std::optional<TimeProposalView> RemoteServer::timeProposal() const {
     if (!pendingTime_) return std::nullopt;
-    const qint64 age = now() - pendingTime_->receivedMs;
     TimeProposalView v;
     v.id = pendingTime_->id;
     v.deviceId = pendingTime_->deviceId;
     v.deviceName = pendingTime_->deviceName;
-    v.proposedUtc = common::plusMs(pendingTime_->phoneUtc, age);
+    v.proposedUtc = common::plusMs(pendingTime_->phoneUtc, now() - pendingTime_->receivedMs);
     v.offsetMs = pendingTime_->offsetMs;
     v.ackOnly = pendingTime_->ackOnly;
-    v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - age);
+    v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - (now() - pendingTime_->askedMs));
     return v;
 }
 
 void RemoteServer::onTimeProposalTimer() {
     if (!pendingTime_) return;
-    const qint64 age = now() - pendingTime_->receivedMs;
+    const qint64 age = now() - pendingTime_->askedMs;
     if (age > options_.limits.timeConfirmMs) expireTimeProposal();
     else timeProposalTimer_.start(static_cast<int>(options_.limits.timeConfirmMs - age + 1));   // fired early: the minute is not over, look again at its end
 }
@@ -804,9 +803,14 @@ void RemoteServer::expireTimeProposal() {
 }
 
 common::Status RemoteServer::confirmTimeProposal(quint64 id) {
+    if (timeProposalOver()) {   // before the timer said so: core/time counts from the latest proposal, the question's minute from the first (ruling 728)
+        expireTimeProposal();
+        return common::Status::failure("time.proposal_expired", "the minute of the first proposal is over");
+    }
     const common::Status applied = deps_.time.confirmProposal(id);
     if (!applied.ok()) {
-        if (applied.error().code == "time.proposal_expired") endTimeProposal();
+        // "no pending": the question was answered elsewhere (the operator confirmed the clock in the settings), so nothing is left to ask (ruling 727)
+        if (applied.error().code == "time.proposal_expired" || applied.error().code == "time.no_pending_proposal") endTimeProposal();
         return applied;
     }
     // An ackOnly proposal moved nothing (the operator said the time shown is right), so it is not `time.confirmed`: the log must never say the clock was
@@ -900,7 +904,7 @@ void RemoteServer::failLocationProposal(quint64 id) {
 
 void RemoteServer::tick() {
     runPairingTick();
-    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // inclusive: the same rule as core/time (ruling 564)
+    if (timeProposalOver()) expireTimeProposal();
     if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
 }
 

@@ -33,6 +33,37 @@ test('pairs by the QR fragment, clears it at once and never stores it', async ({
   expect(await page.evaluate(() => location.hash)).toBe('');
 });
 
+// Ruling 726: the page waits for a name after the scan, and the wall's QR changes every two minutes whatever the phone does. A person who types slowly
+// must still pair with the QR they scanned (one timed rotation), and no longer than that (two). Time is moved on the wall's own clock, on both walls.
+test('a name typed past one rotation of the QR still pairs, and the wall gets the typed name', async ({ page, wall }) => {
+  const { token } = await wall.openPairing();
+  await page.goto(`${wall.url}#p=${token}`);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await wall.advanceClock(120000);
+  const now = await wall.pairing();
+  expect(now.open).toBe(true);
+  expect(now.token, 'the wall shows another QR by now').not.toBe(token);
+  await page.fill('#pair-name', 'هاتف الإمام');
+  await page.click('#pair-submit');
+  await expect(page.locator('#screen-app')).toBeVisible();
+  await expect(page.locator('#conn')).toHaveText('متصل');
+  await expect(page.locator('#set-device')).toHaveText('هاتف الإمام');
+  expect(await wall.deviceCount()).toBe(1);
+  expect((await wall.pairing()).token, 'a pairing with the old QR spends the one on the wall too').not.toBe(now.token);
+});
+
+test('a name typed past two rotations of the QR is refused, and nothing is paired', async ({ page, wall }) => {
+  const { token } = await wall.openPairing();
+  await page.goto(`${wall.url}#p=${token}`);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await wall.advanceClock(120000);
+  await wall.advanceClock(120000);
+  await page.fill('#pair-name', 'هاتف الإمام');
+  await page.click('#pair-submit');
+  await expect(page.locator('#pair-status.err')).toContainText('امسح الرمز الظاهر الآن');
+  expect(await wall.deviceCount()).toBe(0);
+});
+
 test('QR pairing sends the token once, inside auth.pair, with the typed device name', async ({ page, wall }) => {
   test.skip(wall.kind !== 'mock', 'reads the mock frame log');
   const token = await pairByFragment(page, wall);

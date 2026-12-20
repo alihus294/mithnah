@@ -28,6 +28,20 @@ QByteArray readAll(const QString& path) {
 
 QString wrongFor(const QString& code) { return code == QLatin1String("000000") ? QStringLiteral("000001") : QStringLiteral("000000"); }
 
+/// Every draw is different and the same in every run; draws of `failCount` bytes fail (32: the token, 4: the code).
+class CountingRandom final : public security::RandomSource {
+public:
+    QByteArray bytes(int count) override {
+        if (count == failCount) return QByteArray();
+        ++draws_;
+        return QByteArray(count, static_cast<char>(draws_));
+    }
+    int failCount = 0;
+
+private:
+    int draws_ = 0;
+};
+
 }  // namespace
 
 class TestRemoteUnits : public QObject {
@@ -89,18 +103,18 @@ private slots:
         QVERIFY(QRegularExpression(QStringLiteral("\\A[0-9]{6}\\z")).match(v.code).hasMatch());
         QCOMPARE(v.attemptsLeft, 5);
         QCOMPARE(v.tokenExpiresInMs, qint64(120000));
-        QVERIFY(p.tokenMatches(v.token));
-        QVERIFY(!p.tokenMatches(v.token.left(42)));
-        QVERIFY(!p.tokenMatches(QString()));
+        QVERIFY(p.tokenMatches(v.token, 10));
+        QVERIFY(!p.tokenMatches(v.token.left(42), 10));
+        QVERIFY(!p.tokenMatches(QString(), 10));
         // Comparing consumes nothing.
         QCOMPARE(static_cast<int>(p.tryCode(v.code, 10)), static_cast<int>(Pairing::CodeResult::Match));
         QCOMPARE(p.view(10).code, v.code);
         p.consume(20);
         QVERIFY(p.isOpen());
         QVERIFY(p.view(20).token != v.token);
-        QVERIFY(!p.tokenMatches(v.token));
+        QVERIFY(!p.tokenMatches(v.token, 10));
         p.close();
-        QVERIFY(!p.tokenMatches(QString()));
+        QVERIFY(!p.tokenMatches(QString(), 10));
         QVERIFY(p.view(30).token.isEmpty() && p.view(30).code.isEmpty());
     }
 
@@ -127,7 +141,7 @@ private slots:
         QCOMPARE(p.codeBlockedForMs(5), qint64(0));
         (void)p.tryCode(wrongFor(p.view(5).code), 5);  // the 31st within 10 minutes
         QCOMPARE(p.codeBlockedForMs(5), qint64(60000));
-        QVERIFY(p.tokenMatches(token));
+        QVERIFY(p.tokenMatches(token, 5));
         QCOMPARE(p.codeBlockedForMs(60005), qint64(0));
     }
 
@@ -137,7 +151,7 @@ private slots:
         const PairingView v = p.view(0);
         QVERIFY(!p.tick(119999));
         QVERIFY(p.tick(120000));
-        QVERIFY(!p.tokenMatches(v.token));
+        QVERIFY(p.view(120000).token != v.token);   // off the wall; how long it is still accepted has its own tests below
         // Without a pairing the screen closes after 10 minutes; a pairing restarts them.
         Pairing q(security::systemRandom(), RemoteLimits());
         QVERIFY(q.open(0));
@@ -148,6 +162,143 @@ private slots:
         QVERIFY(q.isOpen());
         q.tick(599000 + 600000);
         QVERIFY(!q.isOpen());
+    }
+
+    // --- the previous QR token (ruling 726, README 3.2): one test per limit ---
+
+    /// Replaced by time it is accepted until 4 minutes after it was drawn, never shown, and dead at the second timed rotation; only one is ever kept.
+    void aQrTokenReplacedByTimeHasOneMorePeriod() {
+        CountingRandom random;
+        Pairing p(random, RemoteLimits());
+        QVERIFY(p.open(0));
+        const QString first = p.view(0).token;
+        QVERIFY(p.tick(120000));
+        const QString second = p.view(120000).token;
+        QVERIFY(second != first);                         // the wall shows the new one only
+        QVERIFY(p.tokenMatches(first, 120000));
+        QVERIFY(p.tokenMatches(second, 120000));
+        QVERIFY(!p.tokenMatches(QString(43, QLatin1Char('A')), 120000));
+        QVERIFY(!p.tokenMatches(QString(), 120000));
+        QVERIFY(!p.tick(239999));
+        QVERIFY(p.tokenMatches(first, 239999));
+        QVERIFY(p.tick(240000));                          // the second timed rotation
+        QVERIFY(!p.tokenMatches(first, 240000));
+        QVERIFY(!p.tokenMatches(first, 130000));          // gone, not only too old
+        QVERIFY(p.tokenMatches(second, 240000));          // its place is the second one's now
+        QVERIFY(p.tokenMatches(p.view(240000).token, 240000));
+    }
+
+    /// The end is 4 minutes from the draw on the monotonic clock, asked at the comparison: a timer that ran late does not lengthen it.
+    void aLateTimerDoesNotLengthenTheSecondPeriod() {
+        CountingRandom random;
+        Pairing p(random, RemoteLimits());
+        QVERIFY(p.open(0));
+        const QString first = p.view(0).token;
+        QVERIFY(p.tick(200000));                          // 80 s late; the next timed rotation is at 320 000
+        QVERIFY(p.tokenMatches(first, 239999));
+        QVERIFY(!p.tokenMatches(first, 240000));          // no tick in between
+        QVERIFY(!p.tick(300000));
+        QVERIFY(!p.tokenMatches(first, 300000));
+        // later than the whole second period: not kept at all
+        Pairing q(random, RemoteLimits());
+        QVERIFY(q.open(0));
+        const QString old = q.view(0).token;
+        QVERIFY(q.tick(240000));
+        QVERIFY(!q.tokenMatches(old, 240000));
+        QVERIFY(!q.tokenMatches(old, 130000));
+        QVERIFY(q.tokenMatches(q.view(240000).token, 240000));
+    }
+
+    /// Only the timer's rotation keeps the token it replaces: a pairing and an opening of the open screen keep none, and end the one that was kept.
+    void onlyATimedRotationKeepsThePreviousToken() {
+        for (const bool byPairing : {true, false}) {
+            CountingRandom random;
+            Pairing p(random, RemoteLimits());
+            const auto rotate = [&](qint64 t) {
+                if (byPairing) p.consume(t);
+                else (void)p.open(t);
+            };
+            QVERIFY(p.open(0));
+            const QString first = p.view(0).token;
+            rotate(1000);
+            QVERIFY(!p.tokenMatches(first, 1000));        // replaced, but not by time
+            const QString second = p.view(1000).token;
+            QVERIFY(p.tick(121000));
+            QVERIFY(p.tokenMatches(second, 121000));
+            const QString third = p.view(121000).token;
+            rotate(122000);
+            QVERIFY(!p.tokenMatches(second, 122000));     // the kept one is dead ...
+            QVERIFY(!p.tokenMatches(third, 122000));      // ... and so is the one shown until now
+            QVERIFY(p.tokenMatches(p.view(122000).token, 122000));
+        }
+    }
+
+    /// Dead once the screen has closed, by hand or by its 10 minutes; opening it again does not bring it back.
+    void closingTheScreenEndsThePreviousToken() {
+        for (const bool byHand : {true, false}) {
+            CountingRandom random;
+            Pairing p(random, RemoteLimits());
+            QVERIFY(p.open(0));
+            qint64 t = 0;
+            QString previous;
+            for (int i = 0; i < 4; ++i) {
+                previous = p.view(t).token;
+                t += 120000;
+                QVERIFY(p.tick(t));
+            }
+            QVERIFY(p.tokenMatches(previous, t));
+            if (byHand) {
+                p.close();
+            } else {
+                t = 600000;
+                previous = p.view(t).token;
+                QVERIFY(p.tick(t));                       // its 10 minutes end as the fifth rotation is due: it closes, it does not rotate
+            }
+            QVERIFY(!p.isOpen());
+            QVERIFY(!p.tokenMatches(previous, t));
+            QVERIFY(p.open(t));
+            QVERIFY(!p.tokenMatches(previous, t));
+        }
+    }
+
+    /// The new secrets of a timed rotation cannot be drawn (the token or the code): pairing closes, and neither the old nor the older token is left.
+    void aFailedTimedRotationLeavesNoPreviousToken() {
+        for (const int failing : {32, 4}) {
+            CountingRandom random;
+            Pairing p(random, RemoteLimits());
+            QVERIFY(p.open(0));
+            const QString first = p.view(0).token;
+            QVERIFY(p.tick(120000));
+            const QString second = p.view(120000).token;
+            QVERIFY(p.tokenMatches(first, 120001));
+            random.failCount = failing;
+            QVERIFY(p.tick(240000));
+            QVERIFY(!p.isOpen());
+            random.failCount = 0;
+            for (int round = 0; round < 2; ++round) {     // closed, and opened again
+                QVERIFY(!p.tokenMatches(first, 240000));
+                QVERIFY(!p.tokenMatches(second, 240000));
+                QVERIFY(p.open(240000));
+            }
+        }
+    }
+
+    /// The six digits get no second period, and a rotation of the code alone neither creates nor ends the previous token.
+    void theCodeHasNoSecondPeriodAndDoesNotTouchThePreviousToken() {
+        CountingRandom random;
+        Pairing p(random, RemoteLimits());
+        QVERIFY(p.open(0));
+        const PairingView before = p.view(0);
+        for (int i = 0; i < 5; ++i) (void)p.tryCode(wrongFor(p.view(1000).code), 1000);
+        QVERIFY(p.view(1000).code != before.code);        // the code alone rotated ...
+        QCOMPARE(p.view(1000).token, before.token);       // ... and the token is still the current one
+        const QString shown = p.view(1000).code;
+        QVERIFY(p.tick(120000));
+        QVERIFY(p.view(120000).code != shown);
+        QCOMPARE(static_cast<int>(p.tryCode(shown, 120000)), static_cast<int>(Pairing::CodeResult::Wrong));
+        for (int i = 0; i < 4; ++i) (void)p.tryCode(wrongFor(p.view(120000).code), 120000);
+        QCOMPARE(p.attemptsLeft(), 5);                    // locked and rotated again
+        QVERIFY(p.tokenMatches(before.token, 120000));
     }
 
     void httpHead_data() {

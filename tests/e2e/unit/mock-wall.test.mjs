@@ -178,3 +178,46 @@ test('time.sync: under 2 minutes is ignored unless the wall\'s time is in doubt;
     assert.deepEqual(wall.violations, []);   // the relaxed schema accepts both answers at a small offset
   } finally { await wall.stop(); }
 });
+
+// Ruling 726: the mock rotates the pairing secrets with time as the real wall does (remote/server/pairing.cpp; its C++ tests hold the same limits), so that a page spec cannot pass on a wall
+// that never rotates.
+test('the QR token replaced by time is accepted for one more period, and ended by every limit of README 3.2', async () => {
+  const wall = await new MockWall().start();
+  const qr = async (token) => { const r = await auth(wall, { method: 'qr', pairToken: token, deviceName: 'هاتف' }, 'auth.pair'); r.ws.close(); wall.ipFailures.clear(); return r.payload.code || r.type; };
+  const scanThenRotate = () => { const { token } = wall.openPairing(); wall.advancePairing(120000); assert.notEqual(wall.pairing.token, token); return token; };
+  try {
+    let t = scanThenRotate();
+    const shown = wall.pairing.token;
+    assert.equal(await qr(t), 'auth.paired');
+    assert.equal(await qr(t), 'pair_expired', 'used');
+    assert.equal(await qr(shown), 'pair_expired', 'the current one was spent with it');
+
+    t = scanThenRotate();
+    assert.equal(await qr(wall.pairing.token), 'auth.paired');
+    assert.equal(await qr(t), 'pair_expired', 'a pairing with the current token');
+
+    t = scanThenRotate();
+    const byCode = await auth(wall, { method: 'code', code: wall.pairing.code, deviceName: 'هاتف' }, 'auth.pair');
+    assert.equal(byCode.type, 'auth.paired');
+    byCode.ws.close();
+    assert.equal(await qr(t), 'pair_expired', 'a pairing with the digits');
+
+    t = scanThenRotate();
+    wall.advancePairing(120000);
+    assert.equal(await qr(t), 'pair_expired', 'a second timed rotation');
+
+    t = wall.openPairing().token;
+    wall.advancePairing(240000);
+    assert.equal(await qr(t), 'pair_expired', 'a late timer keeps nothing past the four minutes');
+
+    t = scanThenRotate();
+    wall.closePairing();
+    wall.openPairing();
+    assert.equal(await qr(t), 'pair_expired', 'the screen was closed');
+
+    const { code } = wall.openPairing();
+    wall.advancePairing(120000);
+    if (wall.pairing.code !== code) assert.notEqual((await auth(wall, { method: 'code', code, deviceName: 'هاتف' }, 'auth.pair')).type, 'auth.paired', 'the digits get no second period');
+    assert.deepEqual(wall.violations, []);
+  } finally { await wall.stop(); }
+});

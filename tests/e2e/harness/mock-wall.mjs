@@ -87,6 +87,8 @@ const ANNOUNCEMENT_MAX_UNITS = 240;
 
 /** Decision 6 (phase 7): eight paired phones, no time-based expiry. */
 export const MAX_DEVICES = 8;
+/** README 3.2: how long the wall shows a pair token and a code, and how long the pairing screen stays open without a pairing. */
+const PAIR_SECRET_MS = 120000, PAIR_SCREEN_MS = 600000;
 
 export class MockWall {
   constructor(opts = {}) {
@@ -165,10 +167,30 @@ export class MockWall {
 
   // ------------------------------------------------------------ wall-side controls (what an operator or the app does)
   openPairing() {
-    this.pairing = { token: b64url(32), code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), attemptsLeft: 5 };
+    this.pairing = this._newPairing();
     return { token: this.pairing.token, code: this.pairing.code };
   }
   closePairing() { this.pairing = null; }
+  /** Time passes for the pairing screen (the real wall's monotonic clock), and its timer runs once, as remote-testhost's clock.advance does. */
+  advancePairing(ms) { this.pairingShift = (this.pairingShift || 0) + ms; this._tickPairing(); }
+  _pairingNow() { return performance.now() + (this.pairingShift || 0); }
+  /** Fresh secrets and a fresh 10 minutes: no previous token (README 3.2). */
+  _newPairing() {
+    const now = this._pairingNow();
+    return { token: b64url(32), tokenUntil: now + PAIR_SECRET_MS, previous: null, closesAt: now + PAIR_SCREEN_MS, ...this._newCode(now) };
+  }
+  _newCode(now) { return { code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), codeUntil: now + PAIR_SECRET_MS, attemptsLeft: 5 }; }
+  /** The pairing screen's timer (remote/server/pairing.cpp tick): only this rotation keeps the token it replaces, for one more period (ruling 726). */
+  _tickPairing() {
+    const p = this.pairing, now = this._pairingNow();
+    if (!p) return;
+    if (now >= p.closesAt) { this.pairing = null; return; }
+    if (now >= p.tokenUntil) {
+      const until = p.tokenUntil + PAIR_SECRET_MS;
+      p.previous = now < until ? { token: p.token, until } : null;
+      Object.assign(p, { token: b64url(32), tokenUntil: now + PAIR_SECRET_MS, ...this._newCode(now) });
+    } else if (now >= p.codeUntil) Object.assign(p, this._newCode(now));
+  }
 
   revoke(nameOrId) {
     for (const [id, d] of [...this.devices]) {
@@ -370,6 +392,7 @@ export class MockWall {
       this._failure(c.ip); this._error(c, m.id, 'invalid_payload', 'بيانات غير صالحة'); return this._close(c, 4400);
     }
     if (m.type === 'auth.resume') return this._resume(c, m);
+    this._tickPairing();
     return this._pair(c, m);
   }
 
@@ -400,13 +423,13 @@ export class MockWall {
     if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
     if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
-      const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة.');
+      const accepted = p.previous && this._pairingNow() < p.previous.until ? [p.token, p.previous.token] : [p.token];
+      if (!accepted.includes(pl.pairToken)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة.');
     } else {
       if (pl.code !== p.code) {
         p.attemptsLeft--;
         if (p.attemptsLeft <= 0) {
-          p.code = String(crypto.randomInt(0, 1000000)).padStart(6, '0'); p.attemptsLeft = 5;
+          Object.assign(p, this._newCode(this._pairingNow()));
           return this._refuse(c, m, 'pair_code_locked', 'أُغلق هذا الرمز بعد محاولات خاطئة. استخدم الرمز الجديد.');
         }
         return this._refuse(c, m, PAIRING_MESSAGES.wrongCode.code, PAIRING_MESSAGES.wrongCode.messageAr, { attemptsLeft: p.attemptsLeft, reason: PAIRING_MESSAGES.wrongCode.reason });
@@ -416,7 +439,7 @@ export class MockWall {
     const dev = { id: `d_${crypto.randomBytes(8).toString('hex')}`, name: pl.deviceName, tokenHash: sha256(token) };
     this._evictForNewDevice();   // in the same turn as the new record; nothing is evicted unless the pairing succeeded
     this.devices.set(dev.id, dev);
-    this.pairing = { token: b64url(32), code: String(crypto.randomInt(0, 1000000)).padStart(6, '0'), attemptsLeft: 5 };
+    this.pairing = this._newPairing();
     this.lastPaired = dev.name;
     this._authed(c, dev);
     this._send(c, 'auth.paired', { deviceId: dev.id, deviceName: dev.name, deviceToken: token, epoch: this.epoch }, m.id);
