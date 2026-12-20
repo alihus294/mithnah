@@ -29,8 +29,9 @@ struct Entry {
     int supportNumber;    ///< 4 digits, see the allocation above
     QString title;        ///< Arabic: what happened
     QString hint;         ///< Arabic: what to do
-    /// The entry says nothing needs doing («لا تحتاج إلى فعل شيء»): a property decided here, one entry at a time, never read back from the words
-    /// of the hint. The toast leaves out its "whom to call" line for these when no support contact is written (ruling 753).
+    /// The message asks nothing of the person, and what it reports ends by itself or is already over (rulings 753, 761-762): a property decided
+    /// here, one entry at a time, never read back from the words of the hint. The toast leaves out its "whom to call" line for these when no
+    /// support contact is written. Waiting is not asking (pin_check_busy); a lock that needs a deliberate retry is (pin_locked).
     bool needsNoAction = false;
 };
 

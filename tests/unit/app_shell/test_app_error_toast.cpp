@@ -147,8 +147,9 @@ private slots:
                 QCOMPARE(lines[1], c.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(c));
             }
         }
-        // the six that need no action: no «اتصل» line without a contact, the line with the number with one; pin_locked and pin_wrong keep the installer's line
-        for (const char* code : {"update.not_newer", "update.bad_feed", "update.no_package", "update.url_refused", "update.http_status", "update.download_mismatch"}) {
+        // the nine that need no action: no «اتصل» line without a contact, the line with the number with one; pin_locked and pin_wrong keep the installer's line
+        for (const char* code : {"update.not_newer", "update.bad_feed", "update.no_package", "update.url_refused", "update.http_status", "update.download_mismatch",
+                                 "update.bad_version", "update.cancelled", "security.pin_check_busy"}) {
             QVERIFY2(!ErrorPresenter::specFor(code, -1, QString()).footer.contains(strings::supportContactAskInstaller()), code);
             QVERIFY2(ErrorPresenter::specFor(code, -1, contact).footer.contains(strings::supportContactLine(contact)), code);
         }

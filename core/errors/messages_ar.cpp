@@ -14,8 +14,8 @@ std::vector<Entry> buildEntries() {
     auto add = [&t](const char* code, int number, const QString& title, const QString& hint) {
         t.push_back(Entry{code, number, title, hint});
     };
-    // An entry whose hint says nothing needs doing (Entry::needsNoAction, ruling 753). The list is deliberate: a seventh is added here on purpose,
-    // and the catalogue test names exactly these six.
+    // An entry that asks nothing of the person (Entry::needsNoAction, rulings 753, 761-762). The list is deliberate: a tenth is added here on
+    // purpose, and the catalogue test names exactly these nine.
     auto addNoAction = [&t](const char* code, int number, const QString& title, const QString& hint) {
         t.push_back(Entry{code, number, title, hint, true});
     };
@@ -176,7 +176,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اقرن الجوال من جديد من شاشة الاقتران."));
     add("security.pin_check_stale", 7014, QStringLiteral("لم يكتمل التحقق. أدخل الرقم السري مرة أخرى"),
         QStringLiteral("تغيّرت حالة الرقم السري أثناء التحقق منه، ولم تُحسب هذه المحاولة."));
-    add("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرقم السري. انتظر لحظة"),
+    addNoAction("security.pin_check_busy", 7015, QStringLiteral("جارٍ التحقق من الرقم السري. انتظر لحظة"),
         QStringLiteral("يوجد تحقق آخر لم ينتهِ بعد. حاول مرة أخرى بعد ثوانٍ."));
 
     add("session.invalid", 7020, QStringLiteral("تعذّر حفظ موضع العرض الحالي"),
@@ -306,7 +306,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
     addNoAction("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
         QStringLiteral("النسخة المثبّتة مثل هذا التحديث أو أحدث منه. لا تحتاج إلى فعل شيء."));
-    add("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
+    addNoAction("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
         QStringLiteral("رجع التطبيق إلى النسخة السابقة وهي تعمل. انتظر التحديث القادم."));
     add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب النسخة المثبّتة"),
         QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق الحالي يعمل كما هو."));
@@ -316,7 +316,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
     add("update.io", 9115, QStringLiteral("تعذّر تجهيز التحديث"),
         QStringLiteral("تأكّد من وجود مساحة على القرص. التطبيق الحالي يعمل كما هو."));
-    add("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
+    addNoAction("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
         QStringLiteral("التطبيق الحالي يعمل كما هو. يمكنك التحديث في وقت آخر."));
     addNoAction("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
