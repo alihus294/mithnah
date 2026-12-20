@@ -38,6 +38,27 @@ const common::UtcMs kBuild = at(2026, 12, 1, 0, 0);
 class TestTimeSource : public QObject {
     Q_OBJECT
 
+    /// As checkPerRunOfADoubtedCorrection(), for what the reading says before and after the confirmation (ruling 568).
+    static void checkLostAtRestartOfADoubtedCorrection(bool byPhone) {
+        for (const bool dead : {true, false}) {
+            const common::UtcMs windows = dead ? at(2010, 1, 1, 0, 0) : at(2027, 2, 1, 12, 0);
+            const common::UtcMs right = at(2027, 3, 1, 12, 0);
+            common::FakeClock clock(windows, 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setCorrectionMs(common::diffMs(right, windows)).ok());
+            store.reload();
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(!ts.read().lostAtRestart);   // in doubt: it comes back at the next start, with the question
+            if (byPhone) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(right).id).ok());
+            else QVERIFY(ts.acknowledgeClock().ok());
+            QCOMPARE(ts.read().lostAtRestart, dead);
+            QVERIFY(ts.acknowledgeClock().ok());   // «نعم» again changes nothing about it
+            QCOMPARE(ts.read().lostAtRestart, dead);
+            store.reload();
+            QCOMPARE(ts.read().utc.ms != right.ms, dead);
+        }
+    }
+
     /// A correction of days is in doubt after a restart, and the time shown is right. Confirmed by the phone's agreement or by «نعم».
     static void checkPerRunOfADoubtedCorrection(bool byPhone) {
         for (const bool dead : {true, false}) {
@@ -568,6 +589,53 @@ private slots:
         QCOMPARE(store.correctionMs(), std::int64_t(0));
     }
 
+    // Ruling 568: the reading says itself whether a restart of the app would lose the time. One test for each way to get there; each ends with the
+    // restart, so the answer is held against what really happens.
+    void aPhoneTimeOverADeadBatteryIsLostAtARestart() {
+        for (const bool dead : {true, false}) {
+            common::FakeClock clock(dead ? at(2010, 1, 1, 0, 0) : at(2027, 3, 1, 11, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(!ts.read().lostAtRestart);   // nothing confirmed, nothing to lose
+            const TimeProposal p = ts.proposeFromPhone(at(2027, 3, 1, 12, 0));
+            QVERIFY(!ts.read().lostAtRestart);   // asked, not answered
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            const TimeReading confirmed = ts.read();
+            QCOMPARE(confirmed.lostAtRestart, dead);
+            QVERIFY(trustOf(confirmed.warnings) == TimeTrust::Trusted);   // and no warning: the time is right
+            store.reload();
+            const TimeReading after = ts.read();
+            QCOMPARE(after.utc.ms != confirmed.utc.ms, dead);
+            QVERIFY(!after.lostAtRestart);   // it is lost already
+        }
+    }
+
+    void aDoubtedTimeThePhoneAgreesWithIsLostAtARestart() { checkLostAtRestartOfADoubtedCorrection(true); }
+    void aDoubtedTimeConfirmedByTheOperatorIsLostAtARestart() { checkLostAtRestartOfADoubtedCorrection(false); }
+
+    void theTimeIsNoLongerLostAtARestartOnceWindowsIsRight() {
+        for (const bool byPhone : {true, false}) {
+            common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+            QVERIFY(ts.read().lostAtRestart);
+            QVERIFY(!ts.useWindowsTime().ok());   // refused before the build: nothing changed
+            store.failWrites = true;
+            clock.setUtc(at(2027, 3, 1, 12, 0));
+            QVERIFY(!ts.useWindowsTime().ok());
+            QVERIFY(ts.read().lostAtRestart);   // nor when it could not be saved
+            store.failWrites = false;
+            if (byPhone) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+            else QVERIFY(ts.useWindowsTime().ok());
+            const TimeReading r = ts.read();
+            QVERIFY(!r.lostAtRestart);
+            QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
+            store.reload();
+            QCOMPARE(ts.read().utc.ms, r.utc.ms);
+        }
+    }
+
     void zoneMismatchNeverMovesTheStamp() {
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         MemoryTimeStore store;
@@ -780,6 +848,7 @@ private slots:
             common::Status setLastSeen(common::UtcMs) override { return {}; }
             std::int64_t correctionMs() const override { return INT64_MAX; }
             common::Status setCorrectionMs(std::int64_t) override { return {}; }
+            bool perRun() const override { return false; }
             common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);

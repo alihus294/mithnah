@@ -67,6 +67,9 @@ public:
     /// correctionMs() may not be the last confirmed one (the file was lost, damaged or cannot be read): the wall must say so until the
     /// operator confirms the time (phase 7 ruling 97). A successful setCorrectionMs() or confirmTime() ends it.
     virtual bool correctionUnconfirmed() const { return false; }
+    /// The correction in use was confirmed for this run only (`perRun` of the last confirmTime()): the next start drops it. Pure on purpose: a
+    /// store that said nothing would let an update restart the app and lose the time.
+    virtual bool perRun() const = 0;
     /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
     /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
     /// lose it silently.
@@ -108,7 +111,7 @@ public:
         unconfirmed_ = unconfirmed_ || c.unconfirmed;
         perRun_ = false;
     }
-    bool perRun() const { return perRun_; }   ///< the last correction was confirmed for this run only
+    bool perRun() const override { return perRun_; }
     bool failWrites = false;
     int lastSeenWrites = 0;
 
@@ -149,6 +152,10 @@ struct TimeReading {
     std::int64_t correctionMs = 0;      ///< confirmed correction in effect
     WallKind osWallKind = WallKind::Unique;
     unsigned warnings = kTimeWarningNone;
+    /// A restart of the app would lose this time: it was confirmed while Windows' own time was before the build, and the next start drops it
+    /// (correctionAfterReload()). Whoever restarts the app by himself asks this and never works it out from the correction (ruling 568). It is
+    /// not a warning: the time shown is right.
+    bool lostAtRestart = false;
 };
 
 enum class ProposalOutcome {

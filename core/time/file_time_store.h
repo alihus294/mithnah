@@ -63,6 +63,7 @@ public:
     std::int64_t correctionMs() const override { return correctionMs_; }
     common::Status setCorrectionMs(std::int64_t ms) override;
     bool correctionUnconfirmed() const override { return unconfirmed_ || loadPending_; }
+    bool perRun() const override { return perRun_; }
     common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override;
 
     static storage::Verdict judge(const QByteArray& bytes);
