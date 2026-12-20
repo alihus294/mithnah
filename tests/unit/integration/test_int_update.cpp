@@ -931,6 +931,136 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+
+    // ---- Ruling 659: the same version staged again is the same wait ----
+
+    /// A wall with internet that is switched off every night, so it never sees 02:00: the feed offers the waiting version at every start. The
+    /// stamp stays that of the first staging, and 49 hours after it the update goes at 14:30. A start in Doubt does not spoil the stamp.
+    /// Before the change: every start writes a new stamp (in Doubt: none), and the update never goes by itself.
+    void aVersionStagedAgainKeepsItsStamp_data() {
+        QTest::addColumn<bool>("doubtAtTheLastStart");
+        QTest::newRow("the time is good at every start") << false;
+        QTest::newRow("the last start is in doubt") << true;
+    }
+    void aVersionStagedAgainKeepsItsStamp() {
+        QFETCH(bool, doubtAtTheLastStart);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const common::UtcMs first{1797200000000LL};
+        int starts = 0;
+        for (const std::int64_t hours : {0, 24, 49}) {
+            const bool last = hours == 49;
+            Start s(root);
+            connectTo(s, site);
+            s.clock.setUtc(common::UtcMs{first.ms + hours * kHour});
+            s.timeTrusted = !(last && doubtAtTheLastStart);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            QCOMPARE(site.checks(), ++starts);   // the feed answered, and the package was staged again
+            QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), starts);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            QCOMPARE(s.c->ledger().stagedAtMs, first.ms);
+            s.c->tick();
+            if (!last) {
+                QVERIFY(s.exits.empty());
+                continue;
+            }
+            if (doubtAtTheLastStart) {
+                QVERIFY(s.exits.empty());   // ruling 642
+                s.timeTrusted = true;       // confirmed
+                s.c->tick();
+            }
+            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        }
+    }
+    /// Another version is another wait, also when the ledger already named it (a bad download of it was counted while the older one waited).
+    /// A guard: red if the stamp were kept for a version that was not the one waiting.
+    void anotherVersionGetsItsOwnStamp_data() {
+        QTest::addColumn<QString>("ledgerVersion");
+        QTest::newRow("the ledger is about the waiting version") << QStringLiteral("2.0.0");
+        QTest::newRow("the ledger is about the new one") << QStringLiteral("3.0.0");
+    }
+    void anotherVersionGetsItsOwnStamp() {
+        QFETCH(QString, ledgerVersion);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("3.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("3.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage("2.0.0");
+        UpdateLedger ledger;
+        ledger.version = ledgerVersion;
+        ledger.badDownloads = 1;
+        ledger.stagedAtMs = now.ms - 49 * kHour;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().version, QStringLiteral("3.0.0"));
+        QCOMPARE(s.c->ledger().version, QStringLiteral("3.0.0"));
+        QCOMPARE(s.c->ledger().stagedAtMs, now.ms);
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+    }
+    /// What the ledger holds for the waiting version when it is staged again: a stamp that cannot be true gives way to a good one, but not to
+    /// none; the counts stay, and with them the stop. Before the change the Doubt row loses the stamp; the others are guards.
+    void stagedAgainTheLedgerOnlyGetsBetter_data() {
+        QTest::addColumn<qint64>("stamp");
+        QTest::addColumn<bool>("trusted");
+        QTest::addColumn<qint64>("expected");
+        const qint64 now = 1797200000000LL, windows2010 = 1262304000000LL;
+        QTest::newRow("Windows of 2010, a good time now") << windows2010 << true << now;
+        QTest::newRow("in the future, a good time now") << qint64(now + kHour) << true << now;
+        QTest::newRow("unknown, a good time now") << qint64(-1) << true << now;
+        QTest::newRow("a good stamp, in doubt now") << qint64(now - kHour) << false << qint64(now - kHour);
+        QTest::newRow("unknown, in doubt now") << qint64(-1) << false << qint64(-1);
+    }
+    void stagedAgainTheLedgerOnlyGetsBetter() {
+        QFETCH(qint64, stamp);
+        QFETCH(bool, trusted);
+        QFETCH(qint64, expected);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.clock.setUtc(common::UtcMs{1797200000000LL});
+        s.timeTrusted = trusted;
+        s.stage("2.0.0");
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("2.0.0");
+        ledger.buildsCut = update::kMaxInterruptedBuilds;
+        ledger.discards = 1;
+        ledger.badDownloads = 1;
+        ledger.fullOnly = true;
+        ledger.stagedAtMs = stamp;
+        write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        ledger.stagedAtMs = expected;
+        QVERIFY(s.c->ledger() == ledger);
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+    }
+    /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
+    /// A guard: red if a version already staged were not staged again.
+    void aDamagedStagingIsPutRightAtTheNextStart() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        const QString exe = root.filePath(QStringLiteral("update/staging/files/mithnah.exe"));
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            connectTo(s, site);
+            s.make().start();
+            s.settle();
+            QCOMPARE(update::test::readAll(exe), QByteArray("mithnah.exe 2.0.0"));
+            write(exe, QByteArray(17, '\0'));   // zeros after a power cut
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestIntUpdate)

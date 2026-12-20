@@ -324,7 +324,10 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             readStaged();
             setPhase(stagedVersion_ ? Phase::Ready : Phase::UpToDate);
             break;
-        case K::Staged:
+        case K::Staged: {
+            // Ruling 659: the feed offers the waiting version again at every start and every day, and it is staged again (which repairs a damaged
+            // staging\ before the launcher meets it). That is not a new wait: else a wall switched off every night never reaches 48 hours.
+            const bool again = stagedVersion_ && *stagedVersion_ == out.version;   // what was staged until now, not the ledger's version
             readStaged();
             lastWait_.clear();   // ruling 433: the same version staged again logs its wait again
             if (ledger_.version != out.version) {
@@ -332,10 +335,9 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 ledger_.buildsCut = ledger_.discards = ledger_.badDownloads = 0;
                 ledger_.fullOnly = false;
             }
-            {
-                const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626
-                ledger_.stagedAtMs = stamp ? stamp->ms : -1;
-            }
+            const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626; nothing in Doubt and Unset
+            if (!again) ledger_.stagedAtMs = stamp ? stamp->ms : -1;
+            else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
             if (byOperator) {
                 operatorRetry(ledger_);
                 operatorArm_ = true;
@@ -343,6 +345,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             save();
             setPhase(Phase::Ready);
             break;
+        }
         case K::WrongBase:
             ledger_.version = out.version.isEmpty() ? ledger_.version : out.version;
             ledger_.fullOnly = true;
@@ -392,6 +395,10 @@ std::optional<std::int64_t> UpdateController::tonight() const {
     return nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
 }
 
+bool UpdateController::stampCanBeTrue(common::UtcMs now) const {
+    return ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= now.ms;
+}
+
 void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     if (!stagedVersion_ || busy_ || exiting_) return;
     const bool byOperator = trigger == update::ApplyTrigger::OperatorRequest;
@@ -425,8 +432,7 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
     // Rulings 642, 655: nor while the present time is in Doubt or Unset (a lost correction puts `now` on another clock than the stamp).
     const bool counts = d_.graceNow && d_.graceNow().has_value();
-    if (counts && ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= in->now.ms)
-        in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    if (counts && stampCanBeTrue(in->now)) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c

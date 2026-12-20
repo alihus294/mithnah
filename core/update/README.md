@@ -75,7 +75,8 @@ See `quiet_time.h`. Assumptions recorded for the director:
   inside the window every night). The 48 h count on one clock, the one `now` comes from. A staging stamp that cannot be true (after now, before
   this app's build) or that was taken while the time was in Doubt or Unset is unknown: no grace, only the night window (ruling 626). Nor is there any
   grace while the present time is in Doubt or Unset (ruling 642). Windows' zone differing from the mosque's, alone, changes nothing: both ends are
-  read the same way (ruling 655).
+  read the same way (ruling 655). Staging the waiting version again (the feed offers it at every start) keeps a valid stamp and never puts a worse
+  one in its place (ruling 659).
 
 ## Download
 `downloadResumable` resumes a `.part` file with `Range`, accepts 206 only with a matching `Content-Range`, restarts on a server that

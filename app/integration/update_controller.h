@@ -134,6 +134,8 @@ private:
     Outcome stageWorker(const QString& mupPath, const QString& version) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
+    /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
+    bool stampCanBeTrue(common::UtcMs now) const;
     void restartIfDue();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
