@@ -1,4 +1,4 @@
-# Rulings 316–750 (after 1.0.0's first release run; phase 8)
+# Rulings 316–778 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1708,6 +1708,81 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 750. **Yes, the same rule, not a new one.** Ruling 703 is restated: a press on "install now" counts only for the reason line the screen showed. If the hold's reason at the press (Unset, lost at restart, or none) is not the one shown, the press refreshes the line and takes no request; the next press counts. And the line refreshes at once on the time source's own signal when the trust state changes, so that the minute's window is the exception and not the usual case.
      - Tests: a phone time confirmed on a dead-battery PC, "install now" pressed before the line changed: no request, the line now says the time shown will not survive the restart; second press: armed. The reverse, Windows put right while the line still warns: the first press refreshes, the second arms. Ruling 703's Unset test stays.
      - 1.0.3 if it is those few lines, by the same builder and reviewer; if it turns out more, 1.0.4 with a `RESIDUAL-RISKS` line: nothing is wrong on the wall afterwards, it asks for the time, only unannounced.
+
+### 2026-12-20 — Lane U's last two points; Lane C's findings 3 and 4
+
+751. **Point 1 (F1): yes, in 1.0.3, the same rule as rulings 700 and 750.** A request ends when the hold becomes one the person was not told of. A request made under Unset does not survive into "lost at restart": the line says that the time shown will not survive the restart, and he presses again knowing it. The milder form the same: a stick's «نعم» given under no hold, lost at restart when staging ends, is dropped with ruling 705's kind of toast, its first clause fitted («الوقت المعروض الآن لا يبقى بعد إعادة التشغيل، فلن يُثبَّت التحديث وحده. افتح الإعدادات لتثبيته. يمكن إخراج الفلاش الآن.»). The boolean becomes "the hold he was told under"; one test for each form; the critical-reviewer reads it with the table of ruling 641, which gains the two cells.
+     - **The rule, once, for the three rulings:** a request to install is valid for the hold that was on the screen when it was made, and for no worse one.
+752. **Point 2 (N2): 1.0.4, with a `RESIDUAL-RISKS` line.** A stick's «نعم» to a newer version can be overtaken by an older one from the feed, still newer than the installed one and signed. It belongs with the ledger item (rulings 672, 689): the request and the stamp both need to say which version they are for.
+753. **Point 3: yes, and it amends ruling 651's "always" in one place.** Under the six hints that say nothing needs doing, the no-contact line «اتصل بمن ثبّت الجهاز.» is left out: "do nothing" and "call" must not stand together. It is decided by a property of the catalogue entry ("needs no action"), never by reading the hint's words. The line with a written contact stays everywhere, since it only says where help is. `pin_locked` and `pin_wrong` keep the no-contact line. A catalogue test lists the entries that carry the property, so that a seventh is added on purpose and not by resemblance.
+754. **Point 4: yes, now, and ruling 745 is changed: the help's two lines are done in this branch,** since its pictures are being replaced anyway and the owner chose the singular (G45).
+     - `help/strings_ar.cpp:52` becomes the message's own sentence: «للمساعدة اتصل بالدعم:» followed by the contact, drawn by the same helper.
+     - `:53`, the none-case, becomes ruling 559's two lines in the wall's own words: «اتصل بمن ثبّت الجهاز.» and under it, muted, «لم يُكتب رقم أو اسم للدعم بعد. اكتبه من «الإعدادات» ثم «متقدّم».» Ruling 559 did mean this card: it is where the operator learns that a contact can be written at all (ruling 652).
+     - The new help pictures come to the director once, with the returned points of the review in the same round.
+755. **To 1.0.4 without objection:** numbers pasted with a no-break space or an en dash (a row in the shared file marks them as known), and place and phone names on the cards.
+
+### 2026-12-20 — Lane U's nineteen pictures
+
+756. **Looked at: the four settings scenes and the stick's question at 1280x720, the question at x-large and at 1920x1080.** Nothing is cut and the texts are the ruled ones.
+     - **Approved, final (6): `settings-update-auto-off` and `settings-update-failed-version`, at the three sizes.** The switch reads «معطّل» beside the line that names it; the failed-version sentence fits on one line with its middle sentence.
+     - **Made again after the three changes below (10): `settings-update-clock-unset`, `settings-update-waiting`, and `usb-prompt-clock-hold` at its four sizes.** I look at the new ones once.
+     - **Held until `l103-c` has merged (3): `usb-message-untrusted`,** as ruling 707 has it.
+757. **Note 1: now. While a person's own request is waiting, the heading does not say "at a quiet time".** In the waiting scene the line above says «جاهز، ويُثبَّت في وقت هادئ» and the line below «أغلق الإعدادات ليبدأ التثبيت خلال دقيقة»: two different answers to "when". With a request standing the heading is «التحديث %1 جاهز» and the line below says when. One condition in the model, a test, the same commit as the pictures.
+758. **Note 2: now, one rule.** The line under the heading, which gives the reason or tells the person what to do, ends with a full stop in every case (clock unset, lost at restart, the switch, waiting); the heading, a status and not an instruction, has none. The pictures change anyway, so this costs nothing later and would cost a round in 1.0.4.
+759. **One change of my own, from the picture of the question under an unset clock: the default focus is on «لا», not on «نعم».** The text tells him to press «لا» if a prayer is near, and Enter then installs at once, in what may be the prayer. It is the rule the time question already has (ruling 602: where the screen warns, «نعم» is not the default). The ordinary stick question, with no hold, keeps its default. A test presses Enter on the clock-hold question and finds nothing installed; Lane U's builder, the critical-reviewer reads it with the rest.
+     - The x-large question fits with its card at the window's top and bottom edge and no room to spare; that is accepted, and the fit test keeps it from growing by a line unnoticed.
+760. **Note 5: yes, one scene of the "lost at restart" line at 1280x720,** since it is the longest of the reasons; the fit test covers the other sizes and the text sizes.
+
+### 2026-12-20 — Three more entries for ruling 753's property
+
+761. **`update.bad_version` and `update.cancelled` get the property: yes.** Neither leaves the person anything to do, the first says the app has gone back and works, and the second is his own act. "Call whoever installed the device" under them would send him to the telephone for nothing.
+762. **`pin_check_busy` gets it as well.** «انتظر لحظة» is over in a moment by itself, and "wait a moment" beside "call" is the same contradiction as "do nothing" beside "call". If the store stays unreadable the person meets another message, which carries the line. `pin_locked` and `pin_wrong` keep it: somebody locked out or guessing may well have forgotten the PIN, and then the installer is whom he needs.
+     - **The property's meaning, written at its definition so that the next entry is judged by it and not by resemblance:** the message asks nothing of the person and what it reports ends by itself or is already over. The catalogue test of ruling 753 now lists nine entries.
+
+### 2026-12-20 — The key names on the stick's question under an unset clock
+
+763. **Way A.** On this one question the focus opens on «لا» (ruling 759); arrows and Tab move it; Enter answers the focused button, on release and after the guard as ruling 435 has it; Esc, the mouse and the five-minute close as now. The captions say what the keys do at that moment: under «لا» always «زر الخروج (Esc)»; under «نعم» «السهم الأيمن ثم زر الإدخال (Enter)» while «لا» has the focus and «زر الإدخال (Enter)» once «نعم» has it; the bright border moves with the focus. People press what is written, and the ordinary question has taught them to look there; removing the key names exactly where Enter changed its meaning would be the worse surprise.
+     - **The fallback, where the long caption would need a second line (x-large at 1280x720):** «السهم الأيمن ثم Enter». It is the one place a key is named without its Arabic name, recorded as that under G37, because the card has no line to give and the full name stands under the same button a moment later.
+     - **Tests:** Enter at opening answers «لا» and nothing installs; right arrow then Enter answers «نعم»; the caption under «نعم» is the one that matches the focus in both states; a held Enter answers once (ruling 701); the card fits at the four pictured sizes with either caption. The arrow named is the one that really moves the focus to «نعم» in the drawn layout, and a test ties the word to the direction.
+     - The four pictures of this question are made again with it and come here once.
+764. **The case for a nod: yes.** When a person has asked and another screen (the slideshow) holds the update, there is no reason line and the heading keeps «ويُثبَّت في وقت هادئ»; nothing contradicts it there.
+765. **Rulings 761 and 762 answered the hints close to "do nothing":** `update.bad_version`, `update.cancelled` and `pin_check_busy` get the property; `pin_locked` and `pin_wrong` keep the line.
+
+### 2026-12-20 — Four points from the phone page
+
+766. **Point 1: yes, link it, as a rule of the link only.** In the contact field a single unbroken group of 7 to 15 digits, with or without a leading +, gets the `tel:` link and the plain-digit copy of ruling 739. It is the commonest contact, and since ruling 582 the guide itself tells people to write it so. The drawing rule (rulings 629, 653) is untouched: one group cannot be reordered, so no row in the shared file and nothing in the C++. The limit to the contact field is the point: a single run of digits in an announcement is as likely a year or a sum as a telephone number, and gets no link. Tests in both engines: one group in each script and with +; six digits and sixteen: no link; the same group in the announcement: no link.
+767. **Point 2: keep the builder's «نفس الواي فاي».** It is G38's form, and ruling 742 quoted the coordinator's sentence, which already had «نفس»; the line at `app.js:237` follows the same form.
+768. **Point 3: now.** `PRAYER_UNAVAILABLE` in `core.js` says «أوقات الصلاة غير متاحة», as ruling 710 has it for the countdown. With it the page has no «مواقيت» left; one grep in the page test's own check says so, so that the word does not come back by a copied line.
+769. **Point 4: yes, the sentence is made true for both.** «يتغيّر الرمز والصورة كل دقيقتين» on the pairing screen (`app/pairing/strings_ar.cpp:24`) and in the guide (:415), in place of "valid for two minutes only"; the rest of the sentence stays. It says what the person sees happen and promises nothing about how long a scanned picture still works, which since ruling 726 is between two and four minutes and is nobody's business at the wall. The plural or singular of the rest of that line is not touched here. The pairing pictures that change come to the director with Lane P's.
+
+### 2026-12-20 — Two wordings on the phone page
+
+770. **Yes, by case.** Where the contact holds a linked number: «اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.» Where the contact is only a name, or none is written: «اضغط على الرسالة لإخفائها.», the old hint without its bracket. A tap on the linked number calls and does not hide the message; a tap anywhere else, the name included, hides it (ruling 596's rule, narrowed from "the contact line" to "the number", since only the number does something now). Tests in both engines for the three cases, and that the hint shown is the one that matches.
+771. **Yes:** `index.html:28` takes G38's form, «نفس الواي فاي», the rest of the sentence unchanged. The grep of ruling 768 is widened to the page's three files, with «شبكة المسجد» beside «مواقيت», so that a sweep of one file is not taken for the page again.
+     - **Noted:** the stale test that answered inside the one-second guard is corrected, not the guard; the search for other tests and scripts that answer at once is the right second step, and any test that is changed to wait says in its name or a comment that it waits for the guard.
+
+### 2026-12-20 — Phase 2's pictures
+
+772. **The thirteen pictures of run 50566779429 (eb18286): approved.** Looked at on the three sheets and the place card.
+     - **Unset (three sizes):** dashes in place of the time, the banner «وقت الجهاز غير مضبوط — اضبطه من الجوال أو من F3 ثم «الوقت»», the sentence «أوقات الصلاة تظهر بعد ضبط وقت الجهاز», and no date, no prayer row and no occasion. It says one thing and says what to do.
+     - **Doubt and zone-only (three sizes each):** the ruled banners, «الوقت غير مؤكد» in place of the countdown, the next prayer's name and time kept, no cell highlighted.
+     - **The three changed ones:** they differ from the approved pictures only in the banner's wording, the countdown's place and the highlight, as intended.
+     - **One thing seen and accepted for 1.0.3:** on the Unset wall the arch's two thin vertical lines run through the sentence under the dashes. It is readable at the three sizes. It goes to the 1.0.4 layout item (M-G2) with the message's place (ruling 708): text does not stand on a drawn line.
+773. **The place card under an unset clock: left for 1.0.3, centred in 1.0.4.** Correct and readable, rare, and the question and its two answers are where they always are. Listed with the layout item.
+774. **Speed: as the coordinator intends.** The cold gate's figure on a noisy runner is not a measurement (ruling 580). The pictures are committed, `rebuild` is merged into the branch once `l103-g` is in, and the verdict is taken from that run, as ruling 719 asks of every branch after `l103-g`.
+
+### 2026-12-20 — A spelling, a tap that ends a selection, lane U's remaining pictures
+
+775. **The glossary's spelling: «يتغير الرمز والصورة كل دقيقتين».** The lint is the one source for spelling, R-SHD names «يتغيّر» a loser, and my wording in ruling 769 was against it; the reading is not in doubt. The rule for every sentence a ruling gives: it is subject to the lint as the glossary has it, and where the two differ the glossary wins without a new ruling, with one line in the commit saying so. Ruling 734's «تغيّرت» is another form, which R-SHD's list does not name: it stays as built unless the lint hits it, and the past form goes on 1.0.4's terms list so that the two forms of one verb are decided in one place.
+776. **Keep.** A tap that ends a text selection made inside the message does not hide it; any plain tap still does. Somebody who drags over the name to copy it has not asked for the message to go. A test in both engines selects the name and finds the message still there, then taps and finds it gone.
+     - **Noted, no ruling:** the answers painting over the tails of «م» and «ص» is ruling 749's case, at the normal size as well. Redoing the row with the ink's own box and not a taller row is the right second attempt; the pictures come once, after it and after `l103-c`.
+777. **The eleven pictures of run 50573276722 (c13efed): approved.** Looked at on the three sheets, not in the files one by one.
+     - **`settings-update-clock-unset` (3) and `settings-update-clock-lost-1280x720`:** the heading «التحديث 1.0.4 جاهز، لكنه لا يُثبَّت وحده», the reason with its full stop, the button directly under it; the longer reason fits on one line at 1280x720. Nothing cut.
+     - **`settings-update-waiting` (3):** the heading is «التحديث 1.0.4 جاهز» alone and the line below says when, as ruling 757 asked.
+     - **`usb-prompt-clock-hold` (4):** the bright border is on «لا» (ruling 759); under «نعم» «السهم الأيمن ثم زر الإدخال (Enter)», under «لا» «زر الخروج (Esc)» (ruling 763); the long caption fits on one line at every size, x-large included.
+     - **Point 1, the x-large card taking the whole height: accepted.** Everything is shown, both answers and both captions are in view, nothing is cut. It is the last line this card has room for: the fit test holds it there, and one more line of text in this question at x-large comes back to me.
+     - **`usb-message-untrusted` (3): not now,** after `l103-c` has merged.
+778. **Point 3, the footer «اضغطوا F1 لعرض الأزرار المتاحة في هذه الشاشة»: 1.0.4, in the terms work, not a 1.0.3 branch.** It is one of the plural lines the app still has from before the owner answered G45, and turning the shipped strings is 1.0.4's item (ruling 461), done once across the app with every picture regenerated once. Ruling 754 took the help's lines early because that scene's pictures were being replaced anyway; no 1.0.3 branch replaces every settings picture, and doing it for this one line would reopen pictures already approved. It goes on that item's list by file and line.
 
 ---
 

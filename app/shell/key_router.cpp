@@ -13,6 +13,14 @@
 
 namespace mithnah::shell {
 
+namespace {
+bool isEnter(int key) { return key == Qt::Key_Return || key == Qt::Key_Enter; }
+/// In the text field `w` this Enter is a line break; in a field of one line, or with Ctrl, it activates something.
+bool typesALineBreak(const QWidget* w, const QKeyEvent* ev) {
+    return !(ev->modifiers() & Qt::ControlModifier) && (qobject_cast<const QTextEdit*>(w) || qobject_cast<const QPlainTextEdit*>(w));
+}
+}  // namespace
+
 KeyRouter::KeyRouter(OverlayManager* overlays, QWidget* window, QObject* parent) : QObject(parent), overlays_(overlays), window_(window) {}
 
 void KeyRouter::install() { qApp->installEventFilter(this); }
@@ -83,8 +91,10 @@ bool KeyRouter::route(QKeyEvent* ev, QWidget* focus) {
     }
     // A widget in a layer below the top overlay does not own the keyboard.
     if (focus && top && focus != top && !top->isAncestorOf(focus)) focus = nullptr;
-    if (focus && isTextInput(focus)) return false;                          // 4
-    if (focus && ownsNavigationKeys(focus)) {                               // 5
+    if (focus && isTextInput(focus))                                        // 4
+        return ev->isAutoRepeat() && isEnter(ev->key()) && !typesALineBreak(focus, ev);
+    if (ev->isAutoRepeat() && (isEnter(ev->key()) || ev->key() == Qt::Key_Space)) return true;   // 5
+    if (focus && ownsNavigationKeys(focus)) {                               // 6
         switch (ev->key()) {
             case Qt::Key_Space: case Qt::Key_Return: case Qt::Key_Enter: case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up:
             case Qt::Key_Down: case Qt::Key_Home: case Qt::Key_End: case Qt::Key_PageUp: case Qt::Key_PageDown:
@@ -92,7 +102,7 @@ bool KeyRouter::route(QKeyEvent* ev, QWidget* focus) {
             default: break;
         }
     }
-    if (top) return top->handleKey(ev);                                     // 6
+    if (top) return top->handleKey(ev);                                     // 7
     return base_ ? base_(ev) : false;
 }
 

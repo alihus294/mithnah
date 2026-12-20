@@ -56,8 +56,9 @@ void UsbPrompt::answerNo() {
 
 bool UsbPrompt::handleKey(QKeyEvent* e) {
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
-        // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never does.
-        if (!e->isAutoRepeat() && nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
+        // ruling 435: a fresh press after the guard arms the answer; its release gives it. Auto-repeat (a key held from before) never comes here:
+        // the key router keeps it (ruling 701).
+        if (nowMs() - shownAtMs_ >= kClickGuardMs) enterDown_ = true;
         return true;
     }
     if (opensOn_ == Focus::No) {   // ruling 763; «نعم» is drawn at the right, so the right arrow goes to it and the left one to «لا»
@@ -82,6 +83,7 @@ bool UsbPrompt::handleKey(QKeyEvent* e) {
 bool UsbPrompt::eventFilter(QObject*, QEvent* event) {
     if (event->type() != QEvent::KeyRelease || !enterDown_) return false;
     auto* k = static_cast<QKeyEvent*>(event);
+    // a held key also sends auto-repeated releases, which the router does not see: only the real one, when the key is let go, answers
     if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) && !k->isAutoRepeat()) {
         enterDown_ = false;
         if (focus_ == Focus::Yes) answerYes();
