@@ -292,6 +292,81 @@ private slots:
         QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).restoreIncomplete);
     }
 
+    /// D8 (ruling 569): the note of the last update is an input of the wall. Off at first; setting it repaints the masthead rows only; the same value
+    /// does nothing; it survives a config change; it takes the shared notice row (never a second one) and both restore warnings win it, in their order.
+    void theLastUpdateNoteIsAnInputOfTheWall() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
+        auto c = rig.make();
+        std::vector<unsigned> groups;
+        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
+        c->start();
+        QVERIFY(c->state().updateNote == UpdateNote::None);
+        QVERIFY(c->updateNote() == UpdateNote::None);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
+        const LayoutInput none = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY(!none.updateNotice);
+        QVERIFY(computeLayout(none).restoreWarning.isEmpty());   // a wall that never updated: no row, nothing moved
+        groups.clear();
+        const int ticks = c->tickCount();
+        c->setUpdateNote(UpdateNote::None);   // no change: no work
+        QCOMPARE(c->tickCount(), ticks);
+        QVERIFY(groups.empty());
+        c->setUpdateNote(UpdateNote::Updated);
+        QVERIFY(c->state().updateNote == UpdateNote::Updated);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::Updated);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);   // only the rows at the top are repainted
+        const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY2(one.updateNotice && !one.restoreWarning, "its own flag, in the row of the restore warning");
+        QVERIFY(!computeLayout(one).restoreWarning.isEmpty());
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
+        QVERIFY(c->state().updateNote == UpdateNote::Updated);   // a config change does not clear it: only the caller does
+        groups.clear();
+        c->setUpdateNote(UpdateNote::RolledBack);   // a newer event replaces it
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+        // the restore warnings win the row; the row is the same one, at the same place
+        const QRectF row = computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning;
+        c->setRestoreWarning(true);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
+        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning == row);
+        c->setRestoreIncomplete(true);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete);
+        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning == row);
+        c->setRestoreIncomplete(false);
+        c->setRestoreWarning(false);
+        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::RolledBack, "the note is still there when the restore warnings end");
+        groups.clear();
+        c->setUpdateNote(UpdateNote::None);   // the day is over
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning.isEmpty());
+    }
+
+    /// D8: a warning about the time wins over the note, and is not moved by it: nothing changes on the screen while the wall is unset, and the note is
+    /// there again once the time is right. Whoever sets it need not know.
+    void theLastUpdateNoteWaitsForAnUnsetClock() {
+        Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
+        auto c = rig.make();
+        std::vector<unsigned> groups;
+        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
+        c->start();
+        QCOMPARE(c->state().timeWarning, TimeWarning::ClockUnset);
+        groups.clear();
+        c->setUpdateNote(UpdateNote::RolledBack);
+        QVERIFY(c->updateNote() == UpdateNote::RolledBack);   // kept
+        QVERIFY(c->state().updateNote == UpdateNote::None);   // not shown
+        QVERIFY(groups.empty());                               // and nothing repaints
+        const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY(!in.updateNotice);
+        QVERIFY(in.timeWarning);
+        rig.clock.setUtc(baghdadUtc(2027, 3, 15, 10, 0, 0));   // the time is set
+        c->tick();
+        QCOMPARE(c->state().timeWarning, TimeWarning::None);
+        QVERIFY(c->state().updateNote == UpdateNote::RolledBack);
+    }
+
     void aClockBeforeTheBuildIsAWarning() {
         Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
         auto c = rig.make();

@@ -80,6 +80,30 @@ private slots:
         QCOMPARE(L.cells.size(), 5);
     }
 
+    /// D8: the two pictures of the last update are what their names say: the note is on the wall (the model did not hide it), in the one notice row, with
+    /// the rest of the crowded case present, and no restore warning or time row beside it.
+    void theUpdateScenesShowTheNote() {
+        const QVector<Scene> extra = extraScenes();
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extra) {
+            const bool updated = sc.name == QLatin1String("updated"), back = sc.name == QLatin1String("rolled-back");
+            if (!updated && !back) continue;
+            ++sizes[sc.name];
+            QVERIFY2(sc.state.updateNote == (updated ? wall::UpdateNote::Updated : wall::UpdateNote::RolledBack), qPrintable(sc.name));
+            QVERIFY(sc.state.timeWarning == wall::TimeWarning::None && sc.state.prayers == wall::PrayerAvailability::Available);
+            QVERIFY(!sc.state.restoreWarning && !sc.state.restoreIncomplete);
+            QVERIFY(sc.goldenSize.isValid());
+            const wall::WallLayout L = wall::computeLayout(wall::layoutInputFor(sc.state, sc.goldenSize, sc.textScale, sc.banner, sc.logo));
+            QVERIFY2(!L.restoreWarning.isEmpty() && L.timeWarning.isEmpty(), qPrintable(sc.name));
+            if (back) {   // the crowded one: every other row of the masthead is there
+                QVERIFY(sc.banner && sc.logo && sc.state.defaultLocation);
+                QVERIFY(!L.banner.isEmpty() && !L.defaultWarning.isEmpty() && !L.location.isEmpty() && !L.logo.isEmpty());
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("updated")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("rolled-back")), 3);
+    }
+
     void goldens_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("scene");

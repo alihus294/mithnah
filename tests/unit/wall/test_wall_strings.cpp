@@ -83,6 +83,28 @@ private slots:
         QVERIFY2(incomplete.size() <= wall::strings::restoreWarning().size() + 10, "one row, as long as its neighbour at most");
     }
 
+    /// D8 (ruling 569): the two lines of the last update. They say what happened and that nothing is to be done, carry no version number (settings say
+    /// which), and fit the row the restore warning has (the longest line it has had is 82 characters).
+    void theLastUpdateSaysWhatHappenedAndThatNothingIsToBeDone() {
+        const QString done = wall::strings::updateDone(), back = wall::strings::updateRolledBack();
+        QVERIFY(done != back);
+        const QString nothing = QStringLiteral("لا تحتاج إلى فعل شيء");
+        for (const QString& s : {done, back}) {
+            QVERIFY2(wall::strings::all().contains(s), qPrintable(s));
+            QVERIFY2(s.endsWith(nothing), qPrintable(s));
+            QVERIFY2(s.size() <= 82, qPrintable(s));
+            QVERIFY2(!s.contains(QLatin1String("F3")), "nothing is asked of the operator");
+            for (const QChar c : s) {
+                QVERIFY2(!c.isDigit(), qPrintable(QStringLiteral("a number in: ") + s));   // no version, in any script
+                QVERIFY2(c.unicode() < 0x064B || c.unicode() > 0x065F, qPrintable(QStringLiteral("a vowel mark, which this row has no room for, in: ") + s));
+            }
+        }
+        QVERIFY(done.contains(QStringLiteral("تحديث")) && done.contains(QStringLiteral("بنجاح")));
+        // a rollback says that the old version works, so that "failed" is not read as "broken"
+        QVERIFY(back.contains(QStringLiteral("لم ينجح")) && back.contains(QStringLiteral("الإصدار السابق")) && back.contains(QStringLiteral("يعمل")));
+        QVERIFY(!done.contains(QStringLiteral("لم ينجح")));
+    }
+
     void noStringCarriesAnEmojiOrALatinDigit() {
         for (const QString& s : wall::strings::all())
             for (const QChar c : s) {

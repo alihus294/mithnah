@@ -200,6 +200,32 @@ private slots:
         }
     }
 
+    /// D8: the note of the last update gets its row at once and gives it back, on the widget itself (the layout is redone, nothing stale is left): what
+    /// the widget shows is what a plain paint of the state shows, with the note, without it, and with it again.
+    void theLastUpdateNoteComesAndGoesOnTheWidget() {
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            Fixture f(baghdadUtc(2027, 3, 15, 10, 0, 0), najafConfig(), QString(), sz);
+            Shadow shadow(f.widget.get(), f.controller.get(), &f.rig);
+            const QString why = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
+            QVERIFY2(f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
+            const QImage plain = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            for (UpdateNote note : {UpdateNote::Updated, UpdateNote::RolledBack}) {
+                f.controller->setUpdateNote(note);
+                settle();
+                QVERIFY2(!f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
+                const QImage with = f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                QRect where;
+                QVERIFY2(differingPixels(with, plain, &where, kStrongDiff) > 0 && where.intersects(f.widget->layout().restoreWarning.toAlignedRect()), qPrintable(why));
+                int peak = 0;
+                QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
+                f.controller->setUpdateNote(UpdateNote::None);
+                settle();
+                QVERIFY2(f.widget->layout().restoreWarning.isEmpty(), qPrintable(why));
+                QVERIFY2(differingPixels(f.widget->grab().toImage().convertToFormat(QImage::Format_RGB32), plain, &where, kStrongDiff) == 0, qPrintable(why + QStringLiteral(" left a trace")));
+            }
+        }
+    }
+
     /// Partial repaints leave no stale pixels: replaying only the regions the widget asked to repaint, event after event, gives the same
     /// picture as painting everything from scratch. Covers the minute turn (clock, drift), the countdown seconds, the next-prayer change
     /// (the highlighted cell's glow), maghrib (Hijri date), midnight (Gregorian date), the banner closing and the day's look changing.

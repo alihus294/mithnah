@@ -17,10 +17,12 @@ using walltest::baghdadUtc;
 
 namespace {
 
-Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, unsigned warnings = 0) {
+Scene scene(const QString& name, const config::Config& cfg, common::UtcMs t, unsigned warnings = 0, wall::UpdateNote note = wall::UpdateNote::None) {
     Scene s;
     s.name = name;
-    s.state = wall::computeWall(walltest::contextFor(cfg), walltest::momentAt(t, warnings)).state;
+    wall::WallContext ctx = walltest::contextFor(cfg);
+    ctx.updateNote = note;   // through the model, so that what it hides is hidden here too
+    s.state = wall::computeWall(ctx, walltest::momentAt(t, warnings)).state;
     return s;
 }
 
@@ -101,6 +103,31 @@ QVector<Scene> extraScenes() {
             s.goldenSize = size;
             out.push_back(s);
         }
+    // D8 (plan B4, ruling 569): what the wall says a day after an update or a rollback, each at the three sizes.
+    {   // an ordinary wall: nothing else is wrong
+        for (const QSize& size : goldenSizes()) {
+            Scene s = scene(QStringLiteral("updated"), walltest::najafConfig(), baghdadUtc(2027, 3, 15, 10, 0), 0, wall::UpdateNote::Updated);
+            s.goldenSize = size;
+            out.push_back(s);
+        }
+    }
+    {   // the crowded case, with the longer sentence: banner, logo, the default-location row, a long vocalised name, 24 h clock, the biggest text size.
+        // The time row is not there: a warning about the time hides the note (computeWall), so this is the most rows the note can meet.
+        config::Config cfg = config::defaultConfig();   // factory location: default-location warning
+        cfg.mosqueName = QStringLiteral("مسجد ومجمع الإمام الحسين عليه السلام الثقافي في المدينة");
+        cfg.features.announcementBanner = true;
+        cfg.announcementText = QStringLiteral("يُقام مجلس العزاء بعد صلاة المغرب والعشاء — الدعوة عامة");
+        cfg.textSize = QStringLiteral("x-large");
+        cfg.clockFormat = QStringLiteral("24");
+        for (const QSize& size : goldenSizes()) {
+            Scene s = scene(QStringLiteral("rolled-back"), cfg, baghdadUtc(2027, 1, 23, 18, 30, 5), 0, wall::UpdateNote::RolledBack);
+            s.textScale = 1.5;
+            s.banner = true;
+            s.logo = true;
+            s.goldenSize = size;
+            out.push_back(s);
+        }
+    }
     return out;
 }
 

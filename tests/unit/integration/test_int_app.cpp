@@ -54,6 +54,18 @@ struct MemoryFeed final : update::HttpClient {
     }
 };
 
+namespace {
+
+/// Options of a wall that runs `installed`, whose wall-on time is the test's (D8).
+App::Options optionsRunning(const Version& installed, std::shared_ptr<std::int64_t> wallOnMs) {
+    App::Options o = App::defaults();
+    o.integration.update.installed = installed;
+    o.integration.update.monotonicMs = [wallOnMs] { return *wallOnMs; };
+    return o;
+}
+
+}  // namespace
+
 class TestIntApp : public QObject {
     Q_OBJECT
     QTemporaryDir full_;
@@ -659,6 +671,108 @@ private slots:
     }
     /// The wall keeps its own copy of the sentence; the two must not drift.
     void theWallSaysWhatTheSettingsSayAboutTheRestore() { QCOMPARE(wall::strings::restoreIncomplete(), settings::restoreIncompleteNotice()); }
+
+    // ---- D8 (ruling 569, plan B4): the last update on the wall. The controller has kept the notice since 31bd9fe; nothing carried it to the wall. ----
+
+    /// The whole way: the ledger of an older version, the first start of a newer one, a restart during the day, the day (in wall-on time) and the
+    /// start after it. The wall says "updated" from the first start, in its notice row, and stops after the day, also over a restart.
+    /// Before the change: the wall never says it.
+    void anUpdateReachesTheWallAndEndsAfterADay() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(before));
+        auto wallOn = std::make_shared<std::int64_t>(0);
+        {   // the first start of 1.1.0
+            App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+            QVERIFY(a.settled());
+            QTRY_VERIFY(a.integration->updates());
+            QCOMPARE(int(a.integration->updates()->notice()), int(UpdateNotice::Updated));
+            QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+            QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::Updated));
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QVERIFY2(!widget->layout().restoreWarning.isEmpty(), "the row is in the layout that is painted");
+        }
+        {   // a power cut during the day: the same note, not a new one, and the day is over only after a whole day of the wall being on
+            *wallOn = 0;
+            App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+            QVERIFY(a.settled());
+            QTRY_VERIFY(a.integration->updates());
+            QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+            *wallOn = 23 * 3600 * 1000LL;
+            a.integration->updates()->tick();
+            QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::Updated));
+            *wallOn = 25 * 3600 * 1000LL;
+            a.integration->updates()->tick();
+            QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
+            auto* widget = a.win().findChild<wall::WallWidget*>();
+            QVERIFY(widget);
+            QVERIFY(widget->layout().restoreWarning.isEmpty());
+        }
+        {   // and the start after that one says nothing
+            *wallOn = 0;
+            App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+            QVERIFY(a.settled());
+            QTRY_VERIFY(a.integration->updates());
+            QTest::qWait(100);
+            QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
+        }
+    }
+
+    /// A rollback, written to the ledger before the old version started, is on the wall at the start, below both restore warnings: an unfinished
+    /// restore takes the row and gives it back when it is finished.
+    void aRollbackReachesTheWallBelowTheRestoreWarnings() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        UpdateLedger l;
+        l.lastVersion = QStringLiteral("1.0.0");
+        l.failedVersion = QStringLiteral("1.1.0");
+        l.notice = UpdateNotice::RolledBack;
+        l.noticeMinutes = 600;
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(l));
+        writeAll(settings::restoreMarkerPath(data.path()), "");
+        auto wallOn = std::make_shared<std::int64_t>(0);
+        App a(full_.path(), data.path(), optionsRunning(Version{1, 0, 0}, wallOn));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_COMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::RolledBack));
+        QVERIFY(a.wall().restoreIncomplete());
+        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RestoreIncomplete));
+        auto& overlays = *a.win().overlays();
+        QVERIFY(overlays.open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(QFile::remove(settings::restoreMarkerPath(data.path())));   // the restore ran again and finished
+        QVERIFY(overlays.close(QString::fromLatin1(shell::ids::kSettings)));
+        QTRY_VERIFY(!a.wall().restoreIncomplete());
+        QCOMPARE(int(wall::noticeRowFor(a.wall().state())), int(wall::NoticeRow::RolledBack));
+    }
+
+    /// A wall that has never been updated says nothing: no ledger at all (a first install), and a ledger of the version that runs.
+    /// The rows are guards; before the change they were green too.
+    void aWallThatNeverUpdatedSaysNothing_data() {
+        QTest::addColumn<bool>("ledger");
+        QTest::newRow("no ledger: a first install") << false;
+        QTest::newRow("the ledger of this very version") << true;
+    }
+    void aWallThatNeverUpdatedSaysNothing() {
+        QFETCH(bool, ledger);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        if (ledger) {
+            UpdateLedger l;
+            l.lastVersion = QStringLiteral("1.1.0");
+            writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(l));
+        }
+        auto wallOn = std::make_shared<std::int64_t>(0);
+        App a(full_.path(), data.path(), optionsRunning(Version{1, 1, 0}, wallOn));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTest::qWait(100);
+        QCOMPARE(int(a.integration->updates()->notice()), int(UpdateNotice::None));
+        QCOMPARE(int(a.wall().state().updateNote), int(wall::UpdateNote::None));
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::None);
+    }
 
     /// Ruling 105: without zone rules there is no time source; the wall warns and the app never reports healthy.
     void neverHealthyWithoutATimeSource() {
