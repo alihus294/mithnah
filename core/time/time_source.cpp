@@ -79,15 +79,18 @@ UtcMs TimeSource::shownUtc(const SavedTime& s, const ClockReading& r) const {
 
 std::int64_t TimeSource::zoneDiffMs(const ClockReading& r) const { return common::diffMs(deriveFromOs(r).osDerivedUtc, r.utc); }
 
+bool TimeSource::windowsZoneMoved(UtcMs before, int osOffsetBefore, const ClockReading& r) const {
+    const int windows = r.osOffsetSeconds - osOffsetBefore;
+    return windows != 0 && windows != zone_.offsetSecondsAt(r.utc) - zone_.offsetSecondsAt(before);
+}
+
 void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     if (clockSet) {
         beforeChangeKnown_ = false;
         if (lastTracked_) lastTracked_->zoneDiffMs = 0;   // what comes to agree now was not seen in one piece
     }
     if (deriveFromOs(r).osDerivedUtc < buildTime_) return;
-    const int windows = lastTracked_ ? r.osOffsetSeconds - lastTracked_->osOffsetSeconds : 0;
-    const int mosque = lastTracked_ ? zone_.offsetSecondsAt(r.utc) - zone_.offsetSecondsAt(lastTracked_->utc) : 0;
-    const bool windowsMoved = windows != 0 && windows != mosque;
+    if (lastTracked_ && windowsZoneMoved(lastTracked_->utc, lastTracked_->osOffsetSeconds, r)) windowsZoneChanged_ = true;
     const std::int64_t diff = zoneDiffMs(r);
     if (diff != 0) beforeChangeKnown_ = false;
     else if (lastTracked_ && lastTracked_->zoneDiffMs != 0) beforeChangeKnown_ = true;
@@ -103,7 +106,7 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
         s.zoneDiffMs = diff;
         s.correctionMs = *s.tiedMs - diff;
         if (changed && start) s.unconfirmed = true;
-        else if (changed && windowsMoved) s.askNextStart = true;
+        else if (changed && windowsZoneChanged_) s.askNextStart = true;
     } else if (changed && diff == 0) {
         s.unconfirmed = true;   // zoneDiffMs keeps what it was before the change
     } else {
@@ -119,9 +122,11 @@ ClockReading TimeSource::readClock() {
     if (lastRead_) {
         const std::int64_t moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
         clockSet = moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs;
+        // Before the build too, unless the clock was set in between: the rules for that other year say nothing about Windows' zone.
+        if (!clockSet && windowsZoneMoved(lastRead_->utc, lastRead_->osOffsetSeconds, r)) windowsZoneChanged_ = true;
     }
     if (clockSet) store_.endPerRun();
-    lastRead_ = LastRead{r.utc, monotonicMs};
+    lastRead_ = LastRead{r.utc, monotonicMs, r.osOffsetSeconds};
     trackZones(r, clockSet);
     return r;
 }
@@ -266,7 +271,7 @@ Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
     s.perRun = deriveFromOs(r).osDerivedUtc < buildTime_;
     s.zoneDiffMs = zoneDiffMs(r);
     s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
-    s.askNextStart = zonesTracked(s) && store_.saved().askNextStart;
+    s.askNextStart = zonesTracked(s) && windowsZoneChanged_;
     return store_.confirmTime(s, now);
 }
 
@@ -274,7 +279,7 @@ Status TimeSource::savePlain(const ClockReading& r) {
     SavedTime s;
     const UtcMs windows = deriveFromOs(r).osDerivedUtc;
     s.zoneDiffMs = zoneDiffMs(r);
-    s.askNextStart = store_.saved().askNextStart;
+    s.askNextStart = windowsZoneChanged_;
     return store_.confirmTime(s, windows);
 }
 

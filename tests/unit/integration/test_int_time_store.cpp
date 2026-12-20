@@ -339,7 +339,7 @@ private slots:
         }
     }
 
-    // Ruling 657: «نعم» after the change, in the same run, leaves the mark in the file, in the write that confirms; the answer at the next start takes it
+    // Ruling 657: «نعم» after the change, in the same run, leaves the mark in the file, in the write that confirms; the answer at a later start of the app takes it
     // away. Over a newer app's file there is no mark to keep, and «نعم» to Windows' own time does not hold an update.
     void theMarkStaysInTheFileUntilALaterStartIsAnswered() {
         Rig r;

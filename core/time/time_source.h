@@ -58,10 +58,11 @@ struct SavedTime {
     std::optional<std::int64_t> zoneDiffMs;
     bool perRun = false;        ///< tied while Windows was before the build (mostly a dead clock battery): see afterReload()
     bool unconfirmed = false;   ///< the operator is asked (Doubt)
-    /// Not asked now, but at the next start: Windows' offset has changed under a tied time. It is saved as `unconfirmed`. Nobody has measured what a
-    /// restart does to Windows' UTC after a change of zone, so the question does not wait for a sign of it (ruling 600).
-    /// A confirmation in the same run says nothing about that restart and carries the mark over (ruling 657). afterReload() turns it into
-    /// `unconfirmed`, which any confirmation ends: that is how an answer at a later start differs, and why it cannot be asked for ever.
+    /// Not asked now, but at the next start: Windows' zone has changed in this run, under a tied time or before the confirmation, plain or tied
+    /// (ruling 675). It is saved as `unconfirmed`. Nobody has measured what a restart does to Windows' UTC after a change of zone, so the question
+    /// does not wait for a sign of it (ruling 600), and a confirmation in the same run says nothing about that restart. afterReload() turns it into
+    /// `unconfirmed`, which any confirmation ends: the mark ends with an answer at a later start of the app, and cannot be asked for ever. A start of
+    /// the app is not always a restart of Windows: answered after an update, say, it is not asked again after Windows' own restart (ruling 677).
     bool askNextStart = false;
     bool fromLastRun = false;   ///< in memory only: read at a start, and the zones not compared with zoneDiffMs yet
 
@@ -330,10 +331,16 @@ private:
     struct LastRead {
         common::UtcMs utc;
         std::int64_t monotonicMs = 0;
+        int osOffsetSeconds = 0;
     };
     std::optional<LastRead> lastRead_;
-    /// The last reading of this run while Windows' time was after the build. Windows' zone has changed when its offset moved otherwise than the mosque's
-    /// did between the two instants, both by Windows' own clock: an ordinary switch of summer time is no change.
+    /// Windows' zone has changed since a reading: its offset moved otherwise than the mosque's did between the two instants, both by Windows' own clock.
+    /// An ordinary switch of summer time is no change, nor is a correction of the mosque's place.
+    bool windowsZoneMoved(common::UtcMs before, int osOffsetBefore, const common::ClockReading& r) const;
+    /// It has, in this run: every confirmation from now on is asked about at the next start (ruling 675). Seen at the readings themselves, whatever is
+    /// in force, a time of this run only included (ruling 633 keeps that one from being tracked, not from being seen). Never in the file.
+    bool windowsZoneChanged_ = false;
+    /// The last reading of this run while Windows' time was after the build.
     struct LastTracked {
         common::UtcMs utc;
         int osOffsetSeconds = 0;
