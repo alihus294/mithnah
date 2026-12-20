@@ -16,7 +16,9 @@ namespace mithnah::shell {
 /// "security.read_only" for a file written by a newer version, else "security.unavailable". Empty when the store is usable.
 std::string secretsUnavailableCode(security::SecretsStore* secrets);
 
-/// The friendly Arabic title for that code (errors catalogue); empty when the store is usable. Counts nothing, checks no PIN.
-QString secretsUnavailableMessage(security::SecretsStore* secrets);
+/// The friendly Arabic text for that code (errors catalogue): the title, the hint, and (UX-D1) for the two reasons the person cannot mend, the support code and
+/// whom to call (`supportContact` is the one the caller reads from its config at that moment; empty: none registered). «The file is busy» only waits and
+/// has no support lines (panelText leaves them out for that code). Empty when the store is usable. Counts nothing, checks no PIN.
+QString secretsUnavailableMessage(security::SecretsStore* secrets, const QString& supportContact = QString());
 
 }  // namespace mithnah::shell

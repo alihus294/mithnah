@@ -130,6 +130,7 @@ private:
     void applyQuery();
     void toast(const QString& key, const QString& title);
     void show(const common::Error& e);
+    QString supportContact() const;   ///< the config's contact now (empty: none registered): what a toast or an editor says to call
     struct Parts {
         QRect star, title, pages, edit, del;
     };

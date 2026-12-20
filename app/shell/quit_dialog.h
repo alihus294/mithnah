@@ -54,12 +54,26 @@ public:
     /// Unavailable mode: reads the store again; the dialog changes mode when it became usable.
     void retry();
 
+    /// The support contact the messages of a store that cannot be used say to call (UX-D1; empty: none registered). The owner reads it from the config as it
+    /// opens the dialog; the message in view is rebuilt with it.
+    void setSupportContact(const QString& supportContact);
+
     /// Offers the button of the forgotten PIN (never in Confirm mode). The owner opens the card at helpRequested().
     void setHelpOffered(bool offered);
     bool helpOffered() const { return helpOffered_ && mode_ != Mode::Confirm; }
     bool helpSelected() const { return helpSelected_ && helpOffered(); }
     /// The button in this widget's coordinates (null when it is not offered).
     QRect helpButton() const;
+    /// The card and its parts in this widget's coordinates (tests: each stays whole inside the window).
+    QRect cardRect() const { return computeLayout().card; }
+    QRect messageRect() const { const Layout l = computeLayout(); return l.message.translated(l.card.topLeft()); }
+    QRect padRect() const { const Layout l = computeLayout(); return l.pad.translated(l.card.topLeft()); }
+    QRect primaryButton() const { const Layout l = computeLayout(); return l.primary.translated(l.card.topLeft()); }
+    QRect cancelButton() const { const Layout l = computeLayout(); return l.secondary.translated(l.card.topLeft()); }
+    /// False while the line «٤ إلى ٨ أرقام» has given way to a long message (see computeLayout).
+    bool hintShown() const { return !computeLayout().hint.isEmpty(); }
+    /// The keypad is never drawn smaller than this (design px).
+    static constexpr double kPadFloor = 240;
 
     bool isModal() const override { return true; }
     bool handleKey(QKeyEvent* event) override;
@@ -78,8 +92,15 @@ protected:
 private:
     struct Layout {
         QRect card, title, body, hint, message, pad, primary, help, secondary;
+        QString messageText;   ///< what is drawn in `message`: all of it, or its first paragraph when the hint has given way
+    };
+    /// What stays and what gives way (ruling 814), the same as the gate's panel (settings::PinEntryPanel): the digits line, the prompt, the hint of the error;
+    /// `idle` lays the dialog out with no message (the keypad's height the pictures were approved with).
+    struct Shown {
+        bool digitsLine = true, body = true, messageHint = true, idle = false;
     };
     Layout computeLayout() const;
+    Layout layoutWith(const Shown& shown) const;
     void refreshMode();
     void applyResult(const security::PinResult& result);
     void finishCheck(const security::PinResult& result);
@@ -92,6 +113,7 @@ private:
     PinPad* pad_;
     Mode mode_ = Mode::Confirm;
     QString message_;
+    QString supportContact_;
     bool stopSelected_ = false;  ///< Confirm mode: which button Enter activates (cancel by default)
     bool helpOffered_ = false;
     bool helpSelected_ = false;  ///< Enter opens the card; only while no digit is typed

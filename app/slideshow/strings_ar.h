@@ -17,6 +17,7 @@ QString fontScaleLabel(double scale);        // ١٠٠٪
 QString prev();                              // السابق
 QString next();                              // التالي
 QString blankLabel();                        // إخفاء الشاشة
+QString resumedLine();                       // the line on a deck that came back after a restart, until the first key
 QString helpTitle();                         // the name of the screen in the help table
 QString keyNext();
 QString keyPrev();

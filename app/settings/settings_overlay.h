@@ -30,6 +30,11 @@ class SettingsOverlay : public shell::Overlay {
 public:
     SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWidget* parent);
 
+    /// The toast of an error of the settings (UX-D1, ruling 535): the catalogue's, with its title, hint and support footer, for a code the catalogue knows; for the
+    /// settings' own codes (kLocked, kFile, the import and logo refusals, ...) their title, the sentence that says what to do (Str::...Hint), and, for the
+    /// ones the person cannot mend, whom to call. A refusal that already says how to mend it in its title (a logo over 2 MB) has no second sentence.
+    static shell::ToastSpec errorToast(const common::Error& error, const QString& supportContact);
+
     // --- state (tests, help) ---
     bool isLocked() const { return !open_; }
     const GateStatus& gateStatus() const { return gate_status_; }

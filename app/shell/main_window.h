@@ -52,6 +52,10 @@ public:
     /// later event loop of the test process return at once.
     void setExitFunction(std::function<void(int)> fn) { exit_ = std::move(fn); }
 
+    /// Where the quit dialog reads the support contact from as it opens (UX-D1: it tells the person whom to call when the file of the PIN cannot be used). The
+    /// app runtime sets it to the config's contact; none set: «none registered». Used by that one factory, never kept by the dialog past its own life.
+    void setQuitSupportContactSource(std::function<QString()> source) { quitSupportContact_ = std::move(source); }
+
     /// The cursor is hidden after 10 s of no input, shown again on any input.
     bool cursorHidden() const { return cursorHidden_; }
 
@@ -84,6 +88,7 @@ private:
     bool firstPaintSeen_ = false;
     bool cursorHidden_ = false;
     std::function<void(int)> exit_;
+    std::function<QString()> quitSupportContact_;
 };
 
 }  // namespace mithnah::shell

@@ -1,6 +1,7 @@
 // The quit dialog's PIN handling: the reason line of an unavailable store never reaches a PIN check (FIX-QUEUE 4), and a PIN check that
 // takes time (PBKDF2, about a second on a weak PC) shows "checking", ignores more input and is dropped when the dialog closes meanwhile
 // (ruling 4).
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -16,6 +17,7 @@
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "security/secrets_store.h"
+#include "shell/error_presenter.h"
 #include "shell/pin_pad.h"
 #include "shell/quit_dialog.h"
 #include "shell/secrets_status.h"
@@ -23,6 +25,8 @@
 #include "storage/atomic_file.h"
 #include "storage/file_ops.h"
 #include "storage/memory_file_ops.h"
+#include "text/text_layout.h"
+#include "text/text_style.h"
 #include "theme/theme_controller.h"
 
 using namespace mithnah;
@@ -105,7 +109,12 @@ private slots:
         rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1);
         Dialog d(s.get(), false);
         QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
-        QCOMPARE(d.dlg->message(), errors::describe(storage::kErrTransient).title);
+        // UX-D1: the title and the hint, and no support lines: «the file is busy» mends itself within a minute, and nobody is sent to the support for it (reviewer)
+        const errors::ErrorInfo busy = errors::describe(storage::kErrTransient);
+        QCOMPARE(d.dlg->message(), ErrorPresenter::panelText(storage::kErrTransient, ErrorPresenter::Help::OnTheSpot, QString()));
+        QCOMPARE(d.dlg->message(), busy.title + QLatin1Char('\n') + busy.hint);
+        QVERIFY(!d.dlg->message().contains(strings::supportCodeLabel()));
+        QVERIFY(d.dlg->message().startsWith(busy.title + QLatin1Char('\n') + busy.hint));
         QCOMPARE(rig.failuresOnDisk(), 0);
         QCOMPARE(s->pinLockedForMs(), std::int64_t(0));
         d.dlg->retry();   // the lock is gone: the dialog now asks for the PIN, still with no attempt counted
@@ -120,7 +129,13 @@ private slots:
         auto s = rig.store();
         Dialog d(s.get());
         QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
-        QCOMPARE(d.dlg->message(), errors::describe(security::kErrUnavailable).title);
+        // UX-D1: the hint is on the screen, and so are the support code and whom to call (none registered: the installer's line)
+        const errors::ErrorInfo info = errors::describe(security::kErrUnavailable);
+        QVERIFY(d.dlg->message().contains(info.title));
+        QVERIFY2(d.dlg->message().contains(info.hint), qPrintable(d.dlg->message()));
+        QVERIFY(d.dlg->message().contains(ErrorPresenter::supportFooter(security::kErrUnavailable, QString())));
+        QVERIFY(d.dlg->message().contains(strings::supportContactAskInstaller()));
+        QCOMPARE(d.dlg->message(), ErrorPresenter::panelText(security::kErrUnavailable, ErrorPresenter::Help::CallSupport, QString()));
     }
 
     // ---- ruling 4: a check that takes time -------------------------------------------------------------------------------------------
@@ -203,6 +218,9 @@ private slots:
         QVERIFY(!d.dlg->checking());
         QCOMPARE(d.dlg->pad()->pin(), QString());
         QVERIFY(d.dlg->message().contains(strings::wrongPinAttemptsLeft(4)));
+        // UX-D1: after the title and the attempts left, what to do about it
+        QVERIFY2(d.dlg->message().contains(errors::describe(security::kErrPinWrong).hint), qPrintable(d.dlg->message()));
+        QVERIFY(!d.dlg->message().contains(strings::supportCodeLabel()));   // under a keypad the support lines give way (see messageForPinResult)
         QCOMPARE(d.quits, 0);
         QVERIFY(d.dlg->pad()->typeCharacter(QStringLiteral("1")));   // typing works again
     }
@@ -348,8 +366,108 @@ private slots:
         auto s = rig.store();
         Dialog d(s.get());
         QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
-        QCOMPARE(d.dlg->message(), errors::describe(security::kErrReadOnly).title);
-        QCOMPARE(secretsUnavailableMessage(s.get()), errors::describe(security::kErrReadOnly).title);
+        const errors::ErrorInfo info = errors::describe(security::kErrReadOnly);
+        QVERIFY(d.dlg->message().contains(info.title));
+        QVERIFY2(d.dlg->message().contains(info.hint), qPrintable(d.dlg->message()));   // UX-D1: not the title alone
+        QCOMPARE(secretsUnavailableMessage(s.get()), d.dlg->message());
+        QCOMPARE(secretsUnavailableMessage(s.get()), ErrorPresenter::panelText(security::kErrReadOnly, ErrorPresenter::Help::CallSupport, QString()));
+    }
+
+    /// UX-D1: a store that cannot be used sends the person to the support, so the screen says whom to call: the contact the owner passes, or none registered.
+    void theMessageOfAStoreThatCannotBeUsedSaysWhomToCall() {
+        Rig rig;
+        rig.fs->putDurable(kPath, QByteArray("{ not json"));
+        auto s = rig.store();
+        Dialog d(s.get());
+        QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
+        QVERIFY(d.dlg->message().contains(strings::supportContactAskInstaller()));
+        d.dlg->setSupportContact(QStringLiteral("0770 123 4567"));
+        QVERIFY2(d.dlg->message().contains(strings::supportContactLine(QStringLiteral("0770 123 4567"))), qPrintable(d.dlg->message()));
+        QVERIFY(!d.dlg->message().contains(strings::supportContactAskInstaller()));
+        QVERIFY(d.dlg->message().contains(errors::describe(security::kErrUnavailable).hint));
+        QCOMPARE(secretsUnavailableMessage(s.get(), QStringLiteral("0770 123 4567")), d.dlg->message());
+        d.dlg->setSupportContact(QString());   // cleared: back to «none registered»
+        QVERIFY(d.dlg->message().contains(strings::supportContactAskInstaller()));
+    }
+
+    /// UX-D1: the longer message (title, hint, support code, whom to call) never pushes the keypad or a button out of the window, at the three window sizes and
+    /// the three text sizes. The line «٤ إلى ٨ أرقام» gives way first, then the prompt where there is no keypad, then the keypad down to its floor; the message
+    /// itself stays whole, above the buttons and the keypad.
+    void theLongestMessagesFitTheWindowAtEveryWindowAndTextSize() {
+        // 0: the newer app's file (no keypad); 1: a wrong PIN under the keypad; 2: a store that cannot save or answer under the keypad (title, hint, support code, whom
+        // to call: the longest text a keypad ever carries)
+        for (const int variant : {0, 1, 2}) {
+            const bool unavailable = variant == 0;
+            Rig rig;
+            if (unavailable) rig.fs->putDurable(kPath, QByteArray("{\"schema\":2,\"devices\":[]}"));   // the newer app's file: hint of two sentences
+            auto s = rig.store();
+            if (!unavailable) {
+                QVERIFY(s->load().ok());
+                QVERIFY(s->setPin(QStringLiteral("2468"), QString()).granted());
+            }
+            Dialog d(s.get());
+            d.dlg->setHelpOffered(true);   // the wider card with three buttons
+            std::function<void(const security::PinResult&)> finish;
+            d.dlg->setSupportContact(QStringLiteral("أبو أحمد الحاج عبد الله 055 123 4567"));   // the longest line the unavailable message can carry
+            // the keypad's height in the idle dialog at each window and text size: the figure of the pictures the keys were approved with (ruling 814), taken from the
+            // present layout and not guessed
+            QHash<QString, int> idlePad;
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                d.theme.setTextSize(QLatin1String(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    d.host.resize(size);
+                    d.dlg->resize(size);
+                    idlePad.insert(QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height()), unavailable ? 0 : d.dlg->padRect().height());
+                }
+            }
+            if (!unavailable) {
+                const theme::Metrics m720 = d.theme.metrics(QSize(1280, 720));
+                QVERIFY2(idlePad.value(QStringLiteral("x-large 1280x720")) >= static_cast<int>(m720.px(QuitDialog::kPadFloor)), "the idle keypad is never under its floor");
+            }
+            if (!unavailable) {
+                d.dlg->setPinChecker([&](const QString&, std::function<void(const security::PinResult&)> done) { finish = std::move(done); });
+                for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
+                d.dlg->submitPin(d.dlg->pad()->pin());
+                security::PinResult wrong;
+                wrong.outcome = variant == 2 ? security::PinOutcome::StorageError : security::PinOutcome::Wrong;
+                wrong.code = variant == 2 ? storage::kErrIo : security::kErrPinWrong;
+                wrong.attemptsLeft = 4;
+                finish(wrong);
+            }
+            const QString hint = errors::describe(unavailable ? security::kErrReadOnly : variant == 2 ? storage::kErrIo : security::kErrPinWrong).hint;
+            if (variant == 2) QVERIFY2(d.dlg->message().contains(strings::supportCodeLabel()), qPrintable(d.dlg->message()));
+            QVERIFY2(d.dlg->message().contains(hint), qPrintable(d.dlg->message()));
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                d.theme.setTextSize(QLatin1String(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    d.host.resize(size);
+                    d.dlg->resize(size);
+                    const QString what = QStringLiteral("%1 %2x%3 %4: card %5 message %6 pad %7")
+                                             .arg(unavailable ? QStringLiteral("unavailable") : variant == 2 ? QStringLiteral("storage") : QStringLiteral("wrong"), QString::number(size.width()), QString::number(size.height()),
+                                                  QLatin1String(textSize), QString::number(d.dlg->cardRect().height()), QString::number(d.dlg->messageRect().height()),
+                                                  QString::number(d.dlg->padRect().height()));
+                    const QRect window(QPoint(0, 0), size), card = d.dlg->cardRect();
+                    QVERIFY2(window.contains(card), qPrintable(what));
+                    QVERIFY2(card.contains(d.dlg->primaryButton()) && card.contains(d.dlg->cancelButton()) && !d.dlg->primaryButton().intersects(d.dlg->cancelButton()), qPrintable(what));
+                    QVERIFY2(card.contains(d.dlg->helpButton()), qPrintable(what));
+                    // the message is whole: its box is as tall as its lines, it stays in the card and ends above the buttons
+                    const theme::Metrics m = d.theme.metrics(size);
+                    // the message is whole where there is no keypad; under a keypad the title with the attempts left always stays and the hint gives way last
+                    const QString shown = unavailable ? d.dlg->message() : d.dlg->message().section(QLatin1Char('\n'), 0, 0);
+                    const text::LaidText laid = text::layoutText(shown, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), d.dlg->messageRect().width());
+                    QVERIFY2(d.dlg->messageRect().height() >= laid.height(), qPrintable(what));
+                    QVERIFY2(card.contains(d.dlg->messageRect()) && d.dlg->messageRect().bottom() < d.dlg->primaryButton().top(), qPrintable(what));
+                    if (!unavailable) {
+                        QVERIFY2(card.contains(d.dlg->padRect()) && d.dlg->padRect().top() > d.dlg->messageRect().bottom() && d.dlg->padRect().bottom() < d.dlg->primaryButton().top(),
+                                 qPrintable(what));
+                        QVERIFY2(d.dlg->padRect().height() >= static_cast<int>(m.px(QuitDialog::kPadFloor)), qPrintable(what));
+                        // the keys are never smaller than in the idle dialog (ruling 814): the hint, not the keypad, gives way
+                        const QString key = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                        QVERIFY2(d.dlg->padRect().height() >= idlePad.value(key), qPrintable(what + QStringLiteral(": idle ") + QString::number(idlePad.value(key))));
+                    }
+                }
+            }
+        }
     }
 
     void aUsableStoreHasNoUnavailableReason() {

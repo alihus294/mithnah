@@ -12,6 +12,7 @@
 #include "common/clock.h"
 #include "fonts/font_set.h"
 #include "shell/forwarding_paginator.h"
+#include "slideshow/resumed_deck.h"
 #include "slideshow/slideshow_overlay.h"
 #include "slideshow/text_paginator.h"
 #include "theme/theme_controller.h"
@@ -50,12 +51,13 @@ bool updateMode() { return qEnvironmentVariableIntValue("MITHNAH_UPDATE_GOLDENS"
 class TestSlideshowGolden : public QObject {
     Q_OBJECT
 
-    void check(const QString& name, QSize size, int page, bool blank, bool chrome, const QString& occasion = QStringLiteral("normal")) {
+    void check(const QString& name, QSize size, int page, bool blank, bool chrome, const QString& occasion = QStringLiteral("normal"), bool resumed = false,
+               const QString& textSize = QStringLiteral("large")) {
         QVERIFY(fonts::loadUiFont().ok());
         QVERIFY(fonts::loadReadingFont().ok());
         common::FakeClock clock{common::UtcMs{1760000000000LL}, 10800};
         theme::ThemeController theme;
-        theme.setTextSize(QStringLiteral("large"));
+        theme.setTextSize(textSize);
         theme.setOverride(occasion);
         shell::ForwardingPaginator fwd;
         slideshow::ReadingSettings settings;
@@ -65,8 +67,13 @@ class TestSlideshowGolden : public QObject {
         QVERIFY(state.openDeck(goldenDeck()).applied());
         state.slideshowGoto(page);
         if (blank) state.slideshowBlank(true);
+        // UX-B4: the deck that came back by itself after a restart, until its first key: the one line in the footer (the clock is the fake one: no time passes)
+        slideshow::ResumedDeck resumedDeck(clock, [] {});
+        if (resumed) resumedDeck.begin(QStringLiteral("golden"));
         slideshow::SlideshowOverlay ov(&state, &theme, &settings);
+        if (resumed) ov.setResumedDeck(&resumedDeck);
         ov.resize(size);
+        QCOMPARE(ov.resumedLineShown(), resumed);
         if (chrome) {
             QMouseEvent move(QEvent::MouseMove, QPointF(100, 100), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
             QApplication::sendEvent(&ov, &move);
@@ -107,6 +114,10 @@ private slots:
     void chrome768() { check(QStringLiteral("chrome-1366x768"), QSize(1366, 768), 1, false, true); }
     void chrome1080() { check(QStringLiteral("chrome-1920x1080"), QSize(1920, 1080), 1, false, true); }
     void text1080() { check(QStringLiteral("text-1920x1080"), QSize(1920, 1080), 1, false, false); }
+    void resumed720() { check(QStringLiteral("resumed-1280x720"), QSize(1280, 720), 1, false, false, QStringLiteral("normal"), true); }
+    void resumed768() { check(QStringLiteral("resumed-1366x768"), QSize(1366, 768), 1, false, false, QStringLiteral("normal"), true); }
+    void resumed1080() { check(QStringLiteral("resumed-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("normal"), true); }
+    void resumed720XLarge() { check(QStringLiteral("resumed-1280x720-x-large"), QSize(1280, 720), 1, false, false, QStringLiteral("normal"), true, QStringLiteral("x-large")); }
     void textEid1080() { check(QStringLiteral("text-eid-1920x1080"), QSize(1920, 1080), 1, false, false, QStringLiteral("eid")); }
 };
 

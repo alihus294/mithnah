@@ -1,11 +1,14 @@
 // The library screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
 #include <QFile>
+
+#include <memory>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QTest>
 
+#include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "events/occasion.h"
 #include "hijri/hijri_calendar.h"
@@ -17,10 +20,20 @@
 #include "library/ui_prefs.h"
 #include "pack_test_util.h"
 #include "shell_fixture.h"
+#include "slideshow/resumed_deck.h"
+#include "slideshow/slideshow_overlay.h"
 #include "slideshow/slideshow_wiring.h"
+#include "slideshow/strings_ar.h"
 #include "storage/memory_file_ops.h"
 #include "text/arabic_digits.h"
+#include "text/fit.h"
 #include "text/text_layout.h"
+#include "text/text_style.h"
+#include "theme/theme_controller.h"
+#include "theme/tokens.h"
+#include "time/time_source.h"
+#include "time/zone.h"
+#include "shell/strings_ar.h"
 
 using namespace mithnah;
 using library::LibraryOverlay;
@@ -79,6 +92,8 @@ QByteArray readFile(const QString& path) {
 
 class TestLibraryUi : public QObject {
     Q_OBJECT
+    std::unique_ptr<time::TimeSource> ts_;   // declared before the fixture: it goes after the runtime that points to it
+    std::unique_ptr<time::MemoryTimeStore> tsStore_;
     ShellFixture f;
     /// Ruling 22/U1 notes: the screen registers its keys with FeatureHost::addHelpSource, and the registered table is the table of the live screen.
     static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
@@ -121,9 +136,44 @@ class TestLibraryUi : public QObject {
         QVERIFY(lib());
     }
 
+    /// A deck open on page 1, written to the session file, then a restart `afterMs` later: the deck comes back on its page (the wiring reopens it when the library has
+    /// loaded). Returns with the new run started and the library not yet loaded, so that a test can still set what the wiring reads at that moment.
+    enum class WallTime { Trusted, Warning, NoSource };
+    /// What the wall's time source says at the start (the resume reads it when the library has loaded): a trusted one, one with a warning (the date is older than the
+    /// build: Unset), or none at all (the wall's own «no clock» line; FeatureHost::timeTrust() says Trusted then, and the resume must not).
+    void useTime(WallTime kind) {
+        ts_.reset();
+        if (kind == WallTime::NoSource) return;
+        common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+        QVERIFY(zone.ok());
+        common::CivilDateTime build;
+        build.date = common::CivilDate{kind == WallTime::Trusted ? 2025 : 2031, 1, 1};   // the fixture's clock is in October 2025
+        tsStore_ = std::make_unique<time::MemoryTimeStore>();
+        ts_ = std::make_unique<time::TimeSource>(f.clock, std::move(zone).value(), common::utcMsFromUtcFields(build), *tsStore_);
+        QCOMPARE(time::trustOf(ts_->read().warnings) == time::TimeTrust::Trusted, kind == WallTime::Trusted);
+        f.rt->host().setTimeSource(ts_.get());   // the library loads on the first paint, after this line
+    }
+    void restartWithADeckOpen(std::int64_t afterMs, WallTime wallTime = WallTime::Trusted) {
+        startWall();
+        QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
+        st().slideshowNext();
+        QCOMPARE(st().slideshow().page(), 1);
+        QVERIFY(f.rt->session().flush().ok());
+        f.rt.reset();                 // "crash": no clean close of the deck
+        f.clock.advanceMs(afterMs);
+        f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        useTime(wallTime);
+    }
+    slideshow::SlideshowOverlay* deckScreen() { return qobject_cast<slideshow::SlideshowOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow))); }
+    /// What the session file still says (the place), read as the next start would read it.
+    session::ResumeDecision storedPlace() {
+        return f.rt->session().resume([this](const QString& id) -> std::optional<int> { return svc().pageCountById(id); });
+    }
+
 private slots:
     void init() {
         f.rt.reset();
+        ts_.reset();
         f.clock.setUtc(common::UtcMs{1760000000000LL});
         QDir(f.dir.path()).removeRecursively();   // every test starts from an empty data folder
         QDir().mkpath(f.dir.path());
@@ -606,9 +656,81 @@ private slots:
         QVERIFY(!ed->canSave());
         QVERIFY(!ed->submit());
         QVERIFY(ed->statusLine().contains(QStringLiteral("طويل")));
+        // UX-D1: and what to do about it, under the counter; the person mends it here, so no support lines
+        const errors::ErrorInfo tooLong = errors::describe(std::string(content::kErrBodyTooLong));
+        QVERIFY2(ed->statusLine().contains(tooLong.hint), qPrintable(ed->statusLine()));
+        QVERIFY(ed->statusHasHint());
         ed->bodyEdit()->setPlainText(QString(library::kBodyWarnAt, QLatin1Char('x')));
         QVERIFY(ed->canSave());
         QVERIFY(ed->statusLine().contains(text::arabicIndicNumber(library::kBodyWarnAt)));
+    }
+    /// UX-D1: a refused save says its title and hint in the dialog (the old line was the title alone), and whom to call where the person cannot mend it. At the three window
+    /// sizes and the three text sizes the card stays inside the window, the status above the buttons and the whole of the error in its box.
+    void aRefusedSaveSaysWhatToDoAndFitsAtEveryWindowAndTextSize() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        struct Case {
+            const char* code;
+            bool call;
+        };
+        for (const Case c : {Case{content::kErrTabFull, false}, Case{"storage.io", true}}) {
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    theme::ThemeController theme;
+                    theme.setTextSize(QString::fromLatin1(textSize));
+                    QWidget host;
+                    host.resize(size);
+                    const std::string code = c.code;
+                    auto* ed = new library::CustomEditorOverlay(&theme, 0, nullptr, [code](const QString&, const QString&, const QString&) { return common::Status::failure(code, "refused"); },
+                                                                &host);
+                    ed->setSupportContact(contact);
+                    ed->setGeometry(QRect(QPoint(0, 0), size));
+                    host.show();
+                    ed->show();
+                    ed->titleEdit()->setText(QStringLiteral("عنوان"));
+                    ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+                    QVERIFY(!ed->submit());
+                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(QLatin1String(c.code), QString::number(size.width()), QString::number(size.height()), QLatin1String(textSize));
+                    const errors::ErrorInfo info = errors::describe(code);
+                    QVERIFY2(ed->statusLine().contains(info.title) && ed->statusLine().contains(info.hint), qPrintable(where + QStringLiteral(": ") + ed->statusLine()));
+                    QCOMPARE(ed->statusLine().contains(shell::strings::supportContactLine(contact)), c.call);
+                    QVERIFY2(ed->statusHasHint(), qPrintable(where));
+                    // the title always stays; the rest leaves from the end only where the body field would fall under its floor (ruling 814's manner). By the arithmetic of
+                    // the layout it all fits at normal size (the longest, with the support lines, at 1280x720 needs about 620 of 707 pixels), and the hint alone fits at large size
+                    QVERIFY2(ed->shownStatus().startsWith(ed->statusLine().section(QLatin1Char('\n'), 0, 0)), qPrintable(where));
+                    if (QLatin1String(textSize) == QLatin1String("normal") || (QLatin1String(textSize) == QLatin1String("large") && !c.call))
+                        QVERIFY2(ed->shownStatus() == ed->statusLine(), qPrintable(where + QStringLiteral(": it all fits here")));
+                    const QRect window(QPoint(0, 0), size);
+                    QVERIFY2(window.contains(ed->cardRect()), qPrintable(where));
+                    QVERIFY2(ed->cardRect().contains(ed->statusRect()) && ed->cardRect().contains(ed->saveRect()), qPrintable(where));
+                    QVERIFY2(ed->statusRect().bottom() < ed->saveRect().top(), qPrintable(where + QStringLiteral(": the status is above the buttons")));
+                    QVERIFY2(ed->bodyEdit()->geometry().bottom() < ed->statusRect().top() && ed->bodyEdit()->height() > 0, qPrintable(where + QStringLiteral(": the body is above the status")));
+                    const theme::Metrics m = theme.metrics(size);
+                    const text::LaidText laid = text::layoutText(ed->shownStatus(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), ed->statusRect().width());
+                    QVERIFY2(ed->statusRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": what is shown of the error is in its box")));
+                    QVERIFY2(ed->bodyEdit()->height() >= static_cast<int>(m.px(100)), qPrintable(where + QStringLiteral(": the body keeps its floor")));
+                    delete ed;
+                }
+            }
+        }
+    }
+    /// UX-D1: the contact the owner wrote in the settings is the one the editor holds to say whom to call (the overlay reads it as it opens the editor; the line itself is
+    /// pinned in aRefusedSaveSaysWhatToDo...). A text with a lone surrogate is refused with the editor's own words, not the catalogue's, which speak of a file the editor
+    /// does not have (reviewer): what to do at the spot, no support lines.
+    void theEditorOpenedByTheLibraryHoldsTheContactWrittenInTheSettingsAndWordsItsOwnRefusals() {
+        startWall();
+        const QString contact = QStringLiteral("أبو أحمد 055 123 4567");
+        QVERIFY(f.rt->config().update([&](config::Config& c) { c.supportContact = contact; }).ok());
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        ed->titleEdit()->setText(QString(QChar(0xD800)) + QLatin1Char('x'));
+        ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+        QVERIFY(!ed->submit());
+        QCOMPARE(ed->supportContact(), contact);
+        QCOMPARE(ed->statusLine(), library::strings::editorBadCharTitle() + QLatin1Char('\n') + library::strings::editorBadCharHint());
+        QVERIFY2(!ed->statusLine().contains(errors::describe(std::string(content::kErrItemInvalid)).title), qPrintable(ed->statusLine()));
+        QVERIFY2(!ed->statusLine().contains(shell::strings::supportCodeLabel()), qPrintable(ed->statusLine()));
     }
     void customItemOpensLikeAnyDeck() {
         startWall();
@@ -990,12 +1112,174 @@ private slots:
         f.rt.reset();                    // "crash": no clean close of the deck
         f.clock.advanceMs(60 * 1000);    // one minute later
         f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        useTime(WallTime::Trusted);
         // no manual ensureLoaded(): the real trigger is the window's first paint -> deferred load -> loaded() -> resume
         QTRY_VERIFY_WITH_TIMEOUT(svc().isLoaded(), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 2000);
         QCOMPARE(st().slideshow().snapshot().deck.title, QStringLiteral("دعاء رقم 3"));
         QCOMPARE(st().slideshow().page(), 1);
         QVERIFY(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
+    }
+    // --- UX-B4 (ruling 819): a deck that came back by itself gives the wall back ---------------------------------------------------------------------
+    /// No key and no click: the deck is there on its page, says so in one line, and after three minutes the wall is shown. The place stays in the file.
+    void aResumedDeckWithNoKeyGivesTheWallBackAfterThreeMinutesAndKeepsItsPlace() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        QCOMPARE(st().slideshow().page(), 1);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        QVERIFY(deckScreen() && deckScreen()->resumedLineShown());
+        f.clock.advanceMs(slideshow::kResumedGiveBackMs - 1);
+        QVERIFY(!r->giveBackIfDue());
+        QVERIFY(st().slideshow().active());
+        f.clock.advanceMs(1);
+        QVERIFY(r->giveBackIfDue());
+        QVERIFY(!st().slideshow().active());
+        QVERIFY2(!f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)), "the wall shows");
+        QVERIFY(!r->pending());
+        // the place is as it was stored: the close did not clear it
+        QVERIFY(f.rt->session().flush().ok());
+        const session::ResumeDecision d = storedPlace();
+        QVERIFY2(d.point.has_value(), qPrintable(QString::number(static_cast<int>(d.skip))));
+        QCOMPARE(d.point->page, 1);
+    }
+    /// From the first key or the first click it is an ordinary open deck: nothing gives the wall back, however long it stays.
+    void aKeyOrAClickOnAResumedDeckMakesItAnOrdinaryOne_data() {
+        QTest::addColumn<bool>("click");
+        QTest::newRow("key") << false;
+        QTest::newRow("click") << true;
+    }
+    void aKeyOrAClickOnAResumedDeckMakesItAnOrdinaryOne() {
+        QFETCH(bool, click);
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        f.clock.advanceMs(slideshow::kResumedGiveBackMs - 1000);
+        if (click) QTest::mouseClick(deckScreen(), Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+        else f.key(Qt::Key_Left);
+        QVERIFY(!r->pending());
+        QVERIFY(!deckScreen()->resumedLineShown());   // the line goes with the first key
+        f.clock.advanceMs(10 * slideshow::kResumedGiveBackMs);
+        QVERIFY(!r->giveBackIfDue());
+        QVERIFY(st().slideshow().active());
+        QVERIFY(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
+        st().slideshowClose();   // an ordinary close, as always, clears the place
+        QVERIFY(f.rt->session().flush().ok());
+        QVERIFY(!storedPlace().point.has_value());
+    }
+    /// Ruling 822: the overlay manager's note of a phone driving the open slideshow (OverlayManager::noteActivity, which PhoneRemote calls for exactly the
+    /// slideshow commands: pinned end to end in test_int_remote) is somebody being there: the three minutes end and the deck stays. A change of state that is no
+    /// command, a re-layout of the deck by the text size, changes nothing.
+    void aPhoneCommandEndsTheThreeMinutesAndAReLayoutDoesNot() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+        st().repaginateSlideshow();
+        f.rt->host().theme.setTextSize(QStringLiteral("normal"));
+        st().repaginateSlideshow();
+        QVERIFY2(r->pending(), "a re-layout is no command, whatever it does to the page numbers");
+        f.clock.advanceMs(slideshow::kResumedGiveBackMs - 1000);
+        f.ov().noteActivity();   // what PhoneRemote does for a slideshow command, «next» on the last page included
+        QVERIFY(!r->pending());
+        f.clock.advanceMs(10 * slideshow::kResumedGiveBackMs);
+        QVERIFY(!r->giveBackIfDue());
+        QVERIFY(st().slideshow().active());
+    }
+    /// The wall's own line is what the room must see first: with a time warning at the start the deck does not come back at all, and the place stays.
+    void aResumedDeckNeverOpensWhenTheWallHasATimeWarningOrNoTimeSource_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("a warning") << static_cast<int>(WallTime::Warning);
+        QTest::newRow("no time source") << static_cast<int>(WallTime::NoSource);
+    }
+    void aResumedDeckNeverOpensWhenTheWallHasATimeWarningOrNoTimeSource() {
+        QFETCH(int, kind);
+        restartWithADeckOpen(60 * 1000, static_cast<WallTime>(kind));
+        QTRY_VERIFY_WITH_TIMEOUT(svc().isLoaded(), 5000);
+        QTest::qWait(100);
+        QVERIFY2(!st().slideshow().active(), "no deck over the wall's warning or its «no clock» line");
+        QVERIFY(!g_slides.resumed->pending());
+        QVERIFY(!f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
+        QVERIFY(f.rt->session().flush().ok());
+        const session::ResumeDecision d = storedPlace();
+        QVERIFY2(d.point.has_value(), "the place is kept in the file");
+        QCOMPARE(d.point->page, 1);
+    }
+    /// The real timer drives the give-back, not a call of the test: a short wait, the fake clock moved past it, and the timer's own firing closes the deck.
+    void theTimerGivesTheWallBackByItself() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        r->setGiveBackMs(100);
+        f.clock.advanceMs(100);
+        QTRY_VERIFY_WITH_TIMEOUT(!st().slideshow().active(), 5000);
+        QVERIFY(!r->pending());
+    }
+    /// The first key settles it from inside the filter; the filter is taken off a turn later and the deck can be resumed and settled again.
+    void theFirstKeySettlesItAndALaterResumeStillWorks() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        f.key(Qt::Key_Left);
+        QVERIFY(!r->pending());
+        QCoreApplication::processEvents();   // the filter goes outside its own dispatch
+        r->begin(r->deckId());
+        QVERIFY(r->pending());
+        f.key(Qt::Key_Right);
+        QVERIFY(!r->pending());
+        QVERIFY(st().slideshow().active());
+    }
+    /// The three minutes are a length of time on the monotonic clock (ruling 621): somebody setting Windows' clock forward or back neither shortens nor prolongs them.
+    void theThreeMinutesAreCountedOnTheMonotonicClock() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        QCOMPARE(r->msLeft(), slideshow::kResumedGiveBackMs);
+        f.clock.advanceMs(60 * 1000);
+        QCOMPARE(r->msLeft(), slideshow::kResumedGiveBackMs - 60 * 1000);
+        const common::UtcMs now = f.clock.nowUtc();
+        f.clock.setUtc(common::plusMs(now, 3LL * 3600 * 1000));   // the PC's clock set three hours forward
+        QCOMPARE(r->msLeft(), slideshow::kResumedGiveBackMs - 60 * 1000);
+        QVERIFY(!r->giveBackIfDue());
+        f.clock.setUtc(common::plusMs(now, -3LL * 3600 * 1000));  // and three hours back
+        QCOMPARE(r->msLeft(), slideshow::kResumedGiveBackMs - 60 * 1000);
+        QVERIFY(!r->giveBackIfDue());
+        QVERIFY(st().slideshow().active());
+        f.clock.advanceMs(slideshow::kResumedGiveBackMs - 60 * 1000);
+        QVERIFY(r->giveBackIfDue());
+        QVERIFY(!st().slideshow().active());
+    }
+    /// The line says what happened and what to press, in the glossary's words, with the minutes the wall really waits; it fits at every window and text size.
+    void theLineOnAResumedDeckFitsAtEveryWindowAndTextSize() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::SlideshowOverlay* ov = deckScreen();
+        QVERIFY(ov && ov->resumedLineShown());
+        const QString line = slideshow::strings::resumedLine();
+        QVERIFY2(line.contains(text::arabicIndicNumber(slideshow::kResumedGiveBackMs / common::kMsPerMinute)), qPrintable(line));
+        QVERIFY2(!line.contains(QRegularExpression(QStringLiteral("[A-Za-z0-9%]"))), qPrintable(line));
+        QVERIFY2(line.endsWith(QLatin1Char('.')), qPrintable(line));
+        for (const char* textSize : {"normal", "large", "x-large"})
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.rt->host().theme.setTextSize(QLatin1String(textSize));
+                ov->resize(size);
+                const QRect box = ov->resumedLineRect();
+                const QString where = QStringLiteral("%1 %2x%3").arg(QLatin1String(textSize)).arg(size.width()).arg(size.height());
+                QVERIFY2(!box.isEmpty() && QRect(QPoint(0, 0), size).contains(box), qPrintable(where));
+                const theme::Metrics m = f.rt->host().theme.metrics(size);
+                text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)));
+                const QRectF inner = QRectF(box).adjusted(m.px(24), m.px(2), -m.px(24), -m.px(2));
+                const text::FitResult fr = text::fitToBox(line, st, inner.size(), 14, st.pixelSize, 2);
+                QVERIFY2(fr.fits && fr.lines <= 2, qPrintable(where + QStringLiteral(": size ") + QString::number(fr.pixelSize)));
+                QVERIFY2(fr.pixelSize >= static_cast<int>(m.textPx(20)), qPrintable(where + QStringLiteral(": the line is not tiny: ") + QString::number(fr.pixelSize)));
+            }
+        f.key(Qt::Key_Left);
+        QVERIFY(!ov->resumedLineShown() && ov->resumedLineRect().isEmpty());
     }
     void staleSessionDoesNotResume() {
         startWall();

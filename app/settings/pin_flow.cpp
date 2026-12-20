@@ -3,16 +3,20 @@
 #include "errors/catalogue.h"
 #include "settings/pin_gate.h"
 #include "settings/strings_ar.h"
+#include "shell/error_presenter.h"
 #include "shell/pin_pad.h"
 #include "shell/secrets_status.h"
 
 namespace mithnah::settings {
 
-PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets), kind_(kind), worker_(new security::PinWorker(secrets)) {
+PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind, const QString& supportContact)
+    : secrets_(secrets), kind_(kind), supportContact_(supportContact), worker_(new security::PinWorker(secrets)) {
     switch (secrets_->pinState()) {
         case security::PinState::NotSet:
             if (kind_ == Kind::Clear) {
                 stage_ = Stage::Failed;
+                // «لا يوجد رقم سري لحذفه»: its hint («لم يُضبط رقم سري أصلاً.») says the same again, and there is nothing to mend: the title stays alone
+                // (UX-D1: a hint that repeats what the screen shows is left out)
                 message_ = errors::describe(security::kErrPinNotSet).title;
             } else {
                 kind_ = Kind::Set;
@@ -25,7 +29,7 @@ PinFlow::PinFlow(security::SecretsStore* secrets, Kind kind) : secrets_(secrets)
             break;
         case security::PinState::Unavailable:
             stage_ = Stage::Failed;
-            message_ = shell::secretsUnavailableMessage(secrets_);   // no PIN attempt is made to find out (FIX-QUEUE 4)
+            message_ = shell::secretsUnavailableMessage(secrets_, supportContact_);   // no PIN attempt is made to find out (FIX-QUEUE 4)
             break;
     }
 }
@@ -49,7 +53,7 @@ void PinFlow::cancel() {
 }
 
 void PinFlow::fail(const security::PinResult& r) {
-    message_ = r.outcome == security::PinOutcome::Unavailable ? shell::secretsUnavailableMessage(secrets_) : messageForPinResult(r);
+    message_ = r.outcome == security::PinOutcome::Unavailable ? shell::secretsUnavailableMessage(secrets_, supportContact_) : messageForPinResult(r, supportContact_);
     current_.clear();
     new_.clear();
     // a wrong or locked current PIN may be tried again (the limiter decides); anything else ends the flow: the store is the truth
@@ -63,7 +67,7 @@ bool PinFlow::advance(const QString& pin) {
     switch (stage_) {
         case Stage::New:
             if (!security::isValidPinFormat(pin)) {
-                message_ = errors::describe(security::kErrPinFormat).title;
+                message_ = shell::ErrorPresenter::panelText(security::kErrPinFormat, shell::ErrorPresenter::Help::OnTheSpot, supportContact_);
                 break;
             }
             new_ = pin;

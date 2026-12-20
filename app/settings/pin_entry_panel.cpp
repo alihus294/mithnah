@@ -118,6 +118,30 @@ bool PinEntryPanel::handleKey(QKeyEvent* e) {
 }
 
 PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
+    // UX-D1: the message under the prompt holds the title (with the attempts left) AND the hint of an error, and for a store that cannot answer the support code
+    // and whom to call, so it can be several lines. The card must stay whole in the window and the keys of the keypad never get smaller than they are in the idle
+    // panel (ruling 814: at x-large on 1280x720 they are already the smallest in the app). What gives way, in this order: (1) the line «٤ إلى ٨ أرقام»; (2) the
+    // prompt; (3) the hint of the error (the paragraphs after the first). The title with the attempts left stays. Where there is no keypad (a store that cannot
+    // answer) the message is whole and only (1) and (2) give way.
+    const bool entry = mode_ == Mode::Entry;
+    Shown idle;
+    idle.idle = true;
+    const int idlePad = entry ? layoutWith(idle).pad.height() : 0;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!entry || l.pad.height() >= idlePad); };
+    Shown s;
+    Layout l = layoutWith(s);
+    if (fits(l)) return l;
+    s.digitsLine = false;
+    l = layoutWith(s);
+    if (fits(l)) return l;
+    s.body = false;
+    l = layoutWith(s);
+    if (fits(l) || !entry) return l;
+    s.messageHint = false;
+    return layoutWith(s);
+}
+
+PinEntryPanel::Layout PinEntryPanel::layoutWith(const Shown& shown) const {
     const kit::Look look(theme_, window()->size());
     Layout l;
     const int pad = look.px(theme::space::k6);
@@ -132,15 +156,16 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
         y += h;
     };
     place(&l.title, title_, theme::type::kTitle);
-    place(&l.body, text_, theme::type::kBody);
-    place(&l.hint, entry ? hint_ : QString(), theme::type::kSmall);
-    place(&l.message, message_, theme::type::kSmall);
+    place(&l.body, shown.body ? text_ : QString(), theme::type::kBody);
+    place(&l.hint, entry && shown.digitsLine ? hint_ : QString(), theme::type::kSmall);
+    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    place(&l.message, l.messageText, theme::type::kSmall);
     y += pad / 2;
     const int bh = look.px(110);
     if (entry) {
         const int fixedBelow = pad / 2 + bh + pad;
         const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
-        const int ph = std::max(look.px(240), std::min(look.px(640), room));
+        const int ph = std::max(look.px(kPadFloor), std::min(look.px(640), room));
         const int pw = ph * 520 / 640;
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
@@ -174,9 +199,9 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     const QPoint o = l.card.topLeft();
     auto st = [&](double design, const QColor& c) { return kit::style(look, design, c, Qt::AlignHCenter); };
     kit::drawBlock(&p, l.title.translated(o), title_, st(theme::type::kTitle, look.pal.textPrimary));
-    kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
-    if (mode_ == Mode::Entry) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
-    kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
+    if (!l.body.isEmpty()) kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
+    if (!l.hint.isEmpty()) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
+    kit::drawBlock(&p, l.message.translated(o), l.messageText, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
     const bool ready = !checking_ && ((mode_ == Mode::Unavailable && !helpSelected()) || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
     if (helpOffered()) {

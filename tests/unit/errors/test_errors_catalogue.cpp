@@ -405,6 +405,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"regions.box", 4104},
         {"regions.priority", 4105},
         {"regions.fallback", 4106},
+        {"regions.read_failed", 4107},   // ruling 820
         {"geo.empty", 4201},
         {"geo.short_link", 4202},
         {"geo.short_plus_code", 4203},
@@ -575,6 +576,37 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         }
         QVERIFY(!errors::describe("security.pin_wrong").needsNoAction);
         QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
+    }
+
+    /// UX-D11, ruling 812: the hint of a damaged or missing file of the app says «تثبيت» (G08; «تنصيب» is retired), the newest installer, and what is kept; it names no
+    /// support (the surface draws the code and the contact line, ruling 631: one instruction in a message). The list is every entry that takes it, written out:
+    /// a new one is added on purpose, after reading that it is a file of the app and not a thing the person did.
+    void theDamagedAppFileHintsSayHowToReinstallAndWhatIsKept() {
+        for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("تنصيب")), e.code.c_str());
+        const QString shared = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
+        QStringList codes{QStringLiteral("zone.read_failed"), QStringLiteral("zone.no_footer"), QStringLiteral("hijri.table_corrupt"), QStringLiteral("hijri.shipped_out_of_range"),
+                          QStringLiteral("hijri.shipped_duplicate"), QStringLiteral("hijri.shipped_implausible"), QStringLiteral("hijri.shipped_conflict"),
+                          QStringLiteral("events.json_invalid"), QStringLiteral("events.read_failed"), QStringLiteral("events.field_invalid"), QStringLiteral("events.duplicate_id"),
+                          QStringLiteral("autocontent.json_invalid"), QStringLiteral("autocontent.read_failed"), QStringLiteral("autocontent.field_invalid"),
+                          QStringLiteral("legacy_import.city_table"), QStringLiteral("content.pack_bad_header"), QStringLiteral("content.pack_bad_index"),
+                          QStringLiteral("content.pack_bad_record"), QStringLiteral("content.library_bad_data"), QStringLiteral("content.tasbih_bad")};
+        for (const char* c : {"too_large", "truncated", "bad_magic", "v1_unsupported", "bad_version", "bad_counts", "leap_unsupported", "time_out_of_range", "not_ascending",
+                              "bad_type_index", "bad_type", "bad_abbreviation", "bad_indicator", "bad_footer", "trailing_data"})
+            codes << QStringLiteral("tzif.") + QLatin1String(c);
+        for (const char* c : {"empty", "too_long", "bad_name", "bad_offset", "missing_rule", "bad_rule", "trailing_text"}) codes << QStringLiteral("posixtz.") + QLatin1String(c);
+        for (const char* c : {"json", "schema", "regions", "method", "box", "priority", "fallback", "read_failed"}) codes << QStringLiteral("regions.") + QLatin1String(c);
+        QStringList got;
+        for (const errors::Entry& e : errors::allEntries())
+            if (e.hint == shared) got << QString::fromStdString(e.code);
+        got.sort();
+        codes.sort();
+        QCOMPARE(got, codes);
+        for (const QString& c : codes) {
+            const QString hint = errors::describe(c.toStdString()).hint;
+            for (const QString& call : {QStringLiteral("الدعم"), QStringLiteral("تواصل"), QStringLiteral("اتصل")}) QVERIFY2(!hint.contains(call), qPrintable(c));
+        }
+        for (const char* code : {"content.pack_bad_deck", "content.deck_bad_json", "content.deck_bad_shape"})
+            QCOMPARE(errors::describe(code).hint, QStringLiteral("اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بأحدث ملف تثبيت."));
     }
 
     void noHintNamesTheInstaller() {

@@ -18,7 +18,8 @@ namespace {
 // (never a polling timer), cleared when the deck closes.
 class SessionRecorder : public QObject {
 public:
-    SessionRecorder(shell::FeatureHost& host, QObject* parent) : QObject(parent), host_(host) {
+    /// `resumed`: the close that gives the wall back (UX-B4) keeps the place the file already holds; every other close clears it.
+    SessionRecorder(shell::FeatureHost& host, ResumedDeck* resumed, QObject* parent) : QObject(parent), host_(host), resumed_(resumed) {
         timer_.setSingleShot(true);
         connect(&timer_, &QTimer::timeout, this, [this] { flushDue(); });
         connect(&host_.state, &appstate::AppState::changed, this, [this](int topic, qint64) {
@@ -30,6 +31,7 @@ public:
 private:
     void record() {
         const slideshow::SlideshowSnapshot& s = host_.state.slideshow().snapshot();
+        if (!s.active && resumed_ && resumed_->givingBack()) return;   // the place stays as it is stored: the next start can offer it again
         const common::Status st = s.active ? host_.session.record(s.deck.id, s.page) : host_.session.clear();
         if (!st.ok()) host_.logger.warning(QStringLiteral("session"), QStringLiteral("record: %1").arg(QString::fromStdString(st.error().code)));
         arm();
@@ -46,6 +48,7 @@ private:
     }
 
     shell::FeatureHost& host_;
+    QPointer<ResumedDeck> resumed_;
     QTimer timer_;
 };
 
@@ -75,8 +78,24 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
         host.paginator, window);
     Q_UNUSED(holder);
 
-    host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings](QWidget* parent) -> shell::Overlay* {
-        return new SlideshowOverlay(&host.state, &host.theme, settings, parent);
+    // A deck that came back by itself after a restart gives the wall back after kResumedGiveBackMs without a key or a click (UX-B4, ruling 819).
+    auto* resumedDeck = new ResumedDeck(host.clock, [&host] { host.state.slideshowClose(); }, window);
+    w.resumed = resumedDeck;
+    // From the first key or click (the deck's own filter), or when the deck is closed or another one opens, it is an ordinary deck. So is a slideshow command of a
+    // paired phone (ruling 822): PhoneRemote tells the overlay manager of exactly those (OverlayManager::noteActivity, ruling 146: only a slideshow command while the
+    // slideshow is on top, never a phone that merely connects or asks for status), and «next» on the last page counts like any other. A re-layout of the deck
+    // (text size, display mode) is no command and settles nothing.
+    QObject::connect(&host.overlays(), &shell::OverlayManager::activityNoted, resumedDeck, [resumedDeck] { resumedDeck->settle(); });
+    QObject::connect(&host.state, &appstate::AppState::changed, resumedDeck, [&host, resumedDeck](int topic, qint64) {
+        if (topic != static_cast<int>(appstate::Topic::Slideshow) || !resumedDeck->pending()) return;
+        const slideshow::SlideshowSnapshot& s = host.state.slideshow().snapshot();
+        if (!s.active || s.deck.id != resumedDeck->deckId()) resumedDeck->settle();
+    });
+
+    host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings, resumedDeck](QWidget* parent) -> shell::Overlay* {
+        auto* overlay = new SlideshowOverlay(&host.state, &host.theme, settings, parent);
+        overlay->setResumedDeck(resumedDeck);
+        return overlay;
     });
 
     host.addHelpSource({strings::helpTitle(), [] { return &SlideshowOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kSlideshow)});
@@ -88,7 +107,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
         else host.overlays().forceClose(id);
     });
 
-    new SessionRecorder(host, window);
+    new SessionRecorder(host, resumedDeck, window);
 
     // The library feature (registered before this one: directory order) owns the prefs file and the deck library. Without it the slideshow
     // still works: the font scale simply is not remembered and there is no crash-resume.
@@ -98,7 +117,7 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
             if (!st.ok()) host.errors().show(st.error(), host.config.config().supportContact);
         });
         auto resumed = std::make_shared<bool>(false);
-        auto onLoaded = [&host, settings, lib, resumed] {
+        auto onLoaded = [&host, settings, lib, resumed, resumedDeck] {
             if (settings->adoptFontScale(lib->savedFontScale()) && host.state.slideshow().active()) host.state.repaginateSlideshow();
             if (*resumed) return;
             *resumed = true;
@@ -110,8 +129,17 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
                 host.logger.info(QStringLiteral("session"), QStringLiteral("no resume (reason %1)").arg(static_cast<int>(d.skip)));
                 return;
             }
-            if (!lib->openById(d.point->deckId, d.point->page))
+            // The wall's line is what the room must see first: with a time warning to show at this start the deck stays closed. The place is kept in the file.
+            // No time source at all is the wall's own «no clock to trust» line (FeatureHost::timeTrust() says Trusted then, as there is nothing to compare with): a warning here.
+            if (!host.timeSource() || host.timeTrust() != time::TimeTrust::Trusted) {
+                host.logger.info(QStringLiteral("session"), QStringLiteral("no resume (the wall has a time warning to show)"));
+                return;
+            }
+            resumedDeck->begin(d.point->deckId);   // before the open: the screen made by it already knows it is a resumed one
+            if (!lib->openById(d.point->deckId, d.point->page)) {
+                resumedDeck->settle();
                 host.logger.warning(QStringLiteral("session"), QStringLiteral("resume of %1 failed").arg(d.point->deckId));
+            }
         };
         QObject::connect(lib, &library::LibraryService::loaded, window, onLoaded);
         if (lib->isLoaded()) onLoaded();

@@ -72,6 +72,7 @@ void AppRuntime::start() {
     }
 
     window_ = std::make_unique<MainWindow>(&theme_, secrets_.get());
+    window_->setQuitSupportContactSource([this] { return config_->config().supportContact; });
     host_ = std::make_unique<FeatureHost>(clock_, *osClock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
     state_->setTimeUnsetCheck([this] { return host_ && host_->timeTrust() == time::TimeTrust::Unset; });
 

@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "errors/catalogue.h"
+#include "shell/error_presenter.h"
 #include "shell/paint_util.h"
 #include "shell/secrets_status.h"
 #include "shell/strings_ar.h"
@@ -42,7 +42,7 @@ void QuitDialog::refreshMode() {
             mode_ = Mode::Unavailable;
             // the reason comes from queries that cannot reach a PIN check: authorize(QString()) here could count an empty PIN as a wrong
             // attempt when the store became readable in between (FIX-QUEUE 4)
-            message_ = secretsUnavailableMessage(secrets_);
+            message_ = secretsUnavailableMessage(secrets_, supportContact_);
             break;
         }
     }
@@ -50,6 +50,12 @@ void QuitDialog::refreshMode() {
     stopSelected_ = false;
     helpSelected_ = false;
     helpWaits_ = false;
+    update();
+}
+
+void QuitDialog::setSupportContact(const QString& supportContact) {
+    supportContact_ = supportContact;
+    if (mode_ == Mode::Unavailable) message_ = secretsUnavailableMessage(secrets_, supportContact_);
     update();
 }
 
@@ -106,7 +112,8 @@ void QuitDialog::applyResult(const security::PinResult& r) {
     pad_->clear();
     switch (r.outcome) {
         case security::PinOutcome::Wrong:
-            if (r.attemptsLeft > 0) message_ = errors::describe(r.code).title + QStringLiteral(" — ") + strings::wrongPinAttemptsLeft(r.attemptsLeft);
+            // the title with the attempts left, then the hint (UX-D1); the support lines give way under a keypad, as at the gate (see messageForPinResult)
+            if (r.attemptsLeft > 0) message_ = ErrorPresenter::panelText(r.code, ErrorPresenter::Help::OnTheSpot, supportContact_, strings::wrongPinAttemptsLeft(r.attemptsLeft));
             else message_ = strings::lockedForMinutes(std::max<int>(1, static_cast<int>(std::ceil(r.retryAfterMs / 60000.0))));
             break;
         case security::PinOutcome::Locked:
@@ -119,8 +126,12 @@ void QuitDialog::applyResult(const security::PinResult& r) {
         case security::PinOutcome::BadFormat:
         case security::PinOutcome::NotSet:
         default: {
-            const errors::ErrorInfo info = errors::describe(r.code);
-            message_ = info.title;
+            // a PIN of the wrong shape or none to remove is mended at the keypad: title and hint; a store that cannot answer sends to the support: title, hint,
+            // support code and whom to call (UX-D1; ruling 651)
+            const bool mend = r.outcome == security::PinOutcome::BadFormat || r.outcome == security::PinOutcome::NotSet;
+            message_ = r.outcome == security::PinOutcome::Unavailable
+                           ? secretsUnavailableMessage(secrets_, supportContact_)
+                           : ErrorPresenter::panelText(r.code, mend ? ErrorPresenter::Help::OnTheSpot : ErrorPresenter::Help::CallSupport, supportContact_);
             break;
         }
     }
@@ -194,6 +205,28 @@ bool QuitDialog::handleKey(QKeyEvent* e) {
 }
 
 QuitDialog::Layout QuitDialog::computeLayout() const {
+    // UX-D1, ruling 814: the message holds the title (with the attempts left) AND the hint of an error, so it can be several lines. The card stays whole in the window
+    // and the keys never get smaller than in the idle dialog. What gives way, in order: the line «٤ إلى ٨ أرقام», the prompt, then the hint of the error; the title with
+    // the attempts left stays. Where no keypad is shown the message is whole and only the first two give way. Same order as settings::PinEntryPanel.
+    const bool pin = mode_ == Mode::Pin;
+    Shown idle;
+    idle.idle = true;
+    const int idlePad = pin ? layoutWith(idle).pad.height() : 0;
+    auto fits = [&](const Layout& l) { return l.card.height() <= height() && (!pin || l.pad.height() >= idlePad); };
+    Shown s;
+    Layout l = layoutWith(s);
+    if (fits(l)) return l;
+    s.digitsLine = false;
+    l = layoutWith(s);
+    if (fits(l)) return l;
+    s.body = false;
+    l = layoutWith(s);
+    if (fits(l) || !pin) return l;
+    s.messageHint = false;
+    return layoutWith(s);
+}
+
+QuitDialog::Layout QuitDialog::layoutWith(const Shown& shown) const {
     const theme::Metrics m = theme_->metrics(size());
     Layout l;
     const int pad = static_cast<int>(m.px(theme::space::k6));
@@ -204,7 +237,7 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
     int y = pad;
     const bool pin = mode_ == Mode::Pin;
     const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
-    const QString body = mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
+    const QString body = !shown.body ? QString() : mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
     auto place = [&](QRect* r, const QString& s, double design, QColor c) {
         const int h = static_cast<int>(measureTextBlock(s, st(design, c), inner));
         *r = QRect(pad, y, inner, h);
@@ -212,15 +245,16 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
     };
     place(&l.title, title, theme::type::kTitle, pal.textPrimary);
     place(&l.body, body, theme::type::kBody, pal.textSecondary);
-    place(&l.hint, pin ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
-    place(&l.message, message_, theme::type::kSmall, pal.dangerText);
+    place(&l.hint, pin && shown.digitsLine ? strings::quitPinHint() : QString(), theme::type::kSmall, pal.textMuted);
+    l.messageText = shown.idle ? QString() : shown.messageHint ? message_ : message_.section(QLatin1Char('\n'), 0, 0);
+    place(&l.message, l.messageText, theme::type::kSmall, pal.dangerText);
     y += pad / 2;
     const int bh = static_cast<int>(m.px(110));
     if (pin) {
         // the keypad takes what is left of the window, never more than its design size (a 720 p window still shows the buttons)
         const int fixedBelow = pad / 2 + bh + pad;
         const int room = height() - 2 * (pad / 2) - y - fixedBelow - pad / 2;
-        const int ph = std::max(static_cast<int>(m.px(240)), std::min(static_cast<int>(m.px(640)), room));
+        const int ph = std::max(static_cast<int>(m.px(kPadFloor)), std::min(static_cast<int>(m.px(640)), room));
         const int pw = ph * 520 / 640;
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
@@ -265,9 +299,9 @@ void QuitDialog::paintEvent(QPaintEvent*) {
     const QString title = mode_ == Mode::Pin ? strings::quitPinTitle() : strings::quitConfirmTitle();
     const QString body = mode_ == Mode::Pin ? strings::quitPinText() : mode_ == Mode::Confirm ? strings::quitConfirmText() : QString();
     drawTextBlock(&p, title, st(theme::type::kTitle, pal.textPrimary), QRectF(l.title).translated(o));
-    drawTextBlock(&p, body, st(theme::type::kBody, pal.textSecondary), QRectF(l.body).translated(o));
-    if (mode_ == Mode::Pin) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
-    drawTextBlock(&p, message_, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
+    if (!l.body.isEmpty()) drawTextBlock(&p, body, st(theme::type::kBody, pal.textSecondary), QRectF(l.body).translated(o));
+    if (!l.hint.isEmpty()) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
+    drawTextBlock(&p, l.messageText, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
 
     auto button = [&](const QRect& r, const QString& label, bool primary, bool selected, double design = theme::type::kBody) {
         const QRect rr = r.translated(o);

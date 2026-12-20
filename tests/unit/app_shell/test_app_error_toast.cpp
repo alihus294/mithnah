@@ -14,6 +14,7 @@
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "shell/error_presenter.h"
+#include "storage/file_ops.h"
 #include "shell/strings_ar.h"
 #include "shell/toast_host.h"
 #include "text/arabic_digits.h"
@@ -160,6 +161,11 @@ private slots:
         }
         for (const QString& c : {QString(), contact}) {
             for (const errors::Entry& e : errors::allEntries()) {
+                if (e.code == storage::kErrTransient) {   // it mends itself: no support lines, in the toast as in the panels (one rule, ErrorPresenter::supportFooter)
+                    QVERIFY(ErrorPresenter::specFor(e.code, -1, c).footer.isEmpty());
+                    QVERIFY(!ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, c).contains(strings::supportCodeLabel()));
+                    continue;
+                }
                 const QStringList lines = ErrorPresenter::specFor(e.code, -1, c).footer.split(QLatin1Char('\n'));
                 QVERIFY2(lines[0].contains(strings::supportCodeLabel()), e.code.c_str());
                 if (c.isEmpty() && e.needsNoAction) {   // ruling 753: «call» does not stand under «nothing to do»
@@ -199,6 +205,43 @@ private slots:
                 host.dismissCurrent();
             }
         }
+    }
+
+    /// UX-D1: an error inside a panel says the catalogue's title, then its hint, then (only where the person cannot mend it) the toast's own footer: the support
+    /// code and whom to call, which are one function with the toast's, so that the two cannot drift.
+    void aPanelSaysTheTitleThenTheHintAndTheFooterOnlyWhereHelpIsCalled() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        for (const errors::Entry& e : errors::allEntries()) {
+            const QString what = QString::fromStdString(e.code);
+            const QString mend = ErrorPresenter::panelText(e.code, ErrorPresenter::Help::OnTheSpot, contact);
+            QCOMPARE(mend, e.title + QLatin1Char('\n') + e.hint);   // the hint is on the screen, whatever the entry, and nothing else
+            QVERIFY2(!e.hint.isEmpty(), qPrintable(what));
+            const QString call = ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, contact);
+            const QString footer = ErrorPresenter::specFor(e.code, -1, contact).footer;
+            QCOMPARE(footer.isEmpty(), e.code == storage::kErrTransient);   // the one entry that mends itself has none, in the toast as in the panel
+            QCOMPARE(call, footer.isEmpty() ? mend : mend + QLatin1Char('\n') + footer);   // the very footer the toast ends with
+            QCOMPARE(ErrorPresenter::supportFooter(e.code, contact), ErrorPresenter::specFor(e.code, -1, contact).footer);
+            QCOMPARE(ErrorPresenter::supportFooter(e.code, QString()), ErrorPresenter::specFor(e.code, -1, QString()).footer);
+            const bool calls = e.code != storage::kErrTransient;
+            QVERIFY2(call.contains(strings::supportCodeLabel()) == calls && call.contains(strings::supportContactLine(contact)) == calls, qPrintable(what));
+        }
+        // a clause after the title (the attempts left) goes before the hint, joined by the dash of the other screens
+        const QString left = ErrorPresenter::panelText("security.pin_wrong", ErrorPresenter::Help::OnTheSpot, QString(), strings::wrongPinAttemptsLeft(3));
+        const errors::ErrorInfo wrong = errors::describe("security.pin_wrong");
+        QCOMPARE(left, wrong.title + QStringLiteral(" — ") + strings::wrongPinAttemptsLeft(3) + QLatin1Char('\n') + wrong.hint);
+        // the none-case of the contact, and the one case with no line at all (ruling 753): no «اتصل» under «لا تحتاج إلى فعل شيء»
+        QVERIFY(ErrorPresenter::contactLine(QString(), false) == strings::supportContactAskInstaller());
+        QVERIFY(ErrorPresenter::contactLine(QStringLiteral("  "), true).isEmpty());
+        QVERIFY(ErrorPresenter::contactLine(contact, true) == strings::supportContactLine(contact));
+        QVERIFY(!ErrorPresenter::panelText("update.bad_feed", ErrorPresenter::Help::CallSupport, QString()).contains(strings::supportContactAskInstaller()));
+        // an unknown code is the generic message, with its hint too
+        QCOMPARE(ErrorPresenter::panelText("nope.unknown", ErrorPresenter::Help::OnTheSpot, QString()), errors::describe("unknown").title + QLatin1Char('\n') + errors::describe("unknown").hint);
+    }
+
+    /// Every panel text, at its longest (title, hint, support code, whom to call), is drawn with glyphs the UI font has.
+    void thePanelTextsHaveTheirGlyphs() {
+        for (const errors::Entry& e : errors::allEntries())
+            QCOMPARE(text::layoutText(ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, QStringLiteral("0770123456")), text::uiStyle(30), 2000).stats().missing, 0);
     }
 
     /// The contact line is drawn with glyphs the UI font has (an arrow had none), in both variants.

@@ -481,8 +481,10 @@ void LibraryOverlay::toast(const QString& key, const QString& title) {
     ui_.toasts->post(s);
 }
 
+QString LibraryOverlay::supportContact() const { return ui_.config ? ui_.config->config().supportContact : QString(); }
+
 void LibraryOverlay::show(const common::Error& e) {
-    if (ui_.errors) ui_.errors->show(e, ui_.config ? ui_.config->config().supportContact : QString());
+    if (ui_.errors) ui_.errors->show(e, supportContact());
 }
 
 void LibraryOverlay::openRow(int d) {
@@ -528,6 +530,7 @@ void LibraryOverlay::addNew() {
                                            return common::Status::success();
                                        },
                                        parentWidget(), ui_.overlays);
+    ed->setSupportContact(supportContact());
     ui_.overlays->open(ed);
 }
 
@@ -543,6 +546,7 @@ void LibraryOverlay::editAt(int d) {
                                            return service_->updateCustom(tab, id, title, source, body);
                                        },
                                        parentWidget(), ui_.overlays);
+    ed->setSupportContact(supportContact());
     ui_.overlays->open(ed);
 }
 

@@ -30,16 +30,7 @@ constexpr double kClockDateSize = 34;
 constexpr double kClockCaptionSize = 28;
 constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 
-Str tabLabel(Tab t) {
-    switch (t) {
-        case Tab::Basics: return Str::TabBasics;
-        case Tab::Prayer: return Str::TabPrayer;
-        case Tab::Location: return Str::TabLocation;
-        case Tab::Time: return Str::TabTime;
-        case Tab::Advanced: return Str::TabAdvanced;
-    }
-    return Str::TabBasics;
-}
+Str tabLabel(Tab t) { return tabStr(t); }
 
 int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28); }
 
@@ -121,7 +112,7 @@ bool twoLine(const Row& r) { return r.kind == RowKind::Choice || r.kind == RowKi
 }  // namespace
 
 QString timeStillText(unsigned warnings) {
-    if (warnings & time::kTimeWarningBeforeBuild) return str(Str::TimeStillOld);
+    if (time::trustOf(warnings) == time::TimeTrust::Unset) return str(Str::TimeStillOld);   // the level is trustOf's (ruling 807); the zone bit below only chooses the words
     if (warnings & time::kTimeWarningOsOffsetDisagrees) return str(Str::TimeStillZone);
     return str(Str::TimeStillWarn);
 }
@@ -155,7 +146,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     panel_->setTexts(str(Str::GateTitle), str(Str::GateText), str(Str::GateHint));
     connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
     connect(panel_, &PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
-    connect(panel_, &PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
+    connect(panel_, &PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry(host_.config.config().supportContact)); });
     panel_->setHelpOffer([] { return true; });   // the gate always asks for the PIN that exists (UX-D10)
     connect(panel_, &PinEntryPanel::helpRequested, this, [this] { host_.overlays().open(QString::fromLatin1(shell::ids::kPinHelp)); });
 
@@ -186,7 +177,7 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     // falls on the tab as well, so its dismissal holds the buttons back too.
     connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { startTimeGuard(); });
 
-    applyGate(gate_.probe());
+    applyGate(gate_.probe(host_.config.config().supportContact));
 }
 
 void SettingsOverlay::startTimeGuard() {
@@ -244,7 +235,7 @@ void SettingsOverlay::submitGatePin(const QString& pin) {
         if (!self) return;
         self->panel_->setChecking(false);
         self->applyGate(s);
-    });
+    }, host_.config.config().supportContact);
 }
 
 // ---- rows and focus --------------------------------------------------------------------------------------------------------------
@@ -580,16 +571,26 @@ void SettingsOverlay::postInfo(const QString& key, const QString& title) {
     host_.toasts().post(t);
 }
 
-void SettingsOverlay::present(const common::Error& e) {
+shell::ToastSpec SettingsOverlay::errorToast(const common::Error& e, const QString& supportContact) {
     struct Local {
         const char* code;
         Str text;
+        Str hint;    ///< Str::kCount: the title says how to mend it already
+        bool call;   ///< the person cannot mend it: the line that says whom to call follows
     };
     static const Local local[] = {
-        {codes::kLocked, Str::ErrLocked},        {codes::kFile, Str::ErrFile},           {codes::kImportInvalid, Str::ImportInvalid},
-        {codes::kImportNewer, Str::ImportNewer}, {codes::kImportOld, Str::ImportOld},   {codes::kImportTooBig, Str::ImportTooBig},
-        {codes::kLogoNotPng, Str::LogoNotPng},   {codes::kLogoTooBig, Str::LogoTooBig}, {codes::kUnknownRow, Str::ErrSave},
-        {codes::kClockUnavailable, Str::ErrClock}, {codes::kImportNoTables, Str::ImportNoTables}, {codes::kImportMarker, Str::ImportWriteFirst},
+        {codes::kLocked, Str::ErrLocked, Str::ErrLockedHint, true},
+        {codes::kFile, Str::ErrFile, Str::ErrFileHint, true},
+        {codes::kImportInvalid, Str::ImportInvalid, Str::ImportInvalidHint, false},
+        {codes::kImportNewer, Str::ImportNewer, Str::ImportNewerHint, true},   // the installer of the newer version comes from the support
+        {codes::kImportOld, Str::ImportOld, Str::ImportOldHint, false},
+        {codes::kImportTooBig, Str::ImportTooBig, Str::ImportTooBigHint, false},
+        {codes::kLogoNotPng, Str::LogoNotPng, Str::LogoNotPngHint, false},
+        {codes::kLogoTooBig, Str::LogoTooBig, Str::kCount, false},   // «اختر صورة أصغر»: the title is the instruction (ruling 535)
+        {codes::kUnknownRow, Str::ErrSave, Str::ErrSaveHint, true},
+        {codes::kClockUnavailable, Str::ErrClock, Str::ErrClockHint, true},
+        {codes::kImportNoTables, Str::ImportNoTables, Str::ImportNoTablesHint, true},
+        {codes::kImportMarker, Str::ImportWriteFirst, Str::ImportWriteFirstHint, true},
     };
     for (const Local& l : local) {
         if (e.code == l.code) {
@@ -597,13 +598,17 @@ void SettingsOverlay::present(const common::Error& e) {
             t.key = QString::fromStdString(e.code);
             t.kind = shell::ToastSpec::Kind::Error;
             t.title = str(l.text);
-            t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, QString(), QString());   // D2: long enough to read
-            host_.toasts().post(t);
-            return;
+            if (l.hint != Str::kCount) t.hint = str(l.hint);
+            // these have no support number of their own: only the line that says whom to call, the same one the catalogue's toasts end with (ruling 535)
+            if (l.call) t.footer = shell::ErrorPresenter::contactLine(supportContact, false);
+            t.durationMs = shell::ErrorPresenter::readingTimeMs(t.title, t.hint, t.footer);   // D2: long enough to read
+            return t;
         }
     }
-    host_.errors().show(e, host_.config.config().supportContact);
+    return shell::ErrorPresenter::specFor(e.code, -1, supportContact);
 }
+
+void SettingsOverlay::present(const common::Error& e) { host_.toasts().post(errorToast(e, host_.config.config().supportContact)); }
 
 void SettingsOverlay::report(const common::Status& status, const QString& okMessage) {
     if (!status.ok()) {
@@ -795,7 +800,7 @@ void SettingsOverlay::openImamList() {
 }
 
 void SettingsOverlay::openPinFlow(PinFlow::Kind kind) {
-    auto* d = new PinFlowDialog(&host_.secrets, &host_.theme, kind, nullptr);
+    auto* d = new PinFlowDialog(&host_.secrets, &host_.theme, kind, nullptr, host_.config.config().supportContact);
     d->onFinished = [this](PinFlow::Stage st, const QString& text) {
         if (st == PinFlow::Stage::Done) postInfo(QStringLiteral("settings.pin"), text);
         update();
@@ -905,6 +910,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
+        model_.noteCheckAsked();
         hub_->update()->checkNow();
         update();
     } else if (rowId == QLatin1String("update.install")) {

@@ -72,8 +72,20 @@ public:
     QPushButton* saveButton() const { return saveBtn_; }
     /// Validates and calls the save function; true when it saved (the overlay then asks to close).
     bool submit();
-    /// The line under the body: the live counter text, or the reason the item cannot be saved yet.
+    /// The line under the body: the live counter text, or the reason the item cannot be saved yet. An error comes with its hint on the next paragraph (UX-D1).
     QString statusLine() const;
+    /// What the card shows of the status line: all of it where the window has the room, else from the end first (the support lines, then the hint) down to
+    /// the title, which always stays (ruling 814's manner). The body field keeps its floor.
+    QString shownStatus() const { return shownStatus_.isNull() ? statusLine() : shownStatus_; }
+    /// The status line is an error with its hint (more than one line, in the whole width; the note «لم يُحفظ بعد» gives way).
+    bool statusHasHint() const;
+    /// The support contact a save error that is not the person's to mend says to call (UX-D1; empty: none registered). The owner reads it as it opens the dialog.
+    void setSupportContact(const QString& supportContact);
+    QString supportContact() const { return supportContact_; }
+    /// The parts of the card in this widget's coordinates (tests: each stays whole inside the window, the field above the status line and the status above the buttons).
+    QRect cardRect() const { return card_; }
+    QRect statusRect() const { return counter_; }
+    QRect saveRect() const { return saveBtn_->geometry(); }
     bool canSave() const;
     /// True while a field holds text that differs from what the item had when the editor opened (an empty new item has none). Ruling 146.
     bool hasUnsavedText() const;
@@ -88,6 +100,7 @@ protected:
 
 private:
     void relayout();
+    QString shownStatus_;   ///< what relayout() settled on (null: not laid out yet)
     void refresh();
     void style();
 
@@ -103,6 +116,7 @@ private:
     QPushButton* cancelBtn_;
     bool closeAnyway_ = false;   ///< saved, or the text was given up: closing does not ask
     QString error_;
+    QString supportContact_;
     QString initialTitle_, initialSource_, initialBody_;   ///< what the fields held when the editor opened
     QRect titleLabel_, sourceLabel_, bodyLabel_, counter_, unsaved_, heading_, card_;
 };

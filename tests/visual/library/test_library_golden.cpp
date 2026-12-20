@@ -167,6 +167,27 @@ private slots:
         ed->bodyEdit()->setPlainText(QStringLiteral("اللهم صل على محمد وآل محمد\nوعجل فرجهم"));
         check(QStringLiteral("editor-1280x720"), ed);
     }
+    // UX-D1: the editor with a body over the limit: the counter, then the hint under it, at the three window sizes (the card grows by the second line).
+    void editorOverLimit() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            f.rt.reset();
+            QDir(f.dir.path()).removeRecursively();
+            QDir().mkpath(f.dir.path());
+            QDir(contentDir.path()).removeRecursively();
+            QDir().mkpath(contentDir.path());
+            start();
+            f.win().resize(size);
+            f.key(Qt::Key_F4);
+            f.key(Qt::Key_N, Qt::ControlModifier);
+            auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+            QVERIFY(ed);
+            ed->titleEdit()->setText(QStringLiteral("دعائي الخاص"));
+            ed->sourceEdit()->setText(QStringLiteral("من كتابي"));
+            ed->bodyEdit()->setPlainText(QString(content::kBodyMax + 1, QChar(0x0627)));
+            QVERIFY(ed->statusHasHint());
+            check(QStringLiteral("editor-over-limit-%1x%2").arg(size.width()).arg(size.height()), ed, size);
+        }
+    }
     void confirm() {
         start();
         QVERIFY(g_wiring.service->addCustom(0, QStringLiteral("دعائي الخاص"), QString(), QStringLiteral("نص")).ok());

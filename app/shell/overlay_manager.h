@@ -89,6 +89,8 @@ signals:
     void closed(const QString& id);
     /// An overlay was closed because nobody touched the screen (after closed()).
     void idleClosed(const QString& id);
+    /// noteActivity() was called: somebody drove the open slideshow or tracker from a phone (a source that is no input event of the wall; UX-B4, ruling 822).
+    void activityNoted();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

@@ -60,6 +60,9 @@ public:
     bool applyFocused() const { return applyFocused_; }
     /// Called with the result of apply() (the feature shows the error or the success toast).
     std::function<void(const common::Status&)> onApplied;
+    /// Called when the backend says the proposal is gone before the operator answered (UX-D15: the panel used to close without a word). `expired` is true when
+    /// the seconds were about to run out at the last read (the 60 s lapsed), false when it vanished otherwise (taken back, answered elsewhere). Not called after an answer.
+    std::function<void(bool ackOnly, bool expired)> onLapsed;
 
     bool isModal() const override { return true; }
     const shell::KeyMap* keyMap() const override { return &keys_; }
@@ -80,6 +83,7 @@ private:
     };
     Layout computeLayout() const;
     void gone();
+    bool declining_ = false;   ///< «لا» or Esc was pressed: the panel is on its way out
     bool applyGuarded() const;     // «نعم» is ignored: the content is newer than kClickGuardMs
     bool declineGuarded() const;   // «لا» is ignored: a replacement is newer than kClickGuardMs
 

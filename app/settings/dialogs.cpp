@@ -389,8 +389,8 @@ void TextDialog::mousePressEvent(QMouseEvent* e) {
 
 // ---- PinFlowDialog ---------------------------------------------------------------------------------------------------------------
 
-PinFlowDialog::PinFlowDialog(security::SecretsStore* secrets, theme::ThemeController* theme, PinFlow::Kind kind, QWidget* parent)
-    : shell::Overlay(dialog_ids::kPin, shell::level::kModal, parent), secrets_(secrets), flow_(secrets, kind), panel_(new PinEntryPanel(theme, this)) {
+PinFlowDialog::PinFlowDialog(security::SecretsStore* secrets, theme::ThemeController* theme, PinFlow::Kind kind, QWidget* parent, const QString& supportContact)
+    : shell::Overlay(dialog_ids::kPin, shell::level::kModal, parent), secrets_(secrets), flow_(secrets, kind, supportContact), panel_(new PinEntryPanel(theme, this)) {
     connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submit(pin); });
     connect(panel_, &PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
     connect(panel_, &PinEntryPanel::retryRequested, this, [this] { emit closeRequested(); });

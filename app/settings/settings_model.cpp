@@ -22,6 +22,7 @@
 #include "library/content_paths.h"
 #include "library/library_service.h"
 #include "settings/restore_marker.h"
+#include "shell/error_presenter.h"
 #include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
@@ -240,6 +241,19 @@ std::vector<SettingDef> buildDefinitions() {
 common::Status fail(const char* code, const char* what) { return common::Status::failure(code, what); }
 
 }  // namespace
+
+Str tabStr(Tab tab) {
+    switch (tab) {
+        case Tab::Basics: return Str::TabBasics;
+        case Tab::Prayer: return Str::TabPrayer;
+        case Tab::Location: return Str::TabLocation;
+        case Tab::Time: return Str::TabTime;
+        case Tab::Advanced: return Str::TabAdvanced;
+    }
+    return Str::TabBasics;
+}
+
+QString undoRowHint() { return str(Str::UndoToastHint).arg(str(Str::UndoLast), str(tabStr(kUndoRowTab))); }
 
 QString methodNameAr(const QString& id) {
     for (const MethodName& m : kMethods)
@@ -799,6 +813,7 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     const QString asked = us.wait == W::AfterPrayer ? str(Str::UpdWaitPrayer) : us.wait == W::CloseSettings ? str(Str::UpdWaitSettings) : QString();
     // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
     const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
+    if (us.phase == P::UpToDate || us.phase == P::Downloading || us.phase == P::Ready) checkAsked_ = false;   // the asked check has been answered with something other than a failure
     switch (us.phase) {
         case P::Disabled: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDisabled)); break;
         case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdIdle) : failedHere); break;
@@ -811,10 +826,23 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             info(QStringLiteral("update.status"), QString(), QString(),
                  str(!asked.isEmpty() ? Str::UpdReadyAsked : !held.isEmpty() ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
             break;
-        case P::Failed:
+        case P::Failed: {
+            // UX-D1: the title AND the hint of the reason, then what the toast ends with: the support code and whom to call (rulings 651, 753).
+            if (us.errorCode.empty()) {
+                info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdFailed));
+                break;
+            }
+            // UX-D14: no internet while the wall looks by itself is not a fault: it works as it is and will look again. A check the person asked for answers in full.
+            if (us.errorCode == "update.transport" && c.updateAuto && !checkAsked_) {
+                info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdOffline));
+                break;
+            }
             info(QStringLiteral("update.status"), QString(), QString(),
-                 us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
+                 str(Str::UpdFailed) + QStringLiteral(" — ") +
+                     shell::ErrorPresenter::panelText(us.errorCode, shell::ErrorPresenter::Help::CallSupport,
+                                                      env_.config ? env_.config->config().supportContact : QString()));
             break;
+        }
     }
     // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
