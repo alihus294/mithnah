@@ -47,14 +47,20 @@ def build(app_dir, version, out, key, base_dir=None, base_version=None):
     why = mup.limit_violation("manifest_bytes", len(manifest_bytes))
     if why:
         mup.fail(why)
-    entries = [(mup.MANIFEST_ENTRY, manifest_bytes)]
-    if key:
-        entries.append((mup.SIGNATURE_ENTRY, ed25519.sign(mup.read_seed(key), manifest_bytes)))
-    mup.write_zip(out, entries + payload)
-    why = mup.package_violation(out)
-    if why:
+    seed = mup.read_seed(key) if key else None  # a bad key file stops here, before anything is written
+    # Written UNSIGNED first, then through the signing gate like every other package (sign.py does the same): the signature goes in only
+    # after set_signature() has looked at the whole package, and a refusal leaves no package at all.
+    mup.write_zip(out, [(mup.MANIFEST_ENTRY, manifest_bytes)] + payload)
+    try:
+        if seed is not None:
+            mup.set_signature(out, seed)
+        else:
+            why = mup.unsigned_violation(out)
+            if why:
+                raise ValueError(why)
+    except ValueError as e:
         os.remove(out)
-        mup.fail(why)
+        mup.fail(str(e))
     changed = len(payload)
     print("wrote %s (%s, %d files, %d in package, %s)" % (out, manifest["kind"], len(files), changed, "signed" if key else "UNSIGNED"))
 
@@ -66,6 +72,9 @@ def latest(args):
     def add(path, url, kind):
         nonlocal version
         _, m = mup.manifest_of(path)
+        why = mup.manifest_header_violation(m)
+        if why:
+            raise mup.PackageError("%s: %s" % (path, why))
         if m.get("kind") != kind:
             mup.fail("%s is a %s package, expected %s" % (path, m.get("kind"), kind))
         if version is None:
@@ -129,12 +138,16 @@ def main(argv=None):
     lt.add_argument("--out", required=True)
     lt.add_argument("--key")
     args = ap.parse_args(argv)
-    if args.cmd == "full":
-        build(args.app_dir, args.version, args.out, args.key)
-    elif args.cmd == "delta":
-        build(args.app_dir, args.version, args.out, args.key, args.base_dir, args.base_version)
-    else:
-        latest(args)
+    try:
+        if args.cmd == "full":
+            build(args.app_dir, args.version, args.out, args.key)
+        elif args.cmd == "delta":
+            build(args.app_dir, args.version, args.out, args.key, args.base_dir, args.base_version)
+        else:
+            latest(args)
+    except mup.PackageError as e:  # a package that is cut or has a malformed manifest: said, not a traceback, and nothing written (`latest` writes last)
+        print("INVALID: %s" % e)
+        return 1
     return 0
 
 

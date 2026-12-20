@@ -63,6 +63,27 @@ Windows compares names without case, so these hold for the paths of one package 
 case of a letter outside ASCII are refused by the app and accepted by the launcher; their rows carry `"launcher":"accept"`. No package reaches the difference: the
 app judges it first, and B2 keeps such a name out of everything the builder accepts.
 
+## The manifest header and its keys
+
+Before the paths, the app refuses a manifest whose header is wrong (`parseManifest`, `core/update/manifest.cpp`). The builder's signing gate (`manifest_violation` in
+`tools/update/mup.py`, used by `sign.py` before it signs and with `--verify`, by `mkupdate.py` and by `mup_tool.py check` and `rules`) refuses the same, so that nothing is signed or
+published that every wall refuses. The launcher has no part in it (it reads the tree the app staged).
+
+| Rule | The app refuses | Line of `manifest.cpp` |
+|---|---|---|
+| H1 | a manifest that is not a JSON object, or has a key other than `format product version kind baseVersion files` | 64, 66 |
+| H2 | `format` that is not the number 1 | 67 |
+| H3 | `product` that is not the string `mithnah` | 70 |
+| H4 | `version` that is not `N.N.N` (digits only, at most 9 each: `01.0`, `1.0`, `1.0.0.0`, a number are refused) | 74, `core/src/version.cpp:31` |
+| H5 | `kind` that is not `full` or `delta`; a full package with `baseVersion`; a delta without a valid `baseVersion`, or one that is not older than `version` | 79-89 |
+| H6 | `files` that is not an array, or is empty | 93, 95 |
+| H7 | a file entry that is not an object, has a key other than `path size sha512 source`, or a `path` that is not a string | 101-104 |
+| H8 | a `size` that is not a whole number from 0 to 256 MiB (the builder takes integers only); a `sha512` that is not 128 lowercase hex digits | 112, 117 |
+| H9 | a `source` other than `package` or `base`; `base` in a full package | 121-127 |
+
+`tests/unit/update/test_update_tools.py` (`test_manifest_header`) holds one vector for each refusal and one for each valid variant that the app takes, and checks that the
+line it names says the same. The builder also refuses `NaN`, `Infinity` and a key that occurs twice in the manifest, which Python would read and Qt would not.
+
 ## Limits
 
 | Id | Limit | App | Launcher | Builder (`tools/update/mup.py`) |

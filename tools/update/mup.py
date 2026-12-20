@@ -10,6 +10,8 @@ import os
 import re
 import sys
 import zipfile
+import struct
+import zlib
 
 import ed25519
 
@@ -19,12 +21,18 @@ PAYLOAD_PREFIX = "files/"
 PRODUCT = "mithnah"
 FIXED_DATE = (1980, 1, 1, 0, 0, 0)
 
+struct_error = struct.error
 _VERSION_RE = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
 
 
 def fail(msg):
     sys.stderr.write("error: %s\n" % msg)
     sys.exit(2)
+
+
+class PackageError(ValueError):
+    """A package or manifest that cannot even be read (a cut zip, a manifest that is not JSON): the tools print `INVALID: <why>` and exit 1, never a
+    traceback. A ValueError, so what already catches the signing gate's refusals (sign.py) catches this too."""
 
 
 def parse_version(text):
@@ -193,24 +201,125 @@ def tree_violation(sizes):
     return limit_violation("tree_bytes", sum(size for _, size in sizes)) or tree_conflict([path for path, _ in sizes])
 
 
+# The header and the keys of a manifest, as the device reads them: core/update/manifest.cpp, parseManifest(). The line numbers are of that file;
+# tests/unit/update/test_update_tools.py (test_manifest_header) has one vector per refusal and names the same lines.
+_MANIFEST_KEYS = ("format", "product", "version", "kind", "baseVersion", "files")  # manifest.cpp:66 onlyKeys(o, ...)
+_FILE_KEYS = ("path", "size", "sha512", "source")                                  # manifest.cpp:103 onlyKeys(f, ...)
+MANIFEST_FORMAT = 1                                                                # manifest.h kManifestFormat
+_SHA512_RE = re.compile(r"[0-9a-f]{128}")                                          # manifest.cpp:38-47 hexDigest: 128 lowercase hex digits
+
+
+def _is_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)  # QJsonValue::isDouble(): a JSON number, never true or false
+
+
+def _is_version(x):
+    return isinstance(x, str) and _VERSION_RE.fullmatch(x) is not None  # manifest.cpp:31-37 versionField -> mithnah::parseVersion (core/src/version.cpp:31)
+
+
+def manifest_header_violation(manifest):
+    """Why the device refuses the header of this manifest (everything but the paths and limits of the files), or None. Mirror of manifest.cpp
+    parseManifest(), line by line; being stricter is fine here, looser is not."""
+    if not isinstance(manifest, dict):
+        return "manifest is not a JSON object"                                     # :64
+    if any(k not in _MANIFEST_KEYS for k in manifest):
+        return "unknown manifest key"                                              # :66
+    fmt = manifest.get("format")
+    if not _is_number(fmt) or fmt != MANIFEST_FORMAT:
+        return "unsupported manifest format"                                       # :67-68
+    if not isinstance(manifest.get("product"), str) or manifest["product"] != PRODUCT:
+        return "manifest product is not mithnah"                                   # :70-71
+    if not _is_version(manifest.get("version")):
+        return "bad version"                                                       # :74-75
+    kind = manifest.get("kind")
+    if kind == "full":                                                             # :79
+        if "baseVersion" in manifest:
+            return "full package has baseVersion"                                  # :81
+    elif kind == "delta":                                                          # :82
+        if not _is_version(manifest.get("baseVersion")):
+            return "delta package without a valid baseVersion"                     # :84-85
+        if parse_version(manifest["baseVersion"]) >= parse_version(manifest["version"]):
+            return "delta baseVersion is not older than version"                   # :86
+    else:
+        return "bad kind"                                                          # :89
+    if not isinstance(manifest.get("files"), list):
+        return "files is not an array"                                             # :93
+    return None
+
+
+def manifest_file_violation(f, kind):
+    """Why the device refuses this entry of "files" (its keys and values; the path and the sizes as a whole are tree_violation()), or None. manifest.cpp:101-127."""
+    if not isinstance(f, dict):
+        return "file entry is not an object"                                       # :101
+    if any(k not in _FILE_KEYS for k in f):
+        return "unknown file key"                                                  # :103
+    if not isinstance(f.get("path"), str):
+        return "path is not a string"                                              # :104
+    name = ascii(f["path"])
+    size = f.get("size")
+    if type(size) is not int or size < 0 or size > MAX_FILE_BYTES:                 # :112-113 sizeField :49-53 (a whole JSON number; the builder takes integers only)
+        return "bad size for %s" % name
+    if not isinstance(f.get("sha512"), str) or not _SHA512_RE.fullmatch(f["sha512"]):
+        return "bad sha512 for %s" % name                                          # :117-118
+    if f.get("source") == "base":
+        if kind == "full":
+            return "full package names a base file"                                # :124
+    elif f.get("source") != "package":
+        return "bad source for %s" % name                                          # :121-127
+    return None
+
+
 def manifest_violation(manifest):
-    """tree_violation() of a parsed manifest: for verify_package() and tools/ci/mup_tool.py."""
-    files = manifest.get("files") if isinstance(manifest, dict) else None
-    if not isinstance(files, list):
-        return "the manifest has no list of files"
+    """Why the device would refuse this parsed manifest, or None: the header and the keys of manifest.cpp, then tree_violation() for the paths and the
+    limits. For verify_package(), set_signature() and tools/ci/mup_tool.py: nothing is signed or published that a wall refuses."""
+    why = manifest_header_violation(manifest)
+    if why:
+        return why
+    files = manifest["files"]
+    if not files:
+        return "no files"                                                          # :95
     for f in files:
-        if not isinstance(f, dict) or not isinstance(f.get("path"), str) or type(f.get("size")) is not int:
-            return "a file of the manifest has no path or no whole size"
+        why = manifest_file_violation(f, manifest["kind"])
+        if why:
+            return why
     return tree_violation([(f["path"], f["size"]) for f in files])
 
 
+def _no_duplicate_keys(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("the key %a occurs twice" % k)
+        out[k] = v
+    return out
+
+
+def _no_constant(name):
+    raise ValueError("%s is not JSON" % name)
+
+
+def parse_manifest(data):
+    """The manifest bytes as a Python object, or PackageError. Stricter than Qt's parser only where Python's would accept what it refuses: NaN and
+    Infinity, and a key that occurs twice."""
+    try:
+        text = data.decode("utf-8")
+        return json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constant)
+    except (ValueError, RecursionError) as e:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
+        raise PackageError("the manifest is not valid JSON: %s" % e)
+
+
 def package_violation(mup_path):
-    """The limits of the .mup file itself (L4, L5), read from its directory, before anything is unpacked."""
-    why = limit_violation("package_bytes", os.path.getsize(mup_path))
+    """The limits of the .mup file itself (L4, L5), read from its directory, before anything is unpacked. PackageError if it is not a zip at all."""
+    try:
+        size = os.path.getsize(mup_path)
+    except OSError as e:
+        raise PackageError("cannot read %s: %s" % (mup_path, e.strerror or e))
+    why = limit_violation("package_bytes", size)
     if why:
         return why
-    with zipfile.ZipFile(mup_path, "r") as z:
-        infos = z.infolist()
+    with _zip_errors(mup_path):
+        with zipfile.ZipFile(mup_path, "r") as z:
+            infos = z.infolist()
     why = limit_violation("zip_entries", len(infos))
     for i in infos:
         if i.filename == MANIFEST_ENTRY:
@@ -286,18 +395,33 @@ def write_zip(out_path, entries):
     os.replace(tmp, out_path)
 
 
+class _zip_errors:
+    """Turns what a cut or damaged zip raises into a PackageError that says so."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is not None and issubclass(exc_type, (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, OSError, OverflowError, struct_error)):
+            raise PackageError("%s is not a readable package (a cut or damaged zip: %s)" % (self.path, exc))
+        return False
+
+
 def read_zip(path):
-    """[(name, bytes)] in archive order."""
-    with zipfile.ZipFile(path, "r") as z:
-        return [(i.filename, z.read(i)) for i in z.infolist()]
+    """[(name, bytes)] in archive order. PackageError if the file is not a readable zip."""
+    with _zip_errors(path):
+        with zipfile.ZipFile(path, "r") as z:
+            return [(i.filename, z.read(i)) for i in z.infolist()]
 
 
 def manifest_of(path):
     for name, data in read_zip(path):
         if name == MANIFEST_ENTRY:
-            return data, json.loads(data.decode("utf-8"))
-    fail("%s has no %s" % (path, MANIFEST_ENTRY))
-    return None, None
+            return data, parse_manifest(data)
+    raise PackageError("%s has no %s" % (path, MANIFEST_ENTRY))
 
 
 def set_signature(mup_path, seed):
@@ -312,7 +436,17 @@ def set_signature(mup_path, seed):
         fail("%s must hold exactly one manifest" % mup_path)
     sig = ed25519.sign(seed, manifest[0])
     rest = [(n, d) for n, d in entries if n != MANIFEST_ENTRY]
-    write_zip(mup_path, [(MANIFEST_ENTRY, manifest[0]), (SIGNATURE_ENTRY, sig)] + rest)
+    # The signed package is looked at too (it has one entry and a few bytes more than the unsigned one: the limits L4 and L5) before it replaces the file.
+    staged = mup_path + ".signing"
+    write_zip(staged, [(MANIFEST_ENTRY, manifest[0]), (SIGNATURE_ENTRY, sig)] + rest)
+    try:
+        why = package_violation(staged)
+    except PackageError as e:
+        why = str(e)
+    if why:
+        os.remove(staged)
+        raise ValueError(why)
+    os.replace(staged, mup_path)
     return sig
 
 
@@ -322,7 +456,15 @@ def verify_package(mup_path, public):
 
 
 def _package_fault(mup_path, public, signature=True):
-    """The one gate before and after signing: everything verify_package() promises; only before signing is the signature not looked at."""
+    """The one gate before and after signing: everything verify_package() promises; only before signing is the signature not looked at. A package
+    that cannot be read is a refusal too (never an exception)."""
+    try:
+        return _package_fault_of(mup_path, public, signature)
+    except PackageError as e:
+        return str(e)
+
+
+def _package_fault_of(mup_path, public, signature):
     why = package_violation(mup_path)
     if why:
         return why
@@ -337,7 +479,7 @@ def _package_fault(mup_path, public, signature=True):
             return "unsigned"
         if not ed25519.verify(public, entries[MANIFEST_ENTRY], entries[SIGNATURE_ENTRY]):
             return "bad signature"
-    manifest = json.loads(entries[MANIFEST_ENTRY].decode("utf-8"))
+    manifest = parse_manifest(entries[MANIFEST_ENTRY])
     why = manifest_violation(manifest)
     if why:
         return why
@@ -354,6 +496,11 @@ def _package_fault(mup_path, public, signature=True):
         if name not in listed and name not in (MANIFEST_ENTRY, SIGNATURE_ENTRY):
             return "unexpected entry: %s" % name
     return None
+
+
+def unsigned_violation(mup_path):
+    """The signing gate for a package that is not signed yet (mkupdate.py checks what it wrote, sign.py what it is about to sign)."""
+    return _package_fault(mup_path, None, signature=False)
 
 
 def write_bytes(path, data):
