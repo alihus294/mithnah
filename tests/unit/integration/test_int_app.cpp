@@ -58,7 +58,7 @@ private slots:
     }
 
     /// The night window with a weekly restart due (`staged` false: exit 76) or an update staged (true: exit 75), nothing open yet.
-    std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged) {
+    std::unique_ptr<App> nightApp(const QString& data, const QString& install, bool staged, std::int64_t now = kNow + 52200000) {
         seedConfig(data);
         if (staged) {
             const QByteArray exe("new mithnah.exe");
@@ -71,7 +71,7 @@ private slots:
             if (!QDir().mkpath(install + QStringLiteral("/update")) || !update::stagePackage(mup, ctx, install + QStringLiteral("/update")).ok()) return nullptr;
         }
         App::Options o = App::defaults();
-        o.now = kNow + 52200000;   // 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
+        o.now = now;   // by default 2026-12-12 23:30 UTC = 02:30 at +3: inside the night window, far from any prayer
         o.integration.update.installRoot = install;
         o.integration.update.trusted = update::test::trustA();
         o.integration.update.monotonicMs = [staged] { return staged ? std::int64_t(1000) : std::int64_t(8) * 86400000; };   // the run's own uptime
@@ -143,6 +143,36 @@ private slots:
         QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{code});
+    }
+
+    /// Ruling 655: an update staged 49 hours ago goes in the morning, between the prayers, when the only thing wrong is Windows' zone: a wall
+    /// switched off every night must still be updated. With the time in Doubt it waits for the night window (ruling 642).
+    /// Before ruling 655 the zone row stays; before ruling 642 the Doubt row exits with 75.
+    void theGraceNeedsATimeThatIsNotInDoubt_data() {
+        QTest::addColumn<bool>("zoneOnly");
+        QTest::newRow("only another zone in Windows") << true;
+        QTest::newRow("a clock that went back") << false;
+    }
+    void theGraceNeedsATimeThatIsNotInDoubt() {
+        QFETCH(bool, zoneOnly);
+        QTemporaryDir data, install;
+        const std::int64_t hour = 3600000;
+        const std::int64_t now = kNow - 3 * hour;   // 09:00 at +3
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("99.0.0");
+        ledger.stagedAtMs = now - (zoneOnly ? 48 : 50) * hour;
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(ledger));
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, now);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, ledger.stagedAtMs);
+        if (zoneOnly) a.clock.setOsOffsetSeconds(14400);   // Windows shows 10:00, and the wall with it: 49 hours
+        else a.clock.advanceMs(-hour);                     // 08:00, before a time already shown: 49 hours
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, zoneOnly ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
     }
 
     /// Ruling 146: a panel left open at night is closed after its idle time (10 minutes; the slideshow and the tracker after 3 hours) and

@@ -60,10 +60,10 @@ struct UpdateDeps {
     std::function<std::int64_t()> monotonicMs; ///< time since this app started; null: a QElapsedTimer
     std::function<bool()> autoEnabled;         ///< config update.auto
     common::UtcMs buildTime{0};                ///< this app's own build: a staging stamp before it cannot be true (ruling 626)
-    /// The time of quietNow (the wall's, correction included), but only while it is Trusted; nothing otherwise. It stamps a staging for the 48 h
+    /// The time of quietNow (the wall's, correction included), but nothing while it is in Doubt or Unset (ruling 655). It stamps a staging for the 48 h
     /// grace, which is judged by quietNow and only while this has a value too (rulings 626, 642): never `osClock`, which can be years from it.
     /// Null: no stamp and no grace, only the night window.
-    std::function<std::optional<common::UtcMs>()> trustedNow;
+    std::function<std::optional<common::UtcMs>()> graceNow;
     /// The wall's time and prayer instants now (trigger and stagedAt are filled in here). Nothing: no time source, nothing is armed.
     std::function<std::optional<update::QuietInputs>()> quietNow;
     const update::ActivityView* activity = nullptr;

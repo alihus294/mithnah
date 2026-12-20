@@ -327,11 +327,13 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.autoEnabled = [h] { return h->config.config().updateAuto; };
     d.activity = activity_.get();
     d.buildTime = host.buildTime();
-    d.trustedNow = [this]() -> std::optional<common::UtcMs> {
+    d.graceNow = [this]() -> std::optional<common::UtcMs> {
         time::TimeSource* source = timeSource();
         if (!source) return std::nullopt;
         const time::TimeReading now = source->read();
-        if (now.warnings != time::kTimeWarningNone) return std::nullopt;   // Trusted: no warning at all
+        // Doubt and Unset, also for a bit this version does not know; the zone warning alone is neither (ruling 655). The one place of this
+        // rule. Once core/time has trustOf() (l103-t): TimeTrust::Doubt and TimeTrust::Unset, the same by its definition.
+        if ((now.warnings & ~unsigned(time::kTimeWarningOsOffsetDisagrees)) != 0) return std::nullopt;
         return now.utc;
     };
     d.quietNow = [this, h]() -> std::optional<update::QuietInputs> {

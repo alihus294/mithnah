@@ -1197,26 +1197,36 @@ private slots:
         QVERIFY(!a.integration->updates()->staged());
     }
     /// Ruling 626, the wiring: the staging is stamped with the wall's time, a confirmed phone time included, and not at all while the clock
-    /// cannot be trusted. (What the stamp does: test_int_update.)
-    /// Before the change: Windows' own time, in both rows.
+    /// cannot be trusted. Windows' zone alone being another one than the mosque's does not count as that (ruling 655). (What the stamp does:
+    /// test_int_update.)
+    /// Before ruling 626: Windows' own time, in every row. Before ruling 655: no stamp in the zone row.
     void aStagingIsStampedWithTheWallsTime_data() {
-        QTest::addColumn<bool>("phoneTime");
-        QTest::newRow("a phone time three hours ahead") << true;
-        QTest::newRow("a clock before the build") << false;
+        QTest::addColumn<qint64>("now");
+        QTest::addColumn<qint64>("phone");   // 0: none
+        QTest::addColumn<int>("windowsZone");
+        QTest::addColumn<qint64>("stamp");
+        const qint64 hour = 3600000;
+        QTest::newRow("a phone time three hours ahead") << qint64(kNow) << qint64(kNow + 3 * hour) << 10800 << qint64(kNow + 3 * hour);
+        QTest::newRow("a clock before the build") << qint64(kBuild - 24 * hour) << qint64(0) << 10800 << qint64(-1);
+        // Windows shows an hour more than it should for the mosque's zone: the wall follows what Windows shows
+        QTest::newRow("only another zone in Windows") << qint64(kNow) << qint64(0) << 14400 << qint64(kNow + hour);
     }
     void aStagingIsStampedWithTheWallsTime() {
-        QFETCH(bool, phoneTime);
+        QFETCH(qint64, now);
+        QFETCH(qint64, phone);
+        QFETCH(int, windowsZone);
+        QFETCH(qint64, stamp);
         QTemporaryDir data, stick, root;
         seedConfig(data.path());
         putPackage(stick.path(), QStringLiteral("99.0.0"));
         Sticks s;
         App::Options o = optionsForRefused(s, root.path());
-        if (!phoneTime) o.now = kBuild - 86400000;
+        o.now = now;
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
-        const std::int64_t phone = kNow + 3 * 3600 * 1000;
-        if (phoneTime) {
+        a.clock.setOsOffsetSeconds(windowsZone);
+        if (phone != 0) {
             const time::TimeProposal p = a.integration->timeSource()->proposeFromPhone(common::UtcMs{phone});
             QVERIFY(a.integration->timeSource()->confirmProposal(p.id).ok());
         }
@@ -1225,7 +1235,7 @@ private slots:
         pastTheGuard(prompt(a));
         key(a, Qt::Key_Return);
         QTRY_VERIFY(a.integration->updates()->staged());
-        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, phoneTime ? phone : std::int64_t(-1));
+        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, std::int64_t(stamp));
     }
     /// One line a refusal, with the code and nothing from the file: neither its name nor the verifier's detail, which can quote names from
     /// inside an unverified zip.

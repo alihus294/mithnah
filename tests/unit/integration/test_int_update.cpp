@@ -60,7 +60,7 @@ struct Start {
     int hour = 2;   // 02:30, inside the window
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
     std::optional<common::UtcMs> wall;    // the wall's time when a correction sets it apart from `clock` (Windows); empty: the same
-    bool timeTrusted = true;
+    bool timeTrusted = true;              // false: in Doubt or Unset
     std::int64_t uptime = 0;
     log::Logger* logger = nullptr;
     update::TrustedKeys trusted;   // empty: every package is refused
@@ -88,7 +88,7 @@ struct Start {
         d.monotonicMs = [this] { return uptime; };
         d.autoEnabled = [this] { return autoOn; };
         d.buildTime = kBuild;
-        d.trustedNow = [this] { return timeTrusted ? std::optional<common::UtcMs>(wallNow()) : std::nullopt; };
+        d.graceNow = [this] { return timeTrusted ? std::optional<common::UtcMs>(wallNow()) : std::nullopt; };
         d.quietNow = [this] {
             update::QuietInputs in;
             in.now = wallNow();
@@ -868,7 +868,7 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
-    /// Staged while the time was not Trusted: no stamp, also when the time is put right afterwards; only the night window.
+    /// Staged while the time was in Doubt or Unset: no stamp, also when the time is put right afterwards; only the night window.
     /// Before the change: the stamp is written, and 49 hours later the update goes at 14:30.
     void anUntrustedTimeLeavesNoStamp() {
         QTemporaryDir root, web;
@@ -890,7 +890,7 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
-    /// Ruling 642: both ends have to be Trusted. Windows runs 49 hours ahead under a confirmed correction; the update is staged on the right
+    /// Ruling 642: neither end may be in Doubt. Windows runs 49 hours ahead under a confirmed correction; the update is staged on the right
     /// time, then the correction is lost (Doubt) and the wall shows Windows' time: an hour after the staging the 48 hours look over. It waits
     /// for the night window, which holds in Doubt as before. With the time confirmed again, the hours that have really passed count.
     /// Before the change: the first tick in Doubt exits with 75 at 14:30.

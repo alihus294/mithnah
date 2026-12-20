@@ -333,7 +333,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 ledger_.fullOnly = false;
             }
             {
-                const std::optional<common::UtcMs> stamp = d_.trustedNow ? d_.trustedNow() : std::nullopt;   // ruling 626
+                const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626
                 ledger_.stagedAtMs = stamp ? stamp->ms : -1;
             }
             if (byOperator) {
@@ -423,9 +423,9 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     }
     in->trigger = trigger;
     // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
-    // Ruling 642: nor while the present time is not Trusted (a lost correction puts `now` on another clock than the stamp).
-    const bool trusted = d_.trustedNow && d_.trustedNow().has_value();
-    if (trusted && ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= in->now.ms)
+    // Rulings 642, 655: nor while the present time is in Doubt or Unset (a lost correction puts `now` on another clock than the stamp).
+    const bool counts = d_.graceNow && d_.graceNow().has_value();
+    if (counts && ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= in->now.ms)
         in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
