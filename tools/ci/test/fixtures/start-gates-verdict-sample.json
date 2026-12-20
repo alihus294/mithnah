@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "sha": "feedface00",
+  "run_id": "4242",
+  "run_attempt": "3",
+  "job": "windows",
+  "measured": true,
+  "result": "pass",
+  "line": "START GATES: MEASURED, PASS (runner quiet, control cold median 90 ms, line 1000 ms, 20 pairs)",
+  "runner": {
+    "state": "quiet",
+    "control_cold_median_ms": 90,
+    "noisy_line_ms": 1000,
+    "basis": "entry to first paint"
+  },
+  "pairs": 20,
+  "slower_pairs_needed": 16,
+  "app_over_control_ratio": 4.47,
+  "gates": {
+    "gate": "pass",
+    "gate_warm": "pass",
+    "gate_launcher": "pass",
+    "gate_splash": "pass",
+    "gate_splash_warm": "pass",
+    "gate_phase": "pass"
+  },
+  "over_limit_noisy": []
+}
