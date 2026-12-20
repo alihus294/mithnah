@@ -158,6 +158,7 @@ private slots:
     }
 
     /// Rulings 606 and 626: the quiet window and the prayer guard are decided on the time the wall shows, never on Windows' own.
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void theNightIsTheWallsNightNotWindows_data() {
         QTest::addColumn<bool>("staged");
         QTest::newRow("weekly restart") << false;
@@ -189,6 +190,7 @@ private slots:
             QCOMPARE(app->exits, std::vector<int>());
         }
     }
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void thePrayerGuardIsTheWallsDay() {
         QTemporaryDir data, install;
         auto app = nightApp(data.path(), install.path(), false);   // Windows: 02:30 of a December night, hours before fajr
@@ -579,6 +581,7 @@ private slots:
 
     /// The host carries two clocks of one type: the PC's and the one the wall shows. The time source must read the PC's; its own output would
     /// compile and add a confirmed correction again and again (ruling 621, B15).
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void theTimeSourceReadsThePcsClockAndAddsACorrectionOnce() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -713,6 +716,7 @@ private slots:
     }
 
     /// Ruling 682: a time in doubt is still the wall's time: the tracker goes by it as before.
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void theTrackerStillChoosesWhileTheTimeIsInDoubt() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -730,6 +734,7 @@ private slots:
     }
 
     /// Ruling 621: the time question opens without the PIN, so a phone's time confirmed at the wall must not shorten a lockout.
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void aConfirmedTimeDoesNotEndALockout() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -746,6 +751,7 @@ private slots:
     }
 
     /// The slideshow's place is kept by the PC's clock on both sides: a confirmed time hours away does not make it stale.
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void theSlideshowsPlaceSurvivesAConfirmedTime() {
         QTemporaryDir data;
         seedConfig(data.path());

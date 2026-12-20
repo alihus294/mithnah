@@ -669,9 +669,10 @@ private slots:
         fs.injectFailure(MemoryFileOps::Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
         Rig rig(fs, clk);
         rig.store.load();
-        clk.advanceMs(3000 * common::kMsPerDay);
+        const common::UtcMs before = clk.nowUtc();
+        clk.setUtc(common::plusMs(before, 3000 * common::kMsPerDay));   // the PC's clock is set; no time passes
         QVERIFY(!rig.store.retryIfDue());
-        clk.advanceMs(-3000 * common::kMsPerDay);
+        clk.setUtc(before);
         QVERIFY(!rig.store.retryIfDue());
         QCOMPARE(rig.store.state(), LoadState::Unavailable);
         fs.clearFailures();

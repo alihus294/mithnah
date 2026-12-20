@@ -930,6 +930,7 @@ private slots:
     }
 
     /// Ruling 621: neither the open settings nor a phone's session is measured by the wall's clock.
+    /// A pin: it passed before the change too, and keeps it from being lost.
     void aConfirmedTimeClosesNobodysSession() {
         QTemporaryDir data;
         seedConfig(data.path());
