@@ -118,7 +118,7 @@ for (const v of PHONE_VIEWS) {
     // another cause (no prayer data): the old sentence, which sends to the location, and nothing else changes
     wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none', eventsEmpty: false });
     await expect(page.locator('#hijri-card')).toBeVisible();
-    await expect(page.locator('#prayer-list')).toContainText('تأكد من الموقع');
+    await expect(page.locator('#prayer-list')).toContainText('أوقات الصلاة غير متاحة الآن. تأكد من الموقع');   // ruling 768: the same word as the countdown line
     await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
   });
 }

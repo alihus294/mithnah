@@ -82,3 +82,8 @@ test('the page writes the tanween after the alef (R-TAN), in html and in the scr
   const bad = /\u064b\u0627(?![\u0621-\u064a\u064b-\u0652])/g;
   for (const f of ['index.html', 'app.js', 'core.js']) assert.deepEqual(read(f).match(bad), null, f);
 });
+
+// Ruling 768 (G46): the page says «أوقات الصلاة», never the retired «مواقيت»; this is the check that keeps a copied line from bringing the word back.
+test('the page has no «مواقيت» left, in html, css and both scripts', () => {
+  for (const f of ['index.html', 'app.css', 'app.js', 'core.js']) assert.equal(read(f).includes('مواقيت'), false, f);
+});

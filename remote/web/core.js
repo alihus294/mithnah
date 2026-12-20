@@ -295,7 +295,7 @@
    * KNOWN OVERLAP (ruling 695, accepted for 1.0.3): a far-north mosque in Doubt sends the same pair, so its Hijri date, which may be right, is hidden and its correction disabled too;
    * the page cannot tell the two apart and infers nothing from an empty `upcoming`. The shared vector has the row with its expected result.
    */
-  var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
+  var PRAYER_UNAVAILABLE = 'أوقات الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
   /** The line under the Hijri correction while the pair clock_behind + unavailable stands (ruling 740): true for an unset or doubtful wall and for a far-north mosque alike, since the page cannot tell them apart (ruling 695). The form of PRAYER_UNSET. */
   var HIJRI_UNSET_HELP = 'التصحيح غير متاح الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
