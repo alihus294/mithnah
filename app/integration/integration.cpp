@@ -324,6 +324,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     d.uptimeMs = u.uptimeMs ? u.uptimeMs : [] { return launcher::LauncherClient::uptimeMs(); };
     d.monotonicMs = u.monotonicMs;
     d.runAsync = u.runAsync;
+    d.ops = u.ops;
     d.autoEnabled = [h] { return h->config.config().updateAuto; };
     d.activity = activity_.get();
     d.buildTime = host.buildTime();
@@ -372,6 +373,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     if (auto* hub = host.window.findChild<settings::SettingsHub*>()) hub->setUpdateBackend(updates_.get());
     updates_->start();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
+    connect(updates_.get(), &UpdateController::usbStagingEnded, &host.window, [this](const UsbStagingEnd& end) { onUsbStagingEnded(end); });
     // the drives already in: now also for their packages
     if (usb_) onUsb(usb_->present(), /*marker=*/false);
 }
@@ -518,37 +520,33 @@ void Integration::rememberUsbMarks(const QByteArrayList& marks) {
 
 void Integration::stageUsb(const QString& package, const QString& version) {
     if (!updates_) return;
-    if (updateBusy(updates_->status().phase)) {   // busy: it would drop the request without a word
-        usbWaiting_ = UsbPackage{package, version};
-        return;
-    }
-    usbStaging_ = UsbPackage{package, version};
-    updates_->stageFromUsb(package);
+    usbStaging_ = UsbPackage{package, version};   // first: the answer "busy" comes inside the call
+    updates_->stageFromUsb(package, version);
 }
 
+/// A «نعم» that waited for the update path: carried out when that is free.
 void Integration::onUpdateChanged() {
+    if (!host_ || !updates_ || !usbWaiting_ || updateBusy(updates_->status().phase)) return;
+    QTimer::singleShot(0, this, [this] {
+        if (!usbWaiting_) return;
+        const UsbPackage p = *usbWaiting_;
+        usbWaiting_.reset();
+        stageUsb(p.path, p.version);
+    });
+}
+
+void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     shell::FeatureHost* h = host_;
-    if (!h || !updates_) return;
-    const settings::UpdateStatus now = updates_->status();
-    if (updateBusy(now.phase)) return;
-    if (usbWaiting_) {
-        QTimer::singleShot(0, this, [this] {
-            if (!usbWaiting_) return;
-            const UsbPackage p = *usbWaiting_;
-            usbWaiting_.reset();
-            stageUsb(p.path, p.version);
-        });
+    if (!h) return;
+    if (end.busy) {   // not a fault, and no message: the «نعم» is kept, with its version
+        usbWaiting_ = usbStaging_;
+        usbStaging_.reset();
+        return;
     }
-    if (!usbStaging_) return;
-    const UsbPackage asked = *usbStaging_;
     usbStaging_.reset();
-    const bool ready = now.phase == settings::UpdateStatus::Phase::Ready;
-    if (!ready || now.version != asked.version) {
-        // Ready with another version: an older staged update is still there, and this one failed for a reason the status does not carry
-        std::string code = ready ? std::string() : now.errorCode;
-        if (code.empty()) code = QFileInfo::exists(asked.path) ? update::errors::kIo : update::errors::kOpenFailed;
-        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(code)));
-        showUpdateRefusal(code);
+    if (!end.code.empty()) {
+        h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(end.code)));
+        showUpdateRefusal(end.code);
         return;
     }
     shell::ToastSpec t;

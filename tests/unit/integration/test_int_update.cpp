@@ -4,11 +4,14 @@
 #include <QtTest>
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
 #include <QTemporaryDir>
+
+#include <utility>
 
 #include "common/clock.h"
 #include "log/logger.h"
@@ -66,6 +69,8 @@ struct Start {
     update::TrustedKeys trusted;   // empty: every package is refused
     QString feedUrl;               // empty: no online check
     std::function<std::unique_ptr<update::HttpClient>()> http;
+    std::function<void(std::function<void()>)> runAsync = [](std::function<void()> work) { work(); };
+    std::vector<UsbStagingEnd> ends;   // what stageFromUsb answered
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
@@ -100,9 +105,10 @@ struct Start {
         d.mayExit = [this] { return launcher && holder.isEmpty(); };
         d.screenHolder = [this] { return holder; };
         d.exit = [this](int code) { exits.push_back(code); };
-        d.runAsync = [](std::function<void()> work) { work(); };
+        d.runAsync = runAsync;
         QDir().mkpath(root.filePath(QStringLiteral("data")));
         c = std::make_unique<UpdateController>(std::move(d));
+        QObject::connect(c.get(), &UpdateController::usbStagingEnded, c.get(), [this](const UsbStagingEnd& end) { ends.push_back(end); });
         return *c;
     }
     void stage(const char* version) { write(updateDir() + QStringLiteral("/staging/staging.txt"), QByteArray("mithnah-staging 1\nversion ") + version + "\n"); }
@@ -168,6 +174,17 @@ void offer(Site& site, const QString& version, const QString& full, const QStrin
                                                              {QStringLiteral("version"), version}, {QStringLiteral("packages"), packages}});
     site.files.insert(kFeedUrl, json);
     site.files.insert(kFeedUrl + QStringLiteral(".sig"), update::test::ed25519Sign(update::test::testSeed("test-key-a"), json));
+}
+
+/// Every file under `dir`, by its path.
+QMap<QString, QByteArray> tree(const QString& dir) {
+    QMap<QString, QByteArray> out;
+    QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString f = it.next();
+        out.insert(f, update::test::readAll(f));
+    }
+    return out;
 }
 
 /// The "update" lines of the log in `dir` that contain `needle`.
@@ -559,11 +576,11 @@ private slots:
         QCOMPARE(logLines(logs.path(), "waiting").size(), 1);
         const QString missing = usb.filePath(QStringLiteral("gone.mup"));   // a stick taken out: the stage fails and the staged state is read again
         QVERIFY(QDir(s.updateDir() + QStringLiteral("/staging")).removeRecursively());   // the launcher threw the staged package away
-        s.c->stageFromUsb(missing);
+        s.c->stageFromUsb(missing, QStringLiteral("2.0.0"));
         s.settle();
         QVERIFY(!s.c->staged());
         s.stage("2.0.0");   // staged again, the same version
-        s.c->stageFromUsb(missing);
+        s.c->stageFromUsb(missing, QStringLiteral("2.0.0"));
         s.settle();
         QVERIFY(s.c->staged());
         s.c->tick();
@@ -603,7 +620,7 @@ private slots:
         for (int n = 1; n <= kMaxBadDownloads; ++n) {
             Start s(root);
             s.make().start();
-            s.c->stageFromUsb(bad);
+            s.c->stageFromUsb(bad, QStringLiteral("2.0.0"));
             s.settle();
             QCOMPARE(s.c->ledger().badDownloads, n);
             QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
@@ -633,17 +650,18 @@ private slots:
         s.settle();
         QVERIFY(s.c->ledger().stopStaging());
         UpdateLedger expected = s.c->ledger();
-        s.c->stageFromUsb(package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")));
+        s.c->stageFromUsb(package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")),
+                          QStringLiteral("3.0.0"));
         s.settle();
         expected.badDownloads = 1;   // the refused package counts; nothing else changes
         QVERIFY(s.c->ledger() == expected);
-        s.c->stageFromUsb(usb.filePath(QStringLiteral("pulled-out.mup")));
+        s.c->stageFromUsb(usb.filePath(QStringLiteral("pulled-out.mup")), QStringLiteral("3.0.0"));
         s.settle();
         QVERIFY(s.c->ledger() == expected);
         QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
         QVERIFY(!s.c->staged());
 
-        s.c->stageFromUsb(package(usb, QStringLiteral("good.mup"), good));
+        s.c->stageFromUsb(package(usb, QStringLiteral("good.mup"), good), good);
         s.settle();
         QCOMPARE(s.c->ledger().version, good);
         QVERIFY(!s.c->ledger().needsAttention());
@@ -705,7 +723,7 @@ private slots:
         QCOMPARE(site.checks(), 0);
         const QString stick = package(usb, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("0.9.0"));
         for (int n = 0; n < 2; ++n) {
-            s.c->stageFromUsb(stick);
+            s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
             s.settle();
             QCOMPARE(site.checks(), 1);
             QVERIFY(s.c->ledger().fullOnly);
@@ -741,7 +759,7 @@ private slots:
         s.trusted = update::test::trustA();
         s.hour = 14;
         s.make().start();
-        s.c->stageFromUsb(full);
+        s.c->stageFromUsb(full, QStringLiteral("2.0.0"));
         s.settle();
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         s.c->tick();
@@ -778,7 +796,7 @@ private slots:
         const QString kept = root.filePath(QStringLiteral("update/downloads/staged.mup"));
         const QString descriptor = s.updateDir() + QStringLiteral("/staging/staging.txt");
         const QString second = package(usb, QStringLiteral("second.mup"), QStringLiteral("2.0.0"));
-        s.c->stageFromUsb(second);
+        s.c->stageFromUsb(second, QStringLiteral("2.0.0"));
         s.settle();
         const QByteArray keptBytes = update::test::readAll(kept);
         const QByteArray prepared = update::test::readAll(descriptor);
@@ -791,14 +809,14 @@ private slots:
             usb.filePath(QStringLiteral("pulled-out.mup")),
         };
         for (const QString& path : refused) {
-            s.c->stageFromUsb(path);
+            s.c->stageFromUsb(path, QStringLiteral("3.0.0"));
             s.settle();
             QVERIFY2(update::test::readAll(kept) == keptBytes, qPrintable(path));
             QVERIFY2(update::test::readAll(descriptor) == prepared, qPrintable(path));
             QVERIFY2(s.c->staged(), qPrintable(path));
         }
         const QString third = package(usb, QStringLiteral("third.mup"), QStringLiteral("3.0.0"));
-        s.c->stageFromUsb(third);
+        s.c->stageFromUsb(third, QStringLiteral("3.0.0"));
         s.settle();
         QCOMPARE(update::test::readAll(kept), update::test::readAll(third));
         QVERIFY(update::test::readAll(descriptor).contains("version 3.0.0\n"));
@@ -1060,6 +1078,165 @@ private slots:
             QCOMPARE(update::test::readAll(exe), QByteArray("mithnah.exe 2.0.0"));
             write(exe, QByteArray(17, '\0'));   // zeros after a power cut
         }
+    }
+
+    // ---- Rulings 611, 617, 618: a USB staging gives its own answer, and only the version the person confirmed is staged ----
+
+    /// Prepared; refused, with an older update prepared (the status says "ready" for that one); pulled out; a misfit, told before the look
+    /// online that follows it. One answer each, with its own code and version. On c9e4346 there is no such answer.
+    void everyUsbStagingReportsItself() {
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.make().start();
+        int checksAtTheAnswer = -1;
+        QObject::connect(s.c.get(), &UpdateController::usbStagingEnded, s.c.get(), [&](const UsbStagingEnd&) { checksAtTheAnswer = site.checks(); });
+        struct Row {
+            QString path, asked, prepared;
+            std::string code;
+        };
+        const std::vector<Row> rows{
+            {package(usb, QStringLiteral("good.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"), QStringLiteral("2.0.0"), ""},
+            {package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")), QStringLiteral("3.0.0"),
+             QString(), update::errors::kBadSignature},
+            {usb.filePath(QStringLiteral("pulled-out.mup")), QStringLiteral("3.1.0"), QString(), update::errors::kOpenFailed},
+            {package(usb, QStringLiteral("misfit.mup"), QStringLiteral("3.2.0"), QStringLiteral("0.9.0")), QStringLiteral("3.2.0"), QString(),
+             update::errors::kWrongBase},
+        };
+        for (size_t i = 0; i < rows.size(); ++i) {
+            s.c->stageFromUsb(rows[i].path, rows[i].asked);
+            s.settle();
+            QCOMPARE(s.ends.size(), i + 1);
+            QVERIFY(!s.ends[i].busy);
+            QCOMPARE(s.ends[i].code, rows[i].code);
+            QCOMPARE(s.ends[i].asked, rows[i].asked);
+            QCOMPARE(s.ends[i].prepared, rows[i].prepared);
+            QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        }
+        QCOMPARE(checksAtTheAnswer, 0);
+        QCOMPARE(site.checks(), 1);
+    }
+    /// A «نعم» while the app checks online: "busy", said inside the call and changing nothing; asked again when the check is over, it is carried
+    /// out. On c9e4346 the call returns without a word.
+    void busyIsSaidAtOnce() {
+        QTemporaryDir root, usb;
+        Site site;
+        Start s(root);
+        connectTo(s, site);
+        std::function<void()> held;
+        s.runAsync = [&held](std::function<void()> work) { held = std::move(work); };
+        s.make().start();
+        QVERIFY(held);   // the check at the start
+        const UpdateLedger before = s.c->ledger();
+        const QString stick = package(usb, QStringLiteral("good.mup"), QStringLiteral("2.0.0"));
+        s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
+        QCOMPARE(s.ends.size(), size_t(1));
+        QVERIFY(s.ends[0].busy);
+        QCOMPARE(s.ends[0].code, std::string());
+        QCOMPARE(s.ends[0].asked, QStringLiteral("2.0.0"));
+        QCOMPARE(s.ends[0].prepared, QString());
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Checking);
+        QVERIFY(s.c->ledger() == before);
+        std::exchange(held, nullptr)();
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));   // the check's own end is not the stick's
+        s.c->stageFromUsb(stick, QStringLiteral("2.0.0"));
+        QVERIFY(held);
+        std::exchange(held, nullptr)();
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(2));
+        QCOMPARE(s.ends[1].prepared, QStringLiteral("2.0.0"));
+        QVERIFY(s.c->staged());
+    }
+    /// The stick holds another good package than the one confirmed. An update prepared by the app stays byte for byte, with its kept copy, and
+    /// the ledger with it; the refused «نعم» is nobody's request (14:30 does not arm), and the night goes ahead with the earlier update. With
+    /// nothing prepared before, nothing is prepared after. On c9e4346 the other package is staged and armed at the next minute.
+    void aSwappedStickLeavesThePreparedUpdate_data() {
+        QTest::addColumn<bool>("prepared");
+        QTest::newRow("an update prepared before") << true;
+        QTest::newRow("nothing prepared") << false;
+    }
+    void aSwappedStickLeavesThePreparedUpdate() {
+        QFETCH(bool, prepared);
+        QTemporaryDir root, web, usb;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        s.trusted = update::test::trustA();
+        if (prepared) connectTo(s, site);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->staged(), prepared);
+        const auto files = tree(root.path());   // staging, the kept copy and the state file
+        const UpdateLedger ledger = s.c->ledger();
+        const settings::UpdateStatus before = s.c->status();
+        QCOMPARE(before.phase, prepared ? settings::UpdateStatus::Phase::Ready : settings::UpdateStatus::Phase::Idle);
+        s.c->stageFromUsb(package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0")), QStringLiteral("2.5.0"));
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));
+        QCOMPARE(s.ends[0].code, std::string(update::errors::kNotConfirmed));
+        QCOMPARE(s.ends[0].asked, QStringLiteral("2.5.0"));
+        QCOMPARE(s.ends[0].prepared, QString());
+        QCOMPARE(tree(root.path()), files);
+        QVERIFY(s.c->ledger() == ledger);
+        QCOMPARE(s.c->status().phase, before.phase);
+        QCOMPARE(s.c->status().version, before.version);
+        QCOMPARE(s.c->status().errorCode, std::string());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, prepared ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+    }
+    /// Three swapped sticks are not three bad packages: the code of the swap each time, no count, no stop.
+    /// On c9e4346 each is staged. A guard against counting it: red if the refusal were taken for a bad package.
+    void threeSwapsAreNotABadVersion() {
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.make().start();
+        const QString swapped = package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0"));
+        for (size_t n = 1; n <= size_t(kMaxBadDownloads); ++n) {
+            s.c->stageFromUsb(swapped, QStringLiteral("2.0.0"));
+            s.settle();
+            QCOMPARE(s.ends.size(), n);
+            QCOMPARE(s.ends.back().code, std::string(update::errors::kNotConfirmed));
+            QVERIFY(s.c->ledger() == UpdateLedger());
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Idle);
+        }
+        QVERIFY(QFile::exists(swapped));
+        QVERIFY(!s.c->staged());
+    }
+    /// What the settings said before the stick, they say after it, with its reason. On c9e4346: prepared.
+    void aSwapPutsThePhaseBack_data() {
+        QTest::addColumn<bool>("stopped");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("a failed check") << false << QString::fromLatin1(update::errors::kTransport);
+        QTest::newRow("a stopped version") << true << QString::fromLatin1(kErrUpdateNeedsAttention);
+    }
+    void aSwapPutsThePhaseBack() {
+        QFETCH(bool, stopped);
+        QFETCH(QString, code);
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        if (stopped) s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", update::kMaxDiscards));
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, code.toStdString());
+        const UpdateLedger ledger = s.c->ledger();
+        s.c->stageFromUsb(package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0")), QStringLiteral("2.0.0"));
+        s.settle();
+        QCOMPARE(s.ends.size(), size_t(1));
+        QCOMPARE(s.ends[0].code, std::string(update::errors::kNotConfirmed));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, code.toStdString());
+        QVERIFY(s.c->ledger() == ledger);
     }
 };
 

@@ -27,7 +27,7 @@ QString versionText(const Version& v) { return QString::fromStdString(versionToS
 bool isBadPackage(const std::string& code) {
     return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
            code != E::kOpenFailed && code != E::kTransport && code != E::kHttpStatus && code != E::kUrlRefused && code != E::kBadFeed &&
-           code != E::kNoPackage;
+           code != E::kNoPackage && code != E::kNotConfirmed;
 }
 
 storage::Verdict anyJson(const QByteArray& b) { return parseLedger(b) ? storage::Verdict::Intact : storage::Verdict::Corrupt; }
@@ -179,10 +179,16 @@ void UpdateController::installNow() {
     armIfQuiet(update::ApplyTrigger::OperatorRequest);
 }
 
-void UpdateController::stageFromUsb(const QString& mupPath) {
+void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion) {
+    if (busy_) {
+        UsbStagingEnd end;
+        end.busy = true;
+        end.asked = confirmedVersion;
+        emit usbStagingEnded(end);
+        return;
+    }
     // the back-off is lifted once the package has passed (a bad one is counted like a bad download)
-    if (busy_) return;
-    stageFile(mupPath, QString(), true);
+    stageFile(mupPath, QString(), true, confirmedVersion);
 }
 
 void UpdateController::check(bool byOperator) {
@@ -254,16 +260,26 @@ void UpdateController::check(bool byOperator) {
     });
 }
 
-UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, const QString& version) const {
+UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed) const {
     // runs on the worker: verification, extraction and flushing block
     Outcome out;
     out.version = version;
+    out.confirmed = confirmed;
+    std::optional<Version> expected;
+    if (confirmed) {
+        expected = Version{};
+        if (!parseVersion(confirmed->toStdString(), &*expected)) {   // no version, so nothing can be the confirmed one
+            out.kind = Outcome::Kind::NotConfirmed;
+            out.code = E::kNotConfirmed;
+            return out;
+        }
+    }
     update::VerifyContext ctx;
     ctx.trusted = d_.trusted;
     ctx.installed = d_.installed;
     ctx.installedAppDir = d_.appDir;
     ctx.cancel = &cancel_;
-    const auto staged = update::stagePackage(mupPath, ctx, d_.updateDir, d_.ops ? *d_.ops : storage::platformFileOps());
+    const auto staged = update::stagePackage(mupPath, ctx, d_.updateDir, d_.ops ? *d_.ops : storage::platformFileOps(), expected);
     if (staged.ok()) {
         out.kind = Outcome::Kind::Staged;
         out.version = versionText(staged.value().version);
@@ -277,16 +293,19 @@ UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, 
     }
     out.code = staged.error().code;
     if (out.code == E::kWrongBase) out.kind = Outcome::Kind::WrongBase;
+    else if (out.code == E::kNotConfirmed) out.kind = Outcome::Kind::NotConfirmed;
     else if (isBadPackage(out.code)) out.kind = Outcome::Kind::BadPackage;
     return out;
 }
 
-void UpdateController::stageFile(const QString& mupPath, const QString& version, bool byOperator) {
+void UpdateController::stageFile(const QString& mupPath, const QString& version, bool byOperator, const std::optional<QString>& confirmed) {
     if (busy_) return;
+    phaseBefore_ = status_.phase;
+    codeBefore_ = status_.errorCode;
     setPhase(Phase::Checking);
     const bool own = mupPath.startsWith(d_.downloadDir);
-    run([this, mupPath, version, byOperator, own] {
-        Outcome out = stageWorker(mupPath, version);
+    run([this, mupPath, version, byOperator, own, confirmed] {
+        Outcome out = stageWorker(mupPath, version, confirmed);
         // a package that fails its own manifest is deleted where it is ours (a USB stick is never written to)
         if (out.kind == Outcome::Kind::BadPackage && own) QFile::remove(mupPath);
         post([this, out, byOperator] { onOutcome(out, byOperator); });
@@ -301,7 +320,8 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
         case K::UpToDate: result = QStringLiteral("skipped"); break;
         case K::Staged: result = QStringLiteral("staged"); break;
         case K::WrongBase: result = QStringLiteral("wrong_base"); break;
-        case K::BadPackage: result = QStringLiteral("refused"); break;
+        case K::BadPackage:
+        case K::NotConfirmed: result = QStringLiteral("refused"); break;
         case K::Failed: result = QStringLiteral("failed"); break;
     }
     QString line = QStringLiteral("event=update.check by=%1 installed=%2 offered=%3 result=%4")
@@ -318,6 +338,7 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
     logCheck(out, byOperator);
+    bool lookOnline = false;
     using K = Outcome::Kind;
     switch (out.kind) {
         case K::UpToDate:
@@ -353,7 +374,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             setPhase(Phase::Failed, out.code);
             if (!wrongBaseRetried_) {
                 wrongBaseRetried_ = true;
-                check(byOperator);
+                lookOnline = true;
             }
             break;
         case K::BadPackage: {
@@ -363,12 +384,26 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             setPhase(Phase::Failed, stop ? std::string(kErrUpdateNeedsAttention) : out.code);
             break;
         }
+        case K::NotConfirmed:   // ruling 617: nothing changes, neither the ledger nor the operator's request
+            readStaged();
+            if (stagedVersion_) setPhase(Phase::Ready);
+            else if (phaseBefore_ == Phase::Ready) setPhase(Phase::Idle);   // the prepared update went meanwhile
+            else setPhase(phaseBefore_, codeBefore_);
+            break;
         case K::Failed:
             readStaged();
             if (stagedVersion_ && out.code != kErrUpdateNeedsAttention) setPhase(Phase::Ready);
             else setPhase(Phase::Failed, out.code);
             break;
     }
+    if (out.confirmed) {
+        UsbStagingEnd end;
+        end.code = out.code;
+        end.asked = *out.confirmed;
+        if (out.kind == K::Staged) end.prepared = out.version;
+        emit usbStagingEnded(end);
+    }
+    if (lookOnline) check(byOperator);
 }
 
 update::VerifyContext UpdateController::verifyContext() const {

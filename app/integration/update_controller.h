@@ -26,6 +26,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "integration/update_ledger.h"
 #include "log/logger.h"
@@ -76,6 +78,15 @@ struct UpdateDeps {
     std::function<void(std::function<void()> work)> runAsync;
 };
 
+/// How one stageFromUsb() ended (ruling 611): the staging's own answer, which status() cannot give (an older prepared update, or a stopped
+/// version, hides it there).
+struct UsbStagingEnd {
+    bool busy = false;    ///< not a fault: the controller was doing something else and did nothing; ask again when it is free
+    std::string code;     ///< why it was refused; empty: prepared (or busy)
+    QString asked;        ///< the version the person confirmed
+    QString prepared;     ///< the version now prepared, from the signed manifest; empty when refused or busy
+};
+
 /// Ruling 231b: `in.now` lies inside a prayer window: update::nearPrayer, the one rule decideQuiet waits by (from kBeforePrayerMs before to
 /// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
 bool insidePrayerWindow(const update::QuietInputs& in);
@@ -102,8 +113,10 @@ public:
     void checkNow() override;
     void installNow() override;
 
-    /// A USB package the operator confirmed: verify and stage it, lifting the back-off; armed at the next quiet moment as an operator request.
-    void stageFromUsb(const QString& mupPath);
+    /// A USB package the operator confirmed as `confirmedVersion`: verify and stage it, lifting the back-off; armed at the next quiet moment as
+    /// an operator request. A good package of another version is refused (errors::kNotConfirmed) and changes nothing (ruling 617).
+    /// Ends in exactly one usbStagingEnded(); "busy" is said inside this call.
+    void stageFromUsb(const QString& mupPath, const QString& confirmedVersion);
 
     const UpdateLedger& ledger() const { return ledger_; }
     /// An update was armed (exit 75) or the weekly restart began (exit 76): nothing may change any more in this run.
@@ -116,12 +129,17 @@ public:
     /// False without a time source.
     bool insidePrayerWindowNow() const;
 
+signals:
+    /// After the status and the ledger are up to date, and before the look online that a wrong base asks for.
+    void usbStagingEnded(const UsbStagingEnd& end);
+
 private:
     /// What the worker found; handled on the UI thread.
     struct Outcome {
-        enum class Kind { UpToDate, Staged, WrongBase, BadPackage, Failed } kind = Kind::Failed;
+        enum class Kind { UpToDate, Staged, WrongBase, BadPackage, NotConfirmed, Failed } kind = Kind::Failed;
         QString version;
         std::string code;
+        std::optional<QString> confirmed;   ///< from USB: the version the person confirmed. Never written to the ledger.
         // for the log line of a feed check (support and the acceptance steps read it): what the feed offered and what was done
         bool fromFeed = false;
         QString offered;        ///< the feed's version; empty when the feed was not read
@@ -130,8 +148,8 @@ private:
     };
     void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);
-    void stageFile(const QString& mupPath, const QString& version, bool byOperator);
-    Outcome stageWorker(const QString& mupPath, const QString& version) const;
+    void stageFile(const QString& mupPath, const QString& version, bool byOperator, const std::optional<QString>& confirmed = std::nullopt);
+    Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
     /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
@@ -150,6 +168,8 @@ private:
     UpdateLedger ledger_;
     settings::UpdateStatus status_;
     std::optional<QString> stagedVersion_;
+    settings::UpdateStatus::Phase phaseBefore_ = settings::UpdateStatus::Phase::Idle;   ///< what stageFile wrote "checking" over: a refusal that
+    std::string codeBefore_;                                                            ///< changes nothing puts both back (ruling 617)
     QTimer tick_;
     QElapsedTimer started_;
     std::int64_t lastCheckMs_ = -1;

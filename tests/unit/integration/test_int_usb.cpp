@@ -87,6 +87,61 @@ QString putRefused(const QString& dir, const char* code) {
     return named;
 }
 
+/// The file at `path` becomes the one at `other`: another package under the same name.
+void swapFor(const QString& path, const QString& other) {
+    QVERIFY(!QFile::exists(path) || QFile::remove(path));
+    QVERIFY2(QFile::copy(other, path), qPrintable(other));
+}
+
+/// The update path's worker, which a test can make wait once (`holdNext`) or wrap (`around`); otherwise it works at once.
+struct Worker {
+    std::shared_ptr<bool> holdNext = std::make_shared<bool>(false);
+    std::shared_ptr<std::function<void()>> held = std::make_shared<std::function<void()>>();
+    std::shared_ptr<std::function<void(const std::function<void()>&)>> around = std::make_shared<std::function<void(const std::function<void()>&)>>();
+    std::function<void(std::function<void()>)> fn() const {
+        return [h = holdNext, w = held, a = around](std::function<void()> work) {
+            if (*h) {
+                *h = false;
+                *w = std::move(work);
+            } else if (*a) {
+                (*a)(work);
+            } else {
+                work();
+            }
+        };
+    }
+};
+
+/// The platform's files, with a disk that is full for new files in update\staging.tmp while `full` is set.
+class FullDisk final : public storage::FileOps {
+public:
+    bool full = false;
+    common::Result<QByteArray> readAll(const QString& p) override { return real_.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        if (full && p.contains(QLatin1String("/staging.tmp/"))) return common::Error{storage::kErrNoSpace, "no space"};
+        return real_.createTruncate(p);
+    }
+    common::Status replace(const QString& from, const QString& to) override { return real_.replace(from, to); }
+    common::Status syncDir(const QString& d) override { return real_.syncDir(d); }
+    common::Status remove(const QString& p) override { return real_.remove(p); }
+    bool exists(const QString& p) override { return real_.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real_.listFiles(d); }
+    void pause(int ms) override { real_.pause(ms); }
+
+private:
+    storage::FileOps& real_ = storage::platformFileOps();
+};
+
+/// Puts `stick` in, waits for its question, does `during`, and answers «نعم».
+void sayYes(App& a, const Sticks& s, const QString& stick, const std::function<void()>& during = {}) {
+    *s.roots = QStringList{stick};
+    QTRY_VERIFY(prompt(a));
+    if (during) during();
+    pastTheGuard(prompt(a));
+    key(a, Qt::Key_Return);
+    QTRY_VERIFY(!prompt(a));
+}
+
 QString toastKey(App& a) { return a.win().toasts()->currentKey(); }
 int refusalsLogged(const QString& dataDir) { return readAll(dataDir + QStringLiteral("/logs/mithnah.log")).count("usb package refused: "); }
 
@@ -1236,6 +1291,170 @@ private slots:
         key(a, Qt::Key_Return);
         QTRY_VERIFY(a.integration->updates()->staged());
         QCOMPARE(a.integration->updates()->ledger().stagedAtMs, std::int64_t(stamp));
+    }
+    // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
+
+    /// While the question is open the stick is swapped for another good package under the same name: refused, said, nothing prepared or armed.
+    /// On 14fb255: the other version is staged and armed at the next quiet minute.
+    void aStickSwappedDuringTheQuestionIsRefused() {
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putPackage(other.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers: a confirmed package would go at the next minute
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] { swapFor(path, another); });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotConfirmed));
+        QVERIFY(!a.integration->updates()->staged());
+        QVERIFY(!QFile::exists(root.filePath(QStringLiteral("update/staging"))));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QCOMPARE(log.count("usb package not staged: update.not_confirmed"), 1);
+        // what the message asks for: taken out and put in again, the wall asks about what is really on it
+        a.win().toasts()->dismissCurrent();
+        s.roots->clear();
+        QTest::qWait(100);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QVERIFY(prompt(a)->title().contains(QStringLiteral("99.1.0")));
+    }
+    /// The same, but the file it was swapped for is refused for itself: that is what the wall says.
+    /// A guard: red if the confirmed version were looked at before the package is verified. (On 3842c20: no toast.)
+    void aSwappedFileKeepsItsOwnRefusal_data() {
+        QTest::addColumn<QString>("code");
+        for (const char* c : {update::errors::kNotNewer, update::errors::kUnsigned, update::errors::kWrongBase}) QTest::newRow(c) << QString::fromLatin1(c);
+    }
+    void aSwappedFileKeepsItsOwnRefusal() {
+        QFETCH(QString, code);
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putRefused(other.path(), code.toLatin1().constData());
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] { swapFor(path, another); });
+        QTRY_COMPARE(toastKey(a), code);
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// A version already stopped after three failures: the wall says what is wrong with this stick or this disk, and the settings go on saying
+    /// that the version needs attention (ruling 619). On 14fb255: the toast has 9127 in both rows.
+    void needsAttentionDoesNotHideTheReason_data() {
+        QTest::addColumn<QString>("code");
+        QTest::newRow("9101, the stick pulled out") << QString::fromLatin1(update::errors::kOpenFailed);
+        QTest::newRow("9115, the disk full") << QString::fromLatin1(update::errors::kIo);
+    }
+    void needsAttentionDoesNotHideTheReason() {
+        QFETCH(QString, code);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("99.0.0");
+        ledger.discards = update::kMaxDiscards;
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(ledger));
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        FullDisk disk;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.ops = &disk;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->updates()->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        sayYes(a, s, stick.path(), [&] {
+            if (code == QLatin1String(update::errors::kIo)) disk.full = true;
+            else QVERIFY(QFile::remove(path));
+        });
+        QTRY_COMPARE(toastKey(a), code);
+        QCOMPARE(a.integration->updates()->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// The worker cannot open the file, and it is there again when the answer arrives (a stick with a bad contact): the wall says what the
+    /// worker found, and does not look at the drive itself. An older update is prepared, so the status says "ready".
+    /// On 14fb255: 9115, because the UI thread finds the file there.
+    void theAnswerDoesNotTouchTheDrive() {
+        QTemporaryDir data, first, second, root;
+        seedConfig(data.path());
+        putPackage(first.path(), QStringLiteral("99.0.0"));
+        const QString path = putPackage(second.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        Worker worker;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.runAsync = worker.fn();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, first.path());
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        a.win().toasts()->dismissCurrent();
+        sayYes(a, s, second.path(), [&] {
+            *worker.around = [path](const std::function<void()>& work) {
+                QVERIFY(QFile::rename(path, path + QStringLiteral(".away")));
+                work();
+                QVERIFY(QFile::rename(path + QStringLiteral(".away"), path));
+            };
+        });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
+    }
+    /// The «نعم» waits for an online check, and the stick is swapped meanwhile: the version that was confirmed is still what counts.
+    /// On 14fb255: the other version is staged.
+    void aStickSwappedWhileTheYesWaitsIsRefused() {
+        struct Down final : update::HttpClient {
+            common::Result<void> get(const update::HttpGet&, update::HttpSink&) override { return common::Error{update::errors::kTransport, "offline"}; }
+        };
+        QTemporaryDir data, stick, other, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        const QString another = putPackage(other.path(), QStringLiteral("99.1.0"));
+        Sticks s;
+        Worker worker;
+        App::Options o = optionsForRefused(s, root.path());
+        o.integration.update.feedUrl = QStringLiteral("https://example.invalid/latest.json");
+        o.integration.update.http = [] { return std::unique_ptr<update::HttpClient>(new Down()); };
+        o.integration.update.runAsync = worker.fn();
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QTRY_VERIFY(a.integration->updates()->status().phase != settings::UpdateStatus::Phase::Checking);
+        *worker.holdNext = true;
+        a.integration->updates()->checkNow();
+        QVERIFY(*worker.held);
+        sayYes(a, s, stick.path());
+        swapFor(path, another);
+        QTest::qWait(100);
+        QVERIFY(!a.win().toasts()->isShowing());   // "busy" is not a message
+        (*worker.held)();   // the check ends: offline
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kNotConfirmed));
+        QVERIFY(!a.integration->updates()->staged());
+    }
+    /// The version that is already prepared, offered again, and the stick pulled out before «نعم»: the wall does not say "prepared" for it.
+    /// On 14fb255: it does, because the status is "ready" with the same version.
+    void theSameVersionAgainFromAPulledStick() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        const QString path = putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App a(full_.path(), data.path(), optionsForRefused(s, root.path()));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path());
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        a.win().toasts()->dismissCurrent();
+        s.roots->clear();
+        QTest::qWait(100);
+        sayYes(a, s, stick.path(), [&] { QVERIFY(QFile::remove(path)); });
+        QTRY_COMPARE(toastKey(a), QString::fromLatin1(update::errors::kOpenFailed));
+        QCOMPARE(a.integration->updates()->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(a.integration->updates()->status().version, QStringLiteral("99.0.0"));
     }
     /// One line a refusal, with the code and nothing from the file: neither its name nor the verifier's detail, which can quote names from
     /// inside an unverified zip.

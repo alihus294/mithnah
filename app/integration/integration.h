@@ -75,6 +75,7 @@ struct IntegrationOptions {
         std::function<std::int64_t()> uptimeMs;
         std::function<std::int64_t()> monotonicMs;
         std::function<void(std::function<void()>)> runAsync;
+        storage::FileOps* ops = nullptr;     ///< what a package is staged through; null: the platform's
     } update;
 };
 
@@ -126,6 +127,7 @@ private:
     void rememberUsbMarks(const QByteArrayList& marks);
     void stageUsb(const QString& package, const QString& version);
     void onUpdateChanged();
+    void onUsbStagingEnded(const UsbStagingEnd& end);
     void resetPinFromUsb();
     void askNext();
     void writePairingCode();
@@ -149,7 +151,7 @@ private:
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
     struct UsbPackage { QString path, version; };
-    std::optional<UsbPackage> usbStaging_;   ///< a USB package is being staged: say how it ended
+    std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
     QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)
     struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; QString root; };

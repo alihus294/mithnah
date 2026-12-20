@@ -151,6 +151,10 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   first, the log says that the look stopped, and "not newer" is not said.
 - Each refusal is one log line with the result code only; the verifier's detail can quote names from an unverified file. A «نعم» that ends in
   a failure gets the same toast; one given while an online check runs is kept until the check is over.
+- After «نعم» only the version the question named is staged (`UpdateController::stageFromUsb` takes it; `update.not_confirmed`, 9117, when the
+  drive now holds another good package). The staging gives its own answer (`usbStagingEnded`: prepared, a code, or busy), and the toast comes
+  from that, never from the general status: an older prepared update or a stopped version hides the reason there (rulings 611, 617-619). "Busy"
+  is no message: the «نعم» waits, with its version, and is carried out when the update path is free.
 - Why a staged update waits is in the log, one line each time the reason changes: the quiet-time verdict, `screen_in_use <what>` at the
   screen gate, "already armed tonight" once a night, "auto-update off" once a start (rulings 231c, 432, 433).
 
