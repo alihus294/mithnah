@@ -109,6 +109,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 }
 .item:active { background: #eef3ef; }
 .item__t { font-weight: 700; }
+.toast, .support, #set-support, .item__t { overflow-wrap: anywhere; }   /* F2: the operator's own text (the support contact, a deck or city title) may hold one long unbroken word: it breaks inside the word, not past the border */
 .item__s { color: var(--muted); font-size: 0.85rem; }
 .item.armed { background: #fbe9d0; box-shadow: inset 4px 0 0 var(--gold); }   /* UX-C2: a result that waits for its second tap */
 .item__ask { margin-top: 4px; font-weight: 700; color: #6b3d00; }
@@ -146,6 +147,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 
 /* a telephone number in the support text is a link (ruling 739): the colour of the text around it, underlined */
 .support a, #set-support a { position: relative; color: inherit; text-decoration: underline; padding: 10px 4px; margin: -10px -4px; }
+#set-support a { padding-bottom: 4px; margin-bottom: -4px; }   /* F3: in the settings the next thing below is «فصل هذا الهاتف»: the band below the number stops at 4 px (the line box's own half-leading in a wide font), so it never reaches the button; a tap there would dial */
 /* R2: since ruling 770 a tap beside the number hides the message instead of calling, so the link reaches ~10 px above and below its text and 4 px sideways: padding with an equal negative
    margin (no change of the line or the layout; the padding of an inline box takes no room). position: relative puts that padding above the next block: in a wide font (DejaVu Sans) the line
    box is only 4 px taller than the letters, and 8 px below the number was the hint line's box. It works per line fragment, which a pseudo-element does not (a number wrapped over two lines). */

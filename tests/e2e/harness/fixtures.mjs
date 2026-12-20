@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import { createWall, WALL_KIND } from './walls.mjs';
 
@@ -91,9 +92,15 @@ export async function phoneView(page, v) {
     else new MutationObserver((_, o) => { if (document.documentElement) { apply(); o.disconnect(); } }).observe(document, { childList: true });
   }, v.font);
 }
-/** Nothing of the page is wider than the screen (no sideways scrolling at any font size). */
+/**
+ * Nothing of the page is wider than the screen (no sideways scrolling at any font size). Measured against the CONFIGURED width, not window.innerWidth: Chromium grows innerWidth with
+ * the content, so a page that overflowed compared equal to itself and the check could never fail there (the reviewer's T1; WebKit keeps innerWidth, which is why it found W1 first).
+ */
 export async function expectNoSidewaysScroll(page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  const w = page.viewportSize().width;
+  const m = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  expect(m.inner, 'the layout viewport is as wide as the screen (nothing made it grow)').toBe(w);
+  expect(m.scroll, 'nothing is wider than the screen').toBeLessThanOrEqual(w + 1);
 }
 
 /**
@@ -209,4 +216,34 @@ export async function useFont(page, family) {
     s.replaceSync(`:root { --font: "${f}"; } html, body, button, input, textarea, select { font-family: "${f}" !important; }`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
   }, family);
+}
+
+/** The same, for a font FILE (the bundled ones in app/fonts/data): loaded through the FontFace API from its bytes, so the page's font-src rule is not involved. */
+export async function useFontFile(page, family, file) {
+  const b64 = readFileSync(file).toString('base64');
+  await page.addInitScript(({ family, b64 }) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const face = new FontFace(family, bytes.buffer);
+    document.fonts.add(face);
+    face.load();
+    const s = new CSSStyleSheet();
+    s.replaceSync(`:root { --font: "${family}"; } html, body, button, input, textarea, select { font-family: "${family}" !important; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
+  }, { family, b64 });
+}
+
+/** The premise of a font test: the family really is drawn. A family that is not installed would fall back silently and the test would pass for the wrong font; here its Latin text must
+ * measure differently from the generic fallbacks, so a missing font fails loudly. */
+export async function expectFontDrawn(page, family) {
+  await page.evaluate(() => document.fonts.ready);
+  // a font loaded from a file (useFontFile) is drawn once the FontFace says it is loaded
+  const loaded = await page.evaluate((f) => [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'), family);
+  if (loaded) return;
+  const w = await page.evaluate((f) => {
+    const c = document.createElement('canvas').getContext('2d'), s = 'Hamburgefonstiv 0123456789 mmmmWWWW';
+    const m = (font) => { c.font = font; return c.measureText(s).width; };
+    return { it: m(`24px "${f}", serif`), serif: m('24px "__none__", serif'), mono: m('24px "__none__", monospace') };
+  }, family);
+  expect(Math.abs(w.it - w.serif), family + ' is drawn (not the serif fallback)').toBeGreaterThan(0.5);
+  if (!/mono/i.test(family)) expect(Math.abs(w.it - w.mono), family + ' is drawn (not the monospace fallback)').toBeGreaterThan(0.5);   // a mono family may be the machine's monospace default
 }

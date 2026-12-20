@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, useFont, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, useFont, expectFontDrawn, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -261,6 +261,7 @@ for (const font of ['DejaVu Sans', 'DejaVu Sans Mono']) {
       await phoneView(page, v);
       await useFont(page, font);
       await pairedPage(page, wall);
+      await expectFontDrawn(page, font);   // the premise: the font is really the one drawn, a missing one fails here and not by passing for another
       await page.evaluate(() => { document.getElementById('next-name').textContent = 'الشروق'; document.getElementById('next-time').textContent = '١٢:٠٥ م'; });
       if (v.font >= 200) {   // the premise, so the test cannot pass because the font did not load: at 200 % the name and the time do not fit one line side by side
         const fits = await page.evaluate(() => { const r = document.querySelector('.hero__row'); return [...r.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0) + 10 <= r.clientWidth; });

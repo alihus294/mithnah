@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, putHalfBehindTheBar, useFont, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, putHalfBehindTheBar, useFont, useFontFile, expectFontDrawn, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -925,6 +925,7 @@ for (const font of [null, 'DejaVu Sans']) for (const v of PHONE_VIEWS) {
     await phoneView(page, v);
     if (font) await useFont(page, font);   // a wide font: the line box is hardly taller than the letters, and the first version (padding) reached only into the line box
     await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
+    if (font) await expectFontDrawn(page, font);   // the premise: a missing font would fall back silently and the test would test another font
     for (const sel of ['#toast .support a', '#set-support a']) {
       if (sel.startsWith('#set')) { await page.evaluate(() => document.getElementById('toast').className = 'toast'); await tab(page, 'set'); }
       const hits = await page.evaluate((s) => {
@@ -933,14 +934,76 @@ for (const font of [null, 'DejaVu Sans']) for (const v of PHONE_VIEWS) {
         const range = document.createRange(); range.selectNodeContents(a);
         const t = range.getClientRects()[0];                                       // the text's own box on its first line (a number can wrap over two lines at a large font)
         const at = (y) => { const h = document.elementFromPoint(t.left + t.width / 2, y); return !!h && !!h.closest('a'); };
-        return { above: at(t.top - 8), below: at(t.bottom + 8), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
+        // the toast has room under the number (the hint line); the settings line is followed by a button, so its band below is capped (F3) at the line box's half-leading, 4 px in a wide font
+        return { above: at(t.top - 8), below: at(t.bottom + (s.startsWith('#set') ? 3 : 8)), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
       }, sel);
       expect(hits.above, sel + ' 8 px above').toBe(true);
-      expect(hits.below, sel + ' 8 px below').toBe(true);
+      expect(hits.below, sel + (sel.startsWith('#set') ? ' 3 px below (capped, F3)' : ' 8 px below')).toBe(true);
       expect(hits.lineH, sel + ': the line is no taller than its text lines plus their leading').toBeLessThan(hits.textH * 2.2 * Math.max(1, hits.lines) * 2);
     }
     // a tap 8 px above the number in the error calls (the click is on the link; the message stays)
     await page.evaluate(() => { document.getElementById('toast').className = 'toast'; });
     await expectNoSidewaysScroll(page);
   });
+}
+
+// F2 of the review of 3c6ac4b: the support contact is the operator's own text, and one unbroken token of 40 letters ran past the error's border (and the settings line's). At 360 px and
+// 200 % it breaks inside the word instead, in the error toast and in the settings; nothing is wider than its box and the page is no wider than the screen.
+const LONG_CONTACT = 'محمدمحمدمحمدمحمدمحمدمحمدمحمدمحمدمحمدمحمد';   // 40 letters, no space
+for (const v of PHONE_VIEWS) {
+  test(`F2: a 40-letter contact without a space stays inside the error and inside the settings line (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, LONG_CONTACT);
+    const inside = (sel) => page.evaluate((s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), W = document.documentElement.clientWidth; return { over: e.scrollWidth - e.clientWidth, left: r.left, right: r.right, W }; }, sel);
+    for (const sel of ['#toast', '#toast .support']) {
+      const m = await inside(sel);
+      expect(m.over, sel + ' holds its text').toBeLessThanOrEqual(1);
+      expect(m.left, sel + ' starts inside the screen').toBeGreaterThanOrEqual(0);
+      expect(m.right, sel + ' ends inside the screen').toBeLessThanOrEqual(m.W);
+    }
+    await page.evaluate(() => { document.getElementById('toast').className = 'toast'; });
+    await tab(page, 'set');
+    await expect(page.locator('#set-support')).toContainText(LONG_CONTACT.slice(0, 10));
+    const m = await inside('#set-support');
+    expect(m.over, '#set-support holds its text').toBeLessThanOrEqual(1);
+    expect(m.left).toBeGreaterThanOrEqual(0);
+    expect(m.right).toBeLessThanOrEqual(m.W);
+    await expectNoSidewaysScroll(page);
+  });
+}
+
+// F3 of the review of 3c6ac4b: the band that makes the number easy to hit must never reach «فصل هذا الهاتف», the next thing under the settings line (a tap there would dial instead).
+// Measured in the two bundled Arabic fonts (the page's own first choice and a tall one) and in DejaVu Sans, at all three views: the number's lowest box ends above the button, and the
+// point just above the button's top edge, under the number, is the button.
+const FONT_DIR = new URL('../../../app/fonts/data/', import.meta.url).pathname;
+for (const [label, load] of [
+  ['NotoNaskhArabic (bundled)', (p) => useFontFile(p, 'NotoBundled', FONT_DIR + 'NotoNaskhArabic-Regular.ttf')],
+  ['ScheherazadeNew (bundled, tall)', (p) => useFontFile(p, 'ScheherazadeBundled', FONT_DIR + 'ScheherazadeNew-Regular.ttf')],
+  ['DejaVu Sans', (p) => useFont(p, 'DejaVu Sans')],
+]) {
+  for (const v of PHONE_VIEWS) {
+    test(`F3: the number's hit band stops above «فصل هذا الهاتف» (${label}, ${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await load(page);
+      await pairedPage(page, wall);
+      wall.mock.setDashboard({ supportContact: 'أبو أحمد 055 123 4567' });
+      await tab(page, 'set');
+      await page.waitForSelector('#set-support a');
+      await expectFontDrawn(page, label.startsWith('Noto') ? 'NotoBundled' : label.startsWith('Sche') ? 'ScheherazadeBundled' : 'DejaVu Sans');
+      const m = await page.evaluate(() => {
+        const a = document.querySelector('#set-support a'), b = document.getElementById('btn-forget');
+        b.scrollIntoView({ block: 'center' });
+        const rs = [...a.getClientRects()], br = b.getBoundingClientRect();
+        const low = rs.reduce((x, r) => (r.bottom > x.bottom ? r : x), rs[0]);
+        // the button's top edge, at the number's horizontal centre if that is above the button (the button may be narrower than the card)
+        const x = Math.min(Math.max(low.left + low.width / 2, br.left + 12), br.right - 12);
+        const hit = document.elementFromPoint(x, br.top + 2);
+        return { low: low.bottom, top: br.top, hitIsButton: !!hit && (hit === b || b.contains(hit)), hitTag: hit && hit.tagName + '.' + hit.className };
+      });
+      expect(m.low, 'the number\'s band ends above the button').toBeLessThanOrEqual(m.top);
+      expect(m.hitIsButton, 'the top edge of the button, under the number, is the button (' + m.hitTag + ')').toBe(true);
+    });
+  }
 }
