@@ -25,8 +25,8 @@
 // who deletes every time.json* file is not noticed.
 //
 // After a restart (correctionAfterReload() in time_source.h; M-G5 rulings 377 and 378), also for an intact main file and for a file of an older app:
-//   "perRun":true        the correction was confirmed while Windows' time was before the build. It is dropped, without the question when main is
-//                        intact: a dead battery puts the clock back before the build, and the time source says that by itself.
+//   "perRun":true        the correction was confirmed while Windows' time was before the build. It is dropped, with the question. After a dead
+//                        battery the date before the build is said first; a clock that was only behind may have passed the build meanwhile.
 //   a day or more        the correction is used, with the question, at every start.
 //
 // load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
@@ -63,7 +63,7 @@ public:
     std::int64_t correctionMs() const override { return correctionMs_; }
     common::Status setCorrectionMs(std::int64_t ms) override;
     bool correctionUnconfirmed() const override { return unconfirmed_ || loadPending_; }
-    bool perRun() const override { return perRun_; }
+    bool onlyThisRun() const override { return perRun_ || heldInMemory_; }
     common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override;
 
     static storage::Verdict judge(const QByteArray& bytes);
@@ -80,6 +80,7 @@ private:
     std::int64_t correctionMs_ = 0;
     bool unconfirmed_ = false;
     bool perRun_ = false;            ///< correctionMs_ holds for this run only; saved with it
+    bool heldInMemory_ = false;      ///< the time was confirmed over a newer app's file: it is on no disk
     bool loadFailedBefore_ = false;  ///< correctionMs_ has been in use while the file could not be read
     bool loadPending_ = true;
     bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged

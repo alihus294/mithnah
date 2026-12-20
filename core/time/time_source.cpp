@@ -65,7 +65,7 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     out.osOffsetSeconds = r.osOffsetSeconds;
     out.osWallKind = d.kind;
     out.correctionMs = storedCorrection();
-    out.lostAtRestart = store_.perRun();
+    out.lostAtRestart = store_.onlyThisRun();
     out.utc = common::plusMs(d.osDerivedUtc, out.correctionMs);
     out.zoneOffsetSeconds = zone_.offsetSecondsAt(out.utc);
     out.wall = zone_.wallAt(out.utc);

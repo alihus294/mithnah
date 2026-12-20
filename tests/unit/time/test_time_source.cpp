@@ -429,7 +429,7 @@ private slots:
         for (const Case& c : {Case{0, false, 0, false}, Case{common::kMsPerDay - 1, false, common::kMsPerDay - 1, false},
                               Case{1 - common::kMsPerDay, false, 1 - common::kMsPerDay, false}, Case{common::kMsPerDay, false, common::kMsPerDay, true},
                               Case{-common::kMsPerDay, false, -common::kMsPerDay, true}, Case{INT64_MIN, false, INT64_MIN, true},
-                              Case{common::kMsPerHour, true, 0, false}, Case{6000 * common::kMsPerDay, true, 0, false}}) {
+                              Case{common::kMsPerHour, true, 0, true}, Case{6000 * common::kMsPerDay, true, 0, true}}) {
             const ReloadedCorrection got = correctionAfterReload(c.saved, c.perRun);
             QCOMPARE(got.ms, c.ms);
             QCOMPARE(got.unconfirmed, c.unconfirmed);
@@ -580,12 +580,12 @@ private slots:
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
-        QVERIFY(store.perRun());
+        QVERIFY(store.onlyThisRun());
         QVERIFY(!ts.useWindowsTime().ok());
-        QVERIFY(store.perRun());   // refused: nothing changed
+        QVERIFY(store.onlyThisRun());   // refused: nothing changed
         clock.setUtc(at(2027, 3, 1, 12, 0));
         QVERIFY(ts.useWindowsTime().ok());
-        QVERIFY(!store.perRun());
+        QVERIFY(!store.onlyThisRun());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
     }
 
@@ -848,7 +848,7 @@ private slots:
             common::Status setLastSeen(common::UtcMs) override { return {}; }
             std::int64_t correctionMs() const override { return INT64_MAX; }
             common::Status setCorrectionMs(std::int64_t) override { return {}; }
-            bool perRun() const override { return false; }
+            bool onlyThisRun() const override { return false; }
             common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
