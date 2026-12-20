@@ -1868,6 +1868,37 @@ private slots:
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         QVERIFY(s.exits.empty());
     }
+    /// Ruling 731 (review N1): the launcher threw the prepared update away, and the start stages it again from the kept copy. The start's check, skipped
+    /// because that was running, is made by the next minute, once. The same version again is not a new one: what was counted against it stays.
+    /// On aff50e0: no check until the next start.
+    void theCheckSkippedByStagingAgainFollowsOnce() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        write(root.filePath(QStringLiteral("update/downloads/staged.mup")), update::test::readAll(full));
+        Start s(root);
+        connectTo(s, site);
+        s.hour = 14;
+        s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", 1));
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->staged());   // from the kept copy
+        QCOMPARE(site.checks(), 0);
+        QCOMPARE(s.c->ledger().discards, 1);
+        s.c->tick();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->ledger().discards, 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        for (int n = 0; n < 3; ++n) {
+            s.c->tick();
+            s.settle();
+        }
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->ledger().discards, 1);
+        QVERIFY(s.exits.empty());
+    }
     /// Ruling 731: without a network a try that fails counts for the day, at the start and by the switch alike: never one try a minute.
     /// Red if checkIfDue() looked at the last check that worked, or if check() noted the time only at its end.
     void aFailedCheckIsNotTriedEveryMinute_data() {
