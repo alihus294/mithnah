@@ -7,6 +7,8 @@
 
 #include "settings/kit.h"
 #include "settings/strings_ar.h"
+#include "shell/overlay_manager.h"
+#include "shell/toast_host.h"
 
 namespace mithnah::settings {
 
@@ -28,7 +30,19 @@ bool TimeConfirmPanel::declineGuarded() const { return (replaced_ || woken_) && 
 void TimeConfirmPanel::aboutToOpen() {
     unwatch();
     watched_ = window();
-    if (watched_ && watched_ != this) watched_->installEventFilter(this);
+    if (!watched_ || watched_ == this) return;
+    watched_->installEventFilter(this);
+    // A toast or another card that closes under a press leaves its second press to this panel when it lies over a button (T1, 735's rule): both answers wait.
+    if (auto* toasts = watched_->findChild<shell::ToastHost*>()) connect(toasts, &shell::ToastHost::dismissed, this, [this] { hold(); });
+    if (auto* overlays = watched_->findChild<shell::OverlayManager*>())
+        connect(overlays, &shell::OverlayManager::closed, this, [this](const QString& id) {
+            if (id != overlayId()) hold();
+        });
+}
+
+void TimeConfirmPanel::hold() {
+    woken_ = true;
+    shownAtMs_ = guardNowMs();
 }
 
 void TimeConfirmPanel::aboutToClose() { unwatch(); }
@@ -36,16 +50,18 @@ void TimeConfirmPanel::aboutToClose() { unwatch(); }
 TimeConfirmPanel::~TimeConfirmPanel() { unwatch(); }
 
 void TimeConfirmPanel::unwatch() {
-    if (watched_) watched_->removeEventFilter(this);
+    if (watched_) {
+        watched_->removeEventFilter(this);
+        // the toast host and the overlay manager are children of that window: this panel's connections to them end here
+        if (auto* toasts = watched_->findChild<shell::ToastHost*>()) disconnect(toasts, nullptr, this, nullptr);
+        if (auto* overlays = watched_->findChild<shell::OverlayManager*>()) disconnect(overlays, nullptr, this, nullptr);
+    }
     watched_.clear();
 }
 
 // The operator comes back from Windows' own dialog (or any other window) and the first click only wakes this one: it answers nothing, «لا» included.
 bool TimeConfirmPanel::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::WindowActivate && watched == watched_.data()) {
-        woken_ = true;
-        shownAtMs_ = guardNowMs();
-    }
+    if (event->type() == QEvent::WindowActivate && watched == watched_.data()) hold();
     return shell::Overlay::eventFilter(watched, event);
 }
 QRect TimeConfirmPanel::applyButtonRect() const {

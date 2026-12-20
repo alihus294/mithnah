@@ -107,6 +107,9 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     // Every card that closes (the phone's time panel, the USB card, a PIN prompt ...) may have closed under a press whose second half now falls on the tab: the
     // tab holds its buttons back whatever closed (review S1; one rule for every card, nobody has to know the tab is beneath).
     connect(&host_.overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { startTimeGuard(); });
+    // A toast lies above everything, closes on one press and is no overlay (review T1: the stick's «update is ready», the guard's own refusal): its second press
+    // falls on the tab as well, so its dismissal holds the buttons back too.
+    connect(&host_.toasts(), &shell::ToastHost::dismissed, this, [this](const QString&) { startTimeGuard(); });
 
     applyGate(gate_.probe());
 }

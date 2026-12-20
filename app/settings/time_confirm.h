@@ -93,7 +93,8 @@ private:
     std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
     bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
     bool woken_ = false;           // the window became active again: both answers wait kClickGuardMs from then (ruling 735); Esc stays free
-    QPointer<QWidget> watched_;    // the window whose activation is watched
+    QPointer<QWidget> watched_;    // the window whose activation is watched, and whose toasts and cards are
+    void hold();                   // both answers wait kClickGuardMs from now
     void unwatch();
     // The difference line: from the two times on screen, but held still against the jitter of two reads taken a few milliseconds apart (the proposed time and
     // the wall's are read one after the other, so near a half minute the line would flip between two lengths): a new value is taken only when it differs from

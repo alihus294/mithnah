@@ -2659,6 +2659,94 @@ private slots:
         }
     }
 
+    // T1: a toast lies above the tab, closes on one press and is no overlay (the stick's «update is ready», the guard's own refusal): the tab holds its buttons back
+    // on the toast's dismissal as well. The case is chosen by measuring where the toast lies over one of the tab's answers; none overlapping is a failure.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnTheTab() {
+        bool ran = false;
+        for (const char* textSize : {"x-large", "large", "normal"}) {
+            for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
+                for (const char* id : {"time.windows", "time.confirm"}) {
+                    if (ran) break;
+                    SettingsFixture f;
+                    f.guardRuns = true;
+                    f.startSettings();
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    f.win().resize(size);
+                    FakePort port;
+                    port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+                    SettingsOverlay* s = f.openSettings();
+                    s->model()->setTimePort(&port);
+                    s->setTab(Tab::Time);
+                    s->grab();
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("test.toast");
+                    t.title = QStringLiteral("تحديث جاهز للتثبيت من العصا");
+                    t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
+                    t.durationMs = 0;
+                    f.win().toasts()->post(t);
+                    const QRect hit = f.win().toasts()->geometry().intersected(s->rowRect(QString::fromLatin1(id))).intersected(s->rowsViewport());
+                    if (hit.isEmpty()) continue;
+                    ran = true;
+                    f.guardNowMs += 5000;   // the tab's own guard has long run out
+                    QTest::mouseClick(f.win().toasts(), Qt::LeftButton, Qt::NoModifier, f.win().toasts()->mapFromParent(hit.center()));   // dismisses the toast
+                    QVERIFY(!f.win().toasts()->current());
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
+                    QCOMPARE(port.acks + port.windows, 0);
+                    f.guardNowMs += kClickGuardMs;
+                    QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(port.acks + port.windows, 1);
+                }
+            }
+        }
+        QVERIFY2(ran, "at no tried size and text size does the toast lie over an answer of the tab: the case cannot be built");
+    }
+
+    // T1 on the phone's panel: a toast that lies over one of its buttons and closes on the press holds both answers back, «لا» as well.
+    void aToastThatClosesOnThePressLeavesNothingToTheSecondOnThePhonesPanel() {
+        bool ran = false;
+        for (const char* textSize : {"x-large", "large", "normal"}) {
+            for (const QSize size : {QSize(1280, 720), QSize(1000, 1000), QSize(1366, 768), QSize(1920, 1080), QSize(800, 1000), QSize(1280, 480), QSize(1280, 300)}) {
+                for (const bool decline : {false, true}) {
+                    if (ran) break;
+                    SettingsFixture f;
+                    f.guardRuns = true;
+                    f.startSettings();
+                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                    f.win().resize(size);
+                    FakeTime fake;
+                    f.hub->setTimeProposalBackend(&fake);
+                    TimeProposalInfo info;
+                    info.id = 31;
+                    info.expiresInMs = 500000;
+                    fake.set(info);
+                    auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    QVERIFY(p);
+                    shell::ToastSpec t;
+                    t.key = QStringLiteral("test.toast");
+                    t.title = QStringLiteral("تحديث جاهز للتثبيت من العصا");
+                    t.hint = QStringLiteral("اضغط هنا ثم أعد تشغيل البرنامج حين يناسبك الوقت");   // two lines: the taller the toast, the likelier it lies over a button
+                    t.durationMs = 0;
+                    f.win().toasts()->post(t);
+                    const QRect button = decline ? p->declineButtonRect() : p->applyButtonRect();
+                    const QRect hit = f.win().toasts()->geometry().intersected(button);
+                    if (hit.isEmpty()) continue;
+                    ran = true;
+                    f.guardNowMs += 5000;   // the panel's own guard has long run out
+                    QTest::mouseClick(f.win().toasts(), Qt::LeftButton, Qt::NoModifier, f.win().toasts()->mapFromParent(hit.center()));   // dismisses the toast
+                    QVERIFY(!f.win().toasts()->current());
+                    QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(fake.confirmed, 0);
+                    QCOMPARE(fake.declined, 0);
+                    QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                    f.guardNowMs += kClickGuardMs;
+                    QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
+                    QCOMPARE(decline ? fake.declined : fake.confirmed, 31);
+                }
+            }
+        }
+        QVERIFY2(ran, "at no tried size and text size does the toast lie over a button of the panel: the case cannot be built");
+    }
+
     // S3 (ruling 735 on the phone's own panel): the panel stood behind Windows' dialog past its guard; the first click back wakes the window and answers nothing.
     void theFirstClickBackOnThePhonesPanelAnswersNothing() {
         SettingsFixture f;
