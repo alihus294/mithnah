@@ -18,6 +18,7 @@ void registerFeature_wall(mithnah::shell::FeatureHost& host) {
         o.theme = &host.theme;
         o.state = &host.state;
         o.timeSource = host.timeSource();   // the shared one once the integration has installed it
+        o.makeTimeSource = host.timeSourceMaker();
         o.buildTime = host.buildTime();
         o.data = wall::loadWallData(wall::resolveContentDir());
         for (const QString& problem : o.data.problems)

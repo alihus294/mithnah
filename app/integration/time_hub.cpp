@@ -16,7 +16,8 @@ TimeHub::TimeHub(storage::DurableFiles& files, const common::Clock& osClock, log
 }
 
 time::TimeSource* TimeHub::create(const QString& tzDir, const QString& zone) {
-    loadStore();
+    if (!storeAsked_) loadStore();
+    storeAsked_ = true;
     auto rules = time::loadZone(tzDir, zone);
     if (!rules.ok()) {
         logger_.warning(QStringLiteral("time"), QStringLiteral("no shared time source: %1").arg(QString::fromStdString(rules.error().code)));

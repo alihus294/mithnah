@@ -98,6 +98,7 @@ private:
     QWidget* buildWall(QWidget* parent);
     void afterFirstPaint(shell::FeatureHost& host);
     void startPhone(shell::FeatureHost& host);
+    time::TimeSource* makeTimeSource(const QString& zone);
     void startUpdates(shell::FeatureHost& host);
     void watchFirewall(shell::FeatureHost& host);
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);

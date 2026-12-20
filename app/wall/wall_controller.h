@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -31,7 +32,10 @@ struct WallControllerOptions {
     WallData data;
     theme::ThemeController* theme = nullptr;
     appstate::AppState* state = nullptr;
-    time::TimeSource* timeSource = nullptr;   ///< shared; null: the controller makes its own
+    time::TimeSource* timeSource = nullptr;   ///< shared; null: `makeTimeSource` is asked
+    /// Gives the shared source for a zone once its rules can be read, or null (asked again at the next change of the settings); the wall then says that it
+    /// has none. Empty: the controller makes its own, for a wall nobody shares a time with.
+    std::function<time::TimeSource*(const QString& zone)> makeTimeSource;
     /// The earliest instant a real clock can show (a PC older than this has a dead CMOS battery). A floor until build metadata exists;
     /// Phase 7 passes the build time.
     common::UtcMs buildTime = common::UtcMs{1767225600000LL};   // 2026-01-01T00:00:00Z

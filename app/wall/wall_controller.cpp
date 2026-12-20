@@ -42,6 +42,8 @@ void WallController::applyZone() {
     if (!zone.ok()) return;   // keep the previous zone (or the OS clock's own fields)
     if (time_) {
         time_->setZone(std::move(zone.value()));
+    } else if (options_.makeTimeSource) {
+        time_ = options_.makeTimeSource(name);   // one source for the wall and for everybody who asks how far its time can be trusted
     } else {
         ownTime_ = std::make_unique<time::TimeSource>(osClock_, std::move(zone.value()), options_.buildTime, store_);
         time_ = ownTime_.get();

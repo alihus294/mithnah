@@ -419,6 +419,36 @@ private slots:
         QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::NoTimeSource);
     }
 
+    /// The settings name a zone this build has no rules for, and later one it has: from then on the wall, the place card and the host go by one
+    /// time source, so the card shows no times while the wall has none.
+    void aTimeSourceMadeLateIsEverybodys() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        QByteArray json = readAll(data.filePath(QStringLiteral("config.json")));
+        QVERIFY(json.contains("Asia/Riyadh"));
+        writeAll(data.filePath(QStringLiteral("config.json")), json.replace("Asia/Riyadh", "Asia/Nowhere"));
+        App::Options opt = App::defaults();
+        opt.now = 1230768000000LL;
+        App a(full_.path(), data.path(), std::move(opt));
+        QCOMPARE(a.rt->config().config().zone, QStringLiteral("Asia/Nowhere"));
+        QVERIFY(!a.rt->host().timeSource());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::NoTimeSource);
+        QVERIFY(a.settled());
+        QVERIFY(!a.integration->phone());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.zone = QStringLiteral("Asia/Riyadh"); }).ok());
+        QVERIFY(a.rt->host().timeSource());
+        QCOMPARE(a.rt->host().timeSource(), a.integration->timeSource());
+        QCOMPARE(a.wall().context().zone, &a.integration->timeSource()->zone());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockUnset);
+        QVERIFY(a.rt->host().timeTrust() == time::TimeTrust::Unset);
+        auto* o = qobject_cast<onboarding::LocationOverlay*>(a.win().overlays()->open(QString::fromLatin1(onboarding::ids::kLocationPicker)));
+        QVERIFY(o && !o->items().isEmpty());
+        o->choose(0);
+        QVERIFY(o->confirmCard().clockUnset);
+        QTRY_VERIFY(!a.integration->health()->missing().contains(QStringLiteral("time_source")));
+        QTRY_VERIFY(a.integration->phone() != nullptr);   // and the phones find the wall without a restart
+    }
+
     void healthyOnceWithEverythingInPlace() {
         QTemporaryDir data;
         seedConfig(data.path());

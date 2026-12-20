@@ -102,7 +102,8 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
     const common::UtcMs buildTime = options_.buildTime.value_or(time::buildTimeFloor());
     time_ = std::make_unique<TimeHub>(host.files, host.osClock, host.logger, host.dataDir, buildTime);
     host.setBuildTime(buildTime);
-    host.setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), host.config.config().zone));
+    makeTimeSource(host.config.config().zone);
+    host.setTimeSourceMaker([this](const QString& zone) { return makeTimeSource(zone); });
     // around the feature's own wall: what depends on its controller
     if (host.wallFactory()) {
         wallFactory_ = host.wallFactory();
@@ -166,6 +167,22 @@ QWidget* Integration::buildWall(QWidget* parent) {
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
     }
     return wall;
+}
+
+// At the start, and again from the wall when the settings change while there is none (the settings named a zone without rules): the phone server could
+// not start without it, so it starts now.
+time::TimeSource* Integration::makeTimeSource(const QString& zone) {
+    shell::FeatureHost* h = host_;
+    if (!h || !time_) return nullptr;
+    if (h->timeSource()) return h->timeSource();
+    h->setTimeSource(time_->create(options_.contentDir + QStringLiteral("/tz"), zone));
+    if (h->timeSource() && painted_) {
+        QTimer::singleShot(0, &h->window, [this, h] {
+            const auto* library = library::LibraryService::find(&h->window);
+            if (library && library->isLoaded() && !quitting_) startPhone(*h);   // not loaded yet: startPhone follows the loading by itself
+        });
+    }
+    return h->timeSource();
 }
 
 void Integration::startPhone(shell::FeatureHost& host) {

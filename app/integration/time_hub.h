@@ -31,7 +31,7 @@ public:
             QObject* parent = nullptr);
 
     /// Reads time.json and makes the source for the mosque's zone; null when the zone rules cannot be loaded (the wall then shows Windows'
-    /// own clock and the app never reports healthy). Call once.
+    /// own clock and the app does not report healthy). Null may be asked again with another zone; after a source, do not.
     time::TimeSource* create(const QString& tzDir, const QString& zone);
     time::TimeSource* source() { return source_.get(); }
     time::FileTimeStore& store() { return store_; }
@@ -43,6 +43,8 @@ public:
 
 private:
     void loadStore();
+
+    bool storeAsked_ = false;   // the file is read once here; what could not be read is loadAgain_'s
 
     const common::Clock& osClock_;
     log::Logger& logger_;

@@ -60,6 +60,10 @@ public:
     /// The integration installs it before the wall is built; until then the wall makes its own, as it always did (null).
     void setTimeSource(time::TimeSource* source) { timeSource_ = source; }
     time::TimeSource* timeSource() const { return timeSource_; }
+    /// Makes the one time source for a zone, or gives null when its rules cannot be read. Set by the integration, so that a wall that starts without
+    /// zone rules and gets them later shares its source with everybody else. Empty: nobody shares, and the wall makes its own.
+    void setTimeSourceMaker(std::function<time::TimeSource*(const QString& zone)> maker) { timeSourceMaker_ = std::move(maker); }
+    const std::function<time::TimeSource*(const QString& zone)>& timeSourceMaker() const { return timeSourceMaker_; }
     /// How far `clock` can be trusted at this moment. Without a time source there is nothing to compare with, and the wall says that in its own way.
     time::TimeTrust timeTrust() const { return timeSource_ ? time::trustOf(timeSource_->read().warnings) : time::TimeTrust::Trusted; }
     /// The earliest instant a real clock can show; the default is a floor until the integration passes the build's commit time.
@@ -80,6 +84,7 @@ public:
 private:
     std::function<QWidget*(QWidget*)> wallFactory_;
     time::TimeSource* timeSource_ = nullptr;
+    std::function<time::TimeSource*(const QString& zone)> timeSourceMaker_;
     common::UtcMs buildTime_{1767225600000LL};   // 2026-01-01T00:00:00Z
     std::vector<HelpKeySource> helpSources_;
 };
