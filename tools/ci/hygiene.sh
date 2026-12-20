@@ -29,12 +29,16 @@ fi
 #    b) `osClock` (the raw clock as it is handed round) and `systemClock()` are named only in the files listed as "raw". Comments count.
 #    The list is tools/ci/os-clock-allowed.txt, one line a file: path | raw or direct | why this file may not use the wall's time. An entry without
 #    a reason, or one its file no longer needs, fails too. The launcher is not covered: it has no time source and runs before the app.
+#    The list is per file, not per line: a NEW use of the raw clock in a file that is already listed passes here. Only a reviewer sees that one.
 #    `time(` is matched as a call to the C function: not after a letter/digit/underscore, '.' or '->' (so dt.time(), ev->time(), runtime( do not match;
-#    std::time( and ::time( do). The processor time of a thread (clock_gettime(CLOCK_THREAD_CPUTIME_ID)) is not a clock.
+#    std::time( and ::time( do). With a space before the bracket it is matched after `::` or before NULL, nullptr, 0 or &, so that a comment may
+#    say "the time (shown)". The processor time of a thread (clock_gettime(CLOCK_THREAD_CPUTIME_ID)) is not a clock.
 clock_dirs=""
 for d in app core remote; do [ -d "$d" ] && clock_dirs="$clock_dirs $d"; done
 if [ -n "$clock_dirs" ]; then   # (awk: `first`, not NR == FNR, which takes the second input for the first one when the first is empty)
-  direct='QDateTime::current|QDate::currentDate|QTime::currentTime|system_clock::now|(^|[^_a-zA-Z0-9.>])time\(|GetSystemTime|GetLocalTime|gettimeofday|clock_gettime\([[:space:]]*CLOCK_REALTIME'
+  direct='QDateTime::current|QDate::currentDate|QTime::currentTime|GetSystemTime|GetLocalTime|NtQuerySystemTime|gettimeofday|clock_gettime[[:space:]]*\([[:space:]]*CLOCK_REALTIME'
+  direct="$direct|(^|[^_a-zA-Z0-9])(system_clock|currentDateTime(Utc)?|timespec_get)([^_a-zA-Z0-9]|\$)"
+  direct="$direct|(^|[^_a-zA-Z0-9.>])(time\(|time[[:space:]]+\([[:space:]]*(NULL|nullptr|0|&)|_time(32|64)[[:space:]]*\(|_?ftime(32|64)?(_s)?[[:space:]]*\()|::[[:space:]]*time[[:space:]]*\("
   raw='(^|[^_a-zA-Z0-9])(osClock_?|systemClock)([^_a-zA-Z0-9]|$)'
   list=tools/ci/os-clock-allowed.txt
   allowed=$(mktemp) || exit 2
@@ -45,7 +49,7 @@ if [ -n "$clock_dirs" ]; then   # (awk: `first`, not NR == FNR, which takes the 
   for kind in direct raw; do
     if [ "$kind" = direct ]; then pattern=$direct; else pattern=$raw; fi
     # shellcheck disable=SC2086
-    hits=$(grep -rnE "$pattern" $clock_dirs --include='*.cpp' --include='*.h' | grep -vE '^core/(common|third_party)/')
+    hits=$(grep -rnE "$pattern" $clock_dirs --include='*.cpp' --include='*.h' --include='*.hpp' --include='*.cc' | grep -vE '^core/(common|third_party)/')
     bad=$(printf '%s\n' "$hits" | awk -F'[|]' -v kind="$kind" 'first { if ($2 == kind) ok[$1] = 1; next }
       { file = $0; sub(/:.*/, "", file); if (file != "" && !(file in ok)) print }' first=1 "$allowed" first=0 -)
     if [ -n "$bad" ]; then
