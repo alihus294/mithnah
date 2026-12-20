@@ -532,6 +532,33 @@ private slots:
         QVERIFY(!unset.contains(QStringLiteral("times")));
         QVERIFY(unset.value(QStringLiteral("next")).isNull());
         QVERIFY2(schemaProblems(dashboardNow(a)).isEmpty(), qPrintable(schemaProblems(dashboardNow(a)).join(' ')));
+        // ruling 681: no occasion from that date either, today's or a coming one. First a day of 2009 that has both.
+        DashboardInputs in;
+        in.config = &a.rt->config().config();
+        in.data = &a.wall().data();
+        in.calendar = a.wall().context().calendar;
+        in.zone = &a.integration->timeSource()->zone();
+        const auto list = [](const QJsonObject& d, const char* key) { return d.value(QLatin1String(key)).toArray(); };
+        bool both = false;
+        for (int day = 0; day < 370 && !both; ++day) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + day * 86400000LL});
+            in.now = a.integration->timeSource()->read();
+            QVERIFY(time::trustOf(in.now.warnings) == time::TimeTrust::Unset);
+            time::TimeReading trusted = in.now;
+            trusted.warnings = 0;
+            DashboardInputs t = in;
+            t.now = trusted;
+            const QJsonObject sure = phoneDashboard(t);
+            both = !list(sure, "eventsToday").isEmpty() && !list(sure, "upcoming").isEmpty();
+        }
+        QVERIFY(both);
+        const QJsonObject d = dashboardNow(a);
+        QVERIFY(d.value(QStringLiteral("eventsToday")).isArray() && list(d, "eventsToday").isEmpty());
+        QVERIFY(d.value(QStringLiteral("upcoming")).isArray() && list(d, "upcoming").isEmpty());
+        QVERIFY(d.value(QStringLiteral("hijri")).isObject());   // the schema requires it; the page hides it
+        QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
+        in.now.warnings = time::kTimeWarningBeforeLastSeen;     // Doubt keeps both
+        QVERIFY(!list(phoneDashboard(in), "eventsToday").isEmpty() && !list(phoneDashboard(in), "upcoming").isEmpty());
     }
 
     /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the

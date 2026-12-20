@@ -155,7 +155,8 @@ QJsonObject phoneDashboard(const DashboardInputs& in) {
     const Day day(in);
 
     QJsonArray today, upcoming;
-    if (in.calendar && in.data->events) {
+    // ruling 681: no occasion is worked out from a date that is certainly wrong (the page hides the Hijri day, which the schema requires)
+    if (time::trustOf(in.now.warnings) != time::TimeTrust::Unset && in.calendar && in.data->events) {
         if (const auto r = events::eventsOn(*in.data->events, *in.calendar, day.pivot.civil); r.ok()) {
             for (const events::Event& e : r.value()) {
                 QJsonObject o;
