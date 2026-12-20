@@ -72,7 +72,7 @@ private:
     void paintSalawat(QPainter* p, const WallLayout& L, const theme::Palette& pal);
     void paintLogo(QPainter* p, const WallLayout& L);
     /// The mark in front of a masthead line: a warning triangle on a pill, the location pin, or none (the calm line of the last update: nothing is wrong).
-    enum class LineMark { Triangle, Pin, None };
+    enum class LineMark { Triangle, Caution, Pin, None };   // Caution: the triangle in the warning colour, not the danger colour (ruling 817)
     void warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, LineMark mark, const theme::Palette& pal);
 
     QImage logo_;

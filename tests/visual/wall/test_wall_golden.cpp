@@ -104,6 +104,30 @@ private slots:
         QCOMPARE(sizes.value(QStringLiteral("rolled-back")), 3);
     }
 
+    /// UX-B6: the two pictures of the unreadable security file show the row, in the notice row; the crowded one has the time row beside it (it keeps its place)
+    /// and every other row of the masthead.
+    void theSecurityScenesShowTheRow() {
+        QMap<QString, int> sizes;
+        for (const Scene& sc : extraScenes()) {
+            const bool plain = sc.name == QLatin1String("security-file"), crowdedOne = sc.name == QLatin1String("security-file-crowded");
+            if (!plain && !crowdedOne) continue;
+            ++sizes[sc.name];
+            QVERIFY2(sc.state.securityFile, qPrintable(sc.name));
+            QVERIFY(wall::noticeRowFor(sc.state) == wall::NoticeRow::SecurityFile);
+            QVERIFY(!sc.state.restoreWarning && !sc.state.restoreIncomplete && sc.state.updateNote == wall::UpdateNote::None);
+            const wall::WallLayout L = wall::computeLayout(wall::layoutInputFor(sc.state, sc.goldenSize, sc.textScale, sc.banner, sc.logo));
+            QVERIFY2(!L.restoreWarning.isEmpty(), qPrintable(sc.name));
+            if (crowdedOne) {
+                QVERIFY(sc.state.timeWarning != wall::TimeWarning::None && sc.banner && sc.logo && sc.state.defaultLocation);
+                QVERIFY(!L.timeWarning.isEmpty() && !L.banner.isEmpty() && !L.defaultWarning.isEmpty() && !L.location.isEmpty() && !L.logo.isEmpty());
+            } else {
+                QVERIFY(L.timeWarning.isEmpty());
+            }
+        }
+        QCOMPARE(sizes.value(QStringLiteral("security-file")), 3);
+        QCOMPARE(sizes.value(QStringLiteral("security-file-crowded")), 3);
+    }
+
     void goldens_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("scene");

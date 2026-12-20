@@ -90,6 +90,12 @@ void WallController::setRestoreIncomplete(bool on) {
     if (started_) tick();
 }
 
+void WallController::setSecurityFile(bool on) {
+    if (ctx_.securityFile == on) return;
+    ctx_.securityFile = on;
+    if (started_) tick();
+}
+
 void WallController::setUpdateNote(UpdateNote note) {
     if (ctx_.updateNote == note) return;
     ctx_.updateNote = note;

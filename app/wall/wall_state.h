@@ -72,6 +72,9 @@ struct WallState {
     /// The note of the last update, as the wall shows it: None while a warning about the time or about the prayer times is due (computeWall), because
     /// those are what a person at the wall must act on. It shares the restore warning's row, which wins it (noticeRowFor).
     UpdateNote updateNote = UpdateNote::None;
+    /// The security file cannot be read (UX-B6, ruling 817), said only after the quiet re-reads failed (Integration::lookAtSecurityFile). It shares the notice
+    /// row: below an unfinished restore, above the restore warning and the update's note. It never hides a time warning and is never hidden by one.
+    bool securityFile = false;
     QString hijri;
     QString gregorian;
 
@@ -119,9 +122,10 @@ enum Group : unsigned {
 
 unsigned changedGroups(const WallState& before, const WallState& after);
 
-/// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, an older
-/// backup, then the last update (a rollback before a success, as it is the one that happened last when both are there). None: the row does not exist.
-enum class NoticeRow { None, RestoreIncomplete, RestoreWarning, RolledBack, Updated };
+/// What the masthead's one shared notice row says, in the order of what a person at the wall has to do first: a restore that was cut off, a security file
+/// that cannot be read (ruling 817), an older backup, then the last update (a rollback before a success, as it is the one that happened last when both
+/// are there). None: the row does not exist.
+enum class NoticeRow { None, RestoreIncomplete, SecurityFile, RestoreWarning, RolledBack, Updated };
 NoticeRow noticeRowFor(const WallState& state);
 
 /// Which optional rows a state needs: the one place that turns a WallState into a LayoutInput (the widget and the golden tests use it).

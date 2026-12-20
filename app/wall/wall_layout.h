@@ -40,6 +40,7 @@ struct LayoutInput {
     bool restoreWarning = false;     ///< the settings were restored, or the restore is incomplete: the topmost warning row
     bool restoreIncomplete = false;  ///< the row's text is the "run it again" one (no change of geometry)
     bool updateNotice = false;       ///< the last update's note (D8): it takes the same row as the restore warning, so a second notice never adds one
+    bool securityFile = false;       ///< the security file cannot be read (UX-B6): the same row again, never a second one
     bool defaultLocationWarning = false;
     bool timeWarning = false;
     bool hasEvent = true;

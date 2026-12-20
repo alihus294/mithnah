@@ -306,6 +306,28 @@ private slots:
         }
     }
 
+    /// UX-B6 (ruling 817): the unreadable security file is said whatever else the wall says: with every time warning, with no prayer times, with no time
+    /// source. It is never hidden (it is the operator's matter and the prayer times may be sound), and it never hides the other.
+    void theSecurityFileRowIsNeverHidden() {
+        const common::UtcMs at = baghdadUtc(2027, 3, 15, 10, 0);
+        WallContext ctx = contextFor(najafConfig());
+        QVERIFY(!computeWall(ctx, momentAt(at)).state.securityFile);   // never set: nothing
+        ctx.securityFile = true;
+        QVERIFY(computeWall(ctx, momentAt(at)).state.securityFile);
+        for (unsigned bits = 1; bits < 16; ++bits) {
+            const WallState s = computeWall(ctx, momentAt(at, bits)).state;
+            QVERIFY2(s.timeWarning != TimeWarning::None && s.securityFile, qPrintable(QString::number(bits)));
+        }
+        Moment m = momentAt(at);
+        m.noTimeSource = true;
+        QVERIFY(computeWall(ctx, m).state.securityFile);
+        WallContext polar = ctx;
+        polar.config.location.lat = 78.2;
+        polar.config.location.lng = 15.6;
+        const WallState p = computeWall(polar, momentAt(baghdadUtc(2027, 6, 21, 12, 0))).state;
+        QVERIFY(p.prayers == PrayerAvailability::UnavailableHere && p.securityFile);
+    }
+
     void polarLatitudeShowsTheFriendlyStateNotAFault() {
         config::Config cfg = najafConfig();
         cfg.location.lat = 78.2;   // Svalbard: prayer times refused with the Jafari method

@@ -39,7 +39,7 @@ QString prayersMissingText(PrayerAvailability a) {
 unsigned changedGroups(const WallState& a, const WallState& b) {
     unsigned g = kGroupNone;
     if (a.mosqueName != b.mosqueName || a.locationName != b.locationName || a.defaultLocation != b.defaultLocation || a.timeWarning != b.timeWarning ||
-        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.updateNote != b.updateNote)
+        a.restoreWarning != b.restoreWarning || a.restoreIncomplete != b.restoreIncomplete || a.updateNote != b.updateNote || a.securityFile != b.securityFile)
         g |= kGroupMasthead;
     if (a.hijri != b.hijri || a.gregorian != b.gregorian) g |= kGroupDates;
     if (a.clockTime != b.clockTime || a.clockSuffix != b.clockSuffix) g |= kGroupClock;
@@ -57,6 +57,7 @@ unsigned changedGroups(const WallState& a, const WallState& b) {
 
 NoticeRow noticeRowFor(const WallState& s) {
     if (s.restoreIncomplete) return NoticeRow::RestoreIncomplete;
+    if (s.securityFile) return NoticeRow::SecurityFile;
     if (s.restoreWarning) return NoticeRow::RestoreWarning;
     if (s.updateNote == UpdateNote::RolledBack) return NoticeRow::RolledBack;
     if (s.updateNote == UpdateNote::Updated) return NoticeRow::Updated;
@@ -75,6 +76,7 @@ LayoutInput layoutInputFor(const WallState& s, const QSize& size, double textSca
     in.restoreWarning = s.restoreWarning || s.restoreIncomplete;   // one notice row for both
     in.restoreIncomplete = s.restoreIncomplete;   // which text it carries
     in.updateNotice = s.updateNote != UpdateNote::None;   // the same row: it only exists, and never adds a second one
+    in.securityFile = s.securityFile;                      // and so does this one (ruling 817)
     in.hasEvent = s.hasEvent;
     in.prayersAvailable = s.prayers == PrayerAvailability::Available;
     in.hasNext = s.hasNext;

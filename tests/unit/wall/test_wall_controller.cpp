@@ -292,6 +292,77 @@ private slots:
         QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).restoreIncomplete);
     }
 
+    /// UX-B6 (ruling 817): the unreadable security file is an input of the wall. Off at first; a change repaints the masthead rows only; the same value does nothing;
+    /// it takes the shared notice row (never a second one), is second in the order (an unfinished restore wins it, it wins the older-backup warning and the update's
+    /// note), and a time warning neither hides it nor is hidden by it.
+    void theSecurityFileRowIsAnInputOfTheWall() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
+        auto c = rig.make();
+        std::vector<unsigned> groups;
+        connect(c.get(), &WallController::changed, this, [&](unsigned g) { groups.push_back(g); });
+        c->start();
+        QVERIFY(!c->state().securityFile && !c->securityFile());
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::None);
+        QVERIFY(!layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false).securityFile);
+        groups.clear();
+        const int ticks = c->tickCount();
+        c->setSecurityFile(false);   // no change: no work
+        QCOMPARE(c->tickCount(), ticks);
+        QVERIFY(groups.empty());
+        c->setSecurityFile(true);
+        QVERIFY(c->state().securityFile && c->securityFile());
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
+        QCOMPARE(int(groups.size()), 1);
+        QCOMPARE(groups[0], kGroupMasthead);
+        const LayoutInput one = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY2(one.securityFile && !one.restoreWarning && !one.updateNotice, "its own flag, in the row of the restore warning");
+        const QRectF row = computeLayout(one).restoreWarning;
+        QVERIFY(!row.isEmpty());
+        // the order: restore incomplete, security file, older backup, rolled back, updated
+        c->setUpdateNote(UpdateNote::RolledBack);
+        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "it wins the note of the update");
+        c->setRestoreWarning(true);
+        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::SecurityFile, "and the older-backup warning");
+        c->setRestoreIncomplete(true);
+        QVERIFY2(noticeRowFor(c->state()) == NoticeRow::RestoreIncomplete, "an unfinished restore wins it");
+        QVERIFY(computeLayout(layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false)).restoreWarning == row);   // always the one row
+        c->setRestoreIncomplete(false);
+        c->setSecurityFile(false);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RestoreWarning);
+        c->setRestoreWarning(false);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
+        groups.clear();
+        c->setSecurityFile(true);
+        QCOMPARE(int(groups.size()), 1);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
+        c->setSecurityFile(false);   // the store reads again: the row is gone, the note is still there
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::RolledBack);
+    }
+
+    /// UX-B6: with a time warning the time row keeps its place and the security row is drawn with it (both fit: test_wall_readable); the update's note is the one
+    /// that waits. A config change does not clear it.
+    void theSecurityFileRowIsDrawnWithATimeWarning() {
+        Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));   // OS offset +3 h
+        auto c = rig.make();
+        c->start();
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("America/New_York"); }).ok());   // Windows' zone is not the mosque's
+        QCOMPARE(c->state().timeWarning, TimeWarning::ZoneOffset);
+        c->setUpdateNote(UpdateNote::Updated);
+        QVERIFY2(c->state().updateNote == UpdateNote::None, "the note waits for a calm wall (D8)");
+        c->setSecurityFile(true);
+        QVERIFY(c->state().securityFile);
+        const LayoutInput in = layoutInputFor(c->state(), QSize(1280, 720), 1.25, false, false);
+        QVERIFY(in.timeWarning && in.securityFile);
+        const WallLayout L = computeLayout(in);
+        QVERIFY2(!L.timeWarning.isEmpty() && !L.restoreWarning.isEmpty(), "both rows");
+        QVERIFY2(L.restoreWarning.bottom() <= L.timeWarning.top() || L.timeWarning.bottom() <= L.restoreWarning.top(), "and they do not overlap");
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.mosqueName = QStringLiteral("مسجد آخر"); }).ok());
+        QVERIFY(c->state().securityFile);
+        QVERIFY(rig.store.update([](config::Config& cfg) { cfg.zone = QStringLiteral("Asia/Baghdad"); }).ok());   // the zone is right again: the note comes, the row stays
+        QVERIFY(c->state().securityFile && c->state().updateNote == UpdateNote::Updated);
+        QVERIFY(noticeRowFor(c->state()) == NoticeRow::SecurityFile);
+    }
+
     /// D8 (ruling 569): the note of the last update is an input of the wall. Off at first; setting it repaints the masthead rows only; the same value
     /// does nothing; it survives a config change; it takes the shared notice row (never a second one) and both restore warnings win it, in their order.
     void theLastUpdateNoteIsAnInputOfTheWall() {

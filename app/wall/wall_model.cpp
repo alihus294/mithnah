@@ -69,6 +69,7 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
     s.defaultLocation = isDefaultLocation(cfg);
     s.restoreWarning = ctx.restoreWarning;
     s.restoreIncomplete = ctx.restoreIncomplete;
+    s.securityFile = ctx.securityFile;   // drawn with a time warning too, never in its place (ruling 817; the layout holds both at 20 px)
     s.timeWarning = now.noTimeSource ? TimeWarning::NoTimeSource : timeWarningFor(now.warnings);
     // nobody confirmed this time (or it is another zone's): the times stay, but nothing is counted down to them and no cell is pointed at
     const bool unsure = s.timeWarning == TimeWarning::ZoneOffset || s.timeWarning == TimeWarning::ClockDoubt || s.timeWarning == TimeWarning::ClockUnset;

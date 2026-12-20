@@ -97,7 +97,7 @@ WallLayout layoutAt(const LayoutInput& in, double s) {
     L.starStart = QRectF(L.masthead.left() + ruleW + 2 * gap, L.masthead.center().y() - starBox / 2, starBox, starBox);
     L.starEnd = QRectF(L.masthead.right() - ruleW - 2 * gap - starBox, L.masthead.center().y() - starBox / 2, starBox, starBox);
     if (in.hasLocation) L.location = row(headSide, rowHeight(TextRole::Location, s, 8));
-    if (in.restoreWarning || in.updateNotice) L.restoreWarning = row(headSide, rowHeight(TextRole::Warning, s, 8));
+    if (in.restoreWarning || in.updateNotice || in.securityFile) L.restoreWarning = row(headSide, rowHeight(TextRole::Warning, s, 8));
     if (in.defaultLocationWarning) L.defaultWarning = row(headSide, rowHeight(TextRole::Warning, s, 8));
     if (in.timeWarning) L.timeWarning = row(headSide, rowHeight(TextRole::Warning, s, 8));
     L.dates = row(headSide, rowHeight(TextRole::Dates, s, 12));

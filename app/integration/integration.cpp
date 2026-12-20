@@ -79,6 +79,9 @@ Integration::Integration(IntegrationOptions options, QObject* parent) : QObject(
     pinWaitTimer_.setSingleShot(true);
     pinWaitTimer_.setTimerType(Qt::PreciseTimer);
     connect(&pinWaitTimer_, &QTimer::timeout, this, [this] { rereadForPinQuestion(); });
+    securityTimer_.setSingleShot(true);
+    securityTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&securityTimer_, &QTimer::timeout, this, [this] { lookAtSecurityFile(); });
 }
 
 Integration::~Integration() {
@@ -95,6 +98,7 @@ void Integration::install(shell::RuntimeOptions& options) {
         updates_.reset();   // cancels and waits for its worker
         usb_.reset();
         pinWaitTimer_.stop();
+        securityTimer_.stop();
         host_ = nullptr;    // a firewall step or USB scan still running answers into nothing
         phone_.reset();
         todaysDua_.reset();
@@ -472,6 +476,37 @@ void Integration::startUpdates(shell::FeatureHost& host) {
 
 void Integration::syncUpdateNote() {
     if (controller_ && updates_) controller_->setUpdateNote(wallNoteFor(updates_->notice()));
+}
+
+// UX-B6 (ruling 817). The store is asked on this thread, as its rule says; pinState() reads only when the last read could not (busy: one try, no pause), and a
+// damaged or newer file is read again here by load(), once per look. The row waits for the same four re-reads as the forgotten-PIN question (kPinRereadAtSeconds),
+// so a file that is busy at the start never flashes it; a file that is not busy is said at once after one more read (ruling 665).
+void Integration::lookAtSecurityFile() {
+    shell::FeatureHost* h = host_;
+    if (!h || !controller_) return;
+    const auto readable = [h] { return h->secrets.pinState() != security::PinState::Unavailable; };
+    bool ok = readable();
+    const bool busy = !ok && h->secrets.unavailableCode() == storage::kErrTransient;
+    if (!ok && !busy) {
+        (void)h->secrets.load();
+        ok = readable();
+    }
+    int nextMs = options_.securityWatchMs;
+    if (ok) {
+        securityReads_ = -1;
+        if (controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: readable again, the row is gone"));
+        controller_->setSecurityFile(false);
+    } else {
+        securityReads_ = busy ? (securityReads_ < 0 ? 0 : securityReads_ + 1) : kPinRereads;
+        if (securityReads_ >= kPinRereads) {
+            if (!controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: unreadable, said on the wall"));
+            controller_->setSecurityFile(true);
+        } else {
+            const int before = securityReads_ > 0 ? kPinRereadAtSeconds[securityReads_ - 1] : 0;
+            nextMs = (kPinRereadAtSeconds[securityReads_] - before) * options_.pinRereadSecondMs;
+        }
+    }
+    if (nextMs > 0) securityTimer_.start(nextMs);
 }
 
 void Integration::watchUsb() {
@@ -898,6 +933,7 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         prepareCrashLog(*h);
         watchFirewall(*h);
         watchUsb();
+        lookAtSecurityFile();   // UX-B6
         // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
         if (auto* library = library::LibraryService::find(&h->window)) {
             const auto later = [this, h] { QTimer::singleShot(0, &h->window, [this, h] { startPhone(*h); }); };

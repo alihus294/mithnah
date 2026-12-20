@@ -34,6 +34,18 @@ private slots:
         QVERIFY(glyphs > 500);
     }
 
+    /// UX-B6 (ruling 817): the words of the row, exactly, from the glossary's name for the file, the key, the button by its label (ruling 738) and the support.
+    /// The row is only ever shown while the store cannot be read, and then F3 opens the PIN prompt with that button (test_int_usb, aSecurityFileThatCannotBeRead...).
+    void theSecurityFileRowSaysWhatToDo() {
+        const QString s = wall::strings::securityFile();
+        QCOMPARE(s, QStringLiteral("تعذّرت قراءة ملف الأمان. اضغط F3 ثم «نسيت الرقم السري؟»، أو اتصل بالدعم."));
+        QVERIFY(wall::strings::all().contains(s));
+        QVERIFY(s.contains(QStringLiteral("ملف الأمان")));   // ruling 635f: the glossary's name
+        QVERIFY(s.contains(QStringLiteral("F3")));
+        QVERIFY(!s.contains(QStringLiteral("حاسوب")) && !s.contains(QStringLiteral("خزنة")) && !s.contains(QStringLiteral("سري.json")));
+        QVERIFY2(s.size() <= 82, qPrintable(s));   // the longest sentence this row has had
+    }
+
     void formattedValuesHaveTheirGlyphsToo() {
         QStringList samples;
         for (int h = 0; h < 24; ++h)

@@ -63,6 +63,9 @@ struct IntegrationOptions {
     int usbPollMs = 3000;
     /// One second of the wait for a security file that is only busy (rulings 665, 670); tests make it short.
     int pinRereadSecondMs = 1000;
+    /// UX-B6 (ruling 817): how often the wall looks whether the security file can be read (it asks the store, which reads only when it could not before). 0: never
+    /// (tests that count the store's own reads).
+    int securityWatchMs = 15000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
     /// The question is not shown, so its text is never read: an update's «نعم» counts as given under a usable clock, and while the clock is unset that
     /// request is dropped (ruling 700). An acceptance step there presses "install now" instead.
@@ -120,6 +123,10 @@ private:
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
     void runDetached(std::function<bool()> work, std::function<void(bool)> done);
     void watchUsb();
+    /// UX-B6 (rulings 817, 665): the wall's row for a security file that cannot be read. One look now and one every securityWatchMs; a file that is only busy is read
+    /// again at 1, 3, 6 and 10 seconds first (the wait of the forgotten-PIN question), so a file busy at the start never flashes the row; a damaged or newer one is
+    /// read once more and said at once. The row goes when the store reads again, with no countdown.
+    void lookAtSecurityFile();
     /// What one look at the drives found (made on the worker, read on the UI thread).
     struct UsbFindings {
         bool lookedForMarker = false;
@@ -173,6 +180,8 @@ private:
     struct PinWait { QStringList roots; int reads; };
     std::optional<PinWait> pinWait_;
     QTimer pinWaitTimer_;
+    QTimer securityTimer_;         ///< the next look at the security file (lookAtSecurityFile)
+    int securityReads_ = -1;       ///< -1: the file reads; n >= 0: re-reads done since it was first found unreadable (the row waits for kPinRereads of them)
     int pinStickLook_ = 0;         ///< counts the looks for the open card: an answer of an earlier one is dropped
     std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it

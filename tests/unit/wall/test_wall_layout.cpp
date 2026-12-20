@@ -152,6 +152,43 @@ private slots:
         QCOMPARE(checked, 144);
     }
 
+    /// UX-B6 (ruling 817): the unreadable security file is no row of its own either: the same rectangle as the restore warning's, with and without every other
+    /// row (the time row included: both are drawn then, and nothing overlaps or leaves the frame).
+    void theSecurityFileRowTakesTheRowOfTheRestoreWarning() {
+        int checked = 0;
+        for (const QSize sz : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (double scale : {1.0, 1.25, 1.5})
+                for (int banner = 0; banner < 2; ++banner)
+                    for (int logo = 0; logo < 2; ++logo)
+                        for (int others = 0; others < 4; ++others) {
+                            LayoutInput base;
+                            base.size = sz;
+                            base.textScale = scale;
+                            base.bannerVisible = banner;
+                            base.hasLogo = logo;
+                            base.defaultLocationWarning = others & 1;
+                            base.timeWarning = others & 2;
+                            const QString why = QStringLiteral("%1x%2 scale %3 banner %4 logo %5 others %6").arg(sz.width()).arg(sz.height()).arg(scale).arg(banner).arg(logo).arg(others);
+                            QVERIFY2(computeLayout(base).restoreWarning.isEmpty(), qPrintable(why));
+                            LayoutInput restore = base, security = base, all = base;
+                            restore.restoreWarning = true;
+                            security.securityFile = true;
+                            all.restoreWarning = all.securityFile = all.updateNotice = true;
+                            const WallLayout r = computeLayout(restore), s = computeLayout(security), a = computeLayout(all);
+                            QVERIFY2(!s.restoreWarning.isEmpty() && s.restoreWarning == r.restoreWarning, qPrintable(why));
+                            QVERIFY2(a.restoreWarning == r.restoreWarning && a.clock == r.clock && a.dates == r.dates, qPrintable(why));   // three due: still one row
+                            if (base.timeWarning) QVERIFY2(!s.timeWarning.isEmpty() && s.restoreWarning.bottom() <= s.timeWarning.top() + 0.01, qPrintable(why));
+                            const QVector<QRectF> zones = s.zones();
+                            for (int i = 0; i < zones.size(); ++i) {
+                                QVERIFY2(s.frameInner.contains(zones[i].adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(why + QStringLiteral(" zone %1 outside").arg(i)));
+                                for (int j = i + 1; j < zones.size(); ++j)
+                                    QVERIFY2(!zones[i].adjusted(0.01, 0.01, -0.01, -0.01).intersects(zones[j]), qPrintable(why + QStringLiteral(" zones %1 and %2 overlap").arg(i).arg(j)));
+                            }
+                            ++checked;
+                        }
+        QCOMPARE(checked, 144);
+    }
+
     /// The clock keeps its room: the text size is honoured only as far as the clock zone allows (WallLayout::textScale is what was used).
     void theClockKeepsItsRoomWhateverTheTextSize() {
         int reduced = 0;

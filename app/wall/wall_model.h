@@ -29,6 +29,7 @@ struct WallContext {
     const time::Zone* zone = nullptr;                ///< null: prayer times are shown in the OS offset of the reading
     bool restoreWarning = false;                     ///< the settings were restored from a backup or reset to the defaults: a warning row
     bool restoreIncomplete = false;                  ///< a backup restore was cut off (marker file): the same row says "run it again" and wins over restoreWarning
+    bool securityFile = false;                       ///< the security file cannot be read after the quiet re-reads (UX-B6, ruling 817): the same row, second in its order
     UpdateNote updateNote = UpdateNote::None;        ///< the last update (D8): shares that row, below both; hidden by computeWall while the time or the prayer times are in doubt
 };
 

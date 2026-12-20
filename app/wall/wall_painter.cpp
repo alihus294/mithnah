@@ -192,13 +192,14 @@ void WallPainter::ensureBackground(const WallState&, const WallLayout& L, const 
 
 void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& text, const QColor& textColor, LineMark mark, const theme::Palette& pal) {
     if (box.isEmpty()) return;
-    const bool triangle = mark == LineMark::Triangle;
+    const bool caution = mark == LineMark::Caution;   // a triangle that is not an alarm: the warning colour (accent), not red
+    const bool triangle = mark == LineMark::Triangle || caution;
     const bool marked = mark != LineMark::None;
     const double iconW = marked ? std::min(box.height() * 0.62, 44 * unit_) : 0.0;
     const double gap = marked ? 10 * unit_ : 0.0;
     if (triangle) {
         p->setPen(Qt::NoPen);
-        p->setBrush(withAlpha(pal.danger, 0.28));
+        p->setBrush(withAlpha(caution ? pal.accent : pal.danger, 0.28));
         p->drawRoundedRect(box, box.height() / 2, box.height() / 2);
     }
     const double avail = box.width() - iconW - gap - (triangle ? 2 * box.height() * 0.5 : 0);
@@ -208,7 +209,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double total = iconW + gap + r.w;
     const double left = box.center().x() - total / 2;
     const QRectF icon(left + total - iconW, box.center().y() - iconW / 2, iconW, iconW);   // the start (right) side in RTL
-    if (triangle) ornament::warningTriangle(p, icon, pal.dangerText, pal.danger);
+    if (triangle) ornament::warningTriangle(p, icon, caution ? pal.accentBright : pal.dangerText, caution ? pal.accent : pal.danger);
     else if (marked) ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.accent);
     const double base = baselineFor(box, TextRole::Warning, px);
     const QPointF topLeft(left - r.inset, base - r.laid.geometry().baseline());
@@ -223,6 +224,8 @@ void WallPainter::paintMasthead(QPainter* p, const WallState& s, const WallLayou
     if (!L.restoreWarning.isEmpty() && clip.intersects(L.restoreWarning)) {   // the one shared notice row: the first of what is due (noticeRowFor)
         switch (noticeRowFor(s)) {
             case NoticeRow::RestoreIncomplete: warningLine(p, L.restoreWarning, strings::restoreIncomplete(), pal.dangerText, LineMark::Triangle, pal); break;
+            // the operator's matter, the prayer times are sound: the warning colour of the default-location line, with the triangle (ruling 817)
+            case NoticeRow::SecurityFile: warningLine(p, L.restoreWarning, strings::securityFile(), pal.accentBright, LineMark::Caution, pal); break;
             case NoticeRow::RestoreWarning: warningLine(p, L.restoreWarning, strings::restoreWarning(), pal.dangerText, LineMark::Triangle, pal); break;
             // the last update: nothing is wrong, so a calm colour, no triangle and no pin
             case NoticeRow::RolledBack: warningLine(p, L.restoreWarning, strings::updateRolledBack(), pal.textSecondary, LineMark::None, pal); break;

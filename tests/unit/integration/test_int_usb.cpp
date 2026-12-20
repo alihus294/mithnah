@@ -21,12 +21,17 @@
 #include "shell/error_presenter.h"
 #include "shell/key_map.h"
 #include "shell/overlay_manager.h"
+#include "shell/strings_ar.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
 #include "update/http_client.h"
 #include "update/update_errors.h"
 #include "update/usb_verdict.h"
 #include "wall/prayer_instants.h"
+#include "wall/wall_controller.h"
+#include "wall/wall_state.h"
+#include "wall/wall_widget.h"
+#include "wall/wall_strings.h"
 #include "../update/update_test_support.h"
 
 #ifdef Q_OS_WIN
@@ -222,7 +227,21 @@ class TestIntUsb : public QObject {
         o.integration.usbRoots = s.fn();
         o.integration.usbPollMs = 30;
         o.integration.update.trusted = update::test::trustA();
+        o.integration.securityWatchMs = 0;   // these tests count the store's own reads; the wall's look at the file (UX-B6) has its own tests below
         return o;
+    }
+    /// UX-B6 (ruling 817), the condition of the row's sentence: F3 opens the settings screen (MainWindow binds F3 to it), and while the store cannot be read its gate is
+    /// shut and shows the PIN prompt with the button «نسيت الرقم السري؟» the row names. Nothing opens without the prompt.
+    void f3AsksForThePinAndOffersTheHelp(App& a) {
+        QVERIFY(wall::strings::securityFile().contains(QStringLiteral("«") + shell::strings::pinHelp() + QStringLiteral("»")));
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto* screen = qobject_cast<settings::SettingsOverlay*>(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(screen);
+        QVERIFY2(!screen->gateStatus().open(), "the settings did not open without the PIN prompt");
+        QVERIFY(screen->gateStatus().kind == settings::GateStatus::Kind::Unavailable);
+        QVERIFY(!screen->gatePanel()->isHidden());
+        QVERIFY2(screen->gatePanel()->helpOffered(), "the button the row names is on the prompt");
+        QVERIFY(ov.close(QString::fromLatin1(shell::ids::kSettings)));
     }
     /// The same for the refused packages of putRefused: version 1.0.0, and 98.0.0 failed here before.
     App::Options optionsForRefused(const Sticks& s, const QString& installRoot) {
@@ -622,6 +641,99 @@ private slots:
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
         QTRY_VERIFY(logOf(data.path()).contains("usb pin reset: ok, phones removed"));
         QCOMPARE(a.win().toasts()->current()->hint, strings::resetDoneHint(false));
+    }
+
+    /// UX-B6 (ruling 817): a security file that is damaged (or a newer version's) is not busy: after one more read the wall says so at once, in the shared notice row, and
+    /// F3 then opens the PIN prompt with its help button. The row goes when the file reads again, with no countdown and nothing to press.
+    void aSecurityFileThatCannotBeReadIsSaidOnTheWallAndGoesWhenItReads_data() {
+        QTest::addColumn<QByteArray>("secrets");
+        QTest::newRow("damaged") << QByteArray("{ this is not json");
+        QTest::newRow("a newer version's") << QByteArray("{\"schema\":2,\"devices\":[]}");
+    }
+    void aSecurityFileThatCannotBeReadIsSaidOnTheWallAndGoesWhenItReads() {
+        QFETCH(QByteArray, secrets);
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("secrets.json")), secrets);
+        App::Options o = App::defaults();
+        o.integration.securityWatchMs = 50;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        QTRY_VERIFY(a.wall().state().securityFile);
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
+        auto* widget = a.win().findChild<wall::WallWidget*>();
+        QVERIFY(widget);
+        QVERIFY2(!widget->layout().restoreWarning.isEmpty(), "the row is in the layout that is painted");
+        QTRY_VERIFY(logOf(data.path()).contains("security file: unreadable, said on the wall"));
+        f3AsksForThePinAndOffersTheHelp(a);
+        QVERIFY(a.wall().state().securityFile);   // the prompt's own tries do not mend a damaged file
+        QVERIFY(QFile::remove(data.filePath(QStringLiteral("secrets.json"))));   // no file: an empty store, usable
+        QTRY_VERIFY(!a.wall().state().securityFile);
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
+        QVERIFY(widget->layout().restoreWarning.isEmpty());
+        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
+    }
+
+    /// UX-B6: a file that is only busy never flashes the row: it is read again at 1, 3, 6 and 10 seconds (here tenths) first, and the row comes only when the
+    /// four re-reads were refused too. It goes when the file can be read again, and F3 during that time shows the prompt with the help button.
+    void aBusySecurityFileShowsTheRowOnlyAfterTheFourRereads() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        BusySecrets files;
+        App::Options o = App::defaults();
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        o.integration.securityWatchMs = 50;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QVERIFY(!a.wall().state().securityFile);
+        int refusedWhenSaid = -1;
+        QTimer beat;
+        connect(&beat, &QTimer::timeout, this, [&] {
+            if (refusedWhenSaid < 0 && a.wall().state().securityFile) refusedWhenSaid = int(files.triesAt.size());
+        });
+        beat.start(2);
+        files.since.start();
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        QTRY_VERIFY(a.wall().state().securityFile);
+        // the look that found it busy and the four re-reads, each refused, came before the row (other readers of the file may have added more)
+        QVERIFY2(refusedWhenSaid >= 5, qPrintable(QString::number(refusedWhenSaid)));
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
+        f3AsksForThePinAndOffersTheHelp(a);
+        files.busy = false;
+        QTRY_VERIFY(!a.wall().state().securityFile);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// UX-B6: a file that reads says nothing, at the start and later; and a file that was busy for a moment only never flashes the row.
+    void aReadableSecurityFileSaysNothing() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        BusySecrets files;
+        App::Options o = App::defaults();
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        o.integration.securityWatchMs = 50;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(!a.wall().state().securityFile);
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        bool ever = false;
+        QTimer beat;
+        connect(&beat, &QTimer::timeout, this, [&] { ever = ever || a.wall().state().securityFile; });
+        beat.start(2);
+        files.since.start();
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        QTest::qWait(250);    // the look and the first re-read are refused (four re-reads need a second); the row would come after about 1 s...
+        files.busy = false;   // ...and the next finds the file
+        QTest::qWait(1500);
+        QVERIFY2(files.triesAt.size() >= 2, "the wall did look at the busy file");
+        QVERIFY2(!ever, "a file that was only busy never showed the row");
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
     }
 
     /// Ruling 635 c: the open card says whether the stick has the name. The look goes through the worker, raises no question, and an answer that comes
