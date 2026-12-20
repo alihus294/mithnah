@@ -350,6 +350,7 @@
     var p = m.payload;
     switch (m.type) {
       case 'auth.paired':
+        qrToken = null;
         lsSet(LS_TOKEN, p.deviceToken);
         lsSet(LS_NAME, p.deviceName);
         data.deviceName = p.deviceName;
@@ -458,6 +459,7 @@
     if (p.code === 'auth_failed' && typeof p.attemptsLeft === 'number') {
       t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
     }
+    if (p.code === 'pair_expired') { qrToken = null; setQrMode(false); }   // the QR is spent or the screen closed: the code field returns, to type the code instead
     pairStatus(t, true);
     // At a large font the status sits under the fold: the operator taps «ربط» and sees nothing happen. Bring the refusal into view once (not on the
     // per-second countdown below, which must not fight the reader's scrolling).
@@ -508,9 +510,7 @@
     ev.preventDefault();
     if ($('pair-submit').disabled) return;
     if (qrToken) {
-      var token = qrToken;
-      qrToken = null;
-      setQrMode(false);          // a refusal leaves the code field there to type the code instead
+      var token = qrToken;       // kept (in this variable only) until success or pair_expired: a busy, a full wall, a back-off or a dropped socket use nothing, so the next tap sends it again
       $('pair-submit').disabled = true;
       pairStatus('جاري ربط الهاتف…', false);
       openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });

@@ -257,3 +257,30 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// L1 of the page review: a refusal that uses nothing on the wall (busy, a dropped socket, server_full, a back-off) must not cost the phone its QR token: the next tap sends the same
+// token again, and the code field stays away. The token is dropped only on success or pair_expired (the closed-screen test above shows the code field back). It is kept in the page's
+// variable only: never in storage, the address or the page's HTML.
+for (const v of PHONE_VIEWS) {
+  test(`L1: a busy answer keeps the QR token for the next tap, and the token is nowhere else (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    const { token } = await wall.openPairing();
+    await page.goto(`${wall.url}#p=${token}`);
+    await expect(page.locator('#screen-pair')).toBeVisible();
+    wall.mock.pairBusy = { retryAfterSec: 1 };
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-status.err')).toContainText('مشغولة');
+    await expect(page.locator('#pair-code')).toBeHidden();                           // still the QR route: no six digits asked
+    const where = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie + location.href + document.documentElement.outerHTML);
+    expect(where).not.toContain(token);
+    await expect(page.locator('#pair-submit')).toBeEnabled({ timeout: 5000 });       // the wall's wait is over
+    await page.click('#pair-submit');
+    await expect(page.locator('#screen-app')).toBeVisible();
+    const pairs = wall.mock.frames.map((f) => JSON.parse(f)).filter((m) => m.type === 'auth.pair');
+    expect(pairs).toHaveLength(2);
+    expect(pairs[1].payload.method).toBe('qr');
+    expect(pairs[1].payload.pairToken).toBe(token);
+  });
+}
+

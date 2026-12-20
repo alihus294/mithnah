@@ -396,6 +396,8 @@ export class MockWall {
     // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists. The real server never does
     // (every pre-auth refusal is another code): this is a guard against a future path, and the page must promise no contact if it ever happens.
     if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
+    // Test hook (L1 of the page review): `pairBusy = { retryAfterSec }` answers the next auth.pair with `busy`, which uses nothing on the wall (the token stays valid), as a store fault does.
+    if (this.pairBusy) { const b = this.pairBusy; this.pairBusy = null; return this._refuse(c, m, 'busy', 'الشاشة مشغولة الآن. حاول بعد قليل.', { retryAfterSec: b.retryAfterSec }, 4401, false); }
     if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
       const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
