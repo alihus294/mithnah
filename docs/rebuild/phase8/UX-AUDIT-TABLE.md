@@ -52,6 +52,7 @@ Status: the 33 rows of 1.0.3 were read against the code on 2026-12-20 (RELEASE.m
 | UX-B16 | Minor | not refuted (Minor) | Block labelled 'الصلاة القادمة' can name الشروق or الليل, which are not prayers. | app/wall/wall_model.cpp, wall_strings.cpp | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p |
 | UX-B17 | Minor | not refuted (Minor) | Only Regular-weight fonts bundled, hinting off; small labels are thin at distance (inferred). | app/text/text_style.cpp, app/fonts/data | closed: closed as a separate item, decided by M-G2; bold is bundled only if the spec needs it, after licence and size are stated | closed | decided by M-G2 |
 | UX-B18 | Minor | not refuted (Minor) | Reading-screen instruction is small muted footer with Latin 'Esc'; buttons appear only after mouse move. | app/slideshow/strings_ar.cpp, slideshow_overlay.h | 1.0.4 | open | wall goldens 1080p, 1366x768, 720p (slideshow goldens) |
+| UX-B19 | Major | found 2026-12-20, after the audit (ruling 829) | After an app that had been healthy dies, the splash stays hidden for the whole back-off and the wall shows the Windows desktop for up to 300 s; README 8 and the guide said otherwise. | launcher/core/supervisor.cpp | 1.0.3 (holds the release) | built, in review (99dab14, l103-splash) | launcher unit test + acceptance kill-hang |
 | UX-C1 | Major | CONFIRMED | Announcement checkbox starts unticked: saved text sends enabled:false and nothing appears on the wall. | remote/web/index.html, remote/web/app.js | 1.0.3 (ruling 539; was 1.0.2; a Major, so it holds the release by ruling 532's rule) | built for 1.0.3 (512e7bf); was not in v1.0.2 (ruling 537) | Playwright 360 px, 130 %, 200 % font |
 | UX-C2 | Minor (was Major) | CONFIRMED | One tap on a search-result city changes the mosque location at once; generic toast; no undo. | remote/web/app.js, index.html | 1.0.3 (also: second-tap pattern that names the city; critical-reviewer) | built for 1.0.3 (79c5b86, 52748b1) | Playwright 360 px, 130 %, 200 % font |
 | UX-C3 | Major | CONFIRMED | After pairing screen closes, phone says 'scan the code now shown' but no code is shown. | remote/server/remote_server.cpp, protocol.cpp, app/pairing | 1.0.3 (ruling 539; was 1.0.2; a Major, so it holds the release by ruling 532's rule) | built for 1.0.3 (0eac5b9); was not in v1.0.2 (ruling 537) | Playwright 360 px, 130 %, 200 % font + server unit test |
@@ -118,7 +119,7 @@ The director ruled on the earlier judgement list. Nothing is left open on that l
 
 ## Counts per release
 
-Each of the 80 rows is counted once, under the release or disposition named first. "closed" = closed with a reason (no change, accepted risk, or decided by M-G2).
+UX-B19 was found after the audit (ruling 829) and is not in these counts. Each of the 80 rows is counted once, under the release or disposition named first. "closed" = closed with a reason (no change, accepted risk, or decided by M-G2).
 
 | release or disposition | rows (first-named) | rows with a further part here |
 |---|---|---|
