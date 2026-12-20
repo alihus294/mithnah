@@ -61,6 +61,12 @@ public:
     /// their box; the fit message prints both).
     int clockTimeBoxHeight(bool compact) const;
     int clockDigitsHeight(bool compact) const;
+    /// Where the time of a Clock row is drawn (its own line box), and the bounding box of the ink of that time drawn alone there, both in the overlay's coordinates;
+    /// null when the row is no Clock row. The ink of «م» and «ص» must lie inside the row (ruling 749; a test checks it).
+    QRect clockTimeRectOf(const QString& rowId) const;
+    QRect clockInkRect(const QString& rowId) const;
+    /// The gap a Clock row keeps between its lines (the caption, the date, the time) and under the time.
+    int clockGap() const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);

@@ -235,6 +235,23 @@ void fitData(bool twoTimes) {
             }
 }
 
+/// Ruling 749: the time of every Clock row, drawn alone by the painter's own helper, leaves ink only inside its row: nothing of it (the tails of «م» and «ص»)
+/// lies under the next row, and nothing of it reaches up into the caption or the date line. Empty when that holds.
+QString inkProblem(SettingsOverlay* s) {
+    QString out;
+    for (const Row& r : s->currentRows()) {
+        if (r.kind != RowKind::Clock) continue;
+        const QRect row = s->rowRect(r.id), box = s->clockTimeRectOf(r.id), ink = s->clockInkRect(r.id);
+        const QString what = QStringLiteral("%1: row %2-%3, time box %4-%5, ink %6-%7 x %8-%9").arg(r.id).arg(row.top()).arg(row.bottom()).arg(box.top()).arg(box.bottom())
+                                 .arg(ink.top()).arg(ink.bottom()).arg(ink.left()).arg(ink.right());
+        if (ink.isNull()) out += QStringLiteral(" -- no ink: ") + what;
+        else if (ink.bottom() > row.bottom()) out += QStringLiteral(" -- the time hangs out of its row at the bottom (under the next row): ") + what;
+        else if (ink.top() < box.top() - s->clockGap()) out += QStringLiteral(" -- the time reaches up into the line above it: ") + what;
+        else if (ink.left() < row.left() || ink.right() > row.right()) out += QStringLiteral(" -- the time leaves its row at the side: ") + what;
+    }
+    return out;
+}
+
 /// Ruling 691: whenever anything lies below the view the screen says so (the scroll mark at the edge). Empty when that holds; under a zone warning, where the
 /// zone step is first below the view (706 c), the mark is what tells the operator that more is there.
 QString markProblem(SettingsOverlay* s) {
@@ -254,10 +271,15 @@ QString fitReport(SettingsOverlay* s, const QString& where) {
     QString out = where + QStringLiteral(" | applied: ") + (level == 0 ? QStringLiteral("none of (a)(b)(c)(c2)") : level == 1 ? QStringLiteral("(a)") : level == 2 ? QStringLiteral("(a)(b)") : level == 3 ? QStringLiteral("(a)(b)(c)") : QStringLiteral("(a)(b)(c)(c2)")) +
                   QStringLiteral(" | font px: 28 -> %1, 32 -> %2, 58 -> %3 | viewport height %4, scroll %5 | rows (id top-bottom, lines):")
                       .arg(s->fontPixels(28)).arg(s->fontPixels(32)).arg(s->fontPixels(58)).arg(view.height()).arg(s->scrollOffset());
-    out += QStringLiteral(" | compact clock: time box %1 px, digits %2 px (ruling 749) |").arg(s->clockTimeBoxHeight(true)).arg(s->clockDigitsHeight(true));
+    out += QStringLiteral(" | compact clock: time box %1 px (its digits' native line: ascent + descent), policy line pitch %2 px (ruling 749) |").arg(s->clockTimeBoxHeight(true)).arg(s->clockDigitsHeight(true));
     for (const Row& r : s->currentRows()) {
         const QRect g = s->rowRect(r.id);
-        out += QStringLiteral(" %1 %2-%3 x%4;").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top()).arg(s->lineCountOf(r.id));
+        out += QStringLiteral(" %1 %2-%3 x%4").arg(r.id).arg(g.top() - view.top()).arg(g.bottom() - view.top()).arg(s->lineCountOf(r.id));
+        if (r.kind == RowKind::Clock) {
+            const QRect box = s->clockTimeRectOf(r.id), ink = s->clockInkRect(r.id);
+            out += QStringLiteral(" [time box %1-%2, its ink %3-%4]").arg(box.top() - view.top()).arg(box.bottom() - view.top()).arg(ink.top() - view.top()).arg(ink.bottom() - view.top());
+        }
+        out += QLatin1Char(';');
     }
     return out;
 }
@@ -3402,6 +3424,62 @@ private slots:
                 s->grab();
                 QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(report + QStringLiteral(" -- cannot reach ") + QString::fromLatin1(id)));
             }
+        }
+    }
+
+    // 749: the clock row is as tall as its digits' own line; the ink of «م» and «ص» lies inside the row at every window and text size, for both forms.
+    void theTimeOfEveryClockRowLiesInsideItsRowWithTwoTimes_data() { fitData(true); }
+    void theTimeOfEveryClockRowLiesInsideItsRowWithTwoTimes() {
+        QFETCH(int, variantIndex);
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        QFETCH(bool, sameDay);
+        const FitVariant variant = static_cast<FitVariant>(variantIndex);
+        const QString where = fitWhere(variant, true, size, textSizeName.constData()) + (sameDay ? QStringLiteral(", one day") : QStringLiteral(", two days"));
+        // the fit's own readings, and (at the first variant only, so that each cell runs them once) the two forms of the zone question that have no «before» line
+        QVector<time::TimeReading> readings{fitReading(variant, true, sameDay)};
+        if (variant == FitVariant::Plain && sameDay) {
+            readings.push_back(readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallAt(12, 40)));
+            readings.push_back(readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::ZoneChanged, wallAt(12, 40)));
+        }
+        for (const time::TimeReading& reading : readings) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+            FakePort port;
+            port.reading = reading;
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
+            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
+        }
+    }
+
+    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime_data() { fitData(false); }
+    void theTimeOfEveryClockRowLiesInsideItsRowWithOneTime() {
+        QFETCH(int, variantIndex);
+        QFETCH(QSize, size);
+        QFETCH(QByteArray, textSizeName);
+        const FitVariant variant = static_cast<FitVariant>(variantIndex);
+        const QString where = fitWhere(variant, false, size, textSizeName.constData());
+        QVector<time::TimeReading> readings{fitReading(variant, false, true)};
+        if (variant == FitVariant::Plain) readings.push_back(readingOf(wallAt(12, 0), 0, time::TimeQuestion::None));   // a trusted time: the one big clock (88 px)
+        for (const time::TimeReading& reading : readings) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSizeName));
+            FakePort port;
+            port.reading = reading;
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            qInfo().noquote() << "FITROWS" << fitReport(s, where);   // a passing cell prints its numbers too (the windows job's ctest -V shows them)
+            QVERIFY2(inkProblem(s).isEmpty(), qPrintable(fitReport(s, where) + inkProblem(s)));
         }
     }
 

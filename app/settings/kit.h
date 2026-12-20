@@ -30,6 +30,12 @@ text::TextStyle style(const Look& look, double designPx, const QColor& color, Qt
 /// Height of one line of a UI text of design size `designPx` (the policy pitch).
 int linePitch(const Look& look, double designPx);
 
+/// Height of the NATIVE line box of a UI text of design size `designPx`: the font's ascent plus descent, rounded up (no policy room for stacked marks). What a line of
+/// digits and the letters after them («م», «ص») needs: their ink stays inside it (ruling 749).
+int nativeLineHeight(const Look& look, double designPx);
+/// One line whose NATIVE box is centred in `rect` (rect.height() = nativeLineHeight() puts the ascent at the top and the descent at the bottom): for text without
+/// stacked marks that has to sit in a box of exactly its own height.
+void drawNativeLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st);
 /// One line in `rect`, centred vertically by the policy line box; longer text is cut after the first line.
 void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st);
 /// A block wrapped to `rect.width()` from rect.top(); returns the height used.

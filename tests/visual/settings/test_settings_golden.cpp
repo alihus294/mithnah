@@ -4,6 +4,7 @@
 #include "fonts/font_set.h"
 #include "golden_compare.h"
 #include "settings/dialogs.h"
+#include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
 #include "time/time_source.h"
@@ -212,7 +213,8 @@ private slots:
     void timeConfirmPanels() {
         struct Scene { const char* name; bool ackOnly; std::int64_t offsetMs; };
         const QVector<Scene> scenes = {{"time-confirm-panel", false, 190 * 60000LL}, {"time-confirm-panel-ahead", false, -125 * 60000LL}, {"time-confirm-ack", true, 40000}};
-        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            QImage behindPicture;   // the first scene's picture: «الشاشة متأخرة»; the second must not be the same picture
             for (const Scene& sc : scenes) {
                 SettingsFixture f;
                 f.startSettings();
@@ -226,15 +228,28 @@ private slots:
                 info.offsetMs = sc.offsetMs;
                 info.expiresInMs = 45000;
                 info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
-                info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 15, 10, 0};
+                // the proposed time is the wall's plus the offset (the panel counts its difference from the two times): a negative offset is a phone BEHIND the wall,
+                // «الشاشة متقدمة». (Every scene stays inside the day.)
+                const std::int64_t proposedSeconds = (info.currentWall.hour * 3600 + info.currentWall.minute * 60 + info.currentWall.second) + sc.offsetMs / 1000;
+                QVERIFY(proposedSeconds >= 0 && proposedSeconds < 86400);
+                info.proposedWall = common::CivilDateTime{info.currentWall.date, static_cast<int>(proposedSeconds / 3600), static_cast<int>(proposedSeconds / 60 % 60),
+                                                          static_cast<int>(proposedSeconds % 60)};
                 backend.info = info;
                 emit backend.changed();
                 auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
                 QVERIFY(p);
                 settle(f);
-                const QString why = testutil::compareGolden(p->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
+                if (!sc.ackOnly) {   // the line says which way: ahead or behind, with the distance the offset names
+                    const std::int64_t away = sc.offsetMs < 0 ? -sc.offsetMs : sc.offsetMs;
+                    QCOMPARE(p->texts().difference, str(sc.offsetMs < 0 ? Str::TimeDiffAhead : Str::TimeDiffBehind).arg(durationText(away)));
+                }
+                const QImage picture = p->grab().toImage();
+                if (sc.offsetMs > 0 && !sc.ackOnly) behindPicture = picture;
+                else if (sc.offsetMs < 0) QVERIFY2(picture != behindPicture, "the «ahead» panel is the same picture as the «behind» one");
+                const QString why = testutil::compareGolden(picture, QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
                 QVERIFY2(why.isEmpty(), qPrintable(why));
             }
+        }
     }
 
     void gateAndDialogs() {

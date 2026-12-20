@@ -3,6 +3,10 @@
 #include <QHash>
 
 #include <algorithm>
+#include <cmath>
+
+#include "text/line_box.h"
+#include "text/text_style.h"
 
 namespace mithnah::settings::kit {
 
@@ -23,6 +27,25 @@ int linePitch(const Look& look, double designPx) {
     const int h = static_cast<int>(t.height());
     cache.insert(px, h);
     return h;
+}
+
+int nativeLineHeight(const Look& look, double designPx) {
+    static QHash<int, int> cache;  // by pixel size, like linePitch: a pure function of the bundled font
+    const int px = look.textPx(designPx);
+    auto it = cache.constFind(px);
+    if (it != cache.constEnd()) return it.value();
+    const text::LineGeometry g = text::lineGeometry(text::makeFont(text::uiStyle(px)));
+    const int h = static_cast<int>(std::ceil(g.ascent + g.descent));
+    cache.insert(px, h);
+    return h;
+}
+
+void drawNativeLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
+    if (s.isEmpty() || rect.width() <= 0) return;
+    const text::LaidText t = text::layoutText(s, st, rect.width(), 1);
+    const text::LineGeometry& g = t.geometry();
+    // the policy box's top is `extraTop` above the ascent: the native box is what is centred
+    t.paint(p, QPointF(rect.left(), rect.top() + (rect.height() - (g.ascent + g.descent)) / 2.0 - g.extraTop));
 }
 
 void drawLine(QPainter* p, const QRect& rect, const QString& s, const text::TextStyle& st) {
