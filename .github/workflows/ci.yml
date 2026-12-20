@@ -778,14 +778,15 @@ jobs:
         run: |
           # Ruling 600: evidence for the time rule. The app takes Windows' WALL clock as the truth and derives UTC from it with its bundled zone
           # rules (core/time/time_source.h); the offset Windows reports is only compared with those rules. What this step measures matters for a time
-          # set from a phone (Lane T's tie): it is tied to the UTC and the offset Windows had then, so a zone change must move the offset and never
+          # set from a phone (Lane T's tie): it is tied to the UTC Windows had then, so a zone change must move the offset and never
           # UTC, and a running app must see the new offset. tz_watch.exe is the app's own clock class (core/common/clock.cpp: the system clock plus
           # the monotonic clock) in ONE process that is already running when the zone changes: the question is a running Qt process, not a restart.
           # It samples every 100 ms into a file; this step changes the zone three times (+3 h, +5:30, 0) and waits after each change until the process
           # has shown the new offset in 10 samples in a row (at most 10 s; the judge needs 5 samples after the first one that shows it). Then
           # tools/ci/check_tz_change.py judges the samples and the step's own marks and prints the numbers.
           # NOT covered, and never claimed here: a restart of Windows after a zone change (what the hardware clock does then). Nobody has measured it
-          # on any Windows; RESIDUAL-RISKS says so, and the app's mark (the question asked again at the next start) is what covers it.
+          # on any Windows; RESIDUAL-RISKS says so, and the app's mark (the question asked again at the next start) covers it, except the case
+          # of ruling 677 (the app alone restarted and was answered before Windows restarted).
           # The runner's zone is restored in `finally`, also on failure and when the judge says no: the cold-start steps below must find it as it was.
           # `finally` does not run when the step's timeout or a cancel kills the shell, so the original zone is also written to the job's environment
           # before anything is changed, and the small step after this one puts it back if it differs.
