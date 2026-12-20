@@ -1,4 +1,4 @@
-# Rulings 316–839 (after 1.0.0's first release run; phase 8)
+# Rulings 316–842 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2028,6 +2028,15 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
      - **Point 3, the picture doubled from the first paint on screens from 1920x1440: accepted,** with one sentence in the gate record: the start gates time the first paint at the runner's size, so the doubled first paint is not measured by them.
      - **Still conditions of the merge, unchanged from ruling 832:** the real size of `launcher.exe` from ci under 576,000 (the estimate of 549,000 is not the record); START GATES: MEASURED, PASS on this branch's run; the acceptance job's screenshot of the fourth wait, which now passes only on B pixel for pixel, looked at once by a person all the same.
      - **Noted:** all other lanes merged on `l103-int` in run 50608475670; ruling 815 built and accepted; the package-rules test about a name beginning with U+FEFF corrected to what Qt's reader does (refused whole), the rule untouched. That last one is the right direction: the vectors say what the device does.
+840. **(a) The words: approved with five corrections; everything not named stands as drafted.** Read: `notes-draft.md` whole. The reviewer's seven mendings are right and stay.
+     - **The app's own word for the state:** «وإذا كان الوقت غير مؤكد فقط، تبقى الأوقات ظاهرة ومعها تنبيه، ويُكتب «الوقت غير مؤكد» بدل العدّ التنازلي.» not «مشكوكاً فيه»: the reader will see «غير مؤكد» on the wall and must find the same word here.
+     - **The glossary's spelling (R-SHD, ruling 775) in both places:** «حين يتغير وقت الجهاز أو منطقته الزمنية» and «فلا يتغير الموقع بلمسة خاطئة». The lint reads the notes as it reads the guide.
+     - **The needless question, said as it is (ruling 732, point 1): both conditions together, not either.** The second paragraph of «أسئلة الوقت الجديدة» reads: «وقد تسأل دون حاجة قرب موعد تغيير التوقيت الصيفي، إذا كانت المنطقة الزمنية في ويندوز غير منطقة المسجد. في الأحساء لا يحدث ذلك إذا كانت المنطقة الزمنية في ويندوز صحيحة.» The draft's "or" told every country with summer time that it would be asked for nothing.
+     - **The slideshow:** «إذا أُعيد تشغيل التطبيق وهو يعرض الأدعية فقد يعود إليها، ثم تظهر أوقات الصلاة بعد ٣ دقائق إن لم يضغط أحد أي زر.» "May", because it does not come back after half an hour or when the wall has a time warning (ruling 819).
+     - **The launcher's line:** «(بقاء شاشة البداية ظاهرة، والجملة المكتوبة فيها، وفحص أشدّ لملفات التحديث)» in place of «وفحص الحزم الأشد».
+841. **(b) One of the four comes in, as a clause; three stay out.** In «أسئلة الوقت الجديدة», after the first sentence: «وقد تعرض وقتين، وقت الشاشة ووقت ويندوز، وتسأل أيّهما الصحيح.» A technician who meets that screen should have read of it. The security-file row, the sentences of a held update and the phone's pairing name are detail the screens explain themselves; they stay in the guide.
+842. **(c) «هذا أول إصدار ننصح به لمسجد» stands as written.** It is published only after the gate has passed, and what ruling 536 rested it on is now in the candidate: the time hole closed, and an installer that carries the launcher's path rules, its event table, the splash that stays up and its words. If the gate drops any of those four, the sentence comes back to me before the notes are published; otherwise it needs no further ruling.
+     - **Noted:** ruling 838's pictures and the x-large undo toast looked at by the coordinator and committed (13bf5fa), which is what rulings 837 and 838 allowed; the version set to 1.0.3; the three launcher commits accepted by their reviewer; run 50608475670 red on Linux only for those five pictures; run 50610854092 the full run on f3d2023.
 
 ---
 
