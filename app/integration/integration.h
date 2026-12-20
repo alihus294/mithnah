@@ -61,6 +61,8 @@ struct IntegrationOptions {
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
+    /// The question is not shown, so its text is never read: an update's «نعم» counts as given under a usable clock, and while the clock is unset that
+    /// request is dropped (ruling 700). An acceptance step there presses "install now" instead.
     bool answerUsbQuestionsYes = false;
     /// The update path (update_controller.h). Empty fields: the real ones (the install folder above applicationDirPath(), the compiled-in
     /// feed and keys, WinINet on Windows, the PC clock, GetTickCount64, a worker thread).

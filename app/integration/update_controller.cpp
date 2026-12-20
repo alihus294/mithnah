@@ -232,9 +232,15 @@ void UpdateController::checkNow() {
 }
 
 void UpdateController::installNow() {
+    // Ruling 703: the press counts for what the settings showed. If the clock has gone since the line was last looked at, no request is taken: the
+    // line says it now, and the next press is made under it. (A request that already stands under the unset clock goes on standing.)
+    takeArm(status_.wait == settings::UpdateStatus::Wait::ClockUnset || (operatorArm_ && armUnderUnset_));
+    if (!operatorArm_) {
+        refreshWait();
+        return;
+    }
     operatorRetry(ledger_);
     save();
-    takeArm(clockHold() == update::ClockHold::Unset);
     armIfQuiet(update::ApplyTrigger::OperatorRequest);
     if (!exiting_) refreshWait();
 }
@@ -242,14 +248,14 @@ void UpdateController::installNow() {
 void UpdateController::takeArm(bool underUnset) {
     operatorArm_ = true;
     armUnderUnset_ = underUnset;
-    dropArmOfAKnownTime();   // the clock may have gone while the package was checked
+    dropArmOfAKnownTime();   // the clock may have gone while the package was checked, or since the settings showed it
 }
 
 void UpdateController::dropArmOfAKnownTime() {
     if (!operatorArm_ || armUnderUnset_ || clockHold() != update::ClockHold::Unset) return;
     operatorArm_ = false;
     if (d_.logger)
-        d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: clock_unset, it was to wait for the prayer").arg(stagedVersion_.value_or(QString())));
+        d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: clock_unset, it was made before the screen said so").arg(stagedVersion_.value_or(QString())));
 }
 
 void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {

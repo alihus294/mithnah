@@ -1632,6 +1632,40 @@ private slots:
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
         s.c.reset();
     }
+    /// Ruling 703: the clock is lost, and within the minute before the settings say so somebody presses "install now": the press shows the line and asks
+    /// for nothing. The next one, under the line, counts. The same when an earlier request, promised the quiet moment, still waits.
+    /// Before the change: the first press exits with 75, at an hour nobody was asked to judge.
+    void aPressCountsForWhatTheScreenShowed_data() {
+        QTest::addColumn<bool>("askedBefore");
+        QTest::newRow("the first press") << false;
+        QTest::newRow("an earlier request waits") << true;
+    }
+    void aPressCountsForWhatTheScreenShowed() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(bool, askedBefore);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.hour = 14;
+        s.stage("2.0.0");
+        s.make().start();
+        if (askedBefore) {
+            s.holder = QStringLiteral("slideshow");
+            s.c->installNow();
+        }
+        QCOMPARE(int(s.c->status().wait), int(W::None));
+        s.hold = update::ClockHold::Unset;   // and no tick yet
+        s.timeTrusted = false;
+        s.holder.clear();
+        s.c->installNow();
+        QCOMPARE(int(s.c->status().wait), int(W::ClockUnset));
+        QVERIFY(s.exits.empty());
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
     /// A request made under the unset clock, by somebody who read that the app does not know the prayer times, stands (ruling 641). A guard for ruling 700.
     void aRequestUnderAnUnsetClockStands_data() {
         QTest::addColumn<bool>("stick");
