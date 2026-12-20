@@ -266,7 +266,7 @@
     }
   },
   "prayerUnavailable": {
-    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). In that state the wall sends eventsToday and upcoming empty, and the page: shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
+    "rule": "Rulings 624, 681, 683. prayer.status 'unavailable' together with clockWarning 'clock_behind' is the state where the wall does not know the time (Unset), or is in Doubt where the times cannot be computed (a far-north place sends the same pair; there is no flag of its own). Under Unset the wall sends eventsToday and upcoming empty (only then: the far-north mosque in Doubt sends them as sent), and the page, on the pair alone and never on the arrays (ruling 695): shows in place of the prayer list the one sentence 'unset' (true for both causes), keeps no prayer time (list, next prayer, countdown), hides the Hijri date and disables the Hijri correction (hijri itself still arrives: the schema requires it). 'unavailable' for any other reason (no prayer data) keeps the older sentence 'generic' and changes nothing else. While status is 'ok' no notice is shown. The three effects are tested together by the page (Playwright) and its unit test; the wall's side reads these rows when both branches are merged. CAUTION: a far-north mosque in Doubt sends the same pair, so the page hides its Hijri date too although that date may be right (reported to the director).",
     "unset": "أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.",
     "rows": [
       {
@@ -297,7 +297,8 @@
         "eventsToday": "empty",
         "upcoming": "empty",
         "hijriDate": "hidden",
-        "hijriCorrection": "disabled"
+        "hijriCorrection": "disabled",
+        "cause": "unset"
       },
       {
         "name": "unavailable, no clock warning (no prayer data)",
@@ -320,14 +321,15 @@
         "hijriCorrection": "enabled"
       },
       {
-        "name": "KNOWN OVERLAP (ruling 695): a far-north mosque in Doubt sends the same pair as an Unset wall; its Hijri date may be right and is hidden all the same",
+        "name": "KNOWN OVERLAP (ruling 695): a far-north mosque in Doubt sends the same pair as an Unset wall but its events arrive as sent; its Hijri date may be right and is hidden all the same",
         "status": "unavailable",
         "clockWarning": "clock_behind",
         "notice": "unset",
-        "eventsToday": "empty",
-        "upcoming": "empty",
+        "eventsToday": "as sent",
+        "upcoming": "as sent",
         "hijriDate": "hidden",
-        "hijriCorrection": "disabled"
+        "hijriCorrection": "disabled",
+        "cause": "doubt"
       }
     ]
   },

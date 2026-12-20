@@ -139,7 +139,11 @@ class PrayerUnavailable(unittest.TestCase):
             self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])   # the schema's enum
             unset = (r["status"], r["clockWarning"]) == ("unavailable", "clock_behind")
             self.assertEqual(r["notice"], "unset" if unset else ("none" if r["status"] == "ok" else "generic"), r["name"])
-            self.assertEqual(r["eventsToday"], "empty" if unset else "as sent", r["name"])      # ruling 681: all three effects hang on the same state
+            # Ruling 681: the wall empties today's events and the upcoming ones only under Unset (l103-phase2); the same pair from a far-north mosque in Doubt (ruling 695) leaves them
+            # as sent. The page's effects (Hijri hidden and disabled, the sentence) hang on the pair alone, never on the arrays (ruling 695: no meaning on an empty `upcoming`).
+            if unset:
+                self.assertIn(r["cause"], ("unset", "doubt"), r["name"])
+            self.assertEqual(r["eventsToday"], "empty" if unset and r["cause"] == "unset" else "as sent", r["name"])
             self.assertEqual(r["upcoming"], r["eventsToday"], r["name"])
             self.assertEqual((r["hijriDate"], r["hijriCorrection"]), ("hidden", "disabled") if unset else ("shown", "enabled"), r["name"])
         self.assertFalse(re.search(r"[0-9\u0660-\u0669]", s["unset"]), "no digits in the sentence")
