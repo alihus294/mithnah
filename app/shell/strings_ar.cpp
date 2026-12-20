@@ -39,9 +39,10 @@ QString pinChecking() { return QStringLiteral("جارٍ التحقق من الر
 QString backspaceLabel() { return QStringLiteral("مسح"); }
 QString supportCodeLabel() { return QStringLiteral("رمز الدعم"); }
 // D3: the toast says who to call. Glossary G04 (the party is «الدعم») and G45 (the singular address of the app). The contact is typed by the
-// operator, so it sits in an LTR isolate with its digits in the wall's script.
+// operator, so it sits in an LTR isolate with its digits in the wall's script and every digit run drawn left to right (text::typedNumberIsolate:
+// a space or a hyphen between two groups of Arabic-Indic digits would otherwise swap them).
 QString supportContactLine(const QString& contact) {
-    return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::ltrIsolate(text::toArabicIndic(contact));
+    return QStringLiteral("للمساعدة اتصل بالدعم: ") + text::typedNumberIsolate(contact);
 }
 QString supportContactNone() { return QStringLiteral("لم يُكتب رقم أو اسم للدعم بعد. اكتبه في الإعدادات ثم متقدّم"); }
 QString toastDismiss() { return QStringLiteral("إخفاء"); }

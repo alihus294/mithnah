@@ -396,6 +396,15 @@ private slots:
         QCOMPARE(value(Str::CfgMosque), QStringLiteral("اسم آخر"));
     }
 
+    /// The callout under the settings table draws the contact through the one helper: three typed groups stay in the typed order (the old
+    /// ltrIsolate(toArabicIndic(...)) drew them reversed), and with none written the callout is the sentence that says so.
+    void theSupportCalloutUsesTheTypedNumberHelper() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact));
+        QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u2066\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c\u2069")));
+        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportNone));
+    }
+
     void f1TogglesEscClosesAndAnotherScreenOpeningMakesWayForIt() {
         HelpFixture f;
         f.startHelp();

@@ -84,6 +84,10 @@ int capColumnWidth(const QVector<KeyRow>& rows, int width, const kit::Look& look
 
 QStringList HelpOverlay::keyCaps(const QString& keys) { return keys.split(QStringLiteral(" / "), Qt::SkipEmptyParts); }
 
+QString HelpOverlay::supportText(const QString& contact) {
+    return contact.isEmpty() ? str(Str::SupportNone) : str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact);
+}
+
 int HelpOverlay::keyColumnWidth(int pageWidth, const kit::Look& look) const {
     QVector<KeyRow> allRows;
     for (const Section& s : content_.sections)
@@ -121,7 +125,7 @@ QVector<HelpOverlay::Line> HelpOverlay::lines(int width, const kit::Look& look) 
     }
     add(Line::Kind::Section, str(Str::SectionConfig), QString(), kit::linePitch(look, 34) + look.px(20));
     for (const InfoRow& r : content_.config) add(Line::Kind::Info, r.label, r.value, kit::linePitch(look, 34) + look.px(10));
-    const QString support = content_.supportContact.isEmpty() ? str(Str::SupportNone) : str(Str::SupportTitle) + QStringLiteral(" ") + text::ltrIsolate(text::toArabicIndic(content_.supportContact));
+    const QString support = supportText(content_.supportContact);
     add(Line::Kind::Callout, support, QString(), kit::blockHeight(support, kit::style(look, 36, look.pal.textPrimary, Qt::AlignHCenter), width - 4 * look.px(16)) + 4 * look.px(16));
     return out;
 }
