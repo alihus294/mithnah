@@ -1,4 +1,4 @@
-// Screenshot goldens of the error toast with a support contact typed in three groups («0770 123 4567»), at the three sizes of the order
+// Screenshot goldens of the error toast with a support contact typed in three groups («0770 123 4567») and with none written, at the three sizes of the order
 // (1280x720, 1366x768, 1920x1080). Rulings 581, 585: until Qt has drawn it, "the groups read reversed on the wall" was an inference from
 // libfribidi; the golden shows the contact in the typed order. Compared exactly only where the pixels are reproducible (the dev image:
 // /.dockerenv, or MITHNAH_GOLDENS=1); elsewhere the test SKIPS. MITHNAH_UPDATE_GOLDENS=1 writes the PNGs.
@@ -32,14 +32,22 @@ private slots:
         QVERIFY(fonts::loadReadingFont().ok());
     }
 
-    void theToastWithAContactOfThreeGroups_data() {
+    void theToastWithAContactOfThreeGroups_data() { sizes(QStringLiteral("error-toast-contact")); }
+    void theToastWithAContactOfThreeGroups() { shoot(QStringLiteral("0770 123 4567")); }
+
+    /// Ruling 559: with no contact written, line 1 says whom to call now and the old sentence is the quieter note under it.
+    void theToastWithNoContact_data() { sizes(QStringLiteral("error-toast-none")); }
+    void theToastWithNoContact() { shoot(QString()); }
+
+private:
+    static void sizes(const QString& prefix) {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<QString>("name");
-        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("error-toast-contact-1280x720");
-        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("error-toast-contact-1366x768");
-        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("error-toast-contact-1920x1080");
+        QTest::newRow("720p") << QSize(1280, 720) << prefix + QStringLiteral("-1280x720");
+        QTest::newRow("1366x768") << QSize(1366, 768) << prefix + QStringLiteral("-1366x768");
+        QTest::newRow("1080p") << QSize(1920, 1080) << prefix + QStringLiteral("-1920x1080");
     }
-    void theToastWithAContactOfThreeGroups() {
+    void shoot(const QString& contact) {
         QFETCH(QSize, size);
         QFETCH(QString, name);
         theme::ThemeController theme;
@@ -53,7 +61,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         ToastHost host(&theme, &window);
         ErrorPresenter presenter(&host);
-        presenter.show(std::string("security.pin_wrong"), QStringLiteral("0770 123 4567"));
+        presenter.show(std::string("security.pin_wrong"), contact);
         QVERIFY(host.current() != nullptr);
         QVERIFY(host.geometry().isValid() && window.rect().contains(host.geometry()));
         QCoreApplication::processEvents();

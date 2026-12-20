@@ -21,9 +21,11 @@ public:
     /// Width of the key-cap column on a page `pageWidth` wide: every key name stands on one line inside it (ruling 208; tests check that).
     /// The key caps of one row: ONE cap per key, never two keys in a cap (ruling 208); a row of two keys shows two caps one under the other.
     static QStringList keyCaps(const QString& keys);
-    /// The support callout at the foot of the page: the title and the contact the operator typed (digits in the wall's script, each digit run left
-    /// to right: text::typedNumberIsolate), or the sentence that none is written. Public so a test can lay the very same string out.
+    /// The support callout at the foot of the page. Line 1: the title and the contact the operator typed (digits in the wall's script, each
+    /// digit run left to right: text::typedNumberIsolate), or, with none written, «اتصل بمن ثبّت الجهاز.» (ruling 559). Line 2 (quieter, drawn
+    /// under line 1): the sentence about where to write a contact; empty when one is written. Public so a test can lay the very same strings out.
     static QString supportText(const QString& contact);
+    static QString supportNote(const QString& contact);
     int keyColumnWidth(int pageWidth, const settings::kit::Look& look) const;
 
     const shell::KeyMap* keyMap() const override { return &keys_; }

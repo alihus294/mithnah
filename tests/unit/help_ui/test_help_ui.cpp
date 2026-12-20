@@ -403,7 +403,8 @@ private slots:
         const QString contact = QStringLiteral("0770 123 4567");
         QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact));
         QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u2066\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c\u2069")));
-        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportNone));
+        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
+        QVERIFY(HelpOverlay::supportNote(contact).isEmpty());
     }
 
     /// Rulings 581, 585: the F1 callout, laid out as the product does it, shows the groups of a typed number from left to right. Red on the old
@@ -422,6 +423,41 @@ private slots:
         for (const Row& r : rows) {
             const QString why = testutil::visualOrderProblem(HelpOverlay::supportText(r.typed), r.groups);
             QVERIFY2(why.isEmpty(), qPrintable(r.typed + QStringLiteral(": ") + why));
+        }
+    }
+
+    /// Ruling 559: with no contact written the callout is two lines: whom to call now, then the old sentence, quieter. Both are drawn, the card
+    /// ends inside the page at the end of the scroll, and the words are in the bundled font, at every text size at 1280x720.
+    void theNoneCalloutHasTwoLinesAndStaysInThePageAtEveryTextSize() {
+        QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
+        QCOMPARE(HelpOverlay::supportNote(QString()), str(Str::SupportNone));
+        QVERIFY(HelpOverlay::supportNote(QStringLiteral("0770 123 4567")).isEmpty());
+        for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            HelpFixture f;
+            f.startHelp();
+            f.win().resize(1280, 720);
+            f.rt->host().theme.setTextSize(size);
+            QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact.clear(); }).ok());
+            HelpOverlay* h = f.openHelp();
+            QVERIFY(h);
+            QCoreApplication::processEvents();
+            h->onAction(QStringLiteral("last"));
+            QCoreApplication::processEvents();
+            h->repaint();
+            QCOMPARE(h->size(), QSize(1280, 720));
+            const QImage img = h->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            const QRgb bg = img.pixel(img.width() / 2, img.height() - 1);
+            // the last row that holds ink, away from the scroll bar at the left edge: the card's bottom edge, with the page margin below it
+            int lastInk = -1;
+            for (int y = img.height() - 1; y >= 0 && lastInk < 0; --y)
+                for (int x = 60; x < img.width(); ++x)
+                    if (img.pixel(x, y) != bg) {
+                        lastInk = y;
+                        break;
+                    }
+            QVERIFY2(lastInk > 0 && lastInk < img.height() - 8, qPrintable(size + QStringLiteral(": the callout reaches the bottom edge, last ink row ") + QString::number(lastInk)));
+            for (const QString& line : {HelpOverlay::supportText(QString()), HelpOverlay::supportNote(QString())})
+                QCOMPARE(text::layoutText(line, text::uiStyle(36), 4000).stats().missing, 0);
         }
     }
 

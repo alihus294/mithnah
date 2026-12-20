@@ -229,13 +229,15 @@ private slots:
         auto& toasts = *f.win().toasts();
         f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
         QVERIFY(toasts.isShowing());
-        QVERIFY(toasts.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(toasts.current()->footer.contains(strings::supportContactAskInstaller()));   // ruling 559: whom to call now
+        QCOMPARE(toasts.current()->note, strings::supportContactNone());                    // and, quieter, where to write one
         toasts.dismissCurrent();
         QVERIFY(f.rt->config().update([](config::Config& c) { c.supportContact = QStringLiteral("0770123456"); }).ok());
         f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
         QVERIFY(toasts.isShowing());
         QVERIFY2(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))), qPrintable(toasts.current()->footer));
         QVERIFY(!toasts.current()->footer.contains(strings::supportContactNone()));
+        QVERIFY(toasts.current()->note.isEmpty());
     }
 
     // ---- CLI and probe -----------------------------------------------------------------------------------------------------------

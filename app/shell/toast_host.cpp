@@ -83,6 +83,7 @@ void ToastHost::layoutToast() {
     block(current_->title, theme::type::kBody);
     block(current_->hint, theme::type::kSmall);
     block(current_->footer, theme::type::kSmall * 0.85);
+    block(current_->note, theme::type::kSmall * 0.85);
     h += pad;
     setGeometry((win.width() - maxW) / 2, win.height() - h - static_cast<int>(m.px(theme::space::k7)), maxW, h);
     const int btnH = static_cast<int>(m.px(96));
@@ -116,6 +117,7 @@ void ToastHost::paintEvent(QPaintEvent*) {
     block(current_->title, theme::type::kBody, error ? pal.dangerText : pal.textPrimary);
     block(current_->hint, theme::type::kSmall, pal.textSecondary);
     block(current_->footer, theme::type::kSmall * 0.85, pal.textMuted);
+    block(current_->note, theme::type::kSmall * 0.85, pal.textFaint);
     if (!actionRect_.isNull()) {
         p.setBrush(pal.accent);
         p.setPen(Qt::NoPen);

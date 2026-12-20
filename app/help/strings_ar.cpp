@@ -51,6 +51,7 @@ const Entry kTable[] = {
     {Str::HijriEarlier, "يوم واحد قبل"},
     {Str::SupportTitle, "للمساعدة الفنية اتصلوا بـ"},
     {Str::SupportNone, "لم تُسجَّل جهة للدعم الفني. يمكنكم كتابتها في الإعدادات"},
+    {Str::SupportAsk, "اتصل بمن ثبّت الجهاز."},
     {Str::KeyScroll, "تمرير سطراً سطراً"},
     {Str::KeyPage, "تمرير صفحة"},
     {Str::KeyEnds, "أول القائمة أو آخرها"},
