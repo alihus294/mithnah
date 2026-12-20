@@ -5,11 +5,14 @@
 #include <QPushButton>
 
 #include "errors/catalogue.h"
+#include "fonts/font_set.h"
+#include "security/rate_limit.h"
 #include "shell/floating_menu.h"
 #include "shell/idle_monitor.h"
 #include "shell/quit_dialog.h"
 #include "shell/strings_ar.h"
 #include "shell_fixture.h"
+#include "text/text_layout.h"
 
 using namespace mithnah;
 using namespace mithnah::shell;
@@ -612,6 +615,176 @@ private slots:
         auto* again = qobject_cast<QuitDialog*>(f.ov().top());
         QVERIFY(again && again != q);
         QCOMPARE(again->pad()->pin(), QString());
+    }
+
+    /// UX-D10 guards, green before the recovery card exists (rulings 620, 635 d and e, 636). The quit dialog draws its own pad, so it is asked
+    /// separately from the settings and pairing gates: the keyboard is the pad's from the start, and Enter submits the typed digits and opens
+    /// nothing, also after a wrong PIN.
+    void digitsAndEnterSubmitThePinInTheQuitDialog() {
+        ShellFixture f;
+        f.start();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), QuitDialog::Mode::Pin);
+        f.typeAscii(QStringLiteral("1357"));
+        QCOMPARE(q->pad()->pin(), QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(q->message().contains(strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(q->pad()->pin(), QString());
+        QCOMPARE(ids(f), (QStringList{"quit"}));   // Enter opened nothing
+        QVERIFY(f.exits.empty());
+        f.typeAscii(QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(f.exits, (std::vector<int>{0}), 20000);
+    }
+
+    /// It goes after the ten minutes of every panel, to the millisecond, also when the store is unreadable. A card opened from it has to go by
+    /// the same rule.
+    void anIdleQuitPromptClosesAfterTenMinutes_data() {
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("PIN asked") << true;
+        QTest::newRow("store unreadable") << false;
+    }
+    void anIdleQuitPromptClosesAfterTenMinutes() {
+        QFETCH(bool, readable);
+        ShellFixture f;
+        f.start({}, [readable](const QString& dir) {
+            if (readable) return;
+            QFile file(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{ this is not json");
+        });
+        if (readable) QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QCOMPARE(q->mode(), readable ? QuitDialog::Mode::Pin : QuitDialog::Mode::Unavailable);
+        QCOMPARE(f.ov().idleTimeoutFor(q), qint64(10 * 60 * 1000));
+        now = 10 * 60 * 1000 - 1;
+        f.ov().idleCheck();
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        now += 1;
+        f.ov().idleCheck();
+        QCOMPARE(ids(f), QStringList());
+        QVERIFY(f.exits.empty());
+    }
+
+    /// UX-D10 (rulings 634, 635 e, 664): the quit dialog offers the way back from a forgotten PIN where it asks for one or cannot read the store, and
+    /// only when the app has the card. The keys reach the button only while no digit is typed; the mouse at any time.
+    void theQuitDialogOffersTheForgottenPinCard() {
+        ShellFixture f;
+        f.start();
+        auto quit = [&f] {
+            f.win().close();
+            return qobject_cast<QuitDialog*>(f.ov().top());
+        };
+        QuitDialog* q = quit();
+        QVERIFY(q);
+        QVERIFY(!q->helpOffered());   // no PIN, nothing forgotten
+        f.ov().closeTop();
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        q = quit();
+        QVERIFY(!q->helpOffered());   // no card in this app: no button that opens nothing
+        QVERIFY(q->helpButton().isNull());
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Return);
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        f.ov().closeTop();
+
+        f.ov().registerFactory(QString::fromLatin1(ids::kPinHelp), [](QWidget* parent) -> Overlay* { return new Panel(QString::fromLatin1(ids::kPinHelp), level::kCritical, parent, true); });
+        q = quit();
+        QVERIFY(q->helpOffered());
+        QVERIFY(q->rect().contains(q->helpButton()));
+        for (int k : {int(Qt::Key_Down), int(Qt::Key_Tab)}) {
+            QVERIFY(!q->helpSelected());
+            f.key(k);
+            QVERIFY(q->helpSelected());
+            f.key(Qt::Key_Return);
+            QCOMPARE(ids(f), (QStringList{"quit", "pin-help"}));   // above the dialog it was opened from
+            f.ov().closeTop();
+            QCOMPARE(f.ov().top(), static_cast<Overlay*>(q));
+            f.key(Qt::Key_Up);
+        }
+        // a digit takes the selection away, and Enter belongs to the digits, also after Down and Tab
+        f.key(Qt::Key_Down);
+        f.typeAscii(QStringLiteral("1357"));
+        QVERIFY(!q->helpSelected());
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Tab);
+        QVERIFY(!q->helpSelected());
+        // the mouse opens it with digits typed
+        QTest::mouseClick(q, Qt::LeftButton, Qt::NoModifier, q->helpButton().center());
+        QCOMPARE(ids(f), (QStringList{"quit", "pin-help"}));
+        f.ov().closeTop();
+        QCOMPARE(q->pad()->pin(), QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(q->message().contains(strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);   // the first attempt: the card counted none
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        QVERIFY(f.exits.empty());
+    }
+
+    /// A click on the button while a PIN is being checked is kept: the card opens when the answer is "no", never over an app that is quitting.
+    void theForgottenPinCardWaitsForACheck_data() {
+        QTest::addColumn<bool>("right");
+        QTest::newRow("wrong PIN") << false;
+        QTest::newRow("right PIN") << true;
+    }
+    void theForgottenPinCardWaitsForACheck() {
+        QFETCH(bool, right);
+        ShellFixture f;
+        f.start();
+        f.ov().registerFactory(QString::fromLatin1(ids::kPinHelp), [](QWidget* parent) -> Overlay* { return new Panel(QString::fromLatin1(ids::kPinHelp), level::kCritical, parent, true); });
+        QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        std::function<void(const security::PinResult&)> finish;
+        q->setPinChecker([&finish](const QString&, std::function<void(const security::PinResult&)> done) { finish = std::move(done); });
+        (void)q->submitPin(QStringLiteral("1357"));
+        QVERIFY(q->checking());
+        QTest::mouseClick(q, Qt::LeftButton, Qt::NoModifier, q->helpButton().center());
+        QCOMPARE(ids(f), (QStringList{"quit"}));
+        security::PinResult r;
+        r.outcome = right ? security::PinOutcome::Granted : security::PinOutcome::Wrong;
+        r.attemptsLeft = 4;
+        finish(r);
+        QCOMPARE(ids(f).contains(QStringLiteral("pin-help")), !right);
+        QTRY_COMPARE(f.exits.size(), size_t(right ? 1 : 0));
+        QCOMPARE(ids(f).contains(QStringLiteral("pin-help")), !right);
+    }
+
+    /// The three buttons and their labels fit at every size and text size of the order, with the pad and without it.
+    void theQuitDialogWithTheHelpButtonFits() {
+        QVERIFY(fonts::loadUiFont().ok());
+        for (const bool readable : {true, false}) {
+            ShellFixture f;
+            f.start({}, [readable](const QString& dir) {
+                if (readable) return;
+                QFile file(dir + QStringLiteral("/secrets.json"));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                file.write("{ this is not json");
+            });
+            f.ov().registerFactory(QString::fromLatin1(ids::kPinHelp), [](QWidget*) -> Overlay* { return nullptr; });
+            if (readable) QVERIFY(f.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            f.win().close();
+            auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+            QVERIFY(q && q->helpOffered());
+            for (const char* textSize : {"normal", "large", "x-large"})
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    f.rt->host().theme.setTextSize(QLatin1String(textSize));
+                    q->resize(size);
+                    const QString what = QStringLiteral("%1 %2 readable %3").arg(QLatin1String(textSize)).arg(size.width()).arg(readable);
+                    const QRect help = q->helpButton();
+                    QVERIFY2(q->rect().contains(help) && help.height() >= 44, qPrintable(what));
+                    const theme::Metrics m = f.rt->host().theme.metrics(size);
+                    const int smallest = static_cast<int>(m.textPx(24));
+                    QVERIFY2(text::layoutText(strings::pinHelp(), text::uiStyle(smallest), help.width()).lineCount() == 1, qPrintable(what));
+                }
+        }
     }
 
     void theSlideshowAndTheTrackerWaitThreeHoursAndReturnToTheWall() {

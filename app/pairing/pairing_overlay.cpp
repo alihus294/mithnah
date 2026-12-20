@@ -29,6 +29,9 @@ PairingOverlay::PairingOverlay(shell::FeatureHost& host, PairingHub* hub, QWidge
     connect(panel_, &settings::PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
     connect(panel_, &settings::PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
     connect(panel_, &settings::PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
+    // the card is the settings module's (UX-D10); without that module there is no button that opens nothing
+    panel_->setHelpOffer([this] { return host_.overlays().hasFactory(QString::fromLatin1(shell::ids::kPinHelp)); });
+    connect(panel_, &settings::PinEntryPanel::helpRequested, this, [this] { host_.overlays().open(QString::fromLatin1(shell::ids::kPinHelp)); });
     connect(&host_.theme, &theme::ThemeController::changed, this, [this] { update(); });
     connect(hub_, &PairingHub::backendChanged, this, [this] { watchBackend(); update(); });
     connect(hub_, &PairingHub::firewallChanged, this, [this] {

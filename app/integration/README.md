@@ -139,9 +139,14 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
 ## USB (decision 1; rulings 76, 132)
 
 - `usb_watch.h` looks at the removable drives every 3 s from the first features-ready (also on a wall that is not healthy); a new drive is read once, on a worker. Nothing is ever written to a drive.
-- `mithnah-reset-pin.txt` in a drive's root, when a PIN is set or the secrets store cannot be read: the wall asks (`usb_prompt.h`: Enter
-  or the large «نعم» button yes, Esc or the «لا» button no, the keys named in Arabic under the buttons), then `security::UsbPinReset::run`.
-  That is its only caller; a phone cannot open, see or answer the question.
+- The name `mithnah-reset-pin` in a drive's root, on a folder or a file, also with `.txt` or `.txt.txt` (ruling 634), when a PIN is set or the
+  secrets store cannot be read: the wall asks (`usb_prompt.h`: Enter or the large «نعم» button yes, Esc or the «لا» button no, the keys named in
+  Arabic under the buttons), then `security::UsbPinReset::run`. That is its only caller; a phone cannot open, see or answer the question.
+- The body says whether the phones stay, and «نعم» never removes more than it said (rulings 635 b, 666). A `secrets.json` that is only busy is read
+  again at 1, 3, 6 and 10 seconds, one `pinState()` each, on the main thread from a timer, before the question comes (rulings 665, 670); the stick
+  taken out ends that wait.
+- While the forgotten-PIN card (`app/settings/pin_help_overlay.h`) is open, `lookForPinStick` tells it whether the stick has the name: a look at
+  the names on a worker, which raises no question.
 - After 5 minutes with no key and no mouse input the question answers "no", once, and closes (rulings 373, 374; the overlay manager's idle
   close, each queued question counting from its own opening). The card says so. It never answers "yes" by itself; the same stick asks again
   at the next start or when it is put in again.

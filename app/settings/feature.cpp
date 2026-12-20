@@ -7,6 +7,7 @@
 #include "mithnah/version.h"
 #include "settings/feature.h"
 #include "settings/hub.h"
+#include "settings/pin_help_overlay.h"
 #include "settings/settings_overlay.h"
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
@@ -59,6 +60,14 @@ void registerFeature_settings(shell::FeatureHost& host) {
     shell::FeatureHost* h = &host;
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSettings), [h, hub](QWidget* parent) -> shell::Overlay* {
         return new SettingsOverlay(*h, hub, parent);
+    });
+
+    // The card of the forgotten PIN (UX-D10): every PIN prompt opens it by its id, and it belongs to the prompt that is on top then. Nothing else opens it.
+    host.overlays().registerFactory(QString::fromLatin1(shell::ids::kPinHelp), [h, hub](QWidget* parent) -> shell::Overlay* {
+        shell::Overlay* prompt = h->overlays().top();
+        if (!prompt || !PinHelpOverlay::asksForPin(prompt->overlayId())) return nullptr;
+        h->logger.info(QStringLiteral("security"), QStringLiteral("pin help: opened from %1").arg(prompt->overlayId()));
+        return new PinHelpOverlay(*h, hub, prompt, parent);
     });
 
     host.addHelpSource({str(Str::Title), [] { return &SettingsOverlay::helpKeys(); }, QString::fromLatin1(shell::ids::kSettings)});

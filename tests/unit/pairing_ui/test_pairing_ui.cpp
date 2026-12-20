@@ -13,7 +13,10 @@
 #include "pairing/pairing_overlay.h"
 #include "pairing/qr_code.h"
 #include "pairing/strings_ar.h"
+#include "security/rate_limit.h"
+#include "settings/pin_entry_panel.h"
 #include "settings_fixture.h"
+#include "shell/strings_ar.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
 
@@ -494,6 +497,95 @@ private slots:
         f.key(Qt::Key_Escape);
         QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
         QCOMPARE(f.backend.closes, 1);
+    }
+
+    /// UX-D10 guards, green before the recovery card exists (rulings 620, 635 d and e, 636): the keyboard belongs to the pad from the moment the
+    /// gate opens, and Enter submits the typed digits and opens nothing, also after a wrong PIN.
+    void digitsAndEnterSubmitThePinAtTheGate() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        f.backend.st = lanState();
+        f.backend.st.open = false;
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o && o->isLocked());
+        f.typeAscii(QStringLiteral("1357"));
+        QCOMPARE(o->gatePanel()->pad()->pin(), QStringLiteral("1357"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(o->gatePanel()->message().contains(shell::strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(o->gatePanel()->pad()->pin(), QString());
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(o));
+        QCOMPARE(f.ov().count(), 1);   // Enter opened nothing
+        QCOMPARE(f.backend.opens, 0);
+        f.typeAscii(QStringLiteral("2468"));
+        f.key(Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!o->isLocked(), 20000);
+        QCOMPARE(f.backend.opens, 1);
+    }
+
+    /// The gate goes after the ten minutes of every panel, to the millisecond, with digits typed or the store unreadable. A card opened from it
+    /// has to go by the same rule.
+    void anIdleGateClosesAfterTenMinutes_data() {
+        QTest::addColumn<bool>("readable");
+        QTest::newRow("PIN asked") << true;
+        QTest::newRow("store unreadable") << false;
+    }
+    void anIdleGateClosesAfterTenMinutes() {
+        QFETCH(bool, readable);
+        PairingFixture f;
+        f.start({{"pairing", &mithnah::app::registerFeature_pairing}}, [readable](const QString& dir) {
+            if (readable) return;
+            QFile secrets(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(secrets.open(QIODevice::WriteOnly));
+            secrets.write("{ broken");
+        });
+        f.ph = f.win().findChild<PairingHub*>();
+        f.ph->setBackend(&f.backend);
+        if (readable) QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        qint64 now = 0;
+        f.ov().setIdleClock([&] { return now; });
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o && o->isLocked());
+        QCOMPARE(o->gatePanel()->mode(), readable ? settings::PinEntryPanel::Mode::Entry : settings::PinEntryPanel::Mode::Unavailable);
+        QCOMPARE(f.ov().idleTimeoutFor(o), qint64(10 * 60 * 1000));
+        QVERIFY(!o->idleCloseBlocked());
+        f.typeAscii(QStringLiteral("13"));
+        now = 10 * 60 * 1000 - 1;
+        f.ov().idleCheck();
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+        now += 1;
+        f.ov().idleCheck();
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(shell::ids::kPairing)));
+        QCOMPARE(f.backend.opens, 0);
+        QCOMPARE(f.secrets().pinState(), readable ? security::PinState::Set : security::PinState::Unavailable);
+    }
+
+    /// UX-D10 (rulings 634, 664): the pairing gate offers the same card, by key only while no digit is typed and by mouse at any time, and opens no
+    /// pairing by it.
+    void theGateOffersTheForgottenPinCard() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o && o->isLocked());
+        const QString card = QString::fromLatin1(shell::ids::kPinHelp);
+        QVERIFY(o->gatePanel()->helpOffered());
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Return);
+        QVERIFY(f.ov().isOpen(card));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(card));
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(o));
+        f.typeAscii(QStringLiteral("1357"));
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Tab);
+        QTest::mouseClick(o->gatePanel(), Qt::LeftButton, Qt::NoModifier, o->gatePanel()->helpButton().center());
+        QVERIFY(f.ov().isOpen(card));
+        f.key(Qt::Key_Escape);
+        f.key(Qt::Key_Return);
+        QVERIFY(!f.ov().isOpen(card));
+        QTRY_VERIFY_WITH_TIMEOUT(o->gatePanel()->message().contains(shell::strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(f.backend.opens, 0);
     }
 
     void offlineExplainsTheHotspotAndEnterOpensItsSettings() {

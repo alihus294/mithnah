@@ -25,6 +25,7 @@ QString quitPinTitle() { return QStringLiteral("قفل التطبيق"); }
 QString quitPinText() { return QStringLiteral("أدخل الرقم السري لإيقاف التطبيق"); }
 QString quitPinHint() { return QStringLiteral("٤ إلى ٨ أرقام"); }
 QString quitPinStop() { return QStringLiteral("إيقاف"); }
+QString pinHelp() { return QStringLiteral("نسيت الرقم السري؟"); }
 QString cancel() { return QStringLiteral("إلغاء"); }
 QString tryAgain() { return QStringLiteral("حاول مرة أخرى"); }
 QString wrongPinAttemptsLeft(int attemptsLeft) {
@@ -53,7 +54,7 @@ QString placeholderTitle() { return QStringLiteral("مئذنة"); }
 QStringList all() {
     return {menuTrigger(), menuHint(), menuSettings(), menuLibrary(), menuFavourites(), menuTracker(), menuPairing(), menuHelp(),
             menuKeyOpen(), menuKeyPrev(), menuKeyNext(), menuKeyChoose(), menuQuit(), quitConfirmTitle(), quitConfirmText(), quitConfirmYes(), quitPinTitle(), quitPinText(), quitPinHint(),
-            quitPinStop(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
+            quitPinStop(), pinHelp(), cancel(), tryAgain(), wrongPinAttemptsLeft(3), lockedForMinutes(15), pinCheckAgain(), pinCheckBusy(), pinChecking(), backspaceLabel(), supportCodeLabel(),
             supportContactLine(QStringLiteral("0123456789")), supportContactAskInstaller(), toastDismiss(), placeholderTitle(), text::toArabicIndic(QStringLiteral("0123456789"))};
 }
 

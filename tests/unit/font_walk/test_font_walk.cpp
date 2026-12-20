@@ -114,6 +114,12 @@ private slots:
             shell::Overlay* o = f.ov().open(QString::fromLatin1(id));
             if (!o) continue;   // a screen that needs a state first (the time panel needs a proposal) is walked where it can be opened
             visit(QString::fromLatin1(id), o);
+            if (QLatin1String(id) == QLatin1String(shell::ids::kSettings)) {   // the card of the forgotten PIN opens only above a screen that can ask for a PIN (UX-D10)
+                shell::Overlay* card = f.ov().open(QString::fromLatin1(shell::ids::kPinHelp));
+                QVERIFY(card);
+                visit(QStringLiteral("forgotten PIN card"), card);
+                f.ov().closeTop();
+            }
             if (auto* s = qobject_cast<settings::SettingsOverlay*>(o)) {
                 for (int t = 0; t < settings::kTabCount; ++t) {
                     s->setTab(static_cast<settings::Tab>(t));

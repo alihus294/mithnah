@@ -60,6 +60,27 @@ private slots:
         const QString why = testutil::compareGolden(p.grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);
         QVERIFY2(why.isEmpty(), qPrintable(why));
     }
+
+    /// UX-D10: the question of the forgotten PIN with each of its two bodies (ruling 635 a).
+    void thePinQuestion_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<bool>("storeUsable");
+        for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const bool usable : {true, false})
+                QTest::newRow(qPrintable(QStringLiteral("%1 %2").arg(size.width()).arg(usable ? QStringLiteral("phones stay") : QStringLiteral("phones go")))) << size << usable;
+    }
+    void thePinQuestion() {
+        QFETCH(QSize, size);
+        QFETCH(bool, storeUsable);
+        testutil::ShellFixture f;
+        f.start();
+        UsbPrompt p(&f.rt->host().theme, strings::usbResetTitle(), strings::usbResetBody(storeUsable));
+        p.resize(size);
+        QVERIFY(p.rect().contains(p.cardRect()));
+        const QString name = QStringLiteral("usb-prompt-pin-%1-%2x%3").arg(storeUsable ? QStringLiteral("usable") : QStringLiteral("unusable")).arg(size.width()).arg(size.height());
+        const QString why = testutil::compareGolden(p.grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), name);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+    }
 };
 
 QTEST_MAIN(TestUsbPromptGolden)

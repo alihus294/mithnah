@@ -1,10 +1,17 @@
 // A PIN prompt drawn full size over a scrim: title, text, hint, a message line, the on-screen keypad (shell::PinPad) and two buttons.
 // Used by the settings gate, the pairing gate and the PIN dialogs. It only collects digits and reports them; whether a PIN is right is
 // decided by core/security through PinGate / PinFlow, never here. Typed digits (ASCII or Arabic-Indic) work as well as the keypad.
+//
+// «نسيت الرقم السري؟» (UX-D10): a third button, only where the owner offers it (a prompt that asks for the PIN that exists, never one that asks for
+// a new one). The keyboard stays the pad's (rulings 635 e, 664): Down or Tab selects the button only while no digit is typed, a digit takes the
+// selection away, and Enter opens the card only while it is selected, so Enter with digits always submits. The mouse opens it at any time.
 #pragma once
 
+#include <QRect>
 #include <QString>
 #include <QWidget>
+
+#include <functional>
 
 #include "shell/pin_pad.h"
 #include "theme/theme_controller.h"
@@ -34,6 +41,14 @@ public:
     /// message is set.
     void setChecking(bool checking);
     bool checking() const { return checking_; }
+    /// Asked at every paint and key whether the forgotten-PIN button is there now; empty (the default): never. The owner opens the card at
+    /// helpRequested().
+    void setHelpOffer(std::function<bool()> offered);
+    bool helpOffered() const { return helpOffer_ && helpOffer_(); }
+    bool helpSelected() const { return helpSelected_ && helpOffered(); }
+    /// The button in this widget's coordinates (null when it is not offered).
+    QRect helpButton() const;
+    QRect cardRect() const { return computeLayout().card; }
 
     /// Digits, Backspace and Enter. True when the key was used (the owning overlay offers its keys here).
     bool handleKey(QKeyEvent* event);
@@ -44,23 +59,29 @@ signals:
     void submitted(const QString& pin);
     void cancelled();
     void retryRequested();
+    void helpRequested();
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 
 private:
     struct Layout {
-        QRect card, title, body, hint, message, pad, primary, secondary;
+        QRect card, title, body, hint, message, pad, primary, help, secondary;
     };
     Layout computeLayout() const;
+    void askForHelp();
 
     theme::ThemeController* theme_;
     shell::PinPad* pad_;
     Mode mode_ = Mode::Entry;
     QString title_, text_, hint_, message_, primary_;
     bool checking_ = false;
+    std::function<bool()> helpOffer_;
+    bool helpSelected_ = false;
+    bool helpWaits_ = false;   ///< clicked while a PIN was being checked: opened when the answer is there and this prompt still asks
 };
 
 }  // namespace mithnah::settings

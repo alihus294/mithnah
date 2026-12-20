@@ -29,6 +29,7 @@ QString quitPinTitle();              // قفل التطبيق
 QString quitPinText();               // أدخل رمز PIN لإيقاف التطبيق
 QString quitPinHint();               // ٤ إلى ٨ أرقام
 QString quitPinStop();               // إيقاف
+QString pinHelp();                   // نسيت الرقم السري؟ (the button of every PIN prompt and the title of its card; UX-D10)
 QString cancel();                    // إلغاء
 QString tryAgain();
 QString wrongPinAttemptsLeft(int attemptsLeft);

@@ -22,7 +22,10 @@ QuitDialog::QuitDialog(security::SecretsStore* secrets, theme::ThemeController* 
       pad_(new PinPad(theme, this)),
       check_(new PinCheck(secrets, this)) {
     checker_ = [this](const QString& pin, std::function<void(const security::PinResult&)> done) { check_->start(pin, std::move(done)); };
-    connect(pad_, &PinPad::changed, this, [this](int) { update(); });
+    connect(pad_, &PinPad::changed, this, [this](int length) {
+        if (length > 0) helpSelected_ = false;   // Enter belongs to the digits (ruling 664)
+        update();
+    });
     refreshMode();
 }
 
@@ -45,7 +48,23 @@ void QuitDialog::refreshMode() {
     }
     pad_->setVisible(mode_ == Mode::Pin);
     stopSelected_ = false;
+    helpSelected_ = false;
+    helpWaits_ = false;
     update();
+}
+
+void QuitDialog::setHelpOffered(bool offered) {
+    helpOffered_ = offered;
+    update();
+}
+
+void QuitDialog::askForHelp() {
+    if (!helpOffered() || quitting_ || closed_) return;
+    if (checking_) {   // the answer may quit the app: the card waits for it
+        helpWaits_ = true;
+        return;
+    }
+    emit helpRequested();
 }
 
 void QuitDialog::showEvent(QShowEvent*) { refreshMode(); }
@@ -72,6 +91,10 @@ void QuitDialog::finishCheck(const security::PinResult& r) {
     checking_ = false;
     pad_->setChecking(false);
     applyResult(r);
+    if (helpWaits_) {
+        helpWaits_ = false;
+        askForHelp();
+    }
 }
 
 void QuitDialog::applyResult(const security::PinResult& r) {
@@ -109,6 +132,7 @@ bool QuitDialog::submitPin(const QString& rawPin) {
     const QString pin = PinPad::normalizeDigits(rawPin);
     if (pin.size() < security::kPinMinDigits) return false;
     checking_ = true;
+    helpSelected_ = false;
     pad_->setChecking(true);
     message_ = strings::pinChecking();
     if (isVisible()) repaint();   // the first paint of "checking" must reach the screen before a synchronous check holds the thread
@@ -134,6 +158,18 @@ void QuitDialog::activatePrimary() {
 }
 
 bool QuitDialog::handleKey(QKeyEvent* e) {
+    if (helpOffered() && !checking_ && pad_->pin().isEmpty()) {
+        switch (e->key()) {
+            case Qt::Key_Down: helpSelected_ = true; update(); return true;
+            case Qt::Key_Up: case Qt::Key_Backtab: helpSelected_ = false; update(); return true;
+            case Qt::Key_Tab: helpSelected_ = !helpSelected_; update(); return true;
+            case Qt::Key_Return: case Qt::Key_Enter:
+                if (!helpSelected_) break;
+                askForHelp();
+                return true;
+            default: break;
+        }
+    }
     switch (mode_) {
         case Mode::Confirm:
             if (e->key() == Qt::Key_Left) stopSelected_ = true;
@@ -161,7 +197,7 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
     const theme::Metrics m = theme_->metrics(size());
     Layout l;
     const int pad = static_cast<int>(m.px(theme::space::k6));
-    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(mode_ == Mode::Pin ? 1000 : 1200)));
+    const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(mode_ == Mode::Pin && !helpOffered() ? 1000 : 1200)));
     const int inner = cardW - 2 * pad;
     const theme::Palette& pal = theme_->palette();
     auto st = [&](double design, QColor c) { return text::uiStyle(static_cast<int>(m.textPx(design)), c); };
@@ -189,13 +225,19 @@ QuitDialog::Layout QuitDialog::computeLayout() const {
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
     }
-    const int bw = (inner - pad) / 2;
     // RTL reading order: the first button (cancel) sits at the right
-    l.secondary = QRect(pad + inner - bw, y, bw, bh);
-    l.primary = QRect(pad, y, bw, bh);
+    const PromptButtons b = promptButtons(pad, y, inner, bh, pad, helpOffered());
+    l.secondary = b.cancel;
+    l.help = b.help;
+    l.primary = b.primary;
     y += bh + pad;
     l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
     return l;
+}
+
+QRect QuitDialog::helpButton() const {
+    const Layout l = computeLayout();
+    return helpOffered() ? l.help.translated(l.card.topLeft()) : QRect();
 }
 
 void QuitDialog::resizeEvent(QResizeEvent*) {
@@ -227,13 +269,16 @@ void QuitDialog::paintEvent(QPaintEvent*) {
     if (mode_ == Mode::Pin) drawTextBlock(&p, strings::quitPinHint(), st(theme::type::kSmall, pal.textMuted), QRectF(l.hint).translated(o));
     drawTextBlock(&p, message_, st(theme::type::kSmall, pal.dangerText), QRectF(l.message).translated(o));
 
-    auto button = [&](const QRect& r, const QString& label, bool primary, bool selected) {
+    auto button = [&](const QRect& r, const QString& label, bool primary, bool selected, double design = theme::type::kBody) {
         const QRect rr = r.translated(o);
         p.setPen(QPen(selected ? pal.accentBright : pal.hairline, selected ? 4 : 2));
         p.setBrush(primary ? pal.danger : pal.bgSurface);
         p.drawRoundedRect(rr, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
-        drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(theme::type::kBody)), pal.textPrimary), QRectF(rr));
+        drawCentered(&p, label, text::uiStyle(static_cast<int>(m.textPx(design)), pal.textPrimary), QRectF(rr));
     };
+    if (helpOffered())
+        button(l.help, strings::pinHelp(), false, helpSelected_,
+               oneLineDesign(strings::pinHelp(), theme::type::kBody, 24, l.help.width(), [&m](double d) { return m.textPx(d); }));
     switch (mode_) {
         case Mode::Confirm:
             button(l.secondary, strings::cancel(), false, !stopSelected_);
@@ -245,7 +290,7 @@ void QuitDialog::paintEvent(QPaintEvent*) {
             break;
         case Mode::Unavailable:
             button(l.secondary, strings::cancel(), false, false);
-            button(l.primary, strings::tryAgain(), false, true);
+            button(l.primary, strings::tryAgain(), false, !helpSelected());
             break;
     }
 }
@@ -257,7 +302,14 @@ void QuitDialog::mousePressEvent(QMouseEvent* e) {
         emit closeRequested();
     } else if (l.primary.contains(pt)) {
         activatePrimary();
+    } else if (helpOffered() && l.help.contains(pt)) {
+        askForHelp();
     }
+}
+
+// The second press of a double click on the card's «رجوع» falls here, where the help button is: it does not open the card again.
+void QuitDialog::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (!helpButton().contains(e->pos())) mousePressEvent(e);
 }
 
 }  // namespace mithnah::shell

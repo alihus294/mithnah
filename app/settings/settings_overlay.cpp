@@ -156,6 +156,8 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     connect(panel_, &PinEntryPanel::submitted, this, [this](const QString& pin) { submitGatePin(pin); });
     connect(panel_, &PinEntryPanel::cancelled, this, [this] { emit closeRequested(); });
     connect(panel_, &PinEntryPanel::retryRequested, this, [this] { applyGate(gate_.retry()); });
+    panel_->setHelpOffer([] { return true; });   // the gate always asks for the PIN that exists (UX-D10)
+    connect(panel_, &PinEntryPanel::helpRequested, this, [this] { host_.overlays().open(QString::fromLatin1(shell::ids::kPinHelp)); });
 
     stepTimer_.setSingleShot(true);
     stepTimer_.setInterval(kStepFlushMs);
@@ -791,6 +793,12 @@ void SettingsOverlay::openPinFlow(PinFlow::Kind kind) {
         if (st == PinFlow::Stage::Done) postInfo(QStringLiteral("settings.pin"), text);
         update();
     };
+    // the forgotten-PIN button: while the current PIN is asked for, or the store cannot be used; never while a new PIN is typed
+    d->panel()->setHelpOffer([this, d] {
+        const PinFlow::Stage st = d->flow().stage();
+        return st == PinFlow::Stage::Current || (st == PinFlow::Stage::Failed && !host_.secrets.unavailableCode().empty());
+    });
+    connect(d->panel(), &PinEntryPanel::helpRequested, this, [this] { host_.overlays().open(QString::fromLatin1(shell::ids::kPinHelp)); });
     host_.overlays().open(d);
 }
 

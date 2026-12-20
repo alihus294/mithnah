@@ -12,6 +12,17 @@
 
 namespace mithnah::settings {
 
+/// The name that removes a forgotten PIN, on a file or a folder in the root of a USB stick (rulings 76, 132, 634). The card shows it, the
+/// integration looks for it.
+inline constexpr char kPinResetName[] = "mithnah-reset-pin";
+
+/// What the open forgotten-PIN card may say about the stick (UX-D10). The integration looks, on a worker, and only while the card is open.
+enum class PinStick {
+    None,     ///< no stick, or its question is on its way, on the screen or just coming: the card says what to do when no question shows
+    NoName,   ///< a stick is in and the name is not in its root
+    Found,    ///< the name is there and its question has been answered: it comes again when the stick is put in again
+};
+
 class SettingsHub : public QObject {
     Q_OBJECT
 public:
@@ -24,16 +35,20 @@ public:
     TimeProposalBackend* timeProposals() const { return time_ ? time_.data() : &nullTime_; }
     void setUpdateBackend(UpdateBackend* backend);
     void setTimeProposalBackend(TimeProposalBackend* backend);
+    PinStick pinStick() const { return pinStick_; }
+    void setPinStick(PinStick state);
 
 signals:
     void updateBackendChanged();
     void timeProposalBackendChanged();
+    void pinStickChanged();
 
 private:
     mutable NullUpdateBackend nullUpdate_;
     mutable NullTimeProposalBackend nullTime_;
     QPointer<UpdateBackend> update_;
     QPointer<TimeProposalBackend> time_;
+    PinStick pinStick_ = PinStick::None;
 };
 
 }  // namespace mithnah::settings
