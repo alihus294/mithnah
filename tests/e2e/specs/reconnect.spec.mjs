@@ -296,6 +296,28 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
+// The same second screen when the pairing is gone from the phone's own storage before the tap: another tab of this page heard the removal first and cleared it (the tabs share
+// the storage). The page then opened the pairing screen with no word of why; seen once in ci, as the test above lost that race (run 50592789769).
+test('UX-C21: cut off, and another tab has already cleared the pairing: the pairing screen still says why', async ({ page, wall }) => {
+  requireMock(test);
+  await pairedPage(page, wall);
+  const ctx = page.context();
+  const others = [];
+  for (let i = 0; i < 2; i++) {
+    const p = await ctx.newPage();
+    await p.goto(wall.url);
+    await expect(p.locator('#conn')).toHaveText('متصل');
+    others.push(p);
+  }
+  await expect(page.locator('#btn-reconnect')).toBeVisible();
+  await wall.revoke();                                              // the other tabs are connected: they hear it and clear the shared pairing
+  for (const p of others) await expect(p.locator('#screen-pair')).toBeVisible();
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), 'mithnah.deviceToken')).toBeNull();   // one tab's write reaches the others a moment later
+  await page.click('#btn-reconnect');
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  await expect(page.locator('#pair-status')).toContainText('لم تعد الشاشة تعرف هذا الجوال');
+});
+
 // F5 of the page review: the browser says offline and then online while the socket itself survived (a short Wi-Fi drop). The «no network» banner must not stay up after that: the page asks
 // the wall when the network is back (the probe), and the answer, like any snapshot, proves the connection and takes the banner down. The events are dispatched on the page, so the
 // socket stays open, which is the case that was left with the false banner.

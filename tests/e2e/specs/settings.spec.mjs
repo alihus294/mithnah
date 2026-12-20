@@ -350,7 +350,7 @@ test('time sync only proposes: the page explains what happens next, nothing chan
   await expect(page.locator('#toast')).toContainText('مطابق');            // same clock: ignored
   await wall.advanceClock(10 * 60 * 1000);                                // the wall's clock is now 10 minutes ahead
   await page.click('#time-sync');
-  await expect(page.locator('#toast')).toContainText('اعتماده');          // wall_confirm: somebody at the wall must apply it
+  await expect(page.locator('#toast')).toContainText('أن يوافق عليه');          // wall_confirm: somebody at the wall must apply it
   if (wall.kind === 'mock') {
     wall.mock.suppressTime = true;
     await page.click('#time-sync');

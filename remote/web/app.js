@@ -297,7 +297,8 @@
 
   function resumeNow() {
     var token = lsGet(LS_TOKEN);
-    if (!token) { showPair(); return; }
+    // start() opens the pairing screen itself when there is no token: here this page was paired, and the token is gone: another tab cleared it (the tabs share the storage), or the browser never kept it. Say why, never a silent screen (UX-C21)
+    if (!token) { showPair(C.PAIR_UNKNOWN_PHONE); return; }
     manualStop = false;
     setConn('جاري الاتصال…', true, false);
     openSocket({ v: 1, type: 'auth.resume', id: C.newId('a'), payload: { deviceToken: token } });
@@ -1199,7 +1200,7 @@
       if (m.type === 'error') return false;
       var o = m.payload.outcome;
       if (o === 'ignored') toast('وقت الشاشة مطابق لهذا الهاتف', false);
-      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها اعتماده.', false);
+      else if (o === 'wall_confirm') toast('ظهر اقتراح الوقت على الشاشة. اطلب من القائم عليها أن يوافق عليه.', false);
       else toast('سبق رفض اقتراح الوقت قبل قليل. حاول لاحقاً.', false);
       return false;
     });
