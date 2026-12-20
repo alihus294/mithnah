@@ -150,6 +150,17 @@ public:
     int reads = 0, acks = 0, windows = 0;
 };
 
+/// A card over the whole window that closes on its first press, as the USB card's «لا» does (the overlay manager's closed(id) is what the tab listens to).
+class ClosingCard : public shell::Overlay {
+public:
+    ClosingCard() : shell::Overlay(QStringLiteral("test.card"), shell::level::kCritical - 1, nullptr) {}
+    bool isModal() const override { return true; }
+
+protected:
+    void paintEvent(QPaintEvent*) override {}
+    void mousePressEvent(QMouseEvent*) override { emit closeRequested(); }
+};
+
 inline common::CivilDateTime wallAt(int hour, int minute) { return common::CivilDateTime{{2025, 10, 9}, hour, minute, 0}; }
 /// An optional time that is there or not, built by two returns instead of a conditional expression: GCC 8's -Wmaybe-uninitialized takes a conditional that makes
 /// a std::optional of a plain struct for a use of an uninitialised value (a false alarm, and -Werror).
@@ -2602,19 +2613,99 @@ private slots:
             fake.set(info);
             auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
             QVERIFY(p);
-            const QRect hit = (expiry ? p->applyButtonRect() : p->declineButtonRect()).intersected(s->rowRect(QStringLiteral("time.confirm")));
+            // «لا» is right of the middle and lies over «وقت الشاشة صحيح» (the first half button); «نعم» is left of it and lies over «وقت ويندوز صحيح»
+            const QString under = expiry ? QStringLiteral("time.windows") : QStringLiteral("time.confirm");
+            const QRect hit = (expiry ? p->applyButtonRect() : p->declineButtonRect()).intersected(s->rowRect(under));
             if (hit.isEmpty()) continue;
             ran = true;
             f.guardNowMs += 5000;   // well past the opening: the panel answers
             QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, hit.center());
             QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, hit.center());   // the second press of the double click falls on the tab
-            QCOMPARE(port.acks, 0);
+            QCOMPARE(port.acks + port.windows, 0);
             f.guardNowMs += kClickGuardMs;
-            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
-            QCOMPARE(port.acks, 1);
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(under).center());
+            QCOMPARE(expiry ? port.windows : port.acks, 1);
             break;
         }
-        QVERIFY2(ran, "at no tried window size does the panel's button lie over the tab's «وقت الشاشة صحيح»: the case cannot be built");
+        QVERIFY2(ran, "at no tried window size does the panel's button lie over a button of the tab: the case cannot be built");
+    }
+
+    // S1: any card that closes on its first press leaves the second press of the double click to the tab beneath (the USB card's «لا» is one). The overlay manager's
+    // closed(id) holds the tab's buttons back for every card at once.
+    void aCardThatClosesOnTheFirstPressLeavesNothingToTheSecondOnTheTab() {
+        // the card covers the window, so any point is "over" the tab's button: both answers of the two-times tab are tried
+        for (const char* id : {"time.windows", "time.confirm"}) {
+            SettingsFixture f;
+            f.guardRuns = true;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            s->grab();
+            const QRect spot = s->rowRect(QString::fromLatin1(id));
+            QVERIFY(!spot.isEmpty());
+            auto* card = new ClosingCard;
+            f.ov().open(card);
+            f.guardNowMs += 5000;   // the tab's own guard has long run out
+            QTest::mouseClick(card, Qt::LeftButton, Qt::NoModifier, spot.center());   // closes the card
+            QVERIFY(!f.ov().isOpen(QStringLiteral("test.card")));
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, spot.center());     // the second press of the double click falls on the tab
+            QCOMPARE(port.acks + port.windows, 0);
+            f.guardNowMs += kClickGuardMs;
+            QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, spot.center());
+            QCOMPARE(port.acks + port.windows, 1);
+        }
+    }
+
+    // S3 (ruling 735 on the phone's own panel): the panel stood behind Windows' dialog past its guard; the first click back wakes the window and answers nothing.
+    void theFirstClickBackOnThePhonesPanelAnswersNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 21;
+        info.expiresInMs = 500000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += 40000;   // far past the guard of the opening
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.confirmed, 0);
+        QCOMPARE(fake.declined, 0);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QCOMPARE(fake.confirmed, 21);
+    }
+
+    void theFirstClickBackOnThePhonesPanelNeverDeclinesEither() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 22;
+        info.expiresInMs = 500000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += 40000;
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.declined, 0);
+        QVERIFY(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QCOMPARE(fake.declined, 22);
     }
 
     // Ruling 747: a phone asks, the operator answers the time in the settings: the phone's panel goes and the next key answers nothing.

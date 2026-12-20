@@ -24,11 +24,11 @@ namespace {
 constexpr int kStepFlushMs = 400;
 // The time tab's clock: the boxes the date (34) and the time (88) are drawn in, as tight as their glyphs allow (digits and the date carry no
 // stacked marks), so that the question, the yes button and the steps to fix the Windows clock all fit under it at 1280x720.
-constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 constexpr int kClockDateBox = 54;
 constexpr int kClockTimeBox = 120;
 constexpr int kClockDateBoxCompact = 44;   // with a warning the clock is smaller: the question, both buttons and both steps must fit at 1280x720
 constexpr int kClockTimeBoxCompact = 72;
+constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 
 Str tabLabel(Tab t) {
     switch (t) {
@@ -104,6 +104,9 @@ SettingsOverlay::SettingsOverlay(shell::FeatureHost& host, SettingsHub* hub, QWi
     connect(hub_, &SettingsHub::timeProposalBackendChanged, this, wireProposals);
     // on the application's window itself, not on window(): an overlay is built with no parent and reparented when it opens, so window() is this widget here
     host_.window.installEventFilter(this);
+    // Every card that closes (the phone's time panel, the USB card, a PIN prompt ...) may have closed under a press whose second half now falls on the tab: the
+    // tab holds its buttons back whatever closed (review S1; one rule for every card, nobody has to know the tab is beneath).
+    connect(&host_.overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { startTimeGuard(); });
 
     applyGate(gate_.probe());
 }

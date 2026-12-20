@@ -65,10 +65,14 @@ public:
     const shell::KeyMap* keyMap() const override { return &keys_; }
     bool onAction(const QString& action) override;
     bool requestClose() override;
+    void aboutToOpen() override;    ///< the panel is on the application's window now: it watches that window's activation
+    void aboutToClose() override;
+    ~TimeConfirmPanel() override;
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct Layout {
@@ -88,6 +92,9 @@ private:
     bool applyFocused_ = false;   // opens on «لا»
     std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
     bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
+    bool woken_ = false;           // the window became active again: both answers wait kClickGuardMs from then (ruling 735); Esc stays free
+    QPointer<QWidget> watched_;    // the window whose activation is watched
+    void unwatch();
     // The difference line: from the two times on screen, but held still against the jitter of two reads taken a few milliseconds apart (the proposed time and
     // the wall's are read one after the other, so near a half minute the line would flip between two lengths): a new value is taken only when it differs from
     // the shown one by more than kDifferenceJitterMs, or when the proposal is another one.

@@ -23,7 +23,31 @@ std::int64_t guardNowMs() { return guard::nowMs(); }
 void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guard::setClock(std::move(clock)); }
 
 bool TimeConfirmPanel::applyGuarded() const { return guardNowMs() - shownAtMs_ < kClickGuardMs; }
-bool TimeConfirmPanel::declineGuarded() const { return replaced_ && guardNowMs() - shownAtMs_ < kClickGuardMs; }
+bool TimeConfirmPanel::declineGuarded() const { return (replaced_ || woken_) && guardNowMs() - shownAtMs_ < kClickGuardMs; }
+
+void TimeConfirmPanel::aboutToOpen() {
+    unwatch();
+    watched_ = window();
+    if (watched_ && watched_ != this) watched_->installEventFilter(this);
+}
+
+void TimeConfirmPanel::aboutToClose() { unwatch(); }
+
+TimeConfirmPanel::~TimeConfirmPanel() { unwatch(); }
+
+void TimeConfirmPanel::unwatch() {
+    if (watched_) watched_->removeEventFilter(this);
+    watched_.clear();
+}
+
+// The operator comes back from Windows' own dialog (or any other window) and the first click only wakes this one: it answers nothing, «لا» included.
+bool TimeConfirmPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::WindowActivate && watched == watched_.data()) {
+        woken_ = true;
+        shownAtMs_ = guardNowMs();
+    }
+    return shell::Overlay::eventFilter(watched, event);
+}
 QRect TimeConfirmPanel::applyButtonRect() const {
     const Layout l = computeLayout();
     return l.apply.translated(l.card.topLeft());
