@@ -706,7 +706,10 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
             // the support contact is a number the operator typed: its groups stay in the typed order (text::typedNumberIsolate)
-            const QString shown = row.id == QLatin1String("supportContact") ? text::typedNumberIsolate(row.value) : row.value;
+            // the other typed texts (announcement, mosque, imam and place names): a telephone number in one keeps its typed order (ruling 629)
+            const QString shown = row.id == QLatin1String("supportContact") ? text::typedNumberIsolate(row.value)
+                                  : row.kind == RowKind::Text                ? text::keepPhoneNumbers(row.value)
+                                                                             : row.value;
             const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
             kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,

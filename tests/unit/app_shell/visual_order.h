@@ -15,8 +15,11 @@ namespace testutil {
 
 /// "" when every group of `groups` (found one after the other in line `line` of `shown`) has its digits left to right and the groups stand
 /// left to right in the order given; else a sentence that says which group stands where. `digitsInside` false skips the check inside a group
-/// (for words, whose letters run right to left). `pixelSize` and `width` only have to be large enough for one line.
-inline QString visualOrderProblem(const QString& shown, const QStringList& groups, int line = 0, bool digitsInside = true, int pixelSize = 36, int width = 6000) {
+/// (for words, whose letters run right to left). `sequential` false finds every item from the start of the line, not after the previous one
+/// (for items whose logical order is not the order asked for: a list drawn in reading order). `pixelSize` and `width` only have to be large
+/// enough for one line.
+inline QString visualOrderProblem(const QString& shown, const QStringList& groups, int line = 0, bool digitsInside = true, bool sequential = true, int pixelSize = 36,
+                                  int width = 6000) {
     using namespace mithnah;
     const text::LaidText laid = text::layoutText(shown, text::uiStyle(pixelSize), width);
     if (laid.lineCount() <= line) return QStringLiteral("laid out in %1 line(s), wanted line %2").arg(laid.lineCount()).arg(line);
@@ -25,9 +28,9 @@ inline QString visualOrderProblem(const QString& shown, const QStringList& group
     double previousRight = -1e18;
     QString previous;
     for (const QString& g : groups) {
-        const int at = text.indexOf(g, from);
+        const int at = text.indexOf(g, sequential ? from : 0);
         if (at < 0) return QStringLiteral("group \"%1\" is not in line \"%2\"").arg(g, text);
-        from = at + g.size();
+        if (sequential) from = at + g.size();
         double left = 1e18, right = -1e18, previousCentre = -1e18;
         for (int i = 0; i < g.size(); ++i) {
             const std::pair<double, double> span = laid.charSpan(line, at + i);

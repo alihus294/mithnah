@@ -4,6 +4,11 @@
 // The F1 callout has the same test in tests/unit/help_ui/test_help_ui.cpp (it needs the help library).
 #include <QtTest>
 
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include "fonts/font_set.h"
 #include "shell/error_presenter.h"
 #include "shell/strings_ar.h"
@@ -12,6 +17,15 @@
 
 using namespace mithnah;
 using namespace mithnah::shell;
+
+namespace {
+/// "freeText" or "contact" rows of tests/data/phone_number_vectors.json, the cases shared with the phone page's test.
+QJsonArray phoneVectors(const char* group) {
+    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/data/phone_number_vectors.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String(group)).toArray();
+}
+}  // namespace
 
 class TestAppContactOrder : public QObject {
     Q_OBJECT
@@ -50,6 +64,43 @@ private slots:
         const QString why = testutil::visualOrderProblem(strings::supportContactLine(QStringLiteral("مكتب 14 الدعم")),
                                                          {QStringLiteral("الدعم"), QStringLiteral("١٤"), QStringLiteral("مكتب")}, 0, false);
         QVERIFY2(why.isEmpty(), qPrintable(why));
+    }
+
+    /// Ruling 629 on the wall's free text: every telephone number of the shared rows, in the text as keepPhoneNumbers returns it and laid out as
+    /// the wall lays out a name or an announcement (right-to-left, the bundled UI font), has its groups left to right and the digits of each
+    /// group left to right. Qt's own layout, not libfribidi.
+    void freeTextKeepsATelephoneNumberInItsTypedOrder_data() {
+        QTest::addColumn<QString>("shown");
+        QTest::addColumn<QVariant>("phones");
+        const QJsonArray rows = phoneVectors("freeText");
+        QVERIFY(rows.size() >= 30);
+        for (const QJsonValue v : rows) {
+            const QJsonObject o = v.toObject();
+            if (o.value(QStringLiteral("phones")).toArray().isEmpty()) continue;
+            QTest::newRow(qPrintable(o.value(QStringLiteral("name")).toString())) << o.value(QStringLiteral("output")).toString() << o.value(QStringLiteral("phones")).toVariant();
+        }
+    }
+    void freeTextKeepsATelephoneNumberInItsTypedOrder() {
+        QFETCH(QString, shown);
+        QFETCH(QVariant, phones);
+        for (const QVariant& phone : phones.toList()) {
+            const QString why = testutil::visualOrderProblem(shown, phone.toStringList());
+            QVERIFY2(why.isEmpty(), qPrintable(shown + QStringLiteral(": ") + why));
+        }
+    }
+
+    /// The words around a number keep their order (ruling 629): drawn right to left, the first thing typed stands at the right. And what is not a
+    /// telephone number is untouched: a list reads 10, 20, 30 from the right, a range «من 5 - 6» reads from the right.
+    void theWordsAroundANumberAndTheListsKeepTheirReadingOrder() {
+        auto check = [](const QString& typed, const QStringList& leftToRight) {
+            const QString why = testutil::visualOrderProblem(text::keepPhoneNumbers(typed), leftToRight, 0, false, false);
+            QVERIFY2(why.isEmpty(), qPrintable(typed + QStringLiteral(": ") + why));
+        };
+        check(QStringLiteral("للتواصل 055 123 4567"), {QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567"), QStringLiteral("للتواصل")});
+        check(QStringLiteral("055 123 4567 للتواصل"), {QStringLiteral("للتواصل"), QStringLiteral("055"), QStringLiteral("123"), QStringLiteral("4567")});
+        check(QStringLiteral("للتواصل +966 55 123 4567"), {QStringLiteral("966"), QStringLiteral("55"), QStringLiteral("123"), QStringLiteral("4567"), QStringLiteral("للتواصل")});
+        check(QStringLiteral("الأيام 10 20 30"), {QStringLiteral("30"), QStringLiteral("20"), QStringLiteral("10"), QStringLiteral("الأيام")});
+        check(QStringLiteral("من 5 - 6"), {QStringLiteral("6"), QStringLiteral("5"), QStringLiteral("من")});
     }
 
     /// The control: the isolate alone, as the toast had it, DOES swap the groups in Qt's own layout. If this ever stops failing the

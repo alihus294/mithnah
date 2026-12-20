@@ -29,6 +29,14 @@ QStringList spikeStrings() {
     return out;
 }
 
+/// The rows of one group ("freeText" or "contact") of tests/data/phone_number_vectors.json: the cases of the phone-number helper, shared with
+/// the phone page's test (rulings 629, 630).
+QJsonArray phoneVectors(const char* group) {
+    QFile f(QStringLiteral(MITHNAH_SOURCE_DIR "/tests/data/phone_number_vectors.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String(group)).toArray();
+}
+
 }  // namespace
 
 class TestText : public QObject {
@@ -100,6 +108,28 @@ private slots:
             for (const ushort u : {0x2066, 0x2069, 0x202D, 0x202C}) plain.remove(QChar(u));
             QCOMPARE(plain, toArabicIndic(typed));
         }
+    }
+
+    /// Ruling 629: free text keeps the typed order of a telephone number and changes nothing else. The rows are the shared vectors (phones,
+    /// dates, lists, years, ranges, the ambiguous ones); a row with no number must come back byte for byte.
+    void keepPhoneNumbersFollowsTheSharedVectors_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("output");
+        QTest::addColumn<bool>("hasPhone");
+        const QJsonArray rows = phoneVectors("freeText");
+        QVERIFY2(rows.size() >= 30, "tests/data/phone_number_vectors.json is missing or short");
+        for (const QJsonValue v : rows) {
+            const QJsonObject o = v.toObject();
+            QTest::newRow(qPrintable(o.value(QStringLiteral("name")).toString()))
+                << o.value(QStringLiteral("input")).toString() << o.value(QStringLiteral("output")).toString() << !o.value(QStringLiteral("phones")).toArray().isEmpty();
+        }
+    }
+    void keepPhoneNumbersFollowsTheSharedVectors() {
+        QFETCH(QString, input);
+        QFETCH(QString, output);
+        QFETCH(bool, hasPhone);
+        QCOMPARE(keepPhoneNumbers(input), output);
+        if (!hasPhone) QCOMPARE(keepPhoneNumbers(input).toUtf8(), input.toUtf8());   // byte for byte
     }
 
     void policyTableEqualsTheEvidenceFile() {
