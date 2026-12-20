@@ -1458,6 +1458,24 @@ private slots:
                 }
     }
 
+    // ---- M-G5 Phase 3, D: one list of month names (D16) -----------------------------------------------------------------------------------------
+
+    // Red before: settings' monthName() was the Levantine list (كانون الثاني ... كانون الأول), the wall's own date line the Gulf one (يناير ... ديسمبر).
+    void theSettingsDateUsesTheWallsGulfMonthNames() {
+        for (int m = 1; m <= 12; ++m) QCOMPARE(monthName(m), wall::strings::gregorianMonthName(m));
+        QCOMPARE(monthName(12), QStringLiteral("ديسمبر"));
+        QCOMPARE(monthName(1), QStringLiteral("يناير"));
+        const QStringList levantine = {QStringLiteral("كانون"), QStringLiteral("شباط"), QStringLiteral("آذار"), QStringLiteral("نيسان"), QStringLiteral("أيار"),
+                                       QStringLiteral("حزيران"), QStringLiteral("تموز"), QStringLiteral("آب"), QStringLiteral("أيلول"), QStringLiteral("تشرين")};
+        for (const QString& t : allStrings())
+            for (const QString& word : levantine) QVERIFY2(!t.contains(word), qPrintable(t));
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        const QString date = s->model()->clockDateText(common::CivilDateTime{{2026, 12, 12}, 9, 30, 0});
+        QVERIFY2(date.contains(QStringLiteral("ديسمبر")) && !date.contains(QStringLiteral("كانون")), qPrintable(date));
+    }
+
     // ---- file chooser ------------------------------------------------------------------------------------------------------------------
 
     void fileChooserPicksAFileByExtensionAndAFolder() {

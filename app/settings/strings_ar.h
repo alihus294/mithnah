@@ -62,7 +62,7 @@ enum class Str {
     kCount
 };
 
-/// Gregorian weekday (0 = Sunday) and month (1..12) names, as they are said in Iraq.
+/// Gregorian weekday (0 = Sunday) and month (1..12) names. The months are the wall's own (wall::strings::gregorianMonthName: يناير ... ديسمبر, G40).
 QString weekdayName(int weekday0);
 QString monthName(int month1);
 enum class Unit { Day, Hour, Minute, Second };

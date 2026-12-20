@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "text/arabic_digits.h"
+#include "wall/wall_strings.h"
 
 namespace mithnah::settings {
 
@@ -282,8 +283,8 @@ QString weekdayName(int weekday0) {
 }
 
 QString monthName(int month1) {
-    static const char* const k[12] = {"كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"};
-    return QString::fromUtf8(k[month1 < 1 ? 0 : month1 > 12 ? 11 : month1 - 1]);
+    // ONE list of month names on the wall (D16, G40): the Gulf names the wall's own date line says (يناير ... ديسمبر), not a second list here.
+    return wall::strings::gregorianMonthName(month1 < 1 ? 1 : month1 > 12 ? 12 : month1);
 }
 
 namespace {

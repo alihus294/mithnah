@@ -219,7 +219,7 @@ public:
     /// The kind of screen the last reading gives (trust, question, whether two times show): when it changes under an open tab the focus goes
     /// back to the answer that does no harm.
     int clockShape() const;
-    /// «الخميس ١٢ كانون الأول ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
+    /// «الخميس ١٢ ديسمبر ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
     QString clockDateText(const common::CivilDateTime& t) const;
     QString clockTimeText(const common::CivilDateTime& t) const;
 
