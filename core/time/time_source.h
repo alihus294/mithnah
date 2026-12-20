@@ -152,6 +152,14 @@ constexpr TimeTrust trustOf(unsigned warnings) {
     return warnings != kTimeWarningNone ? TimeTrust::Zone : TimeTrust::Trusted;
 }
 
+/// The question that is up, for the screen that asks it (ruling 602). One at a time; README.md in this folder says what to show for each.
+enum class TimeQuestion {
+    None,          ///< nothing to ask (a zone warning alone is not a question: only Windows can fix it)
+    BeforeBuild,   ///< the date is older than this app: certainly wrong, so it cannot be confirmed (Unset)
+    Confirm,       ///< "is the time shown right?" (Doubt)
+    ZoneChanged,   ///< the same question, because Windows' zone and the mosque's have just come to agree and the wall, which follows Windows, has moved
+};
+
 struct TimeReading {
     common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction
     common::CivilDateTime wall;         ///< what the app shows: the zone's wall fields at `utc`
@@ -166,6 +174,12 @@ struct TimeReading {
     /// Windows' own time. A question that comes back over the same time is not a lost time (ruling 603). Whoever restarts the app by himself asks
     /// this and never works it out from the correction (ruling 568). It is not a warning: the time shown is right.
     bool lostAtRestart = false;
+    TimeQuestion question = TimeQuestion::None;
+    /// What the wall would show after useWindowsTime(). Set when that is 2 minutes or more from `wall`, question or not; never while Windows' own
+    /// time is before the build (useWindowsTime() refuses then).
+    std::optional<common::CivilDateTime> windowsWall;
+    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`.
+    std::optional<common::CivilDateTime> wallBeforeChange;
 };
 
 enum class ProposalOutcome {

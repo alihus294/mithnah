@@ -919,6 +919,58 @@ private slots:
         static_assert(trustOf(kTimeWarningNone) == T::Trusted, "usable at compile time");
     }
 
+    // ---- The interface of the screen that asks (ruling 602; core/time/README.md) ---------------------------------------------------------
+
+    void theReadingSaysWhichQuestionIsUp() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setOsOffsetSeconds(18000);   // a zone warning is not a question
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(!ts.read().windowsWall);          // the wall and Windows agree: one time to show
+        QVERIFY(!ts.read().wallBeforeChange);
+        QVERIFY(ts.acknowledgeClock().ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setUtc(at(2010, 1, 1, 0, 0));       // before the build wins over the stamp
+        QVERIFY(ts.read().question == TimeQuestion::BeforeBuild);
+        QVERIFY(!ts.read().windowsWall);
+    }
+
+    void theWallAndWindowsAreBothGivenWhenTheyDifferByTwoMinutes() {
+        const std::int64_t limit = 2 * common::kMsPerMinute;
+        for (const std::int64_t correction : {limit - 1, limit, 1 - limit, -limit, 3 * common::kMsPerDay}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setCorrectionMs(correction).ok());
+            const bool asked = correction == 3 * common::kMsPerDay;
+            store.reload();   // a correction of days is asked about, the small ones are not: Windows' time is given either way
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeReading r = ts.read();
+            QVERIFY(r.question == (asked ? TimeQuestion::Confirm : TimeQuestion::None));
+            const bool differ = correction >= limit || correction <= -limit;
+            QCOMPARE(r.windowsWall.has_value(), differ);
+            if (!differ) continue;
+            QVERIFY(*r.windowsWall != r.wall);
+            QVERIFY(ts.useWindowsTime().ok());
+            QVERIFY(ts.read().wall == *r.windowsWall);   // the button does what the line promised
+            QVERIFY(!ts.read().windowsWall);
+        }
+    }
+
+    void windowsTimeIsNotOfferedBeforeTheBuild() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        QVERIFY(!ts.read().windowsWall);
+    }
+
     void gapWallIsReported() {
         // Windows shows 02:30 on the spring-forward night (a time the bundled rules say does not exist).
         common::CivilDateTime w;

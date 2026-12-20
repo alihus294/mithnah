@@ -84,6 +84,15 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     const std::optional<UtcMs> seen = storedLastSeen();
     if (seen && common::diffMs(*seen, out.utc) > kLastSeenToleranceMs) out.warnings |= kTimeWarningBeforeLastSeen;
     if (correctionInDoubt()) out.warnings |= kTimeWarningCorrectionUnconfirmed | kTimeWarningBeforeLastSeen;
+
+    switch (trustOf(out.warnings)) {
+        case TimeTrust::Unset: out.question = TimeQuestion::BeforeBuild; break;
+        case TimeTrust::Doubt: out.question = TimeQuestion::Confirm; break;
+        case TimeTrust::Zone:
+        case TimeTrust::Trusted: break;
+    }
+    const std::int64_t fromWindows = common::diffMs(out.utc, d.osDerivedUtc);
+    if (d.osDerivedUtc >= buildTime_ && (fromWindows >= kIgnoreBelowMs || fromWindows <= -kIgnoreBelowMs)) out.windowsWall = zone_.wallAt(d.osDerivedUtc);
     return out;
 }
 
