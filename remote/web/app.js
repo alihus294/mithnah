@@ -112,7 +112,9 @@
     $('screen-app').hidden = name !== 'app';
   }
 
+  var noNetworkShown = false;   // the «no network» banner is up while the socket may still be alive (F5): the next answer from the wall takes it down
   function setConn(text, bad, showBtn) {
+    noNetworkShown = false;
     var c = $('conn');
     c.textContent = text;
     c.className = 'conn' + (bad ? ' bad' : '');
@@ -437,6 +439,8 @@
       if (rec.cb) rec.cb(m);
     }
     if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
+    // The wall answered, so the network is back: the «no network» banner (set by the browser's offline event) must not outlive the proof, when the socket survived the outage (F5).
+    if (noNetworkShown && authed) setConn('متصل', false, false);
     // library data may be stale after a reconnect with a new epoch
     if (!lib.loaded && currentTab === 'lib') loadLib(true);
   }
@@ -1143,7 +1147,11 @@
     if (sock && authed) probe(); else reconnectSoon();
   });
   window.addEventListener('online', function () { if (sock && authed) probe(); else reconnectSoon(); });
-  window.addEventListener('offline', function () { if (currentScreen === 'app') setConn('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة.', true, false); });
+  window.addEventListener('offline', function () {
+    if (currentScreen !== 'app') return;
+    setConn('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة.', true, false);
+    noNetworkShown = true;
+  });
 
   // ---------------------------------------------------------------- start
   /** Reads the pairing fragment and removes it from the address bar and history entry at once. */

@@ -295,3 +295,24 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// F5 of the page review: the browser says offline and then online while the socket itself survived (a short Wi-Fi drop). The «no network» banner must not stay up after that: the page asks
+// the wall when the network is back (the probe), and the answer, like any snapshot, proves the connection and takes the banner down. The events are dispatched on the page, so the
+// socket stays open, which is the case that was left with the false banner.
+for (const v of PHONE_VIEWS) {
+  test(`no network banner: offline then online with the socket alive ends with the connected line (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await expect(page.locator('#conn')).toHaveText('متصل');
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.locator('#conn')).toContainText('لا توجد شبكة');
+    await expect(page.locator('#conn')).toHaveClass(/bad/);
+    const socketsBefore = wall.mock.frames.length;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#conn')).toHaveText('متصل');
+    await expect(page.locator('#conn')).not.toHaveClass(/bad/);
+    expect(wall.mock.frames.slice(socketsBefore).map((f) => JSON.parse(f).type)).toContain('state.get');   // the probe asked, the answer took the banner down
+    await expectNoSidewaysScroll(page);
+  });
+}
