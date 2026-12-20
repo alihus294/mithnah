@@ -155,7 +155,7 @@ class ClockDoubt(unittest.TestCase):
         s = load()["clockDoubt"]
         for r in s["rows"]:
             self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])
-            doubt = r["clockWarning"] == "clock_behind"
+            doubt = r["clockWarning"] != "none"   # ruling 709: every value of the warning, as the wall does
             self.assertEqual((r["countdown"], r["highlight"]), ("uncertain", "none") if doubt else ("ticking", "next"), r["name"])
             self.assertEqual(r["banner"], {"none": "hidden", "clock_behind": "doubt", "tz_mismatch": "zone"}[r["clockWarning"]], r["name"])
         self.assertEqual({r["clockWarning"] for r in s["rows"]}, {"none", "tz_mismatch", "clock_behind"})

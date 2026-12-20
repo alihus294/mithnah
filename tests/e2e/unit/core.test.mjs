@@ -227,7 +227,7 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   const s = VECTORS.clockDoubt;
   assert.equal(C.TIME_UNCERTAIN, s.uncertain);
   assert.equal(C.CLOCK_DOUBT_BANNER, s.banner);
-  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);
+  for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
   assert.equal(C.timeUncertain(undefined), false);
 });
 

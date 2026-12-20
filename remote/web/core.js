@@ -240,14 +240,15 @@
   var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
   var PRAYER_UNSET = 'أوقات الصلاة غير متاحة الآن. إن كان وقت الشاشة غير صحيح فاضبطه أولاً.';
   /**
-   * While `clockWarning` is `clock_behind` the wall's time cannot be trusted (it is behind, unknown, or in Doubt) although the server goes on sending `next` (ruling 696): the page keeps
-   * the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer. A `tz_mismatch` is NOT this: the instants are right and only
-   * the zone differs, so the countdown stays and the sentence would be untrue there (reported to the coordinator). The banner of the same state is CLOCK_DOUBT_BANNER (ruling 697).
-   * remote/protocol/vectors.json `clockDoubt` pins the rows.
+   * While `clockWarning` stands, whatever its value (`clock_behind`, or `tz_mismatch`), the wall's time cannot be trusted although the server goes on sending `next` (rulings 696, 709): the
+   * page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown (nothing ticks) and highlights no prayer, as the wall does (app/wall/wall_model.cpp).
+   * Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. The
+   * banners differ: `clock_behind` says CLOCK_DOUBT_BANNER (ruling 697), `tz_mismatch` keeps its zone sentence. remote/protocol/vectors.json `clockDoubt` pins the rows.
+   * (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)
    */
   var TIME_UNCERTAIN = 'الوقت غير مؤكد';
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
-  function timeUncertain(dashboard) { return !!dashboard && dashboard.clockWarning === 'clock_behind'; }
+  function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
   }

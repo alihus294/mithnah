@@ -332,7 +332,7 @@
     ]
   },
   "clockDoubt": {
-    "rule": "Rulings 696, 697. While clockWarning is 'clock_behind' the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), highlights no prayer in the list, and the warning banner says `banner`. 'tz_mismatch' is not this state: the instants are right and only the zone differs, so the countdown ticks, the next prayer is highlighted, and the banner keeps its own zone sentence. Without a warning: today's behaviour.",
+    "rule": "Rulings 696, 697, 709. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, 'tz_mismatch' keeps its own zone sentence. Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
     "uncertain": "الوقت غير مؤكد",
     "banner": "وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.",
     "rows": [
@@ -351,10 +351,10 @@
         "banner": "doubt"
       },
       {
-        "name": "only the zone differs: the time is right",
+        "name": "only the zone differs: the instants are off by the zone's difference on a plain wall, so the page does not count down either (ruling 709)",
         "clockWarning": "tz_mismatch",
-        "countdown": "ticking",
-        "highlight": "next",
+        "countdown": "uncertain",
+        "highlight": "none",
         "banner": "zone"
       }
     ]

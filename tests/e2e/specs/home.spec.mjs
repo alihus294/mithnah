@@ -144,12 +144,15 @@ for (const v of PHONE_VIEWS) {
     await page.waitForTimeout(2300);
     await expect(countdown).toHaveText(S.uncertain);                                // it does not tick back
     await expectNoSidewaysScroll(page);
-    wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });                        // the zone only: today's behaviour, its own banner
-    await expect(countdown).toHaveText(/[٠-٩]/);
-    await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });                        // the zone only (ruling 709): no countdown and no highlight either, but the zone's own banner
+    await expect(countdown).toHaveText(S.uncertain);
+    await expect(page.locator('#prayer-list .p.next')).toHaveCount(0);
     await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+    await expect(page.locator('#warn')).not.toHaveText(S.banner);
+    await expect(page.locator('#next-name')).not.toHaveText('—');
     wall.mock.setDashboard({ clockWarning: 'none' });
     await expect(page.locator('#warn')).toBeHidden();
     await expect(page.locator('#prayer-list .p.next')).toHaveCount(1);
+    await expect(countdown).toHaveText(/[٠-٩]/);                                    // and the countdown ticks again
   });
 }
