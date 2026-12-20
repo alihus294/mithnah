@@ -230,18 +230,27 @@ class TestIntUsb : public QObject {
         o.integration.securityWatchMs = 0;   // these tests count the store's own reads; the wall's look at the file (UX-B6) has its own tests below
         return o;
     }
-    /// UX-B6 (ruling 817), the condition of the row's sentence: F3 opens the settings screen (MainWindow binds F3 to it), and while the store cannot be read its gate is
-    /// shut and shows the PIN prompt with the button «نسيت الرقم السري؟» the row names. Nothing opens without the prompt.
+    /// UX-B6 (ruling 817), the condition of the row's sentence, with the keys of the person at the wall: F3 (the real key, MainWindow binds it) opens the settings screen,
+    /// and while the store cannot be read its gate is shut and shows the PIN prompt with the button «نسيت الرقم السري؟» the row names; Down and Enter on that button
+    /// reach the card of the forgotten PIN. Nothing opens without the prompt.
     void f3AsksForThePinAndOffersTheHelp(App& a) {
         QVERIFY(wall::strings::securityFile().contains(QStringLiteral("«") + shell::strings::pinHelp() + QStringLiteral("»")));
         shell::OverlayManager& ov = *a.win().overlays();
-        auto* screen = qobject_cast<settings::SettingsOverlay*>(ov.open(QString::fromLatin1(shell::ids::kSettings)));
+        const QString settingsId = QString::fromLatin1(shell::ids::kSettings), helpId = QString::fromLatin1(shell::ids::kPinHelp);
+        QVERIFY(!ov.isOpen(settingsId));
+        key(a, Qt::Key_F3);
+        QVERIFY2(ov.isOpen(settingsId), "F3 opens the settings screen");
+        auto* screen = qobject_cast<settings::SettingsOverlay*>(ov.find(settingsId));
         QVERIFY(screen);
         QVERIFY2(!screen->gateStatus().open(), "the settings did not open without the PIN prompt");
         QVERIFY(screen->gateStatus().kind == settings::GateStatus::Kind::Unavailable);
         QVERIFY(!screen->gatePanel()->isHidden());
         QVERIFY2(screen->gatePanel()->helpOffered(), "the button the row names is on the prompt");
-        QVERIFY(ov.close(QString::fromLatin1(shell::ids::kSettings)));
+        key(a, Qt::Key_Down);   // the button
+        key(a, Qt::Key_Return);
+        QTRY_VERIFY2(ov.isOpen(helpId), "the button opens the card of the forgotten PIN");
+        ov.forceClose(helpId);
+        QVERIFY(ov.close(settingsId));
     }
     /// The same for the refused packages of putRefused: version 1.0.0, and 98.0.0 failed here before.
     App::Options optionsForRefused(const Sticks& s, const QString& installRoot) {
@@ -657,6 +666,7 @@ private slots:
         writeAll(data.filePath(QStringLiteral("secrets.json")), secrets);
         App::Options o = App::defaults();
         o.integration.securityWatchMs = 50;
+        o.integration.securityRowWatchMs = 50;   // the slow look while the row shows (5 minutes in production) is as quick as the other here
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
@@ -685,6 +695,7 @@ private slots:
         o.runtime.fileOps = &files;
         o.integration.pinRereadSecondMs = 100;
         o.integration.securityWatchMs = 50;
+        o.integration.securityRowWatchMs = 50;   // the slow look while the row shows (5 minutes in production) is as quick as the other here
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
@@ -699,13 +710,107 @@ private slots:
         files.busy = true;
         QVERIFY(!a.rt->secrets().load().ok());
         QTRY_VERIFY(a.wall().state().securityFile);
-        // the look that found it busy and the four re-reads, each refused, came before the row (other readers of the file may have added more)
-        QVERIFY2(refusedWhenSaid >= 5, qPrintable(QString::number(refusedWhenSaid)));
+        // the test's own refused read, the look that found it busy and the four re-reads, each refused, came before the row (other readers of the file may have added more)
+        QVERIFY2(refusedWhenSaid >= 6, qPrintable(QString::number(refusedWhenSaid)));
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
         f3AsksForThePinAndOffersTheHelp(a);
         files.busy = false;
         QTRY_VERIFY(!a.wall().state().securityFile);
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// M1 of the review: while the row shows, every failed read of the store is a warning line in the log (a day of looks every 15 s would push the history of the fault
+    /// out of the rotated log in about 8 days), so the look slows to securityRowWatchMs (5 minutes; here 400 ms against a look every 20 ms while the file reads), and
+    /// the row still goes when the file is released.
+    void whileTheRowShowsTheFileIsLookedAtSlowly() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        BusySecrets files;
+        App::Options o = App::defaults();
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 20;
+        o.integration.securityWatchMs = 20;
+        o.integration.securityRowWatchMs = 400;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        files.since.start();
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        QTRY_VERIFY(a.wall().state().securityFile);
+        const int before = files.triesAt.size();
+        QTest::qWait(1700);   // four slow intervals; a look every 20 ms would have been 80 refused reads
+        const int during = files.triesAt.size() - before;
+        QVERIFY2(during >= 2 && during <= 6, qPrintable(QStringLiteral("%1 refused reads in 1.7 s with the row showing").arg(during)));
+        QVERIFY(a.wall().state().securityFile);
+        files.busy = false;
+        QTRY_VERIFY(!a.wall().state().securityFile);   // the slow look finds it (and the quick ones resume)
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// L3 of the review: the two readers as production has them, together: a stick with the name is in, the forgotten-PIN question waits for a busy file (re-reads at
+    /// 1, 3, 6 and 10 seconds), and the wall's own look runs on the same store. The question comes with the body that says the phones go, the row comes, and both
+    /// the question and the row are there to see; the file read again takes the row off.
+    void theForgottenPinWaitAndTheWallsLookWorkTogether() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        Sticks s;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        o.integration.pinRereadSecondMs = 100;
+        o.integration.securityWatchMs = 30;   // not 0 as options() has it: the look is on
+        o.integration.securityRowWatchMs = 300;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        files.since.start();
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        QTRY_VERIFY(a.wall().state().securityFile);
+        QVERIFY2(files.triesAt.size() >= 6, qPrintable(QString::number(files.triesAt.size())));   // two readers: at least the one reader's six
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
+        key(a, Qt::Key_Escape);   // «لا»: the stick stays in
+        QTRY_VERIFY(!prompt(a));
+        files.busy = false;
+        QTRY_VERIFY2(!a.wall().state().securityFile, "the row goes with the next look at the readable file");
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// L1 of the review: the row goes with the toast. The row is up (a damaged file, the slow look 10 minutes away); «نعم» replaces the file and the wall looks at
+    /// once, so there is no moment where the toast says the PIN is gone and the row says the file cannot be read. And ONE chain of looks: a look made on the side
+    /// restarts the same timer (a second chain would double the looks that follow).
+    void theRowGoesWithTheToastWhenThePinIsReset() {
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        writeAll(data.filePath(QStringLiteral("secrets.json")), "{ this is not json");
+        Sticks s;
+        App::Options o = options(s);
+        o.integration.securityWatchMs = 20;
+        o.integration.securityRowWatchMs = 600000;   // no look by the timer while the row shows
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.wall().state().securityFile);
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        pastTheGuard(prompt(a));
+        key(a, Qt::Key_Return);
+        QTRY_COMPARE(toastKey(a), QStringLiteral("pin-reset"));
+        QVERIFY2(!a.wall().state().securityFile, "the row is gone when the toast is there");
+        QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::None);
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::NotSet);
+        QTRY_VERIFY(logOf(data.path()).contains("security file: readable again, the row is gone"));
+        // one chain: from now on the look comes every 20 ms, not twice as often (the reset's own look is the first of them)
+        const int before = a.integration->securityLooks();
+        QTest::qWait(600);
+        const int looks = a.integration->securityLooks() - before;
+        QVERIFY2(looks >= 5 && looks <= 34, qPrintable(QStringLiteral("%1 looks in 0.6 s at 20 ms").arg(looks)));
     }
 
     /// UX-B6: a file that reads says nothing, at the start and later; and a file that was busy for a moment only never flashes the row.
@@ -717,6 +822,7 @@ private slots:
         o.runtime.fileOps = &files;
         o.integration.pinRereadSecondMs = 100;
         o.integration.securityWatchMs = 50;
+        o.integration.securityRowWatchMs = 50;   // the slow look while the row shows (5 minutes in production) is as quick as the other here
         App a(full_.path(), data.path(), std::move(o));
         QVERIFY(a.settled());
         QVERIFY(!a.wall().state().securityFile);

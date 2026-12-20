@@ -289,6 +289,58 @@ private slots:
             const WallLayout L = computeLayout(in);
             QVERIFY(!L.timeWarning.isEmpty() && !L.restoreWarning.isEmpty());
         }
+        // the order, as drawn: this row first (the masthead's notice row), then the default-location row, then the time warning, which is never pushed out
+        const QStringList said = drawnWarnings(size, scale, s, banner, logo);
+        QCOMPARE(said.size(), warning != 0 ? 3 : 2);
+        QCOMPARE(said.first(), strings::securityFile());
+        QCOMPARE(said.at(1), strings::defaultLocationWarning());
+    }
+
+    /// UX-B6: the «!» of the triangle can be seen on its fill, in every look of the wall (the accent changes with the occasion). The fill is the bright accent; the mark
+    /// inside it must be far darker than it (the accent on the bright accent was about 1.26:1: invisible from across a hall).
+    void theSecurityFileTrianglesMarkIsFarDarkerThanItsFillInEveryLook() {
+        const QSize size(1280, 720);
+        for (theme::Occasion occasion : {theme::Occasion::Normal, theme::Occasion::Shahadah, theme::Occasion::Wiladah, theme::Occasion::Eid})
+            for (double scale : {1.0, 1.5}) {
+                const theme::Palette& pal = theme::paletteFor(occasion);
+                WallState s = crowded(TimeWarning::None);
+                s.restoreWarning = false;
+                s.defaultLocation = false;
+                s.securityFile = true;
+                const WallLayout layout = computeLayout(layoutInputFor(s, size, scale, false, true));
+                WallPainter painter;
+                QImage img(size, QImage::Format_ARGB32_Premultiplied);
+                img.fill(Qt::black);
+                QPainter p(&img);
+                BannerFrame frame;
+                painter.paint(&p, s, layout, pal, scale, frame);
+                p.end();
+                const QString why = QStringLiteral("look %1 scale %2").arg(int(occasion)).arg(scale);
+                const QRect row = layout.restoreWarning.toAlignedRect().intersected(QRect(QPoint(0, 0), size));
+                QVERIFY2(!row.isEmpty(), qPrintable(why));
+                const auto lum = [](QRgb c) { return 0.2126 * qRed(c) + 0.7152 * qGreen(c) + 0.0722 * qBlue(c); };
+                const auto isFill = [&](QRgb c) {
+                    return std::abs(qRed(c) - pal.accentBright.red()) <= 3 && std::abs(qGreen(c) - pal.accentBright.green()) <= 3 && std::abs(qBlue(c) - pal.accentBright.blue()) <= 3;
+                };
+                // the triangle is the start (right) end of the row: the bright accent's right-most pixel is its corner; the text is further left, past the gap
+                int right = -1;
+                for (int x = row.right(); x >= row.left() && right < 0; --x)
+                    for (int y = row.top(); y <= row.bottom(); ++y)
+                        if (isFill(img.pixel(x, y))) { right = x; break; }
+                QVERIFY2(right >= 0, qPrintable(why + QStringLiteral(": no triangle")));
+                const double iconW = std::min(row.height() * 0.62, 44 * layout.unit);
+                const int left = std::max(row.left(), int(right - iconW) - 1);
+                double darkest = 1e9;
+                for (int y = row.top(); y <= row.bottom(); ++y) {
+                    int l = -1, r = -1;
+                    for (int x = left; x <= right; ++x)
+                        if (isFill(img.pixel(x, y))) { if (l < 0) l = x; r = x; }
+                    if (l < 0 || r - l < 6) continue;   // the apex and the base's rows with nothing inside
+                    for (int x = l + 2; x <= r - 2; ++x) darkest = std::min(darkest, lum(img.pixel(x, y)));
+                }
+                const double fill = lum(pal.accentBright.rgb());
+                QVERIFY2(darkest < fill * 0.5, qPrintable(why + QStringLiteral(": the mark is %1 against a fill of %2").arg(darkest).arg(fill)));
+            }
     }
 
     /// UX-B6: the row alone (the only line of the warning role): its own size, its colour, its place in the order. The warning colour (the default-location line's),
@@ -307,7 +359,8 @@ private slots:
             const theme::Palette pal = theme.palette();
             const NoteImages i = paintNote(size, scale, s, false, true, [](WallState& st) { st.securityFile = false; });
             QVERIFY(differingIn(i.with, i.without, i.row) > 0);
-            QVERIFY2(pixelsOfColour(i.with, i.row, pal.accentBright) > 0, "the warning colour is in the row");
+            QVERIFY2(inkNearerTo(i.with, i.without, i.row, pal.accentBright) >= 20, "the warning colour is in the row");
+            QCOMPARE(drawnWarnings(size, scale, s, false, true), QStringList{strings::securityFile()});   // its own sentence
             QCOMPARE(pixelsOfColour(i.with, i.row, pal.dangerText), 0);
             QCOMPARE(pixelsOfColour(i.with, i.row, pal.danger), 0);
             // the others give way to it: with the older-backup warning or the update's note due as well, the row is the same picture
@@ -316,12 +369,14 @@ private slots:
             more.updateNote = UpdateNote::RolledBack;
             const NoteImages m = paintNote(size, scale, more, false, true, [](WallState& st) { st.securityFile = false; st.restoreWarning = false; st.updateNote = UpdateNote::None; });
             QVERIFY2(differingIn(m.with, i.with, m.row) == 0 && m.row == i.row, "the row says the same with the older backup and the update's note due");
+            QCOMPARE(drawnWarnings(size, scale, more, false, true), QStringList{strings::securityFile()});   // and not the older backup's sentence nor the note's
             // and an unfinished restore wins it: this row is then not drawn (the picture equals the one of the restore alone)
             WallState restore = s;
             restore.restoreIncomplete = true;
             const NoteImages r = paintNote(size, scale, restore, false, true, [](WallState& st) { st.securityFile = false; });
             QVERIFY2(differingIn(r.with, r.without, r.row) == 0, "an unfinished restore keeps the row, with or without the security file");
             QVERIFY2(differingIn(r.with, i.with, r.row) > 0, "and what it says is not this row");
+            QCOMPARE(drawnWarnings(size, scale, restore, false, true), QStringList{strings::restoreIncomplete()});
         }
     }
 

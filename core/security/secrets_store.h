@@ -14,8 +14,9 @@
 // ruling 8), so <p>.last-good always holds the current PIN, attempt log and device list too: a corrupt main then falls back to the
 // same state, never to "no PIN", an old PIN, a revoked device or a shorter attempt log. A file that is corrupt with no intact
 // last-good copy, unreadable, or written by a newer version makes the store Unavailable: every PIN gate is denied, no device can
-// pair or resume, and nothing is written. A corrupt or newer file stays Unavailable until the forgotten-PIN reset (USB marker +
-// wall confirmation, a later phase) replaces it.
+// pair or resume, and nothing is written. A busy file is read again (retryIfDue, ruling 7). A corrupt or newer file stays
+// Unavailable until it is replaced (the forgotten-PIN reset: USB marker + wall confirmation) or mended, and load() reads it again: the wall's own look
+// (Integration::lookAtSecurityFile) does that every few minutes while it says so.
 //
 // Phase 7 rulings 60 and 61 stop at this file, on purpose:
 //   - A last-good that cannot be refreshed FAILS the save here (storage::StuckLastGood::Refuse), where the settings go on without it. An old

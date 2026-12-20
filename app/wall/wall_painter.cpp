@@ -210,7 +210,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double total = iconW + gap + r.w;
     const double left = box.center().x() - total / 2;
     const QRectF icon(left + total - iconW, box.center().y() - iconW / 2, iconW, iconW);   // the start (right) side in RTL
-    if (triangle) ornament::warningTriangle(p, icon, caution ? pal.accentBright : pal.dangerText, caution ? pal.accent : pal.danger);
+    if (triangle) ornament::warningTriangle(p, icon, caution ? pal.accentBright : pal.dangerText, caution ? pal.bgBase : pal.danger);   // the mark must be seen on its fill: dark on the light gold (accent on accentBright was 1.26:1)
     else if (marked) ornament::pin(p, QRectF(icon.center().x() - iconW * 0.3, icon.top(), iconW * 0.6, iconW), pal.accent);
     const double base = baselineFor(box, TextRole::Warning, px);
     const QPointF topLeft(left - r.inset, base - r.laid.geometry().baseline());

@@ -481,9 +481,11 @@ void Integration::syncUpdateNote() {
 // UX-B6 (ruling 817). The store is asked on this thread, as its rule says; pinState() reads only when the last read could not (busy: one try, no pause), and a
 // damaged or newer file is read again here by load(), once per look. The row waits for the same four re-reads as the forgotten-PIN question (kPinRereadAtSeconds),
 // so a file that is busy at the start never flashes it; a file that is not busy is said at once after one more read (ruling 665).
-void Integration::lookAtSecurityFile() {
+void Integration::lookAtSecurityFile(bool external) {
     shell::FeatureHost* h = host_;
     if (!h || !controller_) return;
+    ++securityLooks_;
+    if (external && securityReads_ >= 0 && securityReads_ < kPinRereads) return;   // the quiet re-reads of a busy file run their own course: this is not one of them
     const auto readable = [h] { return h->secrets.pinState() != security::PinState::Unavailable; };
     bool ok = readable();
     const bool busy = !ok && h->secrets.unavailableCode() == storage::kErrTransient;
@@ -501,6 +503,7 @@ void Integration::lookAtSecurityFile() {
         if (securityReads_ >= kPinRereads) {
             if (!controller_->securityFile()) h->logger.warning(QStringLiteral("security"), QStringLiteral("security file: unreadable, said on the wall"));
             controller_->setSecurityFile(true);
+            if (nextMs > 0) nextMs = options_.securityRowWatchMs;   // every failed read is a line in the log: slow while the row shows (0: no periodic look at all)
         } else {
             const int before = securityReads_ > 0 ? kPinRereadAtSeconds[securityReads_ - 1] : 0;
             nextMs = (kPinRereadAtSeconds[securityReads_] - before) * options_.pinRereadSecondMs;
@@ -833,6 +836,7 @@ void Integration::resetPinFromUsb(bool shownUsable) {
         return;
     }
     closePinPrompts();
+    lookAtSecurityFile(true);   // the store reads now: the row goes with the toast, not at the next look
     shell::ToastSpec t;
     t.key = QStringLiteral("pin-reset");
     t.title = strings::resetDoneTitle();
@@ -934,6 +938,8 @@ void Integration::afterFirstPaint(shell::FeatureHost& host) {
         watchFirewall(*h);
         watchUsb();
         lookAtSecurityFile();   // UX-B6
+        // whatever made the store read again (a prompt's retry, the reset, a card that closed) may have mended it: the row goes without waiting for the slow look
+        connect(&h->overlays(), &shell::OverlayManager::closed, this, [this](const QString&) { lookAtSecurityFile(true); });
         // The phone remote last, and after the library: until then the wall has better things to do than to answer phones.
         if (auto* library = library::LibraryService::find(&h->window)) {
             const auto later = [this, h] { QTimer::singleShot(0, &h->window, [this, h] { startPhone(*h); }); };
