@@ -2014,6 +2014,28 @@ private slots:
         }
     }
 
+    // core/time/README.md, "Rules for the screen" (b06fea1): a call that fails has confirmed nothing, and the tab reads AGAIN, because somebody who has just
+    // set Windows' clock has ended a time that held for this run, so the wall may show another time than before the call.
+    void aRefusedAnswerIsFollowedByAFreshReadingThatTheScreenShows() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.result = common::Status::failure("store.write_failed", "disk full");
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const int readsBefore = port.reads;
+            // a time that held for this run ended while the operator was in Windows' dialog: the next reading is another time, and the answer is refused
+            port.reading = readingOf(wallAt(13, 10), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(port.acks + port.windows, 0);   // the guard saw that the time under the button had moved: nothing was sent
+            QVERIFY(port.reads > readsBefore);
+            QCOMPARE(s->model()->clockView()->wall, wallAt(13, 10));   // and the screen shows what was read
+        }
+    }
+
     void aZoneChangeShowsTheTimeBeforeItAsTextWithNoButtonToTakeItBack() {
         for (const bool withWindows : {false, true}) {
             SettingsFixture f;
