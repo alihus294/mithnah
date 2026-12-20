@@ -18,4 +18,10 @@ void SettingsHub::setTimeProposalBackend(TimeProposalBackend* backend) {
     emit timeProposalBackendChanged();
 }
 
+void SettingsHub::setPinStick(PinStick state) {
+    if (state == pinStick_) return;
+    pinStick_ = state;
+    emit pinStickChanged();
+}
+
 }  // namespace mithnah::settings

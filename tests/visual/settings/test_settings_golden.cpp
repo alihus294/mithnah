@@ -3,7 +3,10 @@
 
 #include "fonts/font_set.h"
 #include "golden_compare.h"
+#include "security/rate_limit.h"
 #include "settings/dialogs.h"
+#include "settings/pin_help_overlay.h"
+#include "shell/quit_dialog.h"
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
 #include "settings/time_port.h"
@@ -397,6 +400,79 @@ private slots:
         QVERIFY(d);
         settle(f);
         MITHNAH_VERIFY_GOLDEN(d->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-choice-list");
+    }
+
+    // UX-D10: the card of the forgotten PIN in its two ends (a usable store, no stick, a contact; a lockout, a stick without the name, no contact),
+    // the gate and the quit dialog with their third button, and the gate that cannot read the store. At the three sizes, and at 720p with the
+    // largest text, where the room is least.
+    void theForgottenPin_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QString>("textSize");
+        QTest::newRow("720p") << QSize(1280, 720) << QString();
+        QTest::newRow("1366x768") << QSize(1366, 768) << QString();
+        QTest::newRow("1080p") << QSize(1920, 1080) << QString();
+        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("x-large");
+    }
+    void theForgottenPin() {
+        QFETCH(QSize, size);
+        QFETCH(QString, textSize);
+        const QString tag = QStringLiteral("-%1x%2").arg(size.width()).arg(size.height()) + (textSize.isEmpty() ? QString() : QLatin1Char('-') + textSize);
+        QStringList wrong;   // every picture is looked at (and, when asked, written) before the test fails
+        auto shot = [&](SettingsFixture& f, QWidget* w, const char* name) {
+            settle(f);
+            const QString why = testutil::compareGolden(w->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(name) + tag);
+            if (!why.isEmpty()) wrong << why;
+        };
+        auto look = [&](SettingsFixture& f) {
+            if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
+            f.win().resize(size);
+            QCoreApplication::processEvents();
+        };
+        const QString cardId = QString::fromLatin1(shell::ids::kPinHelp);
+        {
+            SettingsFixture f;
+            f.startSettings();
+            QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact = QStringLiteral("أبو أحمد 055 123 4567"); }).ok());
+            QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            look(f);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            if (!tag.endsWith(QLatin1String("-1280x720"))) shot(f, s, "settings-gate");   // that one is "settings-gate" of gateAndDialogs
+            shell::Overlay* card = f.ov().open(cardId);
+            QVERIFY(card);
+            shot(f, card, "pin-help");
+            f.ov().closeTop();
+            f.ov().closeTop();
+            f.win().close();
+            auto* quit = qobject_cast<shell::QuitDialog*>(f.ov().top());
+            QVERIFY(quit);
+            shot(f, quit, "quit-pin");
+        }
+        {
+            SettingsFixture f;
+            f.startSettings();
+            QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            for (int i = 0; i < security::kPinMaxFailures; ++i) QVERIFY(!f.secrets().authorize(QStringLiteral("1357")).granted());
+            look(f);
+            QVERIFY(f.openSettings());
+            shell::Overlay* card = f.ov().open(cardId);
+            QVERIFY(card);
+            f.hub->setPinStick(PinStick::NoName);
+            shot(f, card, "pin-help-locked-no-name");
+        }
+        {
+            SettingsFixture f;
+            f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
+                QFile file(dir + QStringLiteral("/secrets.json"));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                file.write("{ this is not json");
+            });
+            look(f);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            shot(f, s, "settings-gate-unavailable");
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
     }
 };
 

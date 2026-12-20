@@ -560,6 +560,34 @@ private slots:
         QCOMPARE(f.secrets().pinState(), readable ? security::PinState::Set : security::PinState::Unavailable);
     }
 
+    /// UX-D10 (rulings 634, 664): the pairing gate offers the same card, by key only while no digit is typed and by mouse at any time, and opens no
+    /// pairing by it.
+    void theGateOffersTheForgottenPinCard() {
+        PairingFixture f;
+        f.startPairing();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        PairingOverlay* o = f.openPairing();
+        QVERIFY(o && o->isLocked());
+        const QString card = QString::fromLatin1(shell::ids::kPinHelp);
+        QVERIFY(o->gatePanel()->helpOffered());
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Return);
+        QVERIFY(f.ov().isOpen(card));
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(card));
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(o));
+        f.typeAscii(QStringLiteral("1357"));
+        f.key(Qt::Key_Down);
+        f.key(Qt::Key_Tab);
+        QTest::mouseClick(o->gatePanel(), Qt::LeftButton, Qt::NoModifier, o->gatePanel()->helpButton().center());
+        QVERIFY(f.ov().isOpen(card));
+        f.key(Qt::Key_Escape);
+        f.key(Qt::Key_Return);
+        QVERIFY(!f.ov().isOpen(card));
+        QTRY_VERIFY_WITH_TIMEOUT(o->gatePanel()->message().contains(shell::strings::wrongPinAttemptsLeft(security::kPinMaxFailures - 1)), 20000);
+        QCOMPARE(f.backend.opens, 0);
+    }
+
     void offlineExplainsTheHotspotAndEnterOpensItsSettings() {
         PairingFixture f;
         f.startPairing();

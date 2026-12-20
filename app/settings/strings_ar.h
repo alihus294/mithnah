@@ -15,6 +15,9 @@ enum class Str {
     Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabTime, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, Retry, ChooseHere,
     // gate
     GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
+    // the card of the forgotten PIN (UX-D10)
+    PinHelpStep1, PinHelpStep2, PinHelpKept, PinHelpNoWait, PinHelpUnreadable, PinHelpNewer,
+    PinHelpNoStick, PinHelpNoName, PinHelpFound,
     // basics
     MosqueName, Logo, LogoChoose, LogoRemove, LogoSet, LogoNotSet, Imam, ImamList, ImamAdd, ImamNone, ImamRemoveTitle, ImamRemoveText,
     ImamRemoveYes, ImamListEmpty, Clock, Clock12, Clock24, TextSize, TextNormal, TextLarge, TextXLarge, Occasion, OccAuto, OccNormal,

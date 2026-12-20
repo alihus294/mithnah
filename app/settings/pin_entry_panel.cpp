@@ -3,12 +3,14 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTimer>
 
 #include <algorithm>
 
 #include "security/pin.h"
 #include "settings/kit.h"
 #include "settings/strings_ar.h"
+#include "shell/paint_util.h"
 #include "shell/strings_ar.h"
 
 namespace mithnah::settings {
@@ -16,7 +18,10 @@ namespace mithnah::settings {
 PinEntryPanel::PinEntryPanel(theme::ThemeController* theme, QWidget* parent)
     : QWidget(parent), theme_(theme), pad_(new shell::PinPad(theme, this)), primary_(str(Str::GateOpen)) {
     setFocusPolicy(Qt::NoFocus);
-    connect(pad_, &shell::PinPad::changed, this, [this](int) { update(); });
+    connect(pad_, &shell::PinPad::changed, this, [this](int length) {
+        if (length > 0) helpSelected_ = false;   // Enter belongs to the digits (ruling 664)
+        update();
+    });
 }
 
 void PinEntryPanel::setTexts(const QString& title, const QString& text, const QString& hint) {
@@ -41,12 +46,35 @@ void PinEntryPanel::setChecking(bool checking) {
     checking_ = checking;
     pad_->setChecking(checking);
     message_ = checking ? shell::strings::pinChecking() : QString();
+    helpSelected_ = false;
+    if (!checking && helpWaits_) {
+        helpWaits_ = false;
+        // after the owner has taken the answer: a prompt that let the person in, moved on or closed opens no card
+        QTimer::singleShot(0, this, [this] {
+            if (isVisible()) askForHelp();
+        });
+    }
     update();
     if (checking && isVisible()) repaint();   // the "checking" state must reach the screen before whatever follows holds the thread
 }
 
+void PinEntryPanel::setHelpOffer(std::function<bool()> offered) {
+    helpOffer_ = std::move(offered);
+    update();
+}
+
+void PinEntryPanel::askForHelp() {
+    if (!helpOffered()) return;
+    if (checking_) {
+        helpWaits_ = true;
+        return;
+    }
+    emit helpRequested();
+}
+
 void PinEntryPanel::setMode(Mode mode) {
     mode_ = mode;
+    helpSelected_ = false;
     pad_->setVisible(mode == Mode::Entry);
     pad_->clear();
     update();
@@ -64,6 +92,18 @@ void PinEntryPanel::activatePrimary() {
 }
 
 bool PinEntryPanel::handleKey(QKeyEvent* e) {
+    if (!checking_ && pad_->pin().isEmpty() && helpOffered()) {
+        switch (e->key()) {
+            case Qt::Key_Down: helpSelected_ = true; update(); return true;
+            case Qt::Key_Up: case Qt::Key_Backtab: helpSelected_ = false; update(); return true;
+            case Qt::Key_Tab: helpSelected_ = !helpSelected_; update(); return true;
+            case Qt::Key_Return: case Qt::Key_Enter:
+                if (!helpSelected_) break;
+                askForHelp();
+                return true;
+            default: break;
+        }
+    }
     if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
         activatePrimary();
         return true;
@@ -82,7 +122,8 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
     Layout l;
     const int pad = look.px(theme::space::k6);
     const bool entry = mode_ == Mode::Entry;
-    const int cardW = std::min(width() - 2 * pad, look.px(entry ? 1000 : 1200));
+    const bool help = helpOffered();   // three buttons need the wider card; the pad has no height to give at 720p
+    const int cardW = std::min(width() - 2 * pad, look.px(entry && !help ? 1000 : 1200));
     const int inner = cardW - 2 * pad;
     int y = pad;
     auto place = [&](QRect* r, const QString& s, double design) {
@@ -104,12 +145,18 @@ PinEntryPanel::Layout PinEntryPanel::computeLayout() const {
         l.pad = QRect(pad + (inner - pw) / 2, y, pw, ph);
         y += ph + pad / 2;
     }
-    const int bw = (inner - pad) / 2;
-    l.secondary = QRect(pad + inner - bw, y, bw, bh);  // RTL: the first button (cancel) sits at the right
-    l.primary = QRect(pad, y, bw, bh);
+    const shell::PromptButtons b = shell::promptButtons(pad, y, inner, bh, pad, help);   // RTL: the first button (cancel) sits at the right
+    l.secondary = b.cancel;
+    l.help = b.help;
+    l.primary = b.primary;
     y += bh + pad;
     l.card = QRect((width() - cardW) / 2, std::max(0, (height() - y) / 2), cardW, y);
     return l;
+}
+
+QRect PinEntryPanel::helpButton() const {
+    const Layout l = computeLayout();
+    return helpOffered() ? l.help.translated(l.card.topLeft()) : QRect();
 }
 
 void PinEntryPanel::resizeEvent(QResizeEvent*) {
@@ -130,8 +177,13 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
     kit::drawBlock(&p, l.body.translated(o), text_, st(theme::type::kBody, look.pal.textSecondary));
     if (mode_ == Mode::Entry) kit::drawBlock(&p, l.hint.translated(o), hint_, st(theme::type::kSmall, look.pal.textMuted));
     kit::drawBlock(&p, l.message.translated(o), message_, st(theme::type::kSmall, checking_ ? look.pal.textSecondary : look.pal.dangerText));
-    const bool ready = !checking_ && (mode_ == Mode::Unavailable || pad_->pin().size() >= security::kPinMinDigits);
+    const bool ready = !checking_ && ((mode_ == Mode::Unavailable && !helpSelected()) || pad_->pin().size() >= security::kPinMinDigits);
     kit::drawButton(&p, look, l.secondary.translated(o), str(Str::Cancel), kit::ButtonKind::Normal, false);
+    if (helpOffered()) {
+        const QString label = shell::strings::pinHelp();
+        const double design = shell::oneLineDesign(label, theme::type::kBody, 24, l.help.width() - 2 * look.px(8), [&look](double d) { return look.textPx(d); });
+        kit::drawButton(&p, look, l.help.translated(o), label, kit::ButtonKind::Normal, helpSelected_, true, design);
+    }
     kit::drawButton(&p, look, l.primary.translated(o), mode_ == Mode::Unavailable ? str(Str::Retry) : primary_, kit::ButtonKind::Primary, ready);
 }
 
@@ -140,6 +192,12 @@ void PinEntryPanel::mousePressEvent(QMouseEvent* e) {
     const QPoint pt = e->pos() - l.card.topLeft();
     if (l.secondary.contains(pt)) emit cancelled();
     else if (l.primary.contains(pt)) activatePrimary();
+    else if (helpOffered() && l.help.contains(pt)) askForHelp();
+}
+
+// The second press of a double click on the card's «رجوع» falls here, where the help button is: it does not open the card again.
+void PinEntryPanel::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (!helpButton().contains(e->pos())) mousePressEvent(e);
 }
 
 }  // namespace mithnah::settings
