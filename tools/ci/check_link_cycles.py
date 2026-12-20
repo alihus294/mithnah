@@ -113,6 +113,8 @@ def check(nodes, edges, source_modules=()):
         problems.append("no %s node in the graph: nothing to check (is this the real --graphviz output?)" % CORE)
     if not edges:
         problems.append("the graph has no edges: nothing to check")
+    for m in sorted(set(source_modules) - set(nodes)):
+        problems.append("module %s has a core/ folder but is not in the graph: it was not checked" % m)
     for comp in sccs(nodes, edges):
         if len(comp) > 1:
             problems.append("link cycle: " + " <-> ".join(comp))

@@ -115,6 +115,13 @@ class Check(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("module mithnah_orphan links mithnah_core", problems[0])
 
+    def test_a_source_module_missing_from_the_graph_is_a_problem(self):
+        nodes, edges = {"mithnah_core", "mithnah_time"}, {("mithnah_core", "mithnah_time")}
+        self.assertEqual(c.check(nodes, edges, source_modules={"mithnah_time"}), [])
+        problems = c.check(nodes, edges, source_modules={"mithnah_time", "mithnah_update"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("mithnah_update", problems[0])
+
     def test_consumers_of_the_aggregate_are_fine(self):
         nodes = NODES + ["mithnah_app_shell", "mithnah_remote_server", "mithnah"]
         edges = GOOD + [("mithnah_app_shell", "mithnah_core"), ("mithnah_remote_server", "mithnah_core"), ("mithnah", "mithnah_core"),
