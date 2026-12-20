@@ -249,7 +249,7 @@ void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     saved_ = time;
     if (same) return;
     dirty_ = true;
-    if (atOnce || (firstDifference && onDisk_)) (void)flush();   // as in endPerRun()
+    if ((atOnce || firstDifference) && onDisk_) (void)flush();   // as in endPerRun()
 }
 
 common::Status FileTimeStore::confirmTime(const SavedTime& time, common::UtcMs now) {
