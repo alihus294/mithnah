@@ -20,17 +20,18 @@ QString arabicIndicPadded(std::int64_t value, int width);
 QString ltrIsolate(const QString& text);
 
 /// Text a person typed that holds numbers (the support contact: «055 123 4567», «+966 55 123 4567», «أبو أحمد 055-123-4567»), made ready to
-/// draw inside right-to-left text: digits in the wall's script (toArabicIndic; Arabic-Indic input is kept), every digit run forced left to
-/// right with U+202D .. U+202C, the whole text in a left-to-right isolate.
+/// draw inside right-to-left text: trimmed, digits in the wall's script (toArabicIndic; Arabic-Indic and Persian digits typed as such are
+/// kept), every digit run that is more than one unbroken group forced left to right with U+202D .. U+202C, the whole text in an LTR isolate.
 ///
 /// Why the override: Arabic-Indic digits are bidi class AN, and a space or a hyphen between two groups of them resolves to the right-to-left
 /// level even inside an LTR isolate (UAX 9, rule N1), so «055 123 4567» is drawn «4567 123 055» (checked with libfribidi; the F1 help golden
 /// shows it). Inside U+202D the digits and the separators between them are plain left-to-right text.
 ///
-/// A digit run is digits plus the separators + ( ) - . / : and the spaces BETWEEN them; a separator at its edge (a trailing space, a full
-/// stop, a colon after a word) stays outside, and a ')' joins the run only when its '(' is in the run. Words before, between or after runs keep
-/// their own direction. Bidi formatting characters already in the input (U+202A..U+202E, U+2066..U+2069) are dropped so typed text cannot end
-/// the isolate early. Empty input gives an empty string.
+/// The run rule is the phone page's (one rule, two implementations): [+(]*D(?:[D+()\-./ ]*D)?, D = U+0660..U+0669 or U+06F0..U+06F9, space =
+/// U+0020 only, greedy, so a run ends at its last digit (a trailing space, a full stop or a ')' after the last digit stays outside). A run that
+/// is only digits is NOT wrapped: it never needed it, and wrapping it moves the words around it («مكتب 14 الدعم» became «الدعم ١٤ مكتب» to the
+/// reader). Words before, between or after runs keep their own direction. Bidi formatting characters already in the input (U+202A..U+202E,
+/// U+2066..U+2069) are dropped so typed text cannot end the isolate early. Empty or blank input gives an empty string.
 QString typedNumberIsolate(const QString& typed);
 
 }  // namespace mithnah::text

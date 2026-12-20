@@ -1,5 +1,7 @@
 #include "text/arabic_digits.h"
 
+#include <algorithm>
+
 namespace mithnah::text {
 
 QString toArabicIndic(const QString& text) {
@@ -27,13 +29,14 @@ QString ltrIsolate(const QString& text) {
 
 namespace {
 
-bool isDigitChar(ushort u) { return (u >= '0' && u <= '9') || (u >= 0x0660 && u <= 0x0669) || (u >= 0x06F0 && u <= 0x06F9); }
+// D of the run rule: Arabic-Indic digits, and the Persian ones when they are typed as such (they reverse in the same way; they are not converted).
+bool isRunDigit(QChar c) { return (c.unicode() >= 0x0660 && c.unicode() <= 0x0669) || (c.unicode() >= 0x06F0 && c.unicode() <= 0x06F9); }
 
-// The separators that can sit between the groups of one typed number. U+066B and U+066C are the Arabic decimal and thousands marks.
-bool isNumberSeparator(ushort u) {
-    switch (u) {
-        case ' ': case '+': case '(': case ')': case '-': case '.': case '/': case ':': case 0x066B: case 0x066C: return true;
-        default: return false;
+// The characters that may stand between two digits of one run. "Space" is U+0020 only.
+bool isRunMiddle(QChar c) {
+    switch (c.unicode()) {
+        case ' ': case '+': case '(': case ')': case '-': case '.': case '/': return true;
+        default: return isRunDigit(c);
     }
 }
 
@@ -46,48 +49,37 @@ QString typedNumberIsolate(const QString& typed) {
     in.reserve(typed.size());
     for (const QChar c : typed)
         if (!isNestingControl(c.unicode())) in += c;
+    in = toArabicIndic(in.trimmed());
     if (in.isEmpty()) return QString();
-    in = toArabicIndic(in);
 
+    // The run rule, shared with the phone page: [+(]*D(?:[D+()\-./ ]*D)?  (greedy, so a run ends at its last digit).
     const QChar lro(0x202D), pdf(0x202C);
     QString out;
     out.reserve(in.size() + 16);
-    int copied = 0;
     const int n = static_cast<int>(in.size());
-    int i = 0;
+    int copied = 0, i = 0;
     while (i < n) {
-        if (!isDigitChar(in.at(i).unicode()) && !isNumberSeparator(in.at(i).unicode())) {
-            ++i;
+        int start = i;
+        while (start < n && (in.at(start) == QLatin1Char('+') || in.at(start) == QLatin1Char('('))) ++start;
+        if (start >= n || !isRunDigit(in.at(start))) {
+            i = std::max(start, i + 1);
             continue;
         }
-        int j = i;
-        while (j < n && (isDigitChar(in.at(j).unicode()) || isNumberSeparator(in.at(j).unicode()))) ++j;
-        int first = -1, last = -1;
-        for (int k = i; k < j; ++k)
-            if (isDigitChar(in.at(k).unicode())) {
-                if (first < 0) first = k;
-                last = k;
-            }
-        if (first >= 0) {
-            int begin = first;
-            while (begin > i && (in.at(begin - 1) == QLatin1Char('+') || in.at(begin - 1) == QLatin1Char('('))) --begin;
-            int end = last + 1;
-            int open = 0;
-            for (int k = begin; k < end; ++k) {
-                if (in.at(k) == QLatin1Char('(')) ++open;
-                if (in.at(k) == QLatin1Char(')')) --open;
-            }
-            while (end < j && in.at(end) == QLatin1Char(')') && open > 0) {
-                ++end;
-                --open;
-            }
-            out += in.mid(copied, begin - copied);
+        int end = start + 1;   // one past the last digit seen
+        for (int k = start + 1; k < n && isRunMiddle(in.at(k)); ++k)
+            if (isRunDigit(in.at(k))) end = k + 1;
+        bool onlyDigits = true;
+        for (int k = i; k < end && onlyDigits; ++k) onlyDigits = isRunDigit(in.at(k));
+        out += in.mid(copied, i - copied);
+        if (onlyDigits) {
+            out += in.mid(i, end - i);   // one unbroken group needs no override, and wrapping it would move the words around it
+        } else {
             out += lro;
-            out += in.mid(begin, end - begin);
+            out += in.mid(i, end - i);
             out += pdf;
-            copied = end;
         }
-        i = j;
+        copied = end;
+        i = end;
     }
     out += in.mid(copied);
     return ltrIsolate(out);
