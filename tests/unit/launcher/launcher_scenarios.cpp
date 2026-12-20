@@ -199,7 +199,7 @@ private:
 
 class NoUi : public Ui {
 public:
-    void showSplash() override {}
+    void showSplash(int) override {}
     void hideSplash() override {}
 };
 

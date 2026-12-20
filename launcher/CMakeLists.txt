@@ -7,7 +7,8 @@ add_library(mithnah_launcher_core STATIC
   core/formats.cpp
   core/update_applier.cpp
   core/supervisor.cpp
-  core/data_dir.cpp)
+  core/data_dir.cpp
+  core/splash_words.cpp)
 # Include root is the repository root: "launcher/core/x.h" and the header-only "core/common/result.h".
 target_include_directories(mithnah_launcher_core PUBLIC "${PROJECT_SOURCE_DIR}")
 set_target_properties(mithnah_launcher_core PROPERTIES AUTOMOC OFF)
@@ -27,7 +28,7 @@ if(WIN32)
   # It is a separate process, so a second copy of the runtime is harmless. Imports then are system DLLs only (checked by PE audit).
   target_link_options(mithnah-launcher PRIVATE -municode -static -static-libgcc -static-libstdc++)
   target_link_libraries(mithnah-launcher PRIVATE mithnah_launcher_core)
-  # The splash bitmap is compiled in as a const byte array (win/splash_image.inc, made by splash/make_splash.py), not an .rc resource:
+  # The splash bitmap and its words are compiled in as const byte arrays (win/splash_image.inc and splash_words.inc, made by splash/make_splash.py), not an .rc resource:
   # same effect (mapped with the exe, no file to open) and no windres compile line outside the W2 flag check.
   mithnah_target_defaults(mithnah-launcher)
 else()

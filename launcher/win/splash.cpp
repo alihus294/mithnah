@@ -1,11 +1,26 @@
 #include "launcher/win/splash.h"
 
+#include <new>
+
 #include "launcher/win/util.h"
 
 namespace mithnah::launcher::win {
 
 namespace {
 #include "launcher/win/splash_image.inc"
+#include "launcher/win/splash_words.inc"
+
+constexpr int kLevels = static_cast<int>(sizeof kSplashPalette / 3);
+
+// Pixels one to one as ever; on a large screen every pixel becomes scale x scale.
+void blit(HDC dc, int x, int y, int scale, int w, int h, const void* bits, const BITMAPINFO* info) {
+    if (scale == 1) {
+        SetDIBitsToDevice(dc, x, y, static_cast<DWORD>(w), static_cast<DWORD>(h), 0, 0, 0, static_cast<UINT>(h), bits, info, DIB_RGB_COLORS);
+        return;
+    }
+    SetStretchBltMode(dc, COLORONCOLOR);
+    StretchDIBits(dc, x, y, w * scale, h * scale, 0, 0, w, h, bits, info, DIB_RGB_COLORS, SRCCOPY);
+}
 }  // namespace
 
 bool Splash::create(HINSTANCE instance) {
@@ -46,6 +61,32 @@ void Splash::hide() {
     ShowWindow(hwnd_, SW_HIDE);
 }
 
+void Splash::setText(SplashText text) {
+    const StripData* strip = text == SplashText::Retry ? &kSplashRetry : &kSplashWait;
+    if (strip == strip_) return;
+    strip_ = strip;
+    stripRows_.clear();
+    try {
+        std::vector<std::uint8_t> levels;
+        if (decodeStrip(*strip, &levels)) {
+            const std::size_t w = static_cast<std::size_t>(strip->width), row = (w + 3) / 4 * 4;
+            stripRows_.assign(row * static_cast<std::size_t>(strip->height), 0);
+            for (std::size_t y = 0; y < static_cast<std::size_t>(strip->height); ++y)
+                for (std::size_t x = 0; x < w; ++x) stripRows_[y * row + x] = levels[y * w + x];
+        }
+    } catch (const std::bad_alloc&) {
+        stripRows_.clear();  // no words: never a reason for the launcher to end
+    }
+    if (!hwnd_) return;
+    // Everything below the picture: the old text may be the larger one.
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    const SplashLayout at = layoutSplash(rc.right, rc.bottom, kSplashWidth, kSplashHeight, 0, 0);
+    rc.top = at.pictureY + kSplashHeight * at.scale;
+    InvalidateRect(hwnd_, &rc, FALSE);
+    UpdateWindow(hwnd_);  // synchronous; nothing while the window is hidden
+}
+
 void Splash::pump() {
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -65,14 +106,38 @@ void Splash::paint(HDC dc) {
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
-    const int x = (rc.right - kSplashWidth) / 2, y = (rc.bottom - kSplashHeight) / 2;
-    SetDIBitsToDevice(dc, x, y, kSplashWidth, kSplashHeight, 0, 0, 0, kSplashHeight, pixels_.data(), &bi, DIB_RGB_COLORS);
+    const SplashLayout at = layoutSplash(rc.right, rc.bottom, kSplashWidth, kSplashHeight, 0, 0);
+    blit(dc, at.pictureX, at.pictureY, at.scale, kSplashWidth, kSplashHeight, pixels_.data(), &bi);
+    paintText(dc, rc.right, rc.bottom);
     if (!painted_) {
         GdiFlush();
         paintedMs_ = msSinceProcessStart();
         painted_ = true;
         writeTiming();
     }
+}
+
+void Splash::paintText(HDC dc, int screenW, int screenH) const {
+    if (!strip_ || stripRows_.empty()) return;
+    const SplashLayout at = layoutSplash(screenW, screenH, kSplashWidth, kSplashHeight, strip_->width, strip_->height);
+    if (!at.stripFits) return;
+    struct {
+        BITMAPINFOHEADER header;
+        RGBQUAD colours[kLevels];
+    } bi = {};
+    bi.header.biSize = sizeof(BITMAPINFOHEADER);
+    bi.header.biWidth = strip_->width;
+    bi.header.biHeight = -strip_->height;  // top-down
+    bi.header.biPlanes = 1;
+    bi.header.biBitCount = 8;
+    bi.header.biCompression = BI_RGB;
+    bi.header.biClrUsed = kLevels;
+    for (int i = 0; i < kLevels; ++i) {
+        bi.colours[i].rgbRed = kSplashPalette[i * 3];
+        bi.colours[i].rgbGreen = kSplashPalette[i * 3 + 1];
+        bi.colours[i].rgbBlue = kSplashPalette[i * 3 + 2];
+    }
+    blit(dc, at.stripX, at.stripY, at.scale, strip_->width, strip_->height, stripRows_.data(), reinterpret_cast<const BITMAPINFO*>(&bi));
 }
 
 // The contract at the top of tools/ci/coldstart.ps1. Written only now, so that no file is opened before the splash is on the wall. A phase
