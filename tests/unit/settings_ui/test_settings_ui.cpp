@@ -1062,10 +1062,14 @@ private slots:
             fake.st.wait = wait;
             fake.set(UpdateStatus::Phase::Ready);
             QVERIFY(!rowOf(QStringLiteral("update.install")));
-            QVERIFY(rowOf(QStringLiteral("update.status")));
+            // ruling 757: the line says when, so the heading does not. On b9141d2: "ready, and installs at a quiet time" above another answer.
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, QStringLiteral("التحديث %1 جاهز").arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
             const Row* line = rowOf(QStringLiteral("update.wait"));
             QVERIFY(line);
             QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2: no full stop
         }
         // R9, ruling 716: the clock, or the switch above, keeps it from going by itself: both lines say so, above a button that still
         // works. Before: "installs in a quiet moment".
@@ -1079,6 +1083,7 @@ private slots:
             const Row* line = rowOf(QStringLiteral("update.wait"));
             QVERIFY(line);
             QCOMPARE(line->hint, wait == UpdateStatus::Wait::AutoOff ? autoOff : str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2 only the switch's line has it
             const Row* button = rowOf(QStringLiteral("update.install"));
             QVERIFY(button && button->enabled);
             QCOMPARE(button->label, str(Str::UpdInstallNow));
@@ -1087,6 +1092,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         QVERIFY(rowOf(QStringLiteral("update.install")));
         QVERIFY(!rowOf(QStringLiteral("update.wait")));
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdReady).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));   // guard: nothing below says when
         // D8: while a version that failed here is the last word, neither "up to date" nor "not checked yet". Before: those two.
         fake.st.failedVersion = QStringLiteral("9.9.9");
         for (const UpdateStatus::Phase phase : {UpdateStatus::Phase::Idle, UpdateStatus::Phase::UpToDate}) {

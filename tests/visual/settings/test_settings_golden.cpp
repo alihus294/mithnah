@@ -135,6 +135,8 @@ private slots:
         using W = UpdateStatus::Wait;
         QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
                                      << QStringLiteral("update.install");
+        QTest::newRow("lost at restart") << QStringLiteral("settings-update-clock-lost") << int(P::Ready) << int(W::ClockLostAtRestart) << QString()
+                                         << QStringLiteral("update.install");   // at 1280x720 only (ruling 760): theUpdateLinesFitAtEveryTextSize has the rest
         QTest::newRow("automatic updates off") << QStringLiteral("settings-update-auto-off") << int(P::Ready) << int(W::AutoOff) << QString()
                                                << QStringLiteral("update.install");
         QTest::newRow("waits for the settings") << QStringLiteral("settings-update-waiting") << int(P::Ready) << int(W::CloseSettings) << QString()
@@ -149,6 +151,7 @@ private slots:
         QFETCH(QString, failed);
         QFETCH(QString, focus);
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            if (wait == int(UpdateStatus::Wait::ClockLostAtRestart) && size.width() != 1280) continue;
             SettingsFixture f;
             f.startSettings();
             if (wait == int(UpdateStatus::Wait::AutoOff)) QVERIFY(f.cfg().update([](config::Config& c) { c.updateAuto = false; }).ok());   // the switch above it

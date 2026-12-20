@@ -615,6 +615,8 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
     else if (us.wait == W::ClockLostAtRestart) held = str(Str::UpdHeldLost);
     else if (us.wait == W::AutoOff) held = str(Str::UpdHeldAutoOff).arg(str(Str::UpdAuto), str(Str::Off));
+    // once he has asked: what it waits for. This line says when, so the heading does not (ruling 757)
+    const QString asked = us.wait == W::AfterPrayer ? str(Str::UpdWaitPrayer) : us.wait == W::CloseSettings ? str(Str::UpdWaitSettings) : QString();
     // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
     const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
     switch (us.phase) {
@@ -626,7 +628,8 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
             info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
             break;
         case P::Ready:
-            info(QStringLiteral("update.status"), QString(), QString(), str(held.isEmpty() ? Str::UpdReady : Str::UpdReadyHeld).arg(text::ltrIsolate(us.version)));
+            info(QStringLiteral("update.status"), QString(), QString(),
+                 str(!asked.isEmpty() ? Str::UpdReadyAsked : !held.isEmpty() ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
             break;
         case P::Failed:
             info(QStringLiteral("update.status"), QString(), QString(),
@@ -637,8 +640,8 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
     if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
         if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
-        if (us.wait == W::None || !held.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
-        else info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+        if (asked.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+        else info(QStringLiteral("update.wait"), QString(), QString(), asked);
     }
 }
 
