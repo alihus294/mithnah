@@ -487,10 +487,13 @@ void Integration::askAboutUsb(UsbFindings found) {
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
-        const auto body = [this] {
-            return updates_ ? strings::usbUpdateBody(updates_->insidePrayerWindowNow(), updates_->clockHold()) : strings::usbUpdateBody();
+        const auto told = std::make_shared<update::ClockHold>(update::ClockHold::None);   // ruling 700: «نعم» answers the text that was shown
+        const auto body = [this, told] {
+            if (!updates_) return strings::usbUpdateBody();
+            *told = updates_->clockHold();
+            return strings::usbUpdateBody(updates_->insidePrayerWindowNow(), *told);
         };
-        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version] { stageUsb(package, version); }};
+        questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version, told] { stageUsb({package, version, *told}); }};
     }
     askNext();
 }
@@ -539,10 +542,10 @@ void Integration::rememberUsbMarks(const QByteArrayList& marks) {
     if (!s.ok()) host_->logger.warning(QStringLiteral("update"), QStringLiteral("usb refusal not remembered: %1").arg(QString::fromStdString(s.error().code)));
 }
 
-void Integration::stageUsb(const QString& package, const QString& version) {
+void Integration::stageUsb(const UsbPackage& package) {
     if (!updates_) return;
-    usbStaging_ = UsbPackage{package, version};   // first: the answer "busy" comes inside the call
-    updates_->stageFromUsb(package, version);
+    usbStaging_ = package;   // first: the answer "busy" comes inside the call
+    updates_->stageFromUsb(package.path, package.version, package.toldUnder);
 }
 
 /// A «نعم» that waited for the update path: carried out when that is free.
@@ -552,7 +555,7 @@ void Integration::onUpdateChanged() {
         if (!usbWaiting_) return;
         const UsbPackage p = *usbWaiting_;
         usbWaiting_.reset();
-        stageUsb(p.path, p.version);
+        stageUsb(p);
     });
 }
 
@@ -564,6 +567,7 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
         usbStaging_.reset();
         return;
     }
+    const bool toldAtOnce = usbStaging_ && usbStaging_->toldUnder == update::ClockHold::Unset;
     usbStaging_.reset();
     if (!end.code.empty()) {
         h->logger.warning(QStringLiteral("update"), QStringLiteral("usb package not staged: %1").arg(QString::fromStdString(end.code)));
@@ -579,7 +583,7 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     const bool free = launcher_->underLauncher() && !options_.besideAnotherWall && !asking_ && questions_.isEmpty() && !askingFirewall_ &&
                       !h->state.slideshow().active() && !h->state.tracker().isOpen() &&
                       std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
-    t.hint = strings::usbStagedHint(free && updates_ && updates_->clockHold() == update::ClockHold::Unset);
+    t.hint = strings::usbStagedHint(free && toldAtOnce && updates_ && updates_->clockHold() == update::ClockHold::Unset);
     t.durationMs = 15000;
     h->toasts().post(t);
 }

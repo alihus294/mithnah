@@ -1359,6 +1359,31 @@ private slots:
         if (hold == QLatin1String("question")) QTRY_VERIFY(prompt(a) && prompt(a)->title() == strings::usbResetTitle());
         QVERIFY(strings::usbStagedHint(true) != strings::usbStagedHint(false));
     }
+    /// Ruling 700: the question promised a quiet moment away from the prayers, and the clock is lost before the answer. The «نعم» was given to that text:
+    /// the update is prepared and does not go, and the toast does not say "within a minute".
+    /// Before the change: the toast says it, and the next tick exits with 75.
+    void theClockIsLostWhileTheQuestionIsOpen() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kNow - 3 * 3600000;   // 09:00 at +3, between the prayers
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        sayYes(a, s, stick.path(), [&] {
+            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false));
+            a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+        });
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(false));
+        QVERIFY(a.integration->updates()->staged());
+        QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::Unset));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));
+    }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 
     /// While the question is open the stick is swapped for another good package under the same name: refused, said, nothing prepared or armed.

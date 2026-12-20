@@ -121,8 +121,8 @@ public:
 
     /// A USB package the operator confirmed as `confirmedVersion`: verify and stage it, lifting the back-off; armed at the next quiet moment as
     /// an operator request. A good package of another version is refused (errors::kNotConfirmed) and changes nothing (ruling 617).
-    /// Ends in exactly one usbStagingEnded(); "busy" is said inside this call.
-    void stageFromUsb(const QString& mupPath, const QString& confirmedVersion);
+    /// Ends in exactly one usbStagingEnded(); "busy" is said inside this call. `toldUnder`: the clock as the question gave it (ruling 700).
+    void stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder = update::ClockHold::None);
 
     const UpdateLedger& ledger() const { return ledger_; }
     /// An update was armed (exit 75) or the weekly restart began (exit 76): nothing may change any more in this run.
@@ -160,6 +160,10 @@ private:
     Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
+    /// The operator asked for the installation, and was told that the clock is unset (`underUnset`) or that it waits for the prayer.
+    void takeArm(bool underUnset);
+    /// Ruling 700: once the clock is unset no prayer can be waited for, so a request that was promised that wait ends; the operator asks again.
+    void dropArmOfAKnownTime();
     settings::UpdateStatus::Wait waitNow() const;
     /// Puts waitNow() into the status; changed() when it is another one.
     void refreshWait();
@@ -186,6 +190,8 @@ private:
     std::int64_t lastCheckMs_ = -1;
     bool busy_ = false;
     bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
+    bool armUnderUnset_ = false;  ///< ... and was asked for under an unset clock: it waits for no prayer
+    update::ClockHold yesToldUnder_ = update::ClockHold::None;   ///< stageFromUsb's, until its outcome
     bool started__ = false;
     bool exiting_ = false;
     bool lastSaveOk_ = false;

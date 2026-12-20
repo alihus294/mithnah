@@ -187,6 +187,7 @@ void UpdateController::start() {
 
 void UpdateController::tick() {
     if (exiting_) return;
+    dropArmOfAKnownTime();
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
     refreshWait();
@@ -215,12 +216,25 @@ void UpdateController::checkNow() {
 void UpdateController::installNow() {
     operatorRetry(ledger_);
     save();
-    operatorArm_ = true;
+    takeArm(clockHold() == update::ClockHold::Unset);
     armIfQuiet(update::ApplyTrigger::OperatorRequest);
     if (!exiting_) refreshWait();
 }
 
-void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion) {
+void UpdateController::takeArm(bool underUnset) {
+    operatorArm_ = true;
+    armUnderUnset_ = underUnset;
+    dropArmOfAKnownTime();   // the clock may have gone while the package was checked
+}
+
+void UpdateController::dropArmOfAKnownTime() {
+    if (!operatorArm_ || armUnderUnset_ || clockHold() != update::ClockHold::Unset) return;
+    operatorArm_ = false;
+    if (d_.logger)
+        d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: clock_unset, it was to wait for the prayer").arg(stagedVersion_.value_or(QString())));
+}
+
+void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {
     if (busy_) {
         UsbStagingEnd end;
         end.busy = true;
@@ -228,6 +242,7 @@ void UpdateController::stageFromUsb(const QString& mupPath, const QString& confi
         emit usbStagingEnded(end);
         return;
     }
+    yesToldUnder_ = toldUnder;
     // the back-off is lifted once the package has passed (a bad one is counted like a bad download)
     stageFile(mupPath, QString(), true, confirmedVersion);
 }
@@ -414,7 +429,8 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 operatorRetry(ledger_);
                 // Under an unset clock no prayer holds a person's request back, so only an explicit yes is one: «نعم» to the stick, or the
                 // install button. "Check now" prepares the update and no more (R9, ruling 567).
-                if (out.confirmed || clockHold() != update::ClockHold::Unset) operatorArm_ = true;
+                if (out.confirmed) takeArm(yesToldUnder_ == update::ClockHold::Unset);
+                else if (clockHold() != update::ClockHold::Unset) takeArm(false);
             }
             save();
             setPhase(Phase::Ready);

@@ -125,7 +125,8 @@ private:
     void showUpdateRefusal(const std::string& code);
     QByteArrayList usbMarks() const;
     void rememberUsbMarks(const QByteArrayList& marks);
-    void stageUsb(const QString& package, const QString& version);
+    struct UsbPackage { QString path, version; update::ClockHold toldUnder = update::ClockHold::None; };   ///< toldUnder: what the question said
+    void stageUsb(const UsbPackage& package);
     void onUpdateChanged();
     void onUsbStagingEnded(const UsbStagingEnd& end);
     void resetPinFromUsb();
@@ -150,7 +151,6 @@ private:
     struct Question { QString title; std::function<QString()> body; std::function<void()> yes; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
-    struct UsbPackage { QString path, version; };
     std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
     std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
     QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)

@@ -72,7 +72,8 @@ See `quiet_time.h`. Assumptions recorded for the director:
   itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
 - While the clock is unset (before this app's build), or when the time shown would be lost at a restart, nothing goes by itself: neither an update nor
   the weekly restart (R9, rulings 567 and 641; `ClockHold`). A person's own act does: "install now", or "yes" to a USB package. Under an unset clock
-  the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. In Doubt, or with only Windows' zone differing, the
+  the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. A request made while the time was known was promised
+  to wait for the prayer: it ends when the clock becomes unset, and the person asks again (ruling 700). In Doubt, or with only Windows' zone differing, the
   night window and the prayer margins work as always, on the time shown.
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall

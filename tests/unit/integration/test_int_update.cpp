@@ -1548,6 +1548,110 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+    /// Ruling 700: a request made five minutes before the prayer was promised to wait for it. The clock falls before the build, where no prayer is known:
+    /// the request ends, for the install button, "check now" and the «نعم» to a stick alike, and the settings name the clock and offer the button again.
+    /// The clock coming back does not revive it: the person asks again, or the automatic rules install it at night.
+    /// Before the change: the first tick under the unset clock exits with 75, minutes before the adhan.
+    void aRequestEndsWhenTheClockIsLost_data() {
+        QTest::addColumn<QString>("by");
+        QTest::addColumn<QString>("then");
+        QTest::newRow("install now, asked again") << QStringLiteral("install") << QStringLiteral("asked");
+        QTest::newRow("install now, then the night") << QStringLiteral("install") << QStringLiteral("night");
+        QTest::newRow("check now") << QStringLiteral("check") << QStringLiteral("asked");
+        QTest::newRow("a stick") << QStringLiteral("stick") << QStringLiteral("asked");
+        QTest::newRow("a stick, and the clock goes while it is checked") << QStringLiteral("stick, slow") << QStringLiteral("asked");
+    }
+    void aRequestEndsWhenTheClockIsLost() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(QString, by);
+        QFETCH(QString, then);
+        QTemporaryDir root, web, logs;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), full);
+        Start s(root);
+        connectTo(s, site);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        std::function<void()> held;
+        if (by == QLatin1String("stick, slow")) s.runAsync = [&held](std::function<void()> work) { held = std::move(work); };
+        s.hour = 14;
+        s.autoOn = then == QLatin1String("night");
+        if (by == QLatin1String("install")) s.stage("2.0.0");
+        const std::vector<common::UtcMs> soon{common::plusMs(s.wallNow(), 5 * 60000)};
+        s.prayers = soon;
+        s.make().start();
+        s.settle();
+        if (by == QLatin1String("install")) s.c->installNow();
+        else if (by == QLatin1String("check")) s.c->checkNow();
+        else s.c->stageFromUsb(full, QStringLiteral("2.0.0"), update::ClockHold::None);
+        s.settle();
+        const auto fall = [&] {
+            s.hold = update::ClockHold::Unset;
+            s.prayers.clear();   // as Integration gives them
+            s.timeTrusted = false;
+        };
+        if (held) {
+            fall();
+            held();
+            s.settle();
+        } else {
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QCOMPARE(int(s.c->status().wait), int(W::AfterPrayer));
+            fall();
+        }
+        s.c->tick();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        QCOMPARE(int(s.c->status().wait), int(W::ClockUnset));
+        QCOMPARE(logLines(logs.path(), "operator request dropped 2.0.0: clock_unset").size(), 1);
+        s.hold = update::ClockHold::None;   // the clock is set: between the prayers of the same afternoon
+        s.timeTrusted = true;
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QCOMPARE(int(s.c->status().wait), int(W::None));
+        if (then == QLatin1String("night")) {
+            s.hour = 2;
+            s.c->tick();
+        } else {
+            s.c->installNow();
+        }
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
+    /// A request made under the unset clock, by somebody who read that the app does not know the prayer times, stands (ruling 641). A guard for ruling 700.
+    void aRequestUnderAnUnsetClockStands_data() {
+        QTest::addColumn<bool>("stick");
+        QTest::newRow("install now") << false;
+        QTest::newRow("a stick") << true;
+    }
+    void aRequestUnderAnUnsetClockStands() {
+        QFETCH(bool, stick);
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.autoOn = false;
+        s.hour = 14;
+        s.hold = update::ClockHold::Unset;
+        s.timeTrusted = false;
+        if (!stick) s.stage("2.0.0");
+        s.holder = QStringLiteral("settings");
+        s.make().start();
+        if (stick) s.c->stageFromUsb(package(usb, QStringLiteral("a.mup"), QStringLiteral("2.0.0")), QStringLiteral("2.0.0"), update::ClockHold::Unset);
+        else s.c->installNow();
+        s.settle();
+        s.c->tick();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        s.holder.clear();
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
     /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the
     /// reason changes. Once the clock is right the update goes.
     /// Before the change: no such line, and the first tick exits with 75.
