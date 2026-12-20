@@ -131,8 +131,9 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   `noticeMinutes`, 24 hours of running time, saved every hour. `UpdateController::notice()` gives it, only once it is saved. A first install
   announces nothing and writes nothing. These keys change words only: nothing is staged, armed or refused by them.
 - Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
-  still at a quiet moment, and the settings say that a prepared update does not go by itself (ruling 716). Switched
-  on, it checks at once if nothing has been checked since the start (ruling 729).
+  still at a quiet moment, and the settings say that a prepared update does not go by itself (ruling 716). Without
+  being asked it looks online by one rule (`checkIfDue`: switched on, nothing running, no check yet since the start or the last one 24 hours ago),
+  asked at the start, every minute and when the switch is turned on (ruling 731). A failed try counts as a check.
 - Weekly restart: after 7 days of uptime, exit 76 at the same quiet window, sharing the once-per-night slot.
 
 ## USB (decision 1; rulings 76, 132)

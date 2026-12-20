@@ -200,7 +200,7 @@ void UpdateController::start() {
         default: setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle); break;
     }
     tick_.start();
-    if (!busy_ && d_.autoEnabled && d_.autoEnabled()) check(false);
+    checkIfDue();
 }
 
 void UpdateController::tick() {
@@ -211,15 +211,20 @@ void UpdateController::tick() {
     if (exiting_) return;
     refreshWait();
     restartIfDue();
-    if (exiting_) return;
-    if (!busy_ && lastCheckMs_ >= 0 && uptime() - lastCheckMs_ >= kCheckEveryMs && d_.autoEnabled && d_.autoEnabled()) check(false);
+    checkIfDue();
+}
+
+// Ruling 731: the one decision to look online without being asked, at the start, every minute and when the switch is turned on. check() notes the
+// time as it begins, so a try that fails (no network) counts for the day like any other.
+void UpdateController::checkIfDue() {
+    if (exiting_ || busy_ || !d_.autoEnabled || !d_.autoEnabled()) return;
+    if (lastCheckMs_ < 0 || uptime() - lastCheckMs_ >= kCheckEveryMs) check(false);
 }
 
 void UpdateController::autoEnabledChanged() {
     if (exiting_) return;
     refreshWait();
-    // ruling 729: switched on, and nothing has been checked since the start: what start() would have done (later checks are tick()'s)
-    if (!busy_ && lastCheckMs_ < 0 && d_.autoEnabled && d_.autoEnabled()) check(false);
+    checkIfDue();   // only this step of tick(): a change in the settings must not arm or restart
 }
 
 void UpdateController::checkNow() {

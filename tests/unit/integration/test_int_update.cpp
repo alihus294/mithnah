@@ -1771,6 +1771,8 @@ private slots:
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
         QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
         s.c->tick();
+        s.settle();
+        QCOMPARE(site.checks(), 1);   // ruling 731: the immediate step and the next minute do not both check
         QVERIFY(s.exits.empty());   // not the operator's request to install: it waits for the night
         for (const bool on : {false, true}) {
             s.uptime += 3600000;
@@ -1781,8 +1783,9 @@ private slots:
         }
         QCOMPARE(site.checks(), 1);
     }
-    /// Switched on while a check or a staging is running: nothing new starts. A guard for ruling 729: without its look at `busy_` and at the last
-    /// check, the stick's row or the check's would start a second piece of work.
+    /// Switched on while a check or a staging is running: nothing new starts beside it. Ruling 731: after the stick's preparation the next minute makes
+    /// the one check that is still owed; after a check nothing is owed.
+    /// On aff50e0: the stick's row looks online only after the next start. The check's row is a guard.
     void switchingOnStartsNothingBesideRunningWork_data() {
         QTest::addColumn<bool>("stick");
         QTest::newRow("a check") << false;
@@ -1798,6 +1801,7 @@ private slots:
         connectTo(s, site);
         s.autoOn = false;
         s.hour = 14;
+        s.holder = QStringLiteral("settings");   // where the switch is: nothing is installed meanwhile
         std::vector<std::function<void()>> works;
         s.runAsync = [&works](std::function<void()> work) { works.push_back(std::move(work)); };
         s.make().start();
@@ -1814,6 +1818,47 @@ private slots:
         QCOMPARE(works.size(), size_t(1));
         QCOMPARE(site.checks(), stick ? 0 : 1);
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(works.size(), size_t(stick ? 2 : 1));
+        if (stick) works[1]();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        for (int n = 0; n < 3; ++n) s.c->tick();
+        QCOMPARE(works.size(), size_t(stick ? 2 : 1));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QVERIFY(s.exits.empty());
+    }
+    /// Ruling 731: without a network a try that fails counts for the day, at the start and by the switch alike: never one try a minute.
+    /// Red if checkIfDue() looked at the last check that worked, or if check() noted the time only at its end.
+    void aFailedCheckIsNotTriedEveryMinute_data() {
+        QTest::addColumn<bool>("onAtTheStart");
+        QTest::newRow("at the start") << true;
+        QTest::newRow("by the switch") << false;
+    }
+    void aFailedCheckIsNotTriedEveryMinute() {
+        QFETCH(bool, onAtTheStart);
+        QTemporaryDir root;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = onAtTheStart;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        for (s.uptime = 60000; s.uptime < UpdateController::kCheckEveryMs; s.uptime += 60000) {
+            s.c->tick();
+            if (s.uptime % 3600000 == 0) s.settle();
+        }
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        s.c->tick();   // a day after it
+        s.settle();
+        QCOMPARE(site.checks(), 2);
     }
     /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the
     /// reason changes. Once the clock is right the update goes.

@@ -116,8 +116,8 @@ public:
     void start();
     /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
     void tick();
-    /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716), and switched on it looks online once if
-    /// nothing has been checked since the start (ruling 729).
+    /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716), and a check that is due is made
+    /// now and not at the next minute (rulings 729, 731).
     void autoEnabledChanged();
 
     // settings::UpdateBackend
@@ -166,6 +166,7 @@ private:
     };
     void logCheck(const Outcome& out, bool byOperator) const;
     void check(bool byOperator);
+    void checkIfDue();
     void stageFile(const QString& mupPath, const QString& version, bool byOperator, const std::optional<QString>& confirmed = std::nullopt);
     Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
