@@ -51,8 +51,8 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
    - **Green is not enough: the start gates must have been measured (ruling 579).** Look for `START GATES: MEASURED, PASS` in the log of the `windows` job.
      The release reads the verdict that job uploaded (`start-gates-verdict`, checked by `tools/ci/check_start_gates.py`) and refuses when the run did not measure
      (a noisy runner), or when the verdict has expired or belongs to another commit, run or attempt.
-   - **How to make a fresh verdict:** re-run the whole `ci.yml` run of that commit, or its `windows` job alone, wait for the same line, and push the tag again. Re-running
-     only another failed job turns the run green but leaves the old verdict, and the release refuses it.
+   - **How to make a fresh verdict:** re-run the whole `ci.yml` run of that commit, or its `windows` job alone, wait for the same line, and then re-run the failed `release` run
+     (Actions > release > Re-run all jobs; the tag is already on GitHub, so pushing it again starts nothing). Re-running only another failed `ci.yml` job turns the run green but leaves the old verdict, and the release refuses it.
    - Tried on GitHub with a small workflow (`docs/rebuild/phase8/START-GATES-EXPERIMENT.md`): a failed run, a verdict of an earlier attempt, a whole re-run, one
      job re-run. **(not verified on GitHub: an expired verdict; a real release that reads a verdict of the real `windows` job.)**
 2a. **Reconcile the release's list with the commits (the gate, ruling 541; from 1.0.3 on).** Before the tag, list every row of
@@ -64,7 +64,7 @@ The `.mup` packages built by CI are **unsigned**: installed screens reject them.
    git tag -a v<version> -m "Mithnah v<version>"
    git push origin v<version>
    ```
-4. **Watch the `release` workflow.** In order, it checks the tag against `CMakeLists.txt`, the card, the region profile, the green `ci.yml`, the update key and
+4. **Watch the `release` workflow.** In order, it checks the tag against `CMakeLists.txt`, the card, the region profile, the green `ci.yml`, the measured start gates, the update key and
    feed variables; builds with Qt 5.15.2 and MinGW 8.1 (32-bit); runs the full ctest; checks that the release exe holds no acceptance switch and no test key;
    stages the tree; runs the Qt provenance check (W1) and the PE audit (W3); builds the installer with the pinned NSIS; builds the full package and the delta;
    writes `SHA256SUMS` and the release notes; creates (or refreshes) the **draft**. It also uploads the files as a workflow artifact.

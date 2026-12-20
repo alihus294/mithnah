@@ -34,7 +34,7 @@ LINE_RE = re.compile(r'^START GATES: MEASURED, PASS \(runner quiet, control cold
 MAX_BYTES = 64 * 1024
 ARTIFACT = 'start-gates-verdict'
 MEMBER = 'start-gates-verdict.json'
-ADVICE = ('Re-run the ci run for this SHA (the windows job), wait for START GATES: MEASURED, PASS in its log, and push the tag again. '
+ADVICE = ('Re-run the ci run for this SHA (the windows job), wait for START GATES: MEASURED, PASS in its log, and re-run the failed release run (Actions > release > Re-run all jobs; the tag is already on GitHub, pushing it again starts nothing). '
           'A run that is NOT MEASURED, over the limit on a noisy runner, or whose verdict has expired, does not release.')
 
 
