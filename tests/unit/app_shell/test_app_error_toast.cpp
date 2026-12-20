@@ -14,6 +14,7 @@
 #include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "shell/error_presenter.h"
+#include "storage/file_ops.h"
 #include "shell/strings_ar.h"
 #include "shell/toast_host.h"
 #include "text/arabic_digits.h"
@@ -160,6 +161,11 @@ private slots:
         }
         for (const QString& c : {QString(), contact}) {
             for (const errors::Entry& e : errors::allEntries()) {
+                if (e.code == storage::kErrTransient) {   // it mends itself: no support lines, in the toast as in the panels (one rule, ErrorPresenter::supportFooter)
+                    QVERIFY(ErrorPresenter::specFor(e.code, -1, c).footer.isEmpty());
+                    QVERIFY(!ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, c).contains(strings::supportCodeLabel()));
+                    continue;
+                }
                 const QStringList lines = ErrorPresenter::specFor(e.code, -1, c).footer.split(QLatin1Char('\n'));
                 QVERIFY2(lines[0].contains(strings::supportCodeLabel()), e.code.c_str());
                 if (c.isEmpty() && e.needsNoAction) {   // ruling 753: «call» does not stand under «nothing to do»
@@ -211,7 +217,9 @@ private slots:
             QCOMPARE(mend, e.title + QLatin1Char('\n') + e.hint);   // the hint is on the screen, whatever the entry, and nothing else
             QVERIFY2(!e.hint.isEmpty(), qPrintable(what));
             const QString call = ErrorPresenter::panelText(e.code, ErrorPresenter::Help::CallSupport, contact);
-            QCOMPARE(call, mend + QLatin1Char('\n') + ErrorPresenter::specFor(e.code, -1, contact).footer);   // the very footer the toast ends with
+            const QString footer = ErrorPresenter::specFor(e.code, -1, contact).footer;
+            QCOMPARE(footer.isEmpty(), e.code == storage::kErrTransient);   // the one entry that mends itself has none, in the toast as in the panel
+            QCOMPARE(call, footer.isEmpty() ? mend : mend + QLatin1Char('\n') + footer);   // the very footer the toast ends with
             QCOMPARE(ErrorPresenter::supportFooter(e.code, contact), ErrorPresenter::specFor(e.code, -1, contact).footer);
             QCOMPARE(ErrorPresenter::supportFooter(e.code, QString()), ErrorPresenter::specFor(e.code, -1, QString()).footer);
             QVERIFY2(call.contains(strings::supportCodeLabel()) && call.contains(strings::supportContactLine(contact)), qPrintable(what));

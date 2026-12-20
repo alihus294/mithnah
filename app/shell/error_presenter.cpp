@@ -31,6 +31,9 @@ QString ErrorPresenter::contactLine(const QString& supportContact, bool needsNoA
 }
 
 QString ErrorPresenter::supportFooter(const std::string& code, const QString& supportContact) {
+    // «The file is busy» mends itself within a minute: nobody is sent to the support for it, in a toast or a panel, and by the code, not by the words. The one place
+    // of the rule (reviewer, UX-D1).
+    if (code == storage::kErrTransient) return QString();
     const errors::ErrorInfo info = errors::describe(code);
     // The support number stays in Latin digits (the catalogue's rule) inside an LTR isolate so it reads as one number in RTL text.
     QString footer = strings::supportCodeLabel() + QStringLiteral(": ") + text::ltrIsolate(errors::supportNumberText(info.supportNumber));
@@ -43,8 +46,10 @@ QString ErrorPresenter::panelText(const std::string& code, Help help, const QStr
     const errors::ErrorInfo info = errors::describe(code);
     QString out = titleExtra.isEmpty() ? info.title : info.title + QStringLiteral(" — ") + titleExtra;
     if (!info.hint.isEmpty()) out += QLatin1Char('\n') + info.hint;
-    // «The file is busy» mends itself within a minute: nobody is sent to the support for it, whatever the place asked (reviewer, UX-D1), and by the code, not by the words
-    if (help == Help::CallSupport && code != storage::kErrTransient) out += QLatin1Char('\n') + supportFooter(code, supportContact);
+    if (help == Help::CallSupport) {
+        const QString footer = supportFooter(code, supportContact);   // empty for the one code that mends itself
+        if (!footer.isEmpty()) out += QLatin1Char('\n') + footer;
+    }
     return out;
 }
 
