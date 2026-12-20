@@ -1,4 +1,4 @@
-# Rulings 316–580 (after 1.0.0's first release run; phase 8)
+# Rulings 316–587 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1194,6 +1194,24 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
      - **Slot:** phase A's edits to `ci.yml` and `release.yml` go in right after `r103` merges and before the exit codes, so that every later launcher merge is judged by the new rule (ruling 576). The work in `tools/ci/coldstart.ps1` and its tests touches no lane's file and starts now.
      - **In 1.0.3, before its gate.** Gate lines: the SHA of record shows `START GATES: MEASURED, PASS`, the release check reads it, and `FINAL-TABLE` carries that line for every gate run.
      - **Until phase A is merged,** the same rule is applied by hand: the coordinator reads the control's cold median in the windows log; above 1000 ms the run is not measured and may be re-run, at or below it a failure comes to the director.
+
+### 2026-12-20 — the support number shown with its groups reversed
+
+581. **Q1: yes, now, as its own small piece, in 1.0.3 and holding it.** A line whose only purpose is to say whom to call must not show the number wrong. Branch off `rebuild`; builder (sonnet/high), reviewer (sonnet/high); as proposed: one helper in `app/text` used by both places, the same vector rows as the phone's helper, line 1 of the none-case (ruling 559), and a test on the visual order in Qt (glyph positions), since libfribidi is not the renderer.
+     - **Shown, not inferred:** one golden of the error toast with a number typed in three groups, at the three sizes. Until Qt has drawn it, "reversed on the wall" is a strong inference and the fix is unproven.
+     - **The sweep is wider than `feature.cpp:33` and goes first to the pairing code.** Every place that shows two or more digit groups separated by a space, a dash or a slash, on the wall and on the phone: the pairing code, dates, times, coordinates, versions, the support code. If the pairing code is shown in groups and reads reversed anywhere, that comes to the director at once: an operator would type a wrong code. Each hit is fixed with the same helper or closed with a rendered picture showing it is right.
+     - The rest of UX-D1 (the hints dropped on most error surfaces) stays where ruling 533 put it; its builder starts from this helper.
+582. **Q2: yes to both, after one fact.** A runner (haiku/medium) establishes which of the two wall lines and the phone line exist at v1.0.0 and v1.0.1 (the toast's contact came with UX-D3 in 1.0.2). Then `RESIDUAL-RISKS` names the releases truthfully, and the guide and the card say now: write the support number without spaces or dashes. That sentence stays true after the fix and can remain.
+583. **Q3: `l103-w` stays.** Ruling 572's fallback was for a return that put step 1 itself in doubt. One small commit on top, the same reviewer on the delta, full ci again: agreed.
+584. **Q4: yes, `lostAtRestart` says true whenever the confirmed time lives only in this run,** whatever the reason: perRun, or a time file the app may not write (a newer app's). Ruling 568 tied it to perRun because that was the only case then known; the question the update rule asks is the one the coordinator states. `core/time` stays its one owner, and the header says "the time shown would not survive a restart". Test: a confirmed time over a newer app's file holds back the automatic exits.
+585. **N2: no objection.** «اتصل بمن ثبّت جهاز الشاشة.» on the phone, as the glossary asks there; the card keeps its own words, where "the device" can only be the wall's PC. This amends ruling 559's line 1.
+586. **Noted:** the zone plan (ruling 562) is with the judge and its author recommends a fifth candidate; the verdict follows the judge's report. UX-D7 (B1) is committed and awaits its hand-back.
+587. **For the owner's question about the unified architecture, the facts as they stand (ruling 397's four conditions):**
+     - Rules written in one place, the checkable ones as ci checks: partly. In place: the include graph, the glossary lint (report-only until 1.0.4), the link-cycle check, `vectors.json` for the protocol, the keyed-release check. Coming in 1.0.3: the package rules with shared vectors, the exit-code and event tables, one owner for the time's trust and for the proposal timers.
+     - Every finding with a disposition: rounds 1 and 2 are ranked and assigned across 1.0.2-1.0.5; the 1.0.2 share is closed, and ruling 541's reconciliation now checks each release against its rows.
+     - A sweep that finds no new Major: round 3 has not run; it runs after the 1.0.3 fixes land (rulings 429, 444).
+     - A completeness critic signs: not yet; it is the last step, at 1.0.5 "coherence".
+     So the directive is not met yet and is not claimed; 1.0.3 carries the critical part of it, and the release that can claim it is 1.0.5.
 
 ---
 
