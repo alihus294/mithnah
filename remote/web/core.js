@@ -69,6 +69,71 @@
     return s;
   }
 
+  /**
+   * Length in UTF-16 code units: how the wall's config counts the announcement (core/config kMaxAnnouncement, QString::size) and what
+   * JavaScript's String.length is. The schema's maxLength counts code points, which is the weaker bound for text with emoji (ruling 442, X1).
+   */
+  function utf16Length(s) { return String(s).length; }
+
+  /** Cut to at most max UTF-16 units; a surrogate pair is kept whole or dropped, as core/config's truncated() does. */
+  function clipUtf16(s, max) {
+    s = String(s);
+    if (s.length <= max) return s;
+    var out = s.slice(0, max);
+    var last = out.charCodeAt(out.length - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) out = out.slice(0, -1);
+    return out;
+  }
+
+  /** The announcement bound of the wall, in UTF-16 units (core/config kMaxAnnouncement). */
+  var ANNOUNCEMENT_MAX_UNITS = 240;
+
+  /**
+   * UX-C11 (ruling 414 Q4b, 442): the error codes whose messageAr says to call support (remote/protocol/vectors.json `supportContact`; the C++ test
+   * proves the list against the server's messages). Today only `internal`.
+   */
+  var SUPPORT_CODES = ['internal'];
+  function pointsToSupport(code) { return SUPPORT_CODES.indexOf(code) >= 0; }
+
+  /** Line 1 of "nobody is written": the card's sentence (CARD-AR.md) in the phone page's word for the wall's PC, «جهاز الشاشة» (glossary G30: on a phone «الجهاز» can be taken for the phone itself) (ruling 559). */
+  var SUPPORT_NONE_LINE = 'اتصل بمن ثبّت جهاز الشاشة.';
+  /** Line 2, shown muted: why, and how to write one (G04's «الدعم»). */
+  var SUPPORT_NONE_DETAIL = 'لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم';
+
+  /**
+   * What follows a message that says to call support, from `dashboard.supportContact` (ruling 559; lines are separated by "\n"):
+   *   a contact written: the wall's D3 wording with the digits in Eastern Arabic inside an LTR isolate;
+   *   none written (the empty string): «اتصل بمن ثبّت جهاز الشاشة.» and, muted, the detail line;
+   *   not known (no dashboard yet, so before pairing is done: ruling 558, P2): only the first line, which is true whoever is registered and never
+   *   promises a contact the page cannot show.
+   */
+  /**
+   * A support contact as a person reads it (B1 of the review of step 1). The digits are Eastern Arabic (bidi class AN), and inside a left-to-right
+   * isolate the groups of one number still come out right to left: `055 123 4567` showed as `4567 123 055`. So each digit run is forced left to
+   * right: U+202D (LRO) before and U+202C (PDF) after, the whole text inside an LTR isolate (U+2066 ... U+2069) so nothing leaks into the line around it.
+   * A digit run is the digits with + ( ) - . / and the spaces between them; it starts with a digit (after any + or opening bracket) and ends with a
+   * digit or a closing bracket. A name before or after a number is not touched and keeps its own direction. remote/protocol/vectors.json
+   * supportContact.lines pins it; the wall has the same rule in C++ (README next to the vectors).
+   */
+  var DIGIT_RUN = /[+(]*[\u0660-\u0669](?:[\u0660-\u0669+()\-.\/ ]*[\u0660-\u0669)])?/g;
+  function supportContactText(contact) {
+    var s = toArabicDigits(contact).replace(DIGIT_RUN, function (run) { return '\u202D' + run + '\u202C'; });
+    return '\u2066' + s + '\u2069';
+  }
+
+  function supportLine(contact) {
+    if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
+    var c = contact.replace(/^\s+|\s+$/g, '');
+    if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
+    return 'للمساعدة اتصل بالدعم: ' + supportContactText(c);
+  }
+
+  /**
+   * A point the wall can keep: (0, 0) is never a mosque (core/config validLatLng), so the schema refuses a phone that proposes it
+   * (ruling 442, X2). Range checks stay with the caller.
+   */
+  function isProposablePoint(lat, lng) { return !(lat === 0 && lng === 0); }
+
   /** Letter or number present (the schema needs at least one; server decides the rest). */
   function hasLetterOrDigit(s) {
     return /[A-Za-z0-9ء-يٮ-ە٠-٩۰-۹]/.test(s);
@@ -551,6 +616,16 @@
     sanitizeWallText: sanitizeWallText,
     codePointLength: codePointLength,
     clipCodePoints: clipCodePoints,
+    utf16Length: utf16Length,
+    clipUtf16: clipUtf16,
+    ANNOUNCEMENT_MAX_UNITS: ANNOUNCEMENT_MAX_UNITS,
+    isProposablePoint: isProposablePoint,
+    pointsToSupport: pointsToSupport,
+    supportLine: supportLine,
+    supportContactText: supportContactText,
+    SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
+    SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
+    SUPPORT_CODES: SUPPORT_CODES,
     hasLetterOrDigit: hasLetterOrDigit,
     defaultDeviceName: defaultDeviceName,
     strictParse: strictParse,

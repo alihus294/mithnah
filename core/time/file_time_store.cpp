@@ -28,6 +28,7 @@ struct Parsed {
     std::optional<common::UtcMs> lastSeen;
     std::int64_t correctionMs = 0;
     bool unconfirmed = false;
+    bool perRun = false;
 };
 
 std::optional<Parsed> parse(const QByteArray& bytes, bool* newer) {
@@ -54,6 +55,9 @@ std::optional<Parsed> parse(const QByteArray& bytes, bool* newer) {
     p.correctionMs = *correction;
     const QJsonValue unconfirmed = o.value(QStringLiteral("unconfirmed"));
     p.unconfirmed = !unconfirmed.isUndefined() && unconfirmed != QJsonValue(false);  // anything odd asks the operator
+    const QJsonValue perRun = o.value(QStringLiteral("perRun"));
+    p.perRun = perRun == QJsonValue(true);
+    if (!p.perRun && !perRun.isUndefined() && perRun != QJsonValue(false)) p.unconfirmed = true;
     return p;
 }
 
@@ -105,9 +109,10 @@ common::Status FileTimeStore::load() {
             return {};
         }
         takeLastSeen(p->lastSeen);
-        unconfirmed_ = p->unconfirmed || (loadFailedBefore_ && p->correctionMs != correctionMs_);
-        correctionMs_ = p->correctionMs;
-        if (unconfirmed_ != p->unconfirmed) dirty_ = true;
+        const ReloadedCorrection c = correctionAfterReload(p->correctionMs, p->perRun);
+        unconfirmed_ = p->unconfirmed || c.unconfirmed || (loadFailedBefore_ && c.ms != correctionMs_);
+        correctionMs_ = c.ms;
+        if (unconfirmed_ != p->unconfirmed || p->perRun) dirty_ = true;
         return {};
     }
 
@@ -129,7 +134,7 @@ common::Status FileTimeStore::load() {
     if (r.ok()) {
         if (const std::optional<Parsed> p = parse(r.value().bytes, &newer)) {
             takeLastSeen(p->lastSeen);
-            correctionMs_ = stale ? 0 : p->correctionMs;
+            correctionMs_ = stale ? 0 : correctionAfterReload(p->correctionMs, p->perRun).ms;   // the question is asked already
         } else if (!mainUnreadable) {
             readOnly_ = true;  // a newer app's last-good: writeDurable refuses to go past it
         }
@@ -159,6 +164,7 @@ common::Status FileTimeStore::write() {
     o.insert(QStringLiteral("lastSeenUtcMs"), lastSeen_ ? QJsonValue(static_cast<double>(lastSeen_->ms)) : QJsonValue(QJsonValue::Null));
     o.insert(QStringLiteral("correctionMs"), static_cast<double>(correctionMs_));
     if (unconfirmed_) o.insert(QStringLiteral("unconfirmed"), true);
+    if (perRun_) o.insert(QStringLiteral("perRun"), true);
     storage::PauseBudget budget{kMaxPauseMs};
     QString issue;
     QString markIssue;
@@ -180,14 +186,23 @@ common::Status FileTimeStore::flush() {
 }
 
 common::Status FileTimeStore::setLastSeen(common::UtcMs t) {
-    const bool back = lastSeen_ && t < *lastSeen_;
     if (lastSeen_ && t == *lastSeen_) return {};
+    const std::optional<common::UtcMs> before = lastSeen_;
     lastSeen_ = t;
     dirty_ = true;
-    return back ? write() : common::Status();
+    if (!before || t > *before) return {};
+    const common::Status s = write();
+    if (s.ok()) return s;
+    if (s.error().code == storage::kErrReadOnly) {  // a newer app's file: the operator's answer holds for this run, as in confirmTime()
+        heldInMemory_ = true;
+        return {};
+    }
+    // Nothing was confirmed: the question has to stay. (write() may have loaded the file first and taken its later stamp: that one stays.)
+    if (lastSeen_ == t) lastSeen_ = before;
+    return s;
 }
 
-common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen) {
+common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen, bool perRun) {
     if (loadPending_) {
         // before taking `ms`: a late load would overwrite it
         if (const common::Status s = load(); !s.ok() && !onlyLastGoodUnread_) return s;
@@ -195,30 +210,37 @@ common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<com
     const std::int64_t correctionBefore = correctionMs_;
     const std::optional<common::UtcMs> seenBefore = lastSeen_;
     const bool unconfirmedBefore = unconfirmed_;
+    const bool perRunBefore = perRun_;
     const bool pendingBefore = loadPending_;
     loadPending_ = false;  // `ms` takes the place of whatever an unreadable last-good holds
     unconfirmed_ = false;
     correctionMs_ = ms;
+    perRun_ = perRun;
     if (seen) lastSeen_ = seen;
     const common::Status s = write();
     if (!s.ok()) {
         correctionMs_ = correctionBefore;
         lastSeen_ = seenBefore;
         unconfirmed_ = unconfirmedBefore;
+        perRun_ = perRunBefore;
         loadPending_ = pendingBefore;
+    } else {
+        heldInMemory_ = false;
     }
     return s;
 }
 
-common::Status FileTimeStore::setCorrectionMs(std::int64_t ms) { return commitConfirmed(ms, std::nullopt); }
+common::Status FileTimeStore::setCorrectionMs(std::int64_t ms) { return commitConfirmed(ms, std::nullopt, false); }
 
-common::Status FileTimeStore::confirmTime(std::int64_t correctionMs, common::UtcMs now) {
-    const common::Status s = commitConfirmed(correctionMs, now);
+common::Status FileTimeStore::confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) {
+    const common::Status s = commitConfirmed(correctionMs, now, perRun);
     if (s.ok() || s.error().code != storage::kErrReadOnly) return s;
     // A newer app's file: nothing can be saved, and nothing will be read later that could differ. The answer holds for this run.
     readOnly_ = true;
     loadPending_ = false;
     correctionMs_ = correctionMs;
+    perRun_ = perRun;
+    heldInMemory_ = true;
     lastSeen_ = now;
     unconfirmed_ = false;
     return {};

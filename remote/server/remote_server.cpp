@@ -1,7 +1,6 @@
 #include "remote/server/remote_server.h"
 
 #include <QCryptographicHash>
-#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QMap>
@@ -10,6 +9,7 @@
 #include <limits>
 #include <memory>
 
+#include "common/clock.h"
 #include "remote/server/wire.h"
 
 Q_LOGGING_CATEGORY(lcRemote, "mithnah.remote")
@@ -18,10 +18,10 @@ namespace mithnah::remote {
 
 namespace {
 
+/// The monotonic clock of common::Clock, the one core/time runs a proposal's timers on (ruling 554): one zero for both, never the OS clock, which is
+/// the thing a phone's proposal corrects.
 std::function<qint64()> steadyClock() {
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-    return [timer] { return timer->elapsed(); };
+    return [] { return static_cast<qint64>(common::systemClock().monotonicMs()); };
 }
 
 RemoteOptions withDefaults(RemoteOptions o) {
@@ -55,7 +55,15 @@ RemoteServer::RemoteServer(const RemoteDeps& deps, RemoteOptions options, QObjec
     pairingTimer_.setSingleShot(true);
     connect(&pairingTimer_, &QTimer::timeout, this, &RemoteServer::runPairingTick);
     timeProposalTimer_.setSingleShot(true);
-    connect(&timeProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireTimeProposal);
+    // Precise: on Windows Qt 5.15 rounds a coarse interval of 20 s or more to whole seconds, so the one-shot could fire at exactly 60 000 ms, inside the
+    // inclusive minute (ruling 564). And the slot asks the age, as tick() does: a timer that fires early re-arms for what is left, it never expires early.
+    timeProposalTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&timeProposalTimer_, &QTimer::timeout, this, [this] {
+        if (!pendingTime_) return;
+        const qint64 age = now() - pendingTime_->receivedMs;
+        if (age > options_.limits.timeConfirmMs) expireTimeProposal();
+        else timeProposalTimer_.start(static_cast<int>(options_.limits.timeConfirmMs - age + 1));
+    });
     locationProposalTimer_.setSingleShot(true);
     connect(&locationProposalTimer_, &QTimer::timeout, this, &RemoteServer::expireLocationProposal);
     // Direct connections: the push bookkeeping and above all the revocation must happen in the same event-loop turn as the change.
@@ -771,6 +779,7 @@ std::optional<TimeProposalView> RemoteServer::timeProposal() const {
     v.deviceName = pendingTime_->deviceName;
     v.proposedUtc = common::plusMs(pendingTime_->phoneUtc, age);
     v.offsetMs = pendingTime_->offsetMs;
+    v.ackOnly = pendingTime_->ackOnly;
     v.expiresInMs = qMax<qint64>(0, options_.limits.timeConfirmMs - age);
     return v;
 }
@@ -793,7 +802,10 @@ common::Status RemoteServer::confirmTimeProposal(quint64 id) {
         if (applied.error().code == "time.proposal_expired") endTimeProposal();
         return applied;
     }
-    qCInfo(lcRemote).noquote().nospace() << "event=time.confirmed device=" << (pendingTime_ ? pendingTime_->deviceId : QString())
+    // An ackOnly proposal moved nothing (the operator said the time shown is right), so it is not `time.confirmed`: the log must never say the clock was
+    // set by a phone when it was not (ruling 545). Both change the dashboard (the warning ends), hence the same fingerprint step.
+    const bool ackOnly = pendingTime_ && pendingTime_->ackOnly;
+    qCInfo(lcRemote).noquote().nospace() << (ackOnly ? "event=time.acknowledged device=" : "event=time.confirmed device=") << (pendingTime_ ? pendingTime_->deviceId : QString())
                                          << " offset_ms=" << (pendingTime_ ? pendingTime_->offsetMs : 0);
     ++clockChanges_;
     endTimeProposal();
@@ -881,7 +893,7 @@ void RemoteServer::failLocationProposal(quint64 id) {
 
 void RemoteServer::tick() {
     runPairingTick();
-    if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // inclusive: the same rule as core/time (ruling 564)
     if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
 }
 

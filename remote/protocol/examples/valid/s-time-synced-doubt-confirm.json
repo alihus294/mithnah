@@ -1,0 +1,14 @@
+{
+  "description": "The wall's time is in doubt: a phone time that agrees within 2 minutes still asks at the wall (the panel asks whether the time shown is right), so wall_confirm with a small offset is valid (ruling 544).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "time.synced",
+    "id": "s-time-synced",
+    "re": "c-time-sync",
+    "payload": {
+      "offsetMs": 90000,
+      "outcome": "wall_confirm"
+    }
+  }
+}

@@ -120,6 +120,7 @@ inline constexpr char kLogoTooBig[] = "settings.logo_too_big";
 inline constexpr char kClockUnavailable[] = "settings.clock_unavailable";
 inline constexpr char kImportNoTables[] = "settings.import_no_tables";
 inline constexpr char kImportMarker[] = "settings.import_marker";   ///< the restore marker could not be written: nothing was changed (ruling 110)
+inline constexpr char kClockBeforeBuild[] = "time.clock_before_build";      ///< core/time: the time shown is before the build, «نعم» is refused
 }  // namespace codes
 
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.

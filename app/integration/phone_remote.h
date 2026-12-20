@@ -113,6 +113,7 @@ public:
     /// `source` may give null (no zone rules): the plain clock then.
     WallClock(const common::Clock& os, std::function<time::TimeSource*()> source) : os_(os), source_(std::move(source)) {}
     common::ClockReading read() const override;
+    std::int64_t monotonicMs() const override { return os_.monotonicMs(); }
 
 private:
     const common::Clock& os_;

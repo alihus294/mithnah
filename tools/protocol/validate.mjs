@@ -27,6 +27,9 @@
 //      after a letter, gets the verdict the table gives; and, when this Node has the table's Unicode version, the table equals
 //      a fresh build from Node's Unicode database.
 //
+//  10. Shared vectors (ruling 404): remote/protocol/vectors.json, the example data that the C++ validator and server, the phone page's core.js
+//      and the mock wall are also held to. Here: each vector's frame gets the verdict the file records for the schema alone (`schemaAccepts`).
+//
 // Options: --root <dir> (repo root, default ../..), used by the self-test mutations.
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -370,6 +373,32 @@ if (errs) {
     } else {
       out(`wall text: this Node has Unicode ${process.versions.unicode}, the table ${table.unicodeVersion}: fresh-build comparison skipped (the committed table is the rule)`);
     }
+  }
+}
+
+// ---------- 10. shared vectors ----------
+{
+  const VECTORS_PATH = join(PROTO, 'vectors.json');
+  let vectors = null;
+  try { vectors = readJson(VECTORS_PATH); } catch (e) { fail(`vectors.json: ${e.message}`); }
+  if (vectors) {
+    if (vectors.schema !== 'mithnah-protocol-vectors/1') fail('vectors.json: schema must be "mithnah-protocol-vectors/1"');
+    const frame = (type, payload) => ({ v: 1, type, id: 'vec-1', payload });
+    const expand = (parts) => parts.map(([s, n]) => s.repeat(n)).join('');
+    let n = 0;
+    for (const v of (vectors.announcement && vectors.announcement.vectors) || []) {
+      const ok = validators.client(frame('announcement.set', { text: expand(v.parts) }));
+      if (ok !== v.schemaAccepts) fail(`vectors.json announcement "${v.name}": the schema says ${ok}, the file says ${v.schemaAccepts}`);
+      n++;
+    }
+    for (const v of (vectors.coordinates && vectors.coordinates.vectors) || []) {
+      const ok = validators.client(frame('location.setCoords', { lat: v.lat, lng: v.lng, source: 'manual' }));
+      if (ok !== v.schemaAccepts) fail(`vectors.json coordinates "${v.name}": the schema says ${ok}, the file says ${v.schemaAccepts}`);
+      if (!ok && v.field && !validators.client.errors.some((e) => e.instancePath === `/payload/${v.field}`)) fail(`vectors.json coordinates "${v.name}": no schema error at /payload/${v.field}`);
+      n++;
+    }
+    if (!n) fail('vectors.json: no vectors');
+    out(`vectors: ${n} vector(s) of remote/protocol/vectors.json agree with the schema`);
   }
 }
 

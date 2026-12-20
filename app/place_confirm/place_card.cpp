@@ -2,6 +2,7 @@
 
 #include <QPainter>
 
+#include "config/day.h"
 #include "config/region_profile.h"
 #include "place_confirm/strings_ar.h"
 #include "prayer/prayer_service.h"
@@ -52,19 +53,10 @@ Card buildCard(const PointInput& point, const Sources& sources, const config::Co
     if (method == "Auto" && !sources.regions) return card;
     auto zone = time::loadZone(tzDir, zoneId);
     if (!zone.ok()) return card;
-    prayer::DayRequest r;
+    prayer::DayRequest r = config::prayerRequestFor(c, zone.value().wallAt(now).date);   // the wall's own, for the point on the card
     r.latitude = point.lat;
     r.longitude = point.lng;
-    r.date = zone.value().wallAt(now).date;
     r.method = method;
-    r.madhab = c.madhab == QLatin1String("Hanafi") ? prayer::adhan::Madhab::Hanafi : prayer::adhan::Madhab::Shafi;
-    r.adjustments.fajr = c.adjustmentsMinutes[0];
-    r.adjustments.sunrise = c.adjustmentsMinutes[1];
-    r.adjustments.dhuhr = c.adjustmentsMinutes[2];
-    r.adjustments.asr = c.adjustmentsMinutes[3];
-    r.adjustments.maghrib = c.adjustmentsMinutes[4];
-    r.adjustments.isha = c.adjustmentsMinutes[5];
-    r.maghribDelayMinutes = c.maghribDelayMinutes;
     static const prayer::RegionTable noRegions;
     const auto day = prayer::calculateDay(r, sources.regions ? *sources.regions : noRegions);
     if (!day.ok()) return card;   // no times at this latitude: the card simply has no times row

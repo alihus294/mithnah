@@ -1,0 +1,20 @@
+{
+  "description": "The point (0, 0) is never a mosque: the wall refuses to keep it, so a phone may not propose it (ruling 442, X2).",
+  "direction": "client",
+  "message": {
+    "v": 1,
+    "type": "location.setCoords",
+    "id": "c-location-setCoords",
+    "payload": {
+      "lat": 0,
+      "lng": 0,
+      "source": "manual"
+    }
+  },
+  "expect": [
+    {
+      "keyword": "not",
+      "instancePath": "/payload/lng"
+    }
+  ]
+}
