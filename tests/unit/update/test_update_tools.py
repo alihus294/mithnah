@@ -22,6 +22,7 @@ TOOLS = os.path.join(ROOT, "tools", "update")
 sys.path.insert(0, TOOLS)
 import ed25519  # noqa: E402
 import mup  # noqa: E402
+import sign  # noqa: E402,F401  (test_signing_that_cannot_finish)
 
 FAILS = []
 
@@ -501,6 +502,48 @@ def test_build_signs_through_the_gate(tmp):
         mup.manifest_violation = real_v
 
 
+def test_signing_that_cannot_finish(tmp):
+    """The last step of signing is a replace of the package. When it fails (a virus scanner, an open handle, a full disk) the `.signing` file is removed, the
+    package is as it was and the message is plain: no traceback, nothing left next to the package."""
+    import io
+    import contextlib
+    import sign
+    key = os.path.join(TOOLS, "test-keys", "test-key-a.key")
+    app = os.path.join(tmp, "cant-app")
+    write(os.path.join(app, "a.txt"), b"a")
+    pkg = os.path.join(tmp, "cant", "x.mup")
+    os.makedirs(os.path.dirname(pkg))
+    rc, _ = run(os.path.join(TOOLS, "mkupdate.py"), "full", "--app-dir", app, "--version", "1.0.0", "--out", pkg)
+    with open(pkg, "rb") as f:
+        before = f.read()
+    real = os.replace
+    for what, fails in (("the final replace", lambda src, dst: dst == pkg), ("the replace inside write_zip", lambda src, dst: src.endswith(".signing.tmp"))):
+        def broken(src, dst, _fails=fails):
+            if _fails(src, dst):
+                raise PermissionError(13, "Permission denied")
+            return real(src, dst)
+
+        out = io.StringIO()
+        os.replace = broken
+        try:
+            with contextlib.redirect_stdout(out):
+                code = sign.main(["--key", key, "--mup", pkg])
+        finally:
+            os.replace = real
+        with open(pkg, "rb") as f:
+            same = f.read() == before
+        text = out.getvalue()
+        check(code == 1 and text.startswith("INVALID: cannot write the signed package: Permission denied") and text.rstrip().endswith("was not signed"),
+              "sign.py, %s refused: INVALID, plain message, exit 1 (%s)" % (what, ascii(text.strip())))
+        check(same and sorted(os.listdir(os.path.dirname(pkg))) == ["x.mup"], "sign.py, %s refused: the package is as it was and nothing is left next to it %a" % (what, os.listdir(os.path.dirname(pkg))))
+    try:
+        mup.set_signature(pkg, mup.read_seed(key))
+        signed = True
+    except ValueError:
+        signed = False
+    check(signed and os.listdir(os.path.dirname(pkg)) == ["x.mup"], "and once the replace works the package is signed")
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
@@ -685,6 +728,7 @@ def main():
         test_manifest_header(tmp)
         test_unreadable_packages(tmp)
         test_build_signs_through_the_gate(tmp)
+        test_signing_that_cannot_finish(tmp)
         test_round_trip(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

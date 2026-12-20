@@ -308,6 +308,15 @@ class SigningNotes(unittest.TestCase):
             self.assertLess(max(cmds.index(v) for v in verifying), feed)
             self.assertEqual(len([l for l in cmds if "--verify" in l and "--mup" in l]), len(packages))
 
+    def test_a_sentence_under_the_block_says_to_stop_at_an_invalid_line(self):
+        for prev in ("1.0.2", ""):
+            notes = self.notes(prev)
+            under = notes.split("```")[2]                       # what follows the block of commands
+            first = [l for l in under.split("\n") if l.strip()][0]
+            self.assertIn("`INVALID`", first)
+            self.assertRegex(first, r"stop at that line")
+            self.assertIn("run nothing after it and publish nothing", first)
+
     def test_the_two_documents_say_the_same(self):
         for rel, key in (("docs/RELEASE.md", "key-a.pub"), ("docs/KEYS-PROCEDURE.md", "key-a.pub"), ("tools/update/README.md", "prod.pub")):  # OWNER-HANDOVER has it in Arabic
             with open(os.path.join(REPO, *rel.split("/")), encoding="utf-8") as f:

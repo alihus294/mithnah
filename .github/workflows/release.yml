@@ -416,6 +416,8 @@ jobs:
             echo "sha256sum Mithnah-* > SHA256SUMS"
             echo '```'
             echo
+            echo "If a line of this block prints \`INVALID\` or fails, stop at that line: run nothing after it and publish nothing (a block pasted whole would go on)."
+            echo
             echo "Run the \`sha256sum Mithnah-* > SHA256SUMS\` line in a folder that holds EVERY Mithnah-* asset of this draft (the setup exe, the signed .mup files and the card), so SHA256SUMS lists them all."
             echo
             echo "Then replace the .mup assets and SHA256SUMS of this draft with the signed ones, ATTACH latest.json and latest.json.sig (the two files a device fetches at"

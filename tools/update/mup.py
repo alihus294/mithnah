@@ -438,15 +438,26 @@ def set_signature(mup_path, seed):
     rest = [(n, d) for n, d in entries if n != MANIFEST_ENTRY]
     # The signed package is looked at too (it has one entry and a few bytes more than the unsigned one: the limits L4 and L5) before it replaces the file.
     staged = mup_path + ".signing"
-    write_zip(staged, [(MANIFEST_ENTRY, manifest[0]), (SIGNATURE_ENTRY, sig)] + rest)
     try:
-        why = package_violation(staged)
-    except PackageError as e:
-        why = str(e)
+        write_zip(staged, [(MANIFEST_ENTRY, manifest[0]), (SIGNATURE_ENTRY, sig)] + rest)
+        try:
+            why = package_violation(staged)
+        except PackageError as e:
+            why = str(e)
+        if not why:
+            os.replace(staged, mup_path)  # the last step: on Windows a virus scanner or an open handle can refuse it
+    except OSError as e:
+        why = "cannot write the signed package: %s" % (e.strerror or e)
+    finally:
+        for left in (staged, staged + ".tmp"):  # whatever the way out, no half-made file stays next to the package
+            try:
+                os.remove(left)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                why = why or "cannot remove %s: %s" % (left, e.strerror or e)
     if why:
-        os.remove(staged)
         raise ValueError(why)
-    os.replace(staged, mup_path)
     return sig
 
 
