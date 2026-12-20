@@ -148,14 +148,16 @@ private slots:
     }
 
     /// Rulings 631, 651: the wrong-PIN hint names no one, and the contact line follows EVERY hint: with a contact written the line with the number,
-    /// whatever the hint says; with none, «اتصل بمن ثبّت الجهاز.». A hint that itself says «تواصل مع الدعم» (content.pack_io, storage.corrupt, ...)
-    /// still gets the line, because it is the line that carries the number.
+    /// whatever the hint says; with none, «اتصل بمن ثبّت الجهاز.». Ruling 838: no hint says «تواصل مع الدعم» itself any more (content.pack_io, storage.corrupt, ...
+    /// end where the advice ends); the line that follows is the one place that names whom to call and carries the number. update.wrong_base still names the
+    /// support, as the one who gives the new file.
     void theContactLineFollowsEveryHint() {
         QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
         const QString contact = QStringLiteral("0770 123 4567");
         for (const QString& code : {QStringLiteral("content.pack_io"), QStringLiteral("storage.corrupt"), QStringLiteral("update.wrong_base")}) {
             const std::string c = code.toStdString();
-            QVERIFY2(errors::describe(c).hint.contains(QStringLiteral("الدعم")), c.c_str());   // the hint does name the support
+            QVERIFY2(errors::describe(c).hint.contains(QStringLiteral("الدعم")) == (c == "update.wrong_base"), c.c_str());   // only the one that asks for a file
+            QVERIFY2(!errors::describe(c).hint.contains(QStringLiteral("تواصل")), c.c_str());
             QVERIFY2(ErrorPresenter::specFor(c, -1, contact).footer.contains(strings::supportContactLine(contact)), c.c_str());   // the number is on screen
             QVERIFY2(ErrorPresenter::specFor(c, -1, QString()).footer.contains(strings::supportContactAskInstaller()), c.c_str());   // none: the installer's line
         }

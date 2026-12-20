@@ -237,7 +237,7 @@ private slots:
         QVERIFY2(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))), qPrintable(toasts.current()->footer));
         QVERIFY(!toasts.current()->footer.contains(strings::supportContactAskInstaller()));
         toasts.dismissCurrent();
-        // a hint that already says «تواصل مع الدعم» still gets the line: it carries the number (ruling 651)
+        // the hint ends where the advice ends (ruling 838); the line that follows names whom to call and carries the number (ruling 651)
         f.win().errors()->show(std::string("storage.corrupt"), f.rt->config().config().supportContact);
         QVERIFY(toasts.isShowing());
         QVERIFY(toasts.current()->footer.contains(strings::supportContactLine(QStringLiteral("0770123456"))));

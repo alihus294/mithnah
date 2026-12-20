@@ -12,7 +12,7 @@ namespace mithnah::settings {
 
 enum class Str {
     // window
-    Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabTime, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, Retry, ChooseHere,
+    Title, Subtitle, TabBasics, TabPrayer, TabLocation, TabTime, TabAdvanced, Close, Cancel, Save, Back, Next, Yes, ChooseHere,
     // gate
     GateTitle, GateText, GateHint, GateOpen, GateUnavailable,
     // the card of the forgotten PIN (UX-D10)

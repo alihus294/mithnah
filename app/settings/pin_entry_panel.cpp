@@ -209,7 +209,7 @@ void PinEntryPanel::paintEvent(QPaintEvent*) {
         const double design = shell::oneLineDesign(label, theme::type::kBody, 24, l.help.width() - 2 * look.px(8), [&look](double d) { return look.textPx(d); });
         kit::drawButton(&p, look, l.help.translated(o), label, kit::ButtonKind::Normal, helpSelected_, true, design);
     }
-    kit::drawButton(&p, look, l.primary.translated(o), mode_ == Mode::Unavailable ? str(Str::Retry) : primary_, kit::ButtonKind::Primary, ready);
+    kit::drawButton(&p, look, l.primary.translated(o), mode_ == Mode::Unavailable ? shell::strings::tryAgain() : primary_, kit::ButtonKind::Primary, ready);
 }
 
 void PinEntryPanel::mousePressEvent(QMouseEvent* e) {

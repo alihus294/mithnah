@@ -21,7 +21,8 @@ std::vector<Entry> buildEntries() {
     };
 
     // Shared hints.
-    const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.");
+    // Ruling 838: a hint drawn in the full form does not say «contact the support» itself: the support code and the contact line follow on the same panel.
+    const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق.");
     // UX-D11, ruling 812: only a damaged or missing file of the APP (its shipped data: time zones, calendar table, regions, events, content pack) takes this hint; the
     // surface adds the support code and the contact line. The installer leaves %APPDATA%\Mithnah alone (tools/ci/installer_lifecycle.ps1: "user data untouched").
     const QString reinstall = QStringLiteral("ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.");
@@ -33,17 +34,17 @@ std::vector<Entry> buildEntries() {
     add("storage.no_space", 1003, QStringLiteral("مساحة القرص ممتلئة"),
         QStringLiteral("احذف ملفات قديمة من الجهاز ثم حاول مرة أخرى. إعداداتك المحفوظة لم تتغيّر."));
     add("storage.io", 1004, QStringLiteral("تعذّر قراءة الملف أو كتابته"),
-        QStringLiteral("أعد تشغيل الجهاز. لو تكرّرت المشكلة، قد يكون القرص به عطل: تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("أعد تشغيل الجهاز. لو تكرّرت المشكلة، قد يكون القرص به عطل."));
     add("storage.corrupt", 1005, QStringLiteral("ملف محفوظ تالف ولا توجد نسخة سليمة منه"),
-        QStringLiteral("الملف التالف لم يُحذف، ونسخته محفوظة في نفس المجلد. تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("الملف التالف لم يُحذف، ونسخته محفوظة في نفس المجلد."));
     add("storage.read_only", 1006, QStringLiteral("هذا الملف كتبه إصدار أحدث من التطبيق"),
         QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
     add("storage.invalid_payload", 1007, QStringLiteral("تعذّر الحفظ لأن البيانات غير صالحة"),
-        QStringLiteral("إعداداتك كما هي. حاول مرة أخرى، ولو تكرّر تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("إعداداتك كما هي. حاول مرة أخرى."));
     add("storage.last_good_stale", 1009, QStringLiteral("النسخة الاحتياطية الثانية من الإعدادات قديمة"),
-        QStringLiteral("إعداداتك الحالية محفوظة. أعد تشغيل الجهاز، ولو بقيت الرسالة تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("إعداداتك الحالية محفوظة. أعد تشغيل الجهاز."));
     add("store.write_failed", 1008, QStringLiteral("تعذّر حفظ التعديل"),
-        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم."));
+        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق."));
 
     // ---- 2xxx time, zones (core/time) ----
     add("time.no_pending_proposal", 2001, QStringLiteral("لا يوجد تصحيح للوقت بانتظار التأكيد"),
@@ -90,7 +91,7 @@ std::vector<Entry> buildEntries() {
     add("hijri.correction_out_of_range", 3005, QStringLiteral("شهر تصحيح التقويم الهجري خارج المدى المدعوم"),
         QStringLiteral("اختر شهراً قريباً من التاريخ الحالي."));
     add("hijri.correction_conflict", 3006, QStringLiteral("لا يمكن تطبيق تصحيح التقويم الهجري هذا"),
-        QStringLiteral("ألغِ التصحيح وحاول مرة أخرى. لو تكرّر تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("ألغِ التصحيح وحاول مرة أخرى."));
     add("hijri.table_corrupt", 3010, QStringLiteral("جدول التقويم الهجري تالف"), reinstall);
     add("hijri.shipped_out_of_range", 3011, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
     add("hijri.shipped_duplicate", 3012, QStringLiteral("بيانات تصحيح التقويم المرفقة مع التطبيق غير صالحة"), reinstall);
@@ -105,11 +106,11 @@ std::vector<Entry> buildEntries() {
     add("prayer.bad_date", 4003, QStringLiteral("التاريخ خارج المدى الذي تُحسب له المواقيت"),
         QStringLiteral("تأكّد من تاريخ الجهاز وصحته."));
     add("prayer.polar_latitude", 4004, QStringLiteral("مواقيت الصلاة غير متاحة عند هذا الموقع بالطريقة المختارة"),
-        QStringLiteral("اختر طريقة حساب مناسبة للمناطق الشمالية من الإعدادات، أو تواصل مع الدعم."));
+        QStringLiteral("اختر طريقة حساب مناسبة للمناطق الشمالية من الإعدادات."));
     add("prayer.invalid_result", 4005, QStringLiteral("تعذّر حساب مواقيت الصلاة لهذا اليوم"),
         QStringLiteral("قد يكون الموقع في منطقة تغيب فيها علامات الفجر أو العشاء. اختر طريقة حساب مناسبة من الإعدادات."));
     add("prayer.out_of_order", 4006, QStringLiteral("مواقيت الصلاة غير متاحة لهذا اليوم في هذا الموقع"),
-        QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات، أو تواصل مع الدعم."));
+        QStringLiteral("اختر طريقة حساب مناسبة لموقعك من الإعدادات."));
     // ---- 42xx a pasted position (core/geo, phase 7 ruling 192): said plainly so the helper knows what to copy instead ----
     add("geo.empty", 4201, QStringLiteral("لم يُلصق شيء"),
         QStringLiteral("في تطبيق الخرائط بالجوال اضغط مطوّلاً على موقع المسجد، وانسخ الإحداثيات، ثم ألصقها هنا."));
@@ -147,7 +148,7 @@ std::vector<Entry> buildEntries() {
     add("config.read_only", 6002, QStringLiteral("ملف الإعدادات كتبه إصدار أحدث من التطبيق"),
         QStringLiteral("لن تُحفظ تغييرات حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
     add("config.unavailable", 6003, QStringLiteral("تعذّرت قراءة ملف الإعدادات"),
-        QStringLiteral("لن تُحفظ تغييرات الآن حتى لا تضيع إعداداتك. أعد تشغيل التطبيق، ولو تكرّرت المشكلة تواصل مع الدعم."));
+        QStringLiteral("لن تُحفظ تغييرات الآن حتى لا تضيع إعداداتك. أعد تشغيل التطبيق."));
     add("config.not_loaded", 6004, QStringLiteral("الإعدادات لم تُحمَّل بعد"), contactSupport);
     add("config.wrong_thread", 6005, QStringLiteral("تعذّر تغيير الإعدادات"), contactSupport);
     add("config.nothing_to_undo", 6006, QStringLiteral("لا يوجد تغيير للتراجع عنه"),
@@ -155,7 +156,7 @@ std::vector<Entry> buildEntries() {
     add("config.save_failed", 6007, QStringLiteral("تعذّر حفظ الإعدادات"),
         QStringLiteral("إعداداتك كما هي. تأكّد من وجود مساحة على القرص وحاول مرة أخرى."));
     add("config.migration_failed", 6008, QStringLiteral("تعذّر تحديث ملف الإعدادات إلى الصيغة الجديدة"),
-        QStringLiteral("ملفك القديم محفوظ ولم يُحذف. تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("ملفك القديم محفوظ ولم يُحذف."));
 
     // ---- 7xxx security (core/security, core/session, work order 3B) ----
     add("security.pin_format", 7001, QStringLiteral("الرقم السري غير صالح"),
@@ -166,7 +167,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("انتظر بضع دقائق ثم حاول مرة أخرى."));
     add("security.pin_not_set", 7004, QStringLiteral("لا يوجد رقم سري لحذفه"), QStringLiteral("لم يُضبط رقم سري أصلاً."));
     add("security.unavailable", 7005, QStringLiteral("تعذّر التحقق من الرقم السري"),
-        QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق، ولو تكرّرت المشكلة تواصل مع الدعم."));
+        QStringLiteral("لحماية الإعدادات رُفض الطلب. أعد تشغيل التطبيق."));
     add("security.read_only", 7006, QStringLiteral("ملف الأمان كتبه إصدار أحدث من التطبيق"),
         QStringLiteral("لن يُعدَّل الملف حتى لا تضيع بياناتك. ثبّت أحدث إصدار من التطبيق."));
     add("security.storage", 7007, QStringLiteral("تعذّر حفظ التغيير"),
@@ -293,7 +294,7 @@ std::vector<Entry> buildEntries() {
 
     // ---- 91xx updates (core/update) ----
     add("update.open_failed", 9101, QStringLiteral("تعذّر فتح ملف التحديث"),
-        QStringLiteral("أخرج الفلاش ثم ركّبه من جديد. إن تكرّر ذلك فاتصل بالدعم."));
+        QStringLiteral("أخرج الفلاش ثم ركّبه من جديد."));
     add("update.not_a_package", 9102, QStringLiteral("ملف التحديث تالف أو ناقص"),
         QStringLiteral("اطلب من الدعم ملف تحديث جديداً على الفلاش. التطبيق يعمل كما هو."));
     add("update.too_large", 9103, QStringLiteral("ملف التحديث تالف أو ناقص"),
@@ -301,7 +302,7 @@ std::vector<Entry> buildEntries() {
     add("update.unsigned", 9104, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
         QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
     add("update.no_trusted_key", 9105, QStringLiteral("هذه النسخة لا تقبل التحديث"),
-        QStringLiteral("ثبّت نسخة رسمية من التطبيق، أو تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("ثبّت نسخة رسمية من التطبيق."));
     add("update.bad_signature", 9106, QStringLiteral("تعذّر التأكّد من مصدر ملف التحديث"),
         QStringLiteral("لم يُثبَّت شيء. خذ ملف التحديث من الدعم فقط. التطبيق يعمل كما هو."));
     add("update.bad_manifest", 9107, QStringLiteral("ملف التحديث تالف أو ناقص"),
@@ -348,7 +349,7 @@ std::vector<Entry> buildEntries() {
 
     // The message for a code nobody wrote an entry for. Looked up by the reserved code "unknown".
     add("unknown", 9000, QStringLiteral("حدث خطأ غير متوقّع"),
-        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق أو تواصل مع الدعم وأعطهم رمز الدعم."));
+        QStringLiteral("حاول مرة أخرى. لو تكرّر، أعد تشغيل التطبيق."));
 
     std::sort(t.begin(), t.end(), [](const Entry& a, const Entry& b) { return a.supportNumber < b.supportNumber; });
     return t;
