@@ -262,3 +262,31 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#toast')).toContainText('تم التحديث');
   });
 }
+
+// Phase 2, ruling 682: while the wall's time is Unset the tracker's `prayer` arrives as null (NONE) on every open, and noon and Friday are both offered by the wall. The page has no
+// prayer chooser of its own (the prayer is the wall's; the phone steps and sets the rakahs): it must show a null prayer without a name, without «undefined» or «null», keep the rakah
+// buttons working, and name the prayer when the wall sets noon or Friday. At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`tracker with no prayer chosen (an Unset wall): no name, nothing broken, a rakah choice reaches the wall; noon and Friday are named when set (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'ctrl');
+    await page.click('#tr-open');
+    await expect(page.locator('#tr-status')).toContainText('الركعة');
+    const shown = await page.locator('#tr-status').textContent();
+    expect(shown).not.toMatch(/undefined|null|NONE|none/);
+    expect(shown).not.toContain(' — ');                                       // no prayer name, so no dash with nothing after it
+    await expect(page.locator('#tr-status')).not.toBeEmpty();
+    await page.click('[data-rakahs="3"]');
+    await expect.poll(() => wall.mock.tracker.rakahs).toBe(3);                // the choice reaches the wall
+    await expect(page.locator('[data-rakahs="3"]')).toHaveAttribute('aria-pressed', 'true');
+    for (const [id, name] of [['dhuhr', 'الظهر'], ['jumuah', 'الجمعة']]) {
+      wall.mock.wallTracker((t) => { t.prayer = id; });
+      await expect(page.locator('#tr-status')).toContainText(name);
+    }
+    wall.mock.wallTracker((t) => { t.prayer = null; });                        // cleared again: the name goes
+    await expect(page.locator('#tr-status')).not.toContainText('الجمعة');
+    await expectNoSidewaysScroll(page);
+  });
+}
