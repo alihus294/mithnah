@@ -31,7 +31,10 @@ MainWindow::MainWindow(theme::ThemeController* theme, security::SecretsStore* se
     overlays_->registerFactory(QString::fromLatin1(ids::kQuit), [this](QWidget* parent) -> Overlay* {
         auto* quit = new QuitDialog(secrets_, theme_, [this] { quitNow(0); }, parent);
         quit->setHelpOffered(overlays_->hasFactory(QString::fromLatin1(ids::kPinHelp)));   // the settings module has the card (UX-D10)
-        connect(quit, &QuitDialog::helpRequested, this, [this] { overlays_->open(QString::fromLatin1(ids::kPinHelp)); });
+        connect(quit, &QuitDialog::helpRequested, this, [this] {
+            overlays_->forceClose(QString::fromLatin1(ids::kPinHelp));   // one left open beneath this dialog (Alt+F4 over it) belongs to another prompt
+            overlays_->open(QString::fromLatin1(ids::kPinHelp));
+        });
         return quit;
     });
     menu_->attach();

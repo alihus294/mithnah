@@ -45,7 +45,18 @@ namespace {
 /// A list of removable roots the test controls (empty until it "puts the stick in").
 struct Sticks {
     std::shared_ptr<QStringList> roots = std::make_shared<QStringList>();
-    std::function<QStringList()> fn() const { return [r = roots] { return *r; }; }
+    std::shared_ptr<int> looks = std::make_shared<int>(0);   ///< how often the app has asked which sticks are in
+    std::function<QStringList()> fn() const {
+        return [r = roots, n = looks] {
+            ++*n;
+            return *r;
+        };
+    }
+    /// The app has seen the sticks as they are now and has done what it does about it: the look after that one has begun.
+    void seen() const {
+        const int before = *looks;
+        QTRY_VERIFY(*looks >= before + 2);
+    }
 };
 
 UsbPrompt* prompt(App& a) { return qobject_cast<UsbPrompt*>(a.win().overlays()->top()); }
@@ -450,14 +461,14 @@ private slots:
         QTRY_VERIFY(prompt(a));
         QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
         QVERIFY2(turns >= 20, qPrintable(QString::number(turns)));
-        // the tries between the arrival and the question, one for each of the four times
-        const qint64 arrived = files.triesAt.value(0);
-        QVector<qint64> later;
-        for (const qint64 t : files.triesAt)
-            if (t - arrived >= 50) later << t - arrived;
-        QVERIFY(later.size() >= 4);
+        // The first refused read is the arrival's ("is there a PIN at all"), the second starts the wait, and the next four are its tries. Counted, not
+        // sorted by time: a slow machine can only make a try later, never earlier.
+        QVERIFY2(files.triesAt.size() >= 6, qPrintable(QString::number(files.triesAt.size())));
         const int due[] = {100, 300, 600, 1000};
-        for (int i = 0; i < 4; ++i) QVERIFY2(later[i] >= due[i] - 5, qPrintable(QStringLiteral("try %1 after %2 ms").arg(i + 1).arg(later[i])));
+        for (int i = 0; i < 4; ++i) {
+            const qint64 after = files.triesAt[i + 2] - files.triesAt[1];
+            QVERIFY2(after >= due[i] - 5, qPrintable(QStringLiteral("try %1 after %2 ms").arg(i + 1).arg(after)));
+        }
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
         files.busy = false;
@@ -498,6 +509,63 @@ private slots:
         QVERIFY(!prompt(a));
         files.busy = false;
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// The same for a second stick that is put in during the wait and is gone before its look has answered: it does not keep the wait alive.
+    void aSecondStickThatHasLeftDoesNotKeepTheWait() {
+        QTemporaryDir data, one, two;
+        seedConfig(data.path());
+        QVERIFY(QDir(one.path()).mkdir(kPinName));
+        QVERIFY(QDir(two.path()).mkdir(kPinName));
+        Sticks s;
+        Worker worker;
+        BusySecrets files;
+        App::Options o = options(s);
+        o.runtime.fileOps = &files;
+        o.integration.update.runAsync = worker.fn();
+        o.integration.pinRereadSecondMs = 200;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        files.busy = true;
+        QVERIFY(!a.rt->secrets().load().ok());
+        *s.roots << one.path();
+        QTRY_COMPARE(logOf(data.path()).count("usb pin marker: found"), 1);
+        *worker.holdNext = true;
+        *s.roots << two.path();
+        QTRY_VERIFY(*worker.held);
+        s.roots->removeAll(two.path());
+        s.seen();
+        (*worker.held)();
+        QTRY_COMPARE(logOf(data.path()).count("usb pin marker: found"), 2);
+        QVERIFY(!prompt(a));   // the wait for the first stick is still running
+        s.roots->clear();
+        QTest::qWait(2300);   // longer than the whole wait
+        QVERIFY(!prompt(a));
+        files.busy = false;
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
+    }
+
+    /// A file that a newer version wrote is not busy: it is asked about at once (a wait would last minutes here), and «لا» leaves it as it is.
+    void aNewerSecurityFileIsAskedAboutAtOnce() {
+        const QByteArray newer = "{\"schema\":2,\"devices\":[]}";
+        QTemporaryDir data, stick;
+        seedConfig(data.path());
+        QVERIFY(QDir(stick.path()).mkdir(kPinName));
+        writeAll(data.filePath(QStringLiteral("secrets.json")), newer);
+        Sticks s;
+        App::Options o = options(s);
+        o.integration.pinRereadSecondMs = 60000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QCOMPARE(a.rt->secrets().pinState(), security::PinState::Unavailable);
+        QCOMPARE(a.rt->secrets().unavailableCode(), std::string(security::kErrReadOnly));
+        *s.roots << stick.path();
+        QTRY_VERIFY(prompt(a));
+        QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
+        key(a, Qt::Key_Escape);
+        QTRY_VERIFY(!prompt(a));
+        QCOMPARE(readAll(data.filePath(QStringLiteral("secrets.json"))), newer);
     }
 
     /// Ruling 635 b: the body said that the phones stay and the file cannot be read any more: «نعم» removes nothing and the question comes again with
@@ -610,8 +678,20 @@ private slots:
         QCOMPARE(stickOnCard(a), settings::PinStick::None);
         key(a, Qt::Key_Escape);
         QTRY_COMPARE(stickOnCard(a), settings::PinStick::Found);
+        // the stick leaves while the look is under way: its answer is about a stick that is gone
+        ov.forceClose(QString::fromLatin1(shell::ids::kPinHelp));
+        *worker.held = nullptr;
+        *worker.holdNext = true;
+        QVERIFY(ov.open(QString::fromLatin1(shell::ids::kPinHelp)));
+        QVERIFY(*worker.held);
+        s.roots->clear();
+        s.seen();
+        (*worker.held)();
+        QTest::qWait(50);
+        QCOMPARE(stickOnCard(a), settings::PinStick::None);
         QCOMPARE(a.rt->secrets().pinState(), security::PinState::Set);
     }
+
     /// The card names the question as the question names itself.
     void theCardAndTheQuestionUseOneName() {
         QVERIFY(settings::str(settings::Str::PinHelpStep2).contains(strings::usbResetTitle()));
@@ -668,7 +748,7 @@ private slots:
         *s.roots << one.path();
         QTRY_VERIFY(prompt(a));
         *s.roots << two.path();
-        QTest::qWait(150);
+        QTRY_COMPARE(logOf(data.path()).count("usb pin marker: found"), 2);   // the second question waits behind the first
         pastTheGuard(prompt(a));
         key(a, Qt::Key_Return);
         QTRY_VERIFY(!prompt(a));

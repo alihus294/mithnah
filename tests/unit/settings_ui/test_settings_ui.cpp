@@ -36,6 +36,7 @@
 #include "settings/dialogs.h"
 #include "settings/file_chooser.h"
 #include "shell/place_text.h"
+#include "shell/quit_dialog.h"
 #include "settings/pin_flow.h"
 #include "settings/pin_help_overlay.h"
 #include "settings/pin_gate.h"
@@ -2304,6 +2305,19 @@ private slots:
             d->submit(QStringLiteral("1357"));
             QTRY_COMPARE_WITH_TIMEOUT(d->flow().stage(), PinFlow::Stage::Confirm, 20000);
             QVERIFY(!d->panel()->helpOffered());
+            // the file breaks while the current PIN is asked for: the step fails, and the way back is there
+            f.ov().closeTop();
+            s->activateRow(QStringLiteral("pin.change"));
+            d = qobject_cast<PinFlowDialog*>(f.ov().top());
+            QVERIFY(d);
+            for (const char* name : {"/secrets.json", "/secrets.json.last-good"}) QVERIFY(!writeFileAt(f.dir.path() + QLatin1String(name), "{ this is not json").isEmpty());
+            QVERIFY(!f.secrets().load().ok());
+            d->submit(QStringLiteral("2468"));
+            QTRY_COMPARE_WITH_TIMEOUT(d->flow().stage(), PinFlow::Stage::Failed, 20000);
+            QVERIFY(d->panel()->helpOffered());
+            f.key(Qt::Key_Down);
+            f.key(Qt::Key_Return);
+            QVERIFY(helpCard(f));
         }
         SettingsFixture f;
         f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) { QVERIFY(!writeFileAt(dir + QStringLiteral("/secrets.json"), "{ this is not json").isEmpty()); });
@@ -2466,6 +2480,22 @@ private slots:
         f.ov().forceClose(QString::fromLatin1(shell::ids::kSettings));
         QCOMPARE(f.ov().count(), 0);
         QCOMPARE(f.secrets().pinState(), security::PinState::Set);
+    }
+
+    /// Alt+F4 over the open card: the quit dialog covers it, and its own button opens a card that belongs to the quit dialog, above it.
+    void theQuitDialogOpensItsOwnCardOverAnOpenOne() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+        QVERIFY(f.openSettings());
+        QVERIFY(f.ov().open(QString::fromLatin1(shell::ids::kPinHelp)));
+        f.win().close();
+        auto* quit = qobject_cast<shell::QuitDialog*>(f.ov().top());
+        QVERIFY(quit && quit->helpOffered());
+        QTest::mouseClick(quit, Qt::LeftButton, Qt::NoModifier, quit->helpButton().center());
+        QCOMPARE(f.ov().openIds(), (QStringList{"settings", "quit", "pin-help"}));
+        f.ov().forceClose(QString::fromLatin1(shell::ids::kQuit));   // the card goes with the prompt it belongs to
+        QCOMPARE(f.ov().openIds(), (QStringList{"settings"}));
     }
 
     /// The card with its longest texts, and the gate with three buttons, are whole at every size and text size of the order, with every glyph.
