@@ -203,3 +203,40 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// UX-C7 (Major): at a large text size the tab bar must stay usable. The bar reaches both edges of the screen, no label touches its button's edge or is cut, every tab
+// opens its panel, and the last thing of the settings panel (forget this phone) can be scrolled above the bar instead of hiding under it. 360 px at 100 %, 130 %, 200 %
+// (ruling 359). Measured on the rendered boxes: Chrome here draws the 200 % bar inside the screen with its labels touching their buttons, so the checks are the gaps
+// and the room kept for the bar, not only "inside the viewport".
+for (const v of PHONE_VIEWS) {
+  test(`UX-C7: the tab bar keeps its four tabs inside the screen with room around each label, opens each panel and leaves nothing under it (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const boxes = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      return [...document.querySelectorAll('.nav__btn')].map((b) => {
+        const r = b.getBoundingClientRect(), label = b.querySelector('span:last-child'), lr = document.createRange();
+        lr.selectNodeContents(label);
+        const t = lr.getBoundingClientRect();
+        return { id: b.id, left: r.left, right: r.right, vw, gapLeft: t.left - r.left, gapRight: r.right - t.right };
+      });
+    });
+    expect(boxes.length).toBe(4);
+    for (const b of boxes) {
+      expect(b.left, `${b.id} starts inside the screen`).toBeGreaterThanOrEqual(0);
+      expect(b.right, `${b.id} ends inside the screen`).toBeLessThanOrEqual(b.vw + 0.5);
+      expect(b.gapLeft, `${b.id}: room left of its label`).toBeGreaterThanOrEqual(5);
+      expect(b.gapRight, `${b.id}: room right of its label`).toBeGreaterThanOrEqual(5);
+    }
+    for (const name of ['ctrl', 'lib', 'set', 'home']) {
+      await page.click(`#tab-${name}`);
+      await expect(page.locator(`#panel-${name}`)).toBeVisible();
+    }
+    await page.click('#tab-set');
+    await page.locator('#btn-forget').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const clear = await page.evaluate(() => document.querySelector('.nav').getBoundingClientRect().top - document.getElementById('btn-forget').getBoundingClientRect().bottom);
+    expect(clear, 'the last button is above the tab bar, not under it').toBeGreaterThanOrEqual(0);
+    await expectNoSidewaysScroll(page);
+  });
+}

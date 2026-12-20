@@ -504,6 +504,20 @@
     if (name === 'lib' && !lib.loaded) loadLib(true);
     window.scrollTo(0, 0);
   }
+  // The tab bar's height changes with the text size and with a second row of tabs (UX-C7): the page keeps exactly that much room under its content
+  (function keepRoomForTheTabBar() {
+    var nav = document.querySelector('.nav');
+    if (!nav) return;
+    // Through the stylesheet's own rules (CSSOM), never a style attribute: the page allows no inline style (page.spec, CSP).
+    var sheet = null;
+    for (var si = 0; si < document.styleSheets.length && !sheet; si++) if (/app\.css/.test(document.styleSheets[si].href || '')) sheet = document.styleSheets[si];
+    if (!sheet) return;
+    var rule = sheet.cssRules[sheet.insertRule(':root { --nav-h: 76px; }', sheet.cssRules.length)];
+    var apply = function () { rule.style.setProperty('--nav-h', Math.ceil(nav.getBoundingClientRect().height) + 'px'); };
+    apply();
+    if (window.ResizeObserver) new ResizeObserver(apply).observe(nav);
+    window.addEventListener('resize', apply);
+  })();
   var navBtns = document.querySelectorAll('[data-tab]');
   for (var ni = 0; ni < navBtns.length; ni++) {
     navBtns[ni].addEventListener('click', function (ev) { switchTab(ev.currentTarget.getAttribute('data-tab')); });

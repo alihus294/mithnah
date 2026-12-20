@@ -32,7 +32,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .big { font-size: 1.3rem; font-weight: 700; }
 
 .screen { max-width: 560px; margin: 0 auto; padding: 16px 14px 24px; }
-.screen--app { padding: 0 0 92px; }
+.screen--app { padding: 0 0 calc(var(--nav-h, 76px) + 16px); }   /* the room the tab bar takes, measured (UX-C7) */
 
 .brand { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 12px 0 16px; }
 .brand__glyph { width: 56px; height: 56px; border-radius: 50%; background: var(--green); color: var(--green-ink); display: flex; align-items: center; justify-content: center; font-size: 2rem; }
@@ -122,15 +122,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .kv span:last-child { font-weight: 700; text-align: end; overflow-wrap: anywhere; }
 
-.toast { position: fixed; inset-inline: 14px; bottom: 84px; z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
+.toast { position: fixed; inset-inline: 14px; bottom: calc(var(--nav-h, 70px) + 14px); z-index: 5; padding: 12px 14px; border-radius: 12px; background: #1b2420; color: #fff; font-weight: 700; text-align: center; white-space: pre-line; opacity: 0; transform: translateY(8px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { background: #fdecec; color: var(--red); border: 2px solid var(--red); }
 .toast.show.err { pointer-events: auto; cursor: pointer; }   /* UX-C12: tap anywhere on an error to dismiss it ... */
 .toast.show.err .support { cursor: text; user-select: text; -webkit-user-select: text; }   /* ... except the support lines (ruling 596): the number can be selected */
 
-.nav { position: fixed; inset-inline: 0; bottom: 0; z-index: 4; display: flex; background: #fff; border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-.nav__btn { flex: 1; min-height: 68px; padding: 6px 2px; font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--muted); background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+.nav { position: fixed; inset-inline: 0; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap;   /* UX-C7: at a large text size a tab that does not fit goes to a second row, never off the screen */
+   background: #fff; border-top: 2px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.nav__btn { flex: 1 1 0; min-width: max-content; min-height: 68px; padding: 6px 8px; font: inherit; font-size: min(0.85rem, 5vw); font-weight: 700; color: var(--muted); background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
 .nav__btn[aria-selected="true"] { color: var(--green); box-shadow: inset 0 3px 0 var(--green); }
-.nav__icon { font-size: 1.5rem; line-height: 1; }
+.nav__icon { font-size: min(1.5rem, 8vw); line-height: 1; }
 .nav__btn:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
 .btn[aria-busy="true"], .item[aria-busy="true"] { opacity: 0.55; }
