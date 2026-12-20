@@ -241,3 +241,29 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#conn')).toHaveText('متصل');
   });
 }
+
+// UX-C9: the connection-loss banner says what to check, not only what happened, and is read at body size (before: «انقطع الاتصال، جاري إعادة المحاولة…» in 13.6 px).
+// A lost wall and a lost network each say the next step in the banner's own words (G38 «نفس الواي فاي»). At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`UX-C9: a lost connection says what to check, at a readable size, inside the screen (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await wall.mock.stop();
+    const c = page.locator('#conn');
+    await expect(c).toContainText('انقطع الاتصال بالشاشة');
+    await expect(c).toContainText('تأكّد أنك على نفس الواي فاي');
+    await expect(c).toHaveClass(/bad/);
+    const px = await c.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const rootPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect(px).toBeGreaterThanOrEqual(rootPx);                       // body size or more, not 0.85 of it
+    const r = await c.boundingBox();
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width).toBeLessThanOrEqual(vw);
+    await expectNoSidewaysScroll(page);
+    // the same banner with no network at all
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(c).toContainText('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة');
+  });
+}

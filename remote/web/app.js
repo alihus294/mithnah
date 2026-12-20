@@ -215,7 +215,7 @@
 
   function scheduleReconnect(ms) {
     clearTimers();
-    setConn('انقطع الاتصال، جاري إعادة المحاولة…', true, false);
+    setConn('انقطع الاتصال بالشاشة. تأكّد أنك على نفس الواي فاي، وستُعاد المحاولة تلقائياً.', true, false);   // UX-C9: what happened, then what to check
     reconnectTimer = setTimeout(function () { reconnectTimer = null; resumeNow(); }, ms);
   }
 
@@ -1058,7 +1058,7 @@
     if (sock && authed) probe(); else reconnectSoon();
   });
   window.addEventListener('online', function () { if (sock && authed) probe(); else reconnectSoon(); });
-  window.addEventListener('offline', function () { if (currentScreen === 'app') setConn('لا توجد شبكة', true, false); });
+  window.addEventListener('offline', function () { if (currentScreen === 'app') setConn('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة.', true, false); });
 
   // ---------------------------------------------------------------- start
   /** Reads the pairing fragment and removes it from the address bar and history entry at once. */

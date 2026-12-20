@@ -82,7 +82,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .top__name { flex: 1; font-size: 1.2rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .btn { color: var(--green-ink); background: transparent; border-color: var(--green-ink); }
 .conn { padding: 4px 14px; font-size: 0.85rem; color: var(--muted); min-height: 1.9em; }
-.conn.bad { background: #fbe9d0; color: #6b3d00; font-weight: 700; }
+.conn.bad { background: #fbe9d0; color: #6b3d00; font-weight: 700; font-size: 1rem; line-height: 1.5; padding: 8px 14px; }   /* UX-C9: a fault is read at body size, not as a 13.6 px note */
 .conn__btn { width: calc(100% - 28px); margin: 6px 14px; }
 
 .panel { padding-top: 6px; }
