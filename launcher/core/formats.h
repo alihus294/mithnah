@@ -54,7 +54,7 @@ std::string serializeTree(const TreeManifest& m);
 bool isSafeRelativePath(const std::string& path);
 /// True if Win32 maps this file or folder name (UTF-8, one segment) to a device in any folder: CON, PRN, AUX, NUL, CONIN$, CONOUT$,
 /// CLOCK$, COM0-9 and LPT0-9 (also with the superscript digits 1, 2, 3), in any case, with or without an extension, with spaces before
-/// the dot ignored ("CON .txt"). The one copy of this rule: isSafeRelativePath and the data-folder rule (data_dir.h) both use it.
+/// the dot ignored ("CON .txt"), and with U+0131 for the I of CONIN$, as the app's rule has it. The one copy of this rule: isSafeRelativePath and the data-folder rule (data_dir.h) both use it.
 bool isReservedDeviceName(const std::string& segment);
 bool isValidVersion(const std::string& version);
 /// True if `version` is strict "N.N.N" (what 6B stages and the installer writes), the only form the launcher can put in order.

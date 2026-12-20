@@ -135,6 +135,9 @@ bool isReservedDeviceName(const std::string& segment) {
     // The name before the first dot, without the spaces before that dot: Win32 ignores them ("CON .txt" is CON).
     std::string base = foldCase(segment.substr(0, segment.find('.')));
     while (!base.empty() && base.back() == ' ') base.pop_back();
+    // The app upper-cases the name with QString::toUpper(), which makes an I of U+0131 (C4 B1): "con\u0131n$" is CONIN$ there, so it is here. No other
+    // character outside ASCII becomes a letter of these names.
+    for (std::size_t i = base.find("\xC4\xB1"); i != std::string::npos; i = base.find("\xC4\xB1")) base.replace(i, 2, "i");
     for (const char* n : {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"})
         if (base == n) return true;
     if (base.compare(0, 3, "com") != 0 && base.compare(0, 3, "lpt") != 0) return false;

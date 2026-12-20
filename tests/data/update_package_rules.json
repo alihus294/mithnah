@@ -140,6 +140,8 @@
   {"path": "a/conout$.txt", "device": "refuse", "rule": "P11"},
   {"path": "CLOCK$", "device": "refuse", "rule": "P11"},
   {"path": "Clock$", "device": "refuse", "rule": "P11"},
+  {"path": "con\u0131n$", "device": "refuse", "rule": "P11", "why": "U+0131 becomes I when the device upper-cases the name"},
+  {"path": "a/CON\u0131N$.txt", "device": "refuse", "rule": "P11", "why": "U+0131 becomes I when the device upper-cases the name"},
   {"path": "console.txt", "device": "accept", "rule": "P11"},
   {"path": "console.dll", "device": "accept", "rule": "P11"},
   {"path": "CONx/a", "device": "accept", "rule": "P11"},

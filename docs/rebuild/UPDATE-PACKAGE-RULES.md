@@ -45,6 +45,8 @@ builder in `check_path` of `tools/update/mup.py`; the table names only what is e
 | B2 | builder only: ASCII | `build_path_violation` |
 
 - **P10 stops at U+FFFF on purpose** (decision D3). The app looks at one UTF-16 unit at a time and never sees a digit above it, and so do the walls in the field.
+- **P11 and U+0131.** The app upper-cases the name with `QString::toUpper()`, which turns U+0131 (dotless i) into `I`: `conın$` is `CONIN$` there. The launcher
+  therefore reads U+0131 as `i` in a device name. It is the only character outside ASCII that becomes a letter of these names.
 
 ## Trees
 
