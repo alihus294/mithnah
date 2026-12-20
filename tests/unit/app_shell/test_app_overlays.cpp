@@ -399,6 +399,30 @@ private slots:
         QVERIFY(f.ov().isOpen(QStringLiteral("quit")));
     }
 
+    /// Ruling 811: the contact is read when the dialog opens, never kept from the start of the app: written while the app runs, it is in the next quit dialog.
+    void theQuitDialogReadsTheContactWhenItOpensNotWhenTheAppStarted() {
+        ShellFixture f;
+        f.start({}, [](const QString& dir) {
+            QFile file(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{ this is not json");
+        });
+        const QString first = QStringLiteral("أبو أحمد 055 123 4567"), second = QStringLiteral("أبو محمد 077 765 4321");
+        QVERIFY(f.rt->config().update([&](config::Config& c) { c.supportContact = first; }).ok());
+        f.win().close();
+        auto* q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QVERIFY2(q->message().contains(strings::supportContactLine(first)), qPrintable(q->message()));
+        f.key(Qt::Key_Escape);   // the dialog closes; the app goes on
+        QVERIFY(!f.ov().isOpen(QStringLiteral("quit")));
+        QVERIFY(f.rt->config().update([&](config::Config& c) { c.supportContact = second; }).ok());
+        f.win().close();
+        q = qobject_cast<QuitDialog*>(f.ov().top());
+        QVERIFY(q);
+        QVERIFY2(q->message().contains(strings::supportContactLine(second)), qPrintable(q->message()));
+        QVERIFY(!q->message().contains(first));
+    }
+
     void theLauncherQuitPathNeedsNoPin() {
         ShellFixture f;
         f.start();

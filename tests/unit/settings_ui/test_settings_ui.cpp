@@ -25,6 +25,7 @@
 #include "legacy_import/city_index.h"
 #include "legacy_import/config_v3.h"
 #include "legacy_import/errors.h"
+#include "library/library_dialogs.h"
 #include "library/library_service.h"
 #include "errors/catalogue.h"
 #include "security/rate_limit.h"
@@ -3118,6 +3119,124 @@ private slots:
         QCOMPARE(ct.title, errors::describe(security::kErrUnavailable).title);
         QCOMPARE(ct.hint, errors::describe(security::kErrUnavailable).hint);
         QVERIFY(ct.footer.contains(shell::strings::supportContactLine(contact)));
+    }
+
+    /// UX-D1, ruling 810: every place that shows an error, with its class, in one table. The classes: title only (nothing to explain, or its own sentence says what to
+    /// do), on the spot (title and hint, no support lines: the error is about what the person has just typed or chosen and the hint tells him how to put it right),
+    /// full (title, hint, then the support code and whom to call, rulings 651, 753). The class is the place's, written here; the text is produced by the real code and
+    /// its class read back from the text. An entry that can also mean «the app is broken» is never on the spot: the last block checks the codes that are.
+    /// The pasted-link error of the location screen (on the spot) is produced by an overlay of the onboarding module, which this test does not link: its row is
+    /// pinned in test_onboarding_ui (aPinPastedIntoTheFirstBox..., theGeoErrorAndItsHintFit...).
+    void everyPlaceThatShowsAnErrorHasItsClass() {
+        enum class Class { TitleOnly, OnTheSpot, Full };
+        auto classOfText = [](const QString& t) {
+            if (!t.contains(QLatin1Char('\n'))) return Class::TitleOnly;
+            return t.contains(shell::strings::supportCodeLabel()) ? Class::Full : Class::OnTheSpot;
+        };
+        auto classOfToast = [](const shell::ToastSpec& t) {
+            if (t.hint.isEmpty()) return Class::TitleOnly;
+            return t.footer.isEmpty() ? Class::OnTheSpot : Class::Full;
+        };
+        struct Row {
+            QString place;
+            Class expected, got;
+        };
+        QVector<Row> rows;
+        const QString contact = QStringLiteral("0770 123 4567");
+        // the PIN gate, the quit dialog (same function) and the pairing gate
+        security::PinResult r;
+        r.outcome = security::PinOutcome::Wrong;
+        r.code = security::kErrPinWrong;
+        r.attemptsLeft = 3;
+        rows.push_back({QStringLiteral("gate/quit/pairing: wrong PIN, attempts left"), Class::OnTheSpot, classOfText(messageForPinResult(r, contact))});
+        r.attemptsLeft = 0;
+        r.retryAfterMs = 60000;
+        rows.push_back({QStringLiteral("gate: wrong PIN, now locked (its own sentence)"), Class::TitleOnly, classOfText(messageForPinResult(r, contact))});
+        r.outcome = security::PinOutcome::BadFormat;
+        r.code = security::kErrPinFormat;
+        rows.push_back({QStringLiteral("gate: PIN of the wrong shape"), Class::OnTheSpot, classOfText(messageForPinResult(r, contact))});
+        r.outcome = security::PinOutcome::NotSet;
+        r.code = security::kErrPinNotSet;
+        rows.push_back({QStringLiteral("gate: no PIN to remove (hint repeats the title: shown as the catalogue has it)"), Class::OnTheSpot, classOfText(messageForPinResult(r, contact))});
+        r.outcome = security::PinOutcome::StorageError;
+        r.code = storage::kErrIo;
+        rows.push_back({QStringLiteral("gate: the store cannot save or answer"), Class::Full, classOfText(messageForPinResult(r, contact))});
+        {
+            SettingsFixture f;
+            f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
+                QFile secrets(dir + QStringLiteral("/secrets.json"));
+                QVERIFY(secrets.open(QIODevice::WriteOnly));
+                secrets.write("{ this is not json");
+            });
+            rows.push_back({QStringLiteral("gate/quit/pin dialogs: the store cannot be read"), Class::Full, classOfText(shell::secretsUnavailableMessage(&f.secrets(), contact))});
+            PinFlow broken(&f.secrets(), PinFlow::Kind::Set, contact);
+            rows.push_back({QStringLiteral("PIN flow: the store cannot be read"), Class::Full, classOfText(broken.message())});
+        }
+        {
+            SettingsFixture f;
+            f.startSettings();
+            PinFlow set(&f.secrets(), PinFlow::Kind::Set);
+            submitFlow(set, QStringLiteral("123456789"));
+            rows.push_back({QStringLiteral("PIN flow: new PIN of the wrong shape"), Class::OnTheSpot, classOfText(set.message())});
+            PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
+            rows.push_back({QStringLiteral("PIN flow: clear with no PIN set"), Class::TitleOnly, classOfText(clear.message())});
+        }
+        // the settings' own toasts (ruling 535)
+        const struct {
+            const char* code;
+            Class expected;
+        } toasts[] = {{codes::kLocked, Class::Full},          {codes::kFile, Class::Full},           {codes::kUnknownRow, Class::Full},    {codes::kClockUnavailable, Class::Full},
+                      {codes::kImportNoTables, Class::Full},  {codes::kImportMarker, Class::Full},   {codes::kImportInvalid, Class::OnTheSpot},
+                      {codes::kImportNewer, Class::OnTheSpot}, {codes::kImportOld, Class::OnTheSpot}, {codes::kImportTooBig, Class::OnTheSpot},
+                      {codes::kLogoNotPng, Class::OnTheSpot}, {codes::kLogoTooBig, Class::TitleOnly}, {security::kErrUnavailable, Class::Full}};
+        for (const auto& t : toasts) {
+            common::Error e;
+            e.code = t.code;
+            rows.push_back({QStringLiteral("settings toast ") + QString::fromLatin1(t.code), t.expected, classOfToast(SettingsOverlay::errorToast(e, contact))});
+        }
+        // the update panel's row
+        {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Advanced);
+            fake.st.errorCode = "update.not_a_package";
+            fake.set(UpdateStatus::Phase::Failed);
+            const Row* row = s->model()->findRow(QStringLiteral("update.status"));
+            rows.push_back({QStringLiteral("update panel: a failed update"), Class::Full, row ? classOfText(row->hint) : Class::TitleOnly});
+        }
+        // the library editor
+        {
+            theme::ThemeController theme;
+            QWidget host;
+            host.resize(1280, 720);
+            for (const char* code : {"content.tab_full", "content.title_too_long", "content.item_invalid", "storage.io"}) {
+                const std::string c = code;
+                auto* ed = new library::CustomEditorOverlay(&theme, 0, nullptr, [c](const QString&, const QString&, const QString&) { return common::Status::failure(c, "refused"); }, &host);
+                ed->setSupportContact(contact);
+                ed->titleEdit()->setText(QStringLiteral("عنوان"));
+                ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+                ed->submit();
+                const bool mend = std::string(code) == "content.tab_full" || std::string(code) == "content.title_too_long";
+                rows.push_back({QStringLiteral("library editor: refused save ") + QString::fromLatin1(code), mend ? Class::OnTheSpot : Class::Full, classOfText(ed->statusLine())});
+                delete ed;
+            }
+            auto* over = new library::CustomEditorOverlay(&theme, 0, nullptr, [](const QString&, const QString&, const QString&) { return common::Status::success(); }, &host);
+            over->bodyEdit()->setPlainText(QString(content::kBodyMax + 1, QLatin1Char('x')));
+            rows.push_back({QStringLiteral("library editor: body over the limit"), Class::OnTheSpot, classOfText(over->statusLine())});
+            delete over;
+        }
+        for (const Row& row : rows) QVERIFY2(row.got == row.expected, qPrintable(row.place + QStringLiteral(": class ") + QString::number(static_cast<int>(row.got)) +
+                                                                                QStringLiteral(", expected ") + QString::number(static_cast<int>(row.expected))));
+        // the codes that are on the spot (catalogue entries) can never mean that the app is broken: no hint names the support or the installer, none is a damaged-file hint
+        for (const char* code : {"security.pin_wrong", "security.pin_format", "security.pin_not_set", "geo.short_link", "geo.short_plus_code", "geo.out_of_range", "geo.too_long",
+                                 "geo.empty", "geo.no_coordinates", "content.title_empty", "content.title_too_long", "content.source_too_long", "content.body_empty",
+                                 "content.body_too_long", "content.tab_full"}) {
+            const QString hint = errors::describe(std::string(code)).hint;
+            QVERIFY2(!hint.isEmpty() && !hint.contains(QStringLiteral("الدعم")) && !hint.contains(QStringLiteral("تثبيت")) && !hint.contains(QStringLiteral("تالف")), code);
+        }
     }
 
     /// UX-D1: the PIN panel of the gate (the pairing gate and the PIN dialogs are the same widget) with its longest messages: a wrong PIN (title, attempts, hint) under
