@@ -18,6 +18,7 @@
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::help;
@@ -403,6 +404,25 @@ private slots:
         QCOMPARE(HelpOverlay::supportText(contact), str(Str::SupportTitle) + QStringLiteral(" ") + text::typedNumberIsolate(contact));
         QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u2066\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c\u2069")));
         QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportNone));
+    }
+
+    /// Rulings 581, 585: the F1 callout, laid out as the product does it, shows the groups of a typed number from left to right. Red on the old
+    /// ltrIsolate(toArabicIndic(...)): Qt drew «٤٥٦٧ ١٢٣ ٠٧٧٠» (the committed help goldens before this change show it).
+    void theSupportCalloutKeepsTheTypedOrderOfItsGroups() {
+        struct Row {
+            QString typed;
+            QStringList groups;
+        };
+        const QVector<Row> rows = {
+            {QStringLiteral("0770 123 4567"), {QStringLiteral("٠٧٧٠"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("0770-123-4567"), {QStringLiteral("٠٧٧٠"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("+966 55 123 4567"), {QStringLiteral("٩٦٦"), QStringLiteral("٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+            {QStringLiteral("أبو أحمد 055 123 4567"), {QStringLiteral("٠٥٥"), QStringLiteral("١٢٣"), QStringLiteral("٤٥٦٧")}},
+        };
+        for (const Row& r : rows) {
+            const QString why = testutil::visualOrderProblem(HelpOverlay::supportText(r.typed), r.groups);
+            QVERIFY2(why.isEmpty(), qPrintable(r.typed + QStringLiteral(": ") + why));
+        }
     }
 
     void f1TogglesEscClosesAndAnotherScreenOpeningMakesWayForIt() {
