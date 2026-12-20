@@ -164,6 +164,9 @@ private slots:
             {"settings-time-zone-windows", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, at(9, 15, 0))},
             {"settings-time-zonechanged", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, std::nullopt, at(9, 9, 0))},
             {"settings-time-zonechanged-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40), at(9, 9, 0))},
+            // rulings 675-677: no line about the time before the change (after a restart, or when Windows' UTC moved): the same question without it
+            {"settings-time-zonechanged-nobefore", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged)},
+            {"settings-time-zonechanged-two-nobefore", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40))},
             {"settings-time-correction-in-force", reading(at(9, 12, 0), 0, time::TimeQuestion::None, at(9, 11, 0))},
         };
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})

@@ -1395,7 +1395,9 @@ private slots:
         f.key(Qt::Key_Return);
         const shell::ToastSpec* t = f.win().toasts()->current();
         QVERIFY(t);
-        QCOMPARE(t->title, QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت"));
+        QCOMPARE(t->key, QStringLiteral("time.proposal_expired"));
+        QVERIFY2(t->title.contains(QStringLiteral("انتهت صلاحية اقتراح تصحيح الوقت")), qPrintable(t->title));   // (a support line may come first, ruling 559)
+        QVERIFY(t->title != str(Str::TimeAckExpired));
     }
 
     // R-0 for the panel (ruling 551): «done» only when the reading after the answer has no warning, otherwise what is still wrong.
@@ -2016,7 +2018,7 @@ private slots:
 
     // core/time/README.md, "Rules for the screen" (b06fea1): a call that fails has confirmed nothing, and the tab reads AGAIN, because somebody who has just
     // set Windows' clock has ended a time that held for this run, so the wall may show another time than before the call.
-    void aRefusedAnswerIsFollowedByAFreshReadingThatTheScreenShows() {
+    void aMovedTimeUnderTheButtonsRefusesTheAnswerAndTheScreenShowsTheFreshReading() {
         for (const char* answer : {"time.confirm", "time.windows"}) {
             SettingsFixture f;
             f.startSettings();
@@ -2034,6 +2036,53 @@ private slots:
             QVERIFY(port.reads > readsBefore);
             QCOMPARE(s->model()->clockView()->wall, wallAt(13, 10));   // and the screen shows what was read
         }
+    }
+
+    void aFailedCallIsFollowedByAFreshReading() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+            port.result = common::Status::failure("store.write_failed", "disk full");
+            SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
+            s->setTab(Tab::Time);
+            const int readsBefore = port.reads;
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(port.acks + port.windows, 1);               // the call was made and refused
+            QVERIFY2(port.reads >= readsBefore + 2, "one reading for the guard before the call and one after it");
+            QVERIFY(rowNamed(s->currentRows(), "time.no"));       // the question is still up
+        }
+    }
+
+    // Rulings 675-677: after a restart, and when Windows' UTC moved meanwhile, core gives no wallBeforeChange; the question still reads and fits
+    // without the line «كان الوقت قبل التغيير ...», in both forms (one time, two times) and at every text size.
+    void theZoneChangedQuestionReadsAndFitsWithoutTheLineOfTheTimeBefore() {
+        for (const bool withWindows : {false, true})
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                const QString where = QStringLiteral("windows time %1, text %2").arg(withWindows).arg(QString::fromLatin1(textSize));
+                SettingsFixture f;
+                f.startSettings();
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                FakePort port;
+                port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, withWindows ? std::optional<common::CivilDateTime>(wallAt(12, 40)) : std::nullopt);
+                SettingsOverlay* s = f.openSettings();
+                s->model()->setTimePort(&port);
+                s->setTab(Tab::Time);
+                s->grab();
+                const QVector<Row> rows = s->currentRows();
+                QVERIFY2(!rowNamed(rows, "time.before"), qPrintable(where));
+                QVERIFY2(rowNamed(rows, "time.zonechanged") && rowNamed(rows, "time.no"), qPrintable(where));
+                QCOMPARE(s->focusedRowId(), QStringLiteral("time.no"));
+                const QRect view = s->rowsViewport();
+                for (const char* id : {"time.zonechanged", "time.no", "time.confirm"})
+                    QVERIFY2(view.contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id)));
+                // no sentence of the tab says that nothing more will be asked after an answer (a question may follow at the next start, ruling 657)
+                for (const Row& r : rows)
+                    for (const QString& t : {r.label, r.hint, r.value})
+                        QVERIFY2(!t.contains(QStringLiteral("لن يُسأل")) && !t.contains(QStringLiteral("لن تُسأل")) && !t.contains(QStringLiteral("لا يُسأل")), qPrintable(t));
+            }
     }
 
     void aZoneChangeShowsTheTimeBeforeItAsTextWithNoButtonToTakeItBack() {
@@ -2270,10 +2319,10 @@ private slots:
                 QCOMPARE(no.top(), yes.top());                 // one line
                 QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
                 QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
-                // ruling 151 and 206: both buttons and the first step on screen when the tab opens (the text sizes the wall PCs use: normal and large; at the
-                // largest the list is longer than the window and the arrow keys reach what is below, checked next)
-                if (QLatin1String(textSize) != QLatin1String("x-large"))
-                    for (const QRect& r : {no, yes, step}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+                // ruling 151 and 206: both buttons and the first step on screen when the tab opens, at EVERY text size (the task's rule; the plan's
+                // doubtKeepsRuling151Layout). If x-large is red in ci, that is a layout to fix, not an assertion to relax.
+                for (const QRect& r : {no, yes, step}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+                QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix2")).topLeft()), qPrintable(where + QStringLiteral(": the second step does not even start on screen")));
                 // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
                 for (const char* id : {"time.no", "time.confirm", "time.open"}) {
                     s->focusRow(QString::fromLatin1(id));
@@ -2308,8 +2357,7 @@ private slots:
                         ba = s->rowRect(QStringLiteral("time.confirm")), bb = s->rowRect(QStringLiteral("time.windows"));
             QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty(), qPrintable(where));
             QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !a.intersects(ba) && !b.intersects(bb), qPrintable(where));
-            if (QLatin1String(textSize) != QLatin1String("x-large"))
-                for (const QRect& r : {q, a, b, ba, bb}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+            for (const QRect& r : {q, a, b, ba, bb}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
             for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
                 s->focusRow(QString::fromLatin1(id));
                 s->grab();

@@ -564,6 +564,8 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
 
     if (!clock_) {
         info(QStringLiteral("time.none"), str(Str::TimeNoSource));
+        header(Str::TimeFixHeader);
+        fixBlock(false);
         return;
     }
     const ClockView& v = *clock_;
