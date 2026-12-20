@@ -12,6 +12,7 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextLayout>
 
 #include "config/diff.h"
 #include "legacy_import/city_index.h"
@@ -1222,10 +1223,39 @@ private slots:
                     QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
                     if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
                 }
+                // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
+                fake.st.wait = W::None;
+                fake.st.failedVersion = QStringLiteral("10.20.30");
+                s->focusRow(QStringLiteral("update.action"));
+                fake.set(UpdateStatus::Phase::UpToDate);
+                s->grab();
+                for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.action")}) {
+                    const QRect r = s->rowRect(id);
+                    QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(QStringLiteral("%1 %2 failed %3").arg(textSize).arg(size.width()).arg(id)));
+                }
+                fake.st.failedVersion.clear();
                 f.ov().closeTop();
                 QTRY_COMPARE(f.ov().count(), 0);
             }
         }
+    }
+
+    /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
+    void theFailedVersionKeepsItsOrder() {
+        const QString version = QStringLiteral("10.20.34");
+        const QString line = str(Str::UpdFailedHere).arg(text::ltrIsolate(version));
+        const int at = line.indexOf(version);
+        QVERIFY(at > 0);
+        QTextLayout layout(line, text::makeFont(text::uiStyle(40)));
+        QTextOption option;
+        option.setTextDirection(Qt::RightToLeft);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine drawn = layout.createLine();
+        drawn.setLineWidth(4000);
+        layout.endLayout();
+        QCOMPARE(drawn.textLength(), line.size());   // all on one line
+        for (int i = 1; i < version.size(); ++i) QVERIFY2(drawn.cursorToX(at + i) > drawn.cursorToX(at + i - 1), qPrintable(QString::number(i)));
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
