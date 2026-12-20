@@ -432,6 +432,8 @@
     authed = false;
     cancelCityRun();
     $('pair-submit').disabled = false;
+    qrToken = null;
+    setQrMode(false);
     $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
     if (message) pairStatus(message, true); else pairStatus('', false);
   }
@@ -473,17 +475,35 @@
     return n;
   }
 
+  // UX-C15: the QR route used to pair at once with a random name («هاتف ٤٢٧») that the person at the wall could not match to this phone. It now stops on the pairing
+  // screen with the name field shown (the code field is not needed, the QR holds it) and pairs when the person taps «ربط». The token waits in memory only.
+  var qrToken = null;
+  var PAIR_HELP = $('pair-help').textContent;
+  var PAIR_HELP_QR = 'اكتب اسماً يعرفه القائم على الشاشة، ثم اضغط الزر أدناه.';
+  function setQrMode(on) {
+    $('pair-code').hidden = on;
+    $('pair-code-label').hidden = on;
+    $('pair-help').textContent = on ? PAIR_HELP_QR : PAIR_HELP;
+  }
+
   function startQrPairing(token) {
-    showScreen('pair');
-    $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
-    $('pair-submit').disabled = true;
-    pairStatus('جاري ربط الهاتف…', false);
-    openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });
+    showPair();            // also ends any session and any wait of this page, as the QR used to by opening its socket
+    qrToken = token;
+    setQrMode(true);
   }
 
   $('pair-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     if ($('pair-submit').disabled) return;
+    if (qrToken) {
+      var token = qrToken;
+      qrToken = null;
+      setQrMode(false);          // a refusal leaves the code field there to type the code instead
+      $('pair-submit').disabled = true;
+      pairStatus('جاري ربط الهاتف…', false);
+      openSocket({ v: 1, type: 'auth.pair', id: C.newId('a'), payload: { method: 'qr', pairToken: token, deviceName: pairName() } });
+      return;
+    }
     var code = C.cleanCode($('pair-code').value);
     if (code.length !== 6) { pairStatus('اكتب الرمز المكوّن من ستة أرقام الظاهر على الشاشة.', true); return; }
     $('pair-submit').disabled = true;

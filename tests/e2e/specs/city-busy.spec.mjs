@@ -299,6 +299,7 @@ test('a QR opened in the loaded page ends the wait: the retry is not sent on the
   await expect(waiting(page)).toBeVisible();
   const { token } = await wall.openPairing();
   await page.evaluate((t) => { window.location.hash = '#p=' + t; }, token);
+  await expect(page.locator('#screen-pair')).toBeVisible();    // UX-C15: the page stops on the pairing screen
   await expect(waiting(page)).toHaveCount(0);
   await page.waitForTimeout(3200);
   expect(count(wall, 'location.searchCities')).toBe(1);

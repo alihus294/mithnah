@@ -10,6 +10,11 @@ const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url))
 test('pairs by the QR fragment, clears it at once and never stores it', async ({ page, wall }) => {
   const { token } = await wall.openPairing();
   await page.goto(`${wall.url}#p=${token}`);
+  await expect(page.locator('#screen-pair')).toBeVisible();       // UX-C15: it waits for «ربط» (and the name)
+  // the fragment is gone before anything is sent
+  expect(page.url()).toBe(wall.url);
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  await page.click('#pair-submit');
   await expect(page.locator('#screen-app')).toBeVisible();
   await expect(page.locator('#conn')).toHaveText('متصل');
 
@@ -84,8 +89,10 @@ test('a short code is refused on the page without contacting the wall', async ({
 test('pairing closed on the wall: the QR route shows the friendly message and the form stays usable', async ({ page, wall }) => {
   await page.goto(`${wall.url}#p=${'A'.repeat(43)}`);
   await expect(page.locator('#screen-pair')).toBeVisible();
+  await page.click('#pair-submit');
   await expect(page.locator('#pair-status.err')).toContainText('رمز');   // the wall's own messageAr
   await expect(page.locator('#pair-submit')).toBeEnabled();
+  await expect(page.locator('#pair-code')).toBeVisible();                // and the code field is back to type the code instead (UX-C15)
   expect(page.url()).toBe(wall.url);
 });
 
@@ -181,8 +188,36 @@ for (const v of PHONE_VIEWS) {
     const { token } = await wall.openPairing();
     await wall.closePairing();
     await page.goto(`${wall.url}#p=${token}`);
+    await page.click('#pair-submit');
     await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
     await expectNoSidewaysScroll(page);
+  });
+
+  // UX-C15: the QR route stops on the pairing screen with the name field, so the person at the wall can tell phones apart; nothing is sent until «ربط»; the name typed is the name
+  // the wall gets; the code field (not needed, the QR holds it) is hidden and comes back if the wall refuses. Before, it paired at once with a random «هاتف ٤٢٧».
+  test(`UX-C15: the QR route shows the name field, waits for the tap and sends the typed name (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    const { token } = await wall.openPairing();
+    await page.goto(`${wall.url}#p=${token}`);
+    await expect(page.locator('#screen-pair')).toBeVisible();
+    await expect(page.locator('#pair-name')).toBeVisible();
+    await expect(page.locator('#pair-name')).toHaveValue(/^هاتف [٠-٩]{3}$/);      // a default to accept, not a name hidden from the person
+    await expect(page.locator('#pair-code')).toBeHidden();
+    await expect(page.locator('#pair-help')).toContainText('اكتب اسماً يعرفه القائم على الشاشة');
+    await expect(page.locator('#pair-submit')).toBeEnabled();
+    await expect(page.locator('#pair-submit')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+    await page.waitForTimeout(600);
+    expect(wall.mock.frames).toHaveLength(0);                                        // nothing sent yet
+    await page.fill('#pair-name', 'هاتف الإمام');
+    await page.click('#pair-submit');
+    await expect(page.locator('#screen-app')).toBeVisible();
+    const m = JSON.parse(wall.mock.frames[0]);
+    expect(m.payload.method).toBe('qr');
+    expect(m.payload.pairToken).toBe(token);
+    expect(m.payload.deviceName).toBe('هاتف الإمام');
+    await expect(page.locator('#pair-code')).toBeHidden();
   });
 
   test(`UX-C4: a wrong code says the code changes and to type the one now shown; the screen is not said to be closed (${v.name})`, async ({ page, wall }) => {

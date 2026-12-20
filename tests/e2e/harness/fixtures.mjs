@@ -42,10 +42,13 @@ export const test = base.extend({
   }, { auto: true }],
 });
 
-/** Pair by the QR route: the URL fragment #p=<token>. */
-export async function pairByFragment(page, wall) {
+/** Pair by the QR route: the URL fragment #p=<token>. Since UX-C15 the page stops on the pairing screen (name field shown) and pairs when «ربط» is tapped. */
+export async function pairByFragment(page, wall, { name } = {}) {
   const { token } = await wall.openPairing();
   await page.goto(`${wall.url}#p=${token}`);
+  await expect(page.locator('#screen-pair')).toBeVisible();
+  if (name !== undefined) await page.fill('#pair-name', name);
+  await page.click('#pair-submit');
   await expect(page.locator('#screen-app')).toBeVisible();
   await expect(page.locator('#conn')).toHaveText('متصل');
   return token;
