@@ -1217,6 +1217,42 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Review note N4 of step 1: a pending proposal is replaced as a whole. An ackOnly question replaced by an ordinary one (from the same phone, or from another
+    /// phone) leaves nothing of the ackOnly behind: the new one is not ackOnly, belongs to its own phone, and confirming it moves the clock and is logged
+    /// `time.confirmed`, never `time.acknowledged`.
+    void aReplacedAckOnlyQuestionLeavesNoStaleAckOnly() {
+        Wall w;
+        const Paired a = pair(w, QStringLiteral("هاتف أ"));
+        const Paired b = pair(w, QStringLiteral("هاتف ب"));
+        const auto outcome = [](const QJsonObject& r) { return payloadOf(r).value(QStringLiteral("outcome")).toString(); };
+        const auto ask = [&](const Paired& phone, qint64 offset) {
+            w->advance(10000);   // one time.sync per ten seconds, per device
+            return outcome(phone.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + offset)}}));
+        };
+        const auto putInDoubt = [&] { w->timeStore().setLastSeen(common::plusMs(w->timeSource().read().utc, 3600000)); };
+        for (const bool otherPhone : {false, true}) {
+            putInDoubt();
+            QCOMPARE(ask(a, 60000), QStringLiteral("wall_confirm"));          // a phone that agrees with a time in Doubt: ackOnly
+            QVERIFY(w->server().timeProposal()->ackOnly);
+            const quint64 firstId = w->server().timeProposal()->id;
+            QCOMPARE(ask(otherPhone ? b : a, 3600000), QStringLiteral("wall_confirm"));   // replaced by an ordinary one (an hour off)
+            const auto replaced = w->server().timeProposal();
+            QVERIFY(replaced);
+            QVERIFY(replaced->id != firstId);
+            QVERIFY(!replaced->ackOnly);
+            QCOMPARE(replaced->deviceName, otherPhone ? QStringLiteral("هاتف ب") : QStringLiteral("هاتف أ"));
+            QVERIFY(qAbs(replaced->offsetMs - 3600000) < 3000);
+            LogCapture log;
+            const qint64 before = w->timeSource().read().utc.ms;
+            QVERIFY(w->server().confirmTimeProposal(replaced->id).ok());
+            QVERIFY(qAbs(w->timeSource().read().utc.ms - before - 3600000) < 5000);   // the clock moved: an ordinary proposal, not an acknowledgement
+            QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 1);
+            QCOMPARE(log.count(QStringLiteral("event=time.acknowledged")), 0);
+            QVERIFY(!w->server().timeProposal());
+        }
+        OK_OUTGOING(w);
+    }
+
     /// Ruling 544 (README 4.3): under 2 minutes the reply is `ignored` unless the wall's time is in Doubt; then it asks at the wall, and the pending
     /// proposal says it is ackOnly (ruling 545): confirming it moves no clock, and is logged as `time.acknowledged`, never `time.confirmed`.
     /// A confirmation of a phone time that does move the clock is still `time.confirmed`. The proposal and the quiet windows follow core/time.

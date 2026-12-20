@@ -144,7 +144,7 @@
     ],
     "noneLine": "اتصل بمن ثبّت جهاز الشاشة.",
     "noneDetail": "لم يُكتب رقم أو اسم للدعم بعد. اكتبه من إعدادات الشاشة ثم متقدّم",
-    "preAuth": "Nothing before authentication carries the contact (ruling 558, P2). The one message that can reach the phone before it (auth.pair or auth.resume answered `internal`, shown on the pairing screen) says to call support; the page then adds only noneLine, which is true and promises no contact. `lines` row with a null contact is that case.",
+    "preAuth": "The server never sends `internal` before authentication, so this is a guard, not a real case: should a future path answer auth.pair or auth.resume with a message that says to call support, the page adds only noneLine, which is true and promises no contact (ruling 558, P2; nothing before authentication carries the contact). The `lines` row with a null contact is that guard.",
     "dashboard": [
       {
         "name": "no contact registered",

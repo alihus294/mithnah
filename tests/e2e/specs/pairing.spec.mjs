@@ -134,8 +134,9 @@ test('a token the wall no longer knows sends the phone back to pairing, with no 
   }
 });
 
-// Ruling 558, P2: before pairing is done there is no dashboard, so no contact. The one pre-auth message that says to call support gets the card's line only,
-// never a promise of a contact (and never the "none written" line, which would be untrue when we simply do not know).
+// Ruling 558, P2, a guard (the real server never answers `internal` before authentication): were a message that says to call support to reach the pairing
+// screen, where there is no dashboard and so no contact, it gets the card's line only, never a promise of a contact (and never the "none written" line,
+// which would be untrue when we simply do not know).
 test('an internal error on the pairing screen says to call support and then whom, without promising a contact', async ({ page, wall }) => {
   requireMock(test);
   wall.mock.internalOnPair = true;
