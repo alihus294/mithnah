@@ -85,7 +85,6 @@ function Get-KvFile([string]$Path) {
   return $o
 }
 
-# Process creation -> first paint, measured from outside (the app writes <log>.startup at its first paint).
 # Windows' time zone (ruling 783: the special starts set one ahead of Baghdad and put the old one back). A set that did not take is an error.
 function Get-WindowsZoneId { return (Get-TimeZone).Id }
 function Set-WindowsZoneId([string]$Id) {
@@ -104,6 +103,7 @@ function Read-FileSnapshot([string]$Path) {
 
 # $SnapshotFile (ruling 783, the special starts only): the file whose text is taken at the moment the first paint is seen (within one poll, 20 ms), so that
 # what the app did BEFORE its first frame can be told from what it does when it quits.
+# Process creation -> first paint, measured from outside (the app writes <log>.startup at its first paint).
 function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool]$Capped, [uint32]$Rate, [string]$Startup, [int]$TimeoutMs, [string]$SnapshotFile = '') {
   if (Test-Path $Startup) { Remove-Item $Startup -Force }
   $sw = [Diagnostics.Stopwatch]::StartNew()
