@@ -17,6 +17,7 @@ test('pair by code, five prayer cells, city search, one command', async ({ page 
   const label = (await page.locator('#pair-submit').innerText()).trim();
   await page.click('#pair-submit');
   await expect(page.locator('#pair-status')).toHaveText(`اكتب اسمك أو اسم الجوال، ثم اضغط «${label}».`);
+  await page.waitForTimeout(500);                       // a socket would open at once; look after a short moment, not at the instant of the text
   expect(sockets).toHaveLength(0);
   await page.fill('#pair-name', 'جوال القبول');
   await page.click('#pair-submit');
