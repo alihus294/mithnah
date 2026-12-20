@@ -65,6 +65,7 @@ struct Start {
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
     std::optional<common::UtcMs> wall;    // the wall's time when a correction sets it apart from `clock` (Windows); empty: the same
     bool timeTrusted = true;              // false: in Doubt or Unset
+    update::ClockHold hold = update::ClockHold::None;
     std::int64_t uptime = 0;
     log::Logger* logger = nullptr;
     update::TrustedKeys trusted;   // empty: every package is refused
@@ -102,6 +103,7 @@ struct Start {
             in.now = wallNow();
             in.localNow = common::CivilDateTime{common::CivilDate{2026, 12, 13}, hour, 30, 0};
             in.prayers = prayers;
+            in.clock = hold;
             return std::optional<update::QuietInputs>(in);
         };
         d.activity = &idle;
@@ -1452,6 +1454,69 @@ private slots:
         if (!prepared) return;
         s.c->installNow();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+
+    // ---- R9 (rulings 567, 641): nothing goes by itself while the clock is held ----
+
+    /// "Check now" prepares the update; under an unset clock it is not a request to install it, because no prayer time would hold it back.
+    /// The install button is. With a good clock "check now" still installs at the next quiet moment, as before (a guard).
+    /// Before the change: the tick exits with 75 under the unset clock too.
+    void checkNowUnderAnUnsetClockDoesNotInstall_data() {
+        QTest::addColumn<bool>("unset");
+        QTest::newRow("unset") << true;
+        QTest::newRow("a good clock") << false;
+    }
+    void checkNowUnderAnUnsetClockDoesNotInstall() {
+        QFETCH(bool, unset);
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        s.timeTrusted = !unset;
+        s.hold = unset ? update::ClockHold::Unset : update::ClockHold::None;
+        s.make().start();
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(s.exits.empty(), unset);
+        if (!unset) return;
+        QVERIFY(!s.armed());
+        s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the
+    /// reason changes. Once the clock is right the update goes.
+    /// Before the change: no such line, and the first tick exits with 75.
+    void theClockHoldIsLoggedOnce() {
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage("2.0.0");
+        s.make().start();
+        s.uptime = UpdateController::kWeeklyRestartMs;
+        const auto lines = [&](const char* needle) { return logLines(logs.path(), needle).size(); };
+        s.hold = update::ClockHold::Unset;
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines("waiting 2.0.0 (scheduled): clock_unset"), 1);
+        QCOMPARE(lines("weekly restart waiting: clock_unset"), 1);
+        s.hold = update::ClockHold::LostAtRestart;
+        for (int i = 0; i < 5; ++i) s.c->tick();
+        QCOMPARE(lines("waiting 2.0.0 (scheduled): clock_lost_at_restart"), 1);
+        QCOMPARE(lines("weekly restart waiting: clock_lost_at_restart"), 1);
+        QCOMPARE(lines("waiting"), 4);
+        QVERIFY(s.exits.empty());
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
     }
 };
 

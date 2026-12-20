@@ -11,6 +11,8 @@
 //                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
 //                              each time the reason changes (rulings 231c, 432, 433)
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
+//   unset clock                (rulings 567, 641) neither of the two goes by itself while QuietInputs::clock holds; "install now" and «نعم» to a
+//                              stick do
 //
 // Everything that reads or writes the package files (download, verification, staging, the USB scan) runs on one worker thread; the UI thread
 // only decides. The worker is cancelled and waited for in the destructor.
@@ -164,6 +166,7 @@ private:
     void restartIfDue();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
+    bool clockUnset() const;
     void readStaged();
     void setPhase(settings::UpdateStatus::Phase phase, const std::string& error = std::string());
     void save();
@@ -186,6 +189,7 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
+    update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
     bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start
     std::int64_t armedNightLogged_ = -1;   ///< ruling 432: "already armed tonight" once per night

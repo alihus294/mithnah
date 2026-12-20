@@ -406,7 +406,9 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
             if (byOperator) {
                 operatorRetry(ledger_);
-                operatorArm_ = true;
+                // Under an unset clock no prayer holds a person's request back, so only an explicit yes is one: «نعم» to the stick, or the
+                // install button. "Check now" prepares the update and no more (R9, ruling 567).
+                if (out.confirmed || !clockUnset()) operatorArm_ = true;
             }
             save();
             setPhase(Phase::Ready);
@@ -473,6 +475,11 @@ std::optional<std::int64_t> UpdateController::tonight() const {
     const auto in = d_.quietNow();
     if (!in) return std::nullopt;
     return nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
+}
+
+bool UpdateController::clockUnset() const {
+    const auto in = d_.quietNow ? d_.quietNow() : std::nullopt;
+    return in && in->clock == update::ClockHold::Unset;
 }
 
 bool UpdateController::stampCanBeTrue(common::UtcMs now) const {
@@ -544,7 +551,14 @@ void UpdateController::restartIfDue() {
     if (night == ledger_.lastArmNight) return;
     in->trigger = update::ApplyTrigger::Scheduled;
     in->stagedAt.reset();   // no 48 h grace: only the 02:00-03:30 window
-    if (update::decideQuiet(*in, *d_.activity).verdict != update::QuietVerdict::ApplyNow) return;
+    const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
+    if (in->clock != restartHold_) {   // one line each time it changes; the other waits of the weekly restart are not logged
+        restartHold_ = in->clock;
+        const bool unset = in->clock == update::ClockHold::Unset;
+        if (in->clock != update::ClockHold::None && d_.logger)
+            d_.logger->warning(QStringLiteral("update"), QStringLiteral("weekly restart waiting: %1").arg(unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart")));
+    }
+    if (q.verdict != update::QuietVerdict::ApplyNow) return;
     ledger_.lastArmNight = night;
     save();
     if (!lastSaveOk_) return;

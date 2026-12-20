@@ -70,6 +70,10 @@ See `quiet_time.h`. Assumptions recorded for the director:
 - The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to both triggers, the schedule and an operator's
   "install now": a restart must never blank the wall around an adhan. The armed marker enforces it: the launcher never applies an update by
   itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
+- While the clock is unset (before this app's build), or when the time shown would be lost at a restart, nothing goes by itself: neither an update nor
+  the weekly restart (R9, rulings 567 and 641; `ClockHold`). A person's own act does: "install now", or "yes" to a USB package. Under an unset clock
+  the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. In Doubt, or with only Windows' zone differing, the
+  night window and the prayer margins work as always, on the time shown.
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
   inside the window every night). The 48 h count on one clock, the one `now` comes from. A staging stamp that cannot be true (after now, before

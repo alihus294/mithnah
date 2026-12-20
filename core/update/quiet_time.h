@@ -6,12 +6,14 @@
 //
 // Rules, in order:
 //   1. slideshow open or tracker open -> Wait (every trigger);
-//   2. now within [prayer - 10 min, prayer + 30 min] of fajr, dhuhr, asr, maghrib or isha of yesterday, today or tomorrow -> Wait
+//   2. trigger Scheduled and the clock is held (ClockHold) -> Wait: while the wall's time is certainly wrong nobody can tell night from prayer
+//      time, and a time that lives only in this run would be lost by the very restart. A person's own act goes on to the next rules;
+//   3. now within [prayer - 10 min, prayer + 30 min] of fajr, dhuhr, asr, maghrib or isha of yesterday, today or tomorrow -> Wait
 //      (every trigger: a restart must never blank the wall around an adhan). Prayer times unknown (polar guard, bad location):
 //      this rule is skipped, so an update can never be blocked forever by missing times;
-//   3. trigger OperatorRequest -> ApplyNow;
-//   4. Scheduled: local time in [02:00, 03:30) -> ApplyNow. Otherwise, once the update has waited kPreferredWindowGraceMs (48 h)
-//      since it was staged, any moment that passed rules 1-2 -> ApplyNow ("preferably": at high latitudes fajr can sit inside the
+//   4. trigger OperatorRequest -> ApplyNow;
+//   5. Scheduled: local time in [02:00, 03:30) -> ApplyNow. Otherwise, once the update has waited kPreferredWindowGraceMs (48 h)
+//      since it was staged, any moment that passed rules 1-3 -> ApplyNow ("preferably": at high latitudes fajr can sit inside the
 //      window every night). Else Wait.
 #pragma once
 
@@ -42,23 +44,31 @@ public:
 enum class ApplyTrigger { Scheduled, OperatorRequest };
 enum class QuietVerdict { ApplyNow, Wait };
 
+/// Why nothing may restart the wall by itself, whatever the hour (R9; rulings 567, 641).
+enum class ClockHold {
+    None,
+    Unset,           ///< the wall's time is certainly wrong (before this app was built): its hours and prayer times mean nothing
+    LostAtRestart,   ///< the time shown is right, but the next start would show another one
+};
+
 struct QuietInputs {
     common::UtcMs now;
     common::CivilDateTime localNow;          ///< local wall time of `now` (core/time)
-    std::vector<common::UtcMs> prayers;      ///< prayerInstantsAround(); empty = times unknown
+    std::vector<common::UtcMs> prayers;      ///< prayerInstantsAround(); empty = times unknown; the caller gives none while the clock is Unset
     ApplyTrigger trigger = ApplyTrigger::Scheduled;
+    ClockHold clock = ClockHold::None;
     std::optional<common::UtcMs> stagedAt;   ///< when the update was staged, by the clock of `now` (for the 48 h grace); nothing: unknown, no grace
 };
 
 struct QuietDecision {
     QuietVerdict verdict = QuietVerdict::Wait;
-    /// Stable reason for the log: slideshow_open, tracker_open, near_prayer, outside_window, operator, window, grace.
+    /// Stable reason for the log: slideshow_open, tracker_open, clock_unset, clock_lost_at_restart, near_prayer, outside_window, operator, window, grace.
     std::string reason;
 };
 
 QuietDecision decideQuiet(const QuietInputs& in, const ActivityView& activity);
 
-/// Rule 2 alone: `now` lies within [prayer - kBeforePrayerMs, prayer + kAfterPrayerMs] of any of `prayers` (both bounds included). An empty
+/// Rule 3 alone: `now` lies within [prayer - kBeforePrayerMs, prayer + kAfterPrayerMs] of any of `prayers` (both bounds included). An empty
 /// list (times unknown) is never near. decideQuiet uses it, and so does the USB question's text (app/integration, ruling 231b).
 bool nearPrayer(common::UtcMs now, const std::vector<common::UtcMs>& prayers);
 

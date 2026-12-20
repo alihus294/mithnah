@@ -1292,6 +1292,29 @@ private slots:
         QTRY_VERIFY(a.integration->updates()->staged());
         QCOMPARE(a.integration->updates()->ledger().stagedAtMs, std::int64_t(stamp));
     }
+    /// R9 (rulings 567 A4, 641): «نعم» to a stick under a clock before the build, at the dhuhr of that wrong date: prepared, and installed at the next
+    /// tick. Before the change: it waits with near_prayer.
+    void aYesGoesAheadUnderAnUnsetClock() {
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const common::CivilDate today = a.integration->timeSource()->read().wall.date;
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), today).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        sayYes(a, s, stick.path());
+        QTRY_VERIFY(a.integration->updates()->staged());
+        QCOMPARE(a.exits, std::vector<int>());   // never without the yes, and not in the same moment
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 
     /// While the question is open the stick is swapped for another good package under the same name: refused, said, nothing prepared or armed.

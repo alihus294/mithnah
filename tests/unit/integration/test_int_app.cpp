@@ -228,6 +228,75 @@ private slots:
         QCOMPARE(a.exits, zoneOnly ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
     }
 
+    /// R9 (ruling 641, the gate line of 1.0.3): with the PC's clock before this app's build, "02:30" may be any hour of the real day. Neither the
+    /// update nor the weekly restart goes by itself, and the log says why. Once Windows' clock is right, the next night window goes ahead.
+    /// Before the change: the first tick exits with 75, or 76.
+    void anUnsetClockNeverRestartsTheWallByItself_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("staged update") << true;
+        QTest::newRow("weekly restart") << false;
+    }
+    void anUnsetClockNeverRestartsTheWallByItself() {
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        const std::int64_t twentyDays = 20LL * 86400000;
+        auto app = nightApp(data.path(), install.path(), staged, kNow + 52200000 - twentyDays);   // 02:30 at +3, before kBuild
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QVERIFY2(log.contains(staged ? "waiting 99.0.0 (scheduled): clock_unset" : "weekly restart waiting: clock_unset"), log.right(400).constData());
+        a.clock.advanceMs(twentyDays);   // somebody sets Windows' clock: 02:30 of the right day
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningNone));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+    /// Ruling 567 A4: the person at the wall knows whether it is prayer time, and the wrong date does not: "install now" goes ahead at the dhuhr of
+    /// that date. Before the change: it waits with near_prayer.
+    void anUnsetClockLetsTheOperatorInstall() {
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, kNow + 52200000 - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const common::CivilDate today = a.integration->timeSource()->read().wall.date;
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), today).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        a.integration->updates()->installNow();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 641: a time in Doubt, and Windows' zone differing from the mosque's, hold nothing back: the night window works on the time shown.
+    /// Guards: green before the change too.
+    void aTimeInDoubtStillHasItsNight_data() {
+        QTest::addColumn<bool>("zoneOnly");
+        QTest::newRow("only another zone in Windows") << true;
+        QTest::newRow("a clock that went back") << false;
+    }
+    void aTimeInDoubtStillHasItsNight() {
+        QFETCH(bool, zoneOnly);
+        QTemporaryDir data, install;
+        const std::int64_t minute = 60000;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, kNow + 52200000 + (zoneOnly ? -15 : 45) * minute);   // 02:15 or 03:15
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (zoneOnly) a.clock.setOsOffsetSeconds(14400);   // the wall shows 03:15
+        else a.clock.advanceMs(-60 * minute);              // 02:15, before a time already shown
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+
     /// Ruling 146: a panel left open at night is closed after its idle time (10 minutes; the slideshow and the tracker after 3 hours) and
     /// the next tick of the same window arms (exit 75) or restarts (exit 76).
     void theIdleCloseLetsTheNightGoAhead_data() {
