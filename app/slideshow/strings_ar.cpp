@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "common/civil_date.h"
+#include "slideshow/resumed_deck.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::slideshow::strings {
@@ -20,6 +22,12 @@ QString prev() { return QStringLiteral("السابق"); }
 QString next() { return QStringLiteral("التالي"); }
 QString blankLabel() { return QStringLiteral("إخفاء الشاشة"); }
 
+QString resumedLine() {
+    // «N دقائق»: the plural of three to ten (resumed_deck.h pins that range); the number is the one the wall really waits
+    return QStringLiteral("عاد التطبيق إلى هذه الصفحة بعد إعادة التشغيل. اضغط أي زر للبقاء فيها، وإلا ظهرت أوقات الصلاة بعد %1 دقائق.")
+        .arg(text::arabicIndicNumber(kResumedGiveBackMs / common::kMsPerMinute));
+}
+
 QString helpTitle() { return QStringLiteral("عرض الأدعية"); }
 QString keyNext() { return QStringLiteral("الصفحة التالية"); }
 QString keyPrev() { return QStringLiteral("الصفحة السابقة"); }
@@ -36,7 +44,7 @@ QStringList all() {
             fontSmaller(),    fontLarger(),                                     fontScaleLabel(1.15), prev(),
             next(),           blankLabel(),     helpTitle(),          keyNext(),            keyPrev(),
             keyFirst(),       keyLast(),        keyBlank(),           keyFontUp(),          keyFontDown(),
-            keyFontReset(),   keyClose()};
+            keyFontReset(),   keyClose(),       resumedLine()};
 }
 
 }  // namespace mithnah::slideshow::strings

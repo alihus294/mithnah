@@ -22,6 +22,8 @@
 
 namespace mithnah::slideshow {
 
+class ResumedDeck;
+
 inline constexpr int kChromeHideMs = 10000;
 
 class SlideshowOverlay : public shell::Overlay {
@@ -35,6 +37,12 @@ public:
     bool onAction(const QString& action) override;
     /// Commands AppState to close; the overlay is removed by the manager (or earlier by the feature reacting to the state change).
     bool requestClose() override;
+
+    /// The deck that came back by itself after a restart (UX-B4): while it is pending, a line in the footer says so and what to press (null: never).
+    void setResumedDeck(ResumedDeck* resumed);
+    bool resumedLineShown() const;
+    /// The line's box in this widget's coordinates (empty while it is not shown).
+    QRect resumedLineRect() const;
 
     /// What the screen says now (tests compare these with AppState).
     QString badgeText() const;
@@ -67,6 +75,7 @@ private:
     ReadingSettings* settings_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
+    ResumedDeck* resumed_ = nullptr;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;
     QSize paginatedFor_;

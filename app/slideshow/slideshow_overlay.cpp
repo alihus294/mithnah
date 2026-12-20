@@ -10,6 +10,7 @@
 
 #include "shell/paint_util.h"
 #include "slideshow/reading_layout.h"
+#include "slideshow/resumed_deck.h"
 #include "slideshow/strings_ar.h"
 #include "text/fit.h"
 #include "text/text_layout.h"
@@ -110,6 +111,24 @@ QString SlideshowOverlay::badgeText() const {
 
 ReadingGeometry SlideshowOverlay::geometry() const {
     return readingGeometry(size(), theme_->textScale(), settings_->fontScale(), settings_->linesPerPage());
+}
+
+void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
+    resumed_ = resumed;
+    if (resumed_) connect(resumed_, &ResumedDeck::changed, this, [this] { update(); });
+    update();
+}
+
+bool SlideshowOverlay::resumedLineShown() const { return resumed_ && resumed_->pending() && state_->slideshow().active() && !state_->slideshow().snapshot().blanked; }
+
+QRect SlideshowOverlay::resumedLineRect() const {
+    if (!resumedLineShown()) return QRect();
+    // the whole footer band, and the few pixels the page's stage leaves under it (the badge, the source and the key line give way for as long as the deck has not
+    // been touched, so that the line can be as large as two lines allow)
+    const theme::Metrics m = theme_->metrics(size());
+    const ReadingGeometry g = geometry();
+    const int top = height() - static_cast<int>(m.px(166));
+    return QRect(g.stage.left(), top, g.stage.width(), static_cast<int>(m.px(142)));
 }
 
 void SlideshowOverlay::chromeTimedOut() {
@@ -243,8 +262,20 @@ void SlideshowOverlay::paintEvent(QPaintEvent*) {
         }
     }
 
-    // footer: the badge (what the phone shows too), the source, the key hint
-    {
+    // footer: the badge (what the phone shows too), the source, the key hint; until the first key on a deck that came back by itself, the line that says so
+    if (resumedLineShown()) {
+        const QRectF box = resumedLineRect();
+        p.setPen(QPen(pal.hairlineBright, 2));
+        p.setBrush(pal.bgRaised);
+        p.drawRoundedRect(box, m.px(theme::radius::kMd), m.px(theme::radius::kMd));
+        const QRectF inner = box.adjusted(m.px(24), m.px(2), -m.px(24), -m.px(2));
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.textPrimary);
+        st.align = Qt::AlignHCenter;
+        const text::FitResult fr = text::fitToBox(strings::resumedLine(), st, inner.size(), 14, st.pixelSize, 2);   // two lines at most, the text size as large as the box allows
+        st.pixelSize = fr.pixelSize;
+        const text::LaidText t = text::layoutText(strings::resumedLine(), st, inner.width());
+        t.paint(&p, QPointF(inner.left(), inner.top() + std::max(0.0, (inner.height() - t.height()) / 2)));
+    } else {
         const double y0 = height() - m.px(170) + m.px(20);
         const QRectF badge(g.stage.left() + g.stage.width() / 2, y0, g.stage.width() / 2, m.px(70));
         const QRectF source(g.stage.left(), y0, g.stage.width() / 2, m.px(70));
