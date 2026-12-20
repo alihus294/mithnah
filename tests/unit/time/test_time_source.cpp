@@ -623,8 +623,9 @@ private slots:
             QVERIFY(!ts.useWindowsTime().ok());   // refused before the build: nothing changed
             store.failWrites = true;
             clock.setUtc(at(2027, 3, 1, 12, 0));
-            QVERIFY(!ts.useWindowsTime().ok());
-            QVERIFY(ts.read().lostAtRestart);   // nor when it could not be saved
+            QVERIFY(!ts.useWindowsTime().ok());   // not saved, so the question stays; the old correction has ended all the same (ruling 590)
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            QVERIFY(!ts.read().lostAtRestart);
             store.failWrites = false;
             if (byPhone) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
             else QVERIFY(ts.useWindowsTime().ok());
@@ -633,6 +634,51 @@ private slots:
             QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
             store.reload();
             QCOMPARE(ts.read().utc.ms, r.utc.ms);
+        }
+    }
+
+    // Ruling 590: a correction confirmed over a Windows before the build ends at the moment Windows reads after it.
+    void aPerRunCorrectionIsUntouchedWhileWindowsStaysBeforeTheBuild() {
+        common::FakeClock clock(common::plusMs(kBuild, -common::kMsPerHour), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(phone).id).ok());
+        const std::int64_t correction = ts.read().correctionMs;
+        clock.advanceMs(common::kMsPerHour - 1);   // the last millisecond before the build
+        const TimeReading before = ts.read();
+        QCOMPARE(before.utc.ms, phone.ms + common::kMsPerHour - 1);
+        QCOMPARE(before.correctionMs, correction);
+        QVERIFY(trustOf(before.warnings) == TimeTrust::Trusted);
+        QVERIFY(before.lostAtRestart);
+        // At the build itself it ends, also when nobody has set the clock and it has only ticked on: the two are not told apart here.
+        clock.advanceMs(1);
+        const TimeReading after = ts.read();
+        QCOMPARE(after.utc.ms, kBuild.ms);
+        QCOMPARE(after.correctionMs, std::int64_t(0));
+        QVERIFY(trustOf(after.warnings) == TimeTrust::Doubt);
+        QVERIFY(!after.lostAtRestart);
+    }
+
+    void aQuestionFromThePhoneOutlivesTheRepairOfWindows() {
+        // The phone asks while the old correction is in force; Windows is set right before the answer. The answer is still the phone's time.
+        for (const std::int64_t off : {std::int64_t(0), -common::kMsPerHour}) {   // how Windows was set: right, or an hour behind
+            common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 11, 0)).id).ok());
+            const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+            const TimeProposal p = ts.proposeFromPhone(phone);
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            clock.setUtc(common::plusMs(phone, off));
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            QVERIFY(ts.hasPendingProposal());
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, phone.ms);
+            QCOMPARE(r.correctionMs, -off);
+            QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
+            QVERIFY(!r.lostAtRestart);
         }
     }
 
@@ -849,6 +895,7 @@ private slots:
             std::int64_t correctionMs() const override { return INT64_MAX; }
             common::Status setCorrectionMs(std::int64_t) override { return {}; }
             bool onlyThisRun() const override { return false; }
+            void endPerRun() override {}
             common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
@@ -870,6 +917,58 @@ private slots:
         for (unsigned bits = 0; bits < 16; ++bits) QVERIFY2(trustOf(bits) == expected[bits], qPrintable(QString::number(int(bits))));
         QVERIFY(trustOf(1u << 4) == T::Doubt);   // a bit added later is never read as a confirmed time
         static_assert(trustOf(kTimeWarningNone) == T::Trusted, "usable at compile time");
+    }
+
+    // ---- The interface of the screen that asks (ruling 602; core/time/README.md) ---------------------------------------------------------
+
+    void theReadingSaysWhichQuestionIsUp() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setOsOffsetSeconds(18000);   // a zone warning is not a question
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setOsOffsetSeconds(10800);
+        QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
+        QVERIFY(ts.read().question == TimeQuestion::Confirm);
+        QVERIFY(!ts.read().windowsWall);          // the wall and Windows agree: one time to show
+        QVERIFY(!ts.read().wallBeforeChange);
+        QVERIFY(ts.acknowledgeClock().ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        clock.setUtc(at(2010, 1, 1, 0, 0));       // before the build wins over the stamp
+        QVERIFY(ts.read().question == TimeQuestion::BeforeBuild);
+        QVERIFY(!ts.read().windowsWall);
+    }
+
+    void theWallAndWindowsAreBothGivenWhenTheyDifferByTwoMinutes() {
+        const std::int64_t limit = 2 * common::kMsPerMinute;
+        for (const std::int64_t correction : {limit - 1, limit, 1 - limit, -limit, 3 * common::kMsPerDay}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setCorrectionMs(correction).ok());
+            const bool asked = correction == 3 * common::kMsPerDay;
+            store.reload();   // a correction of days is asked about, the small ones are not: Windows' time is given either way
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const TimeReading r = ts.read();
+            QVERIFY(r.question == (asked ? TimeQuestion::Confirm : TimeQuestion::None));
+            const bool differ = correction >= limit || correction <= -limit;
+            QCOMPARE(r.windowsWall.has_value(), differ);
+            if (!differ) continue;
+            QVERIFY(*r.windowsWall != r.wall);
+            QVERIFY(ts.useWindowsTime().ok());
+            QVERIFY(ts.read().wall == *r.windowsWall);   // the button does what the line promised
+            QVERIFY(!ts.read().windowsWall);
+        }
+    }
+
+    void windowsTimeIsNotOfferedBeforeTheBuild() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        QVERIFY(ts.read().question == TimeQuestion::None);
+        QVERIFY(!ts.read().windowsWall);
     }
 
     void gapWallIsReported() {

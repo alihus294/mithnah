@@ -27,6 +27,7 @@
 // After a restart (correctionAfterReload() in time_source.h; M-G5 rulings 377 and 378), also for an intact main file and for a file of an older app:
 //   "perRun":true        the correction was confirmed while Windows' time was before the build. It is dropped, with the question. After a dead
 //                        battery the date before the build is said first; a clock that was only behind may have passed the build meanwhile.
+//                        The same happens within the run, from the moment Windows' time is after the build (endPerRun()); the next flush saves it.
 //   a day or more        the correction is used, with the question, at every start.
 //
 // load() never blocks the app and writes no values: unreadable right now = loadPending(), call load() again later. Until it was read nothing is written over it, so a confirmed
@@ -64,6 +65,7 @@ public:
     common::Status setCorrectionMs(std::int64_t ms) override;
     bool correctionUnconfirmed() const override { return unconfirmed_ || loadPending_; }
     bool onlyThisRun() const override { return perRun_ || heldInMemory_; }
+    void endPerRun() override;
     common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override;
 
     static storage::Verdict judge(const QByteArray& bytes);

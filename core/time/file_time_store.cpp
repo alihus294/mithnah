@@ -202,6 +202,16 @@ common::Status FileTimeStore::setLastSeen(common::UtcMs t) {
     return s;
 }
 
+void FileTimeStore::endPerRun() {
+    if (!perRun_) return;
+    const ReloadedCorrection c = correctionAfterReload(correctionMs_, true);
+    correctionMs_ = c.ms;
+    unconfirmed_ = unconfirmed_ || c.unconfirmed;
+    perRun_ = false;
+    heldInMemory_ = false;
+    dirty_ = true;
+}
+
 common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen, bool perRun) {
     if (loadPending_) {
         // before taking `ms`: a late load would overwrite it

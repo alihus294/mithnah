@@ -200,6 +200,55 @@ private slots:
         }
     }
 
+    // Ruling 590: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
+    // years too many, Trusted, until the next start.
+    void windowsRepairedUnderAPerRunCorrectionIsAskedAboutAtWindowsTime() {
+        for (const bool newerFile : {false, true}) {
+            for (const int answer : {0, 1, 2}) {   // the phone, «نعم», Windows' time
+                Rig r;
+                if (newerFile) r.fs.putDurable(kPath, kNewer);
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                r.clock.setUtc(common::UtcMs{1262304000000LL});   // 2010-01-01
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+                QVERIFY(source.read().lostAtRestart);
+                const common::UtcMs right{kT0 + 60000};
+                r.clock.setUtc(right);
+                r.fs.resetCounters();
+                const TimeReading shown = source.read();   // the first reading after the repair: the sum is never shown
+                QCOMPARE(common::diffMs(shown.utc, right), std::int64_t(0));
+                QCOMPARE(shown.correctionMs, std::int64_t(0));
+                QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
+                QVERIFY(!shown.lostAtRestart);
+                QCOMPARE(store.lastSeen()->ms, kT0);   // and it never reached the stamp
+                QCOMPARE(r.fs.steps(), 0);             // a reading writes nothing
+                if (!newerFile) {
+                    for (const bool flushed : {false, true}) {   // a power cut before the hourly flush, and after it
+                        if (flushed) QVERIFY(store.flush().ok());
+                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), !flushed);
+                        FileTimeStore next(r.df, kPath);
+                        QVERIFY(next.load().ok());
+                        QCOMPARE(next.correctionMs(), std::int64_t(0));
+                        QVERIFY(next.correctionUnconfirmed());
+                    }
+                }
+                if (answer == 0) {
+                    const TimeProposal p = source.proposeFromPhone(right);
+                    QVERIFY(p.ackOnly);
+                    QVERIFY(source.confirmProposal(p.id).ok());
+                } else {
+                    QVERIFY((answer == 1 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
+                }
+                QCOMPARE(source.read().utc.ms, right.ms);
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                QCOMPARE(next.correctionUnconfirmed(), newerFile);
+            }
+        }
+    }
+
     // Ruling 378: a correction of a day or more comes back, with the question, whether the clock was behind (but after the build) or ahead. Without
     // the question a PC whose clock jumped meanwhile would show a wrong date as right.
     void largeCorrectionReloadIsDoubtNeverSilent() {
@@ -284,9 +333,10 @@ private slots:
         QVERIFY(next.correctionUnconfirmed());
     }
 
-    // Ruling 584: a time confirmed over a newer app's file lives only in this run, whoever confirmed it, and the reading says so. Windows' time is
-    // after the build here, so nothing of it comes from perRun.
-    void aTimeConfirmedOverANewerAppsFileIsLostAtARestart() {
+    // Rulings 584, 603: a confirmation over a newer app's file lives only in this run. The time is lost at a restart when the next start shows another
+    // one: after a phone's time, not after «نعم» or Windows' time with no correction, where only the question comes back. Windows' time is after
+    // the build here, so nothing of it comes from perRun.
+    void overANewerAppsFileOnlyAPhonesTimeIsLostAtARestart() {
         for (const bool lastGood : {false, true}) {   // the newer app's file is the main one, or only its last-good copy is left
             for (const int by : {0, 1, 2, 3}) {       // the phone, the phone agreeing with the time shown, «نعم», Windows' time
                 Rig r;
@@ -305,19 +355,22 @@ private slots:
                 } else {
                     QVERIFY((by == 2 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
                 }
-                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
-                QVERIFY(source.read().lostAtRestart);
+                const TimeReading confirmed = source.read();
+                QVERIFY(trustOf(confirmed.warnings) == TimeTrust::Trusted);
+                QCOMPARE(confirmed.lostAtRestart, by == 0);
                 QVERIFY(store.flush().ok());   // a flush saves nothing here
-                QVERIFY(source.read().lostAtRestart);
+                QCOMPARE(source.read().lostAtRestart, by == 0);
                 FileTimeStore next(r.df, kPath);
                 QVERIFY(next.load().ok());
                 TimeSource after(r.clock, r.zone(), kBuild, next);
                 QVERIFY(trustOf(after.read().warnings) == TimeTrust::Doubt);   // the confirmation is gone
                 QVERIFY(!after.read().lostAtRestart);
+                QCOMPARE(after.read().utc.ms != confirmed.utc.ms, confirmed.lostAtRestart);   // what the answer promised
                 // somebody puts this app's own files back: the next confirmation is saved, and nothing is left to lose
                 r.fs.putDurable(kPath, timeJson(0));
                 r.fs.putDurable(kLastGood, timeJson(0));
-                QVERIFY(source.useWindowsTime().ok());
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 1200000}).id).ok());
+                QCOMPARE(source.read().correctionMs, std::int64_t(1200000));
                 QVERIFY(!source.read().lostAtRestart);
             }
         }
@@ -394,7 +447,7 @@ private slots:
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
         QVERIFY(source.acknowledgeClock().ok());
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
-        QVERIFY(source.read().lostAtRestart);
+        QVERIFY(!source.read().lostAtRestart);   // Windows' own time: the next start shows it too, with the question
         QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
     }
 

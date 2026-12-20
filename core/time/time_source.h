@@ -72,6 +72,10 @@ public:
     /// memory (a newer app's file). False when nothing was confirmed. Pure on purpose: a store that said nothing would let an update restart
     /// the app and lose the time.
     virtual bool onlyThisRun() const = 0;
+    /// Windows' own time has passed the build: a correction confirmed with `perRun` ends now as it would at the next start
+    /// (correctionAfterReload()); anything else is left alone. It cannot fail, and the disk may follow later: a start from the old file gives the
+    /// same result. Pure on purpose: a store that did nothing would let the wall add years to a Windows that has just been set right.
+    virtual void endPerRun() = 0;
     /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
     /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
     /// lose it silently.
@@ -105,6 +109,9 @@ public:
         perRun_ = perRun;
         unconfirmed_ = false;
         return {};
+    }
+    void endPerRun() override {
+        if (perRun_) reload();
     }
     /// What the next start of the app would find (the file store's rule).
     void reload() {
@@ -145,6 +152,14 @@ constexpr TimeTrust trustOf(unsigned warnings) {
     return warnings != kTimeWarningNone ? TimeTrust::Zone : TimeTrust::Trusted;
 }
 
+/// The question that is up, for the screen that asks it (ruling 602). One at a time; README.md in this folder says what to show for each.
+enum class TimeQuestion {
+    None,          ///< nothing to ask (a zone warning alone is not a question: only Windows can fix it)
+    BeforeBuild,   ///< the date is older than this app: certainly wrong, so it cannot be confirmed (Unset)
+    Confirm,       ///< "is the time shown right?" (Doubt)
+    ZoneChanged,   ///< the same question, because Windows' zone and the mosque's have just come to agree and the wall, which follows Windows, has moved
+};
+
 struct TimeReading {
     common::UtcMs utc;                  ///< effective instant: UTC derived from the OS wall fields + confirmed correction
     common::CivilDateTime wall;         ///< what the app shows: the zone's wall fields at `utc`
@@ -154,10 +169,17 @@ struct TimeReading {
     std::int64_t correctionMs = 0;      ///< confirmed correction in effect
     WallKind osWallKind = WallKind::Unique;
     unsigned warnings = kTimeWarningNone;
-    /// The time shown would not survive a restart: it was confirmed, and it lives only in this run (TimeStore::onlyThisRun()): Windows' own time
-    /// was before the build, or a newer app's time file may not be written. Whoever restarts the app by himself asks this and never works it out
-    /// from the correction (rulings 568, 584). It is not a warning: the time shown is right.
+    /// The time shown would not survive a restart: the next start would show another one. It was confirmed and lives only in this run
+    /// (TimeStore::onlyThisRun()), because Windows' own time was before the build or a newer app's time file may not be written, and it is not
+    /// Windows' own time. A question that comes back over the same time is not a lost time (ruling 603). Whoever restarts the app by himself asks
+    /// this and never works it out from the correction (ruling 568). It is not a warning: the time shown is right.
     bool lostAtRestart = false;
+    TimeQuestion question = TimeQuestion::None;
+    /// What the wall would show after useWindowsTime(). Set when that is 2 minutes or more from `wall`, question or not; never while Windows' own
+    /// time is before the build (useWindowsTime() refuses then).
+    std::optional<common::CivilDateTime> windowsWall;
+    /// ZoneChanged only: what the wall would show now if the zones had not come to agree. Absent when it is less than 2 minutes from `wall`.
+    std::optional<common::CivilDateTime> wallBeforeChange;
 };
 
 enum class ProposalOutcome {
@@ -228,6 +250,9 @@ private:
         WallKind kind = WallKind::Unique;
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
+    /// The one way this class reads the clock. From the moment Windows' own time is after the build, a correction that was confirmed while it was
+    /// before it is neither shown nor trusted: somebody has set Windows, and the correction belonged to the clock as it was (ruling 590).
+    common::ClockReading readClock() const;
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
     /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only
