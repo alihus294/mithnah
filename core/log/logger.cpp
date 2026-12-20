@@ -94,7 +94,7 @@ QStringList Logger::existingFiles() const {
 
 common::Status Logger::open() {
     QMutexLocker lock(&mutex_);
-    lastOpenAttemptMs_ = osClock_.nowUtc().ms;
+    lastOpenAttemptMs_ = osClock_.monotonicMs();
     if (ensureOpenLocked()) return common::Status::success();
     return common::Status::failure("log.open_failed", "cannot open the log file in " + options_.directory.toStdString());
 }
@@ -152,8 +152,8 @@ bool Logger::rotateLocked() {
 
 void Logger::writeLineLocked(const QByteArray& line) {
     if (!file_.isOpen()) {
-        const std::int64_t now = osClock_.nowUtc().ms;
-        const bool due = lastOpenAttemptMs_ < 0 || now - lastOpenAttemptMs_ >= kReopenIntervalMs || now < lastOpenAttemptMs_;
+        const std::int64_t now = osClock_.monotonicMs();
+        const bool due = lastOpenAttemptMs_ < 0 || now - lastOpenAttemptMs_ >= kReopenIntervalMs;
         if (!due) {
             ++dropped_;
             return;

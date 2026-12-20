@@ -107,7 +107,7 @@ private:
     QString deckId_;
     int page_ = 0;
     bool pending_ = false;
-    std::optional<std::int64_t> lastWriteUtcMs_;
+    std::optional<std::int64_t> lastWriteMs_;   ///< Clock::monotonicMs()
     bool savedRead_ = false;                ///< readSaved() succeeded
     bool recorded_ = false;                 ///< record() was called: deckId_/page_ are this run's, not the file's
     std::int64_t savedUpdatedAtUtcMs_ = 0;  ///< the file's time stamp, kept while !recorded_

@@ -107,11 +107,11 @@ common::Status SessionStore::setRestoreNotice(bool pending) {
 }
 
 common::Status SessionStore::writeNow() {
-    const std::int64_t now = osClock_.nowUtc().ms;
+    const std::int64_t now = osClock_.monotonicMs();   // the throttle is real time; only the stamp in the file is a date
     if (const common::Status s = readSaved(); !s.ok() && onlyLastGoodUnread_) {
         if (!restoreNotice_) restoreNotice_ = true;  // file comment
     } else if (!s.ok()) {
-        lastWriteUtcMs_ = now;
+        lastWriteMs_ = now;
         qCWarning(lcSession).noquote().nospace() << "event=session.write result=postponed reason=" << s.error().code.c_str();
         return s;
     }
@@ -119,10 +119,10 @@ common::Status SessionStore::writeNow() {
     o.insert(QStringLiteral("schema"), kSessionSchema);
     o.insert(QStringLiteral("deckId"), deckId_.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(deckId_));
     o.insert(QStringLiteral("page"), deckId_.isEmpty() ? 0 : page_);
-    o.insert(QStringLiteral("updatedAtUtcMs"), static_cast<double>(recorded_ ? now : savedUpdatedAtUtcMs_));
+    o.insert(QStringLiteral("updatedAtUtcMs"), static_cast<double>(recorded_ ? osClock_.nowUtc().ms : savedUpdatedAtUtcMs_));
     if (restoreNotice_.value_or(false)) o.insert(QStringLiteral("restoreNotice"), true);
     // The attempt counts for the throttle even when it fails, so a failing disk is not hammered on every page turn.
-    lastWriteUtcMs_ = now;
+    lastWriteMs_ = now;
     storage::PauseBudget budget{kMaxSessionPauseMs};
     storage::RetryPolicy retry;
     retry.budget = &budget;
@@ -144,10 +144,8 @@ common::Status SessionStore::writeNow() {
 
 std::int64_t SessionStore::msUntilFlushDue() const {
     if (!pending_) return -1;
-    if (!lastWriteUtcMs_) return 0;
-    const std::int64_t elapsed = osClock_.nowUtc().ms - *lastWriteUtcMs_;
-    if (elapsed < 0) return 0;  // clock went back: do not wait an unknown time
-    return std::max<std::int64_t>(0, kSessionWriteIntervalMs - elapsed);
+    if (!lastWriteMs_) return 0;
+    return std::max<std::int64_t>(0, kSessionWriteIntervalMs - (osClock_.monotonicMs() - *lastWriteMs_));
 }
 
 common::Status SessionStore::record(const QString& deckId, int page) {

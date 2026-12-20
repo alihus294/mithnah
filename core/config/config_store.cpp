@@ -73,7 +73,7 @@ LoadReport ConfigStore::load() {
     waitedForCopiesMs_ = 0;
     lastGoodGivenUp_ = false;
     backups_.leaveAlone({});
-    lastReadAtMs_ = osClock_.nowUtc().ms;
+    lastReadAtMs_ = osClock_.monotonicMs();
     storage::PauseBudget budget{kMaxSavePauseMs};
     return applyRead(readFiles(std::nullopt, within(budget)), false);
 }
@@ -123,9 +123,7 @@ void ConfigStore::scheduleRetry(bool first) {
 
 std::int64_t ConfigStore::retryDueInMs() const {
     if (!retryPending_) return -1;
-    const std::int64_t now = osClock_.nowUtc().ms;
-    if (now < lastReadAtMs_) return 0;  // the clock went back: do not wait for it to catch up
-    return std::max<std::int64_t>(0, lastReadAtMs_ + retryDelayMs_ - now);
+    return std::max<std::int64_t>(0, lastReadAtMs_ + retryDelayMs_ - osClock_.monotonicMs());
 }
 
 bool ConfigStore::retryIfDue() {
@@ -135,7 +133,7 @@ bool ConfigStore::retryIfDue() {
 
 bool ConfigStore::retryNow() {
     if (!retryPending_) return false;
-    const std::int64_t now = osClock_.nowUtc().ms;
+    const std::int64_t now = osClock_.monotonicMs();
     if (state_ == LoadState::Unavailable && waiting_ == Waiting::Copies) {
         waitedForCopiesMs_ += std::max<std::int64_t>(0, std::min(now - lastReadAtMs_, retryDelayMs_));
     }
@@ -407,7 +405,7 @@ common::Result<ConfigChange> ConfigStore::commit(Config next, Origin origin, Mod
 common::Result<ConfigChange> ConfigStore::update(const std::function<void(Config&)>& edit, Origin origin) {
     Config next = config_;
     if (edit) edit(next);
-    return commit(next, origin, Mode::Normal, [this](const ConfigChange& c) { undo_.record(c.fields, osClock_.nowUtc()); });
+    return commit(next, origin, Mode::Normal, [this](const ConfigChange& c) { undo_.record(c.fields, osClock_.monotonicMs()); });
 }
 
 common::Result<ConfigChange> ConfigStore::replaceAll(const Config& config, Origin origin) {
@@ -428,7 +426,7 @@ common::Result<ConfigChange> ConfigStore::undo() {
 QVector<UndoListItem> ConfigStore::undoList() const {
     QVector<UndoListItem> out;
     const QVector<UndoEntry>& e = undo_.entries();
-    for (int i = e.size() - 1; i >= 0; --i) out.append(UndoListItem{e[i].at, summarizeChangesAr(e[i].changes())});
+    for (int i = e.size() - 1; i >= 0; --i) out.append(UndoListItem{summarizeChangesAr(e[i].changes())});
     return out;
 }
 

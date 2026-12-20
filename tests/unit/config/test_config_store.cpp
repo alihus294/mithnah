@@ -1196,7 +1196,8 @@ private slots:
                 for (int shot = 0; rig.store.retryPending() && shot < 100; ++shot) {
                     const std::int64_t due = rig.store.retryDueInMs();
                     realMs += due;
-                    clk.advanceMs(due + (shot == jumpAt ? jump : 0));
+                    clk.advanceMs(due);
+                    if (shot == jumpAt) clk.setUtc(common::plusMs(clk.nowUtc(), jump));
                     rig.store.retryIfDue();
                 }
                 QCOMPARE(rig.store.state(), LoadState::RestoredFromBackup);
@@ -1374,7 +1375,8 @@ private slots:
         QVERIFY(backups.hasDaily(clk.read().wall.date));
     }
 
-    void retryAfterClockRollbackIsDue() {
+    /// The wait is real time (ruling 621, B7): somebody setting the PC's clock neither makes a retry due nor holds it back.
+    void settingThePcsClockDoesNotMoveARetry() {
         MemoryFileOps fs;
         fs.putDurable(kConfig, bytesOf(namedConfig(QStringLiteral("a"))));
         fs.putDurable(kConfig + QStringLiteral(".last-good"), bytesOf(namedConfig(QStringLiteral("b"))));
@@ -1382,7 +1384,15 @@ private slots:
         auto clk = clockAt();
         Rig rig(fs, clk);
         QCOMPARE(rig.store.load().state, LoadState::Degraded);
-        clk.advanceMs(-3600 * 1000);
+        const std::int64_t wait = rig.store.retryDueInMs();
+        QVERIFY(wait > 0);
+        for (const std::int64_t jump : {-3000 * common::kMsPerDay, std::int64_t(-3600 * 1000), 3000 * common::kMsPerDay}) {
+            clk.setUtc(common::UtcMs{kT0 + jump});
+            QCOMPARE(rig.store.retryDueInMs(), wait);
+        }
+        clk.advanceMs(wait - 1);
+        QCOMPARE(rig.store.retryDueInMs(), std::int64_t(1));
+        clk.advanceMs(1);
         QCOMPARE(rig.store.retryDueInMs(), std::int64_t(0));
     }
 
