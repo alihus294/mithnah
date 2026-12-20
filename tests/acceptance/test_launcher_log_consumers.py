@@ -8,7 +8,9 @@ test_launcher_events). The predicates are tests/integration/launcher/launcher_lo
 """
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +94,23 @@ class Predicates(unittest.TestCase):
             ll.has("", "app.crashed")
         with self.assertRaises(KeyError):
             ll.count("", "app.start")
+
+
+class IsolatedStart(unittest.TestCase):
+    """run_wine.sh, tests/integration/launcher/CMakeLists.txt and tools/ci/wine_ten_minutes.sh start these with `python3 -I`: no PYTHONPATH, no user site and NO
+    script folder on sys.path. A script that imports a neighbour (launcher_log, run_scenarios, lib) must put its own folder there first."""
+
+    def test_every_script_that_reads_the_launcher_log_starts_under_python_dash_I(self):
+        with tempfile.TemporaryDirectory() as elsewhere:                          # not the repository: nothing can be found by the working folder
+            for rel in CONSUMERS:
+                r = subprocess.run([sys.executable, "-I", os.path.join(REPO, *rel.split("/")), "--help"], cwd=elsewhere, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, "%s --help under -I: %s" % (rel, r.stderr[-400:]))
+                self.assertIn("usage:", r.stdout, rel)
+
+    def test_the_helpers_start_under_python_dash_I_too(self):
+        code = "import sys; sys.path.insert(0, %r); import launcher_log as ll; print(ll.app_starts(''))" % os.path.join(REPO, "tests", "integration", "launcher")
+        r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "0"), r.stderr[-400:])
 
 
 class NoTypedEventNames(unittest.TestCase):

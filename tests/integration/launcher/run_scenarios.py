@@ -21,7 +21,10 @@ import sys
 import tempfile
 import time
 
-import launcher_log as ll
+
+# `python3 -I` (run_wine.sh, tests/integration/launcher/CMakeLists.txt) puts no folder on sys.path, not even the script's own.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import launcher_log as ll  # noqa: E402  (the launcher's event names, by its own table)
 
 ARGS = None
 FAILS = []
