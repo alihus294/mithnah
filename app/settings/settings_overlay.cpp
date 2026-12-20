@@ -727,10 +727,14 @@ void SettingsOverlay::editText(const QString& rowId) {
     auto* d = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
     d->setHintLatin(spec.hintLatin);
     d->setEmptyMessage(spec.emptyMessage);
-    d->liveText = [this, rowId] { return model_.currentText(rowId); };
-    d->onSubmit = [this, rowId](const QString& v) {   // a refusal keeps the dialog and the text (ruling 645)
-        const common::Status st = model_.setText(rowId, v);
-        report(st);
+    // The dialog can outlive this screen by a moment: the callbacks look before they touch it (a gone screen shows no change and takes the text as done).
+    const QPointer<SettingsOverlay> self(this);
+    const QString opened = spec.initial;
+    d->liveText = [self, rowId, opened] { return self ? self->model_.currentText(rowId) : opened; };
+    d->onSubmit = [self, rowId](const QString& v) {   // a refusal keeps the dialog and the text (ruling 645)
+        if (!self) return true;
+        const common::Status st = self->model_.setText(rowId, v);
+        self->report(st);
         return st.ok();
     };
     host_.overlays().open(d);
@@ -765,10 +769,13 @@ void SettingsOverlay::openImamList() {
             const TextSpec spec = model_.imamAddSpec();
             auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
             t->setHintLatin(spec.hintLatin);
-            t->onSubmit = [this, d, build](const QString& v) {   // a refusal keeps the dialog and the name typed (ruling 645)
-                const common::Status st = model_.addImam(v);
-                report(st);
-                if (st.ok() && d) build(d);
+            const QPointer<SettingsOverlay> self(this);
+            const QPointer<ListDialog> list(d);
+            t->onSubmit = [self, list, build](const QString& v) {   // a refusal keeps the dialog and the name typed (ruling 645)
+                if (!self) return true;
+                const common::Status st = self->model_.addImam(v);
+                self->report(st);
+                if (st.ok() && list) build(list);
                 return st.ok();
             };
             host_.overlays().open(t);
