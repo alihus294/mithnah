@@ -4,6 +4,8 @@
 #include "fonts/font_set.h"
 #include "golden_compare.h"
 #include "settings/dialogs.h"
+#include "settings/time_confirm.h"
+#include "settings/time_port.h"
 #include "time/time_source.h"
 #include "time/zone.h"
 #include "settings_fixture.h"
@@ -17,6 +19,42 @@ void settle(SettingsFixture& f) {
     QCoreApplication::processEvents();
     f.win().repaint();
 }
+
+// A reading that does not move: what the time tab shows is a pure function of it, so the picture is the same on every run. (The real TimeSource
+// gives neither ZoneChanged nor wallBeforeChange yet, and a doubt with two different times needs a correction in force.)
+class ScenePort final : public TimePort {
+public:
+    explicit ScenePort(time::TimeReading r) : reading(std::move(r)) {}
+    time::TimeReading read() override { return reading; }
+    common::Status acknowledgeClock() override { return common::Status(); }
+    common::Status useWindowsTime() override { return common::Status(); }
+    time::TimeReading reading;
+};
+
+common::CivilDateTime at(int day, int hour, int minute) { return common::CivilDateTime{{2025, 10, day}, hour, minute, 0}; }
+
+time::TimeReading reading(const common::CivilDateTime& wall, unsigned warnings, time::TimeQuestion q, std::optional<common::CivilDateTime> windows = std::nullopt,
+                          std::optional<common::CivilDateTime> before = std::nullopt) {
+    time::TimeReading r;
+    r.wall = wall;
+    r.warnings = warnings;
+    r.question = q;
+    r.windowsWall = windows;
+    r.wallBeforeChange = before;
+    return r;
+}
+
+constexpr unsigned kDoubt = time::kTimeWarningBeforeLastSeen | time::kTimeWarningCorrectionUnconfirmed;
+
+class ScenePanelBackend final : public TimeProposalBackend {
+public:
+    std::optional<TimeProposalInfo> current() const override { return info; }
+    common::Status confirm(std::uint64_t) override { return common::Status(); }
+    void decline(std::uint64_t) override {}
+    std::optional<TimeProposalInfo> info;
+};
+
+QString sizeTag(const QSize& size) { return size == QSize(1280, 720) ? QString() : QStringLiteral("-%1x%2").arg(size.width()).arg(size.height()); }
 }  // namespace
 
 class TestSettingsGolden : public QObject {
@@ -112,6 +150,88 @@ private slots:
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-warning-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
         }
+    }
+
+    // M-G5 Phase 3 (ruling 640): what a person asked about the time sees, at the three sizes of the wall PCs: the two-times question, the zone changed
+    // with the time before it, a warning about the zone alone, and the doubt about one time (settings-time-warning, above) with its line.
+    // Windows' own date and time button is in every one of them that has a way to mend the time.
+    void timeScenes() {
+        struct Scene { const char* name; time::TimeReading reading; };
+        const QVector<Scene> scenes = {
+            {"settings-time-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::Confirm, at(9, 12, 40))},
+            {"settings-time-two-days", reading(at(9, 23, 50), kDoubt, time::TimeQuestion::Confirm, at(10, 0, 30))},
+            {"settings-time-zone", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None)},
+            {"settings-time-zone-windows", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None, at(9, 15, 0))},
+            {"settings-time-zonechanged", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, std::nullopt, at(9, 9, 0))},
+            {"settings-time-zonechanged-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, at(9, 12, 40), at(9, 9, 0))},
+            {"settings-time-correction-in-force", reading(at(9, 12, 0), 0, time::TimeQuestion::None, at(9, 11, 0))},
+        };
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const Scene& sc : scenes) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                ScenePort port(sc.reading);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                s->model()->setTimePort(&port);
+                s->setTab(Tab::Time);
+                s->refreshClock();
+                settle(f);
+                const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
+    }
+
+    // A date before the build is Unset: no yes, no no; the clock, the danger line, the battery hint, the phone step, the launcher and its note (real source).
+    void timeTabUnset() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.startSettings();
+            f.win().resize(size);
+            common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+            QVERIFY(zone.ok());
+            common::CivilDateTime build;
+            build.date = common::CivilDate{2026, 1, 1};   // the fixture's clock is in October 2025
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, zone.value(), common::utcMsFromUtcFields(build), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->setTab(Tab::Time);
+            settle(f);
+            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-unset") + sizeTag(size));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
+    // The panel of a phone's proposal: a correction with the difference and the seconds left, and the question of a phone that only agrees.
+    void timeConfirmPanels() {
+        struct Scene { const char* name; bool ackOnly; std::int64_t offsetMs; };
+        const QVector<Scene> scenes = {{"time-confirm-panel", false, 190 * 60000LL}, {"time-confirm-panel-ahead", false, -125 * 60000LL}, {"time-confirm-ack", true, 40000}};
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)})
+            for (const Scene& sc : scenes) {
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                ScenePanelBackend backend;
+                f.hub->setTimeProposalBackend(&backend);
+                TimeProposalInfo info;
+                info.id = 4;
+                info.deviceName = QStringLiteral("جوال الإمام");
+                info.ackOnly = sc.ackOnly;
+                info.offsetMs = sc.offsetMs;
+                info.expiresInMs = 45000;
+                info.currentWall = common::CivilDateTime{{2025, 10, 9}, 12, 0, 0};
+                info.proposedWall = common::CivilDateTime{{2025, 10, 9}, 15, 10, 0};
+                backend.info = info;
+                emit backend.changed();
+                auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+                QVERIFY(p);
+                settle(f);
+                const QString why = testutil::compareGolden(p->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QString::fromLatin1(sc.name) + sizeTag(size));
+                QVERIFY2(why.isEmpty(), qPrintable(why));
+            }
     }
 
     void gateAndDialogs() {
