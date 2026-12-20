@@ -2,7 +2,7 @@
 //   E2E_WALL=mock      (default) harness/mock-wall.mjs, a strict in-process stand-in
 //   E2E_WALL=testhost  the real remote-testhost binary (work order 5A), see harness/testhost.mjs
 // Specs use only the common interface below, so the same files run on both:
-//   wall.url, wall.openPairing() -> {token, code}, wall.revoke(name?), wall.restart(), wall.stop(),
+//   wall.url, wall.openPairing() -> {token, code}, wall.closePairing(), wall.revoke(name?), wall.restart(), wall.stop(),
 //   wall.deviceCount(), wall.advanceClock(ms), wall.setClockWarning(v), wall.wallDo(what, args) (what: next, goto, close, open, locationDecide {outcome: confirmed|declined|expired|failed}), wall.state() -> {slideshow, tracker, announcement, location, hijri} (for assertions)
 // Anything else (wall.mock.*) is available on the mock only; specs that need it call requireMock().
 import { MockWall } from './mock-wall.mjs';
@@ -16,6 +16,7 @@ export async function createWall() {
       kind: 'mock', mock: m,
       get url() { return m.url; },
       openPairing: async () => m.openPairing(),
+      closePairing: async () => { m.closePairing(); },
       revoke: async (name) => m.revoke(name),
       restart: async () => m.restart(),
       stop: async () => { await m.stop(); },

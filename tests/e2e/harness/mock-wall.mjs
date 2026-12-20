@@ -22,6 +22,8 @@ import Ajv2020 from 'ajv/dist/2020.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..', '..');
 const require = createRequire(import.meta.url);
+// remote/protocol/vectors.json: the texts the real server sends for the pairing refusals that need a reason (UX-C3, UX-C4; the C++ server test reads the same file).
+const PAIRING_MESSAGES = JSON.parse(readFileSync(join(repo, 'remote', 'protocol', 'vectors.json'), 'utf8')).pairingMessages;
 
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -393,10 +395,10 @@ export class MockWall {
     const p = this.pairing, pl = m.payload;
     // Test hook (ruling 558, P2): `internalOnPair = true` answers the next auth.pair as an unexpected fault does, before any dashboard exists.
     if (this.internalOnPair) { this.internalOnPair = false; return this._refuse(c, m, 'internal', 'حدث خلل في شاشة المسجد. أعد المحاولة، وإن تكرر فاتصل بالدعم.', {}, 4401, false); }
-    if (!p) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
+    if (!p) return this._refuse(c, m, PAIRING_MESSAGES.closed.code, PAIRING_MESSAGES.closed.messageAr, { reason: PAIRING_MESSAGES.closed.reason });
     if (pl.method === 'qr') {
       const a = Buffer.from(pl.pairToken), b = Buffer.from(p.token);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return this._refuse(c, m, 'pair_expired', 'انتهى رمز الربط. اطلب رمزًا جديدًا من الشاشة.');
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return this._refuse(c, m, 'pair_expired', 'انتهت صلاحية رمز الاقتران. امسح الرمز الظاهر الآن على الشاشة.');
     } else {
       if (pl.code !== p.code) {
         p.attemptsLeft--;
@@ -404,7 +406,7 @@ export class MockWall {
           p.code = String(crypto.randomInt(0, 1000000)).padStart(6, '0'); p.attemptsLeft = 5;
           return this._refuse(c, m, 'pair_code_locked', 'أُغلق هذا الرمز بعد محاولات خاطئة. استخدم الرمز الجديد.');
         }
-        return this._refuse(c, m, 'auth_failed', 'الرمز غير صحيح', { attemptsLeft: p.attemptsLeft });
+        return this._refuse(c, m, PAIRING_MESSAGES.wrongCode.code, PAIRING_MESSAGES.wrongCode.messageAr, { attemptsLeft: p.attemptsLeft, reason: PAIRING_MESSAGES.wrongCode.reason });
       }
     }
     const token = b64url(32);

@@ -1,4 +1,11 @@
-import { test, expect, pairByFragment, pairByCode, toArabic, toPersian, requireMock } from '../harness/fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, pairByFragment, pairByCode, toArabic, toPersian, requireMock, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+
+// remote/protocol/vectors.json pairingMessages: the refusals of the pairing path, as the real server words them (the C++ server test reads the same file).
+const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8')).pairingMessages;
+
 
 test('pairs by the QR fragment, clears it at once and never stores it', async ({ page, wall }) => {
   const { token } = await wall.openPairing();
@@ -148,3 +155,50 @@ test('an internal error on the pairing screen says to call support and then whom
   await expect(page.locator('#pair-status')).not.toContainText('لم يُكتب');
   await expect(page.locator('#pair-status')).not.toContainText('للمساعدة اتصل بالدعم:');
 });
+
+// UX-C3 and UX-C4 (ruling 539): the pairing refusals say what is true. After the pairing screen closes there is no code or picture on the wall, and the old
+// text («scan the one now shown») sent the operator to look for something that was not there. A mistyped or rotated code was told to «open the pairing screen»
+// although it was open. The page shows the server's text as it is; this holds the three cases at 360 px and at 130 % and 200 % font (ruling 359): the words
+// are whole, say what to do next, and nothing scrolls sideways. The words are the shared vectors', which the C++ server test holds the server to.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C3: a code typed after the pairing screen closed says how to open it, not to scan what is not there (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    const { code } = await wall.openPairing();
+    await page.goto(wall.url);
+    await wall.closePairing();
+    await page.fill('#pair-code', code);
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
+    await expect(page.locator('#pair-status')).not.toContainText('الظاهر الآن');
+    await expect(page.locator('#pair-status')).toContainText('إقران الجوال');
+    await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+  });
+
+  test(`UX-C3: a QR scanned after the pairing screen closed says the same (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    const { token } = await wall.openPairing();
+    await wall.closePairing();
+    await page.goto(`${wall.url}#p=${token}`);
+    await expect(page.locator('#pair-status.err')).toHaveText(MSG.closed.messageAr);
+    await expectNoSidewaysScroll(page);
+  });
+
+  test(`UX-C4: a wrong code says the code changes and to type the one now shown; the screen is not said to be closed (${v.name})`, async ({ page, wall }) => {
+    await phoneView(page, v);
+    const { code } = await wall.openPairing();
+    await page.goto(wall.url);
+    await page.fill('#pair-code', code === '000000' ? '111111' : '000000');
+    await page.click('#pair-submit');
+    await expect(page.locator('#pair-status.err')).toContainText(MSG.wrongCode.messageAr);
+    await expect(page.locator('#pair-status')).toContainText('المحاولات المتبقية: ٤');
+    await expect(page.locator('#pair-status')).toContainText('كل دقيقتين');
+    await expect(page.locator('#pair-status')).not.toContainText('افتح شاشة');
+    await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+    // and the right code still pairs: the screen was open all along
+    await page.fill('#pair-code', code);
+    await page.click('#pair-submit');
+    await expect(page.locator('#screen-app')).toBeVisible();
+  });
+}

@@ -94,7 +94,7 @@ A request gets exactly one direct reply, either a success reply (`ack`, or a typ
 
 The pair token and the pair code are **separate secrets with separate rotation**. The token is 256 bits and cannot be guessed; the code is 6 digits and can. So only events about the code rotate the code, and nothing a LAN host can send rotates or blocks the QR token.
 
-- In CLOSED, no pair secret exists, and every `auth.pair` gets `pair_expired`.
+- In CLOSED, no pair secret exists, and every `auth.pair` gets `pair_expired` with `reason:"pairing_closed"`: there is no code or picture on the wall, so its `messageAr` says how to open the pairing screen and never «scan the one now shown» (UX-C3).
 - A correct pair token **or** a correct code consumes **both** secrets (one pairing per QR), and the server rotates both at once. The wall shows "تم اقتران <deviceName>" and keeps the screen open for the next phone.
 - A wrong code decrements `attemptsLeft`, whichever IP sent it. At 0, the reply is `pair_code_locked`, **only the code** is rotated, and the wall shows the new code. The QR token stays valid, so the QR on the wall keeps working.
 - While `now < codeBlockedUntil` (global code trip, 3.4), every `auth.pair` with `method:"code"` gets `rate_limited` with `retryAfterSec`, and the code is not compared. `method:"qr"` is not affected.
@@ -133,7 +133,7 @@ The pair token and the pair code are **separate secrets with separate rotation**
 6. Type is not `auth.pair` or `auth.resume` (a schema-valid command, an unknown name **or a reserved wall-only name**): `auth_required`, close 4401. The `wall_only` reply of section 5 applies only after auth; before auth, this step wins.
 7. Payload against the schema: `invalid_payload` with `field`, close 4400.
 8. The auth itself, in this order:
-   - `auth.pair`: (a) pairing CLOSED → `pair_expired`. (b) The device store cannot be read now → `busy`. (There is no refusal for the device limit: 3.2.) (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a wrong, used or expired token → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets and rotate them.
+   - `auth.pair`: (a) pairing CLOSED → `pair_expired` with `reason:"pairing_closed"`. (b) The device store cannot be read now → `busy`. (There is no refusal for the device limit: 3.2.) (c) `method:"code"` while the global code trip is active → `rate_limited`. (d) Compare: `method:"qr"` with a wrong, used or expired token → `pair_expired`; `method:"code"` with a wrong code → `auth_failed` with `attemptsLeft`, or `pair_code_locked` when it reaches 0. (e) Connection capacity (below) has no room → `server_full`, nothing consumed. (f) Consume both secrets and rotate them.
    - `auth.resume`: (a) token hash matches no record → `auth_failed`. (b) Connection capacity has no room → `server_full`.
    - Every refusal in step 8 closes 4401, except `server_full` (close 4503).
 9. Success: the device record is created (pair) or `lastSeenAt` updated (resume), any eviction from the capacity rule runs, `auth.paired` or `auth.ok` is sent, then `state.snapshot`.
@@ -302,8 +302,8 @@ Typed or pasted coordinates are checked by a name the operator can read before a
 | `invalid_payload` | Payload breaks the schema; `field` names the first bad field | As `bad_json` |
 | `too_large` | Message over the size limit (Qt closes with 1009) | Closed |
 | `auth_required` | Non-auth message before auth (including an unknown or reserved wall-only name; 3.3 step 6), or auth timeout | Close 4401 |
-| `auth_failed` | Wrong pair code (`attemptsLeft` set), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and evicted tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
-| `pair_expired` | No pairing open, pair token expired, rotated or wrong | Close 4401 |
+| `auth_failed` | Wrong pair code (`attemptsLeft` set; `reason:"wrong_code"`: the screen is open, so `messageAr` says to type the code now shown and that it changes every 2 minutes, UX-C4), or an `auth.resume` token that matches no device record. Unknown, revoked, forgotten and evicted tokens are indistinguishable here, because the server keeps no tombstones | Close 4401 |
+| `pair_expired` | No pairing open (`reason:"pairing_closed"`, UX-C3), or the pair token expired, was rotated or is wrong | Close 4401 |
 | `pair_code_locked` | 5 wrong attempts on this code; the wall now shows a new one | Close 4401 |
 | `token_revoked` | Only on an **authenticated** connection: its device record disappeared (revoked on the wall, or evicted) and the per-command live check caught it, or the revocation itself is being announced | Close 4403 |
 | `already_authenticated` | Second auth message on an authenticated connection | Stays |

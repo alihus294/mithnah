@@ -637,7 +637,9 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
     const QString method = frame.payload.value(QStringLiteral("method")).toString();
     // 8a
     if (!pairing_.isOpen()) {
-        refuseAuth(id, ErrorCode::PairExpired, frame.id, ErrorExtras(), close_code::kAuth, Counted::Yes);
+        ErrorExtras x;
+        x.reason = ErrorReason::PairingClosed;   // no code or picture is on the wall: the text must not say "scan the one now shown" (UX-C3)
+        refuseAuth(id, ErrorCode::PairExpired, frame.id, x, close_code::kAuth, Counted::Yes);
         return;
     }
     // 8b, before any secret is compared: the store can be used. Whom this pairing would evict is only looked up here; nothing happens to
@@ -661,7 +663,10 @@ void RemoteServer::authPair(ConnectionId id, const ClientFrame& frame) {
         const Pairing::CodeResult result = pairing_.tryCode(frame.payload.value(QStringLiteral("code")).toString(), now());
         if (result != Pairing::CodeResult::Match) {
             ErrorExtras x;
-            if (result == Pairing::CodeResult::Wrong) x.attemptsLeft = pairing_.attemptsLeft();
+            if (result == Pairing::CodeResult::Wrong) {
+                x.attemptsLeft = pairing_.attemptsLeft();
+                x.reason = ErrorReason::WrongCode;   // the screen IS open: the text says to type the code now shown, and that it changes (UX-C4)
+            }
             const qint64 tripped = pairing_.codeBlockedForMs(now());
             if (tripped > 0) x.retryAfterSec = secondsCeil(tripped);
             schedulePairingTick();

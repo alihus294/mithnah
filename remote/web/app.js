@@ -431,6 +431,10 @@
       t += ' (المحاولات المتبقية: ' + C.toArabicDigits(p.attemptsLeft) + ')';
     }
     pairStatus(t, true);
+    // At a large font the status sits under the fold: the operator taps «ربط» and sees nothing happen. Bring the refusal into view once (not on the
+    // per-second countdown below, which must not fight the reader's scrolling).
+    var st = $('pair-status');
+    if (st.scrollIntoView) st.scrollIntoView({ block: 'nearest' });
     if (p.retryAfterSec) {
       var left = p.retryAfterSec;
       $('pair-submit').disabled = true;

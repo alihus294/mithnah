@@ -49,6 +49,7 @@ export async function startTesthost() {
     get url() { return info.url; },
     ctl,
     status: () => ctl({ cmd: 'status' }),
+    async closePairing() { await ctl({ cmd: 'pairing.close' }); },
     async openPairing() { const s = await ctl({ cmd: 'pairing.open' }); return { token: s.pairing.token, code: s.pairing.code }; },
     async revoke(name) {
       const s = await ctl({ cmd: 'status' });

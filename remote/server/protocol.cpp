@@ -51,6 +51,8 @@ const char* reasonName(ErrorReason reason) {
         case ErrorReason::None: return nullptr;
         case ErrorReason::HijriMonthEdge: return "hijri_month_edge";
         case ErrorReason::Restarting: return "restarting";
+        case ErrorReason::PairingClosed: return "pairing_closed";
+        case ErrorReason::WrongCode: return "wrong_code";
     }
     return nullptr;
 }
@@ -61,6 +63,9 @@ QString messageAr(ErrorReason reason) {
         case ErrorReason::HijriMonthEdge:
             return QStringLiteral("التصحيح الحالي نقل التاريخ إلى الشهر المجاور، فلا يُغيَّر من الهاتف اليوم. غيّره من إعدادات الشاشة.");
         case ErrorReason::Restarting: return errors::describe(std::string("update.restarting")).title;
+        // The two texts are in remote/protocol/vectors.json (pairingMessages); a server test holds them equal.
+        case ErrorReason::PairingClosed: return QStringLiteral("شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد.");
+        case ErrorReason::WrongCode: return QStringLiteral("الرمز غير صحيح. اكتب الرمز الظاهر الآن على الشاشة؛ فرمز جديد يظهر كل دقيقتين.");
     }
     return QString();
 }

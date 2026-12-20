@@ -263,7 +263,7 @@ private slots:
         }
         QCOMPARE(mine, expected);
         // a reason replaces the code's text (README section 6): none of those may point to support, the page would not add the contact to it
-        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
+        for (const ErrorReason r : {ErrorReason::HijriMonthEdge, ErrorReason::Restarting, ErrorReason::PairingClosed, ErrorReason::WrongCode}) QVERIFY2(!messageAr(r).contains(QStringLiteral("الدعم")), reasonName(r));
     }
 
     /// S11: the dispatch table plus the two auth types are exactly $defs/ClientType.

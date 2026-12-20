@@ -246,5 +246,18 @@
         "ms": 60000
       }
     ]
+  },
+  "pairingMessages": {
+    "rule": "UX-C3 and UX-C4 (ruling 539). One code said two things: pair_expired answered both 'the pairing screen is closed' (no code or picture is shown, so 'scan the one now shown' was untrue) and 'this token or code ran out' (something is shown); auth_failed answered a mistyped or rotated code with 'open the pairing screen' although it is open. A reason (README section 6) names the case and carries its own text; every other case keeps the code's own text. Read by the C++ server test, the mock and the page specs, so the three say the same. No digits, no technical words, the phone page's singular address form, the glossary's words for pairing, phone, code and picture.",
+    "closed": {
+      "code": "pair_expired",
+      "reason": "pairing_closed",
+      "messageAr": "شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد."
+    },
+    "wrongCode": {
+      "code": "auth_failed",
+      "reason": "wrong_code",
+      "messageAr": "الرمز غير صحيح. اكتب الرمز الظاهر الآن على الشاشة؛ فرمز جديد يظهر كل دقيقتين."
+    }
   }
 }

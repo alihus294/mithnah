@@ -402,6 +402,61 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// UX-C3 and UX-C4 (ruling 539): the refusals of the pairing path say what is true. A closed pairing screen has no code to scan; a wrong code
+    /// is refused while the screen is open. The texts are remote/protocol/vectors.json (pairingMessages), the same the mock and the page specs read.
+    void pairingRefusalsSayWhatIsTrue() {
+        const QJsonObject want = protocolVectors().value(QStringLiteral("pairingMessages")).toObject();
+        const auto text = [&](const char* key) { return want.value(QLatin1String(key)).toObject().value(QStringLiteral("messageAr")).toString(); };
+        QCOMPARE(messageAr(ErrorReason::PairingClosed), text("closed"));
+        QCOMPARE(messageAr(ErrorReason::WrongCode), text("wrongCode"));
+        QCOMPARE(QString::fromLatin1(reasonName(ErrorReason::PairingClosed)), want.value(QStringLiteral("closed")).toObject().value(QStringLiteral("reason")).toString());
+        QCOMPARE(QString::fromLatin1(reasonName(ErrorReason::WrongCode)), want.value(QStringLiteral("wrongCode")).toObject().value(QStringLiteral("reason")).toString());
+
+        Wall w(noIpLimit());
+        const auto pairWith = [&](const QJsonObject& payload) {
+            Phone p(w.url());
+            if (!p.connected()) return QJsonObject();
+            const QJsonObject r = p.ask(QStringLiteral("auth.pair"), payload);
+            p.waitClosed();
+            return payloadOf(r);
+        };
+        const QJsonObject byCode{{"method", "code"}, {"code", "123456"}, {"deviceName", "x"}};
+        const QJsonObject byQr{{"method", "qr"}, {"pairToken", QString(43, QLatin1Char('A'))}, {"deviceName", "x"}};
+
+        // never opened, and closed again after being open: no code is shown, so the text says how to open the screen and never "scan the one now shown"
+        for (int round = 0; round < 2; ++round) {
+            for (const QJsonObject& payload : {byCode, byQr}) {
+                const QJsonObject e = pairWith(payload);
+                QCOMPARE(e.value(QStringLiteral("code")).toString(), QStringLiteral("pair_expired"));
+                QCOMPARE(e.value(QStringLiteral("reason")).toString(), QStringLiteral("pairing_closed"));
+                QCOMPARE(e.value(QStringLiteral("messageAr")).toString(), text("closed"));
+                QVERIFY(!e.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("الظاهر الآن")));
+            }
+            if (round == 0) { QVERIFY(w->server().openPairing()); w->server().closePairing(); }
+        }
+
+        // open: a wrong code says so, and that the code changes; the screen is NOT said to be closed
+        QVERIFY(w->server().openPairing());
+        const QString shown = w->server().pairing().code;
+        const QJsonObject wrong = pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        QCOMPARE(wrong.value(QStringLiteral("code")).toString(), QStringLiteral("auth_failed"));
+        QCOMPARE(wrong.value(QStringLiteral("reason")).toString(), QStringLiteral("wrong_code"));
+        QCOMPARE(wrong.value(QStringLiteral("messageAr")).toString(), text("wrongCode"));
+        QCOMPARE(wrong.value(QStringLiteral("attemptsLeft")).toInt(-1), 4);
+        QVERIFY(!wrong.value(QStringLiteral("messageAr")).toString().contains(QStringLiteral("افتح شاشة")));
+        // a wrong token while open keeps the code's own text (a code IS shown), with no reason
+        const QJsonObject token = pairWith(byQr);
+        QCOMPARE(token.value(QStringLiteral("code")).toString(), QStringLiteral("pair_expired"));
+        QVERIFY(!token.contains(QStringLiteral("reason")));
+        QCOMPARE(token.value(QStringLiteral("messageAr")).toString(), messageAr(ErrorCode::PairExpired));
+        // the lock after five wrong tries keeps its own text too, and a resume with an unknown token keeps «افتح شاشة…» (the phone is no longer paired)
+        for (int i = 0; i < 3; ++i) (void)pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        const QJsonObject locked = pairWith(QJsonObject{{"method", "code"}, {"code", wrongFor(shown)}, {"deviceName", "x"}});
+        QCOMPARE(locked.value(QStringLiteral("code")).toString(), QStringLiteral("pair_code_locked"));
+        QVERIFY(!locked.contains(QStringLiteral("reason")));
+        OK_OUTGOING(w);
+    }
+
     void pairByCode() {
         Wall w(noIpLimit());
         QVERIFY(w->server().openPairing());

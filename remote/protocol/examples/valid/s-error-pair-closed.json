@@ -1,0 +1,15 @@
+{
+  "description": "The pairing screen is closed: pair_expired with reason pairing_closed; the text says how to open the screen, not to scan a code (UX-C3, vectors.json pairingMessages).",
+  "direction": "server",
+  "message": {
+    "v": 1,
+    "type": "error",
+    "id": "s-error",
+    "re": "c-auth-pair-code",
+    "payload": {
+      "code": "pair_expired",
+      "messageAr": "شاشة الإقران مغلقة. على الشاشة اضغط «القائمة» ثم «إقران الجوال»، ثم امسح الصورة أو اكتب الرمز الجديد.",
+      "reason": "pairing_closed"
+    }
+  }
+}
