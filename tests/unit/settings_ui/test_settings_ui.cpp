@@ -1110,8 +1110,10 @@ private slots:
         s->grab();
         QVERIFY(s->scrollOffset() > 0);
         QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
-        f.key(Qt::Key_Return);
+        QVERIFY(f.cfg().config().updateAuto);
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);   // ruling 699: the control before it is the switch of the automatic update
         QCOMPARE(fake.installs, 1);
+        QVERIFY(f.cfg().config().updateAuto);
         f.key(Qt::Key_Down);   // nothing to press after it
         s->grab();
         QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
