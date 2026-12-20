@@ -86,6 +86,14 @@ function Get-KvFile([string]$Path) {
 }
 
 # Process creation -> first paint, measured from outside (the app writes <log>.startup at its first paint).
+# Windows' time zone (ruling 783: the special starts set one ahead of Baghdad and put the old one back). A set that did not take is an error.
+function Get-WindowsZoneId { return (Get-TimeZone).Id }
+function Set-WindowsZoneId([string]$Id) {
+  Set-TimeZone -Id $Id
+  $now = (Get-TimeZone).Id
+  if ($now -ne $Id) { throw "the zone is $now after Set-TimeZone -Id $Id" }
+}
+
 # The text of a file as it is at this moment, or $null (no file, or a writer holds it: no snapshot is better than a wrong one). Ruling 783.
 function Read-FileSnapshot([string]$Path) {
   try {
