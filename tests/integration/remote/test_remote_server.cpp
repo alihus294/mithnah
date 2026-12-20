@@ -1427,6 +1427,120 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Ruling 728: a later proposal takes the pending one's place and keeps its deadline. The second one, at 50 s, is shown with its own time and the 10 s
+    /// that are left; it can be confirmed inside them, lapses at 60 s from the first, and a key press after that is refused even when no timer has run yet.
+    /// The monotonic clock is held still, so every age is exact.
+    void aLaterTimeProposalKeepsTheFirstOnesDeadline() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        qint64 sent = 0;
+        const auto ask = [&](qint64 offset) {
+            sent = w->timeSource().read().utc.ms + offset;
+            return payloadOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(sent)}})).value(QStringLiteral("outcome")).toString();
+        };
+        const auto firstThenSecondAtFifty = [&] {
+            w->advance(10000);   // one time.sync per ten seconds
+            w->freezeMonotonic();
+            if (ask(3600000) != QStringLiteral("wall_confirm")) return false;
+            w->advance(50000);
+            return ask(7200000) == QStringLiteral("wall_confirm");
+        };
+
+        // taken over in place: the newer time, running from its own arrival, with what is left of the first one's minute
+        QVERIFY(firstThenSecondAtFifty());
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(qint64(w->server().timeProposal()->proposedUtc.ms), sent);
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(10000));
+        QVERIFY(w->server().timeProposalTimerRemainingMs() > 0 && w->server().timeProposalTimerRemainingMs() <= 10001);
+        // confirmed at 55 s: the second phone time, plus the 5 s since it arrived
+        w->advance(5000);
+        QCOMPARE(qint64(w->server().timeProposal()->proposedUtc.ms), sent + 5000);
+        QVERIFY(w->server().confirmTimeProposal(w->server().timeProposal()->id).ok());
+        QVERIFY(qAbs(w->timeSource().read().utc.ms - (sent + 5000)) < 3000);
+        QVERIFY(!w->server().timeProposal());
+
+        // not answered: valid through 60 s from the first, gone a millisecond later on both sides, and quiet after that
+        QVERIFY(firstThenSecondAtFifty());
+        w->advance(10000);
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        w->advance(1);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        w->advance(10000);
+        QCOMPARE(ask(3600000), QStringLiteral("suppressed"));
+        w->advance(600000);
+
+        // the key press comes after the minute and before the timer: refused, nothing applied, and the question is over on both sides
+        QVERIFY(firstThenSecondAtFifty());
+        w->advance(10000);
+        QVERIFY(w->server().timeProposal());
+        const quint64 id = w->server().timeProposal()->id;
+        const qint64 correction = w->timeSource().read().correctionMs;
+        w->thawMonotonic();
+        QTest::qSleep(20);   // real time passes, and no event loop runs: nothing has expired the question yet
+        QVERIFY(w->server().timeProposal());
+        const common::Status late = w->server().confirmTimeProposal(id);
+        QVERIFY(!late.ok());
+        QCOMPARE(QString::fromStdString(late.error().code), QStringLiteral("time.proposal_expired"));
+        QCOMPARE(w->timeSource().read().correctionMs, correction);
+        QVERIFY(!w->server().timeProposal() && !w->timeSource().hasPendingProposal());
+        OK_OUTGOING(w);
+    }
+
+    /// Ruling 728: a proposal every 30 s, from two phones taking turns, does not keep the question on the wall past the first one's minute.
+    void aProposalEveryThirtySecondsDoesNotHoldThePanel() {
+        Wall w;
+        const Paired a = pair(w, QStringLiteral("هاتف أ"));
+        const Paired b = pair(w, QStringLiteral("هاتف ب"));
+        const auto ask = [&](const Paired& phone) {
+            return payloadOf(phone.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}}))
+                .value(QStringLiteral("outcome")).toString();
+        };
+        w->advance(10000);
+        w->freezeMonotonic();
+        QCOMPARE(ask(a), QStringLiteral("wall_confirm"));
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(60000));
+        w->advance(30000);
+        QCOMPARE(ask(b), QStringLiteral("wall_confirm"));
+        QCOMPARE(w->server().timeProposal()->deviceName, QStringLiteral("هاتف ب"));
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(30000));
+        w->advance(30000);
+        QCOMPARE(ask(a), QStringLiteral("wall_confirm"));   // the last moment of the minute
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(0));
+        w->advance(1);
+        QVERIFY(!w->server().timeProposal());
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        for (const Paired* phone : {&b, &a}) {
+            w->advance(30000);
+            QCOMPARE(ask(*phone), QStringLiteral("suppressed"));
+            QVERIFY(!w->server().timeProposal());
+        }
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
+    /// The other side of ruling 728: a question answered in the settings is over, so the next proposal is a first one and has its own minute.
+    void aProposalAfterAnAnswerInTheSettingsHasItsOwnMinute() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        const auto ask = [&] {
+            return payloadOf(p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}}))
+                .value(QStringLiteral("outcome")).toString();
+        };
+        w->advance(10000);
+        w->freezeMonotonic();
+        QCOMPARE(ask(), QStringLiteral("wall_confirm"));
+        w->advance(50000);
+        QVERIFY(w->timeSource().acknowledgeClock().ok());
+        QCOMPARE(ask(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal());
+        QCOMPARE(w->server().timeProposal()->expiresInMs, qint64(60000));
+        w->thawMonotonic();
+        OK_OUTGOING(w);
+    }
+
     void afterAuthRefusals() {
         Wall w;
         const Paired p = pair(w);
