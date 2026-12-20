@@ -646,7 +646,7 @@ void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& ro
         if (rows[i].id != focusId_) continue;
         const QRect r = l.rows[i].rect;
         if (r.top() < scroll_) scroll_ = r.top();
-        if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
+        if (r.bottom() >= scroll_ + l.viewport.height()) scroll_ = r.bottom() + 1 - l.viewport.height();   // QRect::bottom() is the last pixel row, top + height - 1
     }
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
 }
