@@ -20,8 +20,8 @@ QString messageForPinResult(const security::PinResult& r, const QString& support
     switch (r.outcome) {
         case PinOutcome::Granted: return QString();
         case PinOutcome::Wrong:
-            // the title with the attempts left, then the hint. The support code and the contact line (ruling 753: `pin_wrong` keeps them in the toast) do not fit
-            // under a keypad at 1280x720 with the largest text (four more lines), and the third button of this panel is the way to ask for help (UX-D10): they give way
+            // the title with the attempts left, then the hint: on the spot (ruling 810). A wrong digit is the person's to mend, and the third button of this panel is
+            // the way to ask for help (UX-D10); the support lines would be four more lines under a keypad
             if (r.attemptsLeft > 0) return shell::ErrorPresenter::panelText(r.code, Help::OnTheSpot, supportContact, shell::strings::wrongPinAttemptsLeft(r.attemptsLeft));
             return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
         case PinOutcome::Locked: return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
@@ -30,7 +30,8 @@ QString messageForPinResult(const security::PinResult& r, const QString& support
         // a PIN of the wrong shape and «no PIN to remove» are the person's to mend, at the keypad: the title and the hint (as above)
         case PinOutcome::BadFormat:
         case PinOutcome::NotSet: return shell::ErrorPresenter::panelText(r.code, Help::OnTheSpot, supportContact);
-        // a store that cannot save or answer: the title, the hint, the support code and whom to call (ruling 651)
+        // a store that cannot save or answer: the title, the hint, the support code and whom to call (ruling 651). Under a keypad the panel drops them from the end when
+        // the window has no room for them, down to the title (ruling 814); storage.transient has none, by its code (ErrorPresenter::panelText)
         default: return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact);
     }
 }

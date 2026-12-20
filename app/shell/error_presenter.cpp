@@ -4,6 +4,7 @@
 
 #include "errors/catalogue.h"
 #include "shell/strings_ar.h"
+#include "storage/file_ops.h"
 #include "text/arabic_digits.h"
 
 namespace mithnah::shell {
@@ -42,7 +43,8 @@ QString ErrorPresenter::panelText(const std::string& code, Help help, const QStr
     const errors::ErrorInfo info = errors::describe(code);
     QString out = titleExtra.isEmpty() ? info.title : info.title + QStringLiteral(" — ") + titleExtra;
     if (!info.hint.isEmpty()) out += QLatin1Char('\n') + info.hint;
-    if (help == Help::CallSupport) out += QLatin1Char('\n') + supportFooter(code, supportContact);
+    // «The file is busy» mends itself within a minute: nobody is sent to the support for it, whatever the place asked (reviewer, UX-D1), and by the code, not by the words
+    if (help == Help::CallSupport && code != storage::kErrTransient) out += QLatin1Char('\n') + supportFooter(code, supportContact);
     return out;
 }
 

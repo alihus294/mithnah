@@ -3387,7 +3387,10 @@ private slots:
     /// the window and the message is whole, above the pad and the buttons: the digits line gives way first, then the prompt where there is no keypad, then the
     /// keypad's height down to its floor.
     void thePinPanelFitsItsLongestMessageAtEveryWindowAndTextSize() {
-        for (const bool unavailable : {false, true}) {
+        // 0: a wrong PIN (title, attempts, hint) under the keypad; 1: an unusable store, no keypad; 2: a store that cannot save or answer (storage.io: title, hint, support
+        // code, whom to call) under the keypad, the default case of messageForPinResult
+        for (const int variant : {0, 1, 2}) {
+            const bool unavailable = variant == 1;
             SettingsFixture f;
             if (unavailable) {
                 f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
@@ -3406,7 +3409,15 @@ private slots:
             if (!unavailable) submitGate(s, QStringLiteral("1357"));
             PinEntryPanel* panel = s->gatePanel();
             QVERIFY(panel);
-            const QString said = panel->message();
+            QString said = panel->message();
+            if (variant == 2) {
+                security::PinResult io;
+                io.outcome = security::PinOutcome::StorageError;
+                io.code = storage::kErrIo;
+                said = messageForPinResult(io, f.cfg().config().supportContact);
+                QVERIFY2(said.contains(shell::strings::supportCodeLabel()), qPrintable(said));   // the full class: the longest text this panel can carry under a keypad
+                panel->setMessage(said);
+            }
             // the keypad's height in the idle panel at each combination (a panel with no message): the figure of the approved pictures (ruling 814), from the layout
             QHash<QString, int> idlePad;
             if (!unavailable) {
@@ -3421,14 +3432,14 @@ private slots:
                 }
                 panel->setMessage(said);
             }
-            QVERIFY2(said.contains(errors::describe(unavailable ? security::kErrUnavailable : security::kErrPinWrong).hint), qPrintable(said));
+            QVERIFY2(said.contains(errors::describe(unavailable ? security::kErrUnavailable : variant == 2 ? storage::kErrIo : security::kErrPinWrong).hint), qPrintable(said));
             if (unavailable) QVERIFY2(said.contains(text::contactText(f.cfg().config().supportContact)), "the number written is on the screen, as the contact line writes it (the wiring passes it)");
             for (const char* textSize : {"normal", "large", "x-large"}) {
                 f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
                 for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
                     f.win().resize(size);
                     s->resize(size);
-                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(unavailable ? QStringLiteral("unavailable") : QStringLiteral("wrong"), QString::number(size.width()),
+                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(unavailable ? QStringLiteral("unavailable") : variant == 2 ? QStringLiteral("storage") : QStringLiteral("wrong"), QString::number(size.width()),
                                                                               QString::number(size.height()), QLatin1String(textSize));
                     const QRect card = panel->cardRect();
                     QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card) && card.height() <= size.height(), qPrintable(where + QStringLiteral(": card ") + QString::number(card.height())));

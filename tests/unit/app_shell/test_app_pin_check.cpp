@@ -109,9 +109,11 @@ private slots:
         rig.fs->injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 1);
         Dialog d(s.get(), false);
         QCOMPARE(d.dlg->mode(), QuitDialog::Mode::Unavailable);
-        // UX-D1: the title, the hint, and what the toast ends with (rulings 651, 753): the support code and, none being written, the installer's line
+        // UX-D1: the title and the hint, and no support lines: «the file is busy» mends itself within a minute, and nobody is sent to the support for it (reviewer)
         const errors::ErrorInfo busy = errors::describe(storage::kErrTransient);
-        QCOMPARE(d.dlg->message(), ErrorPresenter::panelText(storage::kErrTransient, ErrorPresenter::Help::CallSupport, QString()));
+        QCOMPARE(d.dlg->message(), ErrorPresenter::panelText(storage::kErrTransient, ErrorPresenter::Help::OnTheSpot, QString()));
+        QCOMPARE(d.dlg->message(), busy.title + QLatin1Char('\n') + busy.hint);
+        QVERIFY(!d.dlg->message().contains(strings::supportCodeLabel()));
         QVERIFY(d.dlg->message().startsWith(busy.title + QLatin1Char('\n') + busy.hint));
         QCOMPARE(rig.failuresOnDisk(), 0);
         QCOMPARE(s->pinLockedForMs(), std::int64_t(0));
@@ -392,7 +394,10 @@ private slots:
     /// the three text sizes. The line «٤ إلى ٨ أرقام» gives way first, then the prompt where there is no keypad, then the keypad down to its floor; the message
     /// itself stays whole, above the buttons and the keypad.
     void theLongestMessagesFitTheWindowAtEveryWindowAndTextSize() {
-        for (const bool unavailable : {true, false}) {
+        // 0: the newer app's file (no keypad); 1: a wrong PIN under the keypad; 2: a store that cannot save or answer under the keypad (title, hint, support code, whom
+        // to call: the longest text a keypad ever carries)
+        for (const int variant : {0, 1, 2}) {
+            const bool unavailable = variant == 0;
             Rig rig;
             if (unavailable) rig.fs->putDurable(kPath, QByteArray("{\"schema\":2,\"devices\":[]}"));   // the newer app's file: hint of two sentences
             auto s = rig.store();
@@ -424,12 +429,13 @@ private slots:
                 for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
                 d.dlg->submitPin(d.dlg->pad()->pin());
                 security::PinResult wrong;
-                wrong.outcome = security::PinOutcome::Wrong;
-                wrong.code = security::kErrPinWrong;
+                wrong.outcome = variant == 2 ? security::PinOutcome::StorageError : security::PinOutcome::Wrong;
+                wrong.code = variant == 2 ? storage::kErrIo : security::kErrPinWrong;
                 wrong.attemptsLeft = 4;
                 finish(wrong);
             }
-            const QString hint = errors::describe(unavailable ? security::kErrReadOnly : security::kErrPinWrong).hint;
+            const QString hint = errors::describe(unavailable ? security::kErrReadOnly : variant == 2 ? storage::kErrIo : security::kErrPinWrong).hint;
+            if (variant == 2) QVERIFY2(d.dlg->message().contains(strings::supportCodeLabel()), qPrintable(d.dlg->message()));
             QVERIFY2(d.dlg->message().contains(hint), qPrintable(d.dlg->message()));
             for (const char* textSize : {"normal", "large", "x-large"}) {
                 d.theme.setTextSize(QLatin1String(textSize));
@@ -437,7 +443,7 @@ private slots:
                     d.host.resize(size);
                     d.dlg->resize(size);
                     const QString what = QStringLiteral("%1 %2x%3 %4: card %5 message %6 pad %7")
-                                             .arg(unavailable ? QStringLiteral("unavailable") : QStringLiteral("wrong"), QString::number(size.width()), QString::number(size.height()),
+                                             .arg(unavailable ? QStringLiteral("unavailable") : variant == 2 ? QStringLiteral("storage") : QStringLiteral("wrong"), QString::number(size.width()), QString::number(size.height()),
                                                   QLatin1String(textSize), QString::number(d.dlg->cardRect().height()), QString::number(d.dlg->messageRect().height()),
                                                   QString::number(d.dlg->padRect().height()));
                     const QRect window(QPoint(0, 0), size), card = d.dlg->cardRect();

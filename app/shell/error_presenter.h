@@ -50,7 +50,8 @@ public:
     ///                keypad that has no room for four more lines): title and hint only, a step beyond ruling 535's title-only. Never for a hint that names the support;
     ///   CallSupport  every other catalogue error: the footer of the toast follows (the support code and whom to call: ruling 651, the line after every hint,
     ///                left out only under a hint that asks nothing, ruling 753), so the number the hint tells him to give is on the screen.
-    ///                The caller decides, one place at a time: never read back from the hint's words (ruling 753).
+    ///                The caller decides, one place at a time: never read back from the hint's words (ruling 753). One code is the exception, by the code:
+    ///                storage.transient («the file is busy», it mends itself) gets no support lines whatever the place asks.
     /// The text has '\n' between its paragraphs; every screen draws it through text::layoutText, which splits there.
     enum class Help { OnTheSpot, CallSupport };
     static QString panelText(const std::string& code, Help help, const QString& supportContact, const QString& titleExtra = QString());
