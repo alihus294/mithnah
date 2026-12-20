@@ -585,6 +585,32 @@ private slots:
         OK_OUTGOING(w);
     }
 
+    /// Ruling 726 with the server's review: a pairing with the PREVIOUS token that fails because the store is locked answers `busy` (the phone did nothing wrong), consumes nothing, does not count
+    /// as a failure, and leaves the previous token as it was: the same phone, with the same previous token, pairs once the store works again.
+    void busyWithThePreviousTokenLeavesItValid() {
+        GatedFileOps disk;
+        Wall w(RemoteLimits(), &disk);
+        QVERIFY(w->server().openPairing());
+        const QString scanned = w->server().pairing().token;
+        w->advance(120000);
+        const QString shown = w->server().pairing().token;
+        QVERIFY(shown != scanned);                                   // the scanned one is now the previous token
+        disk.target = QStringLiteral("/secrets.json");
+        disk.failWith = storage::kErrTransient;                      // the store fails (once: it is switched off before the next try)
+        const QJsonObject busy = pairWithToken(w, scanned);
+        QCOMPARE(codeOf(busy), QStringLiteral("busy"));
+        QVERIFY(payloadOf(busy).value(QStringLiteral("retryAfterSec")).toInt() >= 1);
+        QCOMPARE(w->secrets().devices().size(), 0);                   // nothing was created
+        QCOMPARE(w->server().pairing().token, shown);                // the token shown was not touched
+        disk.failWith = nullptr;
+        w->advance(10000);                                           // past the store's own wait
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("auth.paired"));   // the same previous token, now accepted
+        QCOMPARE(w->secrets().devices().size(), 1);
+        QVERIFY(w->server().pairing().token != shown);               // and that pairing ended the screen's token too, as ever
+        QCOMPARE(codeOf(pairWithToken(w, scanned)), QStringLiteral("pair_expired"));   // once only
+        OK_OUTGOING(w);
+    }
+
     /// S15: every client type before auth gets auth_required, 4401, and nothing changes. So do wall-only and unknown names.
     void authMatrix_data() {
         QTest::addColumn<QString>("type");
