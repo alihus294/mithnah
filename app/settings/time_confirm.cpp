@@ -63,7 +63,11 @@ void TimeConfirmPanel::gone() {
 
 void TimeConfirmPanel::refresh() {
     if (answered_) return;
-    const auto cur = backend_ ? backend_->current() : std::nullopt;
+    // (two returns, not a conditional expression: GCC 8 takes a conditional that makes an optional for a use of an uninitialised value)
+    const std::optional<TimeProposalInfo> cur = [this]() -> std::optional<TimeProposalInfo> {
+        if (backend_) return backend_->current();
+        return std::nullopt;
+    }();
     if (!cur) {
         gone();
         return;

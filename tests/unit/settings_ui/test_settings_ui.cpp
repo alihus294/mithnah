@@ -151,6 +151,12 @@ public:
 };
 
 inline common::CivilDateTime wallAt(int hour, int minute) { return common::CivilDateTime{{2025, 10, 9}, hour, minute, 0}; }
+/// An optional time that is there or not, built by two returns instead of a conditional expression: GCC 8's -Wmaybe-uninitialized takes a conditional that makes
+/// a std::optional of a plain struct for a use of an uninitialised value (a false alarm, and -Werror).
+inline std::optional<common::CivilDateTime> wallIf(bool present, int hour, int minute) {
+    if (present) return wallAt(hour, minute);
+    return std::nullopt;
+}
 
 inline time::TimeReading readingOf(const common::CivilDateTime& wall, unsigned warnings, time::TimeQuestion q,
                                    std::optional<common::CivilDateTime> windowsWall = std::nullopt,
@@ -186,16 +192,17 @@ time::TimeReading fitReading(FitVariant v, bool twoTimes, bool sameDay) {
     unsigned bits = kDoubtBits;
     if (v == FitVariant::ZoneWarning) bits |= time::kTimeWarningOsOffsetDisagrees;
     const time::TimeQuestion q = v == FitVariant::ZoneChangedWithBefore ? time::TimeQuestion::ZoneChanged : time::TimeQuestion::Confirm;
-    std::optional<common::CivilDateTime> windows;
-    common::CivilDateTime wall = wallAt(12, 0);
+    time::TimeReading r = readingOf(wallAt(12, 0), bits, q);
     if (twoTimes) {
-        if (sameDay) windows = wallAt(12, 40);
-        else {
-            wall = wallAt(23, 50);
-            windows = common::CivilDateTime{{2025, 10, 10}, 0, 30, 0};
+        if (sameDay) {
+            r.windowsWall.emplace(wallAt(12, 40));
+        } else {
+            r.wall = wallAt(23, 50);
+            r.windowsWall.emplace(common::CivilDateTime{{2025, 10, 10}, 0, 30, 0});
         }
     }
-    return readingOf(wall, bits, q, windows, v == FitVariant::ZoneChangedWithBefore ? std::optional<common::CivilDateTime>(wallAt(9, 0)) : std::nullopt);
+    if (v == FitVariant::ZoneChangedWithBefore) r.wallBeforeChange.emplace(wallAt(9, 0));
+    return r;
 }
 
 /// The rows of a fit test: one row per cell (window size, text size, variant), so that a red cell does not hide the others and one ci run prints every number
@@ -2464,7 +2471,7 @@ private slots:
                 f.startSettings();
                 f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
                 FakePort port;
-                port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, withWindows ? std::optional<common::CivilDateTime>(wallAt(12, 40)) : std::nullopt);
+                port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallIf(withWindows, 12, 40));
                 SettingsOverlay* s = f.openSettings();
                 s->model()->setTimePort(&port);
                 s->setTab(Tab::Time);
@@ -2488,7 +2495,7 @@ private slots:
             SettingsFixture f;
             f.startSettings();
             FakePort port;
-            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, withWindows ? std::optional<common::CivilDateTime>(wallAt(12, 40)) : std::nullopt,
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::ZoneChanged, wallIf(withWindows, 12, 40),
                                      wallAt(9, 0));
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
@@ -2847,7 +2854,7 @@ private slots:
             SettingsFixture f;
             f.startSettings();
             FakePort port;
-            port.reading = readingOf(wallAt(12, 0), c.warnings, c.question, c.windows ? std::optional<common::CivilDateTime>(wallAt(12, 40)) : std::nullopt);
+            port.reading = readingOf(wallAt(12, 0), c.warnings, c.question, wallIf(c.windows, 12, 40));
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
@@ -3453,7 +3460,7 @@ private slots:
             SettingsFixture f;
             f.startSettings();
             FakePort port;
-            port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm, two ? std::optional<common::CivilDateTime>(wallAt(12, 40)) : std::nullopt);
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm, wallIf(two, 12, 40));
             SettingsOverlay* s = f.openSettings();
             s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
