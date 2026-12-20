@@ -15,6 +15,7 @@
 #include "settings/settings_overlay.h"
 #include "settings/time_confirm.h"
 #include "place_confirm/confirm_overlay.h"
+#include "place_confirm/strings_ar.h"
 #include "onboarding/hub.h"
 #include "onboarding/location_overlay.h"
 #include "tracker/tracker_overlay.h"
