@@ -254,7 +254,7 @@ void FileTimeStore::keep(const SavedTime& time, bool atOnce) {
     saved_ = time;
     if (same) return;
     dirty_ = true;
-    if (!(atOnce || (firstDifference && onDisk_)) || readOnly_) return;
+    if (!((atOnce || firstDifference) && onDisk_) || readOnly_) return;
     // On failure as in endPerRun(). A success is logged here only: the first frame may be waiting for this write (ruling 784). A WARNING on purpose: the
     // app's log keeps warnings and above only (AppRuntime's logLevel; city_table.cpp does the same), and the cold-start step reads the number there.
     qint64 ms = 0;

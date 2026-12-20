@@ -343,6 +343,44 @@ private slots:
         }
     }
 
+    // Ruling 732: the same for a change of Windows' zone before anything was saved. The question is up in that run, and in the file with the flush.
+    void aZoneChangeDuringAFirstRunWaitsForTheFlush() {
+        Rig r;
+        r.clock.setOsOffsetSeconds(0);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        r.fs.resetCounters();
+        source.read();
+        r.clock.setOsOffsetSeconds(10800);
+        for (int i = 0; i < 100; ++i) QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+        QCOMPARE(r.fs.steps(), 0);
+        QVERIFY(!r.fs.exists(kPath));
+        QVERIFY(store.dirty());
+        r.fs.putDurable(QStringLiteral("/data/config.json"), "{}");   // the first saved setting makes the folder
+        QVERIFY(store.flush().ok());
+        QVERIFY(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"unconfirmed\":true"));
+        FileTimeStore next(r.df, kPath);
+        QVERIFY(next.load().ok());
+        TimeSource after(r.clock, r.zone(), kBuild, next);
+        QVERIFY(after.read().question == TimeQuestion::ZoneChanged);
+    }
+
+    // A file that is damaged, or gone with its last-good left behind, is no first run: what is learned is written at once.
+    void aDamagedOrLostFileIsNoFirstRun() {
+        for (const bool damaged : {true, false}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(0);
+            r.fs.putDurable(damaged ? kPath : kLastGood, damaged ? QByteArray("{") : oldJson(0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY(store.correctionUnconfirmed());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            source.read();
+            QVERIFY2(r.fs.readAll(kPath).valueOr(QByteArray()).contains("\"zoneDiffMs\":-10800000"), damaged ? "damaged" : "lost");
+        }
+    }
+
     // Correcting the mosque's place is on the disk at once too: the old difference, found after a power cut, would look like a change of Windows' zone.
     void aCorrectedPlaceIsOnTheDiskAtOnce() {
         for (const bool phone : {true, false}) {
