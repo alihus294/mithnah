@@ -272,22 +272,6 @@ int SettingsOverlay::clockDateBoxHeight() const {
     return clockDateSpan(look).height();
 }
 
-int SettingsOverlay::clockGap() const { return clockGapOf(kit::Look(&host_.theme, window()->size())); }
-
-QRect SettingsOverlay::clockPartRect(const QString& rowId, ClockPart part) const {
-    const kit::Look look(&host_.theme, window()->size());
-    const View view = currentView(look);
-    const QVector<Row>& rows = view.rows;
-    const Layout& l = view.l;
-    for (const RowGeom& g : l.rows) {
-        const Row& row = rows[g.index];
-        if (row.id != rowId || row.kind != RowKind::Clock) continue;
-        const ClockGeom geom = clockGeom(row, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look);
-        return part == ClockPart::Caption ? geom.caption : part == ClockPart::Date ? geom.date : geom.time;
-    }
-    return QRect();
-}
-
 namespace {
 /// An image of the row's size with `margin` rows of room all round (so that ink that leaves the row is still seen), and the part drawn on it by the painter's helper at
 /// the row's place in it. (Only the row's own pixels are scanned or compared: the tests call this many times per cell.)
@@ -301,22 +285,7 @@ QImage clockPartOnImage(const Row& row, ClockPart part, const QRect& rowRect, co
     }
     return img;
 }
-}  // namespace
 
-QImage SettingsOverlay::clockPartImage(const QString& rowId, ClockPart part) const {
-    const kit::Look look(&host_.theme, window()->size());
-    const View view = currentView(look);
-    const QVector<Row>& rows = view.rows;
-    const Layout& l = view.l;
-    for (const RowGeom& g : l.rows) {
-        const Row& row = rows[g.index];
-        if (row.id != rowId || row.kind != RowKind::Clock) continue;
-        return clockPartOnImage(row, part, g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_), look, 0);
-    }
-    return QImage();
-}
-
-namespace {
 /// The bounding box of the pixels of `img` that are not transparent, in the coordinates of the row (the image has `margin` rows of room round it); null for none.
 QRect inkBoundsOf(const QImage& img, int margin, const QPoint& rowTopLeft) {
     int top = img.height(), bottom = -1, left = img.width(), right = -1;
@@ -377,21 +346,6 @@ SettingsOverlay::ClockReport SettingsOverlay::clockReport(const QString& rowId) 
     return out;
 }
 
-QRect SettingsOverlay::clockInkRect(const QString& rowId, ClockPart part) const {
-    const kit::Look look(&host_.theme, window()->size());
-    const View view = currentView(look);
-    const QVector<Row>& rows = view.rows;
-    const Layout& l = view.l;
-    for (const RowGeom& g : l.rows) {
-        const Row& row = rows[g.index];
-        if (row.id != rowId || row.kind != RowKind::Clock) continue;
-        const int margin = kit::linePitch(look, clockTimeSize(row.compact));
-        const QRect rowRect = g.rect.translated(l.viewport.left(), l.viewport.top() - scroll_);
-        return inkBoundsOf(clockPartOnImage(row, part, rowRect, look, margin), margin, rowRect.topLeft());
-    }
-    return QRect();
-}
-
 int SettingsOverlay::clockDigitsHeight(bool compact) const {
     const kit::Look look(&host_.theme, window()->size());
     return kit::linePitch(look, clockTimeSize(compact));
@@ -401,21 +355,6 @@ void SettingsOverlay::endPhoneQuestion() {
     TimeProposalBackend* backend = hub_->timeProposals();
     const std::optional<TimeProposalInfo> cur = backend->current();
     if (cur) backend->decline(cur->id);   // its `changed` closes the panel, and a key pressed next answers nothing
-}
-
-int SettingsOverlay::lineCountOf(const QString& rowId) const {
-    const kit::Look look(&host_.theme, window()->size());
-    const View view = currentView(look);
-    const QVector<Row>& rows = view.rows;
-    const Layout& l = view.l;
-    for (const RowGeom& g : l.rows) {
-        const Row& r = rows[g.index];
-        if (r.id != rowId) continue;
-        if (r.kind != RowKind::Info || !r.label.isEmpty()) return 1;
-        const int textW = l.viewport.width() - look.px(24) - 2 * look.px(kRowInset);
-        return std::max(1, kit::blockHeight(hintFor(r, textW, look), kit::style(look, 28, look.pal.textMuted), textW) / std::max(1, kit::linePitch(look, 28)));
-    }
-    return 0;
 }
 
 bool SettingsOverlay::essentialFits(const QVector<Row>& rows, const Layout& l) const {

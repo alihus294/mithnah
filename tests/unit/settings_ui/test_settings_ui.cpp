@@ -2120,7 +2120,7 @@ private slots:
         QCOMPARE(port.acks, 0);
     }
 
-    // Ruling 690 again, from the other side: with the zone warning alone Windows' time is not on the screen at all (no line, no clock, no button), so the tab is the
+    // Beside ruling 690 (no button «وقت ويندوز صحيح» there): with the zone warning alone the tab shows no line and no clock of Windows' time either, so it is the
     // same rows with the same texts whether Windows says 15:00, 12:40, another day, or nothing (the golden of it is one scene for that reason). A tab that began to show
     // Windows' time there would differ between the readings and fail here.
     void aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays() {

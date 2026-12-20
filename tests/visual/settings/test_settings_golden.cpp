@@ -161,7 +161,7 @@ private slots:
         const QVector<Scene> scenes = {
             {"settings-time-two", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::Confirm, at(9, 12, 40))},
             {"settings-time-two-days", reading(at(9, 23, 50), kDoubt, time::TimeQuestion::Confirm, at(10, 0, 30))},
-            // the zone warning alone shows the same tab whatever Windows' time says (ruling 690: no Windows line, no button), so there is one scene of it, not one per
+            // the zone warning alone shows the same tab whatever Windows' time says (ruling 690: no button; the tab has no Windows line there either), so there is one scene of it, not one per
             // Windows time (test_settings_ui: aZoneWarningAloneShowsTheSameTabWhateverWindowsTimeSays)
             {"settings-time-zone", reading(at(9, 12, 0), time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::None)},
             {"settings-time-zonechanged", reading(at(9, 12, 0), kDoubt, time::TimeQuestion::ZoneChanged, std::nullopt, at(9, 9, 0))},

@@ -56,23 +56,15 @@ public:
     int fitLevel() const;
     /// True when the list is longer than its viewport: the scroll mark at the edge is drawn, which is the tab's way of saying that more lies below (ruling 691).
     bool moreLiesBelow() const;
-    /// For the fit tests' failure messages: the font size in pixels that a design size paints at now, and how many lines a row's text takes (1 for rows that
-    /// are not wrapped sentences). They say whether a height is out of proportion because of the type size or because of a line that wrapped.
+    /// For the fit tests' failure messages: the font size in pixels that a design size paints at now.
     int fontPixels(double designPx) const;
-    int lineCountOf(const QString& rowId) const;
     /// The height of the ink box a Clock row gives its time and its date, and the policy line pitch of the time's size, for the fit message (ruling 749).
     int clockTimeBoxHeight(bool compact) const;
     int clockDateBoxHeight() const;
     int clockDigitsHeight(bool compact) const;
-    /// Where one line of a Clock row is drawn (its box), and the bounding box of the ink of that line drawn alone there, both in the overlay's coordinates; null when
-    /// the row is no Clock row or has no such line. The ink of «م» and «ص» must lie inside the box, and no line's ink may meet the next one's (ruling 749; tests check it).
-    QRect clockPartRect(const QString& rowId, ClockPart part) const;
-    QRect clockInkRect(const QString& rowId, ClockPart part) const;
-    /// That part of the row drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has in the tab, on a transparent image of the size of the
-    /// row's rectangle (its top left is rowRect(rowId).topLeft()).
-    QImage clockPartImage(const QString& rowId, ClockPart part) const;
-    /// Every row of the tab as it is laid out now, in ONE pass (the fit level is worked out once): the tests of the fit read many rows per cell and the single-row
-    /// accessors each lay the tab out again. `lines` is as lineCountOf().
+    /// Every row of the tab as it is laid out now, in ONE pass (the fit level is worked out once): the tests of the fit read many rows per cell and rowRect()
+    /// lays the tab out again each time. `lines` is how many lines the row's text takes (1 for rows that are not wrapped sentences): it says whether a height is out of
+    /// proportion because of the type size or because of a line that wrapped.
     struct RowReport {
         QString id;
         RowKind kind = RowKind::Info;
@@ -80,7 +72,9 @@ public:
         int lines = 1;
     };
     QVector<RowReport> rowReports() const;
-    /// One Clock row in one pass: its rectangle, the box and the ink of each of its three lines (indexed by ClockPart; null where the line is not there), and its time drawn alone.
+    /// One Clock row in one pass, in the overlay's coordinates: its rectangle; the box of each of its three lines and the bounding box of the ink of that line drawn alone
+    /// there (indexed by ClockPart; null where the line is not there); and its time drawn alone by the painter's own helper (the one paintEvent calls), in the colour it has
+    /// in the tab, on a transparent image of the size of the row. The ink of «م» and «ص» must lie inside the box, and no line's ink may meet the next one's (ruling 749).
     struct ClockReport {
         QRect row;
         QRect box[3];
@@ -88,8 +82,6 @@ public:
         QImage timeAlone;
     };
     ClockReport clockReport(const QString& rowId) const;
-    /// The gap a Clock row keeps between its lines (the caption, the date, the time) and under the time.
-    int clockGap() const;
 
     // --- actions (keys and mouse both come here) ---
     void activateRow(const QString& rowId);
