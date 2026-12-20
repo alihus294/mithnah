@@ -205,7 +205,6 @@ QWidget* Integration::buildWall(QWidget* parent) {
         connect(controller_, &wall::WallController::changed, health_, [this](unsigned) { health_->recheck(); });
         controller_->setRestoreWarning(guard_->noticeVisible());
         controller_->setRestoreIncomplete(settings::restoreMarkerPresent(dataDir_));   // ruling 110: at the start
-        syncUpdateNote();   // a wall built after the update path (a feature that was not ready) still says what it said
     }
     return wall;
 }
