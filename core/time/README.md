@@ -1,0 +1,42 @@
+# core/time: what the wall calls "now"
+
+The rules are in `time_source.h`, the file format in `file_time_store.h`. This page is the contract of the screen that asks about the time
+(rulings 597, 598, 602). The screen takes everything from ONE `TimeSource::read()` and works nothing out itself.
+
+## Which question is up: `TimeReading::question`
+
+| Value | When | Show | Buttons |
+|---|---|---|---|
+| `None` | nothing to ask | nothing | see "Windows' time without a question" |
+| `BeforeBuild` | the date is older than the app | fix Windows, or send the time from a phone | neither: both calls refuse with `time.clock_before_build` |
+| `Confirm` | the time may be wrong | the time or the two times, below | as below |
+| `ZoneChanged` | Windows' zone and the mosque's have come to agree, and the wall, which follows Windows, has moved | as `Confirm`, and the time before the change when it is known | as below |
+
+One question at a time. It stays until it is answered, across restarts too. A zone warning alone (`TimeTrust::Zone`) is not a question.
+
+**After a change of Windows' zone** every time confirmed later in the same run is asked about once more, with `Confirm` at the next start: «نعم», a
+phone's time, Windows' time, whether the wall had asked about the change or not (ruling 675). A phone's time that was in force at the change is asked
+about there too, without a question in the run. What the restart did to Windows' clock is the question. So after a confirmation do not say that nothing
+more will be asked. An answer at a later start of the app ends it, until Windows' zone changes again. That start is not always a restart of Windows: an
+answer after the app alone has restarted, for an update, ends it as well (ruling 677). `lostAtRestart` stays false for it: the time is kept, only the question comes.
+
+## Which times
+
+- **`windowsWall` is set: the wall and Windows differ by 2 minutes or more.** Show both, large, each with its own button: `wall` with
+  `acknowledgeClock()`, `windowsWall` with `useWindowsTime()`. After a successful `useWindowsTime()` the wall shows what `windowsWall` said.
+- **`windowsWall` is not set:** one large time, `wall`, and "compare with a phone". «نعم» is `acknowledgeClock()`.
+- **`wallBeforeChange` is set** (only with `ZoneChanged`): a line of text, "before the change it was X, now it is Y". It has no button: nothing
+  takes the wall back there. If X was right, Windows' clock is wrong: set it, or send the time from a phone. `ZoneChanged` often comes without it:
+  after a restart, and once Windows' clock has been set, the app no longer knows the time before, so say nothing about it (ruling 676).
+
+All three are in the mosque's zone and run on: read again at every refresh, and do not keep a time from an earlier reading beside a new one.
+
+## Rules for the screen
+
+- «نعم» never has the default focus.
+- A call that returns an error has confirmed nothing, and the question is still up: show the error, and read again. (If somebody has just set
+  Windows' clock, a time that held for this run only has ended with that reading, so the wall may show another time than before the call.)
+- A call that returns ok is saved (over a newer app's file: for this run).
+- After ok, read again before saying "confirmed": a zone warning may still be there, and only `TimeTrust::Trusted` may be called confirmed.
+- **Windows' time without a question:** `windowsWall` is also set with `question == None` when a phone's correction is in force. Somebody may have
+  set Windows' clock since, and the app cannot tell. The settings offer `useWindowsTime()` then, with both times; the wall itself says nothing.
