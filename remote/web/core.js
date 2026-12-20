@@ -250,6 +250,19 @@
     }
     return out;
   }
+  /**
+   * Ruling 770: the hint under an error message goes by case, and «linked» comes from the function that makes the link (contactSegments, so ruling 766's single group counts, and no second
+   * rule can drift): a contact line with a linked number says the number calls; a contact that is only a name, or none written, gets the plain hint.
+   */
+  var HINT_PLAIN = 'اضغط على الرسالة لإخفائها.';
+  var HINT_CALL = 'اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.';
+  function messageHint(text) {
+    var lines = String(text).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (isContactLine(lines[i]) && contactSegments(lines[i]).some(function (p) { return !!p.number; })) return HINT_CALL;
+    }
+    return HINT_PLAIN;
+  }
   /** The digits of a drawn number, ASCII, with no separator and no direction mark; a leading + is kept. */
   function plainNumber(drawn) {
     var t = String(drawn).replace(/[\u202A-\u202E\u2066-\u2069\s]/g, '');
@@ -852,6 +865,9 @@
     isContactLine: isContactLine,
     HIJRI_UNSET_HELP: HIJRI_UNSET_HELP,
     phoneSegments: phoneSegments,
+    messageHint: messageHint,
+    HINT_PLAIN: HINT_PLAIN,
+    HINT_CALL: HINT_CALL,
     contactSegments: contactSegments,
     plainNumber: plainNumber,
     plainForCopy: plainForCopy,

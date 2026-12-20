@@ -83,7 +83,7 @@
       var how = document.createElement('div');
       how.className = 'muted';
       // the copy clause only where a contact line is really there: the «call whoever installed the screen» lines carry no number to copy, and a tap on them hides the message (F8b)
-      how.textContent = text.split('\n').some(C.isContactLine) ? 'اضغط على الرسالة لإخفائها (إلا سطر الدعم، لتنسخ منه الرقم)' : 'اضغط على الرسالة لإخفائها';
+      how.textContent = C.messageHint(text);   // ruling 770: by case; «linked» is decided by the function that makes the link
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
@@ -104,16 +104,24 @@
   document.addEventListener('copy', function (ev) {
     var sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || !ev.clipboardData) return;
-    var node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentNode);
-    if (!node || !node.closest || !node.closest('.support, #set-support')) return;
+    // whenever the selection touches the contact, not only when it starts in it (N7): a selection from the message line into the contact line carries direction marks too
+    var touches = false, els = document.querySelectorAll('.support, #set-support');
+    for (var k = 0; k < sel.rangeCount && !touches; k++) {
+      for (var m = 0; m < els.length; m++) { try { if (sel.getRangeAt(k).intersectsNode(els[m])) { touches = true; break; } } catch (e) { /* ignore */ } }
+    }
+    if (!touches) return;
     ev.clipboardData.setData('text/plain', C.plainForCopy(sel.toString()));
     ev.preventDefault();
   });
   $('toast').addEventListener('click', function (e) {
     var t = $('toast');
     if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
-    // A tap on the support lines does not hide the message (ruling 596): that is where the number is, and it can be selected and copied
-    if (e.target && e.target.closest && e.target.closest('.support')) return;
+    // Ruling 770 (narrowing 596 from the contact line to the number): a tap on the linked number calls and does not also hide the message; a tap anywhere else, the name included, hides it.
+    // Selection (decided here): a click that ends a selection made inside the message, a drag over the name, does not hide it either; the person is copying, and a plain tap collapses the
+    // selection before it clicks, so a tap still hides. endToast already waits while text is selected.
+    if (e.target && e.target.closest && e.target.closest('a')) return;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) return;
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     t.className = 'toast err';
   });

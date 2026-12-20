@@ -469,7 +469,7 @@ async function internalToastWith(page, wall, contact) {
   await page.locator('#ann-text').fill('إعلان');
   wall.mock.internalNext = true;
   await page.click('#ann-save');
-  await expect(page.locator('#toast.err.show .support')).toBeVisible();
+  await expect(page.locator('#toast.err.show')).toBeVisible();
 }
 for (const v of PHONE_VIEWS) {
   test(`UX-C12 (596): a tap on the number leaves the error up, a tap elsewhere hides it, and the number can be selected (${v.name})`, async ({ page, wall }) => {
@@ -479,7 +479,7 @@ for (const v of PHONE_VIEWS) {
     await page.evaluate(() => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }));   // the number is a tel: link (ruling 739): the test never follows it
     const contactLine = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
     await expect(contactLine).toContainText(toArabic('055'));
-    await contactLine.click();                                              // a tap on the contact line
+    await page.locator('#toast.err .support a').click();                    // a tap on the number calls and does not hide the message (ruling 770)
     await page.waitForTimeout(400);
     await expect(page.locator('#toast.err.show')).toBeVisible();
     const mid = await page.evaluate(() => {                                 // the middle of the first group of the number, as drawn
@@ -510,7 +510,7 @@ test('UX-C12 (596): a long press on the number leaves the error up, and the line
   await page.evaluate(() => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }));   // the number is a tel: link (ruling 739): the test never follows it
   const line = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
   expect(await line.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
-  const box = await line.boundingBox();
+  const box = await page.locator('#toast.err .support a').boundingBox();        // the number: since ruling 770 only a tap on it keeps the message up
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -628,11 +628,11 @@ test('the support line of the settings says «لم يُكتب بعد» for a bla
 // F8b of the page review: an error's hint says to copy the number only where a contact line is there. With no contact the support lines carry nothing to copy, so the hint is the plain
 // one and a tap on those lines hides the message like a tap anywhere else.
 for (const v of PHONE_VIEWS) {
-  test(`error hint: the copy clause only with a contact line, and the none lines hide on a tap (${v.name})`, async ({ page, wall }) => {
+  test(`error hint (F8b, superseded by 770 below): a contact with a number names the call, none says the plain hint and its lines hide on a tap (${v.name})`, async ({ page, wall }) => {
     requireMock(test);
     await phoneView(page, v);
     await internalToastWith(page, wall, '055 123 4567');
-    await expect(page.locator('#toast.err .muted').last()).toContainText('لتنسخ منه الرقم');
+    await expect(page.locator('#toast.err .muted').last()).toHaveText('اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.');
     await page.locator('#toast.err > div').first().click();
     await expect(page.locator('#toast.err.show')).toHaveCount(0);
     wall.mock.setDashboard({ supportContact: '' });
@@ -640,8 +640,7 @@ for (const v of PHONE_VIEWS) {
     wall.mock.internalNext = true;
     await page.click('#ann-save');
     await expect(page.locator('#toast.err.show')).toContainText('اتصل بمن ثبّت جهاز الشاشة');
-    await expect(page.locator('#toast.err')).not.toContainText('لتنسخ');
-    await expect(page.locator('#toast.err')).toContainText('اضغط على الرسالة لإخفائها');
+    await expect(page.locator('#toast.err .muted').last()).toHaveText('اضغط على الرسالة لإخفائها.');
     await page.locator('#toast.err div', { hasText: 'اتصل بمن ثبّت جهاز الشاشة' }).first().click();
     await expect(page.locator('#toast.err.show')).toHaveCount(0);
     await expectNoSidewaysScroll(page);
@@ -811,3 +810,74 @@ for (const v of PHONE_VIEWS) {
     await expect(note).toHaveText(citySentence);                          // the city's sentence, not wiped by the button's disarm
   });
 }
+
+
+// Ruling 770: the hint goes by case, and what a tap does goes with it. (1) a contact with a linked number (spaced, or a single unbroken group: ruling 766): «اضغط على الرسالة لإخفائها، أو على
+// الرقم للاتصال.»; a tap on the number calls and keeps the message, a tap anywhere else, the name included, hides it. (2) a contact that is only a name: the plain hint, and a tap on it hides.
+// (3) none written: the plain hint, and a tap on its lines hides. The hint shown is the matching one. Selection (decided): a click that ends a selection made inside the message does not hide
+// it; a plain tap (selection collapsed) does. 360 px, 130 % and 200 % font.
+const HINT_CALL = 'اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.';
+const HINT_PLAIN = 'اضغط على الرسالة لإخفائها.';
+for (const v of PHONE_VIEWS) {
+  for (const contact of ['أبو أحمد 055 123 4567', '0555123456', '+966555123456']) {
+    test(`ruling 770 (1): «${contact}»: the call hint; the number keeps the message, the name hides it (${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await internalToastWith(page, wall, contact);
+      await page.evaluate(() => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }));
+      await expect(page.locator('#toast.err .muted').last()).toHaveText(HINT_CALL);
+      await page.locator('#toast.err .support a').click();
+      await page.waitForTimeout(300);
+      await expect(page.locator('#toast.err.show')).toBeVisible();                           // the number calls, the message stays
+      const box = await page.locator('#toast.err .support').boundingBox();
+      await page.mouse.click(box.x + box.width - 6, box.y + 6);                                // the right end of the contact line, where it starts (the prefix, or the name): hides
+      await expect(page.locator('#toast.err.show')).toHaveCount(0);
+      await expectNoSidewaysScroll(page);
+    });
+  }
+  for (const [label, contact, none] of [['only a name', 'مكتب الدعم', false], ['none written', '', true]]) {
+    test(`ruling 770 (${none ? 3 : 2}): ${label}: the plain hint, and a tap on the support line hides the message (${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await internalToastWith(page, wall, contact);
+      await expect(page.locator('#toast.err a')).toHaveCount(0);
+      await expect(page.locator('#toast.err .muted').last()).toHaveText(HINT_PLAIN);
+      await page.locator(none ? '#toast.err .support-none' : '#toast.err .support').first().click();
+      await expect(page.locator('#toast.err.show')).toHaveCount(0);
+      await expectNoSidewaysScroll(page);
+    });
+  }
+}
+
+test('ruling 770: a click that ends a selection made in the name does not hide the message; a plain tap afterwards does', async ({ page, wall }) => {
+  requireMock(test);
+  await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
+  await page.evaluate(() => {
+    const line = document.querySelector('#toast .support');
+    const r = document.createRange(); r.setStart(line.firstChild, 0); r.setEnd(line.firstChild, 5);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    line.dispatchEvent(new MouseEvent('click', { bubbles: true }));                           // what the release of a drag over the name sends
+  });
+  await page.waitForTimeout(300);
+  await expect(page.locator('#toast.err.show')).toBeVisible();
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  const b = await page.locator('#toast.err .support').boundingBox();
+  await page.mouse.click(b.x + b.width - 6, b.y + 6);
+  await expect(page.locator('#toast.err.show')).toHaveCount(0);
+});
+
+// N7 of the page review: a selection that starts in the message line and runs into the contact line copies plain digits too (the handler used to look only at where the selection starts).
+test('N7: a selection from the message line into the contact line copies without direction marks', async ({ page, wall }) => {
+  requireMock(test);
+  await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
+  const copied = await page.evaluate(() => {
+    const first = document.querySelector('#toast > div'), a = document.querySelector('#toast .support a');
+    const r = document.createRange(); r.setStart(first.firstChild, 0); r.setEnd(a.firstChild, a.firstChild.length);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    const dt = new DataTransfer(); const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true });
+    document.dispatchEvent(ev); return { text: dt.getData('text/plain'), prevented: ev.defaultPrevented };
+  });
+  expect(copied.prevented).toBe(true);
+  expect(copied.text).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+  expect(copied.text).toMatch(/0551234567$/);
+});

@@ -387,3 +387,16 @@ test('contact field: a single unbroken group of 7 to 15 digits is a link, with o
   assert.equal(C.plainForCopy(C.contactText('0555123456')), '0555123456');
   assert.equal(C.plainForCopy(C.contactText('+٩٦٦٥٥٥١٢٣٤٥٦')), '+966555123456');
 });
+
+// Ruling 770: the hint goes by case, and «linked» comes from the function that makes the link, so a single unbroken group (ruling 766) counts and no second rule can drift.
+test('message hint: by case, decided by contactSegments', () => {
+  const line = (c) => C.supportLine(c);
+  for (const c of ['055 123 4567', '+966 55 123 4567', 'أبو أحمد 055-123-4567', '0555123456', '+966555123456']) assert.equal(C.messageHint(line(c)), C.HINT_CALL, c);
+  for (const c of ['مكتب الدعم', '', '   ', '055123', '1234567890123456']) assert.equal(C.messageHint(line(c)), C.HINT_PLAIN, c);
+  assert.equal(C.messageHint(C.supportLine(undefined)), C.HINT_PLAIN);
+  assert.equal(C.messageHint('رسالة بلا دعم'), C.HINT_PLAIN);
+  assert.equal(C.HINT_CALL, 'اضغط على الرسالة لإخفائها، أو على الرقم للاتصال.');
+  assert.equal(C.HINT_PLAIN, 'اضغط على الرسالة لإخفائها.');
+  // a number in the message text itself is no linked contact
+  assert.equal(C.messageHint('الرمز 0555123456'), C.HINT_PLAIN);
+});
