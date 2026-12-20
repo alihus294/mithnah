@@ -27,7 +27,9 @@ All three are in the mosque's zone and run on: read again at every refresh, and 
 ## Rules for the screen
 
 - «نعم» never has the default focus.
-- A call that returns an error has changed nothing and the question is still up: show the error. A call that returns ok is saved (over a newer app's file: for this run).
+- A call that returns an error has confirmed nothing, and the question is still up: show the error, and read again. (If somebody has just set
+  Windows' clock, a time that held for this run only has ended with that reading, so the wall may show another time than before the call.)
+- A call that returns ok is saved (over a newer app's file: for this run).
 - After ok, read again before saying "confirmed": a zone warning may still be there, and only `TimeTrust::Trusted` may be called confirmed.
 - **Windows' time without a question:** `windowsWall` is also set with `question == None` when a phone's correction is in force. Somebody may have
   set Windows' clock since, and the app cannot tell. The settings offer `useWindowsTime()` then, with both times; the wall itself says nothing.

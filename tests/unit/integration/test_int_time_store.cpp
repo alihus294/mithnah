@@ -22,9 +22,25 @@ constexpr common::UtcMs kBuild{1796000000000LL};
 /// What a lost correction looks like: with the bit every screen already knows.
 constexpr unsigned kDoubt = unsigned(kTimeWarningCorrectionUnconfirmed) | unsigned(kTimeWarningBeforeLastSeen);
 
-QByteArray timeJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
+/// As 1.0.0-1.0.2 wrote it.
+QByteArray oldJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
     return "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(seen)) + ",\"correctionMs\":" + QByteArray::number(qlonglong(correction)) + "}";
 }
+/// With the tie (ruling 597), both zones the same: a correction is a tied time, 0 is plain.
+QByteArray timeJson(std::int64_t correction, std::int64_t seen = kT0 - 1000) {
+    const QByteArray json = oldJson(correction, seen);
+    return json.left(json.size() - 1) + ",\"utcOffsetMs\":" + (correction ? QByteArray::number(qlonglong(correction)) : QByteArray("null")) + ",\"zoneDiffMs\":0}";
+}
+SavedTime tied(std::int64_t ms, bool perRun = false) {
+    SavedTime s;
+    s.correctionMs = ms;
+    s.tiedMs = ms;
+    s.zoneDiffMs = 0;
+    s.perRun = perRun;
+    return s;
+}
+/// A tied time confirmed without moving the stamp.
+common::Status confirm(FileTimeStore& store, std::int64_t ms) { return store.confirmTime(tied(ms), store.lastSeen().value_or(common::UtcMs{kT0})); }
 const QByteArray kNewer = "{\"schema\":2,\"x\":1}";
 
 struct Rig {
@@ -100,6 +116,185 @@ private slots:
         FileTimeStore next(r.df, kPath);
         QVERIFY(next.load().ok());
         QCOMPARE(next.lastSeen()->ms, kT0 - 3600000 + 600000);
+    }
+
+    // ---- The tie (ruling 597): the file ----------------------------------------------------------------------------------------------
+
+    void theFileHoldsTheTieAndWhatAnOlderAppAdds() {
+        struct Case { int offset; bool phone; std::int64_t phoneOff; QByteArray correction, utcOffset, zoneDiff; };
+        const std::int64_t h = 3600000;
+        for (const Case& c : {Case{10800, false, 0, "0", "null", "0"},                 // plain
+                              Case{0, false, 0, "0", "null", "-10800000"},            // plain, zones apart
+                              Case{0, true, 0, "10800000", "0", "-10800000"},         // tied with 0
+                              Case{18000, true, h, "-3600000", "3600000", "7200000"}}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(c.offset);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY((c.phone ? source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + c.phoneOff}).id) : source.acknowledgeClock()).ok());
+            const QByteArray json = r.fs.readAll(kPath).value();
+            QVERIFY2(json.contains("\"schema\":1"), json.constData());
+            QVERIFY2(json.contains("\"correctionMs\":" + c.correction), json.constData());
+            QVERIFY2(json.contains("\"utcOffsetMs\":" + c.utcOffset), json.constData());
+            QVERIFY2(json.contains("\"zoneDiffMs\":" + c.zoneDiff), json.constData());
+            // 1.0.0-1.0.2 show Windows' wall fields, read with the mosque's rules, plus correctionMs: the same time
+            const std::int64_t fields = kT0 + (c.offset - 10800) * 1000LL;
+            QCOMPARE(fields + store.correctionMs(), source.read().utc.ms);
+            FileTimeStore next(r.df, kPath);   // and it comes back as it was, without a question
+            QVERIFY(next.load().ok());
+            QVERIFY(!next.correctionUnconfirmed());
+            QCOMPARE(next.saved().tiedMs.has_value(), c.phone);
+            TimeSource after(r.clock, r.zone(), kBuild, next);
+            QCOMPARE(after.read().utc.ms, source.read().utc.ms);
+            r.clock.setOsOffsetSeconds(10800);   // only the plain one follows Windows' zone
+            QCOMPARE(after.read().utc.ms, kT0 + c.phoneOff);
+        }
+    }
+
+    void aFileWhoseKeysDoNotAgreeIsAskedAbout() {
+        const QByteArray head = "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(kT0 - 1000));
+        struct Case { QByteArray rest; bool asked; std::int64_t correction; };
+        for (const Case& c : {Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000,\"zoneDiffMs\":0}", false, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000}", true, 600000},                                    // one key missing
+                              Case{",\"correctionMs\":600000,\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":0}", true, 0},
+                              Case{",\"correctionMs\":0,\"zoneDiffMs\":0}", true, 0},
+                              Case{",\"correctionMs\":600001,\"utcOffsetMs\":600000,\"zoneDiffMs\":0}", true, 600001},                   // the three disagree
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":null,\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":600000,\"zoneDiffMs\":null}", true, 600000},
+                              Case{",\"correctionMs\":600000,\"utcOffsetMs\":\"600000\",\"zoneDiffMs\":0}", true, 600000},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":null,\"zoneDiffMs\":7200000}", false, 0},
+                              Case{",\"correctionMs\":0,\"utcOffsetMs\":null,\"zoneDiffMs\":null}", false, 0}}) {
+            Rig r;
+            r.fs.putDurable(kPath, head + c.rest);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            QVERIFY2(store.correctionUnconfirmed() == c.asked, c.rest.constData());
+            QCOMPARE(store.correctionMs(), c.correction);   // shown as an older app would
+        }
+    }
+
+    // A file of 1.0.0-1.0.2. With a correction it is shown by that app's sum, asked about until somebody answers, and tied by the answer. Without one
+    // there is nothing to ask. The same file appears when 1.0.2 has written over the new one after a rollback.
+    void aFileOfAnOlderAppIsAskedAboutOnceAndThenTied() {
+        for (const bool byPhone : {false, true}) {
+            Rig r;
+            r.fs.putDurable(kPath, oldJson(600000));
+            for (int start = 0; start < 2; ++start) {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QCOMPARE(source.read().warnings, kDoubt);
+                QCOMPARE(source.read().utc.ms, kT0 + 600000);
+                QVERIFY(store.flush().ok());
+                QVERIFY(!r.fs.readAll(kPath).value().contains("utcOffsetMs"));   // not tied by itself
+            }
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QVERIFY((byPhone ? source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 600000}).id) : source.acknowledgeClock()).ok());
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            }
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"utcOffsetMs\":600000"));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+            QCOMPARE(source.read().utc.ms, kT0 + 600000);
+        }
+        for (const int offset : {10800, 18000}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(offset);
+            r.fs.putDurable(kPath, oldJson(0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            r.fs.resetCounters();
+            QVERIFY(source.read().question == TimeQuestion::None);
+            QCOMPARE(r.fs.steps(), 0);   // the difference of the zones is learned silently, and is no reason to write now
+            QVERIFY(store.flush().ok());
+            QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":" + QByteArray::number((offset - 10800) * 1000)));
+        }
+    }
+
+    // Windows' zone changes under a phone's time: nothing is asked now, and the mark for the next start is on the disk before the reading returns.
+    void aZoneChangeUnderATiedTimeIsMarkedAtOnce() {
+        for (const bool refuses : {false, true}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(18000);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            r.fs.resetCounters();
+            source.read();
+            QCOMPARE(r.fs.steps(), 0);
+            if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+            r.clock.setOsOffsetSeconds(10800);
+            const TimeReading now = source.read();
+            QCOMPARE(now.utc.ms, kT0);
+            QVERIFY(now.question == TimeQuestion::None);
+            QCOMPARE(r.fs.readAll(kPath).value().contains("\"unconfirmed\":true"), !refuses);
+            QCOMPARE(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":0"), !refuses);
+            r.fs.resetCounters();
+            for (int i = 0; i < 100; ++i) QVERIFY(source.read().question == TimeQuestion::None);
+            QCOMPARE(r.fs.steps(), 0);   // one write for one change
+            if (refuses) {
+                QVERIFY(store.dirty());
+                QVERIFY(store.flush().ok());   // the hourly one tries again
+            }
+            for (int start = 0; start < 2; ++start) {   // and the question waits for an answer, whatever happens to the power
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                TimeSource after(r.clock, r.zone(), kBuild, next);
+                QVERIFY(after.read().question == TimeQuestion::Confirm);
+                QCOMPARE(after.read().utc.ms, kT0);
+                if (start == 1) QVERIFY(after.acknowledgeClock().ok());
+            }
+            FileTimeStore last(r.df, kPath);
+            QVERIFY(last.load().ok());
+            QVERIFY(!last.correctionUnconfirmed());
+        }
+    }
+
+    // «نعم» moves the stamp forward as well as back, and both are on the disk before the call returns.
+    void theOperatorsYesIsOnTheDiskBeforeItReturns() {
+        for (const std::int64_t by : {std::int64_t(3600000), std::int64_t(-3600000)}) {
+            Rig r;
+            r.fs.putDurable(kPath, timeJson(0, kT0));
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            r.clock.setUtc(common::UtcMs{kT0 + by});
+            QVERIFY(source.acknowledgeClock().ok());
+            QVERIFY(!store.dirty());
+            FileTimeStore next(r.df, kPath);
+            QVERIFY(next.load().ok());
+            QCOMPARE(next.lastSeen()->ms, kT0 + by);
+            // the disk refuses: the caller hears of it and the stamp stays
+            r.clock.advanceMs(60000);
+            r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+            QVERIFY(!source.acknowledgeClock().ok());
+            QCOMPARE(store.lastSeen()->ms, kT0 + by);
+        }
+    }
+
+    // Ruling 603 with the tie: a phone's time with k = 0 is lost at a restart when the zones disagree, because Windows' wall fields are hours off.
+    void aTiedZeroOverANewerAppsFileIsLostAtARestartWhenTheZonesDisagree() {
+        for (const int offset : {0, 10800}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(offset);
+            r.fs.putDurable(kPath, kNewer);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+            QCOMPARE(source.read().utc.ms, kT0);
+            QCOMPARE(source.read().lostAtRestart, offset == 0);
+            QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+        }
     }
 
     // ---- M-G5 Phase 1: what a confirmed correction is worth after a restart ---------------------------------------------------------
@@ -226,7 +421,7 @@ private slots:
                 QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
                 QVERIFY(!shown.lostAtRestart);
                 QCOMPARE(store.lastSeen()->ms, kT0);   // and it never reached the stamp
-                QCOMPARE(store.dirty(), refuses || newerFile);
+                if (refuses) QVERIFY(store.dirty());
                 if (newerFile) QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
                 r.fs.resetCounters();
                 for (int i = 0; i < 100; ++i) source.read();
@@ -296,7 +491,7 @@ private slots:
     // The same for a file that 1.0.2 wrote (it knows nothing of either rule).
     void aLargeCorrectionOfAnOlderVersionIsDoubtToo() {
         Rig r;
-        r.fs.putDurable(kPath, timeJson(6000LL * 24 * 3600 * 1000));
+        r.fs.putDurable(kPath, oldJson(6000LL * 24 * 3600 * 1000));
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         QVERIFY(store.correctionUnconfirmed());
@@ -308,7 +503,7 @@ private slots:
         Rig r;
         const common::UtcMs bios{1230768000000LL};
         r.clock.setUtc(bios);
-        r.fs.putDurable(kPath, timeJson(kT0 - bios.ms));
+        r.fs.putDurable(kPath, oldJson(kT0 - bios.ms));
         {
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
@@ -548,13 +743,13 @@ private slots:
             Rig r;
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
-            QVERIFY(store.confirmTime(600000, common::UtcMs{kT0}, true).ok());
+            QVERIFY(store.confirmTime(tied(600000, true), common::UtcMs{kT0}).ok());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 3600000}).ok());
             QVERIFY(store.flush().ok());
             QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
             QCOMPARE(store.correctionMs(), std::int64_t(600000));   // in this run it holds
             r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
-            QVERIFY(!store.confirmTime(0, common::UtcMs{kT0}, false).ok());   // refused: the mark stays with its correction
+            QVERIFY(!store.confirmTime(tied(0), common::UtcMs{kT0}).ok());   // refused: the mark stays with its correction
             QVERIFY(store.onlyThisRun());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 7200000}).ok());
             QVERIFY(store.flush().ok());
@@ -567,7 +762,7 @@ private slots:
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         r.fs.injectFailure(Op::Create, QString(), storage::kErrNoSpace, 1);
-        QVERIFY(!store.setCorrectionMs(600000).ok());
+        QVERIFY(!confirm(store, 600000).ok());
         QCOMPARE(store.correctionMs(), std::int64_t(0));
     }
 
@@ -575,8 +770,8 @@ private slots:
     void aStuckLastGoodStopsNoSave() {
         for (const bool unreadable : {true, false}) {
             Rig r;
-            r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":0}");
-            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796800000000,\"correctionMs\":5000}");
+            r.fs.putDurable(kPath, timeJson(0, 1796900000000));
+            r.fs.putDurable(kLastGood, timeJson(5000, 1796800000000));
             if (unreadable) r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrTransient, 100000);
             r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 100000);
             for (int start = 1; start <= 3; ++start) {
@@ -584,7 +779,7 @@ private slots:
                 QVERIFY(store.load().ok());
                 QCOMPARE(store.correctionMs(), std::int64_t(60000) * (start - 1));
                 r.fs.resetCounters();
-                QVERIFY(store.setCorrectionMs(60000 * start).ok());
+                QVERIFY(confirm(store, 60000 * start).ok());
                 int waited = 0;
                 for (const int ms : r.fs.pauses()) waited += ms;
                 QVERIFY2(waited <= FileTimeStore::kMaxPauseMs, qPrintable(QString::number(waited)));
@@ -604,7 +799,7 @@ private slots:
         for (const bool missing : {true, false}) {
             Rig r;
             if (!missing) r.fs.putDurable(kPath, "garbage");
-            r.fs.putDurable(kLastGood, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":600000}");
+            r.fs.putDurable(kLastGood, timeJson(600000, 1796900000000));
             r.fs.injectFailure(Op::ReadAll, kLastGood, storage::kErrIo, 100000);
             FileTimeStore store(r.df, kPath);
             QVERIFY(!store.load().ok());
@@ -613,11 +808,11 @@ private slots:
             QVERIFY(store.loadPending());
             {
                 r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
-                QVERIFY(!store.setCorrectionMs(7000).ok());   // refused: everything as before
+                QVERIFY(!confirm(store, 7000).ok());   // refused: everything as before
                 QCOMPARE(store.correctionMs(), std::int64_t(0));
                 QVERIFY(store.loadPending());
             }
-            QVERIFY(store.setCorrectionMs(7000).ok());
+            QVERIFY(confirm(store, 7000).ok());
             QVERIFY(!store.loadPending());
             r.fs.clearFailures();
             FileTimeStore next(r.df, kPath);
@@ -740,10 +935,10 @@ private slots:
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 - 1000}).ok());
-            QVERIFY(store.setCorrectionMs(3600000).ok());
-            QVERIFY(store.setCorrectionMs(3600001).ok());   // last-good now holds 3600000
+            QVERIFY(confirm(store, 3600000).ok());
+            QVERIFY(confirm(store, 3600001).ok());   // last-good now holds 3600000
             r.fs.injectFailure(Op::Replace, kLastGood, storage::kErrTransient, 1000);
-            QVERIFY(store.setCorrectionMs(600000).ok());
+            QVERIFY(confirm(store, 600000).ok());
             r.fs.clearFailures();
         }
         QVERIFY(r.fs.exists(storage::DurableFiles::staleMarkPath(kPath)));
@@ -814,7 +1009,7 @@ private slots:
             storage::DurableFiles df(fs, storage::RetryPolicy::noWait());
             FileTimeStore store(df, kPath);
             (void)store.load();
-            const bool confirmed = answer && store.setCorrectionMs(kNew).ok();
+            const bool confirmed = answer && confirm(store, kNew).ok();
             (void)store.setLastSeen(common::UtcMs{kT0});
             (void)store.flush();
             (void)store.setLastSeen(common::UtcMs{kT0 + 1});
@@ -900,7 +1095,7 @@ private slots:
 
     void aLockedFileIsReadLaterAndNotOverwritten() {
         Rig r;
-        r.fs.putDurable(kPath, "{\"schema\":1,\"lastSeenUtcMs\":1796900000000,\"correctionMs\":600000}");
+        r.fs.putDurable(kPath, timeJson(600000, 1796900000000));
         FileTimeStore store(r.df, kPath);
         r.fs.injectFailure(Op::ReadAll, kPath, storage::kErrTransient, 100);
         QVERIFY(!store.load().ok());

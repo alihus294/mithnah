@@ -19,16 +19,22 @@ UtcMs validRangeHigh() {
     return common::utcMsFromUtcFields(common::CivilDateTime{common::CivilDate{common::kMaxYear, 12, 31}, 23, 59, 59, 999});
 }
 
+bool absurd(std::int64_t ms) { return ms < -kMaxAbsCorrectionMs || ms > kMaxAbsCorrectionMs; }
+bool absurd(const SavedTime& s) { return absurd(s.correctionMs) || absurd(s.tiedMs.value_or(0)) || absurd(s.zoneDiffMs.value_or(0)); }
+
+/// A time of this run only leaves nothing behind it: the next start drops it and asks anyway (ruling 633).
+bool zonesTracked(const SavedTime& s) { return !s.perRun; }
+
 Error clockBeforeBuild() { return Error{"time.clock_before_build", "a time before the build cannot be right"}; }
 
 }  // namespace
 
-std::int64_t TimeSource::storedCorrection() const {
-    const std::int64_t c = store_.correctionMs();
-    return (c < -kMaxAbsCorrectionMs || c > kMaxAbsCorrectionMs) ? 0 : c;
+SavedTime TimeSource::savedTime() const {
+    SavedTime s = store_.saved();
+    return absurd(s) ? SavedTime{} : s;
 }
 
-bool TimeSource::correctionInDoubt() const { return store_.correctionUnconfirmed() || store_.correctionMs() != storedCorrection(); }
+bool TimeSource::correctionInDoubt() const { return store_.correctionUnconfirmed() || absurd(store_.saved()); }
 
 std::optional<UtcMs> TimeSource::storedLastSeen() const {
     const std::optional<UtcMs> s = store_.lastSeen();
@@ -39,7 +45,16 @@ std::optional<UtcMs> TimeSource::storedLastSeen() const {
 TimeSource::TimeSource(const common::Clock& clock, Zone zone, UtcMs buildTime, TimeStore& store)
     : clock_(clock), zone_(std::move(zone)), buildTime_(buildTime), store_(store) {}
 
-void TimeSource::setZone(Zone zone) { zone_ = std::move(zone); }
+void TimeSource::setZone(Zone zone) {
+    const ClockReading r = readClock();
+    SavedTime s = store_.saved();
+    const int before = zone_.offsetSecondsAt(shownUtc(savedTime(), r));
+    zone_ = std::move(zone);
+    if (!s.zoneDiffMs || absurd(s) || !zonesTracked(s)) return;
+    *s.zoneDiffMs += std::int64_t(before - zone_.offsetSecondsAt(shownUtc(s, r))) * 1000;
+    if (s.tiedMs) s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
+    store_.keep(s, true);
+}
 
 TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
     Derived d;
@@ -58,6 +73,33 @@ TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
     return d;
 }
 
+UtcMs TimeSource::shownUtc(const SavedTime& s, const ClockReading& r) const {
+    return s.tiedMs ? common::plusMs(r.utc, *s.tiedMs) : common::plusMs(deriveFromOs(r).osDerivedUtc, s.correctionMs);
+}
+
+std::int64_t TimeSource::zoneDiffMs(const ClockReading& r, UtcMs shown, bool perRun) const {
+    if (perRun) return common::diffMs(deriveFromOs(r).osDerivedUtc, r.utc);
+    return std::int64_t(r.osOffsetSeconds - zone_.offsetSecondsAt(shown)) * 1000;
+}
+
+void TimeSource::trackZones(const ClockReading& r) {
+    if (deriveFromOs(r).osDerivedUtc < buildTime_) return;
+    const bool windowsMoved = lastOsOffsetSeconds_ && *lastOsOffsetSeconds_ != r.osOffsetSeconds;
+    lastOsOffsetSeconds_ = r.osOffsetSeconds;
+    SavedTime s = store_.saved();
+    if (absurd(s) || s.oldForm() || !zonesTracked(s)) return;
+    const std::int64_t diff = zoneDiffMs(r, shownUtc(s, r), false);
+    const bool changed = s.zoneDiffMs && *s.zoneDiffMs != diff;
+    if (s.zoneDiffMs && !changed && !s.fromLastRun) return;
+    s.fromLastRun = false;
+    s.zoneDiffMs = diff;
+    if (s.tiedMs) {
+        s.correctionMs = *s.tiedMs - diff;
+        if (changed && windowsMoved) s.askNextStart = true;   // not for the mosque's own summer time, where Windows did nothing
+    }
+    store_.keep(s, changed);
+}
+
 ClockReading TimeSource::readClock() {
     const ClockReading r = clock_.read();
     const std::int64_t monotonicMs = clock_.monotonicMs();
@@ -66,6 +108,7 @@ ClockReading TimeSource::readClock() {
         if (moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs) store_.endPerRun();
     }
     lastRead_ = LastRead{r.utc, monotonicMs};
+    trackZones(r);
     return r;
 }
 
@@ -75,8 +118,9 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     out.osWall = r.wall;
     out.osOffsetSeconds = r.osOffsetSeconds;
     out.osWallKind = d.kind;
-    out.correctionMs = storedCorrection();
-    out.utc = common::plusMs(d.osDerivedUtc, out.correctionMs);
+    const SavedTime saved = savedTime();
+    out.utc = shownUtc(saved, r);
+    out.correctionMs = common::diffMs(out.utc, d.osDerivedUtc);
     // What is held for this run only is gone at the next start, which then shows Windows' own wall fields. Compared as times, not by the size of the
     // correction: what counts is whether the wall would change (ruling 603).
     out.lostAtRestart = store_.onlyThisRun() && out.utc != d.osDerivedUtc;
@@ -127,8 +171,7 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
     const TimeReading current = evaluate(r);
     const std::int64_t nowMs = clock_.monotonicMs();
     p.deltaMs = common::diffMs(phoneUtc, current.utc);
-    const std::int64_t resulting = current.correctionMs + p.deltaMs;
-    if (resulting < -kMaxAbsCorrectionMs || resulting > kMaxAbsCorrectionMs) {
+    if (absurd(common::diffMs(phoneUtc, r.utc)) || absurd(current.correctionMs + p.deltaMs)) {
         p.outcome = ProposalOutcome::RejectedOutOfRange;  // more than 400 years off: not a clock to correct
         return p;
     }
@@ -183,8 +226,7 @@ Status TimeSource::confirmProposal(std::uint64_t id) {
     // From Windows' time as it is now, not as it was when the phone asked: somebody may have set it in between.
     // The confirmed time is trusted from now on: the last-seen stamp goes to it, even backwards (a clock that ran far into the
     // future must not leave every correct time looking "too early" forever), in the same write as the correction.
-    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
-    const Status saved = saveCorrection(common::diffMs(phoneNow, windows), windows);
+    const Status saved = saveTied(phoneNow, r);
     if (!saved.ok()) return saved;  // nothing changed; the proposal stays pending
     pending_.reset();
     declined_.reset();
@@ -198,16 +240,27 @@ void TimeSource::decline(std::int64_t atMs, const TimeReading& now) {
 
 void TimeSource::discardProposal() { decline(clock_.monotonicMs(), evaluate(readClock())); }
 
-Status TimeSource::saveCorrection(std::int64_t correctionMs, UtcMs windows) {
-    return store_.confirmTime(correctionMs, common::plusMs(windows, correctionMs), windows < buildTime_);
+Status TimeSource::saveTied(UtcMs now, const ClockReading& r) {
+    SavedTime s;
+    s.tiedMs = common::diffMs(now, r.utc);
+    s.perRun = deriveFromOs(r).osDerivedUtc < buildTime_;
+    s.zoneDiffMs = zoneDiffMs(r, now, s.perRun);
+    s.correctionMs = *s.tiedMs - *s.zoneDiffMs;
+    return store_.confirmTime(s, now);
+}
+
+Status TimeSource::savePlain(const ClockReading& r) {
+    SavedTime s;
+    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
+    s.zoneDiffMs = zoneDiffMs(r, windows, false);
+    return store_.confirmTime(s, windows);
 }
 
 Status TimeSource::saveShownTime(const ClockReading& r) {
-    const std::int64_t correction = storedCorrection();
-    const UtcMs windows = deriveFromOs(r).osDerivedUtc;
-    const UtcMs now = common::plusMs(windows, correction);
+    const UtcMs now = evaluate(r).utc;
     if (now < buildTime_) return clockBeforeBuild();
-    return correctionInDoubt() ? saveCorrection(correction, windows) : store_.setLastSeen(now);
+    const SavedTime s = savedTime();
+    return s.tiedMs || s.oldForm() ? saveTied(now, r) : savePlain(r);
 }
 
 Status TimeSource::acknowledgeClock() {
@@ -219,9 +272,9 @@ Status TimeSource::acknowledgeClock() {
 }
 
 Status TimeSource::useWindowsTime() {
-    const UtcMs windows = deriveFromOs(readClock()).osDerivedUtc;
-    if (windows < buildTime_) return clockBeforeBuild();
-    const Status saved = saveCorrection(0, windows);
+    const ClockReading r = readClock();
+    if (deriveFromOs(r).osDerivedUtc < buildTime_) return clockBeforeBuild();
+    const Status saved = savePlain(r);
     if (!saved.ok()) return saved;
     pending_.reset();
     declined_.reset();

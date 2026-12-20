@@ -33,6 +33,16 @@ Zone zone(const char* name) {
 
 const common::UtcMs kBuild = at(2026, 12, 1, 0, 0);
 
+/// Confirmed while Windows' zone and the mosque's agreed.
+SavedTime tied(std::int64_t ms, bool perRun = false) {
+    SavedTime s;
+    s.correctionMs = ms;
+    s.tiedMs = ms;
+    s.zoneDiffMs = 0;
+    s.perRun = perRun;
+    return s;
+}
+
 }  // namespace
 
 class TestTimeSource : public QObject {
@@ -45,7 +55,7 @@ class TestTimeSource : public QObject {
             const common::UtcMs right = at(2027, 3, 1, 12, 0);
             common::FakeClock clock(windows, 10800);
             MemoryTimeStore store;
-            QVERIFY(store.setCorrectionMs(common::diffMs(right, windows)).ok());
+            store.put(tied(common::diffMs(right, windows)));
             store.reload();
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
             QVERIFY(!ts.read().lostAtRestart);   // in doubt: it comes back at the next start, with the question
@@ -66,7 +76,7 @@ class TestTimeSource : public QObject {
             const common::UtcMs right = at(2027, 3, 1, 12, 0);
             common::FakeClock clock(windows, 10800);
             MemoryTimeStore store;
-            QVERIFY(store.setCorrectionMs(common::diffMs(right, windows)).ok());
+            store.put(tied(common::diffMs(right, windows)));
             store.reload();
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
             QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
@@ -415,11 +425,11 @@ private slots:
     // The store that tests run on must not drop the correction the real one saves (plan F5).
     void confirmedCorrectionSurvivesInMemoryStore() {
         MemoryTimeStore store;
-        QVERIFY(store.confirmTime(3600000, at(2027, 3, 1, 12, 0), false).ok());
+        QVERIFY(store.confirmTime(tied(3600000), at(2027, 3, 1, 12, 0)).ok());
         QCOMPARE(store.correctionMs(), std::int64_t(3600000));
         QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
         store.failWrites = true;
-        QVERIFY(!store.confirmTime(5, at(2028, 1, 1, 0, 0), false).ok());
+        QVERIFY(!store.confirmTime(tied(5), at(2028, 1, 1, 0, 0)).ok());
         QCOMPARE(store.correctionMs(), std::int64_t(3600000));
         QCOMPARE(store.lastSeen()->ms, at(2027, 3, 1, 12, 0).ms);
     }
@@ -430,10 +440,22 @@ private slots:
                               Case{1 - common::kMsPerDay, false, 1 - common::kMsPerDay, false}, Case{common::kMsPerDay, false, common::kMsPerDay, true},
                               Case{-common::kMsPerDay, false, -common::kMsPerDay, true}, Case{INT64_MIN, false, INT64_MIN, true},
                               Case{common::kMsPerHour, true, 0, true}, Case{6000 * common::kMsPerDay, true, 0, true}}) {
-            const ReloadedCorrection got = correctionAfterReload(c.saved, c.perRun);
-            QCOMPARE(got.ms, c.ms);
+            const SavedTime got = afterReload(tied(c.saved, c.perRun));
+            QCOMPARE(got.correctionMs, c.ms);
+            QCOMPARE(got.tiedMs.has_value(), !c.perRun);   // a dropped time leaves nothing of itself
+            QCOMPARE(got.zoneDiffMs.has_value(), !c.perRun);
             QCOMPARE(got.unconfirmed, c.unconfirmed);
+            QVERIFY(!got.perRun);
         }
+        SavedTime old;   // of 1.0.0-1.0.2: any correction in it is asked about, none is not
+        QVERIFY(!afterReload(old).unconfirmed);
+        old.correctionMs = common::kMsPerMinute;
+        QVERIFY(afterReload(old).unconfirmed);
+        QCOMPARE(afterReload(old).correctionMs, std::int64_t(common::kMsPerMinute));
+        SavedTime marked = tied(common::kMsPerHour);
+        marked.askNextStart = true;
+        QVERIFY(afterReload(marked).unconfirmed);
+        QVERIFY(!afterReload(marked).askNextStart);
     }
 
     void useWindowsTimeDropsTheCorrectionAndConfirms() {
@@ -476,7 +498,7 @@ private slots:
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
             if (lostCorrection) {
-                QVERIFY(store.confirmTime(-common::kMsPerDay, at(2027, 2, 1, 0, 0), false).ok());
+                QVERIFY(store.confirmTime(tied(-common::kMsPerDay), at(2027, 2, 1, 0, 0)).ok());
                 store.reload();
             } else {
                 QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());
@@ -503,7 +525,7 @@ private slots:
         common::FakeClock clock(at(2027, 3, 5, 12, 0), 10800);
         MemoryTimeStore store;
         const std::int64_t correction = -4 * common::kMsPerDay;   // Windows is 4 days ahead
-        QVERIFY(store.confirmTime(correction, at(2027, 3, 1, 11, 0), false).ok());
+        QVERIFY(store.confirmTime(tied(correction), at(2027, 3, 1, 11, 0)).ok());
         store.reload();
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         QVERIFY(ts.read().warnings & kTimeWarningCorrectionUnconfirmed);
@@ -702,7 +724,7 @@ private slots:
     void theFirstReadingOfARunEndsNoPerRunCorrection() {
         common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
         MemoryTimeStore store;
-        QVERIFY(store.confirmTime(common::diffMs(at(2027, 3, 1, 12, 0), clock.nowUtc()), at(2027, 3, 1, 12, 0), true).ok());
+        QVERIFY(store.confirmTime(tied(common::diffMs(at(2027, 3, 1, 12, 0), clock.nowUtc()), true), at(2027, 3, 1, 12, 0)).ok());
         clock.advanceMs(common::kMsPerDay);
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         QCOMPARE(ts.read().utc.ms, at(2027, 3, 2, 12, 0).ms);
@@ -805,22 +827,239 @@ private slots:
         QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
     }
 
-    // The same cause, the worse effect, also as it is today and OPEN: a phone's time confirmed under a zone warning makes a correction that
-    // carries the zone error. With the zone fixed the wall is off by it. Windows ahead: it says so (a true Doubt). Windows behind: it is silent.
-    void aPhoneTimeConfirmedUnderAZoneWarningIsWrongOnceTheZoneIsFixed() {
-        struct Case { int offset; std::int64_t wrongBy; TimeTrust trust; };
-        for (const Case& c : {Case{18000, -2 * common::kMsPerHour, TimeTrust::Doubt}, Case{0, 3 * common::kMsPerHour, TimeTrust::Trusted}}) {
-            common::FakeClock clock(at(2027, 3, 1, 12, 0), c.offset);
+    // Ruling 597: a phone's time is tied to Windows' UTC, so whoever fixes the zone afterwards does not move the wall. (It was OPEN: 2 hours behind from
+    // +5, 3 hours ahead and silent from +0.) The next start asks once, because nobody knows what the restart did to Windows' UTC.
+    void aPhoneTimeConfirmedUnderAZoneWarningStaysRightOnceTheZoneIsFixed() {
+        for (const int offset : {18000, 0}) {
+            for (const std::int64_t windowsOff : {std::int64_t(0), -5 * common::kMsPerHour}) {
+                const common::UtcMs right = at(2027, 3, 1, 12, 0);
+                common::FakeClock clock(common::plusMs(right, windowsOff), offset);
+                MemoryTimeStore store;
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                const TimeProposal p = ts.proposeFromPhone(right);
+                QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+                QVERIFY(ts.confirmProposal(p.id).ok());
+                QCOMPARE(ts.read().utc.ms, right.ms);
+                QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Zone);
+                clock.setOsOffsetSeconds(10800);
+                for (int i = 0; i < 3; ++i) {
+                    const TimeReading r = ts.read();
+                    QCOMPARE(r.utc.ms, right.ms);
+                    QVERIFY(r.question == TimeQuestion::None);
+                    QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
+                }
+                store.reload();
+                TimeSource next(clock, zone("Asia/Baghdad"), kBuild, store);
+                QCOMPARE(next.read().utc.ms, right.ms);
+                QVERIFY(next.read().question == TimeQuestion::Confirm);
+                QVERIFY(next.acknowledgeClock().ok());
+                QVERIFY(next.read().question == TimeQuestion::None);
+                store.reload();
+                TimeSource last(clock, zone("Asia/Baghdad"), kBuild, store);
+                QCOMPARE(last.read().utc.ms, right.ms);
+                QVERIFY(last.read().question == TimeQuestion::None);   // once
+            }
+        }
+    }
+
+    void aTimeTiedWithZeroIsNotPlain() {
+        for (const bool byPhone : {true, false}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 0);   // Windows' UTC is right, its zone is 3 hours behind
             MemoryTimeStore store;
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
-            const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
-            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
-            QVERIFY(ts.confirmProposal(p.id).ok());
-            QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);   // right while the zone is wrong
+            QVERIFY((byPhone ? ts.confirmProposal(ts.proposeFromPhone(clock.nowUtc()).id) : ts.acknowledgeClock()).ok());
+            QCOMPARE(store.saved().tiedMs.value_or(-1), std::int64_t(byPhone ? 0 : -1));
+            store.reload();
+            QCOMPARE(store.saved().tiedMs.value_or(-1), std::int64_t(byPhone ? 0 : -1));
+            QCOMPARE(ts.read().utc.ms, (byPhone ? at(2027, 3, 1, 12, 0) : at(2027, 3, 1, 9, 0)).ms);
+            // «نعم» and the phone that agrees keep the form they find
+            QVERIFY(ts.acknowledgeClock().ok());
+            QCOMPARE(store.saved().tiedMs.has_value(), byPhone);
+            QVERIFY(ts.useWindowsTime().ok());
+            QVERIFY(!store.saved().tiedMs);
+            QCOMPARE(ts.read().utc.ms, at(2027, 3, 1, 9, 0).ms);
+        }
+    }
+
+    // Ruling 598: correcting the mosque's place never asks, now or at the next start, and a phone's time stays right.
+    void correctingTheMosquesPlaceNeverAsks() {
+        const common::UtcMs right = at(2027, 3, 1, 12, 0);
+        for (const char* from : {"Asia/Dubai", "Europe/London"}) {
+            for (const int how : {0, 1, 2}) {                        // a phone's time, «نعم», nothing (the first-run screen)
+                for (const std::int64_t windowsOff : {std::int64_t(0), -5 * common::kMsPerHour}) {
+                    if (how != 0 && windowsOff != 0) continue;
+                    common::FakeClock clock(common::plusMs(right, windowsOff), 10800);
+                    MemoryTimeStore store;
+                    TimeSource ts(clock, zone(from), kBuild, store);
+                    if (how == 0) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(right).id).ok());
+                    if (how == 1) QVERIFY(ts.acknowledgeClock().ok());
+                    ts.read();
+                    const common::CivilDateTime wall = ts.read().wall;
+                    ts.setZone(zone("Asia/Riyadh"));
+                    QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(0));
+                    QCOMPARE(ts.read().utc.ms, right.ms);
+                    if (how != 0) QVERIFY(ts.read().wall == wall);   // it follows Windows' wall fields
+                    QVERIFY(!store.correctionUnconfirmed());
+                    QVERIFY(!store.saved().askNextStart);
+                    store.reload();
+                    TimeSource next(clock, zone("Asia/Riyadh"), kBuild, store);
+                    QCOMPARE(next.read().utc.ms, right.ms);
+                    QVERIFY(!store.correctionUnconfirmed());
+                }
+            }
+        }
+    }
+
+    void whatWindowsDidJustBeforeThePlaceWasCorrectedIsStillMarked() {
+        common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Dubai"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(clock.nowUtc()).id).ok());
+        clock.setOsOffsetSeconds(10800);   // no reading in between
+        ts.setZone(zone("Asia/Riyadh"));
+        QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);
+        QVERIFY(store.saved().askNextStart);
+    }
+
+    // Summer time while the app runs. Windows and the mosque together: nothing has changed between them. The mosque alone: not Windows' doing. Windows
+    // alone (its rules are old): its offset has changed, the next start asks.
+    void summerTimeUnderATiedTimeIsMarkedOnlyWhenWindowsMovesAlone() {
+        struct Case { const char* name; common::UtcMs before; int offset; int offsetAfter; bool marked; };
+        for (const Case& c : {Case{"Europe/London", at(2027, 10, 31, 0, 30), 3600, 0, false}, Case{"Europe/London", at(2027, 10, 31, 0, 30), 3600, 3600, false},
+                              Case{"Europe/London", at(2027, 3, 28, 0, 30), 0, 3600, false}, Case{"Asia/Baghdad", at(2027, 3, 28, 0, 30), 10800, 14400, true},
+                              Case{"Europe/London", at(2027, 10, 31, 0, 30), 7200, 3600, false}}) {   // Windows one zone further east, switching with it
+            const std::int64_t behind = 3 * common::kMsPerHour;
+            common::FakeClock clock(common::plusMs(c.before, -behind), c.offset);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone(c.name), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(c.before).id).ok());
+            for (int minute = 0; minute <= 240; minute += 10) {
+                clock.setOsOffsetSeconds(common::plusMs(clock.nowUtc(), behind) < common::plusMs(c.before, 30 * common::kMsPerMinute) ? c.offset : c.offsetAfter);
+                QCOMPARE(ts.read().utc.ms, c.before.ms + minute * common::kMsPerMinute);
+                QVERIFY(!store.correctionUnconfirmed());
+                clock.advanceMs(10 * common::kMsPerMinute);
+            }
+            QCOMPARE(store.saved().askNextStart, c.marked);
+            store.reload();
+            QCOMPARE(store.correctionUnconfirmed(), c.marked);
+        }
+    }
+
+    // Before the build the zones are not compared: Windows in 2010 may use other summer-time rules than today's.
+    void aDeadBatterySaysNothingAboutTheZones() {
+        for (const bool phone : {false, true}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY((phone ? ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).id) : ts.acknowledgeClock()).ok());
+            const std::int64_t diff = store.saved().zoneDiffMs.value_or(-1);
+            QCOMPARE(diff, std::int64_t(0));
+            clock.setUtc(at(2010, 7, 1, 0, 0));
+            clock.setOsOffsetSeconds(14400);
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Unset);
+            QCOMPARE(store.saved().zoneDiffMs.value_or(-1), std::int64_t(0));
+            clock.setUtc(at(2027, 3, 1, 12, 5));
             clock.setOsOffsetSeconds(10800);
-            const TimeReading r = ts.read();
-            QCOMPARE(common::diffMs(r.utc, clock.nowUtc()), c.wrongBy);
-            QVERIFY(trustOf(r.warnings) == c.trust);
+            QVERIFY(ts.read().question == TimeQuestion::None);
+            QVERIFY(!store.saved().askNextStart);
+            QVERIFY(!store.correctionUnconfirmed());
+        }
+    }
+
+    // Ruling 633: no zone is tracked and no mark is left under a time of this run only, also when Windows has ticked past the build. It is dropped and
+    // asked about by the next start anyway.
+    void theZonesAreNotTrackedUnderATimeOfThisRunOnly() {
+        for (const bool pastTheBuild : {true, false}) {
+            for (const int offset : {14400, 0}) {   // one hour more, three hours less
+                common::FakeClock clock(pastTheBuild ? common::plusMs(kBuild, -common::kMsPerHour) : at(2010, 1, 1, 0, 0), 10800);
+                MemoryTimeStore store;
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+                clock.advanceMs(2 * common::kMsPerHour);
+                ts.read();
+                const int writes = store.writes;
+                const auto untouched = [&] {
+                    return ts.read().utc == at(2027, 3, 1, 14, 0) && ts.read().lostAtRestart && store.onlyThisRun() && store.writes == writes &&
+                           !store.correctionUnconfirmed() && !store.saved().askNextStart && store.saved().zoneDiffMs.value_or(-1) == 0;
+                };
+                QVERIFY(untouched());
+                clock.setOsOffsetSeconds(offset);   // Windows' zone is not its clock: nothing ends (ruling 613 compares UTC)
+                QVERIFY(untouched());
+                ts.setZone(zone("Asia/Dubai"));
+                QVERIFY(untouched());
+                store.reload();
+                QVERIFY(store.correctionUnconfirmed());
+            }
+        }
+    }
+
+    // ... and when Windows has ticked past the build, the next confirmation is one for good: the zones are tracked from that reading on.
+    void trackingStartsAtTheConfirmationThatMakesATimeLasting() {
+        for (const bool changesLater : {false, true}) {
+            common::FakeClock clock(at(2027, 2, 1, 0, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            ts.read();   // +3 is remembered from before the time of this run only
+            clock.setUtc(common::plusMs(kBuild, -common::kMsPerHour));
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+            clock.advanceMs(2 * common::kMsPerHour);
+            ts.read();                          // past the build, on +3
+            clock.setOsOffsetSeconds(18000);    // and then on +5, still for this run only; no reading before the phone's
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 15, 0)).id).ok());
+            QVERIFY(!store.onlyThisRun());
+            QCOMPARE(store.saved().zoneDiffMs.value_or(-1), 2 * common::kMsPerHour);
+            if (changesLater) clock.setOsOffsetSeconds(10800);   // back on +3 at the very next reading; else the change was before the confirmation
+            QCOMPARE(ts.read().utc.ms, at(2027, 3, 1, 15, 0).ms);
+            QCOMPARE(store.saved().askNextStart, changesLater);
+        }
+    }
+
+    // Ruling 633: whatever happens to the zones under a time of this run only, the instant shown stays right. Only a clock that is set ends it.
+    void theZonesNeverMoveATimeOfThisRunOnly() {
+        struct Step { int offset; const char* mosque; std::int64_t setBy; std::int64_t pass; TimeTrust trust; bool ends; };
+        struct Row { const char* name; common::UtcMs windows; common::UtcMs right; int offset; const char* mosque; TimeTrust trust; std::vector<Step> steps; };
+        const std::int64_t h = common::kMsPerHour;
+        const common::UtcMs bios = at(2010, 1, 1, 0, 0), right = at(2027, 3, 1, 12, 0);
+        const TimeTrust good = TimeTrust::Trusted, apart = TimeTrust::Zone;
+        const char* b = "Asia/Baghdad"; const char* d = "Asia/Dubai"; const char* l = "Europe/London";
+        for (const Row& row : {
+                 Row{"Windows' zone right, then wrong, then its clock set back", bios, right, 10800, b, good,
+                     {{14400, b, 0, 0, apart, false}, {14400, b, 0, h, apart, false}, {14400, b, -3 * h, 0, TimeTrust::Unset, true}}},
+                 Row{"Windows' zone right, then wrong, then right", bios, right, 10800, b, good, {{14400, b, 0, 0, apart, false}, {10800, b, 0, h, good, false}}},
+                 Row{"confirmed on a wrong zone behind, put right", bios, right, 0, b, apart, {{10800, b, 0, 0, good, false}, {10800, b, 0, h, good, false}}},
+                 Row{"confirmed on a wrong zone ahead, put right", bios, right, 18000, b, apart, {{10800, b, 0, 0, good, false}}},
+                 Row{"the mosque's zone wrong, then right", bios, right, 10800, d, apart, {{10800, b, 0, 0, good, false}}},
+                 Row{"the mosque's zone right, then wrong", bios, right, 10800, b, good, {{10800, d, 0, 0, apart, false}}},
+                 Row{"2010 spring, Windows follows", at(2010, 3, 28, 0, 30), right, 0, l, good, {{3600, l, 0, h, good, false}}},
+                 Row{"2010 spring, Windows does not", at(2010, 3, 28, 0, 30), right, 0, l, good, {{0, l, 0, h, apart, false}, {0, l, 0, h, apart, false}}},
+                 Row{"2010 autumn, Windows follows", at(2010, 10, 31, 0, 30), right, 3600, l, good, {{0, l, 0, h, good, false}, {0, l, 0, h, good, false}}},
+                 Row{"2010 autumn, Windows does not", at(2010, 10, 31, 0, 30), right, 3600, l, good, {{3600, l, 0, h, apart, false}}},
+                 Row{"the true spring switch, Windows in January 2010", bios, at(2027, 3, 28, 0, 30), 0, l, good, {{0, l, 0, h, good, false}}},
+                 Row{"the true autumn switch, Windows in January 2010", bios, at(2027, 10, 31, 0, 30), 0, l, good, {{0, l, 0, h, good, false}}}}) {
+            common::FakeClock clock(row.windows, row.offset);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone(row.mosque), kBuild, store);
+            QVERIFY2(ts.confirmProposal(ts.proposeFromPhone(row.right).id).ok(), row.name);
+            QVERIFY2(ts.read().utc == row.right && trustOf(ts.read().warnings) == row.trust, row.name);
+            common::UtcMs truth = row.right;
+            for (const Step& s : row.steps) {
+                clock.advanceMs(s.pass);
+                truth = common::plusMs(truth, s.pass);
+                clock.setUtc(common::plusMs(clock.nowUtc(), s.setBy));
+                clock.setOsOffsetSeconds(s.offset);
+                ts.setZone(zone(s.mosque));
+                const TimeReading r = ts.read();
+                QVERIFY2(trustOf(r.warnings) == s.trust, row.name);
+                QCOMPARE(store.onlyThisRun(), !s.ends);
+                if (s.ends) continue;
+                QVERIFY2(r.utc == truth, row.name);
+                QVERIFY2(r.wall == zone(s.mosque).wallAt(truth), row.name);
+                QVERIFY2(r.lostAtRestart, row.name);
+            }
+            store.reload();   // the next start: Windows is in 2010, and that is said first
+            TimeSource next(clock, ts.zone(), kBuild, store);
+            QVERIFY2(trustOf(next.read().warnings) == TimeTrust::Unset, row.name);
+            QVERIFY2(store.correctionUnconfirmed(), row.name);
         }
     }
 
@@ -959,11 +1198,11 @@ private slots:
         public:
             std::optional<common::UtcMs> lastSeen() const override { return common::UtcMs{INT64_MIN}; }
             common::Status setLastSeen(common::UtcMs) override { return {}; }
-            std::int64_t correctionMs() const override { return INT64_MAX; }
-            common::Status setCorrectionMs(std::int64_t) override { return {}; }
+            SavedTime saved() const override { return tied(INT64_MAX); }
             bool onlyThisRun() const override { return false; }
             void endPerRun() override {}
-            common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
+            void keep(const SavedTime&, bool) override {}
+            common::Status confirmTime(const SavedTime&, common::UtcMs) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
@@ -1013,7 +1252,7 @@ private slots:
         for (const std::int64_t correction : {limit - 1, limit, 1 - limit, -limit, 3 * common::kMsPerDay}) {
             common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
             MemoryTimeStore store;
-            QVERIFY(store.setCorrectionMs(correction).ok());
+            store.put(tied(correction));
             const bool asked = correction == 3 * common::kMsPerDay;
             store.reload();   // a correction of days is asked about, the small ones are not: Windows' time is given either way
             TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
