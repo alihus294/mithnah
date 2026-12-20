@@ -96,8 +96,9 @@ private slots:
             QVERIFY2(!s.contains(QLatin1String("F3")), "nothing is asked of the operator");
             for (const QChar c : s) QVERIFY2(!c.isDigit(), qPrintable(QStringLiteral("a number in: ") + s));   // no version, in any script
         }
-        // «حُدِّث» keeps its marks: without them it reads «حدث», "happened"
-        QVERIFY(done.startsWith(QStringLiteral("حُدِّث التطبيق")) && done.contains(QStringLiteral("بنجاح")));
+        // no vowel marks: this row has no room for them (ruling 816)
+        for (const QChar c : done + back) QVERIFY2(c.category() != QChar::Mark_NonSpacing, qPrintable(done + back));
+        QVERIFY(done.startsWith(QStringLiteral("تم تحديث التطبيق")) && done.contains(QStringLiteral("بنجاح")));
         // a rollback says that the old version works, so that "failed" is not read as "broken"
         QVERIFY(back.contains(QStringLiteral("لم ينجح")) && back.contains(QStringLiteral("الإصدار السابق")) && back.contains(QStringLiteral("يعمل")));
         QVERIFY(!done.contains(QStringLiteral("لم ينجح")));
