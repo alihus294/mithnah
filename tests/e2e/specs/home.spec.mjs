@@ -124,46 +124,85 @@ for (const v of PHONE_VIEWS) {
 }
 
 // UX-C16 (ruling 801): the banner names the card «ضبط الوقت»; a tap brings that card into view, below the page's top bar and above its tab bar, and focuses its button, and proposes nothing
-// (the proposal is the button's own press). switchTab scrolls to the top, so the scroll comes after it. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.
+// (the proposal is the button's own press). switchTab scrolls to the top, so the scroll comes after it. Only clock_behind does it: a wrong zone (tz_mismatch) is mended in Windows, so that banner
+// only opens the settings tab as before and the focus is not put on a button that proposes the phone's time. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.
+const timeProposals = (wall) => wall.mock.commands.filter((c) => c.type === 'time.sync').length;
+const geometry = (page) => page.evaluate(() => {
+  const r = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, cx: (b.left + b.right) / 2, cy: (b.top + b.bottom) / 2 }; };
+  const btn = document.getElementById('time-sync');
+  const at = document.elementFromPoint(r('#time-sync').cx, r('#time-sync').cy);
+  return { top: r('.top'), nav: r('.nav'), card: r('#time-card'), heading: r('#time-card h2'), btn: r('#time-sync'), btnIsOnTop: at === btn || btn.contains(at),
+           focused: document.activeElement === btn, tab: document.getElementById('panel-set').hidden === false };
+});
+async function expectTheCardInView(page) {
+  await expect(page.locator('#time-sync')).toBeFocused();
+  const g = await geometry(page);
+  expect(g.tab).toBe(true);
+  expect(g.focused).toBe(true);
+  expect(g.heading.top, 'the card heading is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
+  expect(g.btn.bottom, 'the button is above the tab bar').toBeLessThanOrEqual(g.nav.top + 0.5);
+  expect(g.btn.top, 'the button is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
+  expect(g.btnIsOnTop, 'nothing lies over the button').toBe(true);
+  expect(await page.locator('#time-card h2').textContent()).toBe(MSG.clockDoubt.bannerTarget);
+  await expectNoSidewaysScroll(page);
+}
+
 for (const v of PHONE_VIEWS) {
-  test(`the banner over a doubtful time brings the time card into view with its button focused, and proposes nothing (${v.name})`, async ({ page, wall }) => {
+  test(`only the banner over a doubtful clock brings the time card into view with its button focused, and proposes nothing (${v.name})`, async ({ page, wall }) => {
     requireMock(test);
     await phoneView(page, v);
     await pairedPage(page, wall);
     const S = MSG.clockDoubt;
-    const proposals = () => wall.mock.commands.filter((c) => c.type === 'time.sync').length;
-    const inView = () => page.evaluate(() => {
-      const r = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, cx: (b.left + b.right) / 2, cy: (b.top + b.bottom) / 2 }; };
-      const btn = document.getElementById('time-sync');
-      const at = document.elementFromPoint(r('#time-sync').cx, r('#time-sync').cy);
-      return { top: r('.top'), nav: r('.nav'), card: r('#time-card'), heading: r('#time-card h2'), btn: r('#time-sync'), btnIsOnTop: at === btn || btn.contains(at),
-               focused: document.activeElement === btn, tab: document.getElementById('panel-set').hidden === false };
-    });
-    for (const warning of ['clock_behind', 'tz_mismatch']) {
-      await tab(page, 'home');
-      wall.mock.setDashboard({ clockWarning: warning });
-      if (warning === 'clock_behind') {
-        await expect(page.locator('#warn')).toHaveText(S.banner);
-        expect(S.banner).toContain(`«${S.bannerTarget}»`);                              // the banner names the card by its own heading
-          } else {
-        await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
-      }
-      await page.locator('#warn').click();
-      await expect(page.locator('#time-sync')).toBeFocused();
-      const g = await inView();
-      expect(g.tab).toBe(true);
-      expect(g.focused).toBe(true);
-      expect(g.heading.top, 'the card heading is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
-      expect(g.btn.bottom, 'the button is above the tab bar').toBeLessThanOrEqual(g.nav.top + 0.5);
-      expect(g.btn.top, 'the button is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
-      expect(g.btnIsOnTop, 'nothing lies over the button').toBe(true);
-      expect(await page.locator('#time-card h2').textContent()).toBe(S.bannerTarget);
-      expect(proposals(), 'the tap proposes nothing').toBe(0);
-      await expectNoSidewaysScroll(page);
-    }
-    await page.click('#time-sync');                                                     // the button's own press is what proposes
-    await expect.poll(proposals).toBe(1);
+    // a wrong zone: the settings tab opens as before, the button is not focused, nothing is proposed
+    await tab(page, 'home');
+    wall.mock.setDashboard({ clockWarning: 'tz_mismatch' });
+    await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+    await page.locator('#warn').click();
+    await expect(page.locator('#panel-set')).toBeVisible();
+    expect((await geometry(page)).focused, 'a zone warning does not put the focus on the proposal button').toBe(false);
+    expect(timeProposals(wall), 'the tap proposes nothing').toBe(0);
+    // a doubtful clock: the card
+    await tab(page, 'home');
+    wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+    await expect(page.locator('#warn')).toHaveText(S.banner);
+    expect(S.banner).toContain(`«${S.bannerTarget}»`);                                   // the banner names the card by its own heading
+    await page.locator('#warn').click();
+    await expectTheCardInView(page);
+    expect(timeProposals(wall), 'the tap proposes nothing').toBe(0);
+    await page.waitForTimeout(800);                                                      // past the double-tap window
+    await page.click('#time-sync');                                                      // the button's own press is what proposes
+    await expect.poll(() => timeProposals(wall)).toBe(1);
   });
+
+  // The second tap of a double tap lands at the same point, where the card's button may now be: it sends nothing. Also with something above the card (a filled city list), which moves the button.
+  for (const withCities of [false, true]) {
+    test(`a double tap on the banner over a doubtful clock proposes nothing${withCities ? ', with a city list above the card' : ''} (${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await pairedPage(page, wall);
+      if (withCities) {
+        await tab(page, 'set');
+        await page.fill('#city-q', 'القطيف');
+        await page.click('#city-search');
+        await expect(page.locator('#city-list .item').first()).toBeVisible({ timeout: 10_000 });
+      }
+      await tab(page, 'home');
+      wall.mock.setDashboard({ clockWarning: 'clock_behind' });
+      await expect(page.locator('#warn')).toHaveText(MSG.clockDoubt.banner);
+      const box = await page.locator('#warn').boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.click(x, y);
+      const b = await geometry(page);                                                    // the card is in place by now: the handler is synchronous
+      await page.mouse.click(x, y);                                                      // the same point again, at once
+      await page.mouse.click(b.btn.cx, b.btn.cy);                                        // and the button itself, still inside the same double tap
+      await expectTheCardInView(page);
+      await page.waitForTimeout(300);
+      expect(timeProposals(wall), 'a double tap proposes nothing').toBe(0);
+      await page.waitForTimeout(700);
+      await page.mouse.click(b.btn.cx, b.btn.cy);                                        // later, the button's own press proposes
+      await expect.poll(() => timeProposals(wall)).toBe(1);
+    });
+  }
 }
 
 // Rulings 696, 697: while the wall's time is in doubt (clockWarning clock_behind) the page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown

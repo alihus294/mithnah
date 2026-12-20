@@ -233,7 +233,8 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
   assert.match(html, new RegExp(`<div class="card" id="time-card">\\s*<h2>${s.bannerTarget}</h2>[\\s\\S]*?id="time-sync"`), 'the card with that heading holds the time button');
   const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
-  assert.match(app, /onTap\('warn', showTimeCard\)/);
+  assert.match(app, /onTap\('warn', function \(\) \{\s*var d = data\.dashboard;\s*if \(d && d\.clockWarning === 'clock_behind'\) showTimeCard\(\);\s*else switchTab\('set'\);/, 'only clock_behind goes to the card; a zone warning opens the tab as before');
+  assert.match(app, /Date\.now\(\) - timeCardShownAt < 700/, 'the second tap of a double tap does not press the button');
   for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
   assert.equal(C.timeUncertain(undefined), false);
 });
