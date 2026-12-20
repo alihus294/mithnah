@@ -328,6 +328,7 @@ test('telephone links: the target of each number, the drawn text unchanged, no n
   assert.deepEqual(named.map((p) => (p.number ? 'N' : p.text)), ['أبو أحمد ', 'N']);
   assert.equal(C.phoneSegments(C.contactText('Ali 055 123 4567 / 055 999 8888')).filter((p) => p.number).length, 2);
   // no number, no link
+  // (the general rule has no link for one unbroken group: that is the contact field's own rule, ruling 766, below)
   for (const input of ['', 'مكتب الدعم', 'أبو أحمد', '1 2 3', '0551234567', '12 03 2026']) assert.equal(C.phoneSegments(C.contactText(input)).some((p) => p.number), false, input);
 });
 
@@ -361,4 +362,28 @@ test('connection banners: the commonest cause first, no Wi-Fi advice for a busy 
   assert.equal(C.CONN_BUSY.includes('الواي فاي'), false);
   const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
   assert.equal(app.includes('شبكة المسجد'), false);
+});
+
+// Ruling 766: in the CONTACT field a single unbroken group of 7 to 15 digits, with or without a leading +, is a telephone number for the link and the copy. A rule of the link only: the
+// general segmenting (phoneSegments, the drawing rule) does not find it, and a run of digits anywhere else (an announcement) gets no link.
+test('contact field: a single unbroken group of 7 to 15 digits is a link, with or without +, in each script; 6 and 16 digits are not', () => {
+  const nums = (input) => C.contactSegments(C.contactText(input)).filter((p) => p.number).map((p) => p.tel);
+  for (const [input, tel] of [
+    ['0555123456', 'tel:0555123456'], ['٠٥٥٥١٢٣٤٥٦', 'tel:0555123456'], ['۰۵۵۵۱۲۳۴۵۶', 'tel:0555123456'],
+    ['+966555123456', 'tel:+966555123456'], ['+٩٦٦٥٥٥١٢٣٤٥٦', 'tel:+966555123456'],
+    ['1234567', 'tel:1234567'], ['123456789012345', 'tel:123456789012345'], ['+1234567', 'tel:+1234567'],
+    ['أبو أحمد 0555123456', 'tel:0555123456'], ['0555123456 مكتب', 'tel:0555123456'], ['الدعم: 0555123456', 'tel:0555123456'],
+  ]) assert.deepEqual(nums(input), [tel], input);
+  for (const input of ['123456', '1234567890123456', '+123456', '+1234567890123456', 'مكتب', '', '2026', '12.3456789', '1234567/8']) assert.deepEqual(nums(input), [], input);
+  // the name beside it is not in the link, and the drawn text is unchanged
+  const parts = C.contactSegments(C.contactText('أبو أحمد 0555123456'));
+  assert.deepEqual(parts.map((p) => (p.number ? 'N' : p.text)), ['أبو أحمد ', 'N']);
+  assert.equal(parts.map((p) => p.number || p.text).join(''), C.contactText('أبو أحمد 0555123456'));
+  // the spaced numbers of ruling 739 are still found, once each
+  assert.deepEqual(nums('055 123 4567'), ['tel:0551234567']);
+  // the general segmenting (used for nothing but the contact field here, and by any other text) finds no single group
+  assert.equal(C.phoneSegments('0555123456').some((p) => p.number), false);
+  // a copy of a single group is its plain digits
+  assert.equal(C.plainForCopy(C.contactText('0555123456')), '0555123456');
+  assert.equal(C.plainForCopy(C.contactText('+٩٦٦٥٥٥١٢٣٤٥٦')), '+966555123456');
 });

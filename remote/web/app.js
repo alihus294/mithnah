@@ -50,7 +50,7 @@
   var toastHeld = false;      // the neutral toast that stays until its work is done (holdToast)
   /** Fills `el` with a drawn contact text (ruling 739): a telephone number the rule found is its own tel: link with plain digits, the rest stays text. DOM calls only, never innerHTML. */
   function fillContact(el, text) {
-    var parts = C.phoneSegments(text);
+    var parts = C.contactSegments(text);
     for (var i = 0; i < parts.length; i++) {
       if (parts[i].number) {
         var a = document.createElement('a');

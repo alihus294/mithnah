@@ -226,6 +226,30 @@
     if (last < s.length) out.push({ text: s.slice(last) });
     return out;
   }
+  /**
+   * Ruling 766: in the CONTACT field only, a single unbroken group of 7 to 15 digits (any script), with or without a leading +, standing alone between spaces, an Arabic or Latin comma, a
+   * colon, brackets or the ends, is a telephone number too, for the link and the copy. A rule of the link only: the drawing rule (rulings 629, 653) cannot reorder one group, so it is
+   * untouched and so is the shared number file; nothing outside the contact field uses this (a run of digits in an announcement is as likely a year or a sum as a number).
+   * Same parts as phoneSegments; the number part is the group as drawn.
+   */
+  function contactSegments(text) {
+    var out = [];
+    var parts = phoneSegments(text);
+    var re = /(^|[\s\u060C,\u061B;:()])(\+?[0-9\u0660-\u0669\u06F0-\u06F9]{7,15})(?=$|[\s\u060C,\u061B;:()])/g;
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].number) { out.push(parts[i]); continue; }
+      var s = parts[i].text, last = 0, m;
+      re.lastIndex = 0;
+      while ((m = re.exec(s))) {
+        var start = m.index + m[1].length;
+        if (start > last) out.push({ text: s.slice(last, start) });
+        out.push({ number: m[2], tel: 'tel:' + plainNumber(m[2]) });
+        last = start + m[2].length;
+      }
+      if (last < s.length) out.push({ text: s.slice(last) });
+    }
+    return out;
+  }
   /** The digits of a drawn number, ASCII, with no separator and no direction mark; a leading + is kept. */
   function plainNumber(drawn) {
     var t = String(drawn).replace(/[\u202A-\u202E\u2066-\u2069\s]/g, '');
@@ -828,6 +852,7 @@
     isContactLine: isContactLine,
     HIJRI_UNSET_HELP: HIJRI_UNSET_HELP,
     phoneSegments: phoneSegments,
+    contactSegments: contactSegments,
     plainNumber: plainNumber,
     plainForCopy: plainForCopy,
     supportContactText: supportContactText,

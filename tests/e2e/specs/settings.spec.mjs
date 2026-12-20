@@ -665,7 +665,7 @@ for (const v of PHONE_VIEWS) {
       expect(drawn).toBe(await page.evaluate((c) => window.MithnahCore.contactText(c), contact));          // the drawn text is the rule's, unchanged
       expect((await page.locator('#set-support a').textContent()).replace(/[\u202A-\u202E]/g, '')).not.toMatch(/[A-Za-z\u0621-\u064A]/);      // a name beside it is not in the link
     }
-    for (const none of ['مكتب الدعم', '', '0551234567']) {                                                     // no number the rule finds: no link
+    for (const none of ['مكتب الدعم', '', '055123']) {                                                          // no number the rule finds: no link (a single group of 7 to 15 digits is the contact field's own rule, ruling 766)
       wall.mock.setDashboard({ supportContact: none });
       await expect(page.locator('#set-support a')).toHaveCount(0);
     }
@@ -722,3 +722,39 @@ test('ruling 739: a copy from the settings line yields plain digits with no dire
   const other = await page.evaluate(() => { const dt = new DataTransfer(); const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }); document.dispatchEvent(ev); return { text: dt.getData('text/plain'), prevented: ev.defaultPrevented }; });
   expect(other).toEqual({ text: '', prevented: false });
 });
+
+
+// Ruling 766: in the contact field a single unbroken group of 7 to 15 digits (any script, with or without +) is a tel: link and copies as plain digits; six and sixteen digits are not; the same
+// group typed into an announcement gets no link anywhere on the page. At 360 px and at 130 % and 200 % font.
+for (const v of PHONE_VIEWS) {
+  test(`ruling 766: a single group of 7 to 15 digits in the contact is a link, 6 and 16 are not, and the announcement gets none (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    for (const [contact, tel] of [['0555123456', 'tel:0555123456'], ['٠٥٥٥١٢٣٤٥٦', 'tel:0555123456'], ['۰۵۵۵۱۲۳۴۵۶', 'tel:0555123456'], ['+966555123456', 'tel:+966555123456'], ['أبو أحمد 0555123456', 'tel:0555123456']]) {
+      wall.mock.setDashboard({ supportContact: contact });
+      await expect(page.locator('#set-support a')).toHaveCount(1);
+      await expect(page.locator('#set-support a')).toHaveAttribute('href', tel);
+    }
+    for (const none of ['055123', '0555123456789012']) {
+      wall.mock.setDashboard({ supportContact: none });
+      await expect(page.locator('#set-support')).toContainText(toArabic(none.slice(0, 3)));
+      await expect(page.locator('#set-support a')).toHaveCount(0);
+    }
+    // the same group in the error toast is a link, and a copy of it is plain digits
+    wall.mock.setDashboard({ supportContact: '0555123456' });
+    await page.locator('#ann-text').fill('٠٥٥٥١٢٣٤٥٦');                                                       // an announcement with a bare group: no link anywhere
+    await expect(page.locator('a[href^="tel:"]')).toHaveCount(1);                                           // only the settings line
+    wall.mock.internalNext = true;
+    await page.click('#ann-save');
+    await expect(page.locator('#toast.err.show .support a')).toHaveAttribute('href', 'tel:0555123456');
+    await expect(page.locator('a[href^="tel:"]')).toHaveCount(2);                                           // the settings line and the toast's contact line, never the announcement
+    const copied = await page.evaluate(() => {
+      const r = document.createRange(); r.selectNodeContents(document.querySelector('#toast .support a')); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      const dt = new DataTransfer(); document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData('text/plain');
+    });
+    expect(copied).toBe('0555123456');
+    await expectNoSidewaysScroll(page);
+  });
+}
