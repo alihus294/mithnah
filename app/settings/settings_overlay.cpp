@@ -219,12 +219,6 @@ bool SettingsOverlay::handleKey(QKeyEvent* e) {
         panel_->handleKey(e);
         return true;  // the gate swallows every key (Esc and the global keys never get here: the router handles them first)
     }
-    // A key that is held down repeats Enter: on a button that confirms a time that would answer for a time nobody has read after the first press
-    // changed the screen. Only a fresh press answers there.
-    if (e->isAutoRepeat() && keyMap() && keyMap()->actionFor(e) == QLatin1String("activate")) {
-        for (const Row& r : currentRows())
-            if (r.id == focusId_ && r.answersTime) return true;
-    }
     return shell::Overlay::handleKey(e);
 }
 

@@ -2270,22 +2270,6 @@ private slots:
         QCOMPARE(port.acks + port.windows, 0);   // the second Enter acted on the safe button
     }
 
-    void aHeldEnterNeverAnswersOnAButtonThatConfirmsATime() {
-        SettingsFixture f;
-        f.startSettings();
-        FakePort port;
-        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
-        SettingsOverlay* s = f.openSettings();
-        s->model()->setTimePort(&port);
-        s->setTab(Tab::Time);
-        s->focusRow(QStringLiteral("time.confirm"));
-        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString(), true);   // auto-repeat
-        s->handleKey(&repeat);
-        QCOMPARE(port.acks, 0);
-        f.key(Qt::Key_Return);   // a fresh press answers
-        QCOMPARE(port.acks, 1);
-    }
-
     void aClockSetUnderAnOpenTabTakesTheFocusOffTheButtonsThatConfirmEvenWithTheSameScreen() {
         SettingsFixture f;
         f.startSettings();
