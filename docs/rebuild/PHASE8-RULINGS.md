@@ -1,4 +1,4 @@
-# Rulings 316–838 (after 1.0.0's first release run; phase 8)
+# Rulings 316–839 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2022,6 +2022,16 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
      - **One label for one act:** the gate's «إعادة المحاولة» becomes «حاول مرة أخرى», as the quit dialog has it and as the hints say it.
      - The pictures that change by these two come back on the coordinator's comparison and are approved by it if only those words differ and nothing moves out of its panel.
      - **For 1.0.4's list:** the hint says "restart the app" on a panel whose first button is "try again"; which of the two the person should do first is decided with the terms work.
+839. **The eight whole screens are APPROVED for the merge.** Looked at: the sheet of A and B at the four sizes, and `splash-retry-1280x720.png` in the file, the tightest. The Arabic is joined and shaped as it should be, the shadda of «تكرّرت» and the tanween of «قليلاً» sit right, the digits are «١٠», both lines of B are whole and centred under the minaret's line with margin left and right at 1280x720, and A reads at a glance. The sentences are those of ruling 830.
+     - **Point 1, doubling only from 1440 lines and 1920 columns: accepted, and it is the right reading of my ruling,** which named the lines and did not think of an upright screen. Below that the words are 40 px. At 1920x1080 that is small for the hall and enough for the person who walks up to the screen, who is the one B speaks to. Accepted for 1.0.3. A middle size for 1080 lines needs a third strip under the cap and is noted for the next installer that changes the launcher, not promised.
+     - **Point 2, 10 px under the line and 70 px between B's two lines: accepted as drawn.**
+     - **Point 3, the picture doubled from the first paint on screens from 1920x1440: accepted,** with one sentence in the gate record: the start gates time the first paint at the runner's size, so the doubled first paint is not measured by them.
+     - **Still conditions of the merge, unchanged from ruling 832:** the real size of `launcher.exe` from ci under 576,000 (the estimate of 549,000 is not the record); START GATES: MEASURED, PASS on this branch's run; the acceptance job's screenshot of the fourth wait, which now passes only on B pixel for pixel, looked at once by a person all the same.
+     - **Noted:** all other lanes merged on `l103-int` in run 50608475670; ruling 815 built and accepted; the package-rules test about a name beginning with U+FEFF corrected to what Qt's reader does (refused whole), the rule untouched. That last one is the right direction: the vectors say what the device does.
+
+---
+
+## Open at the time of writing
 
 ---
 
