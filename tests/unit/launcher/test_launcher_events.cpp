@@ -4,7 +4,7 @@
 //      every story writes the names it is there for. A new event with no story, or a story that no longer reaches its line, fails here.
 //   2. Every line the stories wrote is a line of launcher.log: stamp, one space, `event=<name>` of the table, CR LF. No other name appears.
 //   3. What the stories wrote is, byte for byte, tests/fixtures/launcher/<name>.log, and index.txt lists exactly the stories. Those files are what the
-//      consumers of the log are tested against (tools/ci/test/test_launcher_events.py, test_rehearsal*.py, tests/acceptance/test_acceptance_lib.py), so
+//      consumers of the log are tested against (tools/ci/test/test_launcher_events.py, test_rehearsal*.py, tests/acceptance/test_launcher_log_consumers.py), so
 //      nobody types a launcher log line into a test. If the launcher's output changes on purpose:  test_launcher_events --write tests/fixtures/launcher
 //      and commit the files.
 //
@@ -150,6 +150,13 @@ int main(int argc, char** argv) {
             if (!table.count(want)) fail(s.name + ": expects an event that the table does not list: " + want);
             else if (s.log.find(" event=" + want + " ") == std::string::npos && s.log.find(" event=" + want + "\r\n") == std::string::npos)
                 fail(s.name + ": the story no longer writes event=" + want);
+        std::map<std::string, int> wanted;
+        for (const std::string& l : s.lines) ++wanted[l];
+        for (const auto& w : wanted) {
+            int have = 0;
+            for (std::size_t at = s.log.find(w.first); at != std::string::npos; at = s.log.find(w.first, at + 1)) ++have;
+            if (have < w.second) fail(s.name + ": the story reaches '" + w.first + "' " + std::to_string(have) + " time(s), it is there for " + std::to_string(w.second));
+        }
     }
     // 1
     for (const std::string& n : table)
