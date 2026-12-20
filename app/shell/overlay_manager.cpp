@@ -29,7 +29,10 @@ void OverlayManager::setIdleClock(std::function<qint64()> nowMs) {
     lastInputMs_ = this->nowMs();
 }
 void OverlayManager::setIdleBlocker(std::function<bool()> blocked) { blocker_ = std::move(blocked); }
-void OverlayManager::noteActivity() { lastInputMs_ = nowMs(); }
+void OverlayManager::noteActivity() {
+    lastInputMs_ = nowMs();
+    emit activityNoted();
+}
 
 bool OverlayManager::eventFilter(QObject*, QEvent* event) {
     switch (event->type()) {

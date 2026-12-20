@@ -13,16 +13,17 @@
 // control can own Space or the arrows.
 #pragma once
 
+#include <QPointer>
 #include <QTimer>
 
 #include "appstate/app_state.h"
 #include "shell/overlay.h"
 #include "slideshow/reading_settings.h"
+#include "slideshow/resumed_deck.h"
 #include "theme/theme_controller.h"
 
 namespace mithnah::slideshow {
 
-class ResumedDeck;
 
 inline constexpr int kChromeHideMs = 10000;
 
@@ -75,7 +76,7 @@ private:
     ReadingSettings* settings_;
     shell::KeyMap keys_;
     QTimer chromeTimer_;
-    ResumedDeck* resumed_ = nullptr;
+    QPointer<ResumedDeck> resumed_;
     bool chromeVisible_ = false;
     bool repaginatePending_ = false;
     QSize paginatedFor_;

@@ -115,7 +115,7 @@ ReadingGeometry SlideshowOverlay::geometry() const {
 
 void SlideshowOverlay::setResumedDeck(ResumedDeck* resumed) {
     resumed_ = resumed;
-    if (resumed_) connect(resumed_, &ResumedDeck::changed, this, [this] { update(); });
+    if (resumed) connect(resumed, &ResumedDeck::changed, this, [this] { update(); });
     update();
 }
 

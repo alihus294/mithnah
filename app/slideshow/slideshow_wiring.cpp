@@ -19,7 +19,7 @@ namespace {
 class SessionRecorder : public QObject {
 public:
     /// `resumed`: the close that gives the wall back (UX-B4) keeps the place the file already holds; every other close clears it.
-    SessionRecorder(shell::FeatureHost& host, const ResumedDeck* resumed, QObject* parent) : QObject(parent), host_(host), resumed_(resumed) {
+    SessionRecorder(shell::FeatureHost& host, ResumedDeck* resumed, QObject* parent) : QObject(parent), host_(host), resumed_(resumed) {
         timer_.setSingleShot(true);
         connect(&timer_, &QTimer::timeout, this, [this] { flushDue(); });
         connect(&host_.state, &appstate::AppState::changed, this, [this](int topic, qint64) {
@@ -48,7 +48,7 @@ private:
     }
 
     shell::FeatureHost& host_;
-    const ResumedDeck* resumed_;
+    QPointer<ResumedDeck> resumed_;
     QTimer timer_;
 };
 
@@ -81,30 +81,15 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     // A deck that came back by itself after a restart gives the wall back after kResumedGiveBackMs without a key or a click (UX-B4, ruling 819).
     auto* resumedDeck = new ResumedDeck(host.clock, [&host] { host.state.slideshowClose(); }, window);
     w.resumed = resumedDeck;
-    // From the first key or click (the deck's own filter), or when the deck is closed or another one opens, it is an ordinary deck. So is a slideshow command
-    // of a paired phone (ruling 822): the reopen is one change of state, and any later change of the page or of the blank layer is somebody at the controls (a key
-    // at the wall settles it first). A phone that only connects or asks for status changes no slideshow state and so changes nothing here.
-    struct Baseline {
-        bool have = false;
-        int page = 0;
-        bool blanked = false;
-    };
-    auto baseline = std::make_shared<Baseline>();
-    QObject::connect(resumedDeck, &ResumedDeck::changed, resumedDeck, [baseline, resumedDeck] {
-        if (resumedDeck->pending()) *baseline = Baseline();   // a new wait: the next state of the reopened deck is the one to compare with
-    });
-    QObject::connect(&host.state, &appstate::AppState::changed, resumedDeck, [&host, resumedDeck, baseline](int topic, qint64) {
+    // From the first key or click (the deck's own filter), or when the deck is closed or another one opens, it is an ordinary deck. So is a slideshow command of a
+    // paired phone (ruling 822): PhoneRemote tells the overlay manager of exactly those (OverlayManager::noteActivity, ruling 146: only a slideshow command while the
+    // slideshow is on top, never a phone that merely connects or asks for status), and «next» on the last page counts like any other. A re-layout of the deck
+    // (text size, display mode) is no command and settles nothing.
+    QObject::connect(&host.overlays(), &shell::OverlayManager::activityNoted, resumedDeck, [resumedDeck] { resumedDeck->settle(); });
+    QObject::connect(&host.state, &appstate::AppState::changed, resumedDeck, [&host, resumedDeck](int topic, qint64) {
         if (topic != static_cast<int>(appstate::Topic::Slideshow) || !resumedDeck->pending()) return;
         const slideshow::SlideshowSnapshot& s = host.state.slideshow().snapshot();
-        if (!s.active || s.deck.id != resumedDeck->deckId()) {
-            resumedDeck->settle();
-            return;
-        }
-        if (!baseline->have) {
-            *baseline = {true, s.page, s.blanked};
-            return;
-        }
-        if (s.page != baseline->page || s.blanked != baseline->blanked) resumedDeck->settle();
+        if (!s.active || s.deck.id != resumedDeck->deckId()) resumedDeck->settle();
     });
 
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings, resumedDeck](QWidget* parent) -> shell::Overlay* {
@@ -145,7 +130,8 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
                 return;
             }
             // The wall's line is what the room must see first: with a time warning to show at this start the deck stays closed. The place is kept in the file.
-            if (host.timeTrust() != time::TimeTrust::Trusted) {
+            // No time source at all is the wall's own «no clock to trust» line (FeatureHost::timeTrust() says Trusted then, as there is nothing to compare with): a warning here.
+            if (!host.timeSource() || host.timeTrust() != time::TimeTrust::Trusted) {
                 host.logger.info(QStringLiteral("session"), QStringLiteral("no resume (the wall has a time warning to show)"));
                 return;
             }

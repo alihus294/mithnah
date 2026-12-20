@@ -31,6 +31,7 @@
 #include "wall/wall_data.h"
 #include "wall/wall_strings.h"
 #include "settings/settings_overlay.h"
+#include "slideshow/resumed_deck.h"
 #include "shell/toast_host.h"
 #include "shell/overlay_manager.h"
 #include "text/arabic_digits.h"
@@ -1340,6 +1341,44 @@ private slots:
         *clock += 120000;
         ov.idleCheck();
         QTRY_VERIFY(!ov.isOpen(settingsId));
+    }
+
+    /// UX-B4, ruling 822, through the real phone server: a slideshow command of a paired phone is somebody being there and ends the three minutes of a deck that
+    /// came back by itself, «next» on the last page included (it changes nothing and still counts); a phone that only connects, pairs, or asks for the state does not.
+    void aSlideshowCommandEndsTheResumedDecksWaitAndAConnectOrAStatusDoesNot() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(phoneOf(a));
+        shell::OverlayManager& ov = *a.win().overlays();
+        auto* resumed = a.win().findChild<slideshow::ResumedDeck*>();
+        QVERIFY(resumed);
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));   // connected and paired: nothing is waiting yet
+        const QString slideshow = QString::fromLatin1(shell::ids::kSlideshow);
+        QJsonObject page;
+        QCOMPARE(phone.ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 5}}, &page), QStringLiteral("library.result"));
+        const QJsonObject deck = page.value(QStringLiteral("items")).toArray().first().toObject();
+        QCOMPARE(phone.ask(QStringLiteral("library.open"), {{"kind", deck.value(QStringLiteral("kind"))}, {"id", deck.value(QStringLiteral("id"))}}), QStringLiteral("ack"));
+        QTRY_VERIFY(ov.isOpen(slideshow));
+        const QString deckId = a.rt->state().slideshow().snapshot().deck.id;
+        resumed->begin(deckId);   // as the restart does
+        QVERIFY(resumed->pending());
+        QCOMPARE(phone.ask(QStringLiteral("state.get")), QStringLiteral("state.snapshot"));   // a status request
+        QCOMPARE(phone.ask(QStringLiteral("library.browse"), {{"kind", "dua"}, {"offset", 0}, {"limit", 5}}), QStringLiteral("library.result"));   // a read
+        QVERIFY2(resumed->pending(), "a phone that only asks changes nothing");
+        QCOMPARE(phone.ask(QStringLiteral("slideshow.next")), QStringLiteral("ack"));
+        QVERIFY2(!resumed->pending(), "a slideshow command is somebody being there");
+        // «next» on the last page changes nothing and still counts
+        QCOMPARE(phone.ask(QStringLiteral("slideshow.last")), QStringLiteral("ack"));
+        resumed->begin(deckId);
+        QCOMPARE(phone.ask(QStringLiteral("slideshow.next")), QStringLiteral("ack"));
+        QVERIFY(!resumed->pending());
+        // a command on another screen does not (an announcement edit)
+        resumed->begin(deckId);
+        QCOMPARE(phone.ask(QStringLiteral("announcement.set"), {{"text", "x"}}), QStringLiteral("ack"));
+        QVERIFY(resumed->pending());
     }
 
     // --- part 9: what a phone can never reach ---------------------------------------------------------------------------------------------

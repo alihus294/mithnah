@@ -1,5 +1,7 @@
 // The library screen over a real AppRuntime on the offscreen platform (work order 4-3). Keys go through the window (the real router).
 #include <QFile>
+
+#include <memory>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -90,6 +92,8 @@ QByteArray readFile(const QString& path) {
 
 class TestLibraryUi : public QObject {
     Q_OBJECT
+    std::unique_ptr<time::TimeSource> ts_;   // declared before the fixture: it goes after the runtime that points to it
+    std::unique_ptr<time::MemoryTimeStore> tsStore_;
     ShellFixture f;
     /// Ruling 22/U1 notes: the screen registers its keys with FeatureHost::addHelpSource, and the registered table is the table of the live screen.
     static void compareKeys(const shell::KeyMap* registered, const shell::KeyMap* live) {
@@ -134,7 +138,22 @@ class TestLibraryUi : public QObject {
 
     /// A deck open on page 1, written to the session file, then a restart `afterMs` later: the deck comes back on its page (the wiring reopens it when the library has
     /// loaded). Returns with the new run started and the library not yet loaded, so that a test can still set what the wiring reads at that moment.
-    void restartWithADeckOpen(std::int64_t afterMs) {
+    enum class WallTime { Trusted, Warning, NoSource };
+    /// What the wall's time source says at the start (the resume reads it when the library has loaded): a trusted one, one with a warning (the date is older than the
+    /// build: Unset), or none at all (the wall's own «no clock» line; FeatureHost::timeTrust() says Trusted then, and the resume must not).
+    void useTime(WallTime kind) {
+        ts_.reset();
+        if (kind == WallTime::NoSource) return;
+        common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
+        QVERIFY(zone.ok());
+        common::CivilDateTime build;
+        build.date = common::CivilDate{kind == WallTime::Trusted ? 2025 : 2031, 1, 1};   // the fixture's clock is in October 2025
+        tsStore_ = std::make_unique<time::MemoryTimeStore>();
+        ts_ = std::make_unique<time::TimeSource>(f.clock, std::move(zone).value(), common::utcMsFromUtcFields(build), *tsStore_);
+        QCOMPARE(time::trustOf(ts_->read().warnings) == time::TimeTrust::Trusted, kind == WallTime::Trusted);
+        f.rt->host().setTimeSource(ts_.get());   // the library loads on the first paint, after this line
+    }
+    void restartWithADeckOpen(std::int64_t afterMs, WallTime wallTime = WallTime::Trusted) {
         startWall();
         QVERIFY(svc().open(svc().rows(0, QStringLiteral("رقم 3")).first()).ok());
         st().slideshowNext();
@@ -143,6 +162,7 @@ class TestLibraryUi : public QObject {
         f.rt.reset();                 // "crash": no clean close of the deck
         f.clock.advanceMs(afterMs);
         f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        useTime(wallTime);
     }
     slideshow::SlideshowOverlay* deckScreen() { return qobject_cast<slideshow::SlideshowOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kSlideshow))); }
     /// What the session file still says (the place), read as the next start would read it.
@@ -153,6 +173,7 @@ class TestLibraryUi : public QObject {
 private slots:
     void init() {
         f.rt.reset();
+        ts_.reset();
         f.clock.setUtc(common::UtcMs{1760000000000LL});
         QDir(f.dir.path()).removeRecursively();   // every test starts from an empty data folder
         QDir().mkpath(f.dir.path());
@@ -1091,6 +1112,7 @@ private slots:
         f.rt.reset();                    // "crash": no clean close of the deck
         f.clock.advanceMs(60 * 1000);    // one minute later
         f.start({{"library", &wire}, {"slideshow", &wireSlides}});
+        useTime(WallTime::Trusted);
         // no manual ensureLoaded(): the real trigger is the window's first paint -> deferred load -> loaded() -> resume
         QTRY_VERIFY_WITH_TIMEOUT(svc().isLoaded(), 5000);
         QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 2000);
@@ -1146,54 +1168,70 @@ private slots:
         QVERIFY(f.rt->session().flush().ok());
         QVERIFY(!storedPlace().point.has_value());
     }
-    /// Ruling 822: a slideshow command of a paired phone is somebody being there, as a key at the wall is: the three minutes end, and the deck is still open after them. A phone
-    /// that only connects, or asks for status, is not (it changes no slideshow state), and the three minutes run on.
-    void aSlideshowCommandFromAPhoneEndsTheThreeMinutesAndAPhoneThatOnlyConnectsDoesNot() {
+    /// Ruling 822: the overlay manager's note of a phone driving the open slideshow (OverlayManager::noteActivity, which PhoneRemote calls for exactly the
+    /// slideshow commands: pinned end to end in test_int_remote) is somebody being there: the three minutes end and the deck stays. A change of state that is no
+    /// command, a re-layout of the deck by the text size, changes nothing.
+    void aPhoneCommandEndsTheThreeMinutesAndAReLayoutDoesNot() {
         restartWithADeckOpen(60 * 1000);
         QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
         slideshow::ResumedDeck* r = g_slides.resumed;
         QVERIFY(r && r->pending());
-        // a phone that connects, pairs or asks for the state changes no slideshow state: nothing reaches AppState but reads
+        f.rt->host().theme.setTextSize(QStringLiteral("x-large"));
+        st().repaginateSlideshow();
+        f.rt->host().theme.setTextSize(QStringLiteral("normal"));
+        st().repaginateSlideshow();
+        QVERIFY2(r->pending(), "a re-layout is no command, whatever it does to the page numbers");
         f.clock.advanceMs(slideshow::kResumedGiveBackMs - 1000);
-        QVERIFY(r->pending());
-        // the phone pages the deck (AppState is what the phone's command ends in)
-        QVERIFY(st().slideshowNext().applied());
+        f.ov().noteActivity();   // what PhoneRemote does for a slideshow command, «next» on the last page included
         QVERIFY(!r->pending());
         f.clock.advanceMs(10 * slideshow::kResumedGiveBackMs);
         QVERIFY(!r->giveBackIfDue());
         QVERIFY(st().slideshow().active());
     }
-    /// The same for the blank layer, and a phone that only reads leaves the wait alone.
-    void aBlankFromAPhoneEndsTheThreeMinutes() {
-        restartWithADeckOpen(60 * 1000);
-        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
-        slideshow::ResumedDeck* r = g_slides.resumed;
-        QVERIFY(r && r->pending());
-        QVERIFY(st().slideshowBlank(true).applied());
-        QVERIFY(!r->pending());
-    }
     /// The wall's own line is what the room must see first: with a time warning at the start the deck does not come back at all, and the place stays.
-    void aResumedDeckNeverOpensWhenTheWallHasATimeWarning() {
-        common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));
-        QVERIFY(zone.ok());
-        time::MemoryTimeStore store;
-        common::CivilDateTime later;
-        later.date = common::CivilDate{2031, 1, 1};
-        const common::UtcMs build = common::utcMsFromUtcFields(later);   // after the clock of the fixture (2025): the date is older than the build: Unset
-        time::TimeSource ts(f.clock, std::move(zone).value(), build, store);
-        QVERIFY(time::trustOf(ts.read().warnings) != time::TimeTrust::Trusted);
-        restartWithADeckOpen(60 * 1000);
-        f.rt->host().setTimeSource(&ts);   // the library loads on the first paint, after this line
+    void aResumedDeckNeverOpensWhenTheWallHasATimeWarningOrNoTimeSource_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("a warning") << static_cast<int>(WallTime::Warning);
+        QTest::newRow("no time source") << static_cast<int>(WallTime::NoSource);
+    }
+    void aResumedDeckNeverOpensWhenTheWallHasATimeWarningOrNoTimeSource() {
+        QFETCH(int, kind);
+        restartWithADeckOpen(60 * 1000, static_cast<WallTime>(kind));
         QTRY_VERIFY_WITH_TIMEOUT(svc().isLoaded(), 5000);
         QTest::qWait(100);
-        QVERIFY2(!st().slideshow().active(), "no deck over the wall's warning");
+        QVERIFY2(!st().slideshow().active(), "no deck over the wall's warning or its «no clock» line");
         QVERIFY(!g_slides.resumed->pending());
         QVERIFY(!f.ov().find(QString::fromLatin1(shell::ids::kSlideshow)));
         QVERIFY(f.rt->session().flush().ok());
         const session::ResumeDecision d = storedPlace();
         QVERIFY2(d.point.has_value(), "the place is kept in the file");
         QCOMPARE(d.point->page, 1);
-        f.rt.reset();   // before `ts` goes
+    }
+    /// The real timer drives the give-back, not a call of the test: a short wait, the fake clock moved past it, and the timer's own firing closes the deck.
+    void theTimerGivesTheWallBackByItself() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        r->setGiveBackMs(100);
+        f.clock.advanceMs(100);
+        QTRY_VERIFY_WITH_TIMEOUT(!st().slideshow().active(), 5000);
+        QVERIFY(!r->pending());
+    }
+    /// The first key settles it from inside the filter; the filter is taken off a turn later and the deck can be resumed and settled again.
+    void theFirstKeySettlesItAndALaterResumeStillWorks() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        f.key(Qt::Key_Left);
+        QVERIFY(!r->pending());
+        QCoreApplication::processEvents();   // the filter goes outside its own dispatch
+        r->begin(r->deckId());
+        QVERIFY(r->pending());
+        f.key(Qt::Key_Right);
+        QVERIFY(!r->pending());
+        QVERIFY(st().slideshow().active());
     }
     /// The three minutes are a length of time on the monotonic clock (ruling 621): somebody setting Windows' clock forward or back neither shortens nor prolongs them.
     void theThreeMinutesAreCountedOnTheMonotonicClock() {

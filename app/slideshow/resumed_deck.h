@@ -35,6 +35,8 @@ public:
     void settle();
     bool pending() const { return pending_; }
     const QString& deckId() const { return deckId_; }
+    /// The wait in milliseconds (kResumedGiveBackMs); tests set a short one to let the real timer drive the give-back.
+    void setGiveBackMs(std::int64_t ms);
     /// Milliseconds until the wall is given back (0 once due; -1 when nothing is pending).
     std::int64_t msLeft() const;
     /// Gives the wall back if the time is up; otherwise waits for the rest. The timer calls it; tests call it after moving their clock. True when it closed the deck.
@@ -55,8 +57,12 @@ private:
     QTimer timer_;
     QString deckId_;
     std::int64_t startMs_ = 0;
+    std::int64_t giveBackMs_ = kResumedGiveBackMs;
     bool pending_ = false;
     bool givingBack_ = false;
+    bool filterInstalled_ = false;   ///< on the application; taken off outside the dispatch of an event, never inside the filter
+    bool inFilter_ = false;
+    void dropFilter();
 };
 
 }  // namespace mithnah::slideshow
