@@ -240,6 +240,14 @@ QStringList logLines(const QString& dir, const char* needle) {
 
 void ledgerOnDisk(const QTemporaryDir& root, const UpdateLedger& l) { write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(l)); }
 
+/// The same ledger with one more key, as a later version writes it (ruling 689: 1.0.4 names the version of the stamp). Written by hand, so that a test
+/// compiles against a ledger that does not know the key yet.
+QByteArray withKey(const QByteArray& ledger, const char* key, const QString& value) {
+    QJsonObject o = QJsonDocument::fromJson(ledger).object();
+    o.insert(QLatin1String(key), value);
+    return QJsonDocument(o).toJson(QJsonDocument::Indented);
+}
+
 /// What 1.0.2's parseLedger makes of a file (app/integration/update_ledger.cpp at the tag v1.0.2, transcribed: eight keys and "format"; nothing else is looked
 /// at, so a key it does not know is no reason to refuse). A rolled-back wall reads the ledger of the new version with this.
 struct Ledger102 {
@@ -1165,6 +1173,120 @@ private slots:
         QVERIFY(s.c->ledger() == ledger);
         QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
     }
+    // ---- Rulings 672 and 689 (the 1.0.4 ledger item): a stamp names its version; a confirmation keeps the next version's stamp; a staged version the
+    // launcher would refuse is not offered ----
+
+    /// Ruling 672 (N1, RESIDUAL-RISKS "a device switched off at the moment of staging a newer version"): the newer version was renamed onto staging\ and
+    /// the power went before the ledger was saved, so the ledger still holds the older version's stamp of 49 hours ago. That stamp is not the newer
+    /// one's: at 14:30 nothing goes, at night it does. A 1.0.3 ledger (no key for the stamp's version) and a 1.0.4 one alike. The rows where the stamp is
+    /// the staged version's own are guards.
+    /// Before the change (d27ff87): the "power cut" rows exit with 75 at 14:30, by a grace that belongs to another version.
+    void aStampBelongsToItsVersion_data() {
+        QTest::addColumn<bool>("namedStamp");
+        QTest::addColumn<QString>("onDisk");
+        QTest::addColumn<bool>("grace");
+        QTest::newRow("1.0.3 ledger, power cut after staging 2.1.0") << false << QStringLiteral("2.1.0") << false;
+        QTest::newRow("1.0.4 ledger, power cut after staging 2.1.0") << true << QStringLiteral("2.1.0") << false;
+        QTest::newRow("1.0.3 ledger, the stamp is 2.0.0's own") << false << QStringLiteral("2.0.0") << true;
+        QTest::newRow("1.0.4 ledger, the stamp is 2.0.0's own") << true << QStringLiteral("2.0.0") << true;
+    }
+    void aStampBelongsToItsVersion() {
+        QFETCH(bool, namedStamp);
+        QFETCH(QString, onDisk);
+        QFETCH(bool, grace);
+        QTemporaryDir root;
+        Start s(root);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage(onDisk.toLatin1().constData());
+        UpdateLedger old;
+        old.version = QStringLiteral("2.0.0");
+        old.lastVersion = QStringLiteral("1.0.0");
+        old.stagedAtMs = now.ms - 49 * kHour;
+        const QByteArray bytes = renderLedger(old);
+        write(root.filePath(QStringLiteral("data/update-state.json")), namedStamp ? withKey(bytes, "stagedVersion", QStringLiteral("2.0.0")) : bytes);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->status().version, onDisk);
+        s.c->tick();
+        QCOMPARE(s.exits.empty(), !grace);
+        if (grace) return;
+        s.hour = 2;
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+    }
+
+    /// Ruling 689, line 2: the launcher writes "confirmed 1.0.0" after the app has looked for it, and in that first run 2.0.0 was staged (49 hours ago,
+    /// one package of it thrown away since). At the next start the confirmation is about 1.0.0: 2.0.0's stamp and count stay, and at 14:30 it goes by
+    /// its grace. The same for a rollback of 1.5.0 while 2.0.0 waits. A 1.0.3 ledger, the form the field has.
+    /// Before the change (d27ff87): clearCounts wipes the stamp and the count; no exit at 14:30.
+    void aConfirmationOfTheRunningVersionKeepsTheNextOnesStamp_data() {
+        QTest::addColumn<QByteArray>("lastResult");
+        QTest::newRow("confirmed 1.0.0") << result("confirmed", "1.0.0", "-");
+        QTest::newRow("rolled back 1.5.0") << result("rolled-back", "1.5.0", "trial.crash");
+    }
+    void aConfirmationOfTheRunningVersionKeepsTheNextOnesStamp() {
+        QFETCH(QByteArray, lastResult);
+        QTemporaryDir root;
+        Start s(root);
+        const common::UtcMs now = s.clock.nowUtc();
+        s.stage("2.0.0");
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("2.0.0");
+        ledger.discards = 1;
+        ledger.lastVersion = QStringLiteral("1.0.0");
+        ledger.stagedAtMs = now.ms - 49 * kHour;
+        ledgerOnDisk(root, ledger);
+        s.lastResult(lastResult);
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->ledger().discards, 1);
+        QCOMPARE(s.c->ledger().stagedAtMs, now.ms - 49 * kHour);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{mithnah::launcher::kExitApplyUpdate});
+    }
+
+    /// Ruling 689, line 3: a staged version that the launcher refuses (not newer than the installed one, or in bad-versions.txt) is not offered, not
+    /// armed, and said once in the log. An installer that put 1.0.0 over a staged older update is one way to it.
+    /// Before the change (d27ff87): the status is Ready with the install button, and the night tick exits with 75 for a refusal.
+    void aStagedVersionTheLauncherWouldRefuseIsNotOffered_data() {
+        QTest::addColumn<QString>("staged");
+        QTest::addColumn<bool>("barred");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("the installed version") << QStringLiteral("1.0.0") << false << QStringLiteral("not_newer");
+        QTest::newRow("an older one") << QStringLiteral("0.9.0") << false << QStringLiteral("not_newer");
+        QTest::newRow("a barred one") << QStringLiteral("2.0.0") << true << QStringLiteral("bad_version");
+    }
+    void aStagedVersionTheLauncherWouldRefuseIsNotOffered() {
+        QFETCH(QString, staged);
+        QFETCH(bool, barred);
+        QFETCH(QString, why);
+        QTemporaryDir root, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.stage(staged.toLatin1().constData());
+        if (barred) write(s.updateDir() + QStringLiteral("/bad-versions.txt"), "mithnah-bad-versions 1\n" + staged.toLatin1() + "\n");
+        s.make().start();
+        s.settle();
+        QVERIFY(!s.c->staged());
+        QVERIFY(s.c->status().phase != settings::UpdateStatus::Phase::Ready);
+        QVERIFY(s.c->status().version.isEmpty());
+        s.c->installNow();
+        s.c->tick();
+        QVERIFY(s.exits.empty());
+        QVERIFY(!s.armed());
+        const QStringList lines = logLines(logs.path(), "not offered");
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(lines.first().contains(staged + QStringLiteral(" not offered: ") + why), qPrintable(lines.first()));
+    }
+
     /// What the repeated staging is for: a prepared file damaged on the disk is put right at the next start, before the launcher meets it.
     /// A guard: red if a version already staged were not staged again.
     void aDamagedStagingIsPutRightAtTheNextStart() {
