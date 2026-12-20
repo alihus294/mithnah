@@ -76,6 +76,30 @@ private slots:
         QCoreApplication::processEvents();
         SHOT(o, "onboarding-skip-confirm");
     }
+
+    // UX-D1: a pasted short link, refused with its title and hint under the boxes (the line above the boxes gives way where there is no room), at the three sizes.
+    void geoLinkError() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.start({{"onboarding", &mithnah::app::registerFeature_onboarding}, {"settings", &mithnah::app::registerFeature_settings}});
+            f.win().resize(size);
+            auto* o = qobject_cast<LocationOverlay*>(f.ov().find(QString::fromLatin1(shell::ids::kOnboarding)));
+            QVERIFY(o);
+            o->setFocus(Qt::OtherFocusReason);
+            QCOMPARE(o->stage(), Stage::Region);
+            o->regionNo();
+            if (o->tiles()) o->showOtherCities();
+            o->showCoords();
+            o->latEdit()->setText(QStringLiteral("https://maps.app.goo.gl/AbCdEf123"));
+            o->submitCoords();
+            QCOMPARE(o->stage(), Stage::Coords);
+            QVERIFY(!o->error().isEmpty());
+            QCoreApplication::processEvents();
+            const QString why = testutil::compareGolden(o->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR),
+                                                        QStringLiteral("onboarding-coords-geo-error-%1x%2").arg(size.width()).arg(size.height()));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
 };
 
 QTEST_MAIN(TestOnboardingGolden)

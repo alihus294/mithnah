@@ -349,7 +349,6 @@ private slots:
         QVERIFY2(!q->message().isEmpty(), "a wrong PIN must say so");
         QVERIFY2(q->message().contains(strings::wrongPinAttemptsLeft(4)), qPrintable(q->message()));
         QVERIFY2(q->message().contains(errors::describe("security.pin_wrong").hint), qPrintable(q->message()));   // UX-D1: and what to do about it
-        QVERIFY2(q->message().contains(strings::supportContactAskInstaller()), qPrintable(q->message()));        // rulings 651, 753
         QCOMPARE(q->pad()->pin(), QString());   // the entry is cleared
         // right, typed with an Arabic keyboard layout (Arabic-Indic digits)
         const QString indic = QString::fromUtf16(u"٢٤٦٨");
@@ -384,11 +383,15 @@ private slots:
             file.write("{ this is not json");
         });
         QCOMPARE(f.rt->secrets().pinState(), security::PinState::Unavailable);
+        QVERIFY(f.rt->config().update([](config::Config& c) { c.supportContact = QStringLiteral("أبو أحمد 055 123 4567"); }).ok());
         f.win().close();
         auto* q = qobject_cast<QuitDialog*>(f.ov().top());
         QVERIFY(q);
         QCOMPARE(q->mode(), QuitDialog::Mode::Unavailable);
         QVERIFY(!q->message().isEmpty());
+        // UX-D1: the hint, the support code and the number the owner wrote (the window gives the dialog the config's contact as it opens it)
+        QVERIFY2(q->message().contains(errors::describe("security.unavailable").hint), qPrintable(q->message()));
+        QVERIFY2(q->message().contains(strings::supportContactLine(QStringLiteral("أبو أحمد 055 123 4567"))), qPrintable(q->message()));
         f.key(Qt::Key_Return);   // "try again" re-reads: still unreadable
         f.typeAscii(QStringLiteral("1234"));
         f.key(Qt::Key_Return);

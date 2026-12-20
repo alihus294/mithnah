@@ -217,9 +217,7 @@ private slots:
         QVERIFY(d.dlg->message().contains(strings::wrongPinAttemptsLeft(4)));
         // UX-D1: after the title and the attempts left, what to do about it
         QVERIFY2(d.dlg->message().contains(errors::describe(security::kErrPinWrong).hint), qPrintable(d.dlg->message()));
-        // ruling 753: `pin_wrong` keeps the contact line; none is written here, so the installer's line, with the support code
-        QVERIFY2(d.dlg->message().contains(strings::supportContactAskInstaller()), qPrintable(d.dlg->message()));
-        QVERIFY(d.dlg->message().contains(strings::supportCodeLabel()));
+        QVERIFY(!d.dlg->message().contains(strings::supportCodeLabel()));   // under a keypad the support lines give way (see messageForPinResult)
         QCOMPARE(d.quits, 0);
         QVERIFY(d.dlg->pad()->typeCharacter(QStringLiteral("1")));   // typing works again
     }
@@ -404,9 +402,8 @@ private slots:
             Dialog d(s.get());
             d.dlg->setHelpOffered(true);   // the wider card with three buttons
             std::function<void(const security::PinResult&)> finish;
-            if (unavailable) {
-                d.dlg->setSupportContact(QStringLiteral("أبو أحمد الحاج عبد الله 055 123 4567"));
-            } else {
+            d.dlg->setSupportContact(QStringLiteral("أبو أحمد الحاج عبد الله 055 123 4567"));   // the longest line the unavailable message can carry
+            if (!unavailable) {
                 d.dlg->setPinChecker([&](const QString&, std::function<void(const security::PinResult&)> done) { finish = std::move(done); });
                 for (const QChar c : QStringLiteral("1357")) d.dlg->pad()->typeCharacter(QString(c));
                 d.dlg->submitPin(d.dlg->pad()->pin());

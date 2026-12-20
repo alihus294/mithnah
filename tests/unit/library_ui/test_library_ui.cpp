@@ -662,6 +662,22 @@ private slots:
             }
         }
     }
+    /// UX-D1: the contact the owner wrote in the settings is the one the editor says to call (the overlay reads it as it opens the editor). A text the store refuses as
+    /// damaged (a lone surrogate) is not the person's to mend: title, hint, support code and the number written.
+    void theEditorOpenedByTheLibrarySaysTheContactWrittenInTheSettings() {
+        startWall();
+        const QString contact = QStringLiteral("أبو أحمد 055 123 4567");
+        QVERIFY(f.rt->config().update([&](config::Config& c) { c.supportContact = contact; }).ok());
+        openLib();
+        f.key(Qt::Key_N, Qt::ControlModifier);
+        auto* ed = qobject_cast<library::CustomEditorOverlay*>(f.ov().find(QStringLiteral("library.editor")));
+        QVERIFY(ed);
+        ed->titleEdit()->setText(QString(QChar(0xD800)) + QLatin1Char('x'));
+        ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+        QVERIFY(!ed->submit());
+        QVERIFY2(ed->statusLine().contains(errors::describe(std::string(content::kErrItemInvalid)).hint), qPrintable(ed->statusLine()));
+        QVERIFY2(ed->statusLine().contains(shell::strings::supportContactLine(contact)), qPrintable(ed->statusLine()));
+    }
     void customItemOpensLikeAnyDeck() {
         startWall();
         auto r = svc().addCustom(0, QStringLiteral("دعائي"), QString(), QStringLiteral("سطر أول\nسطر ثان"));

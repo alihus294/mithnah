@@ -112,8 +112,8 @@ void QuitDialog::applyResult(const security::PinResult& r) {
     pad_->clear();
     switch (r.outcome) {
         case security::PinOutcome::Wrong:
-            // the title with the attempts left, then the hint and the contact line (UX-D1; rulings 651, 753)
-            if (r.attemptsLeft > 0) message_ = ErrorPresenter::panelText(r.code, ErrorPresenter::Help::CallSupport, supportContact_, strings::wrongPinAttemptsLeft(r.attemptsLeft));
+            // the title with the attempts left, then the hint (UX-D1); the support lines give way under a keypad, as at the gate (see messageForPinResult)
+            if (r.attemptsLeft > 0) message_ = ErrorPresenter::panelText(r.code, ErrorPresenter::Help::OnTheSpot, supportContact_, strings::wrongPinAttemptsLeft(r.attemptsLeft));
             else message_ = strings::lockedForMinutes(std::max<int>(1, static_cast<int>(std::ceil(r.retryAfterMs / 60000.0))));
             break;
         case security::PinOutcome::Locked:
@@ -126,9 +126,12 @@ void QuitDialog::applyResult(const security::PinResult& r) {
         case security::PinOutcome::BadFormat:
         case security::PinOutcome::NotSet:
         default: {
-            // the catalogue's title and hint with the contact line after the hint (UX-D1; rulings 651, 753)
-            message_ = r.outcome == security::PinOutcome::Unavailable ? secretsUnavailableMessage(secrets_, supportContact_)
-                                                                      : ErrorPresenter::panelText(r.code, ErrorPresenter::Help::CallSupport, supportContact_);
+            // a PIN of the wrong shape or none to remove is mended at the keypad: title and hint; a store that cannot answer sends to the support: title, hint,
+            // support code and whom to call (UX-D1; ruling 651)
+            const bool mend = r.outcome == security::PinOutcome::BadFormat || r.outcome == security::PinOutcome::NotSet;
+            message_ = r.outcome == security::PinOutcome::Unavailable
+                           ? secretsUnavailableMessage(secrets_, supportContact_)
+                           : ErrorPresenter::panelText(r.code, mend ? ErrorPresenter::Help::OnTheSpot : ErrorPresenter::Help::CallSupport, supportContact_);
             break;
         }
     }

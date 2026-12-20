@@ -46,8 +46,8 @@ public:
     /// UX-D1: the words of an error inside a panel (a dialog, an overlay's message line), where a toast is not the place: the catalogue's title, then its
     /// hint on its own paragraph, so that no screen says what happened and leaves out what to do. `titleExtra` follows the title after « — » (the attempts
     /// left). `help` says what the person does about it:
-    ///   OnTheSpot    ruling 535's «the operator can fix it alone»: a pasted link of a kind the app cannot read, a field over its limit, a full list: title and hint
-    ///                only. Never for a hint that names the support, and never for a PIN (ruling 753: `pin_wrong` keeps its contact line);
+    ///   OnTheSpot    the person mends it at the very place (a pasted link the app cannot read, a field over its limit, a PIN of the wrong shape or a wrong digit under a
+    ///                keypad that has no room for four more lines): title and hint only, a step beyond ruling 535's title-only. Never for a hint that names the support;
     ///   CallSupport  every other catalogue error: the footer of the toast follows (the support code and whom to call: ruling 651, the line after every hint,
     ///                left out only under a hint that asks nothing, ruling 753), so the number the hint tells him to give is on the screen.
     ///                The caller decides, one place at a time: never read back from the hint's words (ruling 753).

@@ -20,14 +20,17 @@ QString messageForPinResult(const security::PinResult& r, const QString& support
     switch (r.outcome) {
         case PinOutcome::Granted: return QString();
         case PinOutcome::Wrong:
-            // the title with the attempts left, then the hint, the support code and whom to call (rulings 651 and 753: a hint is always followed by the contact line,
-            // and «pin_wrong» keeps it)
-            if (r.attemptsLeft > 0) return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact, shell::strings::wrongPinAttemptsLeft(r.attemptsLeft));
+            // the title with the attempts left, then the hint. The support code and the contact line (ruling 753: `pin_wrong` keeps them in the toast) do not fit
+            // under a keypad at 1280x720 with the largest text (four more lines), and the third button of this panel is the way to ask for help (UX-D10): they give way
+            if (r.attemptsLeft > 0) return shell::ErrorPresenter::panelText(r.code, Help::OnTheSpot, supportContact, shell::strings::wrongPinAttemptsLeft(r.attemptsLeft));
             return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
         case PinOutcome::Locked: return shell::strings::lockedForMinutes(minutesCeil(r.retryAfterMs));
         case PinOutcome::TryAgain: return shell::strings::pinCheckAgain();   // the check was overtaken: nothing counted
         case PinOutcome::Busy: return shell::strings::pinCheckBusy();        // another check holds the store
-        // a PIN of the wrong shape, «no PIN to remove», a store that cannot save or answer: the catalogue's title and hint, with the contact line after the hint
+        // a PIN of the wrong shape and «no PIN to remove» are the person's to mend, at the keypad: the title and the hint (as above)
+        case PinOutcome::BadFormat:
+        case PinOutcome::NotSet: return shell::ErrorPresenter::panelText(r.code, Help::OnTheSpot, supportContact);
+        // a store that cannot save or answer: the title, the hint, the support code and whom to call (ruling 651)
         default: return shell::ErrorPresenter::panelText(r.code, Help::CallSupport, supportContact);
     }
 }

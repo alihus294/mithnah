@@ -67,7 +67,7 @@ bool PinFlow::advance(const QString& pin) {
     switch (stage_) {
         case Stage::New:
             if (!security::isValidPinFormat(pin)) {
-                message_ = shell::ErrorPresenter::panelText(security::kErrPinFormat, shell::ErrorPresenter::Help::CallSupport, supportContact_);
+                message_ = shell::ErrorPresenter::panelText(security::kErrPinFormat, shell::ErrorPresenter::Help::OnTheSpot, supportContact_);
                 break;
             }
             new_ = pin;

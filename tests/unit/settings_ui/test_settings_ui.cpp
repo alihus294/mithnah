@@ -52,6 +52,7 @@
 #include "text/ink.h"
 #include "text/text_layout.h"
 #include "text/text_style.h"
+#include "theme/tokens.h"
 #include "visual_order.h"
 
 using namespace mithnah;
@@ -3003,8 +3004,8 @@ private slots:
         QCOMPARE(s->gatePanel()->message(), s->gateStatus().message);
     }
 
-    /// UX-D1: the gate's word for a wrong PIN is the title with the attempts left, then the catalogue's hint (what to do), then the contact line (rulings 651, 753:
-    /// `pin_wrong` keeps it): the number written, or the installer's line.
+    /// UX-D1: the gate's word for a wrong PIN is the title with the attempts left, then the catalogue's hint (what to do). The support lines give way under a keypad
+    /// (four more lines do not fit at 1280x720 with the largest text); a store that cannot answer carries them.
     void aWrongPinSaysWhatToDoAndAnUnusableStoreSaysWhomToCall() {
         security::PinResult wrong;
         wrong.outcome = security::PinOutcome::Wrong;
@@ -3013,8 +3014,7 @@ private slots:
         const QString said = messageForPinResult(wrong);
         QVERIFY2(said.contains(shell::strings::wrongPinAttemptsLeft(3)), qPrintable(said));
         QVERIFY2(said.contains(errors::describe(security::kErrPinWrong).hint), qPrintable(said));
-        QVERIFY2(said.contains(shell::strings::supportContactAskInstaller()), qPrintable(said));
-        QVERIFY2(messageForPinResult(wrong, QStringLiteral("0770 123 4567")).contains(shell::strings::supportContactLine(QStringLiteral("0770 123 4567"))), "a contact written: its line");
+        QVERIFY(!said.contains(shell::strings::supportCodeLabel()));
         // a store that failed in a way no one at the screen can mend: the hint, the support code and whom to call
         security::PinResult broken;
         broken.outcome = security::PinOutcome::StorageError;
@@ -3023,6 +3023,20 @@ private slots:
         QVERIFY2(broke.contains(errors::describe(security::kErrUnavailable).hint), qPrintable(broke));
         QVERIFY2(broke.contains(shell::strings::supportContactLine(QStringLiteral("0770 123 4567"))), qPrintable(broke));
         QVERIFY2(messageForPinResult(broken).contains(shell::strings::supportContactAskInstaller()), "no contact written: the installer's line");
+    }
+
+    /// UX-D1: the PIN dialogs of the settings carry the contact the owner wrote: a flow on a store that cannot be read says the number.
+    void aPinFlowOnAnUnusableStoreSaysTheContactItWasGiven() {
+        SettingsFixture f;
+        f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
+            QFile secrets(dir + QStringLiteral("/secrets.json"));
+            QVERIFY(secrets.open(QIODevice::WriteOnly));
+            secrets.write("{ this is not json");
+        });
+        PinFlow flow(&f.secrets(), PinFlow::Kind::Set, QStringLiteral("0770 123 4567"));
+        QCOMPARE(flow.stage(), PinFlow::Stage::Failed);
+        QVERIFY2(flow.message().contains(shell::strings::supportContactLine(QStringLiteral("0770 123 4567"))), qPrintable(flow.message()));
+        QVERIFY2(flow.message().contains(errors::describe(security::kErrUnavailable).hint), qPrintable(flow.message()));
     }
 
     /// UX-D1: an unreadable store keeps the gate shut AND says what to do and whom to call (the old line was the title alone).
@@ -3048,13 +3062,12 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         PinFlow set(&f.secrets(), PinFlow::Kind::Set);
-        submitFlow(set, QStringLiteral("12"));
+        submitFlow(set, QStringLiteral("123456789"));   // more than the 8 digits a PIN may have
         QCOMPARE(set.stage(), PinFlow::Stage::New);
         const errors::ErrorInfo info = errors::describe(security::kErrPinFormat);
-        QVERIFY2(set.message().startsWith(info.title + QLatin1Char('\n') + info.hint), qPrintable(set.message()));
-        QVERIFY(set.message().contains(shell::strings::supportContactAskInstaller()));   // ruling 651: the line after every hint
-        PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);
-        submitFlow(clear, QStringLiteral("0000"));
+        QCOMPARE(set.message(), info.title + QLatin1Char('\n') + info.hint);
+        PinFlow clear(&f.secrets(), PinFlow::Kind::Clear);   // no PIN is set: the flow is over at once, with the title alone
+        QCOMPARE(clear.stage(), PinFlow::Stage::Failed);
         QCOMPARE(clear.message(), errors::describe(security::kErrPinNotSet).title);   // ruling 535: the hint would only repeat the title
     }
 
@@ -3104,6 +3117,58 @@ private slots:
         QCOMPARE(ct.title, errors::describe(security::kErrUnavailable).title);
         QCOMPARE(ct.hint, errors::describe(security::kErrUnavailable).hint);
         QVERIFY(ct.footer.contains(shell::strings::supportContactLine(contact)));
+    }
+
+    /// UX-D1: the PIN panel of the gate (the pairing gate and the PIN dialogs are the same widget) with its longest messages: a wrong PIN (title, attempts, hint) under
+    /// the keypad, and an unusable store (title, hint, support code, whom to call) with no keypad. At the three window sizes and the three text sizes the card stays in
+    /// the window and the message is whole, above the pad and the buttons: the digits line gives way first, then the prompt where there is no keypad, then the
+    /// keypad's height down to its floor.
+    void thePinPanelFitsItsLongestMessageAtEveryWindowAndTextSize() {
+        for (const bool unavailable : {false, true}) {
+            SettingsFixture f;
+            if (unavailable) {
+                f.start({{"settings", &mithnah::app::registerFeature_settings}}, [](const QString& dir) {
+                    QFile secrets(dir + QStringLiteral("/secrets.json"));
+                    QVERIFY(secrets.open(QIODevice::WriteOnly));
+                    secrets.write("{ this is not json");
+                });
+                f.hub = f.win().findChild<SettingsHub*>();
+            } else {
+                f.startSettings();
+            }
+            QVERIFY(f.cfg().update([](config::Config& c) { c.supportContact = QStringLiteral("أبو أحمد الحاج عبد الله 055 123 4567"); }).ok());
+            if (!unavailable) QVERIFY(f.secrets().setPin(QStringLiteral("2468"), QString()).granted());
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            if (!unavailable) submitGate(s, QStringLiteral("1357"));
+            PinEntryPanel* panel = s->gatePanel();
+            QVERIFY(panel);
+            const QString said = panel->message();
+            QVERIFY2(said.contains(errors::describe(unavailable ? security::kErrUnavailable : security::kErrPinWrong).hint), qPrintable(said));
+            if (unavailable) QVERIFY2(said.contains(f.cfg().config().supportContact), "the number written is on the screen (the wiring passes it)");
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    f.win().resize(size);
+                    s->resize(size);
+                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(unavailable ? QStringLiteral("unavailable") : QStringLiteral("wrong"), QString::number(size.width()),
+                                                                              QString::number(size.height()), QLatin1String(textSize));
+                    const QRect card = panel->cardRect();
+                    QVERIFY2(QRect(QPoint(0, 0), panel->size()).contains(card) && card.height() <= size.height(), qPrintable(where + QStringLiteral(": card ") + QString::number(card.height())));
+                    QVERIFY2(card.contains(panel->primaryButton()) && card.contains(panel->cancelButton()) && !panel->primaryButton().intersects(panel->cancelButton()), qPrintable(where));
+                    QVERIFY2(panel->helpButton().isEmpty() || card.contains(panel->helpButton()), qPrintable(where));
+                    const theme::Metrics m = f.rt->host().theme.metrics(size);
+                    const text::LaidText laid = text::layoutText(said, text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), panel->messageRect().width());
+                    QVERIFY2(panel->messageRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole message is in its box")));
+                    QVERIFY2(card.contains(panel->messageRect()) && panel->messageRect().bottom() < panel->primaryButton().top(), qPrintable(where));
+                    if (!unavailable) {
+                        QVERIFY2(card.contains(panel->padRect()) && panel->padRect().top() > panel->messageRect().bottom() && panel->padRect().bottom() < panel->primaryButton().top(),
+                                 qPrintable(where));
+                        QVERIFY2(panel->padRect().height() >= static_cast<int>(m.px(PinEntryPanel::kPadFloor)), qPrintable(where));
+                    }
+                }
+            }
+        }
     }
 
     void overtakenAndBusyChecksHaveTheirOwnWords() {
