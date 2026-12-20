@@ -1,3 +1,5 @@
+> **Note:** this file was written for the old Electron application (kept on `main` and the tag `legacy-electron`). The files it names are not on this branch.
+
 # Mithnah — Full Design Brief for Claude Design
 
 > Copy-paste-ready brief. Hand the whole file (or the sections you want)
