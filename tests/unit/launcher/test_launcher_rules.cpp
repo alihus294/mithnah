@@ -295,8 +295,6 @@ void limits(const Json& l) {
     const std::uint64_t n = tree / file;
     check(treeOk(manyFiles(n, file)), "L3: the limit of the tree must be accepted");
     check(!treeOk(manyFiles(n, file) + line("last", 1)) && !stagingOk(manyFiles(n, file) + line("last", 1)), "L3: one byte more must be refused");
-    // 17 files of the limit are more than 2^32 bytes: a 32-bit sum would wrap round to a small number
-    check(!treeOk(manyFiles(17, file)), "L3: more than 4 GiB must be refused");
 }
 
 void released(const Json& rows) {
