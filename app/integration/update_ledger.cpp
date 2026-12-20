@@ -76,7 +76,7 @@ bool noticeRan(UpdateLedger& l, int minutes) {
     return true;
 }
 
-ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r) {
+ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r, const Version& installed) {
     using K = update::ApplyResult::Kind;
     // staging.malformed names no version ("unknown"): it is about the version the app had staged
     const QString version = r.version == QLatin1String("unknown") ? l.version : r.version;
@@ -84,7 +84,9 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r) {
         case K::Confirmed:
             clearCounts(l);
             return ResultAction::Updated;
-        case K::RolledBack:
+        case K::RolledBack: {
+            Version rolledBack;   // a file left over from an earlier failure never marks the version that runs as failed
+            if (parseVersion(r.version.toStdString(), &rolledBack) && compareVersions(installed, rolledBack) >= 0) return ResultAction::None;
             clearCounts(l);   // the launcher keeps it in bad-versions.txt; nothing of ours is about it any more
             // once per version: a last-result.txt that could not be deleted is read again at the next start. The notice takes the place of whatever
             // the ledger held, which the launcher has put back to what it was before the new version ran.
@@ -93,6 +95,7 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r) {
                 announce(l, UpdateNotice::RolledBack);
             }
             return ResultAction::RolledBack;
+        }
         case K::Rejected:
             if (r.count <= 0) return ResultAction::None;
             switchTo(l, version);

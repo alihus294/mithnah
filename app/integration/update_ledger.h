@@ -76,8 +76,8 @@ enum class ResultAction {
     NeedsAttention,  ///< one of the series reached 3: stop by itself, the settings panel says "needs attention"
 };
 
-/// Applies one last-result.txt to the ledger.
-ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result);
+/// Applies one last-result.txt to the ledger. `installed` runs now: that it, or an older version, was rolled back is old news and changes nothing.
+ResultAction applyResult(UpdateLedger& ledger, const update::ApplyResult& result, const Version& installed);
 /// `installed` runs now. `known`: there was a ledger; without one this is a first install, and nothing is announced. A newer version than the last
 /// is announced, also when the ledger is of 1.0.2 or older, which did not name its version; the same or an older one (an installer put it back)
 /// is not. It does not wait for the launcher's "confirmed", which is mostly written after the app has looked for it.

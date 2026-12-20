@@ -126,6 +126,10 @@ The shipped exe has none of their names: `int_acceptance_names` checks the built
   builds cut short (3), and packages that failed their signed manifest (3). Any of them at its limit stops that version and the panel shows
   `Failed` with `update.needs_attention`. "Check now" (or a USB package the operator confirms) clears the counts. A base mismatch asks for the
   full package of the same version. `last-result.txt` is deleted only after the ledger was saved.
+- The ledger also holds what is said about the last update (D8, ruling 569): `lastVersion` (the version that last ran here), `failedVersion` (rolled
+  back here, until that one or a newer one runs; the settings name it instead of "up to date") and one `notice` (`updated` or `rolled-back`) with
+  `noticeMinutes`, 24 hours of running time, saved every hour. `UpdateController::notice()` gives it, only once it is saved. A first install
+  announces nothing and writes nothing. These keys change words only: nothing is staged, armed or refused by them.
 - Arming happens at most once per night (noon to noon), saved before the marker is written. `update.auto` off: only "install now" arms,
   still at a quiet moment.
 - Weekly restart: after 7 days of uptime, exit 76 at the same quiet window, sharing the once-per-night slot.

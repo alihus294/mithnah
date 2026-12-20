@@ -167,7 +167,7 @@ void UpdateController::start() {
     bool trialOver = false;   // the launcher has confirmed this very version
     const auto result = update::readApplyResult(d_.updateDir);
     if (result) {
-        action = applyResult(ledger_, *result);
+        action = applyResult(ledger_, *result, d_.installed);
         trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only

@@ -1821,6 +1821,30 @@ private slots:
         QVERIFY(s.c->status().failedVersion.isEmpty());
         QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
     }
+    /// A last-result.txt left over from an earlier failure, while that version or a newer one runs: nothing is said and nothing changes but the file,
+    /// which goes. On afeac02: the running version is named as failed here, and the wall would announce a rollback.
+    void anOldRollbackSaysNothingAboutTheRunningVersion_data() {
+        QTest::addColumn<int>("patch");
+        QTest::newRow("that version runs") << 0;
+        QTest::newRow("a newer one runs") << 1;
+    }
+    void anOldRollbackSaysNothingAboutTheRunningVersion() {
+        QFETCH(int, patch);
+        QTemporaryDir root;
+        Start s(root);
+        s.installed = Version{2, 0, patch};
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("2.0.%1").arg(patch);
+        before.version = QStringLiteral("3.0.0");
+        before.badDownloads = 1;
+        ledgerOnDisk(root, before);
+        s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+        s.make().start();
+        QVERIFY(s.c->status().failedVersion.isEmpty());
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        QVERIFY(s.c->ledger() == before);
+        QVERIFY(!QFile::exists(s.updateDir() + QStringLiteral("/last-result.txt")));
+    }
     /// The launcher's file could not be deleted and is read at every start: the notice does not start its day again.
     /// Before the change: no notice. With the version not compared: red at the second start.
     void aRollbackReadTwiceIsAnnouncedOnce() {
