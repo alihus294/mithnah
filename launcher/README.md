@@ -194,6 +194,20 @@ Other names: single-instance mutex `Local\MithnahLauncher` (a second launcher ex
 manual-reset event `Local\MithnahLauncher.Stop` - set it, the launcher sets the app's quit event, waits up to 5 s, then terminates
 the app and exits 0. The installer should then wait for `launcher.exe` to end.
 
+## 4b. The log: one table of event names (`launcher/client/events.h`)
+
+Every line of `update\launcher.log` is `<local time> event=<name> key=value ...`. The names are listed **once**, in `launcher/client/events.h`
+(`MITHNAH_LAUNCHER_EVENTS`); the launcher writes them through that table, and nothing else in `launcher/` may spell `event=`. Each name is `Normal`
+(a clean run writes it) or `Fault` (something went wrong or was refused: a rehearsal or a soak that sees one has found a problem, even if a later
+attempt succeeded). A released name never changes or goes away: the log of an old launcher is read by a newer rehearsal.
+
+The producer-side test `tests/unit/launcher/test_launcher_events.cpp` (ctest `test_launcher_events`) drives the real supervisor and update applier over the
+in-memory file system until **every** name of the table has been written, and compares what they wrote with the files in `tests/fixtures/launcher/`
+(byte for byte, CR LF and time stamp included; `index.txt` lists the stories). Those files are what the consumers' tests read
+(`tools/ci/launcher_events.py` gives them the table and the files; `tools/ci/test/test_rehearsal*.py`, `tests/acceptance/test_launcher_log_consumers.py`),
+so a consumer is never tested against a log line somebody typed. After a deliberate change of a line:
+`test_launcher_events --write tests/fixtures/launcher` and commit the files.
+
 ## 5. Data-folder snapshot (config rollback)
 
 Data folder = `MITHNAH_DATA_DIR` as passed to the app: `%APPDATA%\Mithnah` unless `--launcher-data-dir=` says otherwise.

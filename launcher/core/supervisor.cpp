@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "launcher/client/events.h"
+
 namespace mithnah::launcher {
 
 Supervisor::Supervisor(UpdateApplier& applier, Host& host, Ui& ui, SupervisorConfig config, std::function<void(const std::string&)> log)
@@ -37,7 +39,7 @@ int Supervisor::run() {
         Result<LaunchMode> mode = applier_.prepareLaunch();
         if (!mode) {
             // An update step is blocked (e.g. a rename by an open handle, a full disk); the journal says where to resume.
-            log("event=prepare.failed code=" + mode.error().code + " detail=" + mode.error().message);
+            log(eventLine(event::PrepareFailed) + " code=" + mode.error().code + " detail=" + mode.error().message);
             if (config_.noRestart) return 3;
             if (applier_.mustStartOldTree()) {
                 if (darkSince < 0) darkSince = prepareStart;
@@ -47,7 +49,7 @@ int Supervisor::run() {
                 }
                 oldInPlace = true;
                 tree = AppTree::OldInPlace;
-                log("event=prepare.gave_up action=start_old_in_place");
+                log(eventLine(event::PrepareGaveUp) + " action=start_old_in_place");
                 applier_.giveOldTreeItsData();
             } else {
                 std::int64_t wait = ++prepareFailures < config_.prepareTries ? backoffFor(prepareFailures - 1) : -1;
@@ -63,7 +65,7 @@ int Supervisor::run() {
                 prepareFailures = config_.prepareTries;
                 // Still blocked: the wall must not stay dark. app/ is complete whenever it exists (startApp() fails if it does not),
                 // so start it as it is; a later start resumes the step.
-                log("event=prepare.gave_up action=start_current");
+                log(eventLine(event::PrepareGaveUp) + " action=start_current");
             }
         } else {
             prepareFailures = 0;
@@ -75,7 +77,7 @@ int Supervisor::run() {
         applyWasFruitless = applyAsked && !trial;
         applyAsked = false;
         if (Status s = host_.startApp(tree); !s) {
-            log("event=app.start_failed trial=" + std::string(trial ? "1" : "0") + " code=" + s.error().code);
+            log(eventLine(event::AppStartFailed) + " trial=" + std::string(trial ? "1" : "0") + " code=" + s.error().code);
             if (trial) {
                 if (!rollBack("trial.crash", &darkSince)) return 0;
                 continue;
@@ -84,18 +86,18 @@ int Supervisor::run() {
             if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
             continue;
         }
-        log("event=app.started trial=" + std::string(trial ? "1" : "0"));
+        log(eventLine(event::AppStarted) + " trial=" + std::string(trial ? "1" : "0"));
         const RunResult r = watch(trial);
         switch (r.end) {
         case RunEnd::Quit:
-            log("event=app.quit");
+            log(eventLine(event::AppQuit));
             return config_.noRestart ? r.exitCode : 0;
         case RunEnd::Stop:
-            log("event=stop");
+            log(eventLine(event::Stop));
             return 0;
         case RunEnd::ApplyUpdate:
         case RunEnd::Restart:
-            log(std::string("event=app.") + (r.end == RunEnd::ApplyUpdate ? "apply_update" : "restart"));
+            log(eventLine(r.end == RunEnd::ApplyUpdate ? event::AppApplyUpdate : event::AppRestart));
             if (config_.noRestart) return r.exitCode;
             applyAsked = r.end == RunEnd::ApplyUpdate;
             if (applyAsked && (prepareFailures >= config_.prepareTries || applyWasFruitless)) {
@@ -110,7 +112,7 @@ int Supervisor::run() {
         case RunEnd::Crash:
             break;
         }
-        log("event=app.failed reason=" + r.reason + " code=" + std::to_string(r.exitCode) + " ran_ms=" + std::to_string(r.ranMs) +
+        log(eventLine(event::AppFailed) + " reason=" + r.reason + " code=" + std::to_string(r.exitCode) + " ran_ms=" + std::to_string(r.ranMs) +
             " trial=" + (trial ? "1" : "0"));
         if (r.reason.compare(0, 6, "trial.") == 0) {
             // The new version failed its trial: back to the previous one at once (no backoff, it is a different program).
@@ -122,7 +124,7 @@ int Supervisor::run() {
         if (config_.noRestart) return r.exitCode;
         if (r.ranMs >= config_.stableMs) failures = 0;
         const std::int64_t delay = backoffFor(failures++);
-        log("event=backoff ms=" + std::to_string(delay) + " failures=" + std::to_string(failures));
+        log(eventLine(event::Backoff) + " ms=" + std::to_string(delay) + " failures=" + std::to_string(failures));
         if (!host_.sleepUntil(host_.nowMs() + delay)) return 0;
     }
 }
@@ -133,7 +135,7 @@ bool Supervisor::rollBack(const std::string& reason, std::int64_t* darkSince) {
     host_.releaseTree();  // the app may have failed to start with the read-ahead still running: our own handles must not block the rename
     Status s = applier_.rollback(reason);
     if (s) return true;
-    log("event=rollback.failed code=" + s.error().code + " detail=" + s.error().message);
+    log(eventLine(event::RollbackFailed) + " code=" + s.error().code + " detail=" + s.error().message);
     if (config_.noRestart || !applier_.mustStartOldTree()) return true;  // prepareLaunch() resumes it, with its own retries
     *darkSince = start;
     return host_.sleepUntil(host_.nowMs() + config_.oldTreeRetryMs);
@@ -159,7 +161,7 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
     std::int64_t confirmAt = -1;  // the confirmation could not be recorded: try again then
     auto confirm = [&] {
         Status s = applier_.confirm();
-        log(s ? std::string("event=trial.confirmed") : "event=confirm.failed code=" + s.error().code);
+        log(s ? eventLine(event::TrialConfirmed) : eventLine(event::ConfirmFailed) + " code=" + s.error().code);
         confirmAt = s ? -1 : host_.nowMs() + config_.confirmRetryMs;
     };
     auto failed = [&](const std::string& why) {
@@ -231,7 +233,7 @@ Supervisor::RunResult Supervisor::watch(bool trial) {
                 // We overslept the deadline by far: the machine was suspended or starved, so the app had no chance to beat or to get
                 // healthy. Give it fresh windows instead of killing it. EVERY deadline that passed must move, or the next wait returns
                 // at once and this branch repeats without end. Counted, so a starved PC cannot keep a hung or broken version forever.
-                log("event=oversleep late_ms=" + std::to_string(now - until));
+                log(eventLine(event::Oversleep) + " late_ms=" + std::to_string(now - until));
                 lastBeat = graceFrom = now;
                 if (beatOver) ++silentOversleeps;
                 if (trialOver) {

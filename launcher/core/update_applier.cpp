@@ -4,6 +4,8 @@
 #include <set>
 #include <utility>
 
+#include "launcher/client/events.h"
+
 namespace mithnah::launcher {
 
 namespace {
@@ -27,7 +29,7 @@ std::string UpdateApplier::parentOf(const std::string& path) const {
 
 Status UpdateApplier::writeJournal(const Journal& j) {
     if (Status s = fs_.makeDirectories(updateDir()); !s) return s;
-    log(std::string("event=journal phase=") + phaseName(j.phase) + " version=" + j.version + " attempts=" + std::to_string(j.attempts));
+    log(eventLine(event::Journal) + " phase=" + phaseName(j.phase) + " version=" + j.version + " attempts=" + std::to_string(j.attempts));
     return fs_.writeFileAtomic(journalPath(), serializeJournal(j));
 }
 
@@ -43,7 +45,7 @@ Result<std::string> UpdateApplier::treeVersion(const std::string& dir) {
     Result<std::string> text = fs_.readFile(dir + "/" + kTreeFile);
     if (!text) {
         if (!fs_.exists(dir + "/" + kTreeFile)) return std::string(kUnknown);
-        log("event=tree.unreadable dir=" + dir + " detail=" + text.error().message);
+        log(eventLine(event::TreeUnreadable) + " dir=" + dir + " detail=" + text.error().message);
         return text.error();
     }
     Result<TreeManifest> m = parseManifest(text.value(), ManifestKind::Tree);
@@ -88,7 +90,7 @@ Status UpdateApplier::takeSnapshot(const std::string& version) {
     for (const std::string& p : {snapshotRestored(), snapshotConfirmed()}) {
         if (!fs_.exists(p)) continue;
         if (Status s = fs_.removeTree(p); !s) {
-            log("event=cleanup.failed path=" + p);
+            log(eventLine(event::CleanupFailed) + " path=" + p);
             if (snapshotIsOf(p, version)) return s;
         }
     }
@@ -117,7 +119,7 @@ void UpdateApplier::cleanLeftovers() {
     for (const std::string& p : {snapshot(), snapshotTmp(), snapshotReturned(), snapshotRestored(), appFailed(), appNew(), snapshotConfirmed()}) {
         if (p == snapshotRestored() && failureUnlisted_) continue;
         if (!fs_.exists(p) || (p == snapshotConfirmed() && (fs_.exists(snapshot()) || fs_.exists(snapshotReturned())))) continue;
-        if (Status s = fs_.removeTree(p); !s) log("event=cleanup.failed path=" + p);
+        if (Status s = fs_.removeTree(p); !s) log(eventLine(event::CleanupFailed) + " path=" + p);
     }
 }
 
@@ -133,19 +135,19 @@ bool UpdateApplier::armedFor(const std::string& version, std::string* marker) {
         else why = armedRefusal(armed.value(), version, clock_());
         if (armed) *marker = markerId(armed.value());
     }
-    log("event=update.staged version=" + version + " armed=" + (why.empty() ? "1" : "0 reason=" + why));
+    log(eventLine(event::UpdateStaged) + " version=" + version + " armed=" + (why.empty() ? "1" : "0 reason=" + why));
     return why.empty();
 }
 
 // Best effort: a marker that cannot be deleted expires by itself.
 void UpdateApplier::disarm() {
     if (fs_.exists(armedPath()))
-        if (Status s = fs_.removeTree(armedPath()); !s) log("event=cleanup.failed path=" + armedPath());
+        if (Status s = fs_.removeTree(armedPath()); !s) log(eventLine(event::CleanupFailed) + " path=" + armedPath());
 }
 
 // Not now: the update stays staged, nothing is counted against it, and the app arms it again at its next quiet moment.
 LaunchMode UpdateApplier::postpone(const std::string& version, const std::string& why) {
-    log("event=update.postponed version=" + version + " reason=" + why);
+    log(eventLine(event::UpdatePostponed) + " version=" + version + " reason=" + why);
     disarm();
     return LaunchMode::Normal;
 }
@@ -155,7 +157,7 @@ bool UpdateApplier::roomToBuild(const TreeManifest& m) {
     std::uint64_t need = 0;
     for (const ManifestEntry& e : m.files) need += 2 * e.size;
     Result<std::uint64_t> have = fs_.freeBytes(root_);
-    log("event=update.space need=" + std::to_string(need) + " free=" + (have ? std::to_string(have.value()) : "unknown"));
+    log(eventLine(event::UpdateSpace) + " need=" + std::to_string(need) + " free=" + (have ? std::to_string(have.value()) : "unknown"));
     return have && have.value() >= need;
 }
 
@@ -173,7 +175,7 @@ Result<std::vector<std::string>> UpdateApplier::readBadVersions() {
     Result<std::string> text = fs_.readFile(badVersionsPath());
     if (text) return parseBadVersions(text.value());
     if (!fs_.exists(badVersionsPath())) return std::vector<std::string>();
-    log("event=bad_versions.unreadable detail=" + text.error().message);
+    log(eventLine(event::BadVersionsUnreadable) + " detail=" + text.error().message);
     return text.error();
 }
 
@@ -231,7 +233,7 @@ void UpdateApplier::listFailureOnRecord() {
     const Result<std::string> version = fs_.readFile(snapshotRestored() + "/" + kTrialFile);
     if (!version || !isValidVersion(version.value())) return;
     failureUnlisted_ = !markBad(version.value());
-    if (failureUnlisted_) log("event=bad_versions.failed version=" + version.value());
+    if (failureUnlisted_) log(eventLine(event::BadVersionsFailed) + " version=" + version.value());
 }
 
 // The journal of that trial, as far as the folders can tell. At least one start was made: the swap ends with it.
@@ -258,7 +260,7 @@ bool UpdateApplier::oldTreeIsComplete() {
         const Status whole = m ? verifyTree(appOld(), m.value()) : Status(m.error());
         const bool damaged = !listed || (!whole && (whole.error().code == kErrHashMismatch || whole.error().code == kErrMalformed));
         oldTreeChecked_ = damaged ? OldTree::Damaged : OldTree::Complete;
-        log(std::string("event=old_tree.checked complete=") + (damaged ? "0" : "1"));
+        log(eventLine(event::OldTreeChecked) + " complete=" + (damaged ? "0" : "1"));
     }
     return oldTreeChecked_ == OldTree::Complete;
 }
@@ -308,7 +310,7 @@ bool UpdateApplier::alreadyConfirmed(const std::string& version) {
 
 // `goes`: how many failed goes at this version it stands for, for the app's back-off; 0 = a refusal that says nothing about the next try.
 Result<LaunchMode> UpdateApplier::reject(const std::string& version, const std::string& reason, int goes, const std::string& result) {
-    log("event=update.rejected version=" + version + " result=" + result + " reason=" + reason);
+    log(eventLine(event::UpdateRejected) + " version=" + version + " result=" + result + " reason=" + reason);
     cleanLeftovers();  // first: on a full disk this frees the room last-result.txt needs
     disarm();
     if (Status s = fs_.removeTree(staging()); !s) return s.error();
@@ -316,7 +318,7 @@ Result<LaunchMode> UpdateApplier::reject(const std::string& version, const std::
     if (goes > 0) {
         const Result<LastResult> before = lastDiscard();
         notice.count = goes + (before && before.value().version == version ? before.value().count : 0);
-        if (Status s = fs_.writeFileAtomic(discardsPath(), serializeLastResult(notice)); !s) log("event=discards.failed code=" + s.error().code);
+        if (Status s = fs_.writeFileAtomic(discardsPath(), serializeLastResult(notice)); !s) log(eventLine(event::DiscardsFailed) + " code=" + s.error().code);
     }
     if (Status s = fs_.writeFileAtomic(lastResultPath(), serializeLastResult(notice)); !s) return s.error();
     if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
@@ -335,7 +337,7 @@ void UpdateApplier::endDiscards(const std::string& next) {
     if (!fs_.exists(discardsPath())) return;
     const Result<LastResult> last = lastDiscard();
     if (last && last.value().version == next) return;
-    if (Status s = fs_.removeTree(discardsPath()); !s) log("event=cleanup.failed path=" + discardsPath());
+    if (Status s = fs_.removeTree(discardsPath()); !s) log(eventLine(event::CleanupFailed) + " path=" + discardsPath());
 }
 
 // The installed files are not the ones the delta was made for: this package cannot be used here, but the version is fine. The app takes the
@@ -349,7 +351,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         if (!text) return text.error();
         Result<Journal> j = parseJournal(text.value());
         if (!j) {
-            log("event=journal.unreadable action=repair");
+            log(eventLine(event::JournalUnreadable) + " action=repair");
             listFailureOnRecord();
             if (fs_.exists(app())) {
                 const Result<std::string> current = treeVersion(app());
@@ -362,7 +364,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
             const Result<bool> foreign = foreignJournal(j.value());
             if (!foreign) return foreign.error();  // nothing is touched before it is known whose journal this is
             if (foreign.value()) {
-                log(std::string("event=journal.foreign phase=") + phaseName(phase) + " version=" + j.value().version);
+                log(eventLine(event::JournalForeign) + " phase=" + phaseName(phase) + " version=" + j.value().version);
                 listFailureOnRecord();
                 return repairWithoutJournal();
             }
@@ -400,7 +402,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
         return runBuild(j);
     }
     if (fs_.exists(staging()))  // a staging folder without its descriptor is not an update: drop it
-        if (Status s = fs_.removeTree(staging()); !s) log("event=cleanup.failed path=" + staging());
+        if (Status s = fs_.removeTree(staging()); !s) log(eventLine(event::CleanupFailed) + " path=" + staging());
     disarm();
     return LaunchMode::Normal;
 }
@@ -410,7 +412,7 @@ Result<LaunchMode> UpdateApplier::prepareLaunch() {
 Result<LaunchMode> UpdateApplier::resumeWithoutJournal(const Result<std::string>& current) {
     if (!current) return current.error();
     const Journal j = journalFromFolders(current.value());
-    log(std::string("event=journal.lost action=resume phase=") + phaseName(j.phase) + " version=" + j.version);
+    log(eventLine(event::JournalLost) + " action=resume phase=" + phaseName(j.phase) + " version=" + j.version);
     if (j.phase == Phase::Trial) return runTrialStart(j);
     if (Status s = writeJournal(j); !s) return s.error();
     if (Status s = runRollback(j); !s) return s.error();
@@ -491,7 +493,7 @@ Status UpdateApplier::buildNewTree(const TreeManifest& m) {
 // The attempt ended with an ordinary error. Saying so in the journal is what tells it from a power cut at the next start of the launcher.
 // Best effort: unsaid, it passes for a cut then, which is not counted against the version but ends in the app's back-off just the same.
 Error UpdateApplier::buildFailed(Journal j, const Error& error) {
-    log("event=build.failed version=" + j.version + " attempts=" + std::to_string(j.attempts) + " detail=" + error.message);
+    log(eventLine(event::BuildFailed) + " version=" + j.version + " attempts=" + std::to_string(j.attempts) + " detail=" + error.message);
     (void)fs_.removeTree(appNew());  // first: on a full disk this frees the room the journal needs
     j.reason = kErrBuildIo;
     (void)writeJournal(j);
@@ -506,7 +508,7 @@ LaunchMode UpdateApplier::buildWasCut(Journal j) {
     j.attempts = std::max(0, j.attempts - 1);
     j.reason = kBuildInterrupted;
     const std::string notice = serializeLastResult({"postponed", j.version, kBuildInterrupted, j.interrupted});
-    if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log("event=last_result.failed code=" + s.error().code);
+    if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log(eventLine(event::LastResultFailed) + " code=" + s.error().code);
     (void)writeJournal(j);
     return postpone(j.version, kBuildInterrupted);
 }
@@ -613,7 +615,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
             if (j.attempts >= kMaxSwapAttempts) return reject(j.version, kErrBuildIo, 1);
             if (stagedVersion() != j.version) {
                 // The app withdrew the update or staged another one meanwhile: app.new/ is obsolete, start over with what is there.
-                log("event=swap.obsolete version=" + j.version);
+                log(eventLine(event::SwapObsolete) + " version=" + j.version);
                 if (Status s = fs_.removeTree(journalPath()); !s) return s.error();
                 cleanLeftovers();
                 Journal fresh;
@@ -634,7 +636,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
         }
         if (!valid) {
             // app.new/ did not survive (torn by a cut after it was verified): one failed attempt, build again.
-            log("event=swap.app_new_invalid action=rebuild");
+            log(eventLine(event::SwapAppNewInvalid) + " action=rebuild");
             if (Status s = fs_.removeTree(appNew()); !s) return s.error();
             j.phase = Phase::Build;
             j.attempts = 1;
@@ -648,7 +650,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
             if (Status s = fs_.rename(app(), appOld()); !s) return s.error();
         }
         if (Status s = fs_.rename(appNew(), app()); !s) {
-            log("event=swap.rename_failed action=undo");
+            log(eventLine(event::SwapRenameFailed) + " action=undo");
             if (!fs_.exists(app()) && fs_.exists(appOld())) (void)fs_.rename(appOld(), app());
             return s.error();
         }
@@ -659,7 +661,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
         const Result<std::string> current = treeVersion(app());
         if (!current) return current.error();
         if (current.value() != j.version && current.value() != kUnknown) {
-            log("event=journal.foreign phase=swap version=" + j.version + " app=" + current.value());
+            log(eventLine(event::JournalForeign) + " phase=swap version=" + j.version + " app=" + current.value());
             return repairWithoutJournal();
         }
     }
@@ -674,7 +676,7 @@ Result<LaunchMode> UpdateApplier::runSwap(Journal j, bool appNewJustVerified) {
 // the renames, which the journal still describes, and the old version runs from app/ as usual. If a rename fails, mustStartOldTree().
 void UpdateApplier::undoSwap() {
     if (!fs_.exists(appOld()) || !fs_.exists(app())) return;
-    log("event=swap.undone");
+    log(eventLine(event::SwapUndone));
     if (fs_.rename(app(), appNew())) (void)fs_.rename(appOld(), app());
 }
 
@@ -695,7 +697,7 @@ Result<LaunchMode> UpdateApplier::runTrialStart(Journal j) {
     disarm();  // used up
     // The swap is done, so staging/ is used up. Dropped here, while the app is not running: once it runs, staging/ belongs to it.
     if (fs_.exists(staging()))
-        if (Status s = fs_.removeTree(staging()); !s) log("event=cleanup.failed path=" + staging());
+        if (Status s = fs_.removeTree(staging()); !s) log(eventLine(event::CleanupFailed) + " path=" + staging());
     return LaunchMode::Trial;
 }
 
@@ -726,7 +728,7 @@ void UpdateApplier::giveOldTreeItsData() {
     if (version.empty()) version = kUnknown;  // never "": that is what failedVersion_ says when nothing failed
     if (dataBackFor_ == version) return;
     if (Status s = swappedOnly ? Status::success() : copySnapshotBack(); !s) {
-        log("event=restore.failed code=" + s.error().code);
+        log(eventLine(event::RestoreFailed) + " code=" + s.error().code);
         return;
     }
     dataBackFor_ = version;
@@ -748,12 +750,12 @@ Status UpdateApplier::confirm() {
     if (!j || j.value().phase != Phase::Trial) return Status::failure(kErrJournal, "confirm outside a trial");
     const std::string version = j.value().version;
     if (confirmedVersion_ != version) {  // else: called again because the journal could not be deleted
-        log("event=update.confirmed version=" + version);
+        log(eventLine(event::UpdateConfirmed) + " version=" + version);
         // last-result.txt is only a notice. If it cannot be written even at the second try (full disk) the confirmation goes on: a healthy
         // version must not be tried again, and in the end rolled back, over a notice.
         const std::string notice = serializeLastResult({"confirmed", version, "-"});
         if (!fs_.writeFileAtomic(lastResultPath(), notice))
-            if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log("event=last_result.failed code=" + s.error().code);
+            if (Status s = fs_.writeFileAtomic(lastResultPath(), notice); !s) log(eventLine(event::LastResultFailed) + " code=" + s.error().code);
     }
     return closeConfirmed(j.value());
 }
@@ -793,7 +795,7 @@ Status UpdateApplier::closeConfirmed(Journal trial) {
 // keeps the next update waiting.
 Result<LaunchMode> UpdateApplier::finishConfirm(const Journal& trial) {
     if (Status s = closeConfirmed(trial); !s) {
-        log("event=confirm.unfinished version=" + trial.version + " code=" + s.error().code);
+        log(eventLine(event::ConfirmUnfinished) + " version=" + trial.version + " code=" + s.error().code);
         disarm();
         return LaunchMode::Normal;
     }
@@ -858,7 +860,7 @@ Status UpdateApplier::putOldTreeBack() {
 // the caller then starts the old version from app.old/ (mustStartOldTree()), and it must find its own data, not what the failed version
 // made of it. So the data comes first, and nothing is renamed before it is back.
 Status UpdateApplier::runRollback(Journal j) {
-    log("event=update.rollback version=" + j.version + " reason=" + j.reason);
+    log(eventLine(event::UpdateRollback) + " version=" + j.version + " reason=" + j.reason);
     if (!fs_.exists(appOld())) {
         const Result<std::string> current = treeVersion(app());
         if (!fs_.exists(app()) || (current && current.value() == j.version)) j.reason = kErrNoRollbackSource;
