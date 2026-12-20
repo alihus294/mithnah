@@ -224,6 +224,13 @@ class Consistency(unittest.TestCase):
             with self.subTest(value=val):
                 self.assertTrue(C.judge(dump(mutated(runner=r)), SHA, RUN, ATT))
 
+    def test_control_median_over_the_line_with_a_line_that_agrees(self):
+        # the file is consistent with itself: only the comparison of the median with the noisy line can refuse it
+        for val in (1001, 5000):
+            r = dict(SAMPLE['runner'], control_cold_median_ms=val)
+            with self.subTest(value=val):
+                self.refused(mutated(runner=r, line=SAMPLE['line'].replace('median 90 ms', 'median %d ms' % val)), 'over the line')
+
     def test_a_noisy_line_other_than_ruling_72s(self):
         r = dict(SAMPLE['runner'], noisy_line_ms=99999, control_cold_median_ms=3000)
         line = SAMPLE['line'].replace('median 90 ms', 'median 3000 ms').replace('line 1000 ms', 'line 99999 ms')
