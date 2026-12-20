@@ -600,39 +600,46 @@ private slots:
 
     /// UX-D1: the error under the coordinate boxes is title AND hint, at the three window sizes and the three text sizes: whole (its box is as tall as its lines),
     /// under the boxes, above the buttons and inside the window. What gives way is the explaining line of the card above the boxes, never the error.
-    void theGeoErrorAndItsHintFitAtEveryWindowAndTextSize() {
+    /// One row per text size and window: QtTest stops a function after 300 s, and 27 fixtures (each loads the city file) passed that under ASan (run 50608475670).
+    void theGeoErrorAndItsHintFitAtEveryWindowAndTextSize_data() {
+        QTest::addColumn<QString>("textSize");
+        QTest::addColumn<QSize>("size");
         for (const char* textSize : {"normal", "large", "x-large"}) {
             for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
-                struct Paste {
-                    const char* code;
-                    const char* text;
-                };
-                for (const Paste& pasted : {Paste{"geo.short_link", "https://maps.app.goo.gl/AbCdEf123"}, Paste{"geo.short_plus_code", "9H7Q+V3"},
-                                            Paste{"geo.out_of_range", "XHQF9H7Q+V3"}}) {
-                    const char* code = pasted.code;
-                    OnboardingFixture f;
-                    f.startAll();
-                    f.win().resize(size);
-                    f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
-                    LocationOverlay* o = f.firstRun();
-                    o->setGeometry(QRect(QPoint(0, 0), size));
-                    o->showCoords();
-                    const QString paste = QString::fromLatin1(pasted.text);
-                    o->latEdit()->setText(paste);
-                    o->submitCoords();
-                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(QLatin1String(code), QString::number(size.width()), QString::number(size.height()), QLatin1String(textSize));
-                    QVERIFY2(o->stage() == Stage::Coords && !o->error().isEmpty(), qPrintable(where + QStringLiteral(": ") + o->error()));
-                    const errors::ErrorInfo info = errors::describe(std::string(code));
-                    QVERIFY2(o->error().contains(info.title) && o->error().contains(info.hint), qPrintable(where + QStringLiteral(": ") + o->error()));
-                    const QRect msg = o->messageRect();
-                    QVERIFY2(o->rect().contains(msg), qPrintable(where));
-                    QVERIFY2(msg.top() > o->coordFieldRect(0).bottom() && msg.top() > o->coordFieldRect(1).bottom(), qPrintable(where + QStringLiteral(": under the boxes")));
-                    QVERIFY2(msg.bottom() < o->buttonRect(0).top() && msg.bottom() < o->buttonRect(1).top(), qPrintable(where + QStringLiteral(": above the buttons")));
-                    const theme::Metrics m = f.rt->host().theme.metrics(size);
-                    const text::LaidText laid = text::layoutText(o->error(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), msg.width());
-                    QVERIFY2(msg.height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is inside its box")));
-                }
+                const QString row = QStringLiteral("%1x%2 %3").arg(QString::number(size.width()), QString::number(size.height()), QLatin1String(textSize));
+                QTest::newRow(qPrintable(row)) << QString::fromLatin1(textSize) << size;
             }
+        }
+    }
+    void theGeoErrorAndItsHintFitAtEveryWindowAndTextSize() {
+        QFETCH(QString, textSize);
+        QFETCH(QSize, size);
+        struct Paste {
+            const char* code;
+            const char* text;
+        };
+        OnboardingFixture f;
+        f.startAll();
+        f.win().resize(size);
+        f.rt->host().theme.setTextSize(textSize);
+        LocationOverlay* o = f.firstRun();
+        o->setGeometry(QRect(QPoint(0, 0), size));
+        for (const Paste& pasted : {Paste{"geo.short_link", "https://maps.app.goo.gl/AbCdEf123"}, Paste{"geo.short_plus_code", "9H7Q+V3"},
+                                    Paste{"geo.out_of_range", "XHQF9H7Q+V3"}}) {
+            const QString where = QLatin1String(pasted.code);
+            o->showCoords();
+            o->latEdit()->setText(QString::fromLatin1(pasted.text));
+            o->submitCoords();
+            QVERIFY2(o->stage() == Stage::Coords && !o->error().isEmpty(), qPrintable(where + QStringLiteral(": ") + o->error()));
+            const errors::ErrorInfo info = errors::describe(std::string(pasted.code));
+            QVERIFY2(o->error().contains(info.title) && o->error().contains(info.hint), qPrintable(where + QStringLiteral(": ") + o->error()));
+            const QRect msg = o->messageRect();
+            QVERIFY2(o->rect().contains(msg), qPrintable(where));
+            QVERIFY2(msg.top() > o->coordFieldRect(0).bottom() && msg.top() > o->coordFieldRect(1).bottom(), qPrintable(where + QStringLiteral(": under the boxes")));
+            QVERIFY2(msg.bottom() < o->buttonRect(0).top() && msg.bottom() < o->buttonRect(1).top(), qPrintable(where + QStringLiteral(": above the buttons")));
+            const theme::Metrics m = f.rt->host().theme.metrics(size);
+            const text::LaidText laid = text::layoutText(o->error(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), msg.width());
+            QVERIFY2(msg.height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is inside its box")));
         }
     }
 

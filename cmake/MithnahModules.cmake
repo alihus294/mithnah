@@ -32,6 +32,11 @@ function(mithnah_add_unit_test name)
   if(NOT T_TIMEOUT)
     set(T_TIMEOUT 60)
   endif()
+  # ASan + UBSan runs 8 to 10 times slower and GitHub's runners differ by half again, so no limit is below 300 s there: the limit is for a
+  # test that hangs, not for a slow machine (test_wall_readable: 39, 54 and over 60 s in three jobs of 2026-12-20).
+  if(MITHNAH_SANITIZE AND T_TIMEOUT LESS 300)
+    set(T_TIMEOUT 300)
+  endif()
   add_executable(${name} ${T_SOURCES})
   target_link_libraries(${name} PRIVATE mithnah_core Qt5::Test ${T_LIBRARIES})
   target_compile_definitions(${name} PRIVATE
