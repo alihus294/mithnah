@@ -248,7 +248,7 @@
           ? 'تم فصل هذا الهاتف. اربطه من جديد عند الحاجة.'
           : (code === 4403
             ? 'أُلغي ربط هذا الهاتف من الشاشة. اربطه من جديد.'
-            : 'انتهت صلاحية الربط. اربط الهاتف من جديد.'));
+            : 'لم تعد الشاشة تعرف هذا الهاتف. اربط الهاتف من جديد.'));   // UX-C21: true after an eviction, a removal or a reset; a pairing never expires by time
       } else {
         // 4401 for another reason (rate limited, auth timeout): keep the token, no automatic retry
         manualStop = true;
@@ -435,7 +435,12 @@
     qrToken = null;
     setQrMode(false);
     $('pair-name').value = lsGet(LS_NAME) || C.defaultDeviceName();
-    if (message) pairStatus(message, true); else pairStatus('', false);
+    if (message) {
+      pairStatus(message, true);
+      // the message that sends the person here (removed, cut off) must not sit under the fold at a large font
+      var ps = $('pair-status');
+      if (ps.scrollIntoView) ps.scrollIntoView({ block: 'nearest' });
+    } else pairStatus('', false);
   }
 
   function onPairError(p) {

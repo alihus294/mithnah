@@ -267,3 +267,31 @@ for (const v of PHONE_VIEWS) {
     await expect(c).toContainText('لا توجد شبكة. شغّل الواي فاي وتأكّد أنه نفس واي فاي الشاشة');
   });
 }
+
+// UX-C21: a phone that was cut off to make room (4409) is offered «إعادة الاتصال»; if the wall removed the phone meanwhile, the tap answers auth_failed and the page goes to
+// pairing. That second screen must not contradict the first: it said «انتهت صلاحية الربط», which is not true (a pairing never expires by time, README 3.2) and made the person
+// think the phone had waited too long. It now says what is true after any removal, eviction or reset: the screen no longer knows this phone. At 360 px and at 130 % and 200 % font.
+for (const v of PHONE_VIEWS) {
+  test(`UX-C21: cut off, then removed on the wall: the pairing screen says the screen no longer knows the phone, not that the pairing expired (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const ctx = page.context();
+    const p2 = await ctx.newPage();
+    await p2.goto(wall.url);
+    await expect(p2.locator('#conn')).toHaveText('متصل');
+    const p3 = await ctx.newPage();
+    await p3.goto(wall.url);
+    await expect(p3.locator('#conn')).toHaveText('متصل');
+    await expect(page.locator('#btn-reconnect')).toBeVisible();      // the first screen: a button to reconnect
+    await p2.close(); await p3.close();                               // (the other pages share the phone's storage: their own removal would clear the token first)
+    await wall.revoke();                                              // the wall removes the phone before the tap
+    await page.click('#btn-reconnect');
+    await expect(page.locator('#screen-pair')).toBeVisible();
+    await expect(page.locator('#pair-status')).toContainText('لم تعد الشاشة تعرف هذا الهاتف');
+    await expect(page.locator('#pair-status')).toContainText('اربط الهاتف من جديد');
+    await expect(page.locator('#pair-status')).not.toContainText('انتهت صلاحية');
+    await expect(page.locator('#pair-status')).toBeInViewport({ ratio: 1 });
+    await expectNoSidewaysScroll(page);
+  });
+}

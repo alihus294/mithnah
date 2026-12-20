@@ -382,7 +382,7 @@ export class MockWall {
   _resume(c, m) {
     const h = sha256(m.payload.deviceToken);
     const dev = [...this.devices.values()].find((d) => d.tokenHash === h);
-    if (!dev) return this._refuse(c, m, 'auth_failed', 'انتهت صلاحية الربط. اربط الهاتف من جديد.');
+    if (!dev) return this._refuse(c, m, 'auth_failed', 'لم يُقبل الاقتران. افتح شاشة الاقتران في المسجد وأعد المحاولة.');
     // Test hook (UX-C8): `authTimeout = { retryAfterSec? }` answers auth.resume as a wall whose login window ran out: close 4401, and retryAfterSec only when given.
     if (this.authTimeout) return this._refuse(c, m, 'auth_required', 'انتهت مهلة الدخول', this.authTimeout.retryAfterSec ? { retryAfterSec: this.authTimeout.retryAfterSec } : {}, 4401, false);
     if (this.failAuthWithFull) return this._refuse(c, m, 'server_full', 'الشاشة ممتلئة بالاتصالات الآن', { retryAfterSec: 2 }, 4503, false);
