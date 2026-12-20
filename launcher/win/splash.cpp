@@ -1,5 +1,7 @@
 #include "launcher/win/splash.h"
 
+#include <new>
+
 #include "launcher/win/util.h"
 
 namespace mithnah::launcher::win {
@@ -64,12 +66,16 @@ void Splash::setText(SplashText text) {
     if (strip == strip_) return;
     strip_ = strip;
     stripRows_.clear();
-    std::vector<std::uint8_t> levels;
-    if (decodeStrip(*strip, &levels)) {
-        const std::size_t w = static_cast<std::size_t>(strip->width), row = (w + 3) / 4 * 4;
-        stripRows_.assign(row * static_cast<std::size_t>(strip->height), 0);
-        for (std::size_t y = 0; y < static_cast<std::size_t>(strip->height); ++y)
-            for (std::size_t x = 0; x < w; ++x) stripRows_[y * row + x] = levels[y * w + x];
+    try {
+        std::vector<std::uint8_t> levels;
+        if (decodeStrip(*strip, &levels)) {
+            const std::size_t w = static_cast<std::size_t>(strip->width), row = (w + 3) / 4 * 4;
+            stripRows_.assign(row * static_cast<std::size_t>(strip->height), 0);
+            for (std::size_t y = 0; y < static_cast<std::size_t>(strip->height); ++y)
+                for (std::size_t x = 0; x < w; ++x) stripRows_[y * row + x] = levels[y * w + x];
+        }
+    } catch (const std::bad_alloc&) {
+        stripRows_.clear();  // no words: never a reason for the launcher to end
     }
     if (!hwnd_) return;
     // Everything below the picture: the old text may be the larger one.

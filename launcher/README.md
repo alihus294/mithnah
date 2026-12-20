@@ -425,7 +425,8 @@ The splash picture is compiled into `launcher.exe` as a const byte array (`win/s
 
 The words are two more pictures (`win/splash_words.inc`), because the launcher has no text shaper and Arabic must never be drawn unshaped. The app's own
 text engine and font draw `splash/words.json` in the golden suite `tests/visual/splash`, 40 px high in the 16 levels of the picture's palette, and
-`make_splash.py` packs the two strip PNGs. From 1440 lines up (and 1920 columns) picture and words are drawn at twice the size. To change the words: edit
+`make_splash.py` packs the two strip PNGs. On screens from 1920x1440 up the words and the picture itself, on the first paint too, are drawn at twice the size (up to 1.0.2 the picture had one size
+everywhere). To change the words: edit
 `words.json`; run ci with `update_goldens=true` and commit the PNGs it makes; run `python3 -I launcher/splash/make_splash.py` and commit the `.inc`; then
 a normal ci run. `tools/ci/test/test_make_splash.py` fails when the `.inc` is older than the PNGs, the golden suite when the PNGs are older than the words.
 

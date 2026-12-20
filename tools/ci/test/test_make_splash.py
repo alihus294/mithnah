@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -63,6 +64,10 @@ class MakeSplash(unittest.TestCase):
             quiet(make, os.path.join(self.dir, name))
             with open(os.path.join(self.dir, name), encoding="utf-8") as f, open(os.path.join(REPO, "launcher", "win", name), encoding="utf-8") as g:
                 self.assertTrue(f.read() == g.read(), name + " is stale, run: python3 -I launcher/splash/make_splash.py")
+
+    def test_the_gap_is_the_launchers(self):
+        with open(os.path.join(REPO, "launcher", "core", "splash_words.cpp"), encoding="utf-8") as f:
+            self.assertEqual(re.findall(r"constexpr int kGap = (\d+);", f.read()), [str(m.GAP)], "GAP in make_splash.py (kill-hang reads the screen with it)")
 
     def test_reads_every_filter(self):
         path = os.path.join(self.dir, "x.png")

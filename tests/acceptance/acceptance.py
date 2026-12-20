@@ -768,6 +768,15 @@ def words_on_the_splash(screenshot, strips=make_splash.STRIPS):
     return "none" if all(pixel == make_splash.BG for row in below for pixel in row) else "other"
 
 
+def check_words(st, screenshot, strips=make_splash.STRIPS):
+    """The fourth wait is the first with the second text (ruling 831): pixel for pixel, nothing less passes. A person looks at the picture as well,
+    whatever this says (ruling 832)."""
+    shown = words_on_the_splash(screenshot, strips) if screenshot else "no screenshot"
+    st.check(shown == "retry", "wait 4: the words below the minaret are the second text (the screenshot shows: %s)" % shown)
+    if shown == "other":
+        st.note("wait 4: something is there, but not pixel for pixel one of the two texts: open splash-wait-4.png")
+
+
 def end_leftovers(ctx, managers_before):
     """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation stays behind for the next steps. -> what was ended."""
     left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(ctx.inst)]
@@ -834,13 +843,6 @@ def step_kill_hang(ctx, st):
     def picture_of_the_wait():
         taken.append(osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")))
 
-    def check_words():
-        """The fourth wait is the first with the second text (ruling 831). A person looks at the picture as well, whatever this says (ruling 832)."""
-        shown = words_on_the_splash(os.path.join(ctx.shots, "splash-wait-4.png")) if taken == [True] else "no screenshot"
-        st.check(shown in ("retry", "other"), "wait 4: the words below the minaret are the second text (splash-wait-4.png shows: %s)" % shown)
-        if shown == "other":
-            st.note("wait 4: something stands below the minaret, but not pixel for pixel the second text, nor the first: look at splash-wait-4.png")
-
     def way_out():
         """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
         osx.press_chord(0x5B)
@@ -889,7 +891,7 @@ def step_kill_hang(ctx, st):
         else:
             kill_healthy(3)
             kill_healthy(4, picture_of_the_wait)
-            check_words()
+            check_words(st, os.path.join(ctx.shots, "splash-wait-4.png") if taken == [True] else None)
             kill_healthy(5, way_out)
             st.check(poll(lambda: proc.poll() is not None and not splash_up(), 10, 0.25), "launcher.exe ended by the technician: the splash is gone")
             over = backoff_of(log(), 5, time.time())

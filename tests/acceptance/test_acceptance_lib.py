@@ -1078,11 +1078,37 @@ class WordsOnTheSplash(unittest.TestCase):
                     chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes(c for p in row for c in p) for row in rows))) + chunk(b"IEND", b""))
         return path
 
-    def shown(self, draw):
+    def screen(self, draw, bg=(0x0E, 0x3B, 0x2E)):
         """A 640x400 screen whose picture ends at line 350, with `draw` {(x, y): colour}."""
+        return self.png("screen.png", [[draw.get((x, y), bg) for x in range(640)] for y in range(400)])
+
+    def shown(self, draw):
         import acceptance
-        bg = acceptance.make_splash.BG
-        return acceptance.words_on_the_splash(self.png("screen.png", [[draw.get((x, y), bg) for x in range(640)] for y in range(400)]), self.dir)
+        return acceptance.words_on_the_splash(self.screen(draw), self.dir)
+
+    def test_only_the_whole_second_text_passes(self):
+        import acceptance
+        from lib import report
+        gold, dim, bg = (0xD9, 0xB4, 0x4A), (136, 132, 63), (0x0E, 0x3B, 0x2E)
+        self.png("splash-strip-wait.png", [[gold, dim]])
+        self.png("splash-strip-retry.png", [[dim, bg, gold, gold], [gold, gold, bg, dim]])
+        first = {(318, 360): dim, (320, 360): gold, (321, 360): gold}
+        retry = {**first, (318, 361): gold, (319, 361): gold, (321, 361): dim}
+        taskbar = {(x, 399): (1, 2, 3) for x in range(640)}
+
+        def verdict(screenshot):
+            st = report.Step("kill-hang", "")
+            with contextlib.redirect_stdout(io.StringIO()):
+                acceptance.check_words(st, screenshot, self.dir)
+            return st.status, [n for n in st.notes if "splash-wait-4.png" in n] != []
+        self.assertEqual(verdict(self.screen(retry)), ("pass", False))
+        self.assertEqual(verdict(self.screen({**retry, **taskbar})), ("pass", False))
+        self.assertEqual(verdict(self.screen(taskbar)), ("fail", True), "no words, something else at the bottom")
+        self.assertEqual(verdict(self.screen(first)), ("fail", True), "half of the text")
+        self.assertEqual(verdict(self.screen({}, bg=(200, 200, 200))), ("fail", True), "another picture on the whole screen")
+        self.assertEqual(verdict(self.screen({(319, 360): gold, (320, 360): dim, **taskbar})), ("fail", False), "the first text")
+        self.assertEqual(verdict(self.screen({})), ("fail", False), "no words")
+        self.assertEqual(verdict(None), ("fail", False), "no screenshot")
 
     def test_which_text(self):
         gold, dim, bg = (0xD9, 0xB4, 0x4A), (136, 132, 63), (0x0E, 0x3B, 0x2E)

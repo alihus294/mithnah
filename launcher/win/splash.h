@@ -19,8 +19,8 @@ public:
     bool create(HINSTANCE instance);
     void show();
     void hide();
-    /// The words below the picture. None until the first call: the first paint is the picture alone, as fast as it can be. A text that cannot be read leaves
-    /// the picture alone. Only repaints: the window never moves, never comes forward.
+    /// The words below the picture. None until the first call: the first paint is the picture alone, as fast as it can be. A text that cannot be read, or no
+    /// memory for it, leaves the picture alone. Only repaints: the window never moves, never comes forward.
     void setText(SplashText text);
     /// Splash timing hook (README section 9): after the first paint, append the phases to this file. `mainEntryMs`: when wWinMain began.
     void setTimingFile(const std::wstring& path, std::int64_t mainEntryMs) {
