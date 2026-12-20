@@ -1,4 +1,10 @@
-import { test, expect, pairedPage, requireMock, tab } from '../harness/fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect, pairedPage, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+
+// remote/protocol/vectors.json: the sentence for an unset wall time, shared with the page's unit test and the wall's panel.
+const MSG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'remote', 'protocol', 'vectors.json'), 'utf8'));
 
 test('home shows the next prayer, countdown, Hijri date, today list, events and mosque name', async ({ page, wall }) => {
   requireMock(test);
@@ -79,3 +85,27 @@ test('out-of-order pushes: each topic keeps its own rev (README section 2)', asy
   await tab(page, 'set');
   await expect(page.locator('#ann-text')).toHaveValue('إعلان أول');
 });
+
+// Ruling 624: when the wall does not know the time it sends the prayer status `unavailable` (with the clock warning `clock_behind`) instead of times. The page then
+// says in one sentence that the wall's time must be set first and where, keeps no stale time (list, next prayer, countdown), and sends no one to the location, which would
+// be untrue. The sentence is the shared vector's. At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  test(`prayer times unavailable because the wall's time is not set: the sentence says to set it first, and no time stays on the page (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await expect(page.locator('#prayer-list .p').first()).toBeVisible();                   // times first
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'clock_behind' });
+    await expect(page.locator('#prayer-list')).toHaveText(MSG.prayerUnavailable.unset);
+    await expect(page.locator('#prayer-list .p')).toHaveCount(0);                          // no stale row
+    await expect(page.locator('#prayer-list')).not.toContainText('الموقع');
+    await expect(page.locator('#next-name')).toHaveText('—');
+    await expect(page.locator('#next-time')).toHaveText('—');
+    expect(await page.locator('#next-countdown').textContent()).not.toMatch(/[٠-٩0-9]/);
+    await expectNoSidewaysScroll(page);
+    // another cause (no prayer data): the old sentence, which sends to the location
+    wall.mock.setDashboard({ prayerStatus: 'unavailable', clockWarning: 'none' });
+    await expect(page.locator('#prayer-list')).toContainText('تأكد من الموقع');
+    await expect(page.locator('#prayer-list')).not.toContainText('غير مضبوط');
+  });
+}

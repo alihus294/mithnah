@@ -150,6 +150,20 @@
   }
 
   /**
+   * What the home tab says in place of the prayer list when the wall sends `prayer.status: "unavailable"` (ruling 624). Two causes look the same on the wire status:
+   * the wall's time is not known (Unset: the server then also warns `clock_behind`), which a person can fix from here, and no prayer data (a location or a data fault),
+   * which the old text already sends to the location. The first says plainly that the wall's time must be set first and where; no time is left on the page.
+   * remote/protocol/vectors.json `prayerUnavailable` pins the rows.
+   */
+  var PRAYER_UNAVAILABLE = 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.';
+  var PRAYER_UNSET = 'أوقات الصلاة غير متاحة لأن وقت جهاز الشاشة غير مضبوط. اضبطه من الإعدادات، «ضبط الوقت»، ويوافق القائم على الشاشة.';
+  /** '' while there are times; else the sentence for the cause. */
+  function prayerNotice(prayer, clockWarning) {
+    if (!prayer || prayer.status !== 'unavailable') return '';
+    return clockWarning === 'clock_behind' ? PRAYER_UNSET : PRAYER_UNAVAILABLE;
+  }
+
+  /**
    * A point the wall can keep: (0, 0) is never a mosque (core/config validLatLng), so the schema refuses a phone that proposes it
    * (ruling 442, X2). Range checks stay with the caller.
    */
@@ -646,6 +660,9 @@
     wordCount: wordCount,
     errorReadingMs: errorReadingMs,
     supportLine: supportLine,
+    PRAYER_UNAVAILABLE: PRAYER_UNAVAILABLE,
+    PRAYER_UNSET: PRAYER_UNSET,
+    prayerNotice: prayerNotice,
     isSupportLine: isSupportLine,
     supportContactText: supportContactText,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,

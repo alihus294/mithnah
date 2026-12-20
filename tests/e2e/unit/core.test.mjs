@@ -205,6 +205,18 @@ test('coordinates: the page proposes every point of the shared vectors except (0
   for (const v of section.vectors) assert.equal(C.isProposablePoint(v.lat, v.lng), v.reply === 'ack', v.name);
 });
 
+// Ruling 624: what the home tab says when the prayer times are unavailable, by the shared rows.
+test('prayer unavailable: the page gives each pair of fields the notice remote/protocol/vectors.json names', () => {
+  const s = VECTORS.prayerUnavailable;
+  assert.equal(C.PRAYER_UNSET, s.unset);
+  for (const r of s.rows) {
+    const got = C.prayerNotice({ status: r.status }, r.clockWarning);
+    const want = r.notice === 'unset' ? s.unset : r.notice === 'generic' ? C.PRAYER_UNAVAILABLE : '';
+    assert.equal(got, want, r.name);
+  }
+  assert.equal(C.prayerNotice(undefined, 'clock_behind'), '');
+});
+
 // UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.
 test('error reading time: the page follows the wall\'s rule, by remote/protocol/vectors.json', () => {
   const s = VECTORS.errorToast;

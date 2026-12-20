@@ -129,6 +129,22 @@ class ErrorToast(unittest.TestCase):
         self.assertTrue(any(r["ms"] == s["minMs"] for r in s["rows"]) and any(r["ms"] == s["maxMs"] for r in s["rows"]))
 
 
+class PrayerUnavailable(unittest.TestCase):
+    """Ruling 624: the sentence the home tab shows when the wall's time is not known; the page and the wall's panel read the same rows."""
+
+    def test_rows_and_sentence(self):
+        s = load()["prayerUnavailable"]
+        for r in s["rows"]:
+            self.assertIn(r["status"], ("ok", "unavailable"), r["name"])
+            self.assertIn(r["clockWarning"], ("none", "tz_mismatch", "clock_behind"), r["name"])   # the schema's enum
+            self.assertEqual(r["notice"], "unset" if (r["status"], r["clockWarning"]) == ("unavailable", "clock_behind") else ("none" if r["status"] == "ok" else "generic"), r["name"])
+        self.assertFalse(re.search(r"[0-9\u0660-\u0669]", s["unset"]), "no digits in the sentence")
+        with open(os.path.join(ROOT, "remote", "web", "index.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("<h2>ضبط الوقت</h2>", page)          # the card the sentence sends the person to
+        self.assertIn("ضبط الوقت", s["unset"])
+
+
 class SchemaAnnotation(unittest.TestCase):
     """Ruling 558, P1: the announcement bound is annotated in the schema ($comment, enforced by nothing) and the annotation names real vector rows."""
 

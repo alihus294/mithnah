@@ -585,7 +585,7 @@
         list.appendChild(row);
       }
     } else {
-      list.appendChild(mk('div', 'muted', 'مواقيت الصلاة غير متاحة الآن. تأكد من الموقع في الإعدادات.'));
+      list.appendChild(mk('div', 'muted', C.prayerNotice(pr, d.clockWarning) || C.PRAYER_UNAVAILABLE));
     }
 
     var up = $('upcoming-list');
