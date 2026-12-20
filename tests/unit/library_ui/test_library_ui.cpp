@@ -1146,6 +1146,32 @@ private slots:
         QVERIFY(f.rt->session().flush().ok());
         QVERIFY(!storedPlace().point.has_value());
     }
+    /// Ruling 822: a slideshow command of a paired phone is somebody being there, as a key at the wall is: the three minutes end, and the deck is still open after them. A phone
+    /// that only connects, or asks for status, is not (it changes no slideshow state), and the three minutes run on.
+    void aSlideshowCommandFromAPhoneEndsTheThreeMinutesAndAPhoneThatOnlyConnectsDoesNot() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        // a phone that connects, pairs or asks for the state changes no slideshow state: nothing reaches AppState but reads
+        f.clock.advanceMs(slideshow::kResumedGiveBackMs - 1000);
+        QVERIFY(r->pending());
+        // the phone pages the deck (AppState is what the phone's command ends in)
+        QVERIFY(st().slideshowNext().applied());
+        QVERIFY(!r->pending());
+        f.clock.advanceMs(10 * slideshow::kResumedGiveBackMs);
+        QVERIFY(!r->giveBackIfDue());
+        QVERIFY(st().slideshow().active());
+    }
+    /// The same for the blank layer, and a phone that only reads leaves the wait alone.
+    void aBlankFromAPhoneEndsTheThreeMinutes() {
+        restartWithADeckOpen(60 * 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(st().slideshow().active(), 5000);
+        slideshow::ResumedDeck* r = g_slides.resumed;
+        QVERIFY(r && r->pending());
+        QVERIFY(st().slideshowBlank(true).applied());
+        QVERIFY(!r->pending());
+    }
     /// The wall's own line is what the room must see first: with a time warning at the start the deck does not come back at all, and the place stays.
     void aResumedDeckNeverOpensWhenTheWallHasATimeWarning() {
         common::Result<time::Zone> zone = time::loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Baghdad"));

@@ -81,11 +81,30 @@ SlideshowWiring wireSlideshow(shell::FeatureHost& host) {
     // A deck that came back by itself after a restart gives the wall back after kResumedGiveBackMs without a key or a click (UX-B4, ruling 819).
     auto* resumedDeck = new ResumedDeck(host.clock, [&host] { host.state.slideshowClose(); }, window);
     w.resumed = resumedDeck;
-    // From the first key or click (the deck's own filter), or when the deck is closed or another one opens, it is an ordinary deck.
-    QObject::connect(&host.state, &appstate::AppState::changed, resumedDeck, [&host, resumedDeck](int topic, qint64) {
+    // From the first key or click (the deck's own filter), or when the deck is closed or another one opens, it is an ordinary deck. So is a slideshow command
+    // of a paired phone (ruling 822): the reopen is one change of state, and any later change of the page or of the blank layer is somebody at the controls (a key
+    // at the wall settles it first). A phone that only connects or asks for status changes no slideshow state and so changes nothing here.
+    struct Baseline {
+        bool have = false;
+        int page = 0;
+        bool blanked = false;
+    };
+    auto baseline = std::make_shared<Baseline>();
+    QObject::connect(resumedDeck, &ResumedDeck::changed, resumedDeck, [baseline, resumedDeck] {
+        if (resumedDeck->pending()) *baseline = Baseline();   // a new wait: the next state of the reopened deck is the one to compare with
+    });
+    QObject::connect(&host.state, &appstate::AppState::changed, resumedDeck, [&host, resumedDeck, baseline](int topic, qint64) {
         if (topic != static_cast<int>(appstate::Topic::Slideshow) || !resumedDeck->pending()) return;
         const slideshow::SlideshowSnapshot& s = host.state.slideshow().snapshot();
-        if (!s.active || s.deck.id != resumedDeck->deckId()) resumedDeck->settle();
+        if (!s.active || s.deck.id != resumedDeck->deckId()) {
+            resumedDeck->settle();
+            return;
+        }
+        if (!baseline->have) {
+            *baseline = {true, s.page, s.blanked};
+            return;
+        }
+        if (s.page != baseline->page || s.blanked != baseline->blanked) resumedDeck->settle();
     });
 
     host.overlays().registerFactory(QString::fromLatin1(shell::ids::kSlideshow), [&host, settings, resumedDeck](QWidget* parent) -> shell::Overlay* {
