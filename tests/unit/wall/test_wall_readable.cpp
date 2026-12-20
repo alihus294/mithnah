@@ -12,6 +12,7 @@
 #include "theme/theme_controller.h"
 #include "wall/wall_layout.h"
 #include "wall/wall_painter.h"
+#include "wall/wall_strings.h"
 #include "wall/wall_model.h"
 #include "wall_test_support.h"
 
@@ -36,6 +37,22 @@ int drawnPx(const QSize& size, double scale, const WallState& state, bool banner
     painter.paint(&p, state, layout, theme.palette(), scale, frame);
     p.end();
     return painter.lastPx(role);
+}
+
+/// The warning lines a paint drew, in order: what the row says, not only that something is there.
+QStringList drawnWarnings(const QSize& size, double scale, const WallState& state, bool banner, bool logo) {
+    theme::ThemeController theme;
+    const WallLayout layout = computeLayout(layoutInputFor(state, size, scale, banner, logo));
+    WallPainter painter;
+    QImage img(size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::black);
+    QPainter p(&img);
+    BannerFrame frame;
+    frame.visible = banner;
+    frame.text = QStringLiteral("اجتماع بعد صلاة المغرب");
+    painter.paint(&p, state, layout, theme.palette(), scale, frame);
+    p.end();
+    return painter.warningTexts();
 }
 
 /// The wall painted twice on ONE layout (the one the state's own notice row makes): `state` as it is, and the same state after `strip` changed it. The two
@@ -88,6 +105,20 @@ int pixelsOfColour(const QImage& img, const QRect& row, const QColor& c, int tol
         for (int x = row.left(); x <= row.right(); ++x) {
             const QRgb p = img.pixel(x, y);
             if (std::abs(qRed(p) - c.red()) <= tol && std::abs(qGreen(p) - c.green()) <= tol && std::abs(qBlue(p) - c.blue()) <= tol) ++n;
+        }
+    return n;
+}
+
+/// Pixels of `row` in `with` that are clearly the colour `c` and not what `without` (the same layout, nothing in the row) has in that place: the ink of text in that
+/// colour. Antialiasing edges count for neither (an exact match of every pixel would flake with the rasteriser).
+int inkNearerTo(const QImage& with, const QImage& without, const QRect& row, const QColor& c) {
+    const auto dist = [](QRgb a, int r, int g, int b) { return std::abs(qRed(a) - r) + std::abs(qGreen(a) - g) + std::abs(qBlue(a) - b); };
+    int n = 0;
+    for (int y = row.top(); y <= row.bottom(); ++y)
+        for (int x = row.left(); x <= row.right(); ++x) {
+            const QRgb p = with.pixel(x, y), bg = without.pixel(x, y);
+            const int toInk = dist(p, c.red(), c.green(), c.blue()), toBackground = dist(p, qRed(bg), qGreen(bg), qBlue(bg));
+            if (toBackground > 96 && toInk * 2 < toBackground) ++n;   // far from the background and at least twice as near the ink
         }
     return n;
 }
@@ -209,6 +240,10 @@ private slots:
         const int px = drawnPx(size, scale, s, banner, logo, TextRole::Warning);
         QVERIFY2(px >= kMinPx, qPrintable(QStringLiteral("the note alone: %1 px (-1 = not drawn)").arg(px)));
         // the sentence: the other note is another picture in the same row, on the same layout
+        const QString mine = s.updateNote == UpdateNote::Updated ? strings::updateDone() : strings::updateRolledBack();
+        const QString notMine = s.updateNote == UpdateNote::Updated ? strings::updateRolledBack() : strings::updateDone();
+        QVERIFY(!mine.isEmpty() && mine != notMine);
+        QCOMPARE(drawnWarnings(size, scale, s, banner, logo), QStringList{mine});   // swapped sentences are red here
         const UpdateNote other = (s.updateNote == UpdateNote::Updated) ? UpdateNote::RolledBack : UpdateNote::Updated;
         const NoteImages both = paintNote(size, scale, s, banner, logo, [other](WallState& st) { st.updateNote = other; });
         QVERIFY2(differingIn(both.with, both.without, both.row) > 0, "Updated and RolledBack are not drawn alike");
@@ -216,7 +251,7 @@ private slots:
         theme::ThemeController theme;
         const NoteImages i = paintNote(size, scale, s, banner, logo, [](WallState& st) { st.updateNote = UpdateNote::None; });
         QVERIFY(theme.palette().textSecondary.rgb() != theme.palette().dangerText.rgb());
-        QVERIFY2(pixelsOfColour(i.with, i.row, theme.palette().textSecondary) > 0, "the calm colour is in the note's row");
+        QVERIFY2(inkNearerTo(i.with, i.without, i.row, theme.palette().textSecondary) >= 20, "the calm colour is in the note's row");
         QCOMPARE(pixelsOfColour(i.with, i.row, theme.palette().dangerText), 0);
         QCOMPARE(pixelsOfColour(i.with, i.row, theme.palette().danger), 0);
     }

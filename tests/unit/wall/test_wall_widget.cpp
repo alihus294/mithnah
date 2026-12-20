@@ -245,7 +245,7 @@ private slots:
                 // the same layout with and without the note: the pictures differ in the row, and only there
                 QRect where;
                 QVERIFY2(differingPixels(with, shadow.withoutNote(), &where, kStrongDiff) > 0, qPrintable(why + QStringLiteral(": the row is empty")));
-                QVERIFY2(row.contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));
+                QVERIFY2(row.adjusted(-1, -1, 1, 1).contains(where), qPrintable(why + QStringLiteral(": something outside the row differs")));   // 1 px for the antialiasing edge
                 int peak = 0;
                 QVERIFY2(differingPixels(with, shadow.full(), &where, kStrongDiff, &peak) == 0, qPrintable(why + QStringLiteral(" differs from a plain paint")));
                 shown[k++] = with;

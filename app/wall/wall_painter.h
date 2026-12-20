@@ -49,6 +49,10 @@ public:
     /// The pixel size the last paint used for a role, the smallest when a role has two lines (-1: not drawn). Recorded for the location line and the warnings only: a test
     /// proves they stay readable (at least 20 px at 1280x720).
     int lastPx(TextRole role) const { return lastPx_.value(static_cast<int>(role), -1); }
+    /// The warning lines the last paint drew, in the order it drew them (the masthead's notice row first, then the default-location row, then the time warning), and the
+    /// last of them. Recorded for the warnings only: a test proves the row says the sentence it should, not another one, and in its place.
+    QStringList warningTexts() const { return warningTexts_; }
+    QString lastText(TextRole role) const { return role == TextRole::Warning && !warningTexts_.isEmpty() ? warningTexts_.last() : QString(); }
 
 private:
     struct Run;
@@ -82,6 +86,7 @@ private:
     QString backgroundKey_;
     QHash<QString, int> fitCache_;
     QHash<int, int> lastPx_;
+    QStringList warningTexts_;
     bool reportOverflow_ = false;
     QStringList overflows_;
     QString textKeyScale_;

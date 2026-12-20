@@ -205,6 +205,7 @@ void WallPainter::warningLine(QPainter* p, const QRectF& box, const QString& tex
     const double avail = box.width() - iconW - gap - (triangle ? 2 * box.height() * 0.5 : 0);
     const int px = fitPx(text, TextRole::Warning, avail, box.height(), 1.0);
     recordPx(TextRole::Warning, px);
+    warningTexts_ << text;
     const Run r = shape(text, TextRole::Warning, px, textColor);
     const double total = iconW + gap + r.w;
     const double left = box.center().x() - total / 2;
@@ -545,6 +546,7 @@ void WallPainter::paintBanner(QPainter* p, const WallLayout& L, const theme::Pal
 void WallPainter::paint(QPainter* p, const WallState& state, const WallLayout& layout, const theme::Palette& pal, double textScale, const BannerFrame& banner) {
     unit_ = layout.unit;
     lastPx_.clear();
+    warningTexts_.clear();
     scale_ = std::max(kLowestTextScale, layout.textScale);   // the effective scale of the layout (never more than `textScale`)
     const QString scaleKey = QStringLiteral("%1|%2").arg(unit_).arg(scale_);
     if (scaleKey != textKeyScale_) {
