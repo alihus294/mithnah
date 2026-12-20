@@ -1,4 +1,4 @@
-# Rulings 316–799 (after 1.0.0's first release run; phase 8)
+# Rulings 316–806 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1891,6 +1891,30 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
      - `PinHelpNoName`: «ليس في الفلاش مجلد بهذا الاسم. تأكّد من الاسم، وأن المجلد ليس داخل مجلد آخر، ثم أخرجه وركّبه بعد خمس ثوانٍ.» Its opening is shortened so that the line is no longer than today's.
      - `PinHelpFound`: «الفلاش جاهز. أخرجه وركّبه بعد خمس ثوانٍ ليظهر السؤال.»
      - Subject to the glossary lint; the fit test holds each on one line at x-large 720p, and if the second does not fit it comes back, not wrapped. The guide's sentences take the same five seconds. Making the question appear without taking the stick out, once the card has seen the folder, is a 1.0.4 item.
+
+### 2026-12-20 — The reconciliation of 1.0.3 (ruling 541): what holds, in what order, who builds
+
+800. **Read: `RECON-103.md` whole. Checked myself on `l103-last`:** the launcher and `tools/update` are byte for byte 1.0.2's; nothing under `app/` reads the update controller's `noticeChanged`; no workflow names `timedate`; the page's banner says «اضغط لاقتراح وقت هذا الجوال» and its tap only opens the tab. The report is right on all four.
+     - **My share of the miss:** ruling 719's merge order listed the branches that existed and so left out what ruling 533 had assigned and nobody had started (the launcher items, lane W, plan B's wall row); and ruling 718 said ci "opens that dialog already", which nobody had checked. The same fault as ruling 537, one release later; ruling 541's step is what found it.
+801. **What holds 1.0.3. "At least these": the list is not final until ruling 806's pass is done.**
+     - **UX-D1,** with ruling 535's settings toasts.
+     - **UX-D8:** the wall's row for the notice after an update or a rollback (plan B's B4, rulings 569 and 570).
+     - **The exit codes with the event table (ruling 448), then the package rules (rulings 446 and 447).** Ruling 532 made them part of the gate, ruling 451 says why (what is not in 1.0.3's installer never reaches a wall that updates by itself), and nothing but time speaks for moving them. No date was given. They hold, so ruling 536's sentence stays as written and becomes true, and the handover page still names 1.0.3 as the first release advised for a mosque. If either of the two is ever proposed for 1.0.4, that is a question to the owner, not a ruling.
+     - **The ci step for `control.exe timedate.cpl` above the wall,** as the proof of UX-D5 (rulings 379 and 533).
+     - **UX-C16,** not as a Minor that rides: ruling 697's sentence, written by 1.0.3, promises what the tap does not do, and a sentence 1.0.3 made untrue does not ship (rulings 726, 787). The tap opens the settings tab with the time card in view and its button focused, and the banner reads «وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».» The tap does not send a proposal by itself.
+802. **What does not hold, each with its line in the table now.**
+     - **UX-D6:** its remainder is jump detection, moved to 1.0.4 by rulings 377 and 601; that is "named by a ruling" in ruling 592's sense. The row says built in part, the rest 1.0.4, `RESIDUAL-RISKS` as it stands.
+     - **UX-D9 part two:** to 1.0.4, formally, by ruling 646. Its fit test stays on `l103-d9b` and runs when a runner is free; it is no part of the gate. The `RESIDUAL-RISKS` line of ruling 646 stays.
+     - **UX-B7 with UX-D25 (the splash's words):** Minor rows, but they travel only by the installer, so they are built in 1.0.3, last in the launcher lane. If they are the only thing not accepted when everything in ruling 801 is green, they do not move by themselves: it comes to me once, because ruling 536's "splash words" and the handover page change with it.
+     - **UX-D11, D14, D15, D22, UX-B4, UX-B6:** ruling 532's rule, they ride if green and move with a table line if not. D11 is first among them, since D1 now shows the "reinstall" hint on surfaces that used to hide it.
+803. **Lanes, three builders at most (ruling 533). All of it branches after `l103-p3m` and `l103-last` have landed; nothing here holds those two.**
+     - **Lane W, one branch (`l103-d1` goes on as it):** builder (sonnet/high) continued, reviewer (sonnet/high). Order: D1, D11, D14, D15, D22, UX-B4. D1's builder has the contact-line rules by number: 535's split (what the operator can fix alone stays title-only, listed by the builder and agreed by the reviewer), 651, 753 with 761 and 779. Every changed picture to me, once, after D1 and again at the lane's end.
+     - **The launcher lane, one branch per item, each on top of the last:** the exit codes with the event table (builder, sonnet/high; the critical-reviewer's verdict; rulings 448 and 450), then strictly after it the package rules (critical-builder, opus/medium; critical-reviewer; the plan of ruling 446 is approved and needs no new one), then the splash. Each merges only on START GATES: MEASURED, PASS, and the acceptance job is where the new launcher is proven (ruling 451).
+     - **The third builder (sonnet/high; reviewer sonnet/high), one branch:** D8's wall row with plan B's test 15 (20 px at 720p in the crowded case), every PNG to me; then UX-B6 on the same row as a separate commit that can be dropped without touching D8. After it, on their own small branch: C16 (the page, with its browser test) and the `timedate` step (workflow only; if the runner cannot show which window is in front, it comes back with what it can prove).
+     - **One writer per file stands (rulings 571 and 635):** before D8's builder starts, the coordinator reads the exit-codes plan's file list; if `integration.cpp` or `update_controller` is in it, D8's one connect is placed by whoever holds that file, and the row itself is built meanwhile.
+804. **Plans to me before any code, each short:** the splash's words (the sentences, how Arabic is drawn into a picture at build time, what the screen says during the 300 seconds; drafted by the critical-builder while the exit codes are built); UX-B6's sentence and which row wins when two are due; UX-D22's key and how it sits with ruling 701's key rules. Everything else here is specified by its ruling, plan or table row.
+805. **Order of landing:** lane W's D1 and D8's row as soon as each is green, in either order; the exit codes; the package rules; C16 with the ci step; the splash; the riders as they come. Then ruling 719's last step: one full run on `rebuild` and the nightly rehearsal, and the gate list is read with ruling 806's result beside it.
+806. **The reconciliation is finished before the gate is read.** A runner (haiku/medium) lists what the report left: the 65 or so unchecked "1.0.3" mentions after ruling 532, each with its closing commit or "none"; a reviewer (sonnet/high) checks every "none" and a tenth of the rest; and the guide, the card, the handover page, the release notes and `FINAL-TABLE` are read against the screens as ruling 536 asks. The table's status column is brought up to date in the same pass. Anything new that is a Major or touches the launcher comes to me; the rest follows ruling 532's rule.
 
 ---
 
