@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairedPage, chooseCity, confirmTap, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -783,5 +783,29 @@ for (const v of PHONE_VIEWS) {
     }, { sel: item, x: geo.x, y: geo.y });
     expect(after.bottom).toBeLessThanOrEqual(after.navTop + 0.5);
     expect(after.same).toBe(true);
+  });
+}
+
+// N2 for a button and the city list: arming a button while a city result is armed keeps the button's sentence in the note, and arming a city result keeps the city's.
+for (const v of PHONE_VIEWS) {
+  test(`N2: the armed note keeps the newest sentence between a button and a city result (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await searchCity(page, 'القطيف');
+    await pauseClock(page);
+    const note = page.locator('#arm-note');
+    const item = page.locator('#city-list .item').first();
+    await item.scrollIntoViewIfNeeded(); await item.click();
+    const citySentence = await item.locator('.item__ask').textContent();
+    await expect(note).toHaveText(citySentence);
+    const b = page.locator('#ann-clear');
+    await b.scrollIntoViewIfNeeded(); await b.click();                    // arms the button; the same tap disarms the city result
+    await expect(item).not.toHaveClass(/armed/);
+    await expect(note).toHaveText('اضغط مرة أخرى للمسح');                 // the button's sentence, not wiped by the city's disarm
+    await item.scrollIntoViewIfNeeded(); await item.click();              // arms the city result; the tap disarms the button
+    await expect(b).not.toHaveClass(/armed/);
+    await expect(note).toHaveText(citySentence);                          // the city's sentence, not wiped by the button's disarm
   });
 }

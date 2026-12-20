@@ -166,6 +166,13 @@ export async function waitOutTwoTapGap(page) {
   await page.waitForTimeout(gap + 150);
 }
 
+/** The page's clock, paused: from here time moves only by page.clock.fastForward, so the specs about the one-second guard and the ten-second window cannot be moved by a slow runner (N5).
+ *  Taps that must pass the one-second guard then fast-forward past it instead of waiting (a real wait would not move this clock). */
+export async function pauseClock(page) {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+}
+
 /** First tap arms, the gap passes, the second tap acts. */
 export async function confirmTap(page, selector) {
   await page.click(selector);

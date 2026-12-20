@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, confirmTap, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, pauseClock, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -401,5 +401,37 @@ for (const v of PHONE_VIEWS) {
     await expect(page.locator('#ann-clear')).toHaveClass(/armed/);
     await expectAboveTheBarAndUnderTheFinger(page, '#ann-clear', geo);
     await expectNoSidewaysScroll(page);
+  });
+}
+
+// N2 of the page review: the note for a screen reader is shared, and a disarm used to clear it whoever held it: arming B while A is armed (A disarms on that very tap), or A's timer, wiped
+// B's sentence. Now it is cleared only while it is still the button's own. Two two-tap buttons, and one button with the city result. On the paused fake clock (N5).
+for (const v of PHONE_VIEWS) {
+  test(`N2: the armed note keeps the newest sentence when another button disarms (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await pauseClock(page);
+    const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);
+    const note = page.locator('#arm-note');
+    const a = page.locator('#ann-clear'), b = page.locator('#btn-forget');
+    await a.scrollIntoViewIfNeeded(); await a.click();
+    await expect(note).toHaveText('اضغط مرة أخرى للمسح');
+    await b.scrollIntoViewIfNeeded(); await b.click();                    // arms B; the same tap disarms A
+    await expect(a).not.toHaveClass(/armed/);
+    await expect(b).toHaveClass(/armed/);
+    await expect(note).toHaveText('اضغط مرة أخرى للفصل');                 // B's sentence stays
+    await page.clock.fastForward(ms + 100);                               // B's own timer ends it: now the note goes
+    await expect(b).not.toHaveClass(/armed/);
+    await expect(note).toHaveText('');
+    // A's timer firing while B is armed does not touch B's note: A armed first, B armed 2 s later, A's time ends first
+    await a.scrollIntoViewIfNeeded(); await a.click();
+    await page.clock.fastForward(2000);
+    await b.scrollIntoViewIfNeeded(); await b.click();
+    await expect(note).toHaveText('اضغط مرة أخرى للفصل');
+    await page.clock.fastForward(ms - 1500);                               // past A's end (A was disarmed by B's tap anyway), B still armed
+    await expect(note).toHaveText('اضغط مرة أخرى للفصل');
+    await expect(b).toHaveClass(/armed/);
   });
 }

@@ -174,7 +174,15 @@
   }
 
   // What the armed state says, for a screen reader: the label changing in place is not announced, a status element is (F4 of the page review). One element for every two-tap button.
-  function announceArmed(text) { var n = $('arm-note'); if (n) n.textContent = text || ''; }
+  // The note is shared by every two-tap button and the city result, so it has an owner: a disarm clears it only while it still holds its own sentence (N2): arming B while A is armed, or A's
+  // timer, must not wipe B's sentence for a screen reader.
+  var armNoteOwner = null;
+  function announceArmed(text, owner) {
+    var n = $('arm-note');
+    if (!n) return;
+    if (text) { n.textContent = text; armNoteOwner = owner; }
+    else if (armNoteOwner === owner) { n.textContent = ''; armNoteOwner = null; }
+  }
   // After arming, the armed sentence must be in view: at a large font it can sit under the fold of the tab (F4).
   function showArmed(el) { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
 
@@ -187,7 +195,7 @@
     var armedAt = 0;
     function disarm() {
       if (timer) { clearTimeout(timer); timer = null; }
-      if (el.classList.contains('armed')) announceArmed('');
+      if (el.classList.contains('armed')) announceArmed('', el);
       el.classList.remove('armed');
       el.textContent = label;
     }
@@ -199,7 +207,7 @@
       el.classList.add('armed');
       el.textContent = armedLabel;
       armedAt = Date.now();
-      announceArmed(armedLabel);
+      announceArmed(armedLabel, el);
       showArmed(el);
       timer = setTimeout(disarm, C.TWO_TAP_MS);
     });
@@ -1082,7 +1090,7 @@
   function disarmCity() {
     if (armedCityTimer) { clearTimeout(armedCityTimer); armedCityTimer = null; }
     if (armedCity) {
-      announceArmed('');
+      announceArmed('', 'city');
       armedCity.classList.remove('armed');
       var q = armedCity.querySelector('.item__ask');
       if (q) armedCity.removeChild(q);
@@ -1103,7 +1111,7 @@
       var ask = 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent + (s && s.textContent ? '، ' + s.textContent : '');
       b.appendChild(mk('div', 'item__ask', ask));
       armedCityAt = Date.now();
-      announceArmed(ask);
+      announceArmed(ask, 'city');
       showArmed(b);
       armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
