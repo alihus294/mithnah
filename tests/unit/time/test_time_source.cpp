@@ -526,6 +526,32 @@ private slots:
         }
     }
 
+    // «نعم» that cannot be saved confirms nothing: the question is still up, and so is the phone's proposal, or the quiet time after a declined one.
+    void aYesThatIsNotSavedLeavesTheProposalAsItWas() {
+        for (const bool declined : {false, true}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);
+            MemoryTimeStore store;
+            QVERIFY(store.setLastSeen(at(2027, 6, 1, 0, 0)).ok());   // in doubt
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            const common::UtcMs phone = at(2027, 3, 1, 13, 0);
+            const TimeProposal p = ts.proposeFromPhone(phone);
+            if (declined) ts.discardProposal();
+            store.failWrites = true;
+            QVERIFY(!ts.acknowledgeClock().ok());
+            store.failWrites = false;
+            QVERIFY(ts.read().question == TimeQuestion::Confirm);
+            QCOMPARE(ts.hasPendingProposal(), !declined);
+            if (declined) {
+                QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::Suppressed));
+                QVERIFY(ts.acknowledgeClock().ok());
+                QCOMPARE(int(ts.proposeFromPhone(phone).outcome), int(ProposalOutcome::NeedsConfirmation));   // a saved one ends it
+            } else {
+                QVERIFY(ts.confirmProposal(p.id).ok());
+                QCOMPARE(ts.read().utc.ms, phone.ms);
+            }
+        }
+    }
+
     void ackOnlyConfirmKeepsCorrectionAndClearsDoubt() {
         common::FakeClock clock(at(2027, 3, 5, 12, 0), 10800);
         MemoryTimeStore store;

@@ -94,8 +94,9 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     lastTracked_ = LastTracked{r.utc, r.osOffsetSeconds, diff};
     SavedTime s = store_.saved();
     if (absurd(s) || s.oldForm() || !zonesTracked(s)) return;
-    const bool changed = s.zoneDiffMs && *s.zoneDiffMs != diff;
-    if (s.zoneDiffMs && !changed && !s.fromLastRun) return;
+    const bool first = !s.zoneDiffMs;
+    const bool changed = !first && *s.zoneDiffMs != diff;
+    if (!first && !changed && !s.fromLastRun) return;
     const bool start = s.fromLastRun;
     s.fromLastRun = false;
     if (s.tiedMs) {
@@ -108,7 +109,7 @@ void TimeSource::trackZones(const ClockReading& r, bool clockSet) {
     } else {
         s.zoneDiffMs = diff;
     }
-    store_.keep(s, changed);
+    store_.keep(s, changed || first);
 }
 
 ClockReading TimeSource::readClock() {
@@ -287,9 +288,11 @@ Status TimeSource::saveShownTime(const ClockReading& r) {
 Status TimeSource::acknowledgeClock() {
     const ClockReading r = readClock();
     if (trustOf(evaluate(r).warnings) == TimeTrust::Unset) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
+    const Status saved = saveShownTime(r);
+    if (!saved.ok()) return saved;  // not confirmed; the proposal stays pending
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
-    return saveShownTime(r);
+    return {};
 }
 
 Status TimeSource::useWindowsTime() {

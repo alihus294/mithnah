@@ -56,16 +56,21 @@ struct Rig {
 class TestIntTimeStore : public QObject {
     Q_OBJECT
 private slots:
-    void readingWritesNothingUntilFlush() {
+    // The first reading writes the difference of the zones, once; the stamp waits for flush().
+    void readingWritesTheStampOnlyAtFlush() {
         Rig r;
         FileTimeStore store(r.df, kPath);
         QVERIFY(store.load().ok());
         TimeSource source(r.clock, r.zone(), kBuild, store);
-        for (int i = 0; i < 6; ++i) {
-            source.read();
+        source.read();
+        const QByteArray first = r.fs.readAll(kPath).value();
+        QVERIFY(first.contains("\"lastSeenUtcMs\":null"));
+        r.fs.resetCounters();
+        for (int i = 0; i < 5; ++i) {
             r.clock.advanceMs(11 * 60 * 1000);
+            source.read();
         }
-        QVERIFY(!r.fs.exists(kPath));
+        QCOMPARE(r.fs.steps(), 0);
         QVERIFY(store.dirty());
         QVERIFY(store.flush().ok());
         QVERIFY(!store.dirty());
@@ -183,6 +188,53 @@ private slots:
         }
     }
 
+    // The first difference of the zones, learned after an update from 1.0.2 or at a first run, is on the disk at once, in one write: a change of zone
+    // while the power is off must have something to be compared with.
+    void theFirstDifferenceIsOnTheDiskAtOnce() {
+        for (const bool update : {true, false}) {
+            Rig r;
+            r.clock.setOsOffsetSeconds(0);
+            if (update) r.fs.putDurable(kPath, oldJson(0));
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                source.read();
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-10800000"));
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) source.read();
+                QCOMPARE(r.fs.steps(), 0);
+            }   // the power goes: no flush
+            r.clock.setOsOffsetSeconds(10800);
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.read().question == TimeQuestion::ZoneChanged);
+        }
+    }
+
+    // Correcting the mosque's place is on the disk at once too: the old difference, found after a power cut, would look like a change of Windows' zone.
+    void aCorrectedPlaceIsOnTheDiskAtOnce() {
+        for (const bool phone : {true, false}) {
+            Rig r;
+            const auto dubai = [] { return loadZone(QStringLiteral(MITHNAH_CONTENT_DIR "/tz"), QStringLiteral("Asia/Dubai")).value(); };
+            {
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, dubai(), kBuild, store);
+                if (phone) QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 600000}).id).ok());
+                else QVERIFY(source.acknowledgeClock().ok());
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":-3600000"));
+                source.setZone(r.zone());
+                QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":0"));
+            }   // the power goes: no flush
+            FileTimeStore store(r.df, kPath);
+            QVERIFY(store.load().ok());
+            TimeSource source(r.clock, r.zone(), kBuild, store);
+            QVERIFY(source.read().question == TimeQuestion::None);
+        }
+    }
+
     void aFileWhoseKeysDoNotAgreeIsAskedAbout() {
         const QByteArray head = "{\"schema\":1,\"lastSeenUtcMs\":" + QByteArray::number(qlonglong(kT0 - 1000));
         struct Case { QByteArray rest; bool asked; std::int64_t correction; };
@@ -242,10 +294,7 @@ private slots:
             FileTimeStore store(r.df, kPath);
             QVERIFY(store.load().ok());
             TimeSource source(r.clock, r.zone(), kBuild, store);
-            r.fs.resetCounters();
-            QVERIFY(source.read().question == TimeQuestion::None);
-            QCOMPARE(r.fs.steps(), 0);   // the difference of the zones is learned silently, and is no reason to write now
-            QVERIFY(store.flush().ok());
+            QVERIFY(source.read().question == TimeQuestion::None);   // the difference of the zones is learned silently
             QVERIFY(r.fs.readAll(kPath).value().contains("\"zoneDiffMs\":" + QByteArray::number((offset - 10800) * 1000)));
         }
     }
@@ -513,9 +562,9 @@ private slots:
     // Rulings 590, 613, 614: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
     // years too many, Trusted, until the next start.
     void windowsRepairedUnderAPerRunCorrectionIsAskedAboutAtWindowsTime() {
-        for (const QString& disk : {QStringLiteral("ok"), QStringLiteral("newer file"), QStringLiteral("refuses once")}) {
+        for (const QString& disk : {QStringLiteral("ok"), QStringLiteral("newer file"), QStringLiteral("refuses")}) {
             const bool newerFile = disk == QLatin1String("newer file");
-            const bool refuses = disk == QLatin1String("refuses once");
+            const bool refuses = disk == QLatin1String("refuses");
             for (const int answer : {0, 1, 2}) {   // the phone, «نعم», Windows' time
                 Rig r;
                 if (newerFile) r.fs.putDurable(kPath, kNewer);
@@ -529,7 +578,7 @@ private slots:
                 QCOMPARE(r.fs.steps(), 0);   // looking for a set clock costs the disk nothing
                 const common::UtcMs right{kT0 + 60000};
                 r.clock.setUtc(right);
-                if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
+                if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 2);   // its end, and the first difference
                 const TimeReading shown = source.read();   // the first reading after the repair: the sum is never shown
                 QCOMPARE(common::diffMs(shown.utc, right), std::int64_t(0));
                 QCOMPARE(shown.correctionMs, std::int64_t(0));
@@ -540,7 +589,7 @@ private slots:
                 if (newerFile) QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
                 r.fs.resetCounters();
                 for (int i = 0; i < 100; ++i) source.read();
-                QCOMPARE(r.fs.steps(), 0);   // one write, on the event
+                QCOMPARE(r.fs.steps(), 0);   // written on the event, and not again
                 if (!newerFile) {
                     for (const bool flushed : {false, true}) {   // a power cut before the hourly flush, and after it
                         if (flushed) QVERIFY(store.flush().ok());
