@@ -949,7 +949,7 @@ for (const font of [null, 'DejaVu Sans']) for (const v of PHONE_VIEWS) {
         const range = document.createRange(); range.selectNodeContents(a);
         const t = range.getClientRects()[0];                                       // the text's own box on its first line (a number can wrap over two lines at a large font)
         const at = (y) => { const h = document.elementFromPoint(t.left + t.width / 2, y); return !!h && !!h.closest('a'); };
-        // the toast has room under the number (the hint line); the settings line is followed by a button, so its band below is capped (F3) at 4 px below the line box (the number is an inline-block: its box is the line, 2 px under the glyphs of the page's own font)
+        // the toast has room under the number (the hint line); the settings line is followed by a button, so its band below is capped (F3) at 4 px below the text
         return { above: at(t.top - 8), below: at(t.bottom + (s.startsWith('#set') ? 2 : 8)), lineH: a.parentElement.getBoundingClientRect().height, textH: t.height, lines: range.getClientRects().length };
       }, sel);
       expect(hits.above, sel + ' 8 px above').toBe(true);
