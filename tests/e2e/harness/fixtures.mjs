@@ -64,6 +64,36 @@ export async function pairByCode(page, wall, { name, convert = (s) => s } = {}) 
   return code;
 }
 
+/**
+ * The VISUAL order of the groups of a number inside `selector`: the left edge of each group, measured with Range.getClientRects on the rendered text, must grow
+ * from the first group to the last (a number reads left to right). The string alone cannot show a bidi fault: `055 123 4567` was the right string and showed as
+ * `4567 123 055` (B1). `groups` are the digit groups as shown, in logical order. Resolves to the left edges.
+ */
+export async function groupLefts(page, selector, groups) {
+  return page.evaluate(({ selector, groups }) => {
+    const root = document.querySelector(selector);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const lefts = [];
+    let from = 0, node = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.data.includes(groups[0])) { node = n; break; }
+    if (!node) return null;
+    for (const g of groups) {
+      const at = node.data.indexOf(g, from);
+      if (at < 0) return null;
+      const r = document.createRange();
+      r.setStart(node, at); r.setEnd(node, at + g.length);
+      lefts.push(r.getBoundingClientRect().left);
+      from = at + g.length;
+    }
+    return lefts;
+  }, { selector, groups });
+}
+export async function expectGroupsLeftToRight(page, selector, groups) {
+  const lefts = await groupLefts(page, selector, groups);
+  expect(lefts, `the groups ${groups.join(' | ')} are in ${selector}`).not.toBeNull();
+  for (let i = 1; i < lefts.length; i++) expect(lefts[i], `group ${i + 1} (${groups[i]}) is right of group ${i} (${groups[i - 1]}): ${lefts.join(', ')}`).toBeGreaterThan(lefts[i - 1]);
+}
+
 export const toArabic = (s) => String(s).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]);
 export const toPersian = (s) => String(s).replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
