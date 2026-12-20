@@ -69,6 +69,7 @@ struct Start {
     log::Logger* logger = nullptr;
     update::TrustedKeys trusted;   // empty: every package is refused
     QString feedUrl;               // empty: no online check
+    storage::FileOps* ops = nullptr;
     std::function<std::unique_ptr<update::HttpClient>()> http;
     std::function<void(std::function<void()>)> runAsync = [](std::function<void()> work) { work(); };
     std::vector<UsbStagingEnd> ends;   // what stageFromUsb answered
@@ -88,6 +89,7 @@ struct Start {
         d.feedUrl = feedUrl;
         d.http = http;
         d.files = &files;
+        d.ops = ops;
         d.logger = logger;
         d.osClock = &clock;
         d.uptimeMs = [] { return std::int64_t(1000); };
@@ -178,6 +180,26 @@ void offer(Site& site, const QString& version, const QString& full, const QStrin
     site.files.insert(kFeedUrl, json);
     site.files.insert(kFeedUrl + QStringLiteral(".sig"), update::test::ed25519Sign(update::test::testSeed("test-key-a"), json));
 }
+
+/// The platform's files; the first `failures` new files in update\staging.tmp cannot be made.
+struct BadDisk final : storage::FileOps {
+    int failures = 0;
+    common::Result<QByteArray> readAll(const QString& p) override { return real.readAll(p); }
+    common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
+        if (failures > 0 && p.contains(QLatin1String("/staging.tmp/"))) {
+            --failures;
+            return common::Error{storage::kErrNoSpace, "no space"};
+        }
+        return real.createTruncate(p);
+    }
+    common::Status replace(const QString& from, const QString& to) override { return real.replace(from, to); }
+    common::Status syncDir(const QString& d) override { return real.syncDir(d); }
+    common::Status remove(const QString& p) override { return real.remove(p); }
+    bool exists(const QString& p) override { return real.exists(p); }
+    common::Result<QStringList> listFiles(const QString& d) override { return real.listFiles(d); }
+    void pause(int ms) override { real.pause(ms); }
+    storage::FileOps& real = storage::platformFileOps();
+};
 
 /// Every file under `dir`, by its path.
 QMap<QString, QByteArray> tree(const QString& dir) {
@@ -980,7 +1002,7 @@ private slots:
             s.make().start();
             s.settle();
             QCOMPARE(site.checks(), ++starts);   // the feed answered, and the package was staged again
-            QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), starts);
+            QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);   // from the one download (ruling 669)
             QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
             QCOMPARE(s.c->ledger().stagedAtMs, first.ms);
             s.c->tick();
@@ -1314,6 +1336,96 @@ private slots:
             QCOMPARE(int(s.c->status().wait), int(prayer ? W::AfterPrayer : W::CloseSettings));
         }
         QVERIFY(s.exits.empty());
+    }
+
+    // ---- Rulings 669, 673: the finished download is used again, and goes when its version is installed ----
+
+    /// On c9e4346 every row asks for the package; the last two are guards. Whatever was there, the update is staged from the feed's bytes.
+    void aFinishedDownloadIsUsed_data() {
+        QTest::addColumn<int>("damage");
+        QTest::addColumn<int>("downloads");
+        QTest::newRow("the feed's file") << 0 << 0;
+        QTest::newRow("one byte short") << 1 << 1;
+        QTest::newRow("the right size, another hash") << 2 << 1;
+    }
+    void aFinishedDownloadIsUsed() {
+        QFETCH(int, damage);
+        QFETCH(int, downloads);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        const QByteArray bytes = update::test::readAll(full);
+        QByteArray there = bytes;
+        if (damage == 1) there.chop(1);
+        if (damage == 2) there[there.size() / 2] = static_cast<char>(there[there.size() / 2] ^ 1);
+        const QString finished = root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup"));
+        write(finished, there);
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), downloads);
+        QCOMPARE(update::test::readAll(finished), bytes);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        QCOMPARE(update::test::readAll(root.filePath(QStringLiteral("update/staging/files/mithnah.exe"))), QByteArray("mithnah.exe 2.0.0"));
+    }
+    /// A finished file that cannot be staged is fetched anew once, whether that helps or not. A guard for the reuse: red if the file were tried
+    /// again without end, or never fetched anew.
+    void aFinishedDownloadThatCannotBeStagedIsFetchedOnce_data() {
+        QTest::addColumn<int>("failures");
+        QTest::addColumn<bool>("ready");
+        QTest::newRow("the second try works") << 1 << true;
+        QTest::newRow("it does not") << 100 << false;
+    }
+    void aFinishedDownloadThatCannotBeStagedIsFetchedOnce() {
+        QFETCH(int, failures);
+        QFETCH(bool, ready);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        write(root.filePath(QStringLiteral("update/downloads/2.0.0-full.mup")), update::test::readAll(full));
+        BadDisk disk;
+        disk.failures = failures;
+        Start s(root);
+        connectTo(s, site);
+        s.ops = &disk;
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QCOMPARE(s.c->staged(), ready);
+        if (!ready) QCOMPARE(s.c->status().errorCode, std::string(update::errors::kIo));
+    }
+    /// When the launcher has confirmed the installed version, the packages up to it go; a newer one, the copy of the prepared update, an
+    /// unfinished download and files that are not ours stay. Without that confirmation (a trial may be running) nothing goes.
+    /// On c9e4346 the two packages stay for good, and the copy of the prepared update is deleted.
+    void onlyInstalledPackagesAreTidiedAway_data() {
+        QTest::addColumn<QByteArray>("lastResult");
+        QTest::addColumn<bool>("tidied");
+        QTest::newRow("confirmed") << result("confirmed", "1.0.0", "-") << true;
+        QTest::newRow("no word from the launcher") << QByteArray() << false;
+        QTest::newRow("another version was confirmed") << result("confirmed", "0.9.0", "-") << false;
+        QTest::newRow("rolled back to this one") << result("rolled-back", "2.0.0", "trial.failed") << false;
+    }
+    void onlyInstalledPackagesAreTidiedAway() {
+        QFETCH(QByteArray, lastResult);
+        QFETCH(bool, tidied);
+        QTemporaryDir root;
+        Start s(root);
+        s.autoOn = false;
+        s.stage("2.0.0");
+        const QStringList gone{QStringLiteral("0.9.0-full.mup"), QStringLiteral("1.0.0-delta.mup")};
+        const QStringList kept{QStringLiteral("2.0.0-full.mup"), QStringLiteral("staged.mup"), QStringLiteral("0.9.0-full.mup.part"),
+                               QStringLiteral("my-0.9.0-full.mup"), QStringLiteral("0.9.0-full.mup.bak"), QStringLiteral("0.9-full.mup")};
+        for (const QString& name : gone + kept) write(root.filePath(QStringLiteral("update/downloads/") + name), "x");
+        if (!lastResult.isEmpty()) s.lastResult(lastResult);
+        s.make().start();
+        s.settle();
+        for (const QString& name : gone) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)) != tidied, qPrintable(name));
+        for (const QString& name : kept) QVERIFY2(QFile::exists(root.filePath(QStringLiteral("update/downloads/") + name)), qPrintable(name));
     }
 };
 

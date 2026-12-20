@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QRegularExpression>
 
 #include "update/arming.h"
 #include "update/feed.h"
@@ -28,6 +29,16 @@ bool isBadPackage(const std::string& code) {
     return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
            code != E::kOpenFailed && code != E::kTransport && code != E::kHttpStatus && code != E::kUrlRefused && code != E::kBadFeed &&
            code != E::kNoPackage && code != E::kNotConfirmed;
+}
+
+/// Ruling 673: the finished downloads (<version>-full.mup, <version>-delta.mup) of versions that are not newer than `installed`. Any other name stays.
+void removeInstalledPackages(const QString& dir, const Version& installed) {
+    static const QRegularExpression ours(QStringLiteral("\\A([0-9.]+)-(?:full|delta)\\.mup\\z"));
+    for (const QString& name : QDir(dir).entryList(QDir::Files)) {
+        const QRegularExpressionMatch m = ours.match(name);
+        Version v;
+        if (m.hasMatch() && parseVersion(m.captured(1).toStdString(), &v) && compareVersions(v, installed) <= 0) QFile::remove(QDir(dir).filePath(name));
+    }
 }
 
 storage::Verdict anyJson(const QByteArray& b) { return parseLedger(b) ? storage::Verdict::Intact : storage::Verdict::Corrupt; }
@@ -136,8 +147,10 @@ void UpdateController::start() {
         }
     }
     ResultAction action = ResultAction::None;
+    bool trialOver = false;   // the launcher has confirmed this very version
     if (const auto result = update::readApplyResult(d_.updateDir)) {
         action = applyResult(ledger_, *result);
+        trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only
             d_.logger->warning(QStringLiteral("update"), QStringLiteral("last result %1 %2 count=%3 -> %4")
@@ -152,7 +165,8 @@ void UpdateController::start() {
     const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
     switch (action) {
         case ResultAction::Updated:
-            QFile::remove(kept);
+            if (!stagedVersion_) QFile::remove(kept);   // else it is the copy of the next update, staged before this result was read
+            if (trialOver) removeInstalledPackages(d_.downloadDir, d_.installed);
             setPhase(Phase::UpToDate);
             break;
         case ResultAction::NeedsAttention: setPhase(Phase::Failed, kErrUpdateNeedsAttention); break;
@@ -268,13 +282,21 @@ void UpdateController::check(bool byOperator) {
         update::DownloadOptions o;
         o.allowLoopbackHttp = d.allowLoopbackHttp;
         o.cancel = cancel;
-        const auto got = update::downloadResumable(*client, target, o);
-        if (!got.ok()) {
-            out.code = got.error().code;
-            out.detail = got.error().message;
-            return finish();
+        Outcome staged;
+        for (bool again = false;; again = true) {
+            const auto got = update::downloadResumable(*client, target, o);
+            if (!got.ok()) {
+                out.code = got.error().code;
+                out.detail = got.error().message;
+                return finish();
+            }
+            staged = stageWorker(target.finalPath, newest);
+            // Ruling 669: a file kept from an earlier download that cannot be staged is fetched anew, once. Not for a delta that does not fit:
+            // the same bytes fit no better, and the full package is asked for instead.
+            const bool fileMayBeWrong = staged.kind != Outcome::Kind::Staged && staged.kind != Outcome::Kind::WrongBase && staged.code != E::kCancelled;
+            if (again || !fileMayBeWrong || got.value().requests > 0) break;
+            QFile::remove(target.finalPath);
         }
-        Outcome staged = stageWorker(target.finalPath, newest);
         staged.fromFeed = true;
         staged.offered = out.offered;
         staged.package = out.package;

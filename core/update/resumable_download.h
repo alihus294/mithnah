@@ -6,7 +6,9 @@
 //   - a cut connection keeps the part and retries (up to maxAttempts requests per call); still incomplete afterwards: kTransport,
 //     the part stays for the next call;
 //   - complete: size and SHA-512 must equal the feed; a mismatch discards the part and retries once from zero, then
-//     errors::kDownloadMismatch. Only a verified file is renamed to `finalPath`.
+//     errors::kDownloadMismatch. Only a verified file is renamed to `finalPath`;
+//   - a file already at `finalPath` with the size and SHA-512 of the feed is the download: no request (stats.requests is 0). Any other file
+//     there is worth nothing and is replaced.
 #pragma once
 
 #include <QByteArray>

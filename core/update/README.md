@@ -107,6 +107,9 @@ WinINet client as well on Windows).
   `stagePackage` has removed its work folder and written nothing to `bad-versions.txt`. **7-INT**: delete the `.mup`, and count it in the app's own state
   for the same back-off (3 in a row for one version; another version or a confirmed one resets it). The launcher never sees these, so its `count` does not
   hold them.
+- `downloadResumable` makes no request when the finished file is already there with the feed's size and SHA-512 (ruling 669); it is staged and
+  checked like a fresh one. The app fetches it anew, once, if it cannot be staged, and deletes the finished files of versions not newer than
+  the installed one when the launcher has confirmed that one (ruling 673).
 - `bad-versions.txt` lists versions that failed their trial, nothing else. Arm a staged update at most once per quiet window: an app that re-arms right
   after a failed build uses its three attempts up in one night.
 - An update can also stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), an unreadable
