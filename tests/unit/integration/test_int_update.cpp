@@ -1,9 +1,13 @@
 // The update controller (app/integration/update_controller.h) on a real folder: what last-result.txt makes it do, the three back-offs, arming
-// at most once per night, exit 75 and 76 only with a launcher, update.auto, and packages that fail their own manifest.
+// at most once per night, exit 75 and 76 only with a launcher, update.auto, packages that fail their own manifest, and (with packages signed
+// by test key A, from a stick or from a feed held in memory) what a good, a refused and an ill-fitting package change.
 #include <QtTest>
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QMap>
 #include <QTemporaryDir>
 
 #include "common/clock.h"
@@ -14,6 +18,7 @@
 #include "storage/file_ops.h"
 #include "update/arming.h"
 #include "update/staging.h"
+#include "../update/update_test_support.h"
 
 using namespace mithnah;
 using namespace mithnah::integration;
@@ -53,6 +58,9 @@ struct Start {
     std::vector<common::UtcMs> prayers;   // empty: the times are unknown
     std::int64_t uptime = 0;
     log::Logger* logger = nullptr;
+    update::TrustedKeys trusted;   // empty: every package is refused
+    QString feedUrl;               // empty: no online check
+    std::function<std::unique_ptr<update::HttpClient>()> http;
     std::unique_ptr<UpdateController> c;
 
     explicit Start(QTemporaryDir& r) : root(r) {}
@@ -64,6 +72,9 @@ struct Start {
         d.stateFile = root.filePath(QStringLiteral("data/update-state.json"));
         d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
         d.installed = Version{1, 0, 0};
+        d.trusted = trusted;
+        d.feedUrl = feedUrl;
+        d.http = http;
         d.files = &files;
         d.logger = logger;
         d.osClock = &clock;
@@ -91,6 +102,65 @@ struct Start {
     void lastResult(const QByteArray& b) { write(updateDir() + QStringLiteral("/last-result.txt"), b); }
     void settle() { QCoreApplication::processEvents(); QCoreApplication::processEvents(); }
 };
+
+const QString kFeedUrl = QStringLiteral("https://example.invalid/latest.json");
+
+/// The update site, in memory: what it serves and what was asked of it. A URL it does not serve is a PC without internet.
+struct Site {
+    QMap<QString, QByteArray> files;
+    QStringList asked;
+    int checks() const { return asked.count(kFeedUrl); }
+};
+struct SiteClient final : update::HttpClient {
+    explicit SiteClient(Site& s) : site(s) {}
+    common::Result<void> get(const update::HttpGet& request, update::HttpSink& sink) override {
+        site.asked << request.url;
+        // an endless "check again" ends here, as a failed count and not as a test that never returns
+        if (!site.files.contains(request.url) || site.checks() > 8) return common::Error{update::errors::kTransport, "offline"};
+        const QByteArray body = site.files.value(request.url);
+        update::HttpResponseHead head;
+        head.status = 200;
+        head.contentLength = body.size();
+        if (!sink.onHead(head) || !sink.onData(body.constData(), static_cast<size_t>(body.size()))) return common::Error{update::errors::kCancelled, "stopped"};
+        return {};
+    }
+    Site& site;
+};
+void connectTo(Start& s, Site& site) {
+    s.trusted = update::test::trustA();
+    s.feedUrl = kFeedUrl;
+    s.http = [&site] { return std::unique_ptr<update::HttpClient>(new SiteClient(site)); };
+}
+
+/// A signed package of `version` in `dir`: a full one, or (`base` given) a delta that also needs the installed lib.dll, which no test installs.
+QString package(const QTemporaryDir& dir, const QString& name, const QString& version, const QString& base = QString(), const QByteArray& seed = QByteArray()) {
+    const QByteArray exe = "mithnah.exe " + version.toUtf8();
+    QJsonArray files{update::test::fileEntry(QStringLiteral("mithnah.exe"), exe)};
+    if (!base.isEmpty()) files.append(update::test::fileEntry(QStringLiteral("lib.dll"), "lib", "base"));
+    const QString path = dir.filePath(name);
+    update::test::writePackage(path, update::test::manifestObject(version, files, base), {{QStringLiteral("mithnah.exe"), exe}}, seed);
+    return path;
+}
+
+/// The site offers `version`: `full`, and `delta` for an installed 1.0.0 when given. Signed by test key A.
+void offer(Site& site, const QString& version, const QString& full, const QString& delta = QString()) {
+    QJsonArray packages;
+    const auto add = [&](const QString& kind, const QString& file) {
+        const QByteArray bytes = update::test::readAll(file);
+        const QString url = QStringLiteral("https://example.invalid/%1.mup").arg(kind);
+        site.files.insert(url, bytes);
+        QJsonObject p{{QStringLiteral("kind"), kind}, {QStringLiteral("url"), url}, {QStringLiteral("size"), bytes.size()},
+                      {QStringLiteral("sha512"), QString::fromLatin1(update::test::sha512Hex(bytes))}};
+        if (kind == QLatin1String("delta")) p.insert(QStringLiteral("baseVersion"), QStringLiteral("1.0.0"));
+        packages.append(p);
+    };
+    add(QStringLiteral("full"), full);
+    if (!delta.isEmpty()) add(QStringLiteral("delta"), delta);
+    const QByteArray json = update::test::toJson(QJsonObject{{QStringLiteral("format"), 1}, {QStringLiteral("product"), QStringLiteral("mithnah")},
+                                                             {QStringLiteral("version"), version}, {QStringLiteral("packages"), packages}});
+    site.files.insert(kFeedUrl, json);
+    site.files.insert(kFeedUrl + QStringLiteral(".sig"), update::test::ed25519Sign(update::test::testSeed("test-key-a"), json));
+}
 
 /// The "update" lines of the log in `dir` that contain `needle`.
 QStringList logLines(const QString& dir, const char* needle) {
@@ -533,6 +603,197 @@ private slots:
             QVERIFY(QFile::exists(bad));   // never written to a USB stick
         }
         QVERIFY(!QDir(root.filePath(QStringLiteral("update/staging"))).exists());
+    }
+
+    // ---- Guards: what the controller does today with each outcome, pinned before its staging is reworked (ruling 620). All are meant to pass
+    // on the controller they were written against; each comment names the change that would turn it red. ----
+
+    /// A stopped version stays stopped, and stays that version, when a stick brings a refused package or is pulled out; a good package lifts
+    /// the stop, whether it is the stopped version or another. Red if a refusal lifted the stop or wrote its own version into the ledger.
+    void onlyAGoodUsbPackageLiftsTheStop_data() {
+        QTest::addColumn<QString>("good");
+        QTest::newRow("the stopped version again") << QStringLiteral("2.0.0");
+        QTest::newRow("another version") << QStringLiteral("3.0.0");
+    }
+    void onlyAGoodUsbPackageLiftsTheStop() {
+        QFETCH(QString, good);
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.lastResult(result("rejected", "2.0.0", "staging.hash_mismatch", update::kMaxDiscards));
+        s.make().start();
+        s.settle();
+        QVERIFY(s.c->ledger().stopStaging());
+        UpdateLedger expected = s.c->ledger();
+        s.c->stageFromUsb(package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")));
+        s.settle();
+        expected.badDownloads = 1;   // the refused package counts; nothing else changes
+        QVERIFY(s.c->ledger() == expected);
+        s.c->stageFromUsb(usb.filePath(QStringLiteral("pulled-out.mup")));
+        s.settle();
+        QVERIFY(s.c->ledger() == expected);
+        QCOMPARE(s.c->status().errorCode, std::string(kErrUpdateNeedsAttention));
+        QVERIFY(!s.c->staged());
+
+        s.c->stageFromUsb(package(usb, QStringLiteral("good.mup"), good));
+        s.settle();
+        QCOMPARE(s.c->ledger().version, good);
+        QVERIFY(!s.c->ledger().needsAttention());
+        QCOMPARE(s.c->ledger().discards + s.c->ledger().badDownloads, 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, good);
+        QCOMPARE(s.c->status().errorCode, std::string());
+    }
+    /// A delta that does not fit this PC: "full only" for that version, one more look at the feed, and the full package is prepared.
+    /// Red if the second look went, or asked for the delta again.
+    void aDeltaThatDoesNotFitFetchesTheFullPackage() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")),
+              package(web, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("1.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/delta.mup")), 1);
+        QCOMPARE(site.asked.count(QStringLiteral("https://example.invalid/full.mup")), 1);
+        QCOMPARE(site.asked.last(), QStringLiteral("https://example.invalid/full.mup"));
+        QVERIFY(s.c->ledger().fullOnly);
+        QCOMPARE(s.c->ledger().version, QStringLiteral("2.0.0"));
+        QCOMPARE(s.c->ledger().badDownloads, 0);   // not a bad package
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+    }
+    /// A feed whose "full" package does not fit either: the second look is the last one, and "check now" looks once, not twice.
+    /// Red (it asks until the site stops answering) if the one retry were not counted for the whole run.
+    void aWrongBaseNeverLoops() {
+        QTemporaryDir root, web;
+        Site site;
+        const QString misfit = package(web, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("1.0.0"));
+        offer(site, QStringLiteral("2.0.0"), misfit, misfit);
+        Start s(root);
+        connectTo(s, site);
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 2);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        QCOMPARE(s.c->status().errorCode, std::string(update::errors::kWrongBase));
+        QVERIFY(s.c->ledger().fullOnly);
+        QVERIFY(!s.c->staged());
+        s.c->checkNow();
+        s.settle();
+        QCOMPARE(site.checks(), 3);
+    }
+    /// The same from a stick: "full only", one look at the feed, the version of the ledger unchanged; a second such stick does not look again.
+    /// Red if the stick's refusal stopped setting "full only", stopped looking online, or looked for every stick.
+    void aWrongBaseFromUsbLooksOnlineOnce() {
+        QTemporaryDir root, usb;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;   // no check at the start
+        s.make().start();
+        s.settle();
+        QCOMPARE(site.checks(), 0);
+        const QString stick = package(usb, QStringLiteral("delta.mup"), QStringLiteral("2.0.0"), QStringLiteral("0.9.0"));
+        for (int n = 0; n < 2; ++n) {
+            s.c->stageFromUsb(stick);
+            s.settle();
+            QCOMPARE(site.checks(), 1);
+            QVERIFY(s.c->ledger().fullOnly);
+            QCOMPARE(s.c->ledger().version, QString());
+            QCOMPARE(s.c->ledger().badDownloads, 0);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Failed);
+        }
+    }
+    /// At 14:30 an update that the app fetched by itself waits for the night; one from a stick, after «نعم», goes at the next minute.
+    /// Red if the automatic check passed for the operator's request, or the stick did not.
+    void onlyAUsbPackageIsTheOperatorsRequest() {
+        QTemporaryDir web;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        {
+            QTemporaryDir root;
+            Site site;
+            offer(site, QStringLiteral("2.0.0"), full);
+            Start s(root);
+            connectTo(s, site);
+            s.hour = 14;
+            s.make().start();
+            s.settle();
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            s.c->tick();
+            QVERIFY(s.exits.empty());
+            QVERIFY(!s.armed());
+            s.hour = 2;
+            s.c->tick();
+            QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        }
+        QTemporaryDir root;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.hour = 14;
+        s.make().start();
+        s.c->stageFromUsb(full);
+        s.settle();
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        s.c->tick();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        QVERIFY(s.armed());
+    }
+    /// An offline PC with a prepared update and nothing stopped: still "ready", with its version and no error, after the check at the start
+    /// and after "check now". Red if a failed check showed its own error over it.
+    void aFailedCheckKeepsAPreparedUpdateReady() {
+        QTemporaryDir root;
+        Site site;   // serves nothing: offline
+        Start s(root);
+        connectTo(s, site);
+        s.stage("2.0.0");
+        s.make().start();
+        s.settle();
+        for (int checks = 1; checks <= 2; ++checks) {
+            QCOMPARE(site.checks(), checks);
+            QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+            QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+            QCOMPARE(s.c->status().errorCode, std::string());
+            QVERIFY(!s.c->ledger().needsAttention());
+            s.c->checkNow();
+            s.settle();
+        }
+    }
+    /// The copy kept for staging again (downloads/staged.mup) and the prepared update are those of the last package that passed, whatever was
+    /// refused after it. Red if the copy were made, or the old one removed, before the staging has succeeded.
+    void theKeptCopyFollowsOnlyASuccessfulStaging() {
+        QTemporaryDir root, usb;
+        Start s(root);
+        s.trusted = update::test::trustA();
+        s.make().start();
+        const QString kept = root.filePath(QStringLiteral("update/downloads/staged.mup"));
+        const QString descriptor = s.updateDir() + QStringLiteral("/staging/staging.txt");
+        const QString second = package(usb, QStringLiteral("second.mup"), QStringLiteral("2.0.0"));
+        s.c->stageFromUsb(second);
+        s.settle();
+        const QByteArray keptBytes = update::test::readAll(kept);
+        const QByteArray prepared = update::test::readAll(descriptor);
+        QVERIFY(!keptBytes.isEmpty());
+        QCOMPARE(keptBytes, update::test::readAll(second));
+        QVERIFY(prepared.contains("version 2.0.0\n"));
+        const QStringList refused{
+            package(usb, QStringLiteral("foreign.mup"), QStringLiteral("3.0.0"), QString(), update::test::testSeed("test-key-b")),
+            package(usb, QStringLiteral("misfit.mup"), QStringLiteral("3.0.0"), QStringLiteral("0.9.0")),
+            usb.filePath(QStringLiteral("pulled-out.mup")),
+        };
+        for (const QString& path : refused) {
+            s.c->stageFromUsb(path);
+            s.settle();
+            QVERIFY2(update::test::readAll(kept) == keptBytes, qPrintable(path));
+            QVERIFY2(update::test::readAll(descriptor) == prepared, qPrintable(path));
+            QVERIFY2(s.c->staged(), qPrintable(path));
+        }
+        const QString third = package(usb, QStringLiteral("third.mup"), QStringLiteral("3.0.0"));
+        s.c->stageFromUsb(third);
+        s.settle();
+        QCOMPARE(update::test::readAll(kept), update::test::readAll(third));
+        QVERIFY(update::test::readAll(descriptor).contains("version 3.0.0\n"));
     }
 };
 
