@@ -1403,6 +1403,30 @@ private slots:
         OK_OUTGOING(w);   // every reply, small offsets included, fits the relaxed schema
     }
 
+    /// Ruling 727: the operator confirmed the clock in the settings while a phone's question was pending, which drops it in core/time. The key press on
+    /// the question left on the wall is refused, and it ends the question at once instead of leaving it answerable for the rest of the minute.
+    void aQuestionAnsweredInTheSettingsEndsAtTheKeyPress() {
+        Wall w;
+        const Paired p = pair(w, QStringLiteral("هاتف الوقت"));
+        w->advance(10000);
+        const QJsonObject r = p.phone->ask(QStringLiteral("time.sync"), {{"phoneUtcMs", double(w->timeSource().read().utc.ms + 3600000)}});
+        QCOMPARE(payloadOf(r).value(QStringLiteral("outcome")).toString(), QStringLiteral("wall_confirm"));
+        QVERIFY(w->server().timeProposal());
+        const quint64 id = w->server().timeProposal()->id;
+        QVERIFY(w->timeSource().acknowledgeClock().ok());                  // the settings' "the time is right"
+        QVERIFY(!w->timeSource().hasPendingProposal());
+        const qint64 correction = w->timeSource().read().correctionMs;
+        LogCapture log;
+        const common::Status st = w->server().confirmTimeProposal(id);
+        QVERIFY(!st.ok());
+        QCOMPARE(QString::fromStdString(st.error().code), QStringLiteral("time.no_pending_proposal"));
+        QVERIFY(!w->server().timeProposal());                              // ended, not left for up to 60 s
+        QCOMPARE(w->server().timeProposalTimerRemainingMs(), -1);
+        QCOMPARE(w->timeSource().read().correctionMs, correction);         // and nothing was applied
+        QCOMPARE(log.count(QStringLiteral("event=time.confirmed")), 0);
+        OK_OUTGOING(w);
+    }
+
     void afterAuthRefusals() {
         Wall w;
         const Paired p = pair(w);

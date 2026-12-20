@@ -806,7 +806,8 @@ void RemoteServer::expireTimeProposal() {
 common::Status RemoteServer::confirmTimeProposal(quint64 id) {
     const common::Status applied = deps_.time.confirmProposal(id);
     if (!applied.ok()) {
-        if (applied.error().code == "time.proposal_expired") endTimeProposal();
+        // "no pending": the question was answered elsewhere (the operator confirmed the clock in the settings), so nothing is left to ask (ruling 727)
+        if (applied.error().code == "time.proposal_expired" || applied.error().code == "time.no_pending_proposal") endTimeProposal();
         return applied;
     }
     // An ackOnly proposal moved nothing (the operator said the time shown is right), so it is not `time.confirmed`: the log must never say the clock was
