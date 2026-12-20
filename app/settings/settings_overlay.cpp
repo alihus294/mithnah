@@ -705,7 +705,9 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         if (twoLine(row)) {
             // label at the right (45 %), the current value at the left in the accent colour; one line, so a screen shows many rows
             const int inner = r.width() - 2 * pad;
-            const QString v = row.value.isEmpty() ? str(Str::TextNone) : row.value;
+            // the support contact is a number the operator typed: its groups stay in the typed order (text::typedNumberIsolate)
+            const QString shown = row.id == QLatin1String("supportContact") ? text::typedNumberIsolate(row.value) : row.value;
+            const QString v = shown.isEmpty() ? str(Str::TextNone) : shown;
             kit::drawLine(&p, QRect(r.left() + pad + inner * 55 / 100, r.top(), inner * 45 / 100, r.height()), row.label, kit::style(look, 32, labelColor, Qt::AlignRight));
             kit::drawLine(&p, QRect(r.left() + pad, r.top(), inner * 55 / 100 - pad, r.height()), v,
                           kit::style(look, 32, row.enabled ? look.pal.accentBright : look.pal.textFaint, Qt::AlignLeft));

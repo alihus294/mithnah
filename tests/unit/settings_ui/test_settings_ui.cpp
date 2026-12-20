@@ -34,6 +34,7 @@
 #include "settings/time_confirm.h"
 #include "settings_fixture.h"
 #include "text/text_layout.h"
+#include "visual_order.h"
 
 using namespace mithnah;
 using namespace mithnah::settings;
@@ -1061,6 +1062,21 @@ private slots:
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------
+
+    /// Rulings 581, 585 (the sweep): the stamp of the time proposal and of the phones' last-seen date. Two groups of Arabic-Indic digits with a
+    /// space between them swap places inside an LTR isolate (UAX 9 N1): the panel drew «٠٩:٣٠ ٢٠٢٦/١٢/٢٠». Now the date stands left of the time,
+    /// and the digits of each group run left to right, as laid out by the product's own text layout.
+    void theWallStampKeepsTheDateLeftOfTheTime() {
+        const common::CivilDateTime t{{2026, 12, 20}, 9, 30, 0};
+        QCOMPARE(wallStamp(t), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠ ٠٩\u202c:٣٠\u2069"));
+        QCOMPARE(wallStamp(t, false), QStringLiteral("\u2066\u202d٢٠٢٦/١٢/٢٠\u202c\u2069"));
+        const QString shown = QStringLiteral("الوقت المقترح: ") + wallStamp(t);
+        const QString why = testutil::visualOrderProblem(shown, {QStringLiteral("٢٠٢٦/١٢/٢٠"), QStringLiteral("٠٩"), QStringLiteral("٣٠")});
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        const QString lastSeen = QStringLiteral("آخر اتصال: ") + wallStamp(t, false);
+        const QString why2 = testutil::visualOrderProblem(lastSeen, {QStringLiteral("٢٠٢٦/١٢/٢٠")});
+        QVERIFY2(why2.isEmpty(), qPrintable(why2));
+    }
 
     void timeConfirmShowsTheProposalAndNeedsAKeyAtTheWall() {
         SettingsFixture f;

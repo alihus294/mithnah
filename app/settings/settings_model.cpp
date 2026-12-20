@@ -348,12 +348,14 @@ QString SettingsModel::clockTimeText(const common::CivilDateTime& t) const {
     return text::ltrIsolate(text::toArabicIndic(QStringLiteral("%1:%2").arg(h12).arg(mm))) + QLatin1Char(' ') + (t.hour < 12 ? str(Str::TimeAm) : str(Str::TimePm));
 }
 
-QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const {
+QString wallStamp(const common::CivilDateTime& t, bool withTime) {
     auto two = [](int n) { return QStringLiteral("%1").arg(n, 2, 10, QLatin1Char('0')); };
     QString s = QStringLiteral("%1/%2/%3").arg(t.date.y).arg(two(t.date.m)).arg(two(t.date.d));
     if (withTime) s += QStringLiteral(" %1:%2").arg(two(t.hour)).arg(two(t.minute));
-    return text::ltrIsolate(text::toArabicIndic(s));
+    return text::typedNumberIsolate(s);
 }
+
+QString SettingsModel::formatWall(const common::CivilDateTime& t, bool withTime) const { return wallStamp(t, withTime); }
 
 bool SettingsModel::isDefaultLocation(const Config& c) {
     const Config d = config::defaultConfig();
