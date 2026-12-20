@@ -231,6 +231,14 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   assert.equal(C.timeUncertain(undefined), false);
 });
 
+// Ruling 711: one time for every two-tap button, and no literal 4000 left beside it in the page.
+test('two-tap time: one constant of 10 s, used by the page for every two-tap button', () => {
+  assert.equal(C.TWO_TAP_MS, 10000);
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.equal((app.match(/C\.TWO_TAP_MS/g) || []).length >= 2, true);
+  assert.equal(/setTimeout\(disarm\w*, \d+\)/.test(app), false);
+});
+
 // UX-C12 (ruling 539): the phone reads an error for as long as the wall does (UX-D2's rule); the rows are shared with the C++ ErrorPresenter test.
 test('error reading time: the page follows the wall\'s rule, by remote/protocol/vectors.json', () => {
   const s = VECTORS.errorToast;

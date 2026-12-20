@@ -248,6 +248,8 @@
    */
   var TIME_UNCERTAIN = 'الوقت غير مؤكد';
   var CLOCK_DOUBT_BANNER = 'وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.';
+  /** How long a two-tap button stays armed after its first tap (ruling 711): one number for every two-tap button of the page. 4 s was too short for an elderly reader; a tap elsewhere disarms it. */
+  var TWO_TAP_MS = 10000;
   function timeUncertain(dashboard) { return !!dashboard && (dashboard.clockWarning === 'clock_behind' || dashboard.clockWarning === 'tz_mismatch'); }
   function clockUnknown(dashboard) {
     return !!dashboard && !!dashboard.prayer && dashboard.prayer.status === 'unavailable' && dashboard.clockWarning === 'clock_behind';
@@ -760,6 +762,7 @@
     prayerNotice: prayerNotice,
     clockUnknown: clockUnknown,
     timeUncertain: timeUncertain,
+    TWO_TAP_MS: TWO_TAP_MS,
     TIME_UNCERTAIN: TIME_UNCERTAIN,
     CLOCK_DOUBT_BANNER: CLOCK_DOUBT_BANNER,
     isSupportLine: isSupportLine,

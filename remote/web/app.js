@@ -153,9 +153,11 @@
       if (el.classList.contains('armed')) { disarm(); fn(el); return; }
       el.classList.add('armed');
       el.textContent = armedLabel;
-      timer = setTimeout(disarm, 4000);
+      timer = setTimeout(disarm, C.TWO_TAP_MS);
     });
     el.addEventListener('blur', disarm);
+    // a tap elsewhere disarms too: a button taps do not always focus (Safari), so blur alone is not enough
+    document.addEventListener('click', function (ev) { if (el.classList.contains('armed') && ev.target !== el && !el.contains(ev.target)) disarm(); });
   }
 
   var pairBlockTimer = null;   // set while the wall asked this phone to wait
@@ -1002,7 +1004,7 @@
   onTap('city-search', searchCities, true);
   $('city-q').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); searchCities(); } });
   // UX-C2 (ruling 295): one tap on a search result used to change the mosque's location at once, so a slip of the thumb while scrolling the list moved the prayer times of the whole
-  // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, 4 s, another tap elsewhere disarms) and the armed result names the city it will set.
+  // wall. It now uses the page's second-tap pattern (onTwoTap: the first tap arms, the second acts, C.TWO_TAP_MS, another tap elsewhere disarms) and the armed result names the city it will set.
   var armedCity = null;
   var armedCityTimer = null;
   function disarmCity() {
@@ -1024,7 +1026,7 @@
       armedCity = b;
       b.classList.add('armed');
       b.appendChild(mk('div', 'item__ask', 'اضغط مرة أخرى لتغيير الموقع إلى ' + b.querySelector('.item__t').textContent));
-      armedCityTimer = setTimeout(disarmCity, 4000);
+      armedCityTimer = setTimeout(disarmCity, C.TWO_TAP_MS);
       return;
     }
     disarmCity();

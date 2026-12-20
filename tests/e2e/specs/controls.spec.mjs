@@ -290,3 +290,34 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// Ruling 711: every two-tap button of the page (the first tap arms, the second acts) stays armed for ONE time, core.js TWO_TAP_MS (10 s; 4 s was too short for an elderly reader to read
+// the armed label and tap again), and a tap elsewhere within that time disarms it. The wait uses the fake clock, not a real 10 s. The tests read the constant from the page, so a change
+// of the value moves them; the unit test pins that it is one number for the whole page. At 360 px and at 130 % and 200 % font (ruling 359).
+for (const v of PHONE_VIEWS) {
+  for (const id of ['btn-forget', 'ann-clear']) {
+    test(`two-tap buttons: #${id} stays armed for the one constant and a tap elsewhere disarms it (${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await pairedPage(page, wall);
+      await tab(page, 'set');
+      const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);
+      expect(ms).toBeGreaterThanOrEqual(10_000);
+      await page.clock.install();
+      const b = page.locator('#' + id);
+      await b.scrollIntoViewIfNeeded();
+      await b.click();
+      await expect(b).toHaveClass(/armed/);
+      await page.clock.fastForward(ms - 1500);
+      await expect(b).toHaveClass(/armed/);                                  // still there after more than the old 4 s
+      await page.clock.fastForward(3000);
+      await expect(b).not.toHaveClass(/armed/);                              // gone past the constant
+      await b.click();                                                       // arm again, then a tap elsewhere within the window
+      await expect(b).toHaveClass(/armed/);
+      await page.locator('#panel-set h2').first().click();
+      await expect(b).not.toHaveClass(/armed/);
+      expect(wall.mock.frames.map((f) => JSON.parse(f).type)).not.toContain('device.forget');   // nothing acted on a single tap
+      await expectNoSidewaysScroll(page);
+    });
+  }
+}

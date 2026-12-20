@@ -525,7 +525,7 @@ test('UX-C12 (596): an error does not end under a selection inside it; it ends w
   await expect(page.locator('#toast.err.show')).toHaveCount(0);
 });
 
-// UX-C2 (ruling 295): a result of the city search is set by the second tap, not the first. The first tap arms it and names the city; a tap on another result or elsewhere, or 4 s,
+// UX-C2 (ruling 295): a result of the city search is set by the second tap, not the first. The first tap arms it and names the city; a tap on another result or elsewhere, or the two-tap time (TWO_TAP_MS),
 // disarm it; nothing is sent until the second tap. Before, one tap (a slip while scrolling the list) changed the location of the whole wall. At 360 px and at 130 % and 200 % font.
 for (const v of PHONE_VIEWS) {
   test(`UX-C2: a city result needs a second tap and the first one names the city (${v.name})`, async ({ page, wall }) => {
@@ -551,10 +551,15 @@ for (const v of PHONE_VIEWS) {
     await expect(item).not.toHaveClass(/armed/);
     await expect(item.locator('.item__ask')).toHaveCount(0);
     expect(cmds()).toBe(before);
-    // arming again, then waiting out the time, disarms too
+    // arming again, then waiting out the time (the page's one two-tap constant, on the fake clock), disarms too
+    const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);
+    await page.clock.install();
     await item.click();
     await expect(item).toHaveClass(/armed/);
-    await expect(item).not.toHaveClass(/armed/, { timeout: 6000 });
+    await page.clock.fastForward(ms - 1500);
+    await expect(item).toHaveClass(/armed/);
+    await page.clock.fastForward(3000);
+    await expect(item).not.toHaveClass(/armed/);
     expect(cmds()).toBe(before);
     // the second tap acts
     await item.click();
