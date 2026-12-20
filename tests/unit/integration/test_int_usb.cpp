@@ -712,6 +712,8 @@ private slots:
         files.busy = true;
         QVERIFY(!a.rt->secrets().load().ok());
         QTRY_VERIFY(a.wall().state().securityFile);
+        // QTRY_VERIFY may see the row before the beat's next tick (seen under ASan, run 50608475670); no event has run since, so the count is still that moment's
+        if (refusedWhenSaid < 0) refusedWhenSaid = int(files.triesAt.size());
         // the test's own refused read, the look that found it busy and the four re-reads, each refused, came before the row (other readers of the file may have added more)
         QVERIFY2(refusedWhenSaid >= 6, qPrintable(QString::number(refusedWhenSaid)));
         QVERIFY(wall::noticeRowFor(a.wall().state()) == wall::NoticeRow::SecurityFile);
