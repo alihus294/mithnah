@@ -119,7 +119,7 @@ jobs:
           sh -n tools/ci/ctest-tz.sh
           sh -n tools/ci/hygiene.sh
           sh -n tools/ci/test/hygiene.tests.sh
-          python3 -m py_compile tools/ci/check_start_gates.py
+          python3 -m py_compile tools/ci/check_start_gates.py tools/ci/check_tz_change.py
           sh -n tools/ci/goldens.sh
           sh -n tools/ci/goldens_inner.sh
           sh -n tools/ci/goldens_check_logs.sh
@@ -770,6 +770,101 @@ jobs:
           # the evidence is the launchers' own logs (the work folders hold a full copy of the app per scenario: not uploaded)
           Get-ChildItem $work -Recurse -Filter launcher.log -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName ("out-ci/installed-it/" + $_.Directory.Parent.Name + '-launcher.log') }
           if ($rc) { throw "run_installed.py: exit code $rc" }
+
+      - name: 'Time zone change on the runner (ruling 600) - tzutil /s while a Qt process runs: UTC steady against the monotonic clock, and the new offset seen inside the running process without a restart (tests/integration/clock/tz_watch.cpp, tools/ci/check_tz_change.py; the runner''s zone is always restored)'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          # Ruling 600: evidence for the time rule (the app trusts Windows' UTC and reads Windows' offset; a zone change must move the offset and
+          # never UTC, and a running app must see it). tz_watch.exe is the app's own clock class (core/common/clock.cpp: the system clock plus the
+          # monotonic clock) in ONE process that is already running when the zone changes: the question is a running Qt process, not a restart.
+          # It samples every 100 ms into a file; this step changes the zone three times (+3 h, +5:30, 0), waits after each change until the process
+          # reports the new offset (at most 8 s), then tools/ci/check_tz_change.py judges the samples and the step's own marks and prints the numbers.
+          # NOT covered, and never claimed here: a restart of Windows after a zone change (what the hardware clock does then). Nobody has measured it
+          # on any Windows; RESIDUAL-RISKS says so, and the app's mark (the question asked again at the next start) is what covers it.
+          # The runner's zone is restored in `finally`, also on failure and when the judge says no: the cold-start steps below must find it as it was.
+          $exe = 'build/tests/integration/clock/tz_watch.exe'
+          if (-not (Test-Path $exe)) { throw "missing $exe (built by the Configure + build step)" }
+          $env:PATH = "$env:MINGW_BIN;$env:QT_ROOT_DIR\bin;$env:PATH"   # tz_watch.exe is dynamic: Qt5Core.dll and the MinGW runtime, as in the ctest steps
+          $out = (New-Item -ItemType Directory -Force out-ci/tz-change).FullName
+          $samples = Join-Path $out 'samples.txt'
+          $marks = Join-Path $out 'marks.json'
+          Remove-Item -ErrorAction SilentlyContinue $samples, $marks
+
+          function Now-Ms { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+          # the program still has the file open for writing: open it shared. Only a complete line (it ends in a newline) counts.
+          function Sample-Offsets {
+            try {
+              $fs = [IO.FileStream]::new($samples, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+              try { $text = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
+            } catch { return @() }
+            @([regex]::Matches($text, '(?m)^S -?\d+ -?\d+ (-?\d+)\r?\n') | ForEach-Object { [int]$_.Groups[1].Value })
+          }
+          function Last-Offset { $o = @(Sample-Offsets); if ($o.Count) { $o[$o.Count - 1] } else { $null } }
+
+          $orig = (& tzutil /g | Out-String).Trim()
+          if ($LASTEXITCODE -or -not $orig) { throw "tzutil /g failed (exit code $LASTEXITCODE): the runner's zone is unknown, nothing was changed" }
+          "runner zone before: $orig"
+          # offsets are fixed by the zones themselves (none of the three has daylight saving time, so the date does not matter)
+          $zones = @(
+            @{ Name = 'Arab Standard Time';  Offset = 10800 },   # Riyadh, Kuwait, Baghdad: +3 h, the app's own region
+            @{ Name = 'India Standard Time'; Offset = 19800 },   # +5:30: a half-hour zone
+            @{ Name = 'UTC';                 Offset = 0 }        # a zone with a different offset again; also the runner's usual zone
+          )
+          $changes = @()
+          $proc = $null
+          $failed = $null
+          $restoreFailed = $null
+          $rc = 1
+          try {
+            $proc = Start-Process -FilePath $exe -ArgumentList @('--out', $samples, '--interval-ms', '100', '--max-seconds', '60') -PassThru -NoNewWindow
+            # 1.5 s of baseline before the first change
+            $w = [Diagnostics.Stopwatch]::StartNew()
+            while ((Sample-Offsets).Count -lt 15) {
+              if ($proc.HasExited) { throw "tz_watch.exe exited with code $($proc.ExitCode) before it wrote its samples" }
+              if ($w.Elapsed.TotalSeconds -gt 20) { throw 'tz_watch.exe wrote no samples within 20 s' }
+              Start-Sleep -Milliseconds 100
+            }
+            foreach ($z in $zones) {
+              $c = [ordered]@{ zone = $z.Name; offset_s = $z.Offset; tzutil_exit = -1; zone_after = ''; t_start_utc_ms = 0; t_end_utc_ms = 0 }
+              $c.t_start_utc_ms = Now-Ms
+              & tzutil /s $z.Name
+              $c.tzutil_exit = $LASTEXITCODE
+              $c.t_end_utc_ms = Now-Ms
+              $c.zone_after = (& tzutil /g | Out-String).Trim()
+              $changes += $c
+              "tzutil /s ""$($z.Name)"": exit code $($c.tzutil_exit); tzutil /g then says ""$($c.zone_after)"""
+              # a tzutil that did not take effect: nothing more to learn by changing again, the judge names it
+              if ($c.tzutil_exit -ne 0 -or $c.zone_after -ne $z.Name) { break }
+              # wait for the new offset inside the process (at most 8 s: a late offset is still seen, and its delay is printed), then 1.5 s more
+              # of samples so that "it stayed" is judged on something
+              $w = [Diagnostics.Stopwatch]::StartNew()
+              while ((Last-Offset) -ne $z.Offset -and $w.Elapsed.TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
+              if ((Last-Offset) -eq $z.Offset) { Start-Sleep -Milliseconds 1500 }
+            }
+            if ($proc.HasExited) { throw "tz_watch.exe ended on its own (exit code $($proc.ExitCode)) before the changes were done" }
+            Stop-Process -Id $proc.Id -Force
+            $proc.WaitForExit(5000) | Out-Null
+            [ordered]@{ original_zone = $orig; changes = $changes } | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 $marks
+            python tools/ci/check_tz_change.py --samples $samples --marks $marks | Tee-Object -FilePath (Join-Path $out 'verdict.txt')
+            $rc = $LASTEXITCODE
+            "### Time zone change on the runner (ruling 600)`n`n" + '```' + "`n" + ((Get-Content (Join-Path $out 'verdict.txt')) -join "`n") + "`n" + '```' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          } catch {
+            $failed = "the measurement did not run to its end: $($_.Exception.Message)"
+          } finally {
+            # nothing may stay running or changed: the cold-start steps below measure on this runner
+            Get-Process -Name tz_watch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            & tzutil /s $orig
+            $restoreRc = $LASTEXITCODE
+            $now = (& tzutil /g | Out-String).Trim()
+            "runner zone restored: $now (before: $orig)"
+            if ($restoreRc -ne 0 -or $now -ne $orig) { $restoreFailed = "the runner's zone could not be restored: it was ""$orig"", it is ""$now"" (tzutil exit code $restoreRc)" }
+          }
+          $global:LASTEXITCODE = 0   # the last native command's code must not become the step's exit code: the verdicts below decide
+          if ($restoreFailed) { throw $restoreFailed }
+          if ($failed) { throw $failed }
+          if ($rc) { throw "check_tz_change.py: exit code $rc (the TZ-CHANGE lines above say which of the three questions failed)" }
 
       - name: Summary
         if: always()
