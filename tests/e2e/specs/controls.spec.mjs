@@ -364,3 +364,42 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// N1 of the page review: scrollIntoView block:nearest counted the fixed tab bar's area as visible, so an armed sentence could stay behind the bar. html has scroll-padding-bottom of the bar's
+// height (exactly that: with more, a tap in the last pixels above the bar would land under the element after it moved). After arming a button or a city result that was half behind the bar:
+// its bottom is at or above the bar's top, and the point that was tapped is still on the same element, so the second tap cannot land on another action. 360 px, 130 % and 200 % font.
+async function armHalfBehindTheBar(page, selector) {
+  const el = page.locator(selector);
+  await el.scrollIntoViewIfNeeded();
+  const geo = await page.evaluate((sel) => {
+    const e = document.querySelector(sel), nav = document.querySelector('.nav');
+    const navTop = nav.getBoundingClientRect().top;
+    let r = e.getBoundingClientRect();
+    window.scrollBy(0, r.top + r.height / 2 - navTop);            // the element's middle now at the bar's top: its lower half is behind the bar
+    r = e.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 4, navTop, h: r.height };
+  }, selector);
+  await page.mouse.click(geo.x, geo.y);                            // a tap on its visible upper half
+  return geo;
+}
+async function expectAboveTheBarAndUnderTheFinger(page, selector, geo) {
+  const after = await page.evaluate(({ sel, x, y }) => {
+    const e = document.querySelector(sel), r = e.getBoundingClientRect();
+    const hit = document.elementFromPoint(x, y);
+    return { bottom: r.bottom, navTop: document.querySelector('.nav').getBoundingClientRect().top, sameElement: !!hit && (hit === e || e.contains(hit)) };
+  }, { sel: selector, x: geo.x, y: geo.y });
+  expect(after.bottom, 'the armed element ends above the tab bar').toBeLessThanOrEqual(after.navTop + 0.5);
+  expect(after.sameElement, 'the point that was tapped is still on the same element').toBe(true);
+}
+for (const v of PHONE_VIEWS) {
+  test(`N1: an armed button that was half behind the tab bar ends above it and stays under the finger (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    const geo = await armHalfBehindTheBar(page, '#ann-clear');
+    await expect(page.locator('#ann-clear')).toHaveClass(/armed/);
+    await expectAboveTheBarAndUnderTheFinger(page, '#ann-clear', geo);
+    await expectNoSidewaysScroll(page);
+  });
+}

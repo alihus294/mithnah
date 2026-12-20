@@ -758,3 +758,30 @@ for (const v of PHONE_VIEWS) {
     await expectNoSidewaysScroll(page);
   });
 }
+
+// N1 (see controls.spec.mjs), for the armed city result: its sentence grows the item downward, and the item must end above the tab bar with the tapped point still on it.
+for (const v of PHONE_VIEWS) {
+  test(`N1: an armed city result that was half behind the tab bar ends above it and stays under the finger (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    await tab(page, 'set');
+    await searchCity(page, 'القطيف');
+    const item = '#city-list .item';
+    await page.locator(item).first().scrollIntoViewIfNeeded();
+    const geo = await page.evaluate((sel) => {
+      const e = document.querySelector(sel), navTop = document.querySelector('.nav').getBoundingClientRect().top;
+      window.scrollBy(0, e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - navTop);
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 4 };
+    }, item);
+    await page.mouse.click(geo.x, geo.y);
+    await expect(page.locator(item).first()).toHaveClass(/armed/);
+    const after = await page.evaluate(({ sel, x, y }) => {
+      const e = document.querySelector(sel), r = e.getBoundingClientRect(), hit = document.elementFromPoint(x, y);
+      return { bottom: r.bottom, navTop: document.querySelector('.nav').getBoundingClientRect().top, same: !!hit && (hit === e || e.contains(hit)) };
+    }, { sel: item, x: geo.x, y: geo.y });
+    expect(after.bottom).toBeLessThanOrEqual(after.navTop + 0.5);
+    expect(after.same).toBe(true);
+  });
+}

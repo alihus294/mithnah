@@ -14,7 +14,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: var(--nav-h, 76px); }   /* scrollIntoView keeps an element above the fixed tab bar, not under it (N1); exactly the bar, no more: a tap that was visible stays on the same element after the scroll */
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 20px/1.6 var(--font);
