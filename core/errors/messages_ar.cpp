@@ -15,7 +15,7 @@ std::vector<Entry> buildEntries() {
         t.push_back(Entry{code, number, title, hint, false});
     };
     // An entry that asks nothing of the person (Entry::needsNoAction, rulings 753, 761-762). The list is deliberate: a tenth is added here on
-    // purpose, and the catalogue test names exactly these nine.
+    // purpose, and the catalogue test names exactly these nine. Their hints tell nobody to call (ruling 779).
     auto addNoAction = [&t](const char* code, int number, const QString& title, const QString& hint) {
         t.push_back(Entry{code, number, title, hint, true});
     };
@@ -309,7 +309,7 @@ std::vector<Entry> buildEntries() {
     addNoAction("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
         QStringLiteral("الإصدار الحالي مثل الذي على الفلاش أو أحدث منه. أخرج الفلاش."));
     addNoAction("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
-        QStringLiteral("لم يُثبَّت شيء. التطبيق يعمل كما هو. انتظر التحديث القادم، أو اتصل بالدعم."));
+        QStringLiteral("لم يُثبَّت شيء. التطبيق يعمل كما هو. انتظر التحديث القادم."));
     add("update.wrong_base", 9112, QStringLiteral("هذا التحديث لا يناسب الإصدار الحالي"),
         QStringLiteral("اطلب من الدعم ملف التحديث الكامل. التطبيق يعمل كما هو."));
     add("update.package_mismatch", 9113, QStringLiteral("ملف التحديث تالف أو ناقص"),
