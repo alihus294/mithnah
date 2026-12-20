@@ -68,6 +68,12 @@ public:
     int selected() const { return selected_; }
     bool citiesAvailable() const { return cities_ != nullptr; }
     const QString& error() const { return error_; }
+    /// The error's box, the boxes of the coordinates and the two buttons in this widget's coordinates (tests: nothing reaches under anything else).
+    QRect messageRect() const { return computeLayout().message; }
+    QRect coordFieldRect(int i) const { return computeLayout().coordField[i]; }
+    QRect buttonRect(int i) const { return computeLayout().buttons[i]; }
+    /// False while the explaining line above the coordinates has given way to an error (see computeLayout).
+    bool coordsHintShown() const { return !computeLayout().card.isEmpty(); }
     const std::optional<City>& pending() const { return pending_; }
     QLineEdit* queryEdit() { return query_; }
     QLineEdit* latEdit() { return lat_; }

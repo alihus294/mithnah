@@ -9,12 +9,12 @@
 #include <algorithm>
 
 #include "config/region_profile.h"
-#include "errors/catalogue.h"
 #include "geo/coordinate_text.h"
 #include "text/arabic_digits.h"
 #include "onboarding/strings_ar.h"
 #include "place_confirm/strings_ar.h"
 #include "settings/kit.h"
+#include "shell/error_presenter.h"
 #include "shell/place_text.h"
 #include "text/arabic_digits.h"
 
@@ -486,7 +486,8 @@ void LocationOverlay::submitCoords() {
             lat_->setText(text::toArabicIndic(QString::number(pasted.value().lat, 'f', 6)).replace(QLatin1Char('.'), QChar(0x066B)));
             lng_->setText(text::toArabicIndic(QString::number(pasted.value().lng, 'f', 6)).replace(QLatin1Char('.'), QChar(0x066B)));
         } else if (pasted.error().code != "geo.no_coordinates" && pasted.error().code != "geo.empty") {
-            error_ = errors::describe(pasted.error()).title;   // a short link, a short plus code, out of range, too long: said as it is
+            // a short link, a short plus code, out of range, too long: said as it is, with what to copy instead (UX-D1: the title and the hint; the person mends it here)
+            error_ = shell::ErrorPresenter::panelText(pasted.error().code, shell::ErrorPresenter::Help::OnTheSpot, QString());
             lat_->setFocus();
             update();
             return;
@@ -606,7 +607,10 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
     l.buttons[0] = QRect(x0 + W - btnW, bottom - btnH, btnW, btnH);  // right: the main / safe choice
     l.buttons[1] = QRect(x0, bottom - btnH, btnW, btnH);
     const int contentBottom = bottom - btnH - gap;
-    l.message = QRect(x0, contentBottom - kit::linePitch(look, theme::type::kSmall) * 2, W, kit::linePitch(look, theme::type::kSmall) * 2);
+    // two lines of small text, and more when an error with its hint needs them (UX-D1: the title and the hint of a pasted link stand here)
+    int messageH = kit::linePitch(look, theme::type::kSmall) * 2;
+    if (!error_.isEmpty()) messageH = std::max(messageH, kit::blockHeight(error_, kit::style(look, theme::type::kSmall, look.pal.dangerText, Qt::AlignHCenter), W));
+    l.message = QRect(x0, contentBottom - messageH, W, messageH);
     switch (stage_) {
         case Stage::Search: {
             l.field = QRect(x0, y, W, fieldH);
@@ -628,18 +632,25 @@ LocationOverlay::Layout LocationOverlay::computeLayout() const {
         }
         case Stage::Coords: {
             const int labelH = kit::linePitch(look, theme::type::kSmall);
-            const int hintH = kit::blockHeight(str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W);
-            l.card = QRect(x0, y, W, hintH);
-            y += hintH + gap;
             // latitude (right) and longitude (left) share a row so the three fields and the message fit a 720 px screen
             const int half = (W - gap) / 2;
-            l.coordLabel[0] = QRect(x0 + W - half, y, half, labelH);
-            l.coordLabel[1] = QRect(x0, y, half, labelH);
-            l.coordField[0] = QRect(x0 + W - half, y + labelH, half, fieldH);
-            l.coordField[1] = QRect(x0, y + labelH, half, fieldH);
-            y += labelH + fieldH + gap / 2;
-            l.coordLabel[2] = QRect(x0, y, W, labelH);
-            l.coordField[2] = QRect(x0, y + labelH, W, fieldH);
+            auto place = [&](bool withHint) {
+                int yy = y;
+                const int hintH = withHint ? kit::blockHeight(str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter), W) : 0;
+                l.card = QRect(x0, yy, W, hintH);
+                yy += withHint ? hintH + gap : 0;
+                l.coordLabel[0] = QRect(x0 + W - half, yy, half, labelH);
+                l.coordLabel[1] = QRect(x0, yy, half, labelH);
+                l.coordField[0] = QRect(x0 + W - half, yy + labelH, half, fieldH);
+                l.coordField[1] = QRect(x0, yy + labelH, half, fieldH);
+                yy += labelH + fieldH + gap / 2;
+                l.coordLabel[2] = QRect(x0, yy, W, labelH);
+                l.coordField[2] = QRect(x0, yy + labelH, W, fieldH);
+                return l.coordField[2].bottom() + 1;
+            };
+            // The explaining line above the boxes gives way, and only then, when an error with its hint would otherwise reach into the last box (UX-D1): the hint of
+            // a pasted link says what to copy instead, which is what that line explains.
+            if (place(true) > l.message.top() && !error_.isEmpty()) place(false);
             break;
         }
         case Stage::Region:
@@ -754,7 +765,7 @@ void LocationOverlay::paintEvent(QPaintEvent*) {
             kit::drawBlock(&p, l.card.adjusted(pad * 2, pad * 2, -pad * 2, -pad * 2), str(Str::SkipText).arg(config::buildRegion().placeNameAr), kit::style(look, theme::type::kBody, look.pal.textSecondary, Qt::AlignHCenter));
             break;
         case Stage::Coords: {
-            kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
+            if (!l.card.isEmpty()) kit::drawBlock(&p, l.card, str(Str::CoordsHint), kit::style(look, theme::type::kSmall, look.pal.textMuted, Qt::AlignHCenter));
             const QLineEdit* edits[3] = {lat_, lng_, name_};
             const Str labels[3] = {Str::Lat, Str::Lng, Str::Name};
             for (int i = 0; i < 3; ++i) {
