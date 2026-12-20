@@ -483,7 +483,7 @@ RemoteServer::Reply RemoteServer::cmdSetCoords(const Command& c) {
 // --- time.sync (README 4.3): a proposal, never a change ---------------------------------------------------------------------------------------------
 
 RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
-    if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // valid through 60 s inclusive (ruling 564)
     const common::UtcMs phone{static_cast<std::int64_t>(c.payload.value(QStringLiteral("phoneUtcMs")).toDouble())};
     const time::TimeProposal proposal = deps_.time.proposeFromPhone(phone);
     const TimeSyncReply mapped = timeSyncReply(proposal.outcome);
@@ -503,7 +503,7 @@ RemoteServer::Reply RemoteServer::cmdTimeSync(const Command& c) {
         p.ackOnly = proposal.ackOnly;
         p.receivedMs = now();
         pendingTime_ = p;
-        timeProposalTimer_.start(options_.limits.timeConfirmMs);
+        timeProposalTimer_.start(options_.limits.timeConfirmMs + 1);   // fires after the inclusive end, so a confirmation at exactly 60 s still wins
         emit timeProposalChanged();
     }
     Reply r;

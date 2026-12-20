@@ -54,7 +54,7 @@ struct RemoteOptions {
     quint16 port = 3100;                  ///< 0: any free port (tests)
     RemoteLimits limits;
     AddressProvider addresses;            ///< default: localPrivateAddresses
-    std::function<qint64()> monotonicMs;  ///< default: a QElapsedTimer
+    std::function<qint64()> monotonicMs;  ///< default: common::systemClock().monotonicMs(), the clock core/time's timers use
     /// Tests: every outgoing frame is checked against the schema; a violation is reported through qCritical and counted.
     bool checkOutgoing = false;
 };

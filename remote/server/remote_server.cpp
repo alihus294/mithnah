@@ -1,7 +1,6 @@
 #include "remote/server/remote_server.h"
 
 #include <QCryptographicHash>
-#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QLoggingCategory>
 #include <QMap>
@@ -10,6 +9,7 @@
 #include <limits>
 #include <memory>
 
+#include "common/clock.h"
 #include "remote/server/wire.h"
 
 Q_LOGGING_CATEGORY(lcRemote, "mithnah.remote")
@@ -18,10 +18,10 @@ namespace mithnah::remote {
 
 namespace {
 
+/// The monotonic clock of common::Clock, the one core/time runs a proposal's timers on (ruling 554): one zero for both, never the OS clock, which is
+/// the thing a phone's proposal corrects.
 std::function<qint64()> steadyClock() {
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-    return [timer] { return timer->elapsed(); };
+    return [] { return static_cast<qint64>(common::systemClock().monotonicMs()); };
 }
 
 RemoteOptions withDefaults(RemoteOptions o) {
@@ -885,7 +885,7 @@ void RemoteServer::failLocationProposal(quint64 id) {
 
 void RemoteServer::tick() {
     runPairingTick();
-    if (pendingTime_ && now() - pendingTime_->receivedMs >= options_.limits.timeConfirmMs) expireTimeProposal();
+    if (pendingTime_ && now() - pendingTime_->receivedMs > options_.limits.timeConfirmMs) expireTimeProposal();   // inclusive: the same rule as core/time (ruling 564)
     if (pendingLocation_ && now() - pendingLocation_->receivedMs >= options_.limits.locationConfirmMs) expireLocationProposal();
 }
 
