@@ -30,21 +30,27 @@ private slots:
         QTest::addColumn<QSize>("size");
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("textSize");
-        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720") << QString();
-        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768") << QString();
-        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080") << QString();
+        QTest::addColumn<bool>("clockHold");   // R9: the body under an unset clock, the one that asks the person to judge the prayer time
+        QTest::newRow("720p") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720") << QString() << false;
+        QTest::newRow("1366x768") << QSize(1366, 768) << QStringLiteral("usb-prompt-1366x768") << QString() << false;
+        QTest::newRow("1080p") << QSize(1920, 1080) << QStringLiteral("usb-prompt-1920x1080") << QString() << false;
         // the largest text at the smallest size. Which layout step of usb_prompt.cpp computeLayout it shows depends on the text (with the
         // body-size closing line of ruling 434 it is expected to be the wider card); theCardFitsAtEveryTextSize checks the fit of every case
-        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720-x-large") << QStringLiteral("x-large");
+        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("usb-prompt-1280x720-x-large") << QStringLiteral("x-large") << false;
+        QTest::newRow("720p, unset clock") << QSize(1280, 720) << QStringLiteral("usb-prompt-clock-hold-1280x720") << QString() << true;
+        QTest::newRow("1366x768, unset clock") << QSize(1366, 768) << QStringLiteral("usb-prompt-clock-hold-1366x768") << QString() << true;
+        QTest::newRow("1080p, unset clock") << QSize(1920, 1080) << QStringLiteral("usb-prompt-clock-hold-1920x1080") << QString() << true;
+        QTest::newRow("720p x-large, unset clock") << QSize(1280, 720) << QStringLiteral("usb-prompt-clock-hold-1280x720-x-large") << QStringLiteral("x-large") << true;
     }
     void theUpdateQuestion() {
         QFETCH(QSize, size);
         QFETCH(QString, name);
         QFETCH(QString, textSize);
+        QFETCH(bool, clockHold);
         testutil::ShellFixture f;
         f.start();
         if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
-        UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody());
+        UsbPrompt p(&f.rt->host().theme, strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("1.0.2"))), strings::usbUpdateBody(false, clockHold ? update::ClockHold::Unset : update::ClockHold::None));
         p.resize(size);
         // everything inside the window: the card, both buttons and the key names under them
         QVERIFY(p.rect().contains(p.yesButton()));

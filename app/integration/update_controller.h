@@ -134,6 +134,8 @@ public:
     /// Ruling 231b: the wall's time now is inside a prayer window (insidePrayerWindow); an update confirmed now waits until after the prayer.
     /// False without a time source.
     bool insidePrayerWindowNow() const;
+    /// QuietInputs::clock now; None without a time source.
+    update::ClockHold clockHold() const;
 
 signals:
     /// After the status and the ledger are up to date, and before the look online that a wrong base asks for.
@@ -166,7 +168,6 @@ private:
     void restartIfDue();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
-    bool clockUnset() const;
     void readStaged();
     void setPhase(settings::UpdateStatus::Phase phase, const std::string& error = std::string());
     void save();

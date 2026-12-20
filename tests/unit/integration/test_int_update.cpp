@@ -1501,11 +1501,51 @@ private slots:
         s.c->checkNow();
         s.settle();
         QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        // and the settings say so: it does not go by itself
+        QCOMPARE(int(s.c->status().wait), int(unset ? settings::UpdateStatus::Wait::ClockUnset : settings::UpdateStatus::Wait::None));
         s.c->tick();
         QCOMPARE(s.exits.empty(), unset);
         if (!unset) return;
         QVERIFY(!s.armed());
         s.c->installNow();
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// The settings name the clock for as long as it holds a prepared update that nobody has asked for; it follows within a minute. Once asked for, it is
+    /// on its way, and only what that waits for is said. Without a launcher nothing can be installed here, so nothing is promised.
+    /// Before the change: no such answer, and the line promises "a quiet moment".
+    void theStatusNamesTheClock() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir root;
+        Start s(root);
+        s.stage("2.0.0");
+        s.hour = 14;
+        s.hold = update::ClockHold::Unset;
+        s.make().start();
+        const auto wait = [&] { return int(s.c->status().wait); };
+        QCOMPARE(wait(), int(W::ClockUnset));
+        int told = 0;
+        QObject::connect(s.c.get(), &settings::UpdateBackend::changed, s.c.get(), [&] { ++told; });
+        s.hold = update::ClockHold::LostAtRestart;
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        QCOMPARE(told, 1);
+        s.hold = update::ClockHold::None;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.hold = update::ClockHold::Unset;
+        s.launcher = false;
+        s.c->tick();
+        QCOMPARE(wait(), int(W::None));
+        s.launcher = true;
+        s.holder = QStringLiteral("settings");
+        s.c->tick();
+        QCOMPARE(wait(), int(W::ClockUnset));
+        s.c->installNow();
+        QCOMPARE(wait(), int(W::CloseSettings));
+        QVERIFY(s.exits.empty());
+        s.holder.clear();
+        s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
     /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the

@@ -246,6 +246,7 @@ private slots:
         QVERIFY(a.settled());
         QTRY_VERIFY(a.integration->updates());
         QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        if (staged) QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));   // and the settings say why
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>());
         const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));

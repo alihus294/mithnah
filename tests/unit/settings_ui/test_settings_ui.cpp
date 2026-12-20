@@ -1066,6 +1066,20 @@ private slots:
             QVERIFY(line);
             QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
         }
+        // R9: the clock keeps it from going by itself: both lines say so, above a button that still works. Before: "installs in a quiet moment".
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            const Row* status = rowOf(QStringLiteral("update.status"));   // findRow keeps one row: read each before the next
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            const Row* button = rowOf(QStringLiteral("update.action"));
+            QVERIFY(button && button->enabled);
+            QCOMPARE(button->label, str(Str::UpdInstallNow));
+        }
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
         QVERIFY(rowOf(QStringLiteral("update.action")));

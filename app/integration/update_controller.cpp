@@ -97,10 +97,14 @@ void UpdateController::setPhase(Phase phase, const std::string& error) {
 // the one thing in the way. The prayer window and the tracker come first, as closing the settings does not end those.
 settings::UpdateStatus::Wait UpdateController::waitNow() const {
     using Wait = settings::UpdateStatus::Wait;
-    if (!operatorArm_ || status_.phase != Phase::Ready || exiting_) return Wait::None;
+    if (status_.phase != Phase::Ready || exiting_) return Wait::None;
     if (!d_.installsHere || !d_.installsHere() || !d_.quietNow || !d_.activity) return Wait::None;
     const auto in = d_.quietNow();
     if (!in) return Wait::None;
+    if (!operatorArm_) {   // R9: nobody has asked yet, and it does not go by itself
+        if (in->clock == update::ClockHold::Unset) return Wait::ClockUnset;
+        return in->clock == update::ClockHold::LostAtRestart ? Wait::ClockLostAtRestart : Wait::None;
+    }
     if (insidePrayerWindow(*in) || d_.activity->trackerOpen()) return Wait::AfterPrayer;
     return d_.onlySettingsHold && d_.onlySettingsHold() ? Wait::CloseSettings : Wait::None;
 }
@@ -410,7 +414,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 operatorRetry(ledger_);
                 // Under an unset clock no prayer holds a person's request back, so only an explicit yes is one: «نعم» to the stick, or the
                 // install button. "Check now" prepares the update and no more (R9, ruling 567).
-                if (out.confirmed || !clockUnset()) operatorArm_ = true;
+                if (out.confirmed || clockHold() != update::ClockHold::Unset) operatorArm_ = true;
             }
             save();
             setPhase(Phase::Ready);
@@ -479,9 +483,9 @@ std::optional<std::int64_t> UpdateController::tonight() const {
     return nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
 }
 
-bool UpdateController::clockUnset() const {
+update::ClockHold UpdateController::clockHold() const {
     const auto in = d_.quietNow ? d_.quietNow() : std::nullopt;
-    return in && in->clock == update::ClockHold::Unset;
+    return in ? in->clock : update::ClockHold::None;
 }
 
 bool UpdateController::stampCanBeTrue(common::UtcMs now) const {

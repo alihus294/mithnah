@@ -17,6 +17,20 @@ void settle(SettingsFixture& f) {
     QCoreApplication::processEvents();
     f.win().repaint();
 }
+/// An update that is ready under an unset clock (R9).
+class HeldUpdate : public UpdateBackend {
+public:
+    UpdateStatus status() const override {
+        UpdateStatus s;
+        s.phase = UpdateStatus::Phase::Ready;
+        s.wait = UpdateStatus::Wait::ClockUnset;
+        s.currentVersion = QStringLiteral("1.0.3");
+        s.version = QStringLiteral("1.0.4");
+        return s;
+    }
+    void checkNow() override {}
+    void installNow() override {}
+};
 }  // namespace
 
 class TestSettingsGolden : public QObject {
@@ -111,6 +125,27 @@ private slots:
             settle(f);
             why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-time-warning-") + tag);
             QVERIFY2(why.isEmpty(), qPrintable(why));
+        }
+    }
+
+    /// R9: the two lines that say why the update does not install by itself, and the button under them, at the end of the advanced tab.
+    void theUpdateUnderAnUnsetClock() {
+        for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            SettingsFixture f;
+            f.startSettings();
+            HeldUpdate held;
+            f.hub->setUpdateBackend(&held);
+            f.win().resize(size);
+            SettingsOverlay* s = f.openSettings();
+            QVERIFY(s);
+            s->setTab(Tab::Advanced);
+            s->focusRow(QStringLiteral("update.action"));
+            settle(f);
+            QCOMPARE(s->size(), size);
+            const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR),
+                                                        QStringLiteral("settings-update-clock-unset-%1x%2").arg(size.width()).arg(size.height()));
+            QVERIFY2(why.isEmpty(), qPrintable(why));
+            f.hub->setUpdateBackend(nullptr);   // before `held` goes
         }
     }
 

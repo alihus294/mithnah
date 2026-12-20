@@ -20,7 +20,10 @@ QString usbClosesBy(int minutes) {
     return QStringLiteral("إن لم يُضغط أي زر ولم تتحرك الفأرة خلال %1، يُغلق هذا السؤال وحده ويكون الجواب «لا». ويُسأل من جديد عند إعادة تركيب الفلاش أو عند التشغيل التالي.").arg(span);
 }
 QString usbUpdateTitle(const QString& version) { return QStringLiteral("على الفلاش تحديث جديد: الإصدار %1").arg(version); }
-QString usbUpdateBody(bool insidePrayerWindow) {
+QString usbUpdateBody(bool insidePrayerWindow, update::ClockHold clock) {
+    if (clock == update::ClockHold::Unset)
+        return QStringLiteral("وقت الجهاز غير مضبوط، فلا يعرف التطبيق وقت الصلاة. إن كانت الصلاة قريبة فاضغط «لا». وإن ضغطت «نعم» يُثبَّت التحديث الآن، وتتوقف الشاشة نحو دقيقة.");
+    if (clock == update::ClockHold::LostAtRestart) return usbUpdateBody(insidePrayerWindow) + QStringLiteral(" بعد التثبيت اضبط الوقت من جديد.");
     // ruling 434: what happens and when, true from 10 minutes before the adhan to 30 after it
     if (insidePrayerWindow) return QStringLiteral("يُجهَّز التحديث الآن، ويُثبَّت بعد الصلاة. تبقى الشاشة تعمل كالمعتاد إلى ذلك الحين، ثم تتوقف نحو دقيقة أثناء التثبيت.");
     return QStringLiteral("يُجهَّز التحديث الآن، ثم يُثبَّت في وقت هادئ بعيدًا عن أوقات الصلاة. تعود الشاشة بعد دقيقة تقريبًا.");   // the operator guide quotes it
@@ -33,14 +36,17 @@ QString usbResetBody(bool storeUsable) {
 QString resetDoneTitle() { return QStringLiteral("أُلغي الرقم السري"); }
 QString resetDoneHint() { return QStringLiteral("تُفتح الإعدادات الآن بلا رقم سري، ويمكن تعيين رقم سري جديد منها. أخرج الفلاش."); }
 QString usbStagedTitle() { return QStringLiteral("جُهِّز التحديث"); }
-QString usbStagedHint() { return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن."); }
+QString usbStagedHint(bool atOnce) {
+    if (atOnce) return QStringLiteral("تتوقف الشاشة خلال دقيقة للتثبيت. يمكن إخراج الفلاش الآن.");
+    return QStringLiteral("سيُثبَّت في أول وقت هادئ. يمكن إخراج الفلاش الآن.");
+}
 
 QString phoneLocationName() { return QStringLiteral("موقع من الجوال"); }
 QString phoneLocationSaved() { return QStringLiteral("حُفظ موقع المسجد"); }
 
 QStringList all() {
     return {importedTitle(), importedHintAllFine(), evictedTitle(QString()), evictedHint(), usbYes(), usbNo(), usbClosesBy(5), usbUpdateTitle(QStringLiteral("1.2.3")), usbUpdateBody(false),
-            usbUpdateBody(true),
+            usbUpdateBody(true), usbUpdateBody(false, update::ClockHold::Unset), usbUpdateBody(true, update::ClockHold::LostAtRestart), usbStagedHint(true),
             usbResetTitle(), usbResetBody(true), usbResetBody(false), resetDoneTitle(), resetDoneHint(), usbStagedTitle(), usbStagedHint(), phoneLocationName(), phoneLocationSaved()};
 }
 

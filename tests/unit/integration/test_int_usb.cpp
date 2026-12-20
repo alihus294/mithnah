@@ -551,6 +551,8 @@ private slots:
         const QVector<QPair<QString, QString>> texts = {
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false)},
             {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(false, update::ClockHold::Unset)},
+            {strings::usbUpdateTitle(text::ltrIsolate(QStringLiteral("10.20.30"))), strings::usbUpdateBody(true, update::ClockHold::LostAtRestart)},
             {strings::usbResetTitle(), strings::usbResetBody(true)},
             {strings::usbResetTitle(), strings::usbResetBody(false)}};
         for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
@@ -1314,6 +1316,34 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>());   // never without the yes, and not in the same moment
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// What the wall says then: the question leaves the judgement of prayer time to the person, and the toast says that the screen stops within a
+    /// minute; with the settings open under the question it does not, so the toast does not say it.
+    /// Before the change: "in a quiet moment, away from the prayer times", which nobody can keep with this clock.
+    void theQuestionUnderAnUnsetClock_data() {
+        QTest::addColumn<bool>("settingsOpen");
+        QTest::newRow("nothing else is open") << false;
+        QTest::newRow("over the settings") << true;
+    }
+    void theQuestionUnderAnUnsetClock() {
+        QFETCH(bool, settingsOpen);
+        QTemporaryDir data, stick, root;
+        seedConfig(data.path());
+        putPackage(stick.path(), QStringLiteral("99.0.0"));
+        Sticks s;
+        App::Options o = optionsForRefused(s, root.path());
+        o.now = kBuild - 10LL * 86400000;
+        App a(full_.path(), data.path(), std::move(o));
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (settingsOpen) QVERIFY(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        sayYes(a, s, stick.path(), [&] {
+            QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false, update::ClockHold::Unset));
+            QVERIFY(prompt(a)->body().contains(QStringLiteral("وقت الجهاز غير مضبوط")));
+        });
+        QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(!settingsOpen));
+        QVERIFY(strings::usbStagedHint(true) != strings::usbStagedHint(false));
     }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 

@@ -31,9 +31,12 @@ struct UpdateStatus {
         Ready,        ///< `version` is staged; installs at a quiet moment or on request
         Failed,       ///< `errorCode` is an update.* code (the panel shows its catalogue text)
     };
-    /// Ready, and the operator asked for it now: what it still waits for, as far as the person at the settings can tell or change it.
+    /// Ready: what it still waits for, as far as the person at the settings can tell or change it. Before he asks for it only the two clock
+    /// values, which keep the button; once he has asked, only the other two, which take its place.
     enum class Wait {
-        None,           ///< not asked for, nothing holds it, or what holds it is neither of these: the general line stays
+        None,           ///< nothing holds it, or what holds it is none of these: the general line stays
+        ClockUnset,         ///< it does not install by itself: the wall's time is not set (R9, ruling 641)
+        ClockLostAtRestart, ///< it does not install by itself: the restart would lose the time shown (ruling 567)
         CloseSettings,  ///< only the settings are open: installed within a minute after they are closed
         AfterPrayer,    ///< a prayer window or the prayer tracker
     };

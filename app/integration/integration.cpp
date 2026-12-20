@@ -487,7 +487,9 @@ void Integration::askAboutUsb(UsbFindings found) {
     }
     if (!package.isEmpty() && updates_) {
         // ruling 231b: inside a prayer window the update waits until after the prayer, and the question says so
-        const auto body = [this] { return strings::usbUpdateBody(updates_ && updates_->insidePrayerWindowNow()); };
+        const auto body = [this] {
+            return updates_ ? strings::usbUpdateBody(updates_->insidePrayerWindowNow(), updates_->clockHold()) : strings::usbUpdateBody();
+        };
         questions_ << Question{strings::usbUpdateTitle(text::ltrIsolate(version)), body, [this, package, version] { stageUsb(package, version); }};
     }
     askNext();
@@ -571,7 +573,10 @@ void Integration::onUsbStagingEnded(const UsbStagingEnd& end) {
     shell::ToastSpec t;
     t.key = QStringLiteral("usb-update");
     t.title = strings::usbStagedTitle();
-    t.hint = strings::usbStagedHint();
+    // R9: under an unset clock it goes at the next minute, unless another screen is open (the question that was just answered may still be closing)
+    const QStringList open = h->overlays().openIds();
+    const bool free = !h->state.slideshow().active() && std::all_of(open.begin(), open.end(), [](const QString& id) { return id == QLatin1String(UsbPrompt::kId); });
+    t.hint = strings::usbStagedHint(free && updates_ && updates_->clockHold() == update::ClockHold::Unset);
     t.durationMs = 15000;
     h->toasts().post(t);
 }

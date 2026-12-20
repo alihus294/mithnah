@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "update/quiet_time.h"
+
 namespace mithnah::integration::strings {
 
 /// A toast after the old app's settings were taken over; the hint names the most important thing that did not come over.
@@ -20,7 +22,9 @@ QString usbClosesBy(int minutes);
 QString usbUpdateTitle(const QString& version);
 /// Ruling 231b: outside a prayer window the update is applied in a quiet moment and the screen is back in about a minute; inside one
 /// (update_controller.h insidePrayerWindow: 10 minutes before to 30 after a prayer) it waits until after the prayer.
-QString usbUpdateBody(bool insidePrayerWindow = false);
+/// R9 (ruling 567): with the clock unset nobody but the person can tell whether it is prayer time, and «نعم» installs at once; with a time that the
+/// restart loses, the body adds that it must be set again.
+QString usbUpdateBody(bool insidePrayerWindow = false, update::ClockHold clock = update::ClockHold::None);
 QString usbResetTitle();
 /// Ruling 635(a): what «نعم» removes. A store that cannot be used is deleted whole, with every pairing (core/security resetPinFromUsb), so that
 /// body never says that the phones stay.
@@ -28,7 +32,8 @@ QString usbResetBody(bool storeUsable);
 QString resetDoneTitle();
 QString resetDoneHint();
 QString usbStagedTitle();
-QString usbStagedHint();
+/// `atOnce`: nothing holds the installation back (an unset clock, and no other screen open).
+QString usbStagedHint(bool atOnce = false);
 /// The location a phone proposed (phase 7 ruling 193): the card's heading when the phone gave no name and no city is within 50 km, and the
 /// toast after the operator kept it at the wall.
 QString phoneLocationName();
