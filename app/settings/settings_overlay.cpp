@@ -149,7 +149,7 @@ int SettingsOverlay::focusPlace(const QVector<Row>& rows) const {
         if (rows[i].id == focusId_) return i;
         if (rows[i].id == QLatin1String("update.status") || rows[i].id == QLatin1String("update.wait")) line = i;
     }
-    return focusId_ == QLatin1String("update.action") ? line : -1;
+    return focusId_ == QLatin1String("update.action") || focusId_ == QLatin1String("update.install") ? line : -1;
 }
 
 void SettingsOverlay::ensureFocus(const QVector<Row>& rows) {
@@ -552,9 +552,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
             update();
         }
     } else if (rowId == QLatin1String("update.action")) {
-        const UpdateStatus us = hub_->update()->status();
-        if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
-        else hub_->update()->checkNow();
+        hub_->update()->checkNow();
+        update();
+    } else if (rowId == QLatin1String("update.install")) {
+        hub_->update()->installNow();
         update();
     }
 }
@@ -653,7 +654,8 @@ void SettingsOverlay::resizeEvent(QResizeEvent*) { panel_->setGeometry(rect()); 
 void SettingsOverlay::ensureFocusVisible(const Layout& l, const QVector<Row>& rows) {
     scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
     if (const int i = focusPlace(rows); i >= 0) {
-        const QRect r = l.rows[i].rect;
+        QRect r = l.rows[i].rect;
+        if (rows[i].id != focusId_) r = r.united(l.rows.last().rect);   // the update's line: with the button that may stand under it
         if (r.top() < scroll_) scroll_ = r.top();
         if (r.bottom() > scroll_ + l.viewport.height()) scroll_ = r.bottom() - l.viewport.height();
     }

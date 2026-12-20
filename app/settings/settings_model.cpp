@@ -621,10 +621,11 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
                  us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
             break;
     }
+    // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
     if (us.phase == P::Ready) {   // the clock's line stands above the button; once asked for, what it waits for takes the button's place
         if (clockHolds) info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
-        if (us.wait == W::None || clockHolds) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+        if (us.wait == W::None || clockHolds) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
         else info(QStringLiteral("update.wait"), QString(), QString(), str(us.wait == W::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
     }
 }

@@ -195,7 +195,7 @@ private slots:
         QCOMPARE(a.exits, std::vector<int>());
         s->setTab(settings::Tab::Advanced);
         QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) != nullptr, wait != int(W::None));
-        QCOMPARE(s->model()->findRow(QStringLiteral("update.action")) != nullptr, wait == int(W::None));
+        QCOMPARE(s->model()->findRow(QStringLiteral("update.install")) != nullptr, wait == int(W::None));
     }
 
     /// Ruling 655: an update staged 49 hours ago goes in the morning, between the prayers, when the only thing wrong is Windows' zone: a wall

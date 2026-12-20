@@ -1053,14 +1053,14 @@ private slots:
         QVERIFY(rowOf(QStringLiteral("update.status")));
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
-        QVERIFY(rowOf(QStringLiteral("update.action")));
-        s->activateRow(QStringLiteral("update.action"));
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        s->activateRow(QStringLiteral("update.install"));
         QCOMPARE(fake.installs, 1);
         // D12: asked for, what it waits for stands where the button was, and goes with the wait. Before: the button stays and nothing is said.
         for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::CloseSettings, UpdateStatus::Wait::AfterPrayer}) {
             fake.st.wait = wait;
             fake.set(UpdateStatus::Phase::Ready);
-            QVERIFY(!rowOf(QStringLiteral("update.action")));
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
             QVERIFY(rowOf(QStringLiteral("update.status")));
             const Row* line = rowOf(QStringLiteral("update.wait"));
             QVERIFY(line);
@@ -1076,16 +1076,17 @@ private slots:
             const Row* line = rowOf(QStringLiteral("update.wait"));
             QVERIFY(line);
             QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
-            const Row* button = rowOf(QStringLiteral("update.action"));
+            const Row* button = rowOf(QStringLiteral("update.install"));
             QVERIFY(button && button->enabled);
             QCOMPARE(button->label, str(Str::UpdInstallNow));
         }
         fake.st.wait = UpdateStatus::Wait::None;
         fake.set(UpdateStatus::Phase::Ready);
-        QVERIFY(rowOf(QStringLiteral("update.action")));
+        QVERIFY(rowOf(QStringLiteral("update.install")));
         QVERIFY(!rowOf(QStringLiteral("update.wait")));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
+        QVERIFY(!rowOf(QStringLiteral("update.install")));
     }
 
     /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
@@ -1100,7 +1101,7 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Advanced);
-        const QString button = QStringLiteral("update.action"), line = QStringLiteral("update.wait");
+        const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
         s->focusRow(button);
         s->grab();   // the list scrolls to the focus as it is painted
         f.key(Qt::Key_Return);
@@ -1134,6 +1135,46 @@ private slots:
         f.key(Qt::Key_Return);
         QCOMPARE(fake.installs, 2);
     }
+    /// "Check now" finds an update, and "install now" comes: an Enter pressed again, or held, was not meant for that one. Under an unset clock it
+    /// would install at once, at any hour of the real day. The arrow down and Enter do.
+    /// On b7ee9a6: the second Enter installs.
+    void anEnterForCheckNowNeverInstalls_data() {
+        QTest::addColumn<int>("wait");
+        QTest::newRow("an unset clock") << int(UpdateStatus::Wait::ClockUnset);
+        QTest::newRow("a time that a restart loses") << int(UpdateStatus::Wait::ClockLostAtRestart);
+        QTest::newRow("a good clock") << int(UpdateStatus::Wait::None);
+    }
+    void anEnterForCheckNowNeverInstalls() {
+        QFETCH(int, wait);
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.action"));
+        s->grab();
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        f.key(Qt::Key_Return);
+        fake.st.wait = UpdateStatus::Wait(wait);
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        const QRect button = s->rowRect(QStringLiteral("update.install"));
+        QVERIFY(!button.isEmpty() && s->rowsViewport().contains(button));   // seen, though not focused
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);
+        QCOMPARE(fake.checks, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+    }
     /// Each of the four lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
     /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
     void theUpdateLinesFitAtEveryTextSize() {
@@ -1153,7 +1194,7 @@ private slots:
                 s->setTab(Tab::Advanced);
                 using W = UpdateStatus::Wait;
                 for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart}) {
-                    s->focusRow(QStringLiteral("update.action"));
+                    s->focusRow(QStringLiteral("update.install"));
                     fake.st.wait = W::None;
                     fake.set(UpdateStatus::Phase::Ready);
                     s->grab();
@@ -1165,7 +1206,7 @@ private slots:
                         const QRect r = s->rowRect(id);
                         QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
                     }
-                    const QRect button = s->rowRect(QStringLiteral("update.action"));
+                    const QRect button = s->rowRect(QStringLiteral("update.install"));
                     QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
                     if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
                 }

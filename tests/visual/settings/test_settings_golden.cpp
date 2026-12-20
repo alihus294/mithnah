@@ -139,7 +139,7 @@ private slots:
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
             s->setTab(Tab::Advanced);
-            s->focusRow(QStringLiteral("update.action"));
+            s->focusRow(QStringLiteral("update.install"));
             settle(f);
             QCOMPARE(s->size(), size);
             const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR),
