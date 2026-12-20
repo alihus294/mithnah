@@ -1081,7 +1081,7 @@ private slots:
     /// Rulings 629, 630: what shownValue() and shownName() return. Every typed text (the Text rows, and the imam's name, a Choice row) keeps the
     /// typed order of a telephone number; the support contact goes through the contact helper (digits in the wall's script); any other row is
     /// unchanged. This tests the two functions only, NOT that the row paint, the two lists and the removal question call them: those call sites
-    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the golden scenes settings-typed-* (the paint).
+    /// are held by theImamListsAndTheRemovalQuestionShowTheKeptForm (through the overlay) and by the cropped row goldens settings-row-*-number (the paint).
     void theTwoLineRowsKeepATelephoneNumberInItsTypedOrder() {
         const QString typed = QStringLiteral("للتواصل 055 123 4567");
         const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
