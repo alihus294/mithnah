@@ -159,6 +159,7 @@ const Entry kTable[] = {
     {Str::UpdIdle, "لم يُفحص بعد"},
     {Str::UpdChecking, "جاري الفحص"},
     {Str::UpdUpToDate, "التطبيق محدّث"},
+    {Str::UpdFailedHere, "لم ينجح الإصدار %1 على هذا الجهاز. انتظر التحديث القادم"},
     {Str::UpdDownloading, "جاري تحميل التحديث %1٪"},
     {Str::UpdReady, "التحديث %1 جاهز، ويُثبَّت في وقت هادئ"},
     {Str::UpdReadyHeld, "التحديث %1 جاهز، لكنه لا يُثبَّت وحده"},

@@ -10,6 +10,8 @@
 //                              (update_ledger.h nightOf), and core/update/quiet_time.h says ApplyNow -> the night is saved, armStagedUpdate,
 //                              exit 75. Never without a launcher to apply it, never beside another wall. Why it waits is logged, one line
 //                              each time the reason changes (rulings 231c, 432, 433)
+//   the last update            (D8) the first start of a newer version, and a rollback, leave one notice in the ledger for a day of running time
+//                              (notice()); the settings name a version that failed here
 //   weekly restart             after 7 days of uptime (monotonic), in the same quiet window, once per night: exit 76 (decision 4)
 //   unset clock                (rulings 567, 641) neither of the two goes by itself while QuietInputs::clock holds; "install now" and «نعم» to a
 //                              stick do
@@ -103,6 +105,7 @@ public:
     static constexpr int kTickMs = 60 * 1000;
     static constexpr std::int64_t kCheckEveryMs = 24LL * 3600 * 1000;
     static constexpr std::int64_t kWeeklyRestartMs = 7LL * 24 * 3600 * 1000;
+    static constexpr std::int64_t kNoticeSaveMs = 3600LL * 1000;   ///< how often the notice's remaining time is saved: a restart repeats at most that
     static constexpr int kExitUpdate = 75;
     static constexpr int kExitRestart = 76;
 
@@ -137,7 +140,11 @@ public:
     /// QuietInputs::clock now; None without a time source.
     update::ClockHold clockHold() const;
 
+    /// What the wall says about the last update now (D8). Nothing while it could not be saved: it would come back at every start.
+    UpdateNotice notice() const { return noticeSaved_ ? ledger_.notice : UpdateNotice::None; }
+
 signals:
+    void noticeChanged();
     /// After the status and the ledger are up to date, and before the look online that a wrong base asks for.
     void usbStagingEnded(const UsbStagingEnd& end);
 
@@ -170,6 +177,7 @@ private:
     /// Ruling 626: the ledger's staging stamp is known, not before this build and not after `now`.
     bool stampCanBeTrue(common::UtcMs now) const;
     void restartIfDue();
+    void countNotice();
     void logWait(bool byOperator, const QString& reason);
     std::optional<std::int64_t> tonight() const;
     void readStaged();
@@ -196,6 +204,8 @@ private:
     bool exiting_ = false;
     bool lastSaveOk_ = false;
     bool wrongBaseRetried_ = false;
+    bool noticeSaved_ = true;
+    std::int64_t noticeCountedMs_ = 0;   ///< uptime() up to which the notice's minutes are counted
     update::ClockHold restartHold_ = update::ClockHold::None;   ///< the weekly restart's last logged hold; apart from lastWait_, which would alternate
     QString lastWait_;            ///< rulings 231c, 433: the last "waiting" line written; a repeat is not written again
     bool autoOffLogged_ = false;  ///< ruling 432: "auto-update off" once per start

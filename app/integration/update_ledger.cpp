@@ -32,7 +32,49 @@ void clearCounts(UpdateLedger& l) {
     l.stagedAtMs = -1;
 }
 
+void announce(UpdateLedger& l, UpdateNotice notice) {
+    l.notice = notice;
+    l.noticeMinutes = notice == UpdateNotice::None ? 0 : kNoticeMinutes;
+}
+
+/// What the file says, when it is a version; a hand-edited text never reaches the screen.
+QString versionOrNothing(const QJsonValue& v) {
+    Version parsed;
+    const QString text = v.toString();
+    return parseVersion(text.toStdString(), &parsed) ? text : QString();
+}
+
+QString noticeName(UpdateNotice n) {
+    switch (n) {
+        case UpdateNotice::Updated: return QStringLiteral("updated");
+        case UpdateNotice::RolledBack: return QStringLiteral("rolled-back");
+        case UpdateNotice::None: break;
+    }
+    return QString();
+}
+
 }  // namespace
+
+void noteRunning(UpdateLedger& l, const Version& installed, bool known) {
+    Version last, failed;
+    const bool named = parseVersion(l.lastVersion.toStdString(), &last);
+    const int step = named ? compareVersions(installed, last) : 1;
+    if (known && step > 0) announce(l, UpdateNotice::Updated);
+    if (step < 0 && l.notice == UpdateNotice::Updated) announce(l, UpdateNotice::None);   // "updated" is no longer true
+    if (parseVersion(l.failedVersion.toStdString(), &failed) && compareVersions(installed, failed) >= 0) {
+        l.failedVersion.clear();
+        if (l.notice == UpdateNotice::RolledBack) announce(l, UpdateNotice::None);
+    }
+    l.lastVersion = QString::fromStdString(versionToString(installed));
+}
+
+bool noticeRan(UpdateLedger& l, int minutes) {
+    if (l.notice == UpdateNotice::None) return false;
+    l.noticeMinutes -= minutes;
+    if (l.noticeMinutes > 0) return false;
+    announce(l, UpdateNotice::None);
+    return true;
+}
 
 ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r) {
     using K = update::ApplyResult::Kind;
@@ -44,6 +86,12 @@ ResultAction applyResult(UpdateLedger& l, const update::ApplyResult& r) {
             return ResultAction::Updated;
         case K::RolledBack:
             clearCounts(l);   // the launcher keeps it in bad-versions.txt; nothing of ours is about it any more
+            // once per version: a last-result.txt that could not be deleted is read again at the next start. The notice takes the place of whatever
+            // the ledger held, which the launcher has put back to what it was before the new version ran.
+            if (r.version != l.failedVersion) {
+                l.failedVersion = r.version;
+                announce(l, UpdateNotice::RolledBack);
+            }
             return ResultAction::RolledBack;
         case K::Rejected:
             if (r.count <= 0) return ResultAction::None;
@@ -89,7 +137,11 @@ QByteArray renderLedger(const UpdateLedger& l) {
                         {QStringLiteral("badDownloads"), l.badDownloads},
                         {QStringLiteral("fullOnly"), l.fullOnly},
                         {QStringLiteral("lastArmNight"), static_cast<qint64>(l.lastArmNight)},
-                        {QStringLiteral("stagedAtMs"), static_cast<qint64>(l.stagedAtMs)}};
+                        {QStringLiteral("stagedAtMs"), static_cast<qint64>(l.stagedAtMs)},
+                        {QStringLiteral("lastVersion"), l.lastVersion},
+                        {QStringLiteral("failedVersion"), l.failedVersion},
+                        {QStringLiteral("notice"), noticeName(l.notice)},
+                        {QStringLiteral("noticeMinutes"), l.noticeMinutes}};
     return QJsonDocument(o).toJson(QJsonDocument::Indented);
 }
 
@@ -108,6 +160,14 @@ std::optional<UpdateLedger> parseLedger(const QByteArray& bytes) {
     l.fullOnly = o.value(QStringLiteral("fullOnly")).toBool();
     l.lastArmNight = static_cast<std::int64_t>(o.value(QStringLiteral("lastArmNight")).toDouble(-1));
     l.stagedAtMs = static_cast<std::int64_t>(o.value(QStringLiteral("stagedAtMs")).toDouble(-1));
+    l.lastVersion = versionOrNothing(o.value(QStringLiteral("lastVersion")));
+    l.failedVersion = versionOrNothing(o.value(QStringLiteral("failedVersion")));
+    const int minutes = std::clamp(o.value(QStringLiteral("noticeMinutes")).toInt(), 0, kNoticeMinutes);
+    for (const UpdateNotice n : {UpdateNotice::Updated, UpdateNotice::RolledBack}) {
+        if (minutes == 0 || o.value(QStringLiteral("notice")).toString() != noticeName(n)) continue;
+        l.notice = n;
+        l.noticeMinutes = minutes;
+    }
     return l;
 }
 

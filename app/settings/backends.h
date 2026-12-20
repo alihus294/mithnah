@@ -44,6 +44,7 @@ struct UpdateStatus {
     Wait wait = Wait::None;
     QString currentVersion;
     QString version;        ///< the new version (Downloading, Ready)
+    QString failedVersion;  ///< a version that was rolled back here, until a newer one runs; empty: none
     int percent = 0;        ///< 0..100
     std::string errorCode;
 };

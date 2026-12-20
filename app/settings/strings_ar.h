@@ -28,7 +28,7 @@ enum class Str {
     PinSetAction, PinChangeAction, PinClearAction, PinHint, SupportContact, DevicesHeader, DevicesNone, DeviceConnected, DeviceLastSeen,
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoDone,
     BackupHeader, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportNewer, ImportOld,
-    ImportTooBig, ImportNoTables, ImportDoneNotes, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate,
+    ImportTooBig, ImportNoTables, ImportDoneNotes, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
     UpdDownloading, UpdReady, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdFailed, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
     // PIN flow
     FlowCurrentTitle, FlowCurrentText, FlowNewTitle, FlowNewText, FlowConfirmTitle, FlowConfirmText, FlowMismatch, FlowSetDone,

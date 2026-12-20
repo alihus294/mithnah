@@ -1084,6 +1084,18 @@ private slots:
         fake.set(UpdateStatus::Phase::Ready);
         QVERIFY(rowOf(QStringLiteral("update.install")));
         QVERIFY(!rowOf(QStringLiteral("update.wait")));
+        // D8: while a version that failed here is the last word, neither "up to date" nor "not checked yet". Before: those two.
+        fake.st.failedVersion = QStringLiteral("9.9.9");
+        for (const UpdateStatus::Phase phase : {UpdateStatus::Phase::Idle, UpdateStatus::Phase::UpToDate}) {
+            fake.set(phase);
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdFailedHere).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            QVERIFY(rowOf(QStringLiteral("update.action")));
+        }
+        fake.st.failedVersion.clear();
+        fake.set(UpdateStatus::Phase::UpToDate);
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdUpToDate));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
         QVERIFY(!rowOf(QStringLiteral("update.install")));

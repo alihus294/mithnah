@@ -56,9 +56,11 @@ struct Start {
     QTemporaryDir& root;
     common::FakeClock clock{common::UtcMs{1797200000000}, 10800};
     storage::DurableFiles files{storage::platformFileOps()};
+    storage::DurableFiles* ledgerFiles = &files;   // a test may put a bad disk under the ledger
     Idle idle;
     std::vector<int> exits;
     bool launcher = true;
+    Version installed{1, 0, 0};
     QString holder;   // what holds the screen (ruling 432); not empty: mayExit says no
     bool autoOn = true;
     int hour = 2;   // 02:30, inside the window
@@ -85,11 +87,11 @@ struct Start {
         d.appDir = root.filePath(QStringLiteral("app"));
         d.stateFile = root.filePath(QStringLiteral("data/update-state.json"));
         d.downloadDir = root.filePath(QStringLiteral("update/downloads"));
-        d.installed = Version{1, 0, 0};
+        d.installed = installed;
         d.trusted = trusted;
         d.feedUrl = feedUrl;
         d.http = http;
-        d.files = &files;
+        d.files = ledgerFiles;
         d.ops = ops;
         d.logger = logger;
         d.osClock = &clock;
@@ -183,12 +185,13 @@ void offer(Site& site, const QString& version, const QString& full, const QStrin
     site.files.insert(kFeedUrl + QStringLiteral(".sig"), update::test::ed25519Sign(update::test::testSeed("test-key-a"), json));
 }
 
-/// The platform's files; the first `failures` new files in update\staging.tmp cannot be made.
+/// The platform's files; the first `failures` new files whose path holds `where` (update\staging.tmp) cannot be made.
 struct BadDisk final : storage::FileOps {
     int failures = 0;
+    QString where = QStringLiteral("/staging.tmp/");
     common::Result<QByteArray> readAll(const QString& p) override { return real.readAll(p); }
     common::Result<std::unique_ptr<storage::WritableFile>> createTruncate(const QString& p) override {
-        if (failures > 0 && p.contains(QLatin1String("/staging.tmp/"))) {
+        if (failures > 0 && p.contains(where)) {
             --failures;
             return common::Error{storage::kErrNoSpace, "no space"};
         }
@@ -223,6 +226,8 @@ QStringList logLines(const QString& dir, const char* needle) {
             if (l.contains(needle)) out << QString::fromUtf8(l);
     return out;
 }
+
+void ledgerOnDisk(const QTemporaryDir& root, const UpdateLedger& l) { write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(l)); }
 
 }  // namespace
 
@@ -1081,6 +1086,7 @@ private slots:
         ledger.discards = 1;
         ledger.badDownloads = 1;
         ledger.fullOnly = true;
+        ledger.lastVersion = QStringLiteral("1.0.0");   // the version that runs: nothing to announce
         ledger.stagedAtMs = stamp;
         write(root.filePath(QStringLiteral("data/update-state.json")), renderLedger(ledger));
         s.make().start();
@@ -1225,13 +1231,15 @@ private slots:
         Start s(root);
         s.trusted = update::test::trustA();
         s.make().start();
+        UpdateLedger fresh;
+        fresh.lastVersion = QStringLiteral("1.0.0");
         const QString swapped = package(usb, QStringLiteral("swapped.mup"), QStringLiteral("3.0.0"));
         for (size_t n = 1; n <= size_t(kMaxBadDownloads); ++n) {
             s.c->stageFromUsb(swapped, QStringLiteral("2.0.0"));
             s.settle();
             QCOMPARE(s.ends.size(), n);
             QCOMPARE(s.ends.back().code, std::string(update::errors::kNotConfirmed));
-            QVERIFY(s.c->ledger() == UpdateLedger());
+            QVERIFY(s.c->ledger() == fresh);
             QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Idle);
         }
         QVERIFY(QFile::exists(swapped));
@@ -1681,6 +1689,196 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
         s.c.reset();
+    }
+
+    // ---- D8 (ruling 569): the last update leaves one notice for a day of running time ----
+
+    /// The first start of a newer version announces it, once, whether the launcher's "confirmed" is there already, comes only with the next start
+    /// (the usual order), or never. Before the change: nothing says that the wall was updated.
+    void anUpdateIsAnnouncedOnce_data() {
+        QTest::addColumn<int>("confirmedAtStart");
+        QTest::newRow("confirmed is there at once") << 0;
+        QTest::newRow("confirmed comes with the next start") << 1;
+        QTest::newRow("confirmed never comes") << 2;
+    }
+    void anUpdateIsAnnouncedOnce() {
+        QFETCH(int, confirmedAtStart);
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        ledgerOnDisk(root, before);
+        for (int n = 0; n < 3; ++n) {
+            Start s(root);
+            s.installed = Version{1, 1, 0};
+            if (n == confirmedAtStart && n < 2) s.lastResult(result("confirmed", "1.1.0", "-"));
+            s.make().start();
+            QCOMPARE(int(s.c->notice()), int(n < 2 ? UpdateNotice::Updated : UpdateNotice::None));   // a restart during the day keeps it
+            QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.1.0"));
+            QVERIFY(s.c->ledger().failedVersion.isEmpty());
+            if (n == 1) {   // the day is over; the third start must not begin another
+                s.uptime = 25 * kHour;
+                s.c->tick();
+                QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+            }
+        }
+    }
+    /// What is no update is not announced: a first install, which also writes no file; the same version again; an older one put back by an
+    /// installer, which ends an "updated" too. A ledger without the version is of 1.0.2 or older, so this version is new here.
+    /// Before the change: no notice in any row; the rows without one are guards.
+    void onlyANewerVersionIsAnnounced_data() {
+        QTest::addColumn<bool>("ledger");
+        QTest::addColumn<QString>("last");
+        QTest::addColumn<bool>("announced");
+        QTest::newRow("first install") << false << QString() << false;
+        QTest::newRow("a ledger of 1.0.2") << true << QString() << true;
+        QTest::newRow("an older version ran") << true << QStringLiteral("0.9.0") << true;
+        QTest::newRow("the same version") << true << QStringLiteral("1.0.0") << false;
+        QTest::newRow("a newer version ran") << true << QStringLiteral("1.0.1") << false;
+    }
+    void onlyANewerVersionIsAnnounced() {
+        QFETCH(bool, ledger);
+        QFETCH(QString, last);
+        QFETCH(bool, announced);
+        QTemporaryDir root;
+        if (ledger) {
+            UpdateLedger l;
+            l.lastVersion = last;
+            if (last == QLatin1String("1.0.1")) {
+                l.notice = UpdateNotice::Updated;
+                l.noticeMinutes = 600;
+            }
+            ledgerOnDisk(root, l);
+        }
+        Start s(root);
+        s.make().start();
+        QCOMPARE(int(s.c->notice()), int(announced ? UpdateNotice::Updated : UpdateNotice::None));
+        QCOMPARE(s.c->ledger().lastVersion, QStringLiteral("1.0.0"));
+        QCOMPARE(QFile::exists(root.filePath(QStringLiteral("data/update-state.json"))), ledger);
+    }
+    /// After a rollback the wall says so in place of an older "updated", and the settings name the version, also after a check that finds nothing else
+    /// than the barred version, and after a restart. When a newer version runs, that is over.
+    /// Before the change: the settings say "up to date" on a wall whose update has just failed.
+    void aRollbackIsNeverUpToDate() {
+        using P = settings::UpdateStatus::Phase;
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        UpdateLedger before;   // as the launcher put it back
+        before.lastVersion = QStringLiteral("1.0.0");
+        before.notice = UpdateNotice::Updated;
+        before.noticeMinutes = 30;
+        ledgerOnDisk(root, before);
+        write(root.filePath(QStringLiteral("update/bad-versions.txt")), "mithnah-bad-versions 1\n2.0.0\n");
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            connectTo(s, site);
+            if (n == 0) s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+            s.make().start();
+            s.settle();
+            QCOMPARE(site.checks(), n + 1);
+            QCOMPARE(int(s.c->status().phase), int(P::UpToDate));   // nothing newer that may be installed
+            QCOMPARE(s.c->status().failedVersion, QStringLiteral("2.0.0"));
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::RolledBack));
+            QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
+        }
+        Start s(root);
+        s.installed = Version{2, 0, 1};
+        s.make().start();
+        QVERIFY(s.c->status().failedVersion.isEmpty());
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+    }
+    /// The launcher's file could not be deleted and is read at every start: the notice does not start its day again.
+    /// Before the change: no notice. With the version not compared: red at the second start.
+    void aRollbackReadTwiceIsAnnouncedOnce() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("1.0.0");
+        ledgerOnDisk(root, before);
+        for (int n = 0; n < 2; ++n) {
+            Start s(root);
+            s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
+            s.make().start();
+            QCOMPARE(int(s.c->notice()), int(n == 0 ? UpdateNotice::RolledBack : UpdateNotice::None));
+            s.uptime = 25 * kHour;
+            s.c->tick();
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        }
+    }
+    /// 24 hours of the app running, whatever the PC's clock does, and at most an hour more over a restart. The end is told, once.
+    /// Before the change: no notice.
+    void theNoticeEndsAfterADay() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("0.9.0");
+        ledgerOnDisk(root, before);
+        const std::int64_t minute = 60000;
+        {
+            Start s(root);
+            s.autoOn = false;
+            s.make().start();
+            for (s.uptime = 0; s.uptime <= 10 * kHour + 59 * minute; s.uptime += minute) {
+                if (s.uptime == 5 * kHour) s.clock.advanceMs(72 * kHour);
+                if (s.uptime == 6 * kHour) s.clock.advanceMs(-200 * kHour);
+                s.c->tick();
+            }
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        }
+        Start s(root);   // ten hours are saved, the 59 minutes after them are not
+        s.autoOn = false;
+        s.make().start();
+        QCOMPARE(s.c->ledger().noticeMinutes, 14 * 60);
+        int told = 0;
+        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
+        s.uptime = 14 * kHour - minute;
+        s.c->tick();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(told, 0);
+        s.uptime = 14 * kHour;
+        s.c->tick();
+        s.c->tick();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        QCOMPARE(told, 1);
+    }
+    /// A notice that cannot be saved is not shown: on a full disk it would come back at every start. Once the ledger can be saved, it shows.
+    /// Before the change: no notice. With the save not asked about: red at the first line.
+    void aNoticeThatCannotBeSavedIsNotShown() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("0.9.0");
+        ledgerOnDisk(root, before);
+        BadDisk disk;
+        disk.failures = 1000;
+        disk.where = QStringLiteral("update-state.json");
+        storage::DurableFiles onBadDisk(disk);
+        Start s(root);
+        s.ledgerFiles = &onBadDisk;
+        s.make().start();
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+        int told = 0;
+        QObject::connect(s.c.get(), &UpdateController::noticeChanged, s.c.get(), [&] { ++told; });
+        s.uptime = 30 * kHour;
+        s.c->tick();
+        disk.failures = 0;
+        s.c->checkNow();   // saves
+        QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        QCOMPARE(s.c->ledger().noticeMinutes, kNoticeMinutes);
+        QCOMPARE(told, 1);
+    }
+    /// A hand-edited or damaged ledger changes words at most: what is no version is not shown, a longer notice is cut to a day, an unknown kind is none.
+    void theNoticeKeysAreRead() {
+        UpdateLedger l;
+        l.lastVersion = QStringLiteral("1.0.3");
+        l.failedVersion = QStringLiteral("1.0.4");
+        l.notice = UpdateNotice::RolledBack;
+        l.noticeMinutes = 61;
+        const QByteArray good = renderLedger(l);
+        QVERIFY(parseLedger(good) && *parseLedger(good) == l);
+        const auto with = [&](const char* from, const char* to) { return *parseLedger(QByteArray(good).replace(from, to)); };
+        QCOMPARE(with("1.0.4", "call 555").failedVersion, QString());
+        QCOMPARE(with("61", "999999").noticeMinutes, kNoticeMinutes);
+        QCOMPARE(int(with("61", "-5").notice), int(UpdateNotice::None));
+        QCOMPARE(int(with("rolled-back", "other").notice), int(UpdateNotice::None));
+        QCOMPARE(with("rolled-back", "other").noticeMinutes, 0);
     }
 };
 

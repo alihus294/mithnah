@@ -17,17 +17,11 @@ void settle(SettingsFixture& f) {
     QCoreApplication::processEvents();
     f.win().repaint();
 }
-/// An update that is ready under an unset clock (R9).
+/// An update panel in a given state.
 class HeldUpdate : public UpdateBackend {
 public:
-    UpdateStatus status() const override {
-        UpdateStatus s;
-        s.phase = UpdateStatus::Phase::Ready;
-        s.wait = UpdateStatus::Wait::ClockUnset;
-        s.currentVersion = QStringLiteral("1.0.3");
-        s.version = QStringLiteral("1.0.4");
-        return s;
-    }
+    UpdateStatus status() const override { return st; }
+    UpdateStatus st;
     void checkNow() override {}
     void installNow() override {}
 };
@@ -128,22 +122,48 @@ private slots:
         }
     }
 
-    /// R9: the two lines that say why the update does not install by itself, and the button under them, at the end of the advanced tab.
-    void theUpdateUnderAnUnsetClock() {
+    /// The end of the advanced tab. R9: the two lines that say why the update does not install by itself, and the button under them. D12: asked for, the
+    /// line in the button's place. D8: the version that failed here.
+    void theUpdatePanel_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("phase");
+        QTest::addColumn<int>("wait");
+        QTest::addColumn<QString>("failed");
+        QTest::addColumn<QString>("focus");   // the list scrolls to it
+        using P = UpdateStatus::Phase;
+        using W = UpdateStatus::Wait;
+        QTest::newRow("unset clock") << QStringLiteral("settings-update-clock-unset") << int(P::Ready) << int(W::ClockUnset) << QString()
+                                     << QStringLiteral("update.install");
+        QTest::newRow("waits for the settings") << QStringLiteral("settings-update-waiting") << int(P::Ready) << int(W::CloseSettings) << QString()
+                                               << QStringLiteral("update.install");   // just pressed: its place is the line now
+        QTest::newRow("failed here") << QStringLiteral("settings-update-failed-version") << int(P::UpToDate) << int(W::None) << QStringLiteral("1.0.4")
+                                     << QStringLiteral("update.action");
+    }
+    void theUpdatePanel() {
+        QFETCH(QString, name);
+        QFETCH(int, phase);
+        QFETCH(int, wait);
+        QFETCH(QString, failed);
+        QFETCH(QString, focus);
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
             SettingsFixture f;
             f.startSettings();
             HeldUpdate held;
+            held.st.phase = UpdateStatus::Phase(phase);
+            held.st.wait = UpdateStatus::Wait(wait);
+            held.st.currentVersion = QStringLiteral("1.0.3");
+            held.st.version = QStringLiteral("1.0.4");
+            held.st.failedVersion = failed;
             f.hub->setUpdateBackend(&held);
             f.win().resize(size);
             SettingsOverlay* s = f.openSettings();
             QVERIFY(s);
             s->setTab(Tab::Advanced);
-            s->focusRow(QStringLiteral("update.install"));
+            s->focusRow(focus);
             settle(f);
             QCOMPARE(s->size(), size);
             const QString why = testutil::compareGolden(s->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR),
-                                                        QStringLiteral("settings-update-clock-unset-%1x%2").arg(size.width()).arg(size.height()));
+                                                        QStringLiteral("%1-%2x%3").arg(name).arg(size.width()).arg(size.height()));
             QVERIFY2(why.isEmpty(), qPrintable(why));
             f.hub->setUpdateBackend(nullptr);   // before `held` goes
         }

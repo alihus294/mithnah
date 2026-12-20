@@ -6,6 +6,8 @@
 #include <QMetaObject>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 #include "update/arming.h"
 #include "update/feed.h"
 #include "update/package.h"
@@ -75,6 +77,7 @@ void UpdateController::post(std::function<void()> fn) {
 }
 
 void UpdateController::setPhase(Phase phase, const std::string& error) {
+    status_.failedVersion = ledger_.failedVersion;
     // CR-2 B1: while the version is stopped (arming or staging), every resting state says so: after a restart, after a failed or offline
     // check, with a package still staged. Only work in progress shows itself; "check now" and a confirmed USB package clear the counts.
     if (ledger_.needsAttention() && phase != Phase::Checking && phase != Phase::Downloading) {
@@ -121,6 +124,10 @@ void UpdateController::save() {
     const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
     if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
     lastSaveOk_ = s.ok();
+    if (lastSaveOk_ && !noticeSaved_) {
+        noticeSaved_ = true;
+        emit noticeChanged();
+    }
 }
 
 void UpdateController::readStaged() {
@@ -144,15 +151,22 @@ void UpdateController::logWait(bool byOperator, const QString& reason) {
 void UpdateController::start() {
     if (started__) return;
     started__ = true;
+    bool known = false;
     if (d_.files) {
         const auto r = d_.files->readDurable(d_.stateFile, anyJson);
         if (r.ok()) {
-            if (auto l = parseLedger(r.value().bytes)) ledger_ = *l;
+            if (auto l = parseLedger(r.value().bytes)) {
+                ledger_ = *l;
+                known = true;
+            }
         }
     }
+    const UpdateLedger onDisk = ledger_;
+    noteRunning(ledger_, d_.installed, known);   // before the result: a rollback has the last word
     ResultAction action = ResultAction::None;
     bool trialOver = false;   // the launcher has confirmed this very version
-    if (const auto result = update::readApplyResult(d_.updateDir)) {
+    const auto result = update::readApplyResult(d_.updateDir);
+    if (result) {
         action = applyResult(ledger_, *result);
         trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
@@ -161,10 +175,13 @@ void UpdateController::start() {
                                                           .arg(result->version, result->reason)
                                                           .arg(result->count)
                                                           .arg(static_cast<int>(action)));
-        save();
-        // only once the decision is on disk: the file is the launcher's only record of it
-        if (lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
     }
+    noticeSaved_ = ledger_.notice == onDisk.notice && ledger_.noticeMinutes == onDisk.noticeMinutes;
+    // a first run writes nothing (the ledger comes with the first update, and names this version then)
+    if (result || (known && !(ledger_ == onDisk))) save();
+    // only once the decision is on disk: the file is the launcher's only record of it
+    if (result && lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
+    noticeCountedMs_ = uptime();
     readStaged();
     const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
     switch (action) {
@@ -187,6 +204,7 @@ void UpdateController::start() {
 
 void UpdateController::tick() {
     if (exiting_) return;
+    countNotice();
     dropArmOfAKnownTime();
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
@@ -562,6 +580,20 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     exiting_ = true;
     operatorArm_ = false;
     d_.exit(kExitUpdate);
+}
+
+// Running time, not the PC's clock, which may be wrong or be set while the notice shows.
+void UpdateController::countNotice() {
+    const std::int64_t ran = uptime() - noticeCountedMs_;
+    if (notice() == UpdateNotice::None) {
+        noticeCountedMs_ = uptime();   // a notice that was not shown has not run
+        return;
+    }
+    if (ran < std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) return;
+    const bool ended = noticeRan(ledger_, static_cast<int>(ran / 60000));
+    noticeCountedMs_ += ran / 60000 * 60000;
+    save();
+    if (ended) emit noticeChanged();
 }
 
 void UpdateController::restartIfDue() {

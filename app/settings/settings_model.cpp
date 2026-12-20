@@ -605,11 +605,13 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     using P = UpdateStatus::Phase;
     using W = UpdateStatus::Wait;
     const bool clockHolds = us.wait == W::ClockUnset || us.wait == W::ClockLostAtRestart;
+    // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
+    const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
     switch (us.phase) {
         case P::Disabled: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDisabled)); break;
-        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdIdle)); break;
+        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdIdle) : failedHere); break;
         case P::Checking: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdChecking)); break;
-        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdUpToDate)); break;
+        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdUpToDate) : failedHere); break;
         case P::Downloading:
             info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
             break;
