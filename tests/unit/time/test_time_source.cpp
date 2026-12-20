@@ -381,6 +381,55 @@ private slots:
         QCOMPARE(int(ts.proposeFromPhone(at(2027, 3, 1, 13, 0)).outcome), int(ProposalOutcome::NeedsConfirmation));
     }
 
+    // DIAGNOSTIC for ruling 563, never merged: what 1.0.2 does today when somebody fixes Windows' zone after a time was confirmed
+    // under a zone warning. Both tests assert the BAD result, so green here means that the fault is in 1.0.2.
+    void aPhoneTimeConfirmedUnderAZoneWarningIsWrongOnceTheZoneIsFixed() {
+        struct Case {
+            int wrongOffsetSeconds;
+            std::int64_t wrongByMs;
+            unsigned warnings;  // after the fix
+        };
+        const std::int64_t hour = std::int64_t(3600) * common::kMsPerSecond;
+        const Case cases[] = {
+            {18000, -2 * hour, unsigned(kTimeWarningBeforeLastSeen)},  // two hours slow, and the wall asks
+            {0, 3 * hour, unsigned(kTimeWarningNone)},                 // three hours fast, and nothing says so
+        };
+        for (const Case& c : cases) {
+            // Windows' UTC is right throughout; only its zone is wrong.
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), c.wrongOffsetSeconds);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.read().warnings & kTimeWarningOsOffsetDisagrees);
+
+            const TimeProposal p = ts.proposeFromPhone(clock.nowUtc());
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);  // right, until the zone is fixed
+
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(common::diffMs(r.utc, clock.nowUtc()), c.wrongByMs);
+            QCOMPARE(r.warnings, c.warnings);
+        }
+    }
+
+    void aStampConfirmedUnderAZoneWarningRaisesAFalseDoubtOnceTheZoneIsFixed() {
+        // At this tag an ordinary reading under a zone warning writes the stamp as well, so the false warning comes both with and
+        // without the operator's confirmation.
+        for (const bool acknowledge : {false, true}) {
+            common::FakeClock clock(at(2027, 3, 1, 12, 0), 18000);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.read().warnings & kTimeWarningOsOffsetDisagrees);
+            if (acknowledge) QVERIFY(ts.acknowledgeClock().ok());
+
+            clock.setOsOffsetSeconds(10800);
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, clock.nowUtc().ms);  // the time is right now
+            QCOMPARE(r.warnings, unsigned(kTimeWarningBeforeLastSeen));
+        }
+    }
+
     void gapWallIsReported() {
         // Windows shows 02:30 on the spring-forward night (a time the bundled rules say does not exist).
         common::CivilDateTime w;
