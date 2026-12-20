@@ -98,5 +98,17 @@ class StartGatesModel(unittest.TestCase):
         self.assertEqual(M.evaluate(c)['gates']['gate'], 'fail')   # an over-limit absolute value is not softened
 
 
+    def test_a_warm_run_that_never_painted_fails_on_any_runner(self):
+        for cid in ('S12', 'S14'):
+            c = [x for x in CASES if x['id'].startswith(cid)][0]
+            self.assertEqual(M.evaluate(c)['gates']['gate_warm'], 'fail', cid)
+
+    def test_a_negative_span_is_a_missing_key(self):
+        c = [x for x in CASES if x['id'].startswith('S13')][0]
+        self.assertEqual(M.evaluate(c)['gates']['gate_phase'], 'fail')
+        self.assertIsNone(M._span(-1))
+        self.assertEqual(M._span(0), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

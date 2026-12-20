@@ -194,9 +194,15 @@ function Get-WarmGate($Legs, [int]$Limit, [bool]$Noisy = $false) {
   $perLeg = [ordered]@{}
   $worst = $null; $missing = @()
   foreach ($name in $UncappedLegs) {
-    $m = Get-Median @($Legs.$name.warm_ms_outside_sorted)
+    $leg = $Legs.$name
+    $readings = @(@($leg.warm_ms_outside_sorted) | Where-Object { $_ -ne $null })
+    # a warm run that never painted has no reading and must not be dropped silently: the readings must be as many as the warm runs launched
+    # (no record of the runs at all counts as a leg without a full set of readings)
+    $launched = $null; if ($null -ne $leg.warm_controls) { $launched = @(@($leg.warm_controls) | Where-Object { $_ -ne $null }).Count }
+    $m = Get-Median $readings
     $perLeg[$name] = $m
-    if ($null -eq $m) { $missing += $name } elseif ($null -eq $worst -or $m -gt $worst) { $worst = $m }
+    if ($null -eq $m -or $null -eq $launched -or $readings.Count -ne $launched) { $missing += $name }
+    elseif ($null -eq $worst -or $m -gt $worst) { $worst = $m }
   }
   $state = 'pass'
   if ($missing.Count -or $null -eq $worst) { $state = 'fail' } elseif ($worst -gt $Limit) { $state = $(if ($Noisy) { 'over_limit_noisy' } else { 'fail' }) }
@@ -272,7 +278,7 @@ function Get-SlowerNeeded([int]$N) {
   if ($N -lt 1) { return 1 }
   return [int][math]::Floor(($NoisySlowerPairs * $N + $NoisySlowerOf - 1) / $NoisySlowerOf)
 }
-# Ruling 40: the differential is an alarm. 10 cold pairs (launcher, control), every pair listed; fails only when the MEDIAN difference exceeds Limit.
+# Ruling 40: the differential is an alarm. -SplashRuns (20) cold pairs (launcher, control), every pair listed; fails only when the MEDIAN difference exceeds Limit.
 function Get-SplashGate($Splash, [int]$Limit, [bool]$Require) {
   $metric = ('alarm: median over the cold pairs of (launcher splash - control splash) <= {0} ms; every pair printed; absolute figures reported, not gated' -f $Limit)
   if (Test-NoSplashSeen $Splash) {
@@ -364,7 +370,10 @@ function Get-WarmSplashGate($Splash, [int]$Limit, [bool]$Require, [bool]$Noisy =
 # without it, a launcher that wrote no phase keys at all is "not_measured" (a warning) and a control without keys is "not_measured" too. A mix (some pairs
 # complete, some not) is inconsistent and always a fail.
 function Get-PhaseSpan($Run) {
-  if ($Run -and $null -ne $Run.main_entry_ms -and $null -ne $Run.splash_painted_ms) { return ([int]$Run.splash_painted_ms - [int]$Run.main_entry_ms) }
+  if ($Run -and $null -ne $Run.main_entry_ms -and $null -ne $Run.splash_painted_ms) {
+    $span = [int]$Run.splash_painted_ms - [int]$Run.main_entry_ms
+    if ($span -ge 0) { return $span }   # painted before entry cannot happen: the keys are wrong, which counts as a missing key, never as a fast run
+  }
   return $null
 }
 function Get-PhaseGate($Splash, [int]$Limit, [bool]$Require, [bool]$RequirePhases) {
@@ -490,7 +499,7 @@ function Write-GateResult($g, $gw, $gs, $gp, $gl, $gsw) {
     Write-Line ("WARM APP GATE: OVER THE LIMIT ON A NOISY RUNNER - warm first paint median = {0} ms (limit {1} ms); not a pass, not a fail" -f $gw.worst_warm_median_ms, $gw.limit_ms)
     Write-Line "::warning title=warm app gate::over the limit on a noisy runner: NOT MEASURED, may be a real slowdown, re-run"
   }
-  else { Write-Line ("WARM APP GATE: FAIL - warm first paint median = {0} ms (limit {1} ms; legs without a reading: {2})" -f $gw.worst_warm_median_ms, $gw.limit_ms, (@($gw.legs_without_a_reading) -join ', ')) }
+  else { Write-Line ("WARM APP GATE: FAIL - warm first paint median = {0} ms (limit {1} ms; legs without a reading for every warm run: {2})" -f $gw.worst_warm_median_ms, $gw.limit_ms, (@($gw.legs_without_a_reading) -join ', ')) }
 
   # launcher.exe, static
   if ($gl.Contains('size_bytes')) {

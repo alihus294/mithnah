@@ -24,15 +24,26 @@ def slower_needed(n, lim=LIMITS):
 
 def runner_state(case, lim=LIMITS):
     """'noisy' / 'quiet' / 'unknown'. Only the control's cold median (entry to first paint) decides; no control reading is 'unknown', which is not noisy."""
-    spans = [p[3] for p in case['pairs'] if p[3] is not None]
+    spans = [_span(p[3]) for p in case['pairs'] if _span(p[3]) is not None]
     m = median(spans)
     if m is None:
         return 'unknown'
     return 'noisy' if m > lim['noisy_control'] else 'quiet'
 
 
+def _readings(values):
+    return [v for v in values if v is not None]
+
+
+def _span(v):
+    """A phase span below zero (painted before entry) counts as a missing key (Get-PhaseSpan)."""
+    return None if v is None or v < 0 else v
+
+
 def leg_proven(leg, purge_ok, lim=LIMITS):
-    cm, wm = median(leg['cold']), median(leg['warm'])
+    cm, wm = median(leg['cold']), median(_readings(leg['warm']))
+    if cm is None or wm is None:
+        return False
     return bool(purge_ok) and cm >= wm * lim['ratio'] and cm - wm >= lim['min_diff']
 
 
@@ -65,8 +76,11 @@ def evaluate(case, lim=LIMITS):
     else:
         worst = max(median(l['cold']) for l in proven)
         out['gate'] = 'pass' if worst <= lim['cold'] else ('over_limit_noisy' if noisy else 'fail')
-    worst_warm = max(median(l['warm']) for l in legs)
-    out['gate_warm'] = 'pass' if worst_warm <= lim['warm'] else ('over_limit_noisy' if noisy else 'fail')
+    if any(len(_readings(l['warm'])) != len(l['warm']) or not l['warm'] for l in legs):   # a warm run that never painted: a crash is not a measurement
+        out['gate_warm'] = 'fail'
+    else:
+        worst_warm = max(median(l['warm']) for l in legs)
+        out['gate_warm'] = 'pass' if worst_warm <= lim['warm'] else ('over_limit_noisy' if noisy else 'fail')
     out['gate_launcher'] = 'pass'
     purge_splash = case.get('splash_purge_ok', True)
     if any(p[1] is None for p in case['pairs']):   # the control never painted: no differential, never a pass
@@ -76,7 +90,7 @@ def evaluate(case, lim=LIMITS):
     ws = max(case['warm_splash'])
     out['gate_splash_warm'] = 'pass' if ws <= lim['warm_splash'] else ('over_limit_noisy' if noisy else 'fail')
     # the phase gate: the warm half and the cold half are decided apart, then combined: fail > over_limit_noisy > not_measured > cold_not_achieved > pass
-    if any(p[3] is None for p in case['pairs']):   # phase keys missing on the control side
+    if any(_span(p[3]) is None or _span(p[2]) is None for p in case['pairs']) or any(_span(w) is None for w in case['warm_phase']):   # phase keys missing (or wrong) on either side
         out['gate_phase'] = 'fail'
         return _verdict(out, state)
     diffs = [p[2] - p[3] for p in case['pairs']]

@@ -6,6 +6,7 @@ $script:Tokens = @(([string]$env:COLDSTART_STUB_SCENARIO) -split ',')
 function Has([string]$t) { return ($script:Tokens -contains $t) }
 $script:SbCall = 0
 $script:ColdN = 0
+$script:WarmN = 0
 
 function Get-OsInfo { return [ordered]@{ os = 'stub OS'; build = '0'; logical_processors = 4 } }
 
@@ -42,6 +43,10 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
     if ($Capped) { $ms = $ms * 3 }
     if ((Has 'unpainted') -and -not $Capped -and $script:ColdN -eq 3) { $ms = $null }
   } elseif ($Capped) { $ms = $warmMs * 3 }
+  elseif (Has 'warmnopaint') {   # the uncapped warm runs: only every third one paints (a crashed warm run has no reading)
+    $script:WarmN++
+    if (($script:WarmN % 3) -ne 0) { $ms = $null } else { $ms = 290 }
+  }
   $kv = $null
   if ($null -ne $ms) { $kv = [ordered]@{ first_paint_ms = ($ms - 20); shown_ms = ($ms - 40) } }
   return [ordered]@{ first_paint_ms_outside = $ms; exited = $true; startup = $kv }
@@ -56,7 +61,8 @@ function Invoke-AppLaunch([string]$Exe, [string]$LaunchArgs, [string]$Dir, [bool
 # them), phase-slow (launcher cold entry to painted 350 ms, control 90: difference 260), phase-slow-warm (warm entry to painted 350 ms), phase-onepair (only
 # launcher pair 4 is 350 ms: the median holds), phase-both-slow (launcher AND control 350 ms cold: absolute is not gated), phase-majority (launcher pairs 1-11
 # of 20 are 250 ms: difference 160), ctl-phases-none (the control writes no main_entry_ms / window_created_ms), warmsplash-slow (warm launcher 150 ms),
-# warmsplash-onerun (only warm run 2 is 150 ms: the SLOWEST run counts), method-mismatch (launcher polled, control hook).
+# warmsplash-onerun (only warm run 2 is 150 ms: the SLOWEST run counts), warmnopaint (the app's uncapped warm runs: two of every three never paint),
+# phase-negspan (launcher pair 5 reports splash_painted_ms before main_entry_ms), method-mismatch (launcher polled, control hook).
 function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$TimeoutMs) {
   if ($env:COLDSTART_STUB_ORDERLOG) { Add-Content -Path $env:COLDSTART_STUB_ORDERLOG -Value $Tag }   # launch order, for the alternation test
   $ctl = ($Tag -match '^ctl')
@@ -90,6 +96,7 @@ function Invoke-SplashLaunch([string]$Exe, [string]$Dir, [string]$Tag, [int]$Tim
     if ($cold -and -not $ctl -and $t -match '^sp(\d+)$') { if ($i -le [int]$Matches[1]) { $ms = $ms + 1500 } else { $ms = $ms - 200 } }
   }
   $entry = $ms - $phase; $window = $ms - 20
+  if ((Has 'phase-negspan') -and $cold -and -not $ctl -and $i -eq 5) { $entry = $ms + 50 }   # the launcher says it painted 50 ms BEFORE its entry: wrong keys
   if (-not $ctl -and ((Has 'phases-none') -or ((Has 'phases-partial') -and ($i % 2 -eq 0)))) { $entry = $null; $window = $null }
   if (-not $ctl -and (Has 'splash-none')) { $ms = $null; $entry = $null; $window = $null }
   if ($ctl -and (Has 'ctl-phases-none')) { $entry = $null; $window = $null }

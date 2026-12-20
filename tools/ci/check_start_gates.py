@@ -14,12 +14,14 @@ on stderr and exit 1:
   - schema 1; `sha` is SHA; `run_id` and `run_attempt` are those of the run that carries the artifact (not another run, not another attempt);
   - `gates` holds exactly the six gates, each in a known state; `measured` is a boolean and agrees with the gates (true iff every gate is pass or fail);
   - every gate is `pass`: a `fail`, a `not_measured`, a `cold_not_achieved`, an `over_limit_noisy` or a `not_set` stops the release;
-  - the runner was quiet and at least 20 cold pairs were measured.
+  - the runner was quiet (the control's cold median is a number at or below the 1000 ms line) and at least 20 cold pairs were measured;
+  - `result` is pass and `line` is the exact START GATES: MEASURED, PASS line whose control median, line and pair count are those of the file.
 Nothing here decides a limit: the numbers are coldstart.ps1's; this file only reads what it wrote. Exit 0 = released may go on, 1 = refused.
 """
 import argparse
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -27,6 +29,8 @@ import zipfile
 GATES = ('gate', 'gate_warm', 'gate_launcher', 'gate_splash', 'gate_splash_warm', 'gate_phase')
 STATES = ('pass', 'fail', 'not_measured', 'cold_not_achieved', 'over_limit_noisy', 'not_set')
 MIN_PAIRS = 20
+NOISY_LINE_MS = 1000   # ruling 72's line; a verdict made with another line is refused
+LINE_RE = re.compile(r'^START GATES: MEASURED, PASS \(runner quiet, control cold median (\d+) ms, line (\d+) ms, (\d+) pairs\)$')
 MAX_BYTES = 64 * 1024
 ARTIFACT = 'start-gates-verdict'
 MEMBER = 'start-gates-verdict.json'
@@ -36,6 +40,10 @@ ADVICE = ('Re-run the ci run for this SHA (the windows job), wait for START GATE
 
 class FetchError(Exception):
     """GitHub could not be asked, or answered with something unusable. Always a refusal."""
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def _text(v):
@@ -92,11 +100,32 @@ def judge(raw, sha, run_id, attempt):
         if bad:
             why.append('a start gate FAILED: %s' % ', '.join(bad))
     runner = v.get('runner')
+    ctl = line_ms = None
     if not isinstance(runner, dict) or runner.get('state') != 'quiet':
         why.append('the runner was not quiet (%r)' % (runner.get('state') if isinstance(runner, dict) else runner,))
+    else:
+        ctl, line_ms = runner.get('control_cold_median_ms'), runner.get('noisy_line_ms')
+        if _num(ctl) is None or ctl < 0:
+            why.append('the control cold median is %r, not a number' % (ctl,))
+            ctl = None
+        if line_ms != NOISY_LINE_MS or isinstance(line_ms, bool):
+            why.append('the noisy line of the verdict is %r ms, not %d' % (line_ms, NOISY_LINE_MS))
+        elif ctl is not None and ctl > line_ms:
+            why.append('the runner says quiet but its control cold median is %r ms, over the line %d' % (ctl, line_ms))
     pairs = v.get('pairs')
     if isinstance(pairs, bool) or not isinstance(pairs, int) or pairs < MIN_PAIRS:
         why.append('%r cold pairs measured, at least %d needed' % (pairs, MIN_PAIRS))
+    if len(states) == len(GATES):
+        recomputed = 'fail' if 'fail' in states.values() else ('pass' if all(x == 'pass' for x in states.values()) else 'not_measured')
+        if v.get('result') != recomputed:
+            why.append('result says %r but the gates say %r' % (v.get('result'), recomputed))
+    if v.get('result') != 'pass':
+        why.append('result is %r, not pass' % (v.get('result'),))
+    m = LINE_RE.match(v['line']) if isinstance(v.get('line'), str) else None
+    if not m:
+        why.append('the line is not START GATES: MEASURED, PASS (...): %r' % (v.get('line'),))
+    elif ctl is not None and not isinstance(pairs, bool) and isinstance(pairs, int) and (int(m.group(1)), int(m.group(2)), int(m.group(3))) != (ctl, line_ms, pairs):
+        why.append('the line %r disagrees with the file (control %r, line %r, pairs %r)' % (v.get('line'), ctl, line_ms, pairs))
     return why
 
 
@@ -137,8 +166,8 @@ class GhFetcher:
         except (UnicodeDecodeError, ValueError) as e:
             raise FetchError('gh api %s returned something that is not JSON (%s)' % (path, e))
 
-    def list_runs(self, sha):
-        d = self._json('repos/%s/actions/workflows/%s/runs?head_sha=%s&status=success&per_page=100' % (self.repo, self.workflow, sha))
+    def list_runs(self, sha, status='success'):
+        d = self._json('repos/%s/actions/workflows/%s/runs?head_sha=%s&status=%s&per_page=100' % (self.repo, self.workflow, sha, status))
         runs = d.get('workflow_runs') if isinstance(d, dict) else None
         if not isinstance(runs, list):
             raise FetchError('the run list has no workflow_runs')
@@ -155,9 +184,22 @@ class GhFetcher:
         return self._api('repos/%s/actions/artifacts/%s/zip' % (self.repo, artifact_id))
 
 
-def find(fetcher, sha, artifact=ARTIFACT):
-    """(accepted, reasons): accepted when one successful run of `sha` carries an artifact whose verdict is accepted by judge()."""
+def _info(fetcher, sha, info):
+    """Information only, never a reason: the failed ci runs of the same SHA (so a green re-run that hides an earlier red one is visible)."""
+    try:
+        failed = [r for r in fetcher.list_runs(sha, 'failure') if isinstance(r, dict) and r.get('head_sha') == sha]
+    except Exception as e:   # noqa: BLE001 - information must never change the verdict
+        info.append('could not list the failed ci runs of %s: %s' % (sha, e))
+        return
+    info.append('failed ci runs of this SHA: %s' % (', '.join('run %s attempt %s' % (r.get('id'), r.get('run_attempt')) for r in failed) or 'none'))
+
+
+def find(fetcher, sha, artifact=ARTIFACT, info=None):
+    """(accepted, reasons): accepted when one successful run of `sha` carries an artifact whose verdict is accepted by judge().
+    `info` (a list) receives information lines: the run and attempt looked at, and the failed runs of the same SHA."""
     reasons = []
+    info = info if info is not None else []
+    _info(fetcher, sha, info)
     try:
         runs = fetcher.list_runs(sha)
     except FetchError as e:
@@ -168,6 +210,7 @@ def find(fetcher, sha, artifact=ARTIFACT):
     for run in runs:
         rid, att = run.get('id'), run.get('run_attempt')
         tag = 'run %s attempt %s' % (rid, att)
+        info.append('successful ci run %s, attempt %s' % (rid, att))
         if not rid or not att:
             reasons.append('%s: the run has no id or attempt' % tag)
             continue
@@ -220,7 +263,12 @@ def main(argv=None, fetcher=None):
                 reasons = judge(raw, a.sha, a.run_id, a.attempt)
                 ok = not reasons
         else:
-            ok, reasons = find(fetcher or GhFetcher(a.repo, a.workflow), a.sha, a.artifact)
+            info = []
+            try:
+                ok, reasons = find(fetcher or GhFetcher(a.repo, a.workflow), a.sha, a.artifact, info)
+            finally:
+                for line in info:
+                    print('start gates info: %s' % line)
     except Exception as e:   # anything unforeseen is a refusal, never a pass
         ok, reasons = False, ['unexpected error: %s: %s' % (type(e).__name__, e)]
     if ok:

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import check_start_gates as C  # noqa: E402
@@ -44,13 +45,18 @@ def mutated(**kw):
 class FakeFetcher:
     """What `gh api` would answer: the runs of a SHA, the artifacts of a run, the bytes of an artifact."""
 
-    def __init__(self, runs=None, artifacts=None, blobs=None, fail=None):
+    def __init__(self, runs=None, artifacts=None, blobs=None, fail=None, failed_runs=None):
+        self.failed_runs = failed_runs if failed_runs is not None else []
         self.runs = runs if runs is not None else [{'id': int(RUN), 'run_attempt': int(ATT), 'head_sha': SHA, 'conclusion': 'success'}]
         self.artifacts = artifacts if artifacts is not None else [{'id': 7, 'name': C.ARTIFACT, 'expired': False}]
         self.blobs = blobs if blobs is not None else {7: zipped(SAMPLE_BYTES)}
         self.fail = fail or ()
 
-    def list_runs(self, sha):
+    def list_runs(self, sha, status='success'):
+        if status == 'failure':
+            if 'failed_runs' in self.fail:
+                raise C.FetchError('HTTP 502')
+            return self.failed_runs
         if 'runs' in self.fail:
             raise C.FetchError('HTTP 502')
         return self.runs
@@ -182,6 +188,48 @@ class Judge(unittest.TestCase):
         self.refused(dump(mutated(pairs=True)), 'cold pairs')
 
 
+class Consistency(unittest.TestCase):
+    """N1: result, line and the control median must agree with the gates and the runner; a file that contradicts itself is refused."""
+
+    def refused(self, v, needle):
+        why = C.judge(dump(v), SHA, RUN, ATT)
+        self.assertTrue(why, 'accepted: %r' % needle)
+        self.assertTrue(any(needle in w for w in why), '%r not in %r' % (needle, why))
+
+    def test_result_that_is_not_pass(self):
+        self.refused(mutated(result='fail'), 'result says')
+        self.refused(mutated(result='not_measured'), 'result says')
+        self.refused(mutated(result=None), 'result')
+
+    def test_result_that_disagrees_with_the_gates(self):
+        g = dict(SAMPLE['gates'], gate_warm='fail')
+        self.refused(mutated(gates=g, result='pass'), 'result says')
+
+    def test_line_that_is_not_the_pass_line(self):
+        self.refused(mutated(line='START GATES: NOT MEASURED - not measured: PHASE'), 'the line is not')
+        self.refused(mutated(line=None), 'the line is not')
+        self.refused(mutated(line=SAMPLE['line'] + ' and more'), 'the line is not')
+        v = mutated()
+        del v['line']
+        self.refused(v, 'the line is not')
+
+    def test_line_that_disagrees_with_the_file(self):
+        self.refused(mutated(line=SAMPLE['line'].replace('median 90 ms', 'median 91 ms')), 'disagrees')
+        self.refused(mutated(line=SAMPLE['line'].replace('20 pairs', '30 pairs')), 'disagrees')
+        self.refused(mutated(line=SAMPLE['line'].replace('line 1000 ms', 'line 2000 ms')), 'disagrees')
+
+    def test_control_median_over_the_line_or_not_a_number(self):
+        for val in (1001, 5000, -1, None, '90', True):
+            r = dict(SAMPLE['runner'], control_cold_median_ms=val)
+            with self.subTest(value=val):
+                self.assertTrue(C.judge(dump(mutated(runner=r)), SHA, RUN, ATT))
+
+    def test_a_noisy_line_other_than_ruling_72s(self):
+        r = dict(SAMPLE['runner'], noisy_line_ms=99999, control_cold_median_ms=3000)
+        line = SAMPLE['line'].replace('median 90 ms', 'median 3000 ms').replace('line 1000 ms', 'line 99999 ms')
+        self.refused(mutated(runner=r, line=line), 'noisy line')
+
+
 class Find(unittest.TestCase):
     def test_accepted(self):
         ok, why = C.find(FakeFetcher(), SHA)
@@ -192,10 +240,25 @@ class Find(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('no successful ci run', why[0])
 
-    def test_a_run_that_did_not_succeed_or_is_of_another_commit(self):
-        for run in ({'id': 1, 'run_attempt': 1, 'head_sha': SHA, 'conclusion': 'failure'}, {'id': 1, 'run_attempt': 1, 'head_sha': 'f' * 40, 'conclusion': 'success'}):
+    def test_a_run_that_did_not_succeed_is_not_looked_at(self):
+        # the run, its id and attempt are the verdict's own: only the conclusion filter can refuse it
+        run = {'id': int(RUN), 'run_attempt': int(ATT), 'head_sha': SHA, 'conclusion': 'failure'}
+        ok, why = C.find(FakeFetcher(runs=[run]), SHA)
+        self.assertFalse(ok)
+        self.assertIn('no successful ci run', why[0])
+
+    def test_a_run_of_another_commit_is_not_looked_at(self):
+        run = {'id': int(RUN), 'run_attempt': int(ATT), 'head_sha': 'f' * 40, 'conclusion': 'success'}
+        ok, why = C.find(FakeFetcher(runs=[run]), SHA)
+        self.assertFalse(ok)
+        self.assertIn('no successful ci run', why[0])
+
+    def test_a_run_without_id_or_attempt(self):
+        for run in ({'id': None, 'run_attempt': int(ATT)}, {'id': int(RUN), 'run_attempt': None}, {'id': int(RUN), 'run_attempt': 0}, {'run_attempt': int(ATT)}):
+            run = dict(run, head_sha=SHA, conclusion='success')
             ok, why = C.find(FakeFetcher(runs=[run]), SHA)
-            self.assertFalse(ok)
+            self.assertFalse(ok, run)
+            self.assertTrue(any('no id or attempt' in w for w in why), why)
 
     def test_the_run_list_cannot_be_read(self):
         ok, why = C.find(FakeFetcher(fail=('runs',)), SHA)
@@ -256,10 +319,117 @@ class Find(unittest.TestCase):
         ok, why = C.find(f, SHA)
         self.assertTrue(ok, why)
 
+    def test_information_lines_name_the_attempt_and_the_failed_runs(self):
+        info = []
+        ok, why = C.find(FakeFetcher(failed_runs=[{'id': 55, 'run_attempt': 1, 'head_sha': SHA, 'conclusion': 'failure'}]), SHA, info=info)
+        self.assertTrue(ok, why)
+        self.assertIn('successful ci run %s, attempt %s' % (RUN, ATT), info)
+        self.assertIn('failed ci runs of this SHA: run 55 attempt 1', info)
+        info = []
+        C.find(FakeFetcher(), SHA, info=info)
+        self.assertIn('failed ci runs of this SHA: none', info)
+
+    def test_information_never_changes_the_verdict(self):
+        info = []
+        ok, why = C.find(FakeFetcher(fail=('failed_runs',)), SHA, info=info)
+        self.assertTrue(ok, why)
+        self.assertTrue(any('could not list the failed ci runs' in i for i in info), info)
+        ok, why = C.find(FakeFetcher(runs=[], failed_runs=[{'id': 1, 'run_attempt': 1, 'head_sha': SHA}]), SHA)
+        self.assertFalse(ok)
+
     def test_two_runs_both_not_measured_is_refused(self):
         bad = mutated(measured=False, gates=dict(SAMPLE['gates'], gate_phase='not_measured'))
         ok, why = C.find(FakeFetcher(blobs={7: zipped(dump(bad))}), SHA)
         self.assertFalse(ok)
+
+
+class ReadZip(unittest.TestCase):
+    def test_a_member_over_the_size_limit_is_refused_before_it_is_read(self):
+        with self.assertRaises(C.FetchError) as cm:
+            C.read_zip(zipped(b'x' * (C.MAX_BYTES + 1)))
+        self.assertIn('over the', str(cm.exception))
+
+    def test_a_member_at_the_limit_is_read(self):
+        self.assertEqual(len(C.read_zip(zipped(b'x' * C.MAX_BYTES))), C.MAX_BYTES)
+
+    def test_another_member_name(self):
+        with self.assertRaises(C.FetchError):
+            C.read_zip(zipped(b'x', 'other.json'))
+
+
+class FakeGh:
+    """Stands in for subprocess.run: records the argument lists and answers one canned result."""
+
+    def __init__(self, stdout=b'{}', returncode=0, stderr=b'', exc=None):
+        self.calls, self.stdout, self.returncode, self.stderr, self.exc = [], stdout, returncode, stderr, exc
+
+    def __call__(self, args, **kw):
+        self.calls.append(args)
+        if self.exc:
+            raise self.exc
+        return mock.Mock(returncode=self.returncode, stdout=self.stdout, stderr=self.stderr)
+
+
+class Gh(unittest.TestCase):
+    def fetcher(self):
+        return C.GhFetcher('own/repo', 'ci.yml')
+
+    def test_the_run_query_asks_for_this_sha_and_successful_runs_only(self):
+        gh = FakeGh(json.dumps({'workflow_runs': [{'id': 1}]}).encode())
+        with mock.patch.object(C.subprocess, 'run', gh):
+            self.assertEqual(self.fetcher().list_runs(SHA), [{'id': 1}])
+        self.assertEqual(gh.calls[0][:2], ['gh', 'api'])
+        q = gh.calls[0][2]
+        self.assertIn('repos/own/repo/actions/workflows/ci.yml/runs?', q)
+        self.assertIn('head_sha=%s' % SHA, q)
+        self.assertIn('status=success', q)
+        with mock.patch.object(C.subprocess, 'run', gh):
+            self.fetcher().list_runs(SHA, 'failure')
+        self.assertIn('status=failure', gh.calls[1][2])
+
+    def test_a_gh_failure_is_a_refusal(self):
+        with mock.patch.object(C.subprocess, 'run', FakeGh(returncode=1, stderr=b'HTTP 403')):
+            with self.assertRaises(C.FetchError) as cm:
+                self.fetcher().list_runs(SHA)
+        self.assertIn('exit 1', str(cm.exception))
+        self.assertIn('HTTP 403', str(cm.exception))
+
+    def test_gh_missing_or_hanging_is_a_refusal(self):
+        for exc in (OSError('no gh'), C.subprocess.TimeoutExpired('gh', 300)):
+            with mock.patch.object(C.subprocess, 'run', FakeGh(exc=exc)):
+                with self.assertRaises(C.FetchError):
+                    self.fetcher().list_runs(SHA)
+
+    def test_an_answer_that_is_not_the_expected_json(self):
+        for out in (b'not json', b'[]', b'{"workflow_runs": 3}', b'{}'):
+            with mock.patch.object(C.subprocess, 'run', FakeGh(out)):
+                with self.assertRaises(C.FetchError, msg=out):
+                    self.fetcher().list_runs(SHA)
+
+    def test_artifacts_and_the_download(self):
+        gh = FakeGh(json.dumps({'artifacts': [{'id': 7, 'name': C.ARTIFACT, 'expired': False}]}).encode())
+        with mock.patch.object(C.subprocess, 'run', gh):
+            self.assertEqual(self.fetcher().list_artifacts(123)[0]['id'], 7)
+        self.assertIn('repos/own/repo/actions/runs/123/artifacts', gh.calls[0][2])
+        gh = FakeGh(b'PKzip-bytes')
+        with mock.patch.object(C.subprocess, 'run', gh):
+            self.assertEqual(self.fetcher().download(7), b'PKzip-bytes')
+        self.assertEqual(gh.calls[0][2], 'repos/own/repo/actions/artifacts/7/zip')
+
+    def test_the_whole_find_through_a_fake_gh(self):
+        def answer(args, **kw):
+            q = args[2]
+            if '/runs?' in q:
+                body = {'workflow_runs': [{'id': int(RUN), 'run_attempt': int(ATT), 'head_sha': SHA, 'conclusion': 'success'}] if 'status=success' in q else []}
+                return mock.Mock(returncode=0, stdout=json.dumps(body).encode(), stderr=b'')
+            if q.endswith('/artifacts?per_page=100'):
+                return mock.Mock(returncode=0, stdout=json.dumps({'artifacts': [{'id': 7, 'name': C.ARTIFACT, 'expired': False}]}).encode(), stderr=b'')
+            if q.endswith('/artifacts/7/zip'):
+                return mock.Mock(returncode=0, stdout=zipped(SAMPLE_BYTES), stderr=b'')
+            raise AssertionError(q)
+        with mock.patch.object(C.subprocess, 'run', answer):
+            ok, why = C.find(self.fetcher(), SHA)
+        self.assertTrue(ok, why)
 
 
 class Cli(unittest.TestCase):
@@ -274,6 +444,8 @@ class Cli(unittest.TestCase):
         code, out, err = self.run_main(['find', '--repo', 'o/r', '--sha', SHA], FakeFetcher())
         self.assertEqual(code, 0)
         self.assertIn('accepted', out)
+        self.assertIn('start gates info: successful ci run %s, attempt %s' % (RUN, ATT), out)
+        self.assertIn('start gates info: failed ci runs of this SHA: none', out)
 
     def test_find_refused_says_how_to_go_on(self):
         code, out, err = self.run_main(['find', '--repo', 'o/r', '--sha', SHA], FakeFetcher(runs=[]))
@@ -313,6 +485,8 @@ class Contract(unittest.TestCase):
         for st in C.STATES:
             self.assertIn("'%s'" % st, ps1, st)
         self.assertEqual(list(SAMPLE['gates']), list(C.GATES))
+        self.assertIn('$NoisyControlMs = %d' % C.NOISY_LINE_MS, ps1)
+        self.assertIn('$SplashRuns = %d' % C.MIN_PAIRS, ps1)
 
 
 if __name__ == '__main__':

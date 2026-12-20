@@ -111,6 +111,19 @@ Assert ($r.json.gate_warm.state -eq 'fail') 'warm gate.state = fail'
 Assert ($r.json.gate.state -eq 'pass') 'cold gate unaffected'
 Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'WARM APP GATE: FAIL') '-Gate exits 1'
 
+Write-Host "scenario warmnopaint (two of the three warm app runs of each uncapped leg never paint, the third at 290 ms: a crash is not a measurement)"
+$r = Measure-Scenario 'warmnopaint'
+Assert ($r.json.gate_warm.state -eq 'fail' -and @($r.json.gate_warm.legs_without_a_reading).Count -eq 2) 'warm gate.state = fail, both legs named (the one reading of 290 ms is not enough)'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'WARM APP GATE: FAIL' -and ($r.gateLog -replace '\s+', ' ') -match 'without a reading for every warm run') '-Gate exits 1 and says why'
+Assert ($r.json.gate.state -eq 'pass' -and $r.gateLog -match 'START GATES: MEASURED, FAIL - failed: WARM APP') 'the cold gate is independent; the START GATES line says MEASURED, FAIL'
+$r = Measure-Scenario 'nz1500s0,warmnopaint'
+Assert ($r.json.gate_warm.state -eq 'fail' -and $r.gateExit -eq 1) 'on a noisy runner too: fail, not over_limit_noisy and not a pass'
+
+Write-Host "scenario phase-negspan (the launcher reports splash_painted_ms before main_entry_ms in pair 5: wrong keys, a missing key, never a fast run)"
+$r = Measure-Scenario 'phase-negspan'
+Assert ($r.json.gate_phase.state -eq 'fail' -and @($r.json.gate_phase.launcher_pairs_without_keys) -contains 5 -and $r.json.gate_phase.cold_pairs_complete -eq 19) 'phase gate.state = fail, pair 5 has no usable keys, 19 of 20 pairs complete'
+Assert ($r.gateExit -eq 1 -and $r.gateLog -match 'PHASE GATE: FAIL - phase keys missing') '-Gate exits 1 and says phase keys are missing'
+
 Write-Host "scenario splash-slow (launcher 1500 ms slower than the control in every pair: the median alarm, limit 1000)"
 $r = Measure-Scenario 'splash-slow'
 Assert ($r.json.gate_splash.state -eq 'fail') 'splash alarm state = fail'
@@ -427,6 +440,20 @@ $gl = & $cs -Gate -OutDir $r.out *>&1 | Out-String
 Assert ($LASTEXITCODE -eq 0 -and $gl -match 'COLD NOT ACHIEVED') 'stored state pass, legs now unproven -> cold not achieved'
 Assert ($gl -match 'not readable' -and $gl -match 'did not shrink') 'both legs explained (null reading is not "shrank")'
 
+Write-Host "-Gate: a warm app run whose reading was dropped from the file cannot be dropped silently (readings fewer than warm runs), nor a file without the record of the warm runs"
+$r = Measure-Scenario 'pass'
+$j = Get-Content (Join-Path $r.out 'coldstart.json') -Raw | ConvertFrom-Json
+$j.legs.'noexcl-uncapped'.warm_ms_outside_sorted = @($j.legs.'noexcl-uncapped'.warm_ms_outside_sorted | Select-Object -First 1)
+$j | ConvertTo-Json -Depth 10 | Out-File -Encoding utf8 (Join-Path $r.out 'coldstart.json')
+$gl = & $cs -Gate -OutDir $r.out *>&1 | Out-String
+Assert ($LASTEXITCODE -eq 1 -and $gl -match 'WARM APP GATE: FAIL' -and $gl -match 'noexcl-uncapped') 'one reading left of three warm runs: warm gate fails'
+$r = Measure-Scenario 'pass'
+$j = Get-Content (Join-Path $r.out 'coldstart.json') -Raw | ConvertFrom-Json
+$j.legs.'excl-uncapped'.PSObject.Properties.Remove('warm_controls')
+$j | ConvertTo-Json -Depth 10 | Out-File -Encoding utf8 (Join-Path $r.out 'coldstart.json')
+$gl = & $cs -Gate -OutDir $r.out *>&1 | Out-String
+Assert ($LASTEXITCODE -eq 1 -and $gl -match 'WARM APP GATE: FAIL' -and $gl -match 'excl-uncapped') 'no record of the warm runs: fail closed'
+
 Write-Host "-Gate recomputes the splash gates from the pairs (a stale pass cannot survive an edited control run)"
 $r = Measure-Scenario 'pass'
 $j = Get-Content (Join-Path $r.out 'coldstart.json') -Raw | ConvertFrom-Json
@@ -460,7 +487,10 @@ function New-CaseJson($c) {
     $leg = $c.legs.$name
     $runs = @(); $i = 0
     foreach ($v in @($leg.cold)) { $i++; $runs += [ordered]@{ tag = "$name-cold$i"; first_paint_ms_outside = [int]$v; cache_purge = (New-PurgeRecord ([bool]$c.legs_purge_ok)) } }
-    $legs[$name] = [ordered]@{ runs = $runs; cold_ms_outside_sorted = @(@($leg.cold) | Sort-Object); warm_ms_outside_sorted = @(@($leg.warm) | Sort-Object); all_runs_painted = $true }
+    # a warm run that never painted is a run with no reading (null): the gate must see 3 runs and fewer readings
+    $warmRuns = @(); $wi = 0
+    foreach ($v in @($leg.warm)) { $wi++; $warmRuns += [ordered]@{ tag = "$name-warm$wi"; first_paint_ms_outside = $(if ($null -ne $v) { [int]$v } else { $null }) } }
+    $legs[$name] = [ordered]@{ runs = $runs; warm_controls = $warmRuns; cold_ms_outside_sorted = @(@($leg.cold) | Sort-Object); warm_ms_outside_sorted = @(@($leg.warm | Where-Object { $null -ne $_ }) | Sort-Object); all_runs_painted = $true }
   }
   $pairs = @(); $i = 0
   foreach ($p in @($c.pairs)) {
