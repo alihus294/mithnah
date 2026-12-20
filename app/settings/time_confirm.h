@@ -13,6 +13,7 @@
 #include <functional>
 
 #include "settings/backends.h"
+#include "settings/click_guard.h"
 #include "settings/settings_model.h"
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
@@ -37,7 +38,7 @@ public:
     void refresh();
     /// How long after the content on screen is new (the opening, a replacement) an answer is ignored: the same rule and length as the cards of
     /// app/integration/usb_prompt.h and app/place_confirm/confirm_overlay.h (a shared constant is for 1.0.4).
-    static constexpr int kClickGuardMs = 1000;
+    static constexpr int kClickGuardMs = settings::kClickGuardMs;
     /// The clock of that guard, in milliseconds on any steady scale; empty = the real monotonic clock. A test seam (the fixtures of the tests install one).
     static void setGuardClock(std::function<std::int64_t()> clock);
     /// The two buttons in the panel's own coordinates, as drawn (tests click them).

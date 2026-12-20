@@ -90,6 +90,10 @@ private:
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
+    /// A button that confirms a time is ignored for a moment after the tab found the time moved or its screen changed under the operator (click_guard.h).
+    bool timeAnswerGuarded() const;
+    /// Enter / Space on a button that confirms a time and that is not fully in view: scrolls to it and does nothing else (true = handled).
+    bool scrolledToAnswer();
     void applyGate(const GateStatus& s);
     void report(const common::Status& status, const QString& okMessage = QString());
     void present(const common::Error& error);
@@ -114,6 +118,8 @@ private:
     bool open_ = false;
     Tab tab_ = Tab::Basics;
     QString focusId_;
+    std::int64_t timeChangedAtMs_ = 0;   ///< when the time tab last found the time moved or its screen changed shape (click_guard.h)
+    bool timeChanged_ = false;
     QString focusSeen_;   ///< the focus the list was last scrolled to (paintEvent): a focus that has not changed since does not pull the scroll back
     int scroll_ = 0;
     shell::KeyMap keys_;

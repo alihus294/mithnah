@@ -1,6 +1,5 @@
 #include "settings/time_confirm.h"
 
-#include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -18,19 +17,10 @@ const QString& moveHint() {
     return s;
 }
 
-std::function<std::int64_t()>& guardClock() {
-    static std::function<std::int64_t()> clock;
-    return clock;
-}
-std::int64_t guardNowMs() {
-    if (guardClock()) return guardClock()();
-    static QElapsedTimer t;
-    if (!t.isValid()) t.start();
-    return t.elapsed();
-}
+std::int64_t guardNowMs() { return guard::nowMs(); }
 }  // namespace
 
-void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guardClock() = std::move(clock); }
+void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guard::setClock(std::move(clock)); }
 
 bool TimeConfirmPanel::applyGuarded() const { return guardNowMs() - shownAtMs_ < kClickGuardMs; }
 bool TimeConfirmPanel::declineGuarded() const { return replaced_ && guardNowMs() - shownAtMs_ < kClickGuardMs; }

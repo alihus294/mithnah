@@ -376,7 +376,9 @@ bool SettingsModel::shownTimeMoved(const time::TimeReading& now) const {
 
 int SettingsModel::clockShape() const {
     if (!clock_) return -1;
-    return static_cast<int>(clock_->trust) * 100 + static_cast<int>(clock_->question) * 10 + (clock_->windowsWall ? 1 : 0) + (clock_->wallBeforeChange ? 1000 : 0);
+    // the zone warning is part of the shape: it adds a step (and a line) above the buttons, which moves them
+    return static_cast<int>(clock_->trust) * 100 + static_cast<int>(clock_->question) * 10 + (clock_->windowsWall ? 1 : 0) + (clock_->wallBeforeChange ? 1000 : 0) +
+           ((clock_->warnings & time::kTimeWarningOsOffsetDisagrees) ? 10000 : 0);
 }
 
 common::Status SettingsModel::acknowledgeClock() {

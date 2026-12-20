@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "errors/catalogue.h"
+#include "settings/click_guard.h"
 #include "settings/file_chooser.h"
 #include "shell/error_presenter.h"
 #include "text/arabic_digits.h"
@@ -190,6 +191,26 @@ void SettingsOverlay::moveFocus(int delta) {
     update();
 }
 
+bool SettingsOverlay::timeAnswerGuarded() const { return timeChanged_ && guard::nowMs() - timeChangedAtMs_ < kClickGuardMs; }
+
+bool SettingsOverlay::scrolledToAnswer() {
+    if (!open_) return false;
+    const QVector<Row> rows = currentRows();
+    bool answers = false;
+    for (const Row& r : rows)
+        if (r.id == focusId_ && r.answersTime) answers = true;
+    if (!answers) return false;
+    const kit::Look look(&host_.theme, window()->size());
+    const Layout l = computeLayout(rows, look);
+    scroll_ = std::clamp(scroll_, 0, std::max(0, l.contentHeight - l.viewport.height()));
+    const int before = scroll_;
+    ensureFocusVisible(l, rows);
+    if (scroll_ == before) return false;   // fully in view: the key answers
+    focusSeen_ = focusId_;
+    update();
+    return true;
+}
+
 void SettingsOverlay::focusRow(const QString& rowId) {
     focusId_ = rowId;
     focusSeen_.clear();   // asked for by name: the list scrolls to it when painted
@@ -204,6 +225,13 @@ void SettingsOverlay::refreshClock() {
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
     if (model_.clockShape() != shape || model_.clockMovedAtLastRefresh()) {
+        // A tab that already had a reading and found it changed (the window active again after Windows' dialog, a proposal that ended, the minute reading)
+        // refuses the buttons that confirm a time for a moment: the click that woke the window must not land on a time nobody has read. The first reading
+        // of a tab and an ordinary running minute start nothing.
+        if (shape != -1) {
+            timeChanged_ = true;
+            timeChangedAtMs_ = guard::nowMs();
+        }
         focusId_.clear();
         ensureFocus(currentRows());
         focusSeen_ = focusId_;   // the screen under the operator's eyes does not jump to the control that has the focus now
@@ -242,7 +270,9 @@ bool SettingsOverlay::onAction(const QString& a) {
     else if (a == QLatin1String("down")) moveFocus(1);
     else if (a == QLatin1String("more")) adjustRow(focusId_, +1);
     else if (a == QLatin1String("less")) adjustRow(focusId_, -1);
-    else if (a == QLatin1String("activate")) activateRow(focusId_);
+    else if (a == QLatin1String("activate")) {
+        if (!scrolledToAnswer()) activateRow(focusId_);
+    }
     else if (a == QLatin1String("nextTab")) setTab(static_cast<Tab>(std::min(kTabCount - 1, static_cast<int>(tab_) + 1)));
     else if (a == QLatin1String("prevTab")) setTab(static_cast<Tab>(std::max(0, static_cast<int>(tab_) - 1)));
     else if (a == QLatin1String("first")) moveFocus(-1000);
@@ -493,6 +523,10 @@ void SettingsOverlay::activateRow(const QString& rowId) {
     for (const Row& r : rows)
         if (r.id == rowId) row = &r;
     if (!row || !row->enabled) return;
+    if (row->answersTime && timeAnswerGuarded()) {
+        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));   // «تغيّر الوقت قبل لحظات...»: nothing is answered
+        return;
+    }
     switch (row->kind) {
         case RowKind::Toggle: report(model_.toggle(rowId)); return;
         case RowKind::Choice: chooseFor(rowId); return;

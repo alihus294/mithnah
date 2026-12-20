@@ -2394,6 +2394,119 @@ private slots:
         QVERIFY(rowNamed(s->currentRows(), "time.zonechanged"));
     }
 
+    // ---- the re-read that the window being active again causes (review N1) and a focus that is out of view (N2) ----------------------------------
+
+    // The click that wakes the window reads the clock again; it must not then land on a button and confirm a time nobody has read.
+    void aClickThatWakesTheWindowAfterWindowsWasSetAnswersNothing() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))));
+        port.reading = readingOf(wallAt(3, 0), kDoubtBits, time::TimeQuestion::Confirm);   // wrong 03:00 set in Windows' dialog
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);                                  // the click activates the window: the tab reads 03:00
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());   // and the same click reaches the button
+        QCOMPARE(port.acks, 0);
+        QVERIFY(f.win().toasts()->current());
+        QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+        f.guardNowMs += kClickGuardMs - 1;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.key(Qt::Key_Return);   // the keys are held back the same way
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += 1;       // the guard has passed: the time on the tab is the time that was read
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    void anOrdinaryRunningMinuteStartsNoGuard() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->grab();
+        port.reading = readingOf(wallAt(12, 1), kDoubtBits, time::TimeQuestion::Confirm);
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // A screen that changes shape under an open tab (the minute reading brings a question, a proposal ends) holds the buttons back the same way.
+    void aScreenThatChangesShapeHoldsTheButtonsBackForAMoment() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        s->refreshClock();
+        s->grab();
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 0);
+        f.guardNowMs += kClickGuardMs;
+        QTest::mouseClick(s, Qt::LeftButton, Qt::NoModifier, s->rowRect(QStringLiteral("time.confirm")).center());
+        QCOMPARE(port.acks, 1);
+    }
+
+    // N2: the zone warning appearing under an open Doubt moves the buttons (a step and a line come in above them): the focus goes back to the safe answer.
+    void aZoneWarningThatAppearsDuringADoubtTakesTheFocusOffTheConfirmingButton() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits | time::kTimeWarningOsOffsetDisagrees, time::TimeQuestion::Confirm);
+        QEvent activate(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&f.win(), &activate);
+        QVERIFY(s->focusedRowId() != QStringLiteral("time.confirm"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 0);
+    }
+
+    // N2: Enter on a confirming button that is not fully in view (the wheel moved the list) scrolls to it and answers nothing; the next one answers.
+    void enterOnAConfirmingButtonOutOfViewOnlyScrollsToIt() {
+        SettingsFixture f;
+        f.startSettings();
+        f.win().resize(1280, 360);
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        s->grab();
+        QWheelEvent wheel(QPointF(20, 200), QPointF(20, 200), QPoint(), QPoint(0, 4000), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(s, &wheel);   // the list is scrolled away from the focused button
+        s->grab();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+        QVERIFY2(!s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))), "the window is too short for the button: this is the case under test");
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 0);
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.confirm"))));
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks, 1);
+    }
+
     // Ruling 691: when the default answer sits below the view (a window too short for the screen), the tab still opens at its top, with the question in
     // view: the list scrolls to a control when the focus MOVES, not when it is first given.
     void aTabThatOpensOnAControlBelowTheViewStaysAtItsTop() {
