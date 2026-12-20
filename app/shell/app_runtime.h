@@ -26,6 +26,7 @@
 #include "shell/feature_host.h"
 #include "shell/forwarding_paginator.h"
 #include "shell/main_window.h"
+#include "shell/wall_clock.h"
 #include "storage/atomic_file.h"
 #include "theme/theme_controller.h"
 
@@ -82,6 +83,7 @@ private:
 
     RuntimeOptions options_;
     const common::Clock* osClock_;
+    WallClock clock_;   ///< over osClock_ and the host's time source; before every service that holds a reference to it
     std::unique_ptr<storage::DurableFiles> files_;
     std::unique_ptr<log::Logger> logger_;
     std::unique_ptr<config::ConfigStore> config_;

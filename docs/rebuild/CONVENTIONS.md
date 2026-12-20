@@ -99,7 +99,7 @@ mithnah_add_app_module(slideshow SOURCES slideshow_overlay.cpp pages.cpp LIBRARI
 ```
 `mithnah_add_app_module` builds the static library `mithnah_app_<dir>` (include root `app/`, so `#include "shell/overlay.h"`; links `mithnah_core` and `Qt5::Widgets`; same warning and fp flags) and the executable `mithnah` links every discovered module. A library is a **feature** when its module is
 built with `FEATURE` and defines `void mithnah::app::registerFeature_<dir>(mithnah::shell::FeatureHost& host);` (a generated `feature_table.cpp` calls the
-features in directory-name order, after the shell is built and before the wall is chosen). A feature uses the `FeatureHost` it is handed (clock, files,
+features in directory-name order, after the shell is built and before the wall is chosen). A feature uses the `FeatureHost` it is handed (`clock`, which is now as the wall shows it; `osClock`, the raw PC clock, only for what must not move when a time is confirmed; files,
 logger, config, secrets, session, `AppState`, theme, `OverlayManager`, `ToastHost`, `KeyRouter`, `IdleMonitor`) and registers: overlay factories
 (`host.overlays().registerFactory("settings", ...)`; the well-known ids are in `shell/overlay.h`), global keys (`host.keys().bindToggle(...)`), the wall
 (`host.setWallFactory(...)`), and connections to `AppState::changed` / `ConfigStore::changed`. Rules every feature follows: (1) no key listener of its own

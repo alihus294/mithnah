@@ -117,7 +117,6 @@ private:
     std::unique_ptr<TimeHub> time_;
     std::function<QWidget*(QWidget*)> wallFactory_;   // the wall feature's own
     std::unique_ptr<LauncherLink> launcher_;
-    std::unique_ptr<WallClock> wallClock_;
     std::unique_ptr<library::TodayDuaSource> todaysDua_;
     std::unique_ptr<PhoneRemote> phone_;              // over the runtime's stores: reset by onShutdown, before they go
     std::unique_ptr<UpdateController> updates_;       // the same

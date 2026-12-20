@@ -15,6 +15,9 @@
 #include "settings/settings_overlay.h"
 #include "settings/time_confirm.h"
 #include "place_confirm/confirm_overlay.h"
+#include "onboarding/hub.h"
+#include "onboarding/location_overlay.h"
+#include "tracker/tracker_overlay.h"
 #include "library/library_service.h"
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
@@ -503,6 +506,77 @@ private slots:
             QCOMPARE(r.osWall.minute, 0);
             QCOMPARE(r.correctionMs, off);
         }
+    }
+
+    // --- COH-W2, rulings 605 and 623: what asks for "now" gets the wall's, not the PC's -------------------------------------------------------
+
+    void theHostsClockIsTheTimeSourcesAndItsRawClockIsThePcs() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        const std::int64_t off = -26 * 3600000LL;
+        confirmTime(a, kNow + off);
+        const shell::FeatureHost& host = a.rt->host();
+        const time::TimeReading shown = a.integration->timeSource()->read();
+        QCOMPARE(host.clock.nowUtc().ms, kNow + off);
+        QVERIFY(host.clock.osWallFields().date == shown.wall.date);
+        QCOMPARE(host.clock.osWallFields().hour, shown.wall.hour);
+        QCOMPARE(host.clock.monotonicMs(), a.clock.monotonicMs());
+        QCOMPARE(host.osClock.nowUtc().ms, kNow);
+    }
+
+    void thePlaceCardShowsTheTimesOfTheWallsDay() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        confirmTime(a, kNow + 60 * 86400000LL);   // sixty days: the sun's times are plainly others
+        auto* o = qobject_cast<onboarding::LocationOverlay*>(a.win().overlays()->open(QString::fromLatin1(onboarding::ids::kLocationPicker)));
+        QVERIFY(o && !o->items().isEmpty());
+        o->choose(0);
+        QCOMPARE(static_cast<int>(o->stage()), static_cast<int>(onboarding::LocationOverlay::Stage::Confirm));
+        place_confirm::PointInput in;
+        in.name = o->pending()->displayName();
+        in.lat = o->pending()->lat;
+        in.lng = o->pending()->lng;
+        in.zone = o->pending()->zone;
+        place_confirm::Sources src;
+        src.regions = a.win().findChild<onboarding::OnboardingHub*>()->regions();
+        const auto timesAt = [&](std::int64_t utcMs) {
+            QStringList out;
+            for (const place_confirm::TimeCell& c : place_confirm::buildCard(in, src, a.rt->config().config(), common::UtcMs{utcMs}).times) out << c.time;
+            return out;
+        };
+        QStringList shown;
+        for (const place_confirm::TimeCell& c : o->confirmCard().times) shown << c.time;
+        QCOMPARE(shown.size(), 5);
+        QVERIFY(timesAt(kNow) != timesAt(kNow + 60 * 86400000LL));
+        QCOMPARE(shown, timesAt(kNow + 60 * 86400000LL));
+        o->confirmYes();   // and the stamp of the choice is the same day
+        QCOMPARE(a.rt->config().config().locationFixedAt.value_or(QString()), QStringLiteral("2027-02-10T09:00:00Z"));
+    }
+
+    void theTrackerTakesFridayAndThePrayerFromTheConfirmedTime() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        auto* controller = a.win().findChild<wall::WallController*>();
+        QVERIFY(controller);
+        const auto openAt = [&](std::int64_t utcMs) {
+            confirmTime(a, utcMs);
+            controller->tick();   // the day's prayers of that date
+            return qobject_cast<tracker::TrackerOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kTracker)));
+        };
+        // Windows says Saturday noon (kNow); it is Friday, 13:00 on the wall
+        tracker::TrackerOverlay* o = openAt(kNow - 23 * 3600000LL);
+        QVERIFY(o);
+        QVERIFY(o->shownPresets().contains(tracker::Prayer::Jumuah));
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Jumuah);
+        QVERIFY(a.rt->state().trackerClose().applied());   // and the screen goes with it
+        // the same day, 20:00 on the wall while Windows still says noon: isha, not dhuhr
+        o = openAt(kNow + 8 * 3600000LL);
+        QVERIFY(o);
+        QVERIFY(!o->shownPresets().contains(tracker::Prayer::Jumuah));
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Isha);
     }
 
     /// Ruling 621: the time question opens without the PIN, so a phone's time confirmed at the wall must not shorten a lockout.

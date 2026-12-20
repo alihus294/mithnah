@@ -86,8 +86,8 @@ void LibraryService::ensureLoaded() {
     }
     index_.setTasbih(tasbih_);
     rebuildIndex();
-    if (!todayProvider_ && d_.osClock && d_.config) {
-        todaySource_ = std::make_unique<TodayDuaSource>(*d_.osClock, *d_.config, paths_);
+    if (!todayProvider_ && d_.clock && d_.config) {
+        todaySource_ = std::make_unique<TodayDuaSource>(*d_.clock, *d_.config, paths_);
         if (maghribFn_) todaySource_->setMaghribProvider(maghribFn_);
         todayProvider_ = [this] { return todaySource_->pick(); };
     }

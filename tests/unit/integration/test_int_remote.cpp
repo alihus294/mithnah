@@ -424,6 +424,7 @@ private slots:
             settings::ModelEnv env;
             env.config = &a.rt->config();
             env.secrets = &a.rt->secrets();
+            env.clock = &a.rt->host().clock;
             env.osClock = &a.clock;
             env.hub = a.win().findChild<settings::SettingsHub*>();
             env.dataDir = data.path();
@@ -480,6 +481,7 @@ private slots:
         settings::ModelEnv env;
         env.config = &a.rt->config();
         env.secrets = &a.rt->secrets();
+        env.clock = &a.rt->host().clock;
         env.osClock = &a.clock;
         env.hub = a.win().findChild<settings::SettingsHub*>();
         env.dataDir = data.path();

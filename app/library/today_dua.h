@@ -27,7 +27,7 @@ struct TodayInputs {
     const events::EventTable* events = nullptr;
     const events::AutoContentRules* rules = nullptr;
     const hijri::HijriCalendar* calendar = nullptr;
-    common::CivilDate localDate;                      ///< the date the caretaker sees (OS wall clock)
+    common::CivilDate localDate;                      ///< the date the wall shows
     common::UtcMs now;
     std::optional<common::UtcMs> maghribToday;        ///< today's maghrib instant, when known
     bool pivotEnabled = true;

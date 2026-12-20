@@ -257,17 +257,4 @@ void PhoneRemote::tellAboutEviction(const QString& deviceName) {
     d_.host->toasts().post(t);
 }
 
-// --- WallClock ------------------------------------------------------------------------------------------------------------------------
-
-common::ClockReading WallClock::read() const {
-    time::TimeSource* s = source_();
-    if (!s) return os_.read();
-    const time::TimeReading r = s->read();
-    common::ClockReading out;
-    out.utc = r.utc;
-    out.wall = r.wall;
-    out.osOffsetSeconds = r.zoneOffsetSeconds;
-    return out;
-}
-
 }  // namespace mithnah::integration

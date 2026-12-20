@@ -124,8 +124,7 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         connect(library, &library::LibraryService::loaded, health_, &HealthMonitor::recheck);
         // Today's dua turns with the wall's day: at the wall's maghrib and by the wall's (confirmed) time. Before the library loads, or it
         // makes a source of its own.
-        wallClock_ = std::make_unique<WallClock>(host.osClock, [this] { return timeSource(); });
-        todaysDua_ = std::make_unique<library::TodayDuaSource>(*wallClock_, host.config, library->paths());
+        todaysDua_ = std::make_unique<library::TodayDuaSource>(host.clock, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
         library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
     }

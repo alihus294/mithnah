@@ -1401,6 +1401,46 @@ private slots:
         QCOMPARE(f.secrets().pinState(), security::PinState::NotSet);
     }
 
+    /// Ruling 622: the stamp is the PC's, the line is the wall's: the same visit, counted back from the time the wall shows, in the mosque's zone.
+    void theLastContactOfAPhoneIsCountedFromTheWallsNow() {
+        SettingsFixture f;
+        f.startSettings();
+        f.clock.setUtc(utcAt(2010, 1, 1, 21, 30));   // a dead battery; half past midnight of 2 January in the mosque
+        QVERIFY(f.secrets().addDevice(QStringLiteral("هاتف الإمام")).ok());
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id.startsWith(QLatin1String("device:"))) return r.value;
+            return QStringLiteral("no row");
+        };
+        QCOMPARE(value(), QString());   // not set: no day to name
+        f.clock.advanceMs(24 * 3600000LL);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(utcAt(2026, 12, 12, 21, 30)).id).ok());
+        QCOMPARE(value(), str(Str::DeviceLastSeen).arg(m.formatWall(common::CivilDateTime{common::CivilDate{2026, 12, 12}, 0, 30, 0}, false)));   // a day before the wall's 13th
+    }
+
+    /// The zone's offset is the one of the clock the model is given: never of the machine the app runs on.
+    void theZoneRowUsesTheGivenClock() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) { c.zone = QStringLiteral("Europe/London"); }).ok());
+        SettingsModel m(f.env());
+        m.unlock();
+        const auto value = [&]() -> QString {
+            for (const Row& r : m.rows(Tab::Advanced))
+                if (r.id == QLatin1String("loc.zone")) return r.value;
+            return QString();
+        };
+        f.clock.setUtc(utcAt(2026, 7, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(3600));
+        f.clock.setUtc(utcAt(2026, 12, 1, 12, 0));
+        QCOMPARE(value(), shell::place::zoneOffsetText(0));
+    }
+
     // ---- ruling 85: the time tab ---------------------------------------------------------------------------------------------------------
 
     void timeTabHasTheNameTheWallWarningGives() {

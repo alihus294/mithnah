@@ -20,7 +20,8 @@ QString resolveDataDir(const QString& cliValue) {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
-AppRuntime::AppRuntime(RuntimeOptions options, QObject* parent) : QObject(parent), options_(std::move(options)), osClock_(options_.osClock ? options_.osClock : &common::systemClock()) {}
+AppRuntime::AppRuntime(RuntimeOptions options, QObject* parent) : QObject(parent), options_(std::move(options)), osClock_(options_.osClock ? options_.osClock : &common::systemClock()),
+      clock_(*osClock_, [this] { return host_ ? host_->timeSource() : nullptr; }) {}
 
 AppRuntime::~AppRuntime() {
     if (options_.onShutdown) options_.onShutdown();
@@ -28,6 +29,7 @@ AppRuntime::~AppRuntime() {
     if (options_.installQtMessageHandler) log::removeQtMessageHandler();
     // the window first: its widgets read the services
     window_.reset();
+    host_.reset();   // clock_ asks it for the time source: from here it is the PC's clock
 }
 
 storage::FileOps& AppRuntime::fileOps() { return options_.fileOps ? *options_.fileOps : storage::platformFileOps(); }
@@ -53,7 +55,7 @@ void AppRuntime::start() {
     const common::Status secretsStatus = secrets_->load();
     if (options_.onConfigLoaded) options_.onConfigLoaded(*this);
 
-    state_ = std::make_unique<appstate::AppState>(paginator_, *osClock_);
+    state_ = std::make_unique<appstate::AppState>(paginator_, clock_);
 
     applyConfig();
     connect(config_.get(), &config::ConfigStore::changed, this, [this](const config::ConfigChange& change) {
@@ -70,13 +72,13 @@ void AppRuntime::start() {
     }
 
     window_ = std::make_unique<MainWindow>(&theme_, secrets_.get());
-    host_ = std::make_unique<FeatureHost>(*osClock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
+    host_ = std::make_unique<FeatureHost>(clock_, *osClock_, *files_, *logger_, *config_, *secrets_, *session_, *state_, paginator_, theme_, *window_, options_.dataDir);
 
     for (const FeatureEntry& f : options_.features) f.fn(*host_);
     if (options_.onFeaturesReady) options_.onFeaturesReady(*host_);
 
     QWidget* wall = host_->wallFactory() ? host_->wallFactory()(window_.get()) : nullptr;
-    if (!wall) wall = new PlaceholderWall(&theme_, osClock_, window_.get());
+    if (!wall) wall = new PlaceholderWall(&theme_, &clock_, window_.get());
     window_->setWall(wall);
 
     // after the first frame: the reading font (a slideshow that needs it earlier loads it through ensureLoaded)
