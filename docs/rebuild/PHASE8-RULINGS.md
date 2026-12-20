@@ -1,4 +1,4 @@
-# Rulings 316–850 (after 1.0.0's first release run; phase 8)
+# Rulings 316–851 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -2080,6 +2080,22 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
     - **(2) The open case (a foreign window holding the front from boot, and an app that dies before it ever worked): accepted as a written risk for 1.0.3.** It needs another program at boot on a single-purpose PC and a never-healthy app together; what is lost is the look of the wait, not the supervision; and the row already says it unmeasured. It does not hold the gate. It is measured in 1.0.4 (below).
     - **(3) 849's 1.0.4 item "a splash that covers the taskbar" is dropped:** it covers it now. One narrower 1.0.4 item replaces it: measure the two unmeasured cases of the row (a window set always-on-top; the front held from boot with a never-healthy app) and the look on Windows 7 and 10. The clean-wall and Windows 7 look stays on the rehearsal-walls step of the 1.0.3 gate (849 point 5).
     - **Then:** with the critical-reviewer's final acceptance, `l103-int` is fast-forwarded and the one full run goes; conditions as 849 point 4 (both checks strict, START GATES MEASURED PASS, `launcher.exe` at or under 576,000 bytes, the pictures of waits 1 to 4, the Windows key and the Task Manager looked at, the fourth wait's words read whole). A red there returns to me; this was 829's last fix round.
+851. **1.0.3's order: B. Publish tonight; the 00:30 rehearsal proves the walls on 1.0.3.** This is 536's order (sign and publish, published-release check, both walls) and the order 1.0.2 had. A forced rehearsal of 1.0.2 tonight exercises no 1.0.3 code and only tests the scripts, which the 00:30 run tests anyway. That run serves 719/805's "nightly rehearsal on it"; this ruling corrects the wording there. Appended to the scratch rulings file (title now 316–851).
+    - **1. Before the tag, all of:**
+        - Soak B (50630753741) green.
+        - **START GATES MEASURED PASS on 47892d8 in at least one ci run, and no MEASURED FAIL in any.** 832's condition is on the shipped launcher, and the launcher changed after f3d2023's measured pass; NOT MEASURED twice is not a pass.
+        - The published-release check, after publishing.
+    - If no run of the SHA is MEASURED by 23:30 Riyadh, re-run ci on the same SHA and publishing waits for it. Then it is tomorrow, with the walls tomorrow night, and nothing is loosened. A MEASURED FAIL returns to me.
+    - **2. Nothing else in your facts blocks the gate.** Two things are recorded, not blocking:
+        - **COLD APP median 9278 ms against 10000** on a noisy runner: one gate-record sentence, and a watch item on the 1.0.4 list for the margin.
+        - **The runner's console above the splash in the Task Manager picture:** a window brought forward by someone's own key or click after the splash rose, which is the intended side of row 144. In the post-tag docs commit the row gains, after «تبقى أمامها»: «وكذلك نافذة أعادها إلى الأمام ضغط أحد على زر أو نقرة».
+    - **3. If a wall fails after publishing:** first tell harness from product (the same scripts passed 1.0.2).
+        - **Harness:** fix the script and re-dispatch; no change to the release.
+        - **Product:** withdraw the offer at once (1.0.3 marked pre-release so 1.0.2 is again the latest offered, by the reviewed publishing path). The tag and its files are never moved, deleted or re-used; the fix ships as 1.0.4; the handover does not name 1.0.3.
+        - The product case returns to me before anything is withdrawn, unless a wall is left without prayer times: then withdraw first and tell me.
+    - **4. Until both walls pass,** HANDOVER and FINAL-TABLE's closing text are not written. The release notes keep their sentence «هذا أول إصدار ننصح به لمسجد» (840–842); it is the release's own claim.
+    - **5. The tag is 47892d8 and never moves.** FINAL-TABLE's closing text (line 1022) is written after the walls, not before the tag. Every gate document written after the tag goes in docs-only commits on `rebuild`, citing the tag's SHA and the run numbers: FINAL-TABLE's rows and closing text, the gate record, RESIDUAL-RISKS additions, handover. Check each such commit with `git diff --stat <tag>..HEAD` showing only `docs/`. 541's reconciliation step runs on that state.
+    - **6. Tier:** runner for the dispatches and checks. Publishing goes by the signing path already reviewed; no new step there without the critical-reviewer. No further director call if all gates are green and both walls pass; I read the gate list (536 shape) once, after the walls.
 
 ---
 
