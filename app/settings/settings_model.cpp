@@ -330,6 +330,7 @@ void SettingsModel::refreshClock() {
         return;
     }
     const time::TimeReading r = p->read();
+    clockMoved_ = clock_ && shownTimeMoved(r);   // what the screen shows is not what is on the clock now (somebody set it): see clockMovedAtLastRefresh()
     ClockView v;
     v.wall = r.wall;
     v.warnings = r.warnings;
@@ -365,8 +366,10 @@ bool SettingsModel::shownTimeMoved(const time::TimeReading& now) const {
         // the wall and Windows run on together: a gap that has changed means one of them was set
         const std::int64_t before = minutesOf(*v.windowsWall) - minutesOf(v.wall);
         const std::int64_t after = minutesOf(*now.windowsWall) - minutesOf(now.wall);
-        return before - after > 1 || after - before > 1;
+        if (before - after > 1 || after - before > 1) return true;
     }
+    // ... and in either case the wall itself runs on by about the time that passed. In core wall = Windows + correction, so setting Windows moves
+    // BOTH times by the same amount and the gap stays: only the wall's own drift sees that (the reviewer's B1).
     const std::int64_t drift = minutesOf(now.wall) - minutesOf(v.wall);
     return drift > 3 || drift < -1;
 }

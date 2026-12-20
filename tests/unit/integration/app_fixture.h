@@ -11,6 +11,7 @@
 #include "fake_launcher.h"
 #include "integration/integration.h"
 #include "library/library_service.h"
+#include "settings/hub.h"
 #include "wall/wall_controller.h"
 
 namespace mithnah::app {
@@ -103,6 +104,8 @@ struct App {
         if (first) o.onConfigLoaded = [first, then = std::move(o.onConfigLoaded)](shell::AppRuntime& r) { first(r); then(r); };
         rt = std::make_unique<shell::AppRuntime>(std::move(o));
         rt->start();
+        // the real Windows date and time launcher (control.exe) must never start from a test
+        if (auto* h = rt->window().findChild<settings::SettingsHub*>()) h->services.openWindowsTime = [] { return true; };
         rt->window().setExitFunction([this](int code) { exits.push_back(code); });
         rt->window().showWall(false, QSize(1280, 720));
     }

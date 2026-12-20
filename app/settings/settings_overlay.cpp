@@ -190,7 +190,7 @@ void SettingsOverlay::refreshClock() {
     model_.refreshClock();
     // a screen that changes while the tab is open (the minute reading: a question comes up, one time becomes two): the focus goes back to the answer
     // that does no harm, never stays on a button that confirms for an Enter that was meant for something else (ruling 151)
-    if (model_.clockShape() != shape) {
+    if (model_.clockShape() != shape || model_.clockMovedAtLastRefresh()) {
         focusId_.clear();
         ensureFocus(currentRows());
     }
@@ -218,6 +218,12 @@ bool SettingsOverlay::handleKey(QKeyEvent* e) {
     if (!open_) {
         panel_->handleKey(e);
         return true;  // the gate swallows every key (Esc and the global keys never get here: the router handles them first)
+    }
+    // A key that is held down repeats Enter: on a button that confirms a time that would answer for a time nobody has read after the first press
+    // changed the screen. Only a fresh press answers there.
+    if (e->isAutoRepeat() && keyMap() && keyMap()->actionFor(e) == QLatin1String("activate")) {
+        for (const Row& r : currentRows())
+            if (r.id == focusId_ && r.answersTime) return true;
     }
     return shell::Overlay::handleKey(e);
 }
@@ -560,7 +566,13 @@ void SettingsOverlay::answerTime(const common::Status& s) {
         return;
     }
     const std::string& code = s.error().code;
-    if (code == codes::kClockMoved) postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
+    if (code == codes::kClockMoved) {
+        // the model has read again: the focus leaves the button that was pressed, so that a second Enter, or a held key, cannot confirm a time
+        // nobody has read (the reviewer's B2)
+        focusId_.clear();
+        ensureFocus(currentRows());
+        postInfo(QStringLiteral("settings.info"), str(Str::TimeMoved));
+    }
     else if (code == codes::kClockBeforeBuild) postInfo(QStringLiteral("settings.info"), str(Str::TimeStillOld));   // refused: said in the words of this tab
     else present(s.error());   // the store's own error: the question is still up
 }

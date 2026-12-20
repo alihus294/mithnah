@@ -219,6 +219,9 @@ public:
     /// The kind of screen the last reading gives (trust, question, whether two times show): when it changes under an open tab the focus goes
     /// back to the answer that does no harm.
     int clockShape() const;
+    /// The last refreshClock() found the time moved against what the screen showed before it (a clock that was set, not the minute that passed): the
+    /// overlay takes the focus off the buttons that confirm a time, so that an Enter meant for the old screen does not confirm the new one.
+    bool clockMovedAtLastRefresh() const { return clockMoved_; }
     /// «الخميس ١٢ ديسمبر ٢٠٢٦» and «٣:٥٦ م» / «١٥:٥٦» (the wall's clock format).
     QString clockDateText(const common::CivilDateTime& t) const;
     QString clockTimeText(const common::CivilDateTime& t) const;
@@ -256,6 +259,7 @@ private:
     std::optional<ClockView> clock_;
     bool unlocked_ = false;
     bool clockFixShown_ = false;
+    bool clockMoved_ = false;
     TimePort* timePortOverride_ = nullptr;
     mutable std::unique_ptr<TimeSourcePort> sourcePort_;
     mutable Row lastFound_;

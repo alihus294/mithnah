@@ -36,6 +36,16 @@ inline void wireTestLibrary(mithnah::shell::FeatureHost& host) { mithnah::librar
 struct SettingsFixture : ShellFixture {
     settings::SettingsHub* hub = nullptr;
 
+    /// Every start of a fixture that has the settings feature (also the ones of onboarding, help and pairing, and the golden suites) replaces the
+    /// Windows date and time launcher with a stub: the feature wires the real control.exe, and the Windows runner of ci would start it for real on
+    /// any Enter or click that reaches «افتح ضبط التاريخ والوقت».
+    void start(std::vector<shell::FeatureEntry> features = {}, const std::function<void(const QString&)>& beforeStart = nullptr) {
+        ShellFixture::start(std::move(features), beforeStart);
+        if (!win().findChild<settings::SettingsHub*>()) return;
+        hub = win().findChild<settings::SettingsHub*>();
+        stubLauncher();
+    }
+
     void startSettings() {
         start({{"settings", &mithnah::app::registerFeature_settings}});
         hub = win().findChild<settings::SettingsHub*>();

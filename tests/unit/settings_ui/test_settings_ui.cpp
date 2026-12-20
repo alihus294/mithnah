@@ -2225,6 +2225,86 @@ private slots:
         QCOMPARE(port.acks, 1);
     }
 
+    // The reviewer's B1. In core the wall is Windows plus the correction, so setting Windows' clock moves BOTH times by the same amount and the gap
+    // between them stays: a guard that looked only at the gap confirmed a time that was never read. Real TimeSource, a correction in force.
+    void anAnswerIsRefusedWhenWindowsWasSetAndBothTimesMovedTogether() {
+        for (const char* answer : {"time.confirm", "time.windows"}) {
+            SettingsFixture f;
+            f.startSettings();
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            const common::UtcMs now = f.clock.read().utc;
+            const time::TimeProposal p = ts.proposeFromPhone(common::plusMs(now, 10 * common::kMsPerMinute));
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            store.setLastSeen(common::UtcMs{now.ms + 6 * 3600LL * 1000});   // a doubt: the question is up, and the correction makes the two times differ
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            QVERIFY(s->model()->clockView()->windowsWall.has_value());
+            QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);
+            // somebody sets Windows' clock an hour forward in its dialog: wall and Windows both move, the gap does not
+            f.clock.setUtc(common::plusMs(now, 60 * common::kMsPerMinute));
+            const std::int64_t lastSeen = store.lastSeen()->ms;
+            s->activateRow(QString::fromLatin1(answer));
+            QCOMPARE(f.win().toasts()->current()->title, str(Str::TimeMoved));
+            QVERIFY2(store.lastSeen()->ms >= lastSeen, "nothing was confirmed");
+            QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::Confirm);   // the question is still up, on the time as it is now
+        }
+    }
+
+    // The reviewer's B2: after a refused answer the focus leaves the button, so a second Enter or a held key confirms nothing.
+    void aSecondEnterAfterARefusedAnswerConfirmsNothing() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(13, 10), kDoubtBits, time::TimeQuestion::Confirm, wallAt(13, 50));   // the clock was set meanwhile
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks + port.windows, 0);
+        QVERIFY2(s->focusedRowId() != QStringLiteral("time.confirm") && s->focusedRowId() != QStringLiteral("time.windows"), "the focus left the button");
+        f.key(Qt::Key_Return);
+        QCOMPARE(port.acks + port.windows, 0);   // the second Enter acted on the safe button
+    }
+
+    void aHeldEnterNeverAnswersOnAButtonThatConfirmsATime() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString(), true);   // auto-repeat
+        s->handleKey(&repeat);
+        QCOMPARE(port.acks, 0);
+        f.key(Qt::Key_Return);   // a fresh press answers
+        QCOMPARE(port.acks, 1);
+    }
+
+    void aClockSetUnderAnOpenTabTakesTheFocusOffTheButtonsThatConfirmEvenWithTheSameScreen() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(15, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(15, 40));   // same shape, another time
+        s->refreshClock();
+        QVERIFY(s->focusedRowId() != QStringLiteral("time.confirm"));
+        // the minute that merely passed leaves the focus where the operator put it
+        s->focusRow(QStringLiteral("time.confirm"));
+        port.reading = readingOf(wallAt(15, 1), kDoubtBits, time::TimeQuestion::Confirm, wallAt(15, 41));
+        s->refreshClock();
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+    }
+
     void theConfirmedToastIsSaidOnlyWhenTheReadingAfterTheAnswerHasNoWarning() {
         for (const bool stillWarned : {true, false}) {
             SettingsFixture f;
@@ -2613,9 +2693,9 @@ private slots:
     }
 
     void theRealLauncherIsWiredByTheFeature() {
-        // (no stub here: the fixture's stubLauncher() is not called; nothing is activated, so nothing is started)
+        // (the base start: the fixture's own start() installs a stub; nothing is activated here, so nothing is started)
         SettingsFixture f;
-        f.start({{"settings", &mithnah::app::registerFeature_settings}});
+        f.ShellFixture::start({{"settings", &mithnah::app::registerFeature_settings}});
         auto* hub = f.win().findChild<SettingsHub*>();
         QVERIFY(hub);
         QVERIFY2(static_cast<bool>(hub->services.openWindowsTime), "registerFeature_settings wires control.exe timedate.cpl");
