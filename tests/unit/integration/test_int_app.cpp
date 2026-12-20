@@ -448,6 +448,7 @@ private slots:
         o->choose(0);
         QVERIFY(o->confirmCard().clockUnset);
         QTRY_VERIFY(!a.integration->health()->missing().contains(QStringLiteral("time_source")));
+        QTRY_COMPARE(a.launcher->healthy, 1);             // nothing else was missing: an update on trial is not rolled back
         QTRY_VERIFY(a.integration->phone() != nullptr);   // and the phones find the wall without a restart
     }
 
