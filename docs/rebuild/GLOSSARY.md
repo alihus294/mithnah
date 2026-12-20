@@ -250,7 +250,7 @@ Dialect: PCRE2 / Python `re`, UTF-8; only constructs common to both are used, an
 | G04 | «جهة الدعم / جهة للدعم الفني» | S D | `-` | `جهة (ال&#124;لل)دعم` | none |
 | G04 | «الدعم الفني / المساعدة الفنية / للدعم الفني / للمساعدة الفنية» | S D | `-` | `(?<!جهة )(ال&#124;لل)دعم الفني&#124;(ال&#124;لل)?مساعدة الفنية` | none |
 | G04 | «المسؤول» (docs and card only) | D | `-` | `المسؤول&#124;مسؤول` | none (CARD:25 «(المسؤول)» changes too) |
-| G04 | «من ثبّت التطبيق / من سلّمكم» as the role | S D | `-` | `من ثبّت&#124;من سلّم` | `من ثبّت الجهاز`: «من ثبّت الجهاز» (OPS:123, :126, CARD:25) names the one-time installer task, not the role |
+| G04 | «من ثبّت التطبيق / من سلّمكم» as the role | S D | `-` | `من ثبّت&#124;من سلّم` | `من ثبّت (الجهاز&#124;جهاز الشاشة)`: «من ثبّت الجهاز» (OPS:123, :126, CARD:25) and the phone's «اتصل بمن ثبّت جهاز الشاشة.» (ruling 585) name the one-time installer task, not the role |
 | G05 | «المشغّل / مشغّل» | S D | `-` | `مشغّل&#124;المشغّل&#124;مشغل&#124;المشغل` | `^docs/FOR-MOSQUE-OPERATORS\.md:1:&#124;^docs/CARD-AR\.md:40:`: the manual title and CARD:40 name the reader of the manual, not a role on a screen |
 | G05 | bare «القائم» (also «القائم عليها») | S D | `-` | `(?<![ء-ي])القائم(?![ء-ي])(?! على الشاشة)` | none («القائمة» is another word and does not match) |
 | G06 | «الفلاشة / فلاشة USB» | S D | `-` | `فلاشة` | none |
@@ -331,7 +331,7 @@ G03	SD	-	امسح(وا)? الرمز	-
 G04	SD	-	جهة (ال|لل)دعم	-
 G04	SD	-	(?<!جهة )(ال|لل)دعم الفني|(ال|لل)?مساعدة الفنية	-
 G04	D	-	المسؤول|مسؤول	-
-G04	SD	-	من ثبّت|من سلّم	من ثبّت الجهاز
+G04	SD	-	من ثبّت|من سلّم	من ثبّت (الجهاز|جهاز الشاشة)
 G05	SD	-	مشغّل|المشغّل|مشغل|المشغل	^docs/FOR-MOSQUE-OPERATORS\.md:1:|^docs/CARD-AR\.md:40:
 G05	SD	-	(?<![ء-ي])القائم(?![ء-ي])(?! على الشاشة)	-
 G06	SD	-	فلاشة	-
