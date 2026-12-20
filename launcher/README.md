@@ -203,8 +203,13 @@ acceptance run look for less: `app.failed`, `backoff` and `app.start_failed`, an
 They do not fail on every `Fault`.
 
 A released name and the text of its line never change: an old `launcher.exe` stays in the field, and a newer rehearsal reads its log. **A name is never
-taken out of the table.** If the launcher stops writing one, its row stays, its entry in `tools/ci/rehearsal.py` starts with `legacy:`, and the test that
-wants a story for every row (`test_launcher_events.cpp`) is told so in the same commit, reviewed with the retirement.
+taken out of the table.** If the launcher stops writing one, its row stays, its entry in `tools/ci/rehearsal.py` starts with `legacy:`, and **every** test that
+wants a story or a use for each row is told so in the same commit, reviewed with the retirement. The C++ test alone is not enough. They are:
+- `tests/unit/launcher/test_launcher_events.cpp`: a story writes every row;
+- `test_the_stories_together_write_every_name_of_the_table` (`tools/ci/test/test_launcher_events.py`): the same, read from the fixtures;
+- `test_the_launcher_sources_write_the_events_the_table_lists` (`tools/ci/test/test_rehearsal_launcher_events.py`): a launcher source uses every row;
+- `test_each_failure_event_fails_the_check` and `test_each_benign_event_leaves_the_check_green` (the same file): they take a real line of the fixtures for
+  every event the rehearsal classifies, the `legacy:` ones included.
 
 The producer-side test `tests/unit/launcher/test_launcher_events.cpp` (ctest `test_launcher_events`) drives the real supervisor and update applier over the
 in-memory file system until **every** name of the table has been written, and compares what they wrote with the files in `tests/fixtures/launcher/`

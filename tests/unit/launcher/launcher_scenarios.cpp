@@ -475,7 +475,8 @@ std::vector<Damaged> damagedInstalls() {
     v.push_back({"disk-space-unknown", "the free space cannot be found out: the update is postponed", {event::UpdateSpace, event::UpdatePostponed}, kArmedUpdate, nullptr, 0,
                  Trial::Healthy, [](FakeFileSystem& fs) { fs.freeSpace = FakeFileSystem::kFreeUnknown; }});
     v.push_back({"confirm-fails", "the healthy trial cannot be recorded as confirmed: logged, tried again a minute later", {event::ConfirmFailed}, kArmedUpdate, kSwapped, 1,
-                 Trial::Healthy, [](FakeFileSystem& fs) { fs.failPrefixes.insert("rm "); }});
+                 Trial::Healthy, [](FakeFileSystem& fs) { fs.failPrefixes.insert("rm "); },
+                 {"event=cleanup.failed path=/inst/update/staging"}});  // the used-up staging folder, after the swap
     v.push_back({"confirm-unfinished", "the version is confirmed but its journal cannot be closed", {event::ConfirmUnfinished}, kArmedUpdate,
                  "mv /inst/update/snapshot /inst/update/snapshot.confirmed", 1, Trial::Healthy, [](FakeFileSystem& fs) { fs.failPrefixes.insert("rm "); }});
     v.push_back({"rollback-fails", "the trial fails and the settings cannot be copied back: the rollback is blocked", {event::RollbackFailed, event::RestoreFailed},
@@ -491,7 +492,9 @@ std::vector<Damaged> damagedInstalls() {
                      fs.files["/inst/update/snapshot.confirmed/config.json"] = "{}";
                      fs.failOps.insert("rm /inst/update/snapshot.confirmed");
                  },
-                 {"event=cleanup.failed path=/inst/update/snapshot.confirmed", "event=cleanup.failed path=/inst/update/snapshot.confirmed"}});
+                 // the folder is tried, and the line written, four times in this story
+                 {"event=cleanup.failed path=/inst/update/snapshot.confirmed", "event=cleanup.failed path=/inst/update/snapshot.confirmed",
+                  "event=cleanup.failed path=/inst/update/snapshot.confirmed", "event=cleanup.failed path=/inst/update/snapshot.confirmed"}});
     v.push_back({"cleanup-fails-discards", "discards.txt of an earlier rejected version cannot be deleted when another update begins: the back-off count may be off, nothing else",
                  {event::CleanupFailed}, kArmedUpdate, nullptr, 0, Trial::Healthy,
                  [](FakeFileSystem& fs) {
