@@ -215,6 +215,8 @@ common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<com
         unconfirmed_ = unconfirmedBefore;
         perRun_ = perRunBefore;
         loadPending_ = pendingBefore;
+    } else {
+        heldInMemory_ = false;
     }
     return s;
 }
@@ -229,6 +231,7 @@ common::Status FileTimeStore::confirmTime(std::int64_t correctionMs, common::Utc
     loadPending_ = false;
     correctionMs_ = correctionMs;
     perRun_ = perRun;
+    heldInMemory_ = true;
     lastSeen_ = now;
     unconfirmed_ = false;
     return {};

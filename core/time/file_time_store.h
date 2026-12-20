@@ -63,7 +63,7 @@ public:
     std::int64_t correctionMs() const override { return correctionMs_; }
     common::Status setCorrectionMs(std::int64_t ms) override;
     bool correctionUnconfirmed() const override { return unconfirmed_ || loadPending_; }
-    bool perRun() const override { return perRun_; }
+    bool onlyThisRun() const override { return perRun_ || heldInMemory_; }
     common::Status confirmTime(std::int64_t correctionMs, common::UtcMs now, bool perRun) override;
 
     static storage::Verdict judge(const QByteArray& bytes);
@@ -80,6 +80,7 @@ private:
     std::int64_t correctionMs_ = 0;
     bool unconfirmed_ = false;
     bool perRun_ = false;            ///< correctionMs_ holds for this run only; saved with it
+    bool heldInMemory_ = false;      ///< the time was confirmed over a newer app's file: it is on no disk
     bool loadFailedBefore_ = false;  ///< correctionMs_ has been in use while the file could not be read
     bool loadPending_ = true;
     bool onlyLastGoodUnread_ = false;  ///< the last load() failed only because of last-good: the main file is missing or damaged

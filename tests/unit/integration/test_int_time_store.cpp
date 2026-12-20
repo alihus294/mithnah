@@ -225,6 +225,73 @@ private slots:
         QVERIFY(next.correctionUnconfirmed());
     }
 
+    // Ruling 584: a time confirmed over a newer app's file lives only in this run, whoever confirmed it, and the reading says so. Windows' time is
+    // after the build here, so nothing of it comes from perRun.
+    void aTimeConfirmedOverANewerAppsFileIsLostAtARestart() {
+        for (const bool lastGood : {false, true}) {   // the newer app's file is the main one, or only its last-good copy is left
+            for (const int by : {0, 1, 2, 3}) {       // the phone, the phone agreeing with the time shown, «نعم», Windows' time
+                Rig r;
+                r.fs.putDurable(lastGood ? kLastGood : kPath, kNewer);
+                if (lastGood) r.fs.putDurable(kPath, "garbage");
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+                QVERIFY(!source.read().lostAtRestart);   // nothing confirmed, nothing to lose
+                if (by < 2) {
+                    const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + (by == 0 ? 600000 : 0)});
+                    QCOMPARE(p.ackOnly, by == 1);
+                    QVERIFY(!source.read().lostAtRestart);   // asked, not answered
+                    QVERIFY(source.confirmProposal(p.id).ok());
+                } else {
+                    QVERIFY((by == 2 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
+                }
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                QVERIFY(source.read().lostAtRestart);
+                QVERIFY(store.flush().ok());   // a flush saves nothing here
+                QVERIFY(source.read().lostAtRestart);
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                TimeSource after(r.clock, r.zone(), kBuild, next);
+                QVERIFY(trustOf(after.read().warnings) == TimeTrust::Doubt);   // the confirmation is gone
+                QVERIFY(!after.read().lostAtRestart);
+                // somebody puts this app's own files back: the next confirmation is saved, and nothing is left to lose
+                r.fs.putDurable(kPath, timeJson(0));
+                r.fs.putDurable(kLastGood, timeJson(0));
+                QVERIFY(source.useWindowsTime().ok());
+                QVERIFY(!source.read().lostAtRestart);
+            }
+        }
+    }
+
+    // Ruling 584: a write that merely failed (disk full, file locked) confirms nothing. The caller gets the error, the time shown stays as it was,
+    // and so does the answer; no time is ever held in memory only for this reason.
+    void aConfirmationThatCouldNotBeSavedLeavesNothingToLose() {
+        for (const char* code : {storage::kErrNoSpace, storage::kErrTransient}) {
+            for (const bool dead : {false, true}) {   // dead: a time that lives only in this run is in force already, and stays so
+                Rig r;
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                if (dead) {
+                    r.clock.setUtc(common::UtcMs{1230768000000LL});
+                    QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+                }
+                const std::int64_t before = source.read().correctionMs;
+                QCOMPARE(source.read().lostAtRestart, dead);
+                const TimeProposal p = source.proposeFromPhone(common::UtcMs{kT0 + 600000});
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), code, 100000);
+                QCOMPARE(QString::fromStdString(source.confirmProposal(p.id).error().code), QString::fromLatin1(code));
+                QCOMPARE(source.read().correctionMs, before);
+                QCOMPARE(source.read().lostAtRestart, dead);
+                r.fs.clearFailures();
+                QVERIFY(source.confirmProposal(p.id).ok());   // the question is still open: the second try saves it
+                QCOMPARE(source.read().correctionMs, before + 600000);
+                QCOMPARE(source.read().lostAtRestart, dead);
+            }
+        }
+    }
+
     void aSmallCorrectionConfirmedAfterTheBuildSurvivesReload() {
         Rig r;
         {
@@ -320,7 +387,7 @@ private slots:
             QCOMPARE(store.correctionMs(), std::int64_t(600000));   // in this run it holds
             r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
             QVERIFY(!store.confirmTime(0, common::UtcMs{kT0}, false).ok());   // refused: the mark stays with its correction
-            QVERIFY(store.perRun());
+            QVERIFY(store.onlyThisRun());
             QVERIFY(store.setLastSeen(common::UtcMs{kT0 + 7200000}).ok());
             QVERIFY(store.flush().ok());
             QVERIFY(r.fs.readAll(kPath).value().contains("\"perRun\":true"));
