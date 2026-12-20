@@ -29,6 +29,9 @@ struct Entry {
     int supportNumber;    ///< 4 digits, see the allocation above
     QString title;        ///< Arabic: what happened
     QString hint;         ///< Arabic: what to do
+    /// The entry says nothing needs doing («لا تحتاج إلى فعل شيء»): a property decided here, one entry at a time, never read back from the words
+    /// of the hint. The toast leaves out its "whom to call" line for these when no support contact is written (ruling 753).
+    bool needsNoAction = false;
 };
 
 struct ErrorInfo {
@@ -36,6 +39,7 @@ struct ErrorInfo {
     QString hint;
     int supportNumber = 9000;
     bool known = false;   ///< false: the generic message of support number 9000 (the log line has the real code)
+    bool needsNoAction = false;   ///< see Entry::needsNoAction
 };
 
 /// Message for a code. An unknown code gets the generic entry; this never fails.

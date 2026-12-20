@@ -14,6 +14,11 @@ std::vector<Entry> buildEntries() {
     auto add = [&t](const char* code, int number, const QString& title, const QString& hint) {
         t.push_back(Entry{code, number, title, hint});
     };
+    // An entry whose hint says nothing needs doing (Entry::needsNoAction, ruling 753). The list is deliberate: a seventh is added here on purpose,
+    // and the catalogue test names exactly these six.
+    auto addNoAction = [&t](const char* code, int number, const QString& title, const QString& hint) {
+        t.push_back(Entry{code, number, title, hint, true});
+    };
 
     // Shared hints.
     const QString contactSupport = QStringLiteral("أعد تشغيل التطبيق. لو تكرّرت المشكلة، تواصل مع الدعم وأعطهم رمز الدعم.");
@@ -299,7 +304,7 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
     add("update.wrong_product", 9109, QStringLiteral("هذا التحديث ليس لهذا التطبيق"),
         QStringLiteral("اطلب ملف تحديث جديداً من الدعم، وانسخه إلى الفلاش من جديد. التطبيق الحالي يعمل كما هو."));
-    add("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
+    addNoAction("update.not_newer", 9110, QStringLiteral("التطبيق محدّث"),
         QStringLiteral("النسخة المثبّتة مثل هذا التحديث أو أحدث منه. لا تحتاج إلى فعل شيء."));
     add("update.bad_version", 9111, QStringLiteral("هذا التحديث لم ينجح على هذا الجهاز"),
         QStringLiteral("رجع التطبيق إلى النسخة السابقة وهي تعمل. انتظر التحديث القادم."));
@@ -313,17 +318,17 @@ std::vector<Entry> buildEntries() {
         QStringLiteral("تأكّد من وجود مساحة على القرص. التطبيق الحالي يعمل كما هو."));
     add("update.cancelled", 9116, QStringLiteral("أُلغي التحديث"),
         QStringLiteral("التطبيق الحالي يعمل كما هو. يمكنك التحديث في وقت آخر."));
-    add("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
+    addNoAction("update.bad_feed", 9121, QStringLiteral("تعذّر قراءة معلومات التحديث"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
-    add("update.no_package", 9122, QStringLiteral("لا يوجد تحديث جديد"),
+    addNoAction("update.no_package", 9122, QStringLiteral("لا يوجد تحديث جديد"),
         QStringLiteral("لا تحتاج إلى فعل شيء."));
-    add("update.url_refused", 9123, QStringLiteral("عنوان التحديث غير آمن"),
+    addNoAction("update.url_refused", 9123, QStringLiteral("عنوان التحديث غير آمن"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
-    add("update.http_status", 9124, QStringLiteral("خدمة التحديث غير متاحة الآن"),
+    addNoAction("update.http_status", 9124, QStringLiteral("خدمة التحديث غير متاحة الآن"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
     add("update.transport", 9125, QStringLiteral("انقطع الاتصال أثناء التحديث"),
         QStringLiteral("تأكّد من اتصال الإنترنت. التطبيق يعمل بدونه، وسيحاول التحديث لاحقاً من نفسه."));
-    add("update.download_mismatch", 9126, QStringLiteral("لم يكتمل تنزيل التحديث بشكل سليم"),
+    addNoAction("update.download_mismatch", 9126, QStringLiteral("لم يكتمل تنزيل التحديث بشكل سليم"),
         QStringLiteral("لا تحتاج إلى فعل شيء. سيحاول التطبيق مرة أخرى لاحقاً من نفسه."));
     // 7-INT commit 3 (rulings 65, 89, 133): the same version failed three times in a row; the app stopped trying by itself
     add("update.needs_attention", 9127, QStringLiteral("التحديث يحتاج إلى متابعة"),

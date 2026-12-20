@@ -549,6 +549,27 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
 
     /// Rulings 631, 651: the wrong-PIN hint names no one (the toast's line does), and no hint names the installer as «من ثبّت التطبيق»
     /// (glossary G04 retires it; the toast's line says «اتصل بمن ثبّت الجهاز.»).
+    /// Ruling 753: the entries that need no action are exactly these six, listed on purpose (a seventh is added here and in messages_ar.cpp, not
+    /// by resemblance). Two more hints come close and are NOT in the list, for the director: update.bad_version («انتظر التحديث القادم») and
+    /// update.cancelled («يمكنك التحديث في وقت آخر»). pin_locked and pin_wrong are not either.
+    void theEntriesThatNeedNoActionAreExactlyTheListedSix() {
+        QStringList got;
+        for (const errors::Entry& e : errors::allEntries()) {
+            QCOMPARE(errors::describe(e.code).needsNoAction, e.needsNoAction);
+            if (e.needsNoAction) got << QString::fromStdString(e.code);
+        }
+        got.sort();
+        const QStringList want{QStringLiteral("update.bad_feed"), QStringLiteral("update.download_mismatch"), QStringLiteral("update.http_status"),
+                               QStringLiteral("update.no_package"), QStringLiteral("update.not_newer"), QStringLiteral("update.url_refused")};
+        QCOMPARE(got, want);
+        // the property is not read back from the words: every hint that says «لا تحتاج إلى فعل شيء» is one of the six today (a check on the
+        // catalogue's content, not a rule the code uses)
+        for (const errors::Entry& e : errors::allEntries())
+            QVERIFY2(e.hint.contains(QStringLiteral("لا تحتاج إلى فعل شيء")) == e.needsNoAction, e.code.c_str());
+        QVERIFY(!errors::describe("security.pin_wrong").needsNoAction);
+        QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
+    }
+
     void noHintNamesTheInstaller() {
         QCOMPARE(errors::describe("security.pin_wrong").hint, QStringLiteral("تأكّد من الرقم السري وحاول مرة أخرى."));
         for (const errors::Entry& e : errors::allEntries()) QVERIFY2(!e.hint.contains(QStringLiteral("من ثبّت")), e.code.c_str());

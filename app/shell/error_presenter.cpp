@@ -29,9 +29,14 @@ ToastSpec ErrorPresenter::specFor(const std::string& code, int durationMs, const
     s.footer = strings::supportCodeLabel() + QStringLiteral(": ") + text::ltrIsolate(errors::supportNumberText(info.supportNumber));
     // D3: and, on a second line, who to call (an empty or blank contact is "none registered"): the support line when a contact is written, else
     // (ruling 559) the line that says to call whoever installed the device. Always after a hint (ruling 651): it is the line that carries the
-    // number, even where the hint itself says «تواصل مع الدعم» (45 hints, reworded in 1.0.4 with the other shipped strings, ruling 461).
+    // number, even where the hint itself says «تواصل مع الدعم» (45 hints, reworded in 1.0.4 with the other shipped strings, ruling 461). One
+    // exception (ruling 753): where the entry needs no action, «اتصل ...» must not stand under «لا تحتاج إلى فعل شيء», so with no contact written
+    // there is no second line; the line with a written contact stays, since it only says where help is.
     const QString contact = supportContact.trimmed();
-    s.footer += QLatin1Char('\n') + (contact.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(contact));
+    if (!contact.isEmpty())
+        s.footer += QLatin1Char('\n') + strings::supportContactLine(contact);
+    else if (!info.needsNoAction)
+        s.footer += QLatin1Char('\n') + strings::supportContactAskInstaller();
     s.durationMs = durationMs >= 0 ? durationMs : readingTimeMs(s.title, s.hint, s.footer);
     return s;
 }

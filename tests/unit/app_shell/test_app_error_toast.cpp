@@ -138,11 +138,22 @@ private slots:
         for (const QString& c : {QString(), contact}) {
             for (const errors::Entry& e : errors::allEntries()) {
                 const QStringList lines = ErrorPresenter::specFor(e.code, -1, c).footer.split(QLatin1Char('\n'));
-                QCOMPARE(lines.size(), 2);   // the support code, then who to call
                 QVERIFY2(lines[0].contains(strings::supportCodeLabel()), e.code.c_str());
+                if (c.isEmpty() && e.needsNoAction) {   // ruling 753: «call» does not stand under «nothing to do»
+                    QCOMPARE(lines.size(), 1);
+                    continue;
+                }
+                QCOMPARE(lines.size(), 2);   // the support code, then who to call
                 QCOMPARE(lines[1], c.isEmpty() ? strings::supportContactAskInstaller() : strings::supportContactLine(c));
             }
         }
+        // the six that need no action: no «اتصل» line without a contact, the line with the number with one; pin_locked and pin_wrong keep the installer's line
+        for (const char* code : {"update.not_newer", "update.bad_feed", "update.no_package", "update.url_refused", "update.http_status", "update.download_mismatch"}) {
+            QVERIFY2(!ErrorPresenter::specFor(code, -1, QString()).footer.contains(strings::supportContactAskInstaller()), code);
+            QVERIFY2(ErrorPresenter::specFor(code, -1, contact).footer.contains(strings::supportContactLine(contact)), code);
+        }
+        for (const char* code : {"security.pin_wrong", "security.pin_locked"})
+            QVERIFY2(ErrorPresenter::specFor(code, -1, QString()).footer.contains(strings::supportContactAskInstaller()), code);
     }
 
     /// Rulings 559, 651: every toast has the contact line (the none-case «اتصل بمن ثبّت الجهاز.»). Every catalogue error, at every text size, at the smallest window

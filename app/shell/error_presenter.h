@@ -29,9 +29,11 @@ public:
     static int readingTimeMs(const QString& title, const QString& hint, const QString& footer);
 
     /// The toast for an error (the same code refreshes the visible toast instead of stacking another). `durationMs` < 0: the reading time.
-    /// D3: the footer says who to call: the support code, then a second line with the operator's support contact when one is registered, else
-    /// (ruling 559) «اتصل بمن ثبّت الجهاز.»; no second line when the hint already says whom to contact (ruling 631). `supportContact` is a parameter of every call (ruling 414: no stored provider, no global): the caller passes
-    /// config.supportContact from the config it has at that point; empty or blank means none registered.
+    /// D3: the footer says who to call: the support code, then a second line (ruling 651), whatever the hint says: the operator's support contact
+    /// when one is registered, else (ruling 559) «اتصل بمن ثبّت الجهاز.». The one exception (ruling 753): an entry that needs no action
+    /// (errors::ErrorInfo::needsNoAction, a property of the catalogue entry) has NO second line when no contact is written, since «call» must not
+    /// stand under «nothing to do»; the line with a written contact stays everywhere. `supportContact` is a parameter of every call (ruling 414: no
+    /// stored provider, no global): the caller passes config.supportContact from the config it has at that point; empty or blank means none registered.
     static ToastSpec specFor(const std::string& code, int durationMs, const QString& supportContact);
     void show(const common::Error& error, const QString& supportContact) { toasts_->post(specFor(error.code, -1, supportContact)); }
     void show(const std::string& code, const QString& supportContact) { toasts_->post(specFor(code, -1, supportContact)); }
