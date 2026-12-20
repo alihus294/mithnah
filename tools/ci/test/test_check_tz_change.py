@@ -91,6 +91,7 @@ class UtcSteadiness(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('UTC did not stay steady against the monotonic clock: it moved by +10800000 ms', out)
         self.assertIn('Windows moved the UTC clock together with the zone', out)
+        self.assertIn('the size of the +10800 s change of the zone to "Arab Standard Time"', out)
         self.assertIn('TZ-CHANGE: FAIL', out)
 
     def test_a_utc_jump_of_exactly_one_hour_fails(self):
@@ -125,13 +126,72 @@ class UtcSteadiness(unittest.TestCase):
         self.assertIn('the running process saw offset', out)
 
 
+def jumped(plan, at_s, delta_ms, **kw):
+    """A UTC jump of delta_ms at `at_s`, as the step sees it: the samples AND every mark the step takes from then on carry it (same clock)."""
+    s, c = run(plan, utc_jump=(at_s, delta_ms), **kw)
+    for ch in c:
+        for k in ('t_start_utc_ms', 't_end_utc_ms'):
+            if ch[k] - T0 >= at_s * 1000:
+                ch[k] += delta_ms
+    return s, c
+
+
+class UtcJumpsBackwards(unittest.TestCase):
+    """The finding the step exists for. It must come out as a verdict on stdout with exit 1, not as an unreadable-marks error."""
+    BACK = -3 * 3600 * 1000
+
+    def check(self, s, c):
+        ok, out = verdict(s, c)
+        self.assertFalse(ok, out)
+        self.assertIn('UTC did not stay steady against the monotonic clock: it moved by -10800000 ms', out)
+        self.assertNotIn('ends before it starts', out)
+        self.assertNotIn('overlap', out)
+        self.assertIn('the offset inside the process is not judged', out)
+        # and through the files: exit 1 with the verdict on stdout, nothing on stderr
+        with tempfile.TemporaryDirectory() as d:
+            sp, mp = Files().write(d, s, c)
+            o, e = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+                rc = C.main(['--samples', sp, '--marks', mp])
+            self.assertEqual((rc, e.getvalue()), (1, ''))
+            self.assertIn('TZ-CHANGE: FAIL: UTC did not stay steady', o.getvalue())
+
+    def test_between_the_start_and_the_end_of_a_change(self):
+        s, c = jumped(PLAN, 2.1, self.BACK)
+        self.assertLess(c[0]['t_end_utc_ms'], c[0]['t_start_utc_ms'])   # the mark really is back to front
+        self.check(s, c)
+
+    def test_between_two_changes(self):
+        s, c = jumped(PLAN, 5.0, self.BACK)
+        self.assertLess(c[1]['t_start_utc_ms'], c[0]['t_end_utc_ms'])   # the marks really overlap
+        self.check(s, c)
+
+    def test_before_any_sample_passes_the_first_mark(self):
+        s, c = jumped(PLAN, 1.0, self.BACK)
+        self.check(s, c)
+
+    def test_before_any_sample_passes_the_mark_with_marks_that_did_not_move(self):
+        s, c = run(PLAN, utc_jump=(1.0, self.BACK))
+        # no sample from the jump on reaches the first mark: the baseline must not swallow them
+        self.assertFalse(any(x.mono - 5000 >= 1000 and x.utc >= c[0]['t_start_utc_ms'] for x in s))
+        self.check(s, c)
+
+    def test_a_forward_jump_during_a_change_is_named_too(self):
+        s, c = jumped(PLAN, 2.1, 3600 * 1000)
+        ok, out = verdict(s, c)
+        self.assertFalse(ok)
+        self.assertIn('it moved by +3600000 ms', out)
+
+
 class OffsetInsideTheProcess(unittest.TestCase):
     def test_an_offset_that_never_changes_is_a_finding(self):
         ok, out = verdict(*run(PLAN, offset_delay=None))
         self.assertFalse(ok)
         self.assertIn('the new offset was NOT seen by the running Qt process', out)
-        self.assertIn('"Arab Standard Time" the process kept reporting +0 s (not +10800 s)', out)
-        self.assertIn('needs a restart of the app, which is a finding, not a pass', out)
+        self.assertIn('NOT seen by the running Qt process within 4700 ms after tzutil set "Arab Standard Time": it kept reporting +0 s, not +10800 s', out)
+        self.assertIn('This is a finding, not a pass', out)
+        self.assertNotIn('restart', out)
+        self.assertNotIn('next change', out)
         self.assertEqual(out.count('was NOT seen'), 2)   # the third change goes to the offset the process reported all along
         self.assertNotIn('PASS', out)
         self.assertNotIn('neither the old offset', out)   # an unseen change does not make the next one look like a stray value
@@ -144,7 +204,7 @@ class OffsetInsideTheProcess(unittest.TestCase):
         ok, out = verdict(s, c)
         self.assertFalse(ok)
         self.assertEqual(out.count('was NOT seen'), 1)
-        self.assertIn('after tzutil set "India Standard Time" the process kept reporting +10800 s', out)
+        self.assertIn('after tzutil set "India Standard Time": it kept reporting +10800 s, not +19800 s', out)
 
     def test_an_offset_that_flips_back_fails(self):
         s, c = run(PLAN)
@@ -222,11 +282,34 @@ class MissingSamples(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('only 10 samples were read', out)
 
-    def test_a_hole_in_the_middle(self):
-        s, c = run(PLAN, skip=lambda t: 8000 <= t < 11000)
+    def test_a_pause_is_printed_and_does_not_fail(self):
+        s, c = run(PLAN, skip=lambda t: 8000 <= t < 10300)   # 2.4 s without a sample, inside the second change
         ok, out = verdict(s, c)
+        self.assertTrue(ok, out)
+        self.assertIn('longest gap 2400 ms', out)
+        self.assertIn('the process paused for 2400 ms after monotonic 12900 ms', out)
+        self.assertIn('not a failure', out)
+
+    def test_a_pause_of_two_point_three_seconds_right_after_the_offset_was_seen_passes(self):
+        s, c = run(PLAN, skip=lambda t: 7300 <= t < 9600)
+        ok, out = verdict(s, c)
+        self.assertTrue(ok, out)
+        self.assertIn('longest gap 2400 ms', out)
+
+    def test_samples_cut_at_the_first_one_with_the_last_offset_fail(self):
+        s, c = run(PLAN)
+        i = next(k for k, x in enumerate(s) if x.mono - 5000 >= 12200 and x.offset == UTC0)
+        ok, out = verdict(s[:i + 1], c)
         self.assertFalse(ok)
-        self.assertIn('samples are missing: nothing for 3100 ms', out)
+        self.assertIn('only 0 samples followed the first sample with the new offset for "UTC" (+0 s) (at least 5 are needed)', out)
+
+    def test_five_samples_after_the_offset_was_seen_are_enough_four_are_not(self):
+        s, c = run(PLAN)
+        i = next(k for k, x in enumerate(s) if x.mono - 5000 >= 12200 and x.offset == UTC0)
+        self.assertTrue(verdict(s[:i + 6], c)[0])
+        ok, out = verdict(s[:i + 5], c)
+        self.assertFalse(ok)
+        self.assertIn('only 4 samples followed', out)
 
     def test_the_program_gone_before_the_last_change_returned(self):
         s, c = run(PLAN, seconds=12)   # ends at 12.0 s, the last change returns at 12.2 s

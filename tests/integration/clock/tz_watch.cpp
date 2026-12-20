@@ -6,8 +6,7 @@
 //   monotonic ms        Clock::monotonicMs(), the process-wide steady clock (QElapsedTimer: the performance counter on Windows)
 //   utc ms, offset      one systemClock().read(): the UTC instant and the OS offset taken from the SAME instant, as the app takes them
 // It must stay ONE process across the change: the question is whether a running Qt process sees the new offset without a restart, so nothing
-// is cached here and no zone is set from inside. QCoreApplication is constructed and its event loop is pumped every tick, as in the app (the
-// Windows event dispatcher is what would receive a broadcast of the setting change).
+// is cached here and no zone is set from inside. QCoreApplication is constructed and its event loop is pumped every tick, as in the app.
 //
 //   tz_watch.exe --out FILE [--interval-ms N] [--max-seconds N]
 //     --out          the samples go to FILE, flushed line by line (the CI step reads it while this program still runs); without it, to stdout
