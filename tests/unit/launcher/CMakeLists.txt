@@ -15,6 +15,16 @@ add_test(NAME test_launcher_events COMMAND test_launcher_events)
 set_tests_properties(test_launcher_events PROPERTIES TIMEOUT 120
   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
 
+# The launcher's half of the package rules (ruling 447): the shared vectors through the real parser. Plain C++, no Qt, no QtTest.
+add_executable(test_launcher_rules test_launcher_rules.cpp)
+target_link_libraries(test_launcher_rules PRIVATE mithnah_launcher_core)
+target_compile_definitions(test_launcher_rules PRIVATE "MITHNAH_RULES_FILE=\"${PROJECT_SOURCE_DIR}/tests/data/update_package_rules.json\"")
+set_target_properties(test_launcher_rules PROPERTIES AUTOMOC OFF)
+mithnah_target_defaults(test_launcher_rules)
+add_test(NAME test_launcher_rules COMMAND test_launcher_rules)
+set_tests_properties(test_launcher_rules PROPERTIES TIMEOUT 60
+  ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:abort_on_error=0;UBSAN_OPTIONS=print_stacktrace=1")
+
 # The Windows-only integration test lives in tests/integration/launcher (not auto-discovered): plug it in from here.
 if(EXISTS "${PROJECT_SOURCE_DIR}/tests/integration/launcher/CMakeLists.txt")
   add_subdirectory("${PROJECT_SOURCE_DIR}/tests/integration/launcher" "${CMAKE_BINARY_DIR}/tests/integration/launcher")

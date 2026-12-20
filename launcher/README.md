@@ -63,17 +63,13 @@ file <sha512> <size> <path>
 ```
 
 - `<sha512>`: 128 lowercase hex digits of the SHA-512 of the file's bytes. `<size>`: decimal byte count, no sign, at most 12 digits.
-- `<path>`: the rest of the line, relative to the tree root, `/` separators, UTF-8. The launcher refuses the whole manifest if any path:
-  is empty, starts with `/`, contains `\`, `:`, a control char (< 0x20 or 0x7F), `*?"<>|`, an empty, `.` or `..` segment, a segment that ends
-  in `.` or space, a Windows reserved device name as a segment's base name (`CON PRN AUX NUL CONIN$ CONOUT$ CLOCK$ COM0-9 LPT0-9`, COM/LPT with
-  the superscripts `¹²³`, any case, any extension, spaces before the dot ignored: `isReservedDeviceName` in `core/formats.h`, the same rule
-  as 6B's `core/update/path_rules.h`),
-  is longer than 200 bytes, equals `.mithnah-tree`, equals another path case-insensitively (ASCII folding), is also a directory of another
-  path, or spells a directory differently from another path (`Plugins/a` and `plugins/b` are one folder on Windows).
+- `<path>`: the rest of the line, relative to the tree root, `/` separators, UTF-8. The launcher refuses the whole manifest if one path breaks a path rule
+  (P1-P11) or two of them break a tree rule (S1-S3) of **`docs/rebuild/UPDATE-PACKAGE-RULES.md`**, the one written rule set of the app, the launcher and
+  the builder. The launcher's verdict equals the app's, with one recorded deviation: it folds case in ASCII only.
 - `version`: 1-32 chars of `[0-9A-Za-z.+-]`. Only `N.N.N` (what 6B stages) has an order; see the refusals in section 3.
 - The build tools stop much earlier than 200 bytes: `mkupdate.py` refuses a path of more than 110 characters, so that
   `R\update\staging.tmp\files\<path>` stays inside the 260-character Windows limit under any usual user folder (`tools/update/mup.py`).
-- At least one `file` line; at most 20000. Unknown keys, a missing/unknown header, duplicates or trailing garbage: the manifest is refused.
+- At least one `file` line and at most 5000, each file at most 256 MiB, all together at most 1 GiB (L1-L3 there). Unknown keys, a missing/unknown header, duplicates or trailing garbage: the manifest is refused.
 
 ## 3. Staged update layout (written by 6B, consumed by the launcher)
 

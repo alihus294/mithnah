@@ -9,9 +9,53 @@ namespace mithnah::launcher {
 
 namespace {
 
-constexpr std::size_t kMaxPathBytes = 200;
-constexpr std::size_t kMaxFiles = 20000;
+// The rules and limits of docs/rebuild/UPDATE-PACKAGE-RULES.md (ids P1-P11, S1-S3, L1-L3), the same as the app's (core/update/path_rules.cpp,
+// manifest.h). launcher.exe is replaced only by the installer, so a value here stays in the field for years. The sizes are 64-bit on purpose:
+// the exe is a 32-bit one.
+constexpr std::size_t kMaxPathBytes = 200;                        // P1
+constexpr std::size_t kMaxPathDepth = 16;                         // P7
+constexpr std::size_t kMaxFiles = 5000;                           // L1
+constexpr std::uint64_t kMaxFileBytes = 256ULL * 1024 * 1024;     // L2
+constexpr std::uint64_t kMaxTreeBytes = 1024ULL * 1024 * 1024;    // L3
 constexpr std::size_t kMaxSizeDigits = 12;
+
+// P10: the zeros of the decimal digits of the BMP, each the first of ten in a row: what QChar::isDigit() finds, which looks at one UTF-16 unit
+// and so never sees a digit above U+FFFF.
+constexpr char32_t kDecimalZeros[] = {
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090,
+    0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10};
+static_assert(sizeof(kDecimalZeros) / sizeof(kDecimalZeros[0]) == 37, "37 runs of ten digits");
+
+bool isDecimalDigit(char32_t c) {
+    for (const char32_t zero : kDecimalZeros)
+        if (c >= zero && c < zero + 10) return true;
+    return false;
+}
+
+// P2: reads the code point at *pos and moves *pos behind it. False: not valid UTF-8 (a stray or missing continuation byte, an overlong form, a
+// surrogate, above U+10FFFF). Windows would turn such bytes into U+FFFD, and two different paths into one.
+bool nextCodePoint(const std::string& s, std::size_t* pos, char32_t* out) {
+    const auto byte = [&s](std::size_t i) { return static_cast<unsigned char>(s[i]); };
+    const unsigned char lead = byte(*pos);
+    std::size_t more = 0;
+    char32_t c = lead, least = 0;
+    if (lead >= 0x80) {
+        if (lead >= 0xC0 && lead < 0xE0) { more = 1; c = lead & 0x1Fu; least = 0x80; }
+        else if (lead >= 0xE0 && lead < 0xF0) { more = 2; c = lead & 0x0Fu; least = 0x800; }
+        else if (lead >= 0xF0 && lead < 0xF8) { more = 3; c = lead & 0x07u; least = 0x10000; }
+        else return false;
+    }
+    if (s.size() - *pos <= more) return false;
+    for (std::size_t i = 1; i <= more; ++i) {
+        const unsigned char b = byte(*pos + i);
+        if ((b & 0xC0) != 0x80) return false;
+        c = (c << 6) | (b & 0x3Fu);
+    }
+    if (c < least || (c >= 0xD800 && c < 0xE000) || c > 0x10FFFF) return false;
+    *pos += more + 1;
+    *out = c;
+    return true;
+}
 
 // Splits into lines (LF or CRLF). A final newline is optional; any other empty line makes the text invalid (returns false).
 bool splitLines(const std::string& text, std::vector<std::string>* out) {
@@ -102,15 +146,21 @@ bool isReservedDeviceName(const std::string& segment) {
 bool isSafeRelativePath(const std::string& path) {
     if (path.empty() || path.size() > kMaxPathBytes || path[0] == '/') return false;
     if (foldCase(path) == ".mithnah-tree") return false;  // any case: NTFS would let it overwrite the tree file
-    for (unsigned char c : path) {
+    bool afterTilde = false;
+    for (std::size_t pos = 0; pos < path.size();) {
+        char32_t c = 0;
+        if (!nextCodePoint(path, &pos, &c)) return false;
         if (c < 0x20 || c == 0x7F) return false;
         switch (c) {
-        case '\\': case ':': case '*': case '?': case '"': case '<': case '>': case '|': return false;
+        case U'\\': case U':': case U'*': case U'?': case U'"': case U'<': case U'>': case U'|': return false;
         default: break;
         }
+        if (afterTilde && isDecimalDigit(c)) return false;  // "PROGRA~1": the 8.3 alias of another name
+        afterTilde = c == U'~';
     }
-    std::size_t start = 0;
+    std::size_t start = 0, depth = 0;
     while (true) {
+        if (++depth > kMaxPathDepth) return false;
         const std::size_t slash = path.find('/', start);
         const std::string seg = path.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
         if (seg.empty() || seg == "." || seg == "..") return false;
@@ -178,6 +228,7 @@ Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind) {
         ++i;
     }
     std::set<std::string> seen;
+    std::uint64_t total = 0;
     for (; i < lines.size(); ++i) {
         std::string rest;
         if (!keyValue(lines[i], "file", &rest)) return malformed("unknown line").error();
@@ -192,6 +243,9 @@ Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind) {
         if (!isLowerHex(e.sha512, 128)) return malformed("bad hash").error();
         if (!allDigits(size) || size.size() > kMaxSizeDigits) return malformed("bad size").error();
         e.size = std::stoull(size);  // <= 12 digits: no overflow, no exception
+        if (e.size > kMaxFileBytes) return malformed("file too large").error();
+        total += e.size;
+        if (total > kMaxTreeBytes) return malformed("tree too large").error();
         if (!isSafeRelativePath(e.path)) return malformed("unsafe path").error();
         if (!seen.insert(foldCase(e.path)).second) return malformed("duplicate path").error();
         // A file and a directory of the same name ("a" and "a/b") cannot both exist.

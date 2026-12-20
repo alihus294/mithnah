@@ -49,7 +49,8 @@ Result<TreeManifest> parseManifest(const std::string& text, ManifestKind kind);
 /// Serializes as a Tree manifest (no base line); parseManifest(serializeTree(m), Tree) round-trips.
 std::string serializeTree(const TreeManifest& m);
 
-/// README section 2 path rule. Exposed for tests.
+/// The path rules P1-P11 of docs/rebuild/UPDATE-PACKAGE-RULES.md: the same verdict as the app's validatePackagePath (core/update/path_rules.h) on every
+/// path, in both directions (ruling 447). tests/unit/launcher/test_launcher_rules.cpp runs the shared vectors through it.
 bool isSafeRelativePath(const std::string& path);
 /// True if Win32 maps this file or folder name (UTF-8, one segment) to a device in any folder: CON, PRN, AUX, NUL, CONIN$, CONOUT$,
 /// CLOCK$, COM0-9 and LPT0-9 (also with the superscript digits 1, 2, 3), in any case, with or without an extension, with spaces before
