@@ -5,7 +5,7 @@
 //
 //   status
 //   pairing.open | pairing.close
-//   time.confirm | time.decline                    the pending time.sync proposal ("اعتماد" / "إلغاء")
+//   time.confirm | time.decline                    the pending time.sync proposal (apply / decline)
 //   wall {do: locationDecide, outcome: confirmed|declined|expired|failed}
 //                                                  the person at the wall answers the pending location.setCoords (README 4.4): «نعم»,
 //                                                  «لا», no answer for 60 s, or «نعم» while the settings file is locked (busy)
