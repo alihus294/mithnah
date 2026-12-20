@@ -1133,6 +1133,42 @@ private slots:
         QVERIFY2(turned > 0, "the card never changes at maghrib");
     }
 
+    /// Ruling 682: without a time there is no dua of the day; with a time in doubt there still is.
+    void thereIsNoDuaOfTheDayWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        auto* library = library::LibraryService::find(&a.win());
+        library::TodayDuaSource byTheDate(a.clock, a.rt->config(), library->paths());   // knows the date only, not whether it is trusted
+        std::optional<events::DeckRef> dua;
+        std::int64_t day = kNow;
+        for (int i = 0; i < 370 && !dua; ++i) {
+            day = kNow + i * 86400000LL;
+            a.clock.setUtc(common::UtcMs{day});
+            a.wall().tick();
+            if (library->todaysDua()) dua = byTheDate.pick();
+        }
+        QVERIFY(dua);
+        a.clock.setUtc(common::UtcMs{day + 3 * 86400000LL});
+        a.wall().tick();   // a later time was shown
+        a.clock.setUtc(common::UtcMs{day});
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockDoubt);
+        QVERIFY(library->todaysDua().has_value());
+        bool found = false;   // a day of 2009 that has the same dua
+        for (int i = 0; i < 370 && !found; ++i) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + i * 86400000LL});
+            const auto r = byTheDate.pick();
+            found = r && r->kind == dua->kind && r->id == dua->id;
+        }
+        QVERIFY(found);
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockUnset);
+        QVERIFY(!library->todaysDua().has_value());
+    }
+
     // --- part 8: a crash leaves its line ------------------------------------------------------------------------------------------------------
 
     void theCrashLogHasAPlace() {

@@ -26,6 +26,7 @@ struct PrayerSchedule {
     std::optional<common::UtcMs> maghrib;
     std::optional<common::UtcMs> isha;
     bool todayIsFriday = false;
+    bool timeUnset = false;   ///< the wall has no time (ruling 682): no times above, and the tracker opens with no prayer chosen
 };
 
 std::optional<Prayer> autoSelectPrayer(const PrayerSchedule& schedule, common::UtcMs now);

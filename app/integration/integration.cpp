@@ -126,7 +126,10 @@ void Integration::onFeaturesReady(shell::FeatureHost& host) {
         // makes a source of its own.
         todaysDua_ = std::make_unique<library::TodayDuaSource>(host.clock, host.config, library->paths());
         todaysDua_->setMaghribProvider([this] { return controller_ ? controller_->computation().maghribToday : std::nullopt; });
-        library->setTodayProvider([this] { return todaysDua_ ? todaysDua_->pick() : std::nullopt; });
+        library->setTodayProvider([this, h]() -> std::optional<events::DeckRef> {
+            if (!todaysDua_ || h->timeTrust() == time::TimeTrust::Unset) return std::nullopt;   // no date, no dua of the day (ruling 682)
+            return todaysDua_->pick();
+        });
     }
 
     if (auto* hub = window->findChild<settings::SettingsHub*>()) {

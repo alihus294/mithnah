@@ -177,6 +177,8 @@ WallComputation computeWall(const WallContext& ctx, const Moment& now) {
         s.hasEvent = false;
         s.event = EventLine();
         todays.clear();
+        out.schedule = tracker::PrayerSchedule();   // the tracker chooses no prayer by a time nobody has (ruling 682)
+        out.schedule.timeUnset = true;
     }
     const events::OccasionOverride ov = events::parseOccasionOverride(cfg.occasionOverride.toStdString());
     s.autoOccasion = mapOccasion(events::occasionFor(todays, events::OccasionOverride::Auto));

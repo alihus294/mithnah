@@ -105,7 +105,8 @@ public:
     /// The prayer times the tracker chooses its first prayer from (the wall refreshes it with the dashboard). Not a change of state.
     void setPrayerSchedule(const tracker::PrayerSchedule& schedule) { schedule_ = schedule; }
     /// Opens the tracker. From closed it picks the prayer from the schedule and the clock (when it has one; otherwise the last choice
-    /// stays), then applies `rakahs` if given (Rejected unless 2, 3, 4). Display-only is always cleared. Already open: the step stays.
+    /// stays; a wall without a time chooses none, ruling 682), then applies `rakahs` if given (Rejected unless 2, 3, 4). Display-only is
+    /// always cleared. Already open: the step stays.
     CommandResult trackerOpen(std::optional<int> rakahs = std::nullopt);
     CommandResult trackerClose(std::optional<qint64> ifRev = std::nullopt);
     CommandResult trackerNext(std::optional<qint64> ifRev = std::nullopt);

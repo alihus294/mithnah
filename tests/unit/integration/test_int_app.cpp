@@ -637,6 +637,51 @@ private slots:
         QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Isha);
     }
 
+    /// Ruling 682: without a time the tracker chooses no prayer and offers noon and Friday both, so nobody is blocked by a date the wall
+    /// does not have.
+    void theTrackerChoosesNoPrayerWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App::Options opt = App::defaults();
+        opt.now = 1230768000000LL;   // Thursday 2009-01-01, 03:00 on the wall: by the clock, yesterday's isha and no Friday
+        App a(full_.path(), data.path(), std::move(opt));
+        auto* controller = a.win().findChild<wall::WallController*>();
+        QVERIFY(controller);
+        controller->tick();
+        QVERIFY(controller->state().timeWarning == wall::TimeWarning::ClockUnset);
+        const auto open = [&] { return qobject_cast<tracker::TrackerOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kTracker))); };
+        tracker::TrackerOverlay* o = open();
+        QVERIFY(o);
+        QVERIFY(!a.rt->state().tracker().snapshot().prayer.has_value());
+        QVERIFY(o->shownPresets().contains(tracker::Prayer::Dhuhr));
+        QVERIFY(o->shownPresets().contains(tracker::Prayer::Jumuah));
+        QVERIFY(a.rt->state().trackerClose().applied());
+        // the time is set: Saturday 14:00, noon is chosen and Friday is gone
+        confirmTime(a, kNow + 2 * 3600000LL);
+        controller->tick();
+        o = open();
+        QVERIFY(o);
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Dhuhr);
+        QVERIFY(!o->shownPresets().contains(tracker::Prayer::Jumuah));
+    }
+
+    /// Ruling 682: a time in doubt is still the wall's time: the tracker goes by it as before.
+    void theTrackerStillChoosesWhileTheTimeIsInDoubt() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        auto* controller = a.win().findChild<wall::WallController*>();
+        QVERIFY(controller);
+        controller->tick();
+        a.clock.setUtc(common::UtcMs{kNow - 3 * 86400000LL + 2 * 3600000LL});   // Wednesday 14:00, before a time already shown
+        controller->tick();
+        QVERIFY(controller->state().timeWarning == wall::TimeWarning::ClockDoubt);
+        auto* o = qobject_cast<tracker::TrackerOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kTracker)));
+        QVERIFY(o);
+        QVERIFY(a.rt->state().tracker().snapshot().prayer == tracker::Prayer::Dhuhr);
+        QVERIFY(!o->shownPresets().contains(tracker::Prayer::Jumuah));
+    }
+
     /// Ruling 621: the time question opens without the PIN, so a phone's time confirmed at the wall must not shorten a lockout.
     void aConfirmedTimeDoesNotEndALockout() {
         QTemporaryDir data;

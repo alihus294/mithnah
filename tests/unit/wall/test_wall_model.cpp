@@ -224,6 +224,12 @@ private slots:
         QVERIFY(s.occasion == theme::Occasion::Normal);
         QCOMPARE(s.mosqueName, cfg.mosqueName);
         QVERIFY(c.nextChangeMs >= 1 && c.nextChangeMs <= common::kMsPerMinute);   // it still looks every minute, so a clock set right shows at once
+        // ruling 682: and the tracker gets no times to choose a prayer from; with a time in doubt it does
+        QVERIFY(c.schedule.timeUnset);
+        QVERIFY(!c.schedule.yesterdayIsha && !c.schedule.fajr && !c.schedule.dhuhr && !c.schedule.asr && !c.schedule.maghrib && !c.schedule.isha);
+        QVERIFY(!c.schedule.todayIsFriday);
+        const WallComputation doubt = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeLastSeen));
+        QVERIFY(!doubt.schedule.timeUnset && doubt.schedule.dhuhr && doubt.schedule.yesterdayIsha);
         cfg.occasionOverride = QStringLiteral("eid");   // the operator's own choice is not a guess from the date
         const WallState chosen = computeWall(contextFor(cfg), momentAt(ashura, time::kTimeWarningBeforeBuild)).state;
         QVERIFY(chosen.occasion == theme::Occasion::Eid);

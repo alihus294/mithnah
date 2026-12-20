@@ -53,6 +53,13 @@ bool Tracker::open(std::optional<Prayer> prayer, std::optional<int> rakahs) {
     return snap_ != before;
 }
 
+bool Tracker::openUnchosen(std::optional<int> rakahs) {
+    const TrackerSnapshot before = snap_;
+    if (!snap_.open) snap_.prayer = std::nullopt;
+    open(std::nullopt, rakahs);
+    return snap_ != before;
+}
+
 bool Tracker::close() {
     if (!snap_.open) return false;
     snap_.open = false;

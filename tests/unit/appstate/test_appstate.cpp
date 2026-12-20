@@ -427,6 +427,29 @@ private slots:
         QCOMPARE(f.state.tracker().snapshot().rakahs, 3);
     }
 
+    /// Ruling 682: a wall without a time chooses no prayer, not even the last one (that one was chosen by a time, or is the default).
+    void trackerWithoutATimeChoosesNoPrayer() {
+        Fx f;
+        tracker::PrayerSchedule unset;
+        unset.timeUnset = true;
+        f.state.setPrayerSchedule(unset);
+        QVERIFY(f.state.trackerOpen().applied());   // the first open of all: the default is not shown as a choice
+        QVERIFY(!f.state.tracker().snapshot().prayer.has_value());
+        QCOMPARE(f.state.tracker().snapshot().rakahs, 4);
+        QVERIFY(f.state.trackerSelectPrayer(Prayer::Jumuah).applied());   // the person chooses
+        QCOMPARE(f.state.trackerOpen().outcome, Outcome::NoChange);       // and an open screen keeps it
+        QCOMPARE(f.state.tracker().snapshot().prayer, std::optional<Prayer>(Prayer::Jumuah));
+        f.state.trackerClose();
+        QVERIFY(f.state.trackerOpen(3).applied());   // the phone's own count
+        QVERIFY(!f.state.tracker().snapshot().prayer.has_value());
+        QCOMPARE(f.state.tracker().snapshot().rakahs, 3);
+        f.state.trackerClose();
+        f.state.setPrayerSchedule(schedule(true));   // the clock was set
+        f.clock.setUtc(at(0, 13));
+        f.state.trackerOpen();
+        QCOMPARE(f.state.tracker().snapshot().prayer, std::optional<Prayer>(Prayer::Jumuah));
+    }
+
     void phoneOpenWithRakahsOverridesThePrayerName() {
         Fx f;
         f.state.setPrayerSchedule(schedule(false));
