@@ -99,6 +99,10 @@ struct UsbStagingEnd {
 /// kAfterPrayerMs after any prayer in `in.prayers`, both bounds included). Unknown times (an empty list): false, as that rule is skipped then.
 bool insidePrayerWindow(const update::QuietInputs& in);
 
+/// The one rule of rulings 700, 750 and 751: a request to install is valid for the hold that was on the screen when it was made (`told`), and for no
+/// worse one. No hold at all is better than any; each of the two holds is something else that he was not told.
+constexpr bool requestStands(update::ClockHold told, update::ClockHold now) { return now == update::ClockHold::None || now == told; }
+
 class UpdateController final : public settings::UpdateBackend {
     Q_OBJECT
 public:
@@ -119,8 +123,9 @@ public:
     /// `autoEnabled` answers differently now: the settings' line follows at once (ruling 716), and a check that is due is made
     /// now and not at the next minute (rulings 729, 731).
     void autoEnabledChanged();
-    /// The wall's time, or how far it is trusted, may have changed: the settings' line follows at once (ruling 750).
-    void timeChanged() { if (!exiting_) refreshWait(); }
+    /// The wall's time, or how far it is trusted, may have changed: the settings' line follows at once (ruling 750), and a
+    /// request that was made under another hold ends (ruling 751). Nothing is armed here.
+    void timeChanged();
 
     // settings::UpdateBackend
     settings::UpdateStatus status() const override { return status_; }
@@ -173,10 +178,10 @@ private:
     Outcome stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed = std::nullopt) const;
     void onOutcome(const Outcome& out, bool byOperator);
     void armIfQuiet(update::ApplyTrigger trigger);
-    /// The operator asked for the installation, and was told that the clock is unset (`underUnset`) or that it waits for the prayer.
-    void takeArm(bool underUnset);
-    /// Ruling 700: once the clock is unset no prayer can be waited for, so a request that was promised that wait ends; the operator asks again.
-    void dropArmOfAKnownTime();
+    /// The operator asked for the installation, and the screen told him of this hold.
+    void takeArm(update::ClockHold told);
+    /// Ends a request that does not stand any more (requestStands); the settings then say why, and the operator asks again.
+    void dropOutlivedArm();
     settings::UpdateStatus::Wait waitNow() const;
     /// Puts waitNow() into the status; changed() when it is another one.
     void refreshWait();
@@ -204,7 +209,7 @@ private:
     std::int64_t lastCheckMs_ = -1;
     bool busy_ = false;
     bool operatorArm_ = false;    ///< installNow (or a USB package) waits for a quiet moment
-    bool armUnderUnset_ = false;  ///< ... and was asked for under an unset clock: it waits for no prayer
+    update::ClockHold armToldUnder_ = update::ClockHold::None;   ///< ... and this is the hold he was told of
     update::ClockHold yesToldUnder_ = update::ClockHold::None;   ///< stageFromUsb's, until its outcome
     bool started__ = false;
     bool exiting_ = false;

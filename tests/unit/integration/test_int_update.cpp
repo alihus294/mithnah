@@ -1734,6 +1734,70 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+    /// Ruling 751, the one rule of 700 and 750 as well: a request is valid for the hold that was on the screen when it was made, and for no worse one.
+    /// Where it ends the settings give the clock's reason again, although somebody had asked, and the next press counts.
+    /// On 2d8129b: in every row that ends "then lost at a restart" the request goes on and exits with 75; "then unset" ends only at the next minute.
+    /// The rows that stand are guards.
+    void aRequestIsValidForTheHoldItWasMadeUnder_data() {
+        QTest::addColumn<int>("told");
+        QTest::addColumn<int>("now");
+        QTest::addColumn<bool>("stick");
+        QTest::addColumn<bool>("stands");
+        const int none = int(update::ClockHold::None), unset = int(update::ClockHold::Unset), lost = int(update::ClockHold::LostAtRestart);
+        QTest::newRow("unset, then lost at a restart") << unset << lost << false << false;
+        QTest::newRow("nothing, then lost at a restart") << none << lost << false << false;
+        QTest::newRow("lost at a restart, then unset") << lost << unset << false << false;
+        QTest::newRow("lost at a restart, as he was told") << lost << lost << false << true;
+        QTest::newRow("lost at a restart, then Windows is put right") << lost << none << false << true;
+        QTest::newRow("unset, then Windows is put right") << unset << none << false << true;
+        QTest::newRow("a stick: nothing, then lost at a restart") << none << lost << true << false;
+        QTest::newRow("a stick: unset, then lost at a restart") << unset << lost << true << false;
+        QTest::newRow("a stick: lost at a restart, as he was told") << lost << lost << true << true;
+    }
+    void aRequestIsValidForTheHoldItWasMadeUnder() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(int, told);
+        QFETCH(int, now);
+        QFETCH(bool, stick);
+        QFETCH(bool, stands);
+        QTemporaryDir root, usb, logs;
+        Start s(root);
+        log::LoggerOptions lo;
+        lo.directory = logs.path();
+        log::Logger logger(s.clock, lo);
+        QVERIFY(logger.open().ok());
+        s.logger = &logger;
+        s.trusted = update::test::trustA();
+        s.hour = 14;
+        s.holder = QStringLiteral("slideshow");   // the request waits
+        s.hold = update::ClockHold(told);
+        if (!stick) s.stage("2.0.0");
+        s.make().start();
+        if (stick) {
+            const QString path = package(usb, QStringLiteral("a.mup"), QStringLiteral("2.0.0"));
+            s.hold = update::ClockHold(now);   // it changes while the package is prepared
+            s.c->stageFromUsb(path, QStringLiteral("2.0.0"), update::ClockHold(told));
+            s.settle();
+        } else {
+            s.c->installNow();
+            QCOMPARE(int(s.c->status().wait), int(W::None));   // asked for: no reason of the clock
+            s.hold = update::ClockHold(now);
+            s.c->timeChanged();   // the wall's look, before the minute
+        }
+        QVERIFY(s.c->staged());
+        const W reason = now == int(update::ClockHold::Unset) ? W::ClockUnset : W::ClockLostAtRestart;
+        QCOMPARE(int(s.c->status().wait), int(stands ? W::None : reason));
+        QCOMPARE(logLines(logs.path(), "operator request dropped 2.0.0").size(), stands ? 0 : 1);
+        s.holder.clear();
+        s.c->tick();
+        if (!stands) {
+            QVERIFY(s.exits.empty());
+            QVERIFY(!s.armed());
+            s.c->installNow();   // under the line
+        }
+        QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
+        s.c.reset();
+    }
     /// Ruling 716: with automatic updates off a prepared update never goes by itself, and the status says so until somebody asks for it. The clock's
     /// two reasons come first (ruling 724), and the switch is followed at once, not at the next minute.
     /// On 626bbfa: None throughout, where the settings promise "a quiet moment".

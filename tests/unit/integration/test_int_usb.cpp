@@ -1362,13 +1362,19 @@ private slots:
     /// the update is prepared and does not go, and the toast says so and where to install it (ruling 705). With the clock still good it says "a quiet
     /// moment", and goes (a guard).
     /// Before ruling 700: the toast says "within a minute", and the next tick exits with 75. On b5e1001: it promises a quiet moment.
+    /// Ruling 751: the same when Windows falls before the build and a phone's time is confirmed over it, which a restart would lose. On 2d8129b: the
+    /// toast promises a quiet moment, and the next tick exits with 75.
     void theClockIsLostWhileTheQuestionIsOpen_data() {
-        QTest::addColumn<bool>("lost");
-        QTest::newRow("the clock is lost") << true;
-        QTest::newRow("the clock stays") << false;
+        QTest::addColumn<int>("clock");
+        QTest::newRow("the clock is lost") << int(update::ClockHold::Unset);
+        QTest::newRow("a restart would lose the time") << int(update::ClockHold::LostAtRestart);
+        QTest::newRow("the clock stays") << int(update::ClockHold::None);
     }
     void theClockIsLostWhileTheQuestionIsOpen() {
-        QFETCH(bool, lost);
+        QFETCH(int, clock);
+        const update::ClockHold hold = update::ClockHold(clock);
+        const bool lost = hold != update::ClockHold::None;
+        const bool unset = hold == update::ClockHold::Unset;
         QTemporaryDir data, stick, root;
         seedConfig(data.path());
         putPackage(stick.path(), QStringLiteral("99.0.0"));
@@ -1381,19 +1387,23 @@ private slots:
         sayYes(a, s, stick.path(), [&] {
             QCOMPARE(prompt(a)->body(), strings::usbUpdateBody(false));
             if (lost) a.clock.setUtc(common::UtcMs{kBuild - 10LL * 86400000});
+            if (lost && !unset) {
+                time::TimeSource& source = *a.integration->timeSource();
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kNow - 3 * 3600000}).id).ok());
+            }
         });
         QTRY_COMPARE(toastKey(a), QStringLiteral("usb-update"));
-        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(lost ? strings::UsbStaged::ClockLost : strings::UsbStaged::Quiet));
+        QCOMPARE(a.win().toasts()->current()->hint, strings::usbStagedHint(unset ? strings::UsbStaged::ClockLost : lost ? strings::UsbStaged::TimeNotKept : strings::UsbStaged::Quiet));
         QVERIFY(a.integration->updates()->staged());
         if (!lost) {
             a.integration->updates()->tick();
             QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
             return;
         }
-        QCOMPARE(int(a.integration->updates()->clockHold()), int(update::ClockHold::Unset));
+        QCOMPARE(int(a.integration->updates()->clockHold()), clock);
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>());
-        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));
+        QCOMPARE(int(a.integration->updates()->status().wait), int(unset ? settings::UpdateStatus::Wait::ClockUnset : settings::UpdateStatus::Wait::ClockLostAtRestart));
     }
     // ---- Rulings 611, 617-619: only the version the person confirmed, and the stick's own reason on the wall ----
 
@@ -1596,6 +1606,12 @@ private slots:
                     a.win().toasts()->post(updateRefusalToast(c, QStringLiteral("أبو أحمد 0770 000 0000")));
                     QVERIFY2(a.win().rect().contains(a.win().toasts()->geometry()), c);
                 }
+                shell::ToastSpec staged;   // the longest toast after a «نعم» (ruling 751)
+                staged.key = QStringLiteral("usb-update");
+                staged.title = strings::usbStagedTitle();
+                staged.hint = strings::usbStagedHint(strings::UsbStaged::TimeNotKept);
+                a.win().toasts()->post(staged);
+                QVERIFY(a.win().rect().contains(a.win().toasts()->geometry()));
             }
         }
     }

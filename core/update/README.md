@@ -72,9 +72,25 @@ See `quiet_time.h`. Assumptions recorded for the director:
   itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
 - While the clock is unset (before this app's build), or when the time shown would be lost at a restart, nothing goes by itself: neither an update nor
   the weekly restart (R9, rulings 567 and 641; `ClockHold`). A person's own act does: "install now", or "yes" to a USB package ("check now" only prepares
-  the update then). Under an unset clock the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. A request made while the time was known was promised
-  to wait for the prayer: it ends when the clock becomes unset, and the person asks again (ruling 700). In Doubt, or with only Windows' zone differing, the
-  night window and the prayer margins work as always, on the time shown.
+  the update then). Under an unset clock the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. In Doubt, or with only
+  Windows' zone differing, the night window and the prayer margins work as always, on the time shown. The whole table:
+
+  | State | By itself (update, weekly restart) | 48 h grace (update) | "install now", «نعم» to a stick | "check now" |
+  |---|---|---|---|---|
+  | Trusted, Zone | night window, outside the prayer margins | counts | outside the prayer margins | prepares, then as "install now" |
+  | Doubt | the same, on the time shown | does not count | the same | the same |
+  | not Unset, but lost at a restart | held, `clock_lost_at_restart` | held | outside the prayer margins | only prepares |
+  | Unset | held, `clock_unset` | held, no stamp taken | goes ahead, no prayer times used | only prepares |
+
+  A request to install is valid for the hold that was on the screen when it was made, and for no worse one (`requestStands`; rulings 700, 750, 751).
+  One that ends is named in the log; the settings give the clock's reason again, and the person presses again under it:
+
+  | The screen said when he asked | Now: no hold | Now: lost at a restart | Now: Unset |
+  |---|---|---|---|
+  | no hold | stands | ends (751) | ends (700) |
+  | lost at a restart | stands | stands | ends (700) |
+  | Unset | stands | ends (751) | stands |
+
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
   inside the window every night). The 48 h count on one clock, the one `now` comes from. A staging stamp that cannot be true (after now, before

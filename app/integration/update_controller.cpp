@@ -206,7 +206,7 @@ void UpdateController::start() {
 void UpdateController::tick() {
     if (exiting_) return;
     countNotice();
-    dropArmOfAKnownTime();
+    dropOutlivedArm();
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
     refreshWait();
@@ -225,6 +225,12 @@ void UpdateController::autoEnabledChanged() {
     if (exiting_) return;
     refreshWait();
     checkIfDue();   // only this step of tick(): a change in the settings must not arm or restart
+}
+
+void UpdateController::timeChanged() {
+    if (exiting_) return;
+    dropOutlivedArm();
+    refreshWait();
 }
 
 void UpdateController::checkNow() {
@@ -246,12 +252,12 @@ void UpdateController::checkNow() {
 
 void UpdateController::installNow() {
     // Rulings 703, 750: the press counts for the reason the settings showed. If the clock's hold is another one by now, or has ended, no request is
-    // taken: the line says it now, and the next press is made under it. (A request that stands goes on standing, but for ruling 700.)
+    // taken: the line says it now, and the next press is made under it. (For a request made before: requestStands.)
     using Wait = settings::UpdateStatus::Wait;
     using Hold = update::ClockHold;
-    dropArmOfAKnownTime();
+    dropOutlivedArm();
     const Hold shown = status_.wait == Wait::ClockUnset ? Hold::Unset : status_.wait == Wait::ClockLostAtRestart ? Hold::LostAtRestart : Hold::None;
-    if (operatorArm_ || clockHold() == shown) takeArm(shown == Hold::Unset || (operatorArm_ && armUnderUnset_));
+    if (operatorArm_ || clockHold() == shown) takeArm(operatorArm_ ? armToldUnder_ : shown);
     if (!operatorArm_) {
         refreshWait();
         return;
@@ -262,17 +268,21 @@ void UpdateController::installNow() {
     if (!exiting_) refreshWait();
 }
 
-void UpdateController::takeArm(bool underUnset) {
+void UpdateController::takeArm(update::ClockHold told) {
     operatorArm_ = true;
-    armUnderUnset_ = underUnset;
-    dropArmOfAKnownTime();   // the clock may have gone while the package was checked, or since the settings showed it
+    armToldUnder_ = told;
+    dropOutlivedArm();   // the clock may have gone while the package was checked, or since the settings showed it
 }
 
-void UpdateController::dropArmOfAKnownTime() {
-    if (!operatorArm_ || armUnderUnset_ || clockHold() != update::ClockHold::Unset) return;
+void UpdateController::dropOutlivedArm() {
+    if (!operatorArm_) return;
+    const update::ClockHold now = clockHold();
+    if (requestStands(armToldUnder_, now)) return;
     operatorArm_ = false;
+    const QString why = now == update::ClockHold::Unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart");
     if (d_.logger)
-        d_.logger->warning(QStringLiteral("update"), QStringLiteral("operator request dropped %1: clock_unset, it was made before the screen said so").arg(stagedVersion_.value_or(QString())));
+        d_.logger->warning(QStringLiteral("update"),
+                           QStringLiteral("operator request dropped %1: %2, it was made before the screen said so").arg(stagedVersion_.value_or(QString()), why));
 }
 
 void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {
@@ -470,8 +480,8 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 operatorRetry(ledger_);
                 // While the clock is held only an explicit yes is a request: «نعم» to the stick, or the install button. "Check now" prepares the
                 // update and no more: under an unset clock no prayer holds it back, and a restart may lose the time shown (R9, ruling 567).
-                if (out.confirmed) takeArm(yesToldUnder_ == update::ClockHold::Unset);
-                else if (clockHold() == update::ClockHold::None) takeArm(false);
+                if (out.confirmed) takeArm(yesToldUnder_);
+                else if (clockHold() == update::ClockHold::None) takeArm(update::ClockHold::None);
             }
             save();
             setPhase(Phase::Ready);
