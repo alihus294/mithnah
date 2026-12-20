@@ -2226,8 +2226,7 @@ private slots:
             s.lastResult(result("rolled-back", "2.0.0", "trial.crash"));
             s.make().start();
             QCOMPARE(int(s.c->notice()), int(n == 0 ? UpdateNotice::RolledBack : UpdateNotice::None));
-            s.uptime = 25 * kHour;
-            s.c->tick();
+            for (s.uptime = 0; s.uptime <= 25 * kHour; s.uptime += 60000) s.c->tick();   // a look a minute: a longer gap is not counted (ruling 815)
             QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
         }
     }
@@ -2392,6 +2391,70 @@ private slots:
         s.uptime = from + due * minute;
         s.c->tick();
         QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+    }
+
+    /// With no note nothing is saved by the looks: noticeMinutes is 0 then, and a threshold of 0 must not mean "save at every look". Not for a ledger that has
+    /// no note, and not for a first install, which has no ledger and must not get one from a tick. Before the fix both were red (a write at every look).
+    void aWallWithoutANoteWritesNothingAtItsLooks() {
+        for (const bool firstInstall : {false, true}) {
+            QTemporaryDir root;
+            if (!firstInstall) {
+                UpdateLedger l;
+                l.lastVersion = QStringLiteral("1.0.0");   // the version that runs: nothing to announce
+                ledgerOnDisk(root, l);
+            }
+            BadDisk disk;
+            disk.where = QStringLiteral("update-state.json");
+            storage::DurableFiles counted(disk);
+            Start s(root);
+            s.autoOn = false;
+            s.ledgerFiles = &counted;
+            s.make().start();
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+            const int writtenAtStart = disk.replaced;
+            for (s.uptime = 0; s.uptime < 100 * 60000; s.uptime += 60000) s.c->tick();
+            QCOMPARE(disk.replaced, writtenAtStart);
+            if (firstInstall) QVERIFY(!QFile::exists(root.filePath(QStringLiteral("data/update-state.json"))));
+        }
+    }
+
+    /// A PC used less than an hour a day never reaches the hourly save, so a clean quit saves what was shown, once: 50 minutes a day end the note on the
+    /// 29th day of use (the last 40 minutes end it at a look), not never. A quit with no note, or with less than a minute unsaved, writes nothing.
+    void aCleanQuitSavesTheShownTime() {
+        QTemporaryDir root;
+        UpdateLedger before;
+        before.lastVersion = QStringLiteral("0.9.0");
+        ledgerOnDisk(root, before);
+        BadDisk disk;
+        disk.where = QStringLiteral("update-state.json");
+        storage::DurableFiles counted(disk);
+        int sessions = 0;
+        for (; sessions < 40; ++sessions) {
+            Start s(root);
+            s.autoOn = false;
+            s.ledgerFiles = &counted;
+            s.make().start();
+            if (s.c->notice() == UpdateNotice::None) break;
+            const int written = disk.replaced;
+            for (s.uptime = 0; s.uptime <= 50 * 60000; s.uptime += 60000) s.c->tick();
+            if (sessions == 28) {   // 40 minutes are left of the day: the look that reaches them saves, and ends it, with no quit
+                QCOMPARE(int(s.c->notice()), int(UpdateNotice::None));
+                continue;
+            }
+            QCOMPARE(disk.replaced, written);   // fifty minutes: no hourly write
+            s.c->saveShownTime();
+            QCOMPARE(disk.replaced, written + 1);
+            s.c->saveShownTime();
+            QCOMPARE(disk.replaced, written + 1);   // nothing more is unsaved
+            QCOMPARE(int(s.c->notice()), int(UpdateNotice::Updated));
+        }
+        QCOMPARE(sessions, 29);   // the 30th start finds it over
+        const int written = disk.replaced;
+        Start s(root);
+        s.ledgerFiles = &counted;
+        s.make().start();
+        s.c->saveShownTime();
+        QCOMPARE(disk.replaced, written);   // no note: a quit writes nothing
     }
 
     /// Rolled back to 1.0.2 (or to any build that reads eight keys): the ledger of this build, with a note in it, reads there as it did before the note

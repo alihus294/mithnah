@@ -38,7 +38,7 @@ enum class TimeWarning { None, ZoneOffset, ClockDoubt, ClockUnset, NoTimeSource 
 TimeWarning timeWarningFor(unsigned timeWarningBits);
 
 /// What the wall says about the last update (D8, ruling 569): one value, whichever happened last; its words are strings::updateDone() and
-/// strings::updateRolledBack(). The integration reads it from the update ledger (UpdateController::notice(), saved, counted in wall-on time).
+/// strings::updateRolledBack(). The integration reads it from the update ledger (UpdateController::notice(), saved, its day counted only while the row is drawn: ruling 815).
 enum class UpdateNote { None, Updated, RolledBack };
 
 /// The sentence of the warning row; empty for None.

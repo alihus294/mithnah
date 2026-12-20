@@ -57,7 +57,7 @@ struct MemoryFeed final : update::HttpClient {
 
 namespace {
 
-/// Options of a wall that runs `installed`, whose wall-on time is the test's (D8).
+/// Options of a wall that runs `installed`, whose monotonic running time is the test's (D8).
 App::Options optionsRunning(const Version& installed, std::shared_ptr<std::int64_t> wallOnMs) {
     App::Options o = App::defaults();
     o.integration.update.installed = installed;
@@ -675,7 +675,7 @@ private slots:
 
     // ---- D8 (ruling 569, plan B4): the last update on the wall. The controller has kept the notice since 31bd9fe; nothing carried it to the wall. ----
 
-    /// The whole way: the ledger of an older version, the first start of a newer one, a restart during the day, the day (in wall-on time) and the
+    /// The whole way: the ledger of an older version, the first start of a newer one, a restart during the day, the day (counted while the row is drawn: ruling 815) and the
     /// start after it. The wall says "updated" from the first start, in its notice row, and stops after the day, also over a restart.
     /// Before the change: the wall never says it.
     void anUpdateReachesTheWallAndEndsAfterADay() {

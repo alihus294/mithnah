@@ -465,6 +465,7 @@ void Integration::startUpdates(shell::FeatureHost& host) {
     // D8: before start(), which reads the ledger and may announce at once; and once after it, whatever the signal did or did not say
     connect(updates_.get(), &UpdateController::noticeChanged, &host.window, [this] { syncUpdateNote(); });
     updates_->start();
+    connect(qApp, &QCoreApplication::aboutToQuit, updates_.get(), &UpdateController::saveShownTime);   // a PC used less than an hour a day still ends the note
     syncUpdateNote();
     connect(updates_.get(), &settings::UpdateBackend::changed, &host.window, [this] { onUpdateChanged(); });
     connect(&host.config, &config::ConfigStore::changed, updates_.get(), [this](const config::ConfigChange& c) {

@@ -122,16 +122,24 @@ void UpdateController::refreshWait() {
 }
 
 void UpdateController::save() {
-    if (!d_.files) return;
-    const bool ended = takeShownTime();
-    const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
-    if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
-    lastSaveOk_ = s.ok();
-    if (lastSaveOk_ && !noticeSaved_) {
-        noticeSaved_ = true;
-        emit noticeChanged();
+    const bool ended = takeShownTime();   // also without a file to write: the ledger in memory is what notice() reads
+    if (d_.files) {
+        const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
+        if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
+        lastSaveOk_ = s.ok();
+        if (lastSaveOk_ && !noticeSaved_) {
+            noticeSaved_ = true;
+            emit noticeChanged();
+        }
     }
     if (ended) emit noticeChanged();
+}
+
+// A clean quit (the app's aboutToQuit): the shown time not yet saved goes to disk, so that a PC used less than an hour a day still ends the note. One write, and
+// only when there is a note and at least a whole minute of unsaved shown time; a power cut still repeats up to an hour.
+void UpdateController::saveShownTime() {
+    if (notice() == UpdateNotice::None || shownMs_ < 60000) return;
+    save();
 }
 
 void UpdateController::readStaged() {
@@ -626,8 +634,12 @@ void UpdateController::countNotice() {
     const std::int64_t now = uptime();
     const std::int64_t since = std::clamp<std::int64_t>(now - noticeSeenMs_, 0, kNoticeLookMaxMs);
     noticeSeenMs_ = now;
-    const bool drawn = notice() != UpdateNotice::None && (!d_.noteDrawn || d_.noteDrawn());
-    if (notice() == UpdateNotice::None) shownMs_ = 0;   // nothing to count for: whatever was gathered belonged to a notice that is gone
+    if (notice() == UpdateNotice::None) {   // nothing to count for, and nothing to save: noticeMinutes is 0 then, which would pass the threshold below at every look
+        shownMs_ = 0;                       // whatever was gathered belonged to a notice that is gone
+        drawnBefore_ = false;
+        return;
+    }
+    const bool drawn = !d_.noteDrawn || d_.noteDrawn();
     if (drawn && drawnBefore_) shownMs_ += since;
     drawnBefore_ = drawn;
     if (shownMs_ >= std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) save();

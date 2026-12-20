@@ -120,6 +120,8 @@ public:
     explicit UpdateController(UpdateDeps deps, QObject* parent = nullptr);
     ~UpdateController() override;
 
+    /// A clean quit: saves the shown time of the note that has not been saved yet (one write; nothing when there is no note or under a minute of it).
+    void saveShownTime();
     /// After the healthy signal (staging\ belongs to the launcher until then).
     void start();
     /// One look: arm or restart when it is time (the timer calls it every minute; tests call it).
