@@ -263,6 +263,9 @@ public:
     static bool isDefaultLocation(const config::Config& c);
     const ModelEnv& env() const { return env_; }
 
+    /// The person pressed «افحص الآن» (UX-D14): a failure of THAT check is answered in full, while the failure of the wall's own automatic look, with no internet, is said calmly.
+    void noteCheckAsked() { checkAsked_ = true; }
+
 private:
     const SettingDef* findDef(const QString& id) const;
     QString lastSeenText(std::int64_t lastSeenUtcMs) const;
@@ -285,6 +288,7 @@ private:
     QStringList lastNotices_;
     std::optional<ClockView> clock_;
     bool unlocked_ = false;
+    mutable bool checkAsked_ = false;   ///< a check asked for by the button is not over yet (cleared once the status says up to date, downloading or ready)
     bool clockFixShown_ = false;
     bool clockMoved_ = false;
     TimePort* timePortOverride_ = nullptr;

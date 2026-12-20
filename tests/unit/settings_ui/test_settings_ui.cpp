@@ -1547,6 +1547,45 @@ private slots:
         QVERIFY(!rowOf(QStringLiteral("update.install")));
     }
 
+    /// UX-D14: no internet while the wall looks for updates by itself is said calmly: it works without, and looks again by itself. A check the person asked for by the
+    /// button still answers with the reason, and with the switch off every failure is answered in full. On the old row: «تعذّر فحص التحديث — انقطع الاتصال أثناء التحديث».
+    void noInternetWhileTheWallLooksByItselfIsNotShownAsAFault() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        auto statusText = [&](const char* code) {
+            fake.st.errorCode = code;
+            fake.set(UpdateStatus::Phase::Failed);
+            const Row* r = s->model()->findRow(QStringLiteral("update.status"));
+            return r ? r->hint : QString();
+        };
+        QVERIFY(f.cfg().config().updateAuto);
+        const QString calm = statusText("update.transport");
+        QCOMPARE(calm, str(Str::UpdOffline));
+        QVERIFY2(!calm.contains(str(Str::UpdFailed)) && !calm.contains(shell::strings::supportCodeLabel()), qPrintable(calm));
+        QVERIFY(calm.contains(QStringLiteral("يعمل")) && calm.contains(QStringLiteral("مرة أخرى")));   // says it works, and that it looks again
+        QCOMPARE(text::layoutText(calm, text::uiStyle(30), 2000).stats().missing, 0);
+        QVERIFY(s->model()->findRow(QStringLiteral("update.action")));   // the button is still there
+        // another reason stays what it was
+        QVERIFY(statusText("update.not_a_package").startsWith(str(Str::UpdFailed)));
+        // the button: the answer is in full, with the reason
+        s->activateRow(QStringLiteral("update.action"));
+        fake.set(UpdateStatus::Phase::Checking);
+        const QString full = statusText("update.transport");
+        QVERIFY2(full.startsWith(str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe("update.transport").title), qPrintable(full));
+        QVERIFY(full.contains(errors::describe("update.transport").hint));
+        // the check came back fine: the asking is over, and a later failure of the wall's own look is calm again
+        fake.set(UpdateStatus::Phase::UpToDate);
+        QVERIFY(s->model()->findRow(QStringLiteral("update.status")));
+        QCOMPARE(statusText("update.transport"), str(Str::UpdOffline));
+        // with the switch off nobody looks by itself: every failure is the answer to a press
+        QVERIFY(f.cfg().update([](config::Config& c) { c.updateAuto = false; }).ok());
+        QVERIFY(statusText("update.transport").startsWith(str(Str::UpdFailed)));
+    }
+
     /// UX-D1: a failed update says its reason's title AND hint in the panel (the row had the title alone), then what the toast ends with: the support code and whom to
     /// call (ruling 651), left out under a hint that asks nothing (ruling 753).
     void aFailedUpdateSaysWhatToDoAboutIt() {
@@ -1556,6 +1595,8 @@ private slots:
         f.hub->setUpdateBackend(&fake);
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Advanced);
+        fake.set(UpdateStatus::Phase::Idle);
+        s->activateRow(QStringLiteral("update.action"));   // a check asked for by the button: its failure is answered in full, whatever the code (UX-D14)
         auto statusText = [&](const char* code) {
             fake.st.errorCode = code;
             fake.set(UpdateStatus::Phase::Failed);

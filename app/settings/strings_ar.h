@@ -34,7 +34,7 @@ enum class Str {
     RevokeTitle, RevokeText, RevokeYes, RevokeDone, UndoHeader, UndoNone, UndoLast, UndoToast, UndoToastAction, UndoDone,
     BackupHeader, Export, Import, ImportTitle, ImportText, ImportYes, ExportDone, ImportDone, ImportInvalid, ImportNewer, ImportOld,
     ImportTooBig, ImportNoTables, ImportDoneNotes, ImportWriteFirst, RestoreIncomplete, DiagHeader, DiagExport, DiagText, DiagDone, UpdHeader, UpdAuto, UpdVersion, UpdDisabled, UpdIdle, UpdChecking, UpdUpToDate, UpdFailedHere,
-    UpdDownloading, UpdReady, UpdReadyAsked, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdHeldAutoOff, UpdFailed, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
+    UpdDownloading, UpdReady, UpdReadyAsked, UpdReadyHeld, UpdHeldUnset, UpdHeldLost, UpdHeldAutoOff, UpdFailed, UpdOffline, UpdCheckNow, UpdInstallNow, UpdWaitSettings, UpdWaitPrayer, On, Off, SettingsKeysHint,
     // PIN flow
     FlowCurrentTitle, FlowCurrentText, FlowNewTitle, FlowNewText, FlowConfirmTitle, FlowConfirmText, FlowMismatch, FlowSetDone,
     FlowChangedDone, FlowClearedDone, FlowClearTitle, FlowClearText, FlowSetTitle,

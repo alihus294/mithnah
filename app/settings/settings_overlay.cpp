@@ -919,6 +919,7 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
         if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
+        model_.noteCheckAsked();
         hub_->update()->checkNow();
         update();
     } else if (rowId == QLatin1String("update.install")) {
