@@ -623,7 +623,7 @@ private slots:
             QVERIFY(!ts.useWindowsTime().ok());   // refused before the build: nothing changed
             store.failWrites = true;
             clock.setUtc(at(2027, 3, 1, 12, 0));
-            QVERIFY(!ts.useWindowsTime().ok());   // not saved, so the question stays; the old correction has ended all the same (ruling 590)
+            QVERIFY(!ts.useWindowsTime().ok());   // not saved, so the question stays; the old correction has ended all the same (ruling 613)
             QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
             QVERIFY(!ts.read().lostAtRestart);
             store.failWrites = false;
@@ -637,27 +637,94 @@ private slots:
         }
     }
 
-    // Ruling 590: a correction confirmed over a Windows before the build ends at the moment Windows reads after it.
-    void aPerRunCorrectionIsUntouchedWhileWindowsStaysBeforeTheBuild() {
+    // Ruling 613: a correction confirmed over a Windows before the build ends when somebody sets Windows' clock, and not when that clock ticks on.
+    void aPerRunCorrectionOutlivesATickPastTheBuild() {
         common::FakeClock clock(common::plusMs(kBuild, -common::kMsPerHour), 10800);
         MemoryTimeStore store;
         TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
         const common::UtcMs phone = at(2027, 3, 1, 12, 0);
         QVERIFY(ts.confirmProposal(ts.proposeFromPhone(phone).id).ok());
-        const std::int64_t correction = ts.read().correctionMs;
-        clock.advanceMs(common::kMsPerHour - 1);   // the last millisecond before the build
-        const TimeReading before = ts.read();
-        QCOMPARE(before.utc.ms, phone.ms + common::kMsPerHour - 1);
-        QCOMPARE(before.correctionMs, correction);
-        QVERIFY(trustOf(before.warnings) == TimeTrust::Trusted);
-        QVERIFY(before.lostAtRestart);
-        // At the build itself it ends, also when nobody has set the clock and it has only ticked on: the two are not told apart here.
-        clock.advanceMs(1);
-        const TimeReading after = ts.read();
-        QCOMPARE(after.utc.ms, kBuild.ms);
-        QCOMPARE(after.correctionMs, std::int64_t(0));
-        QVERIFY(trustOf(after.warnings) == TimeTrust::Doubt);
-        QVERIFY(!after.lostAtRestart);
+        for (const std::int64_t step : {common::kMsPerHour - 1, std::int64_t(1), common::kMsPerHour, common::kMsPerDay}) {   // up to the build, at it, past it
+            clock.advanceMs(step);
+            const TimeReading r = ts.read();
+            QCOMPARE(common::diffMs(r.utc, phone), common::diffMs(clock.nowUtc(), common::plusMs(kBuild, -common::kMsPerHour)));
+            QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
+            QVERIFY(r.lostAtRestart);
+        }
+        store.reload();   // the next start drops it and asks (ruling 588)
+        QCOMPARE(ts.read().utc.ms, clock.nowUtc().ms);
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+    }
+
+    void aPerRunCorrectionEndsWhenSomebodySetsWindows() {
+        struct Case { common::UtcMs setTo; TimeTrust trust; bool ends; };
+        const common::UtcMs windows = at(2010, 1, 1, 3, 0);
+        const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+        const std::int64_t limit = 2 * common::kMsPerMinute;
+        for (const Case& c : {Case{at(2010, 1, 1, 12, 0), TimeTrust::Unset, true},      // only the hour
+                              Case{at(2015, 3, 1, 12, 0), TimeTrust::Unset, true},      // a year, but the wrong one
+                              Case{at(2027, 3, 1, 12, 0), TimeTrust::Doubt, true},      // everything
+                              Case{at(2009, 1, 1, 0, 0), TimeTrust::Unset, true},       // backwards
+                              Case{common::plusMs(windows, limit), TimeTrust::Unset, true},
+                              Case{common::plusMs(windows, -limit), TimeTrust::Unset, true},
+                              Case{common::plusMs(windows, limit - 1), TimeTrust::Trusted, false},
+                              Case{common::plusMs(windows, 1 - limit), TimeTrust::Trusted, false}}) {
+            common::FakeClock clock(windows, 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(phone).id).ok());
+            QVERIFY(ts.read().lostAtRestart);
+            clock.setUtc(c.setTo);
+            const TimeReading r = ts.read();
+            QVERIFY(trustOf(r.warnings) == c.trust);
+            QCOMPARE(r.utc.ms, c.ends ? c.setTo.ms : phone.ms + common::diffMs(c.setTo, windows));
+            QCOMPARE(r.lostAtRestart, !c.ends);
+            QCOMPARE(store.correctionUnconfirmed(), c.ends);   // and never silently
+        }
+    }
+
+    void aMoveIsSeenBetweenTwoReadingsHoweverLongApart() {
+        // Two clocks drifting apart by a minute a day are not a move; a clock set between two readings a day apart is one.
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
+        for (int day = 0; day < 10; ++day) {
+            clock.advanceMs(common::kMsPerDay);
+            clock.setUtc(common::plusMs(clock.nowUtc(), common::kMsPerMinute));
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Trusted);
+        }
+        clock.advanceMs(common::kMsPerDay);
+        clock.setUtc(common::plusMs(clock.nowUtc(), common::kMsPerHour));
+        QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Unset);
+    }
+
+    void theFirstReadingOfARunEndsNoPerRunCorrection() {
+        common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+        MemoryTimeStore store;
+        QVERIFY(store.confirmTime(common::diffMs(at(2027, 3, 1, 12, 0), clock.nowUtc()), at(2027, 3, 1, 12, 0), true).ok());
+        clock.advanceMs(common::kMsPerDay);
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        QCOMPARE(ts.read().utc.ms, at(2027, 3, 2, 12, 0).ms);
+        QVERIFY(store.onlyThisRun());
+    }
+
+    void aSetClockEndsNothingButAPerRunCorrection() {
+        const common::UtcMs windows = at(2027, 3, 1, 12, 0);
+        for (const std::int64_t correction : {std::int64_t(0), common::kMsPerHour}) {
+            for (const std::int64_t move : {-3 * common::kMsPerHour, 3 * common::kMsPerHour}) {
+                common::FakeClock clock(windows, 10800);
+                MemoryTimeStore store;
+                TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+                if (correction) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(common::plusMs(windows, correction)).id).ok());
+                ts.read();
+                clock.setUtc(common::plusMs(windows, move));
+                const TimeReading r = ts.read();
+                QCOMPARE(r.utc.ms, windows.ms + correction + move);
+                QVERIFY(!store.correctionUnconfirmed());
+                QVERIFY(trustOf(r.warnings) == (move < 0 ? TimeTrust::Doubt : TimeTrust::Trusted));   // the stamp alone, as before
+            }
+        }
     }
 
     void aQuestionFromThePhoneOutlivesTheRepairOfWindows() {

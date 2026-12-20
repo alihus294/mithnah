@@ -58,9 +58,14 @@ TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
     return d;
 }
 
-ClockReading TimeSource::readClock() const {
+ClockReading TimeSource::readClock() {
     const ClockReading r = clock_.read();
-    if (deriveFromOs(r).osDerivedUtc >= buildTime_) store_.endPerRun();
+    const std::int64_t monotonicMs = clock_.monotonicMs();
+    if (lastRead_) {
+        const std::int64_t moved = common::diffMs(r.utc, lastRead_->utc) - (monotonicMs - lastRead_->monotonicMs);
+        if (moved >= kIgnoreBelowMs || moved <= -kIgnoreBelowMs) store_.endPerRun();
+    }
+    lastRead_ = LastRead{r.utc, monotonicMs};
     return r;
 }
 

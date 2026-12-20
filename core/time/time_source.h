@@ -72,9 +72,10 @@ public:
     /// memory (a newer app's file). False when nothing was confirmed. Pure on purpose: a store that said nothing would let an update restart
     /// the app and lose the time.
     virtual bool onlyThisRun() const = 0;
-    /// Windows' own time has passed the build: a correction confirmed with `perRun` ends now as it would at the next start
-    /// (correctionAfterReload()); anything else is left alone. It cannot fail, and the disk may follow later: a start from the old file gives the
-    /// same result. Pure on purpose: a store that did nothing would let the wall add years to a Windows that has just been set right.
+    /// Somebody has set Windows' clock: a correction confirmed with `perRun` ends now as it would at the next start (correctionAfterReload());
+    /// anything else is left alone. It is on the disk before this returns, so that an older app after a rollback does not add it to the repaired
+    /// clock; if it cannot be written it has ended all the same and is written with the next flush (ruling 614). Pure on purpose: a store that did
+    /// nothing would let the wall add years to a Windows that has just been set right.
     virtual void endPerRun() = 0;
     /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
     /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
@@ -239,8 +240,9 @@ public:
     /// build (nothing changes, the proposal and the window included), or the store's.
     common::Status acknowledgeClock();
     /// Wall-only: Windows' clock is right, drop the app's correction (e.g. Windows was fixed while a correction was still added to it). Saves
-    /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing has changed:
-    /// "time.clock_before_build" (2004) when Windows' time is before the build, or the store's.
+    /// correction 0 and the stamp in one write, drops a pending proposal and ends the quiet window. Errors, after which nothing is confirmed and
+    /// the proposal and the window are as before: "time.clock_before_build" (2004) when Windows' time is before the build, or the store's. (A
+    /// correction that held for this run only has ended all the same if Windows was set before the call, as with any reading.)
     common::Status useWindowsTime();
     bool hasPendingProposal() const { return pending_.has_value(); }
 
@@ -250,9 +252,11 @@ private:
         WallKind kind = WallKind::Unique;
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
-    /// The one way this class reads the clock. From the moment Windows' own time is after the build, a correction that was confirmed while it was
-    /// before it is neither shown nor trusted: somebody has set Windows, and the correction belonged to the clock as it was (ruling 590).
-    common::ClockReading readClock() const;
+    /// The one way this class reads the clock. When Windows' UTC has moved by 2 minutes or more against the monotonic clock since the reading
+    /// before, somebody has set Windows, and a correction that holds for this run only belonged to the clock as it was: it ends, whatever the new
+    /// date is (ruling 613). Between two readings and not since the confirmation, so that two clocks drifting apart over weeks are not a move.
+    /// UTC and not the wall fields: a change of zone is not a set clock.
+    common::ClockReading readClock();
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
     /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only
@@ -281,6 +285,11 @@ private:
     Zone zone_;
     common::UtcMs buildTime_;
     TimeStore& store_;
+    struct LastRead {
+        common::UtcMs utc;
+        std::int64_t monotonicMs = 0;
+    };
+    std::optional<LastRead> lastRead_;
     std::optional<Pending> pending_;
     std::optional<Declined> declined_;
     std::uint64_t nextProposalId_ = 1;

@@ -200,10 +200,12 @@ private slots:
         }
     }
 
-    // Ruling 590: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
+    // Rulings 590, 613, 614: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
     // years too many, Trusted, until the next start.
     void windowsRepairedUnderAPerRunCorrectionIsAskedAboutAtWindowsTime() {
-        for (const bool newerFile : {false, true}) {
+        for (const QString& disk : {QStringLiteral("ok"), QStringLiteral("newer file"), QStringLiteral("refuses once")}) {
+            const bool newerFile = disk == QLatin1String("newer file");
+            const bool refuses = disk == QLatin1String("refuses once");
             for (const int answer : {0, 1, 2}) {   // the phone, «نعم», Windows' time
                 Rig r;
                 if (newerFile) r.fs.putDurable(kPath, kNewer);
@@ -212,21 +214,28 @@ private slots:
                 TimeSource source(r.clock, r.zone(), kBuild, store);
                 r.clock.setUtc(common::UtcMs{1262304000000LL});   // 2010-01-01
                 QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
-                QVERIFY(source.read().lostAtRestart);
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) QVERIFY(source.read().lostAtRestart);
+                QCOMPARE(r.fs.steps(), 0);   // looking for a set clock costs the disk nothing
                 const common::UtcMs right{kT0 + 60000};
                 r.clock.setUtc(right);
-                r.fs.resetCounters();
+                if (refuses) r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), storage::kErrNoSpace, 1);
                 const TimeReading shown = source.read();   // the first reading after the repair: the sum is never shown
                 QCOMPARE(common::diffMs(shown.utc, right), std::int64_t(0));
                 QCOMPARE(shown.correctionMs, std::int64_t(0));
                 QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
                 QVERIFY(!shown.lostAtRestart);
                 QCOMPARE(store.lastSeen()->ms, kT0);   // and it never reached the stamp
-                QCOMPARE(r.fs.steps(), 0);             // a reading writes nothing
+                QCOMPARE(store.dirty(), refuses || newerFile);
+                if (newerFile) QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+                r.fs.resetCounters();
+                for (int i = 0; i < 100; ++i) source.read();
+                QCOMPARE(r.fs.steps(), 0);   // one write, on the event
                 if (!newerFile) {
                     for (const bool flushed : {false, true}) {   // a power cut before the hourly flush, and after it
                         if (flushed) QVERIFY(store.flush().ok());
-                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), !flushed);
+                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), refuses && !flushed);
+                        if (!refuses || flushed) QVERIFY(r.fs.readAll(kPath).value().contains("\"correctionMs\":0"));   // what 1.0.2 would add
                         FileTimeStore next(r.df, kPath);
                         QVERIFY(next.load().ok());
                         QCOMPARE(next.correctionMs(), std::int64_t(0));

@@ -210,6 +210,7 @@ void FileTimeStore::endPerRun() {
     perRun_ = false;
     heldInMemory_ = false;
     dirty_ = true;
+    (void)flush();   // on failure it is logged there, dirty() stays true and the hourly flush tries again
 }
 
 common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen, bool perRun) {
