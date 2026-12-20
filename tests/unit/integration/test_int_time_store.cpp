@@ -333,9 +333,10 @@ private slots:
         QVERIFY(next.correctionUnconfirmed());
     }
 
-    // Ruling 584: a time confirmed over a newer app's file lives only in this run, whoever confirmed it, and the reading says so. Windows' time is
-    // after the build here, so nothing of it comes from perRun.
-    void aTimeConfirmedOverANewerAppsFileIsLostAtARestart() {
+    // Rulings 584, 603: a confirmation over a newer app's file lives only in this run. The time is lost at a restart when the next start shows another
+    // one: after a phone's time, not after «نعم» or Windows' time with no correction, where only the question comes back. Windows' time is after
+    // the build here, so nothing of it comes from perRun.
+    void overANewerAppsFileOnlyAPhonesTimeIsLostAtARestart() {
         for (const bool lastGood : {false, true}) {   // the newer app's file is the main one, or only its last-good copy is left
             for (const int by : {0, 1, 2, 3}) {       // the phone, the phone agreeing with the time shown, «نعم», Windows' time
                 Rig r;
@@ -354,19 +355,22 @@ private slots:
                 } else {
                     QVERIFY((by == 2 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
                 }
-                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
-                QVERIFY(source.read().lostAtRestart);
+                const TimeReading confirmed = source.read();
+                QVERIFY(trustOf(confirmed.warnings) == TimeTrust::Trusted);
+                QCOMPARE(confirmed.lostAtRestart, by == 0);
                 QVERIFY(store.flush().ok());   // a flush saves nothing here
-                QVERIFY(source.read().lostAtRestart);
+                QCOMPARE(source.read().lostAtRestart, by == 0);
                 FileTimeStore next(r.df, kPath);
                 QVERIFY(next.load().ok());
                 TimeSource after(r.clock, r.zone(), kBuild, next);
                 QVERIFY(trustOf(after.read().warnings) == TimeTrust::Doubt);   // the confirmation is gone
                 QVERIFY(!after.read().lostAtRestart);
+                QCOMPARE(after.read().utc.ms != confirmed.utc.ms, confirmed.lostAtRestart);   // what the answer promised
                 // somebody puts this app's own files back: the next confirmation is saved, and nothing is left to lose
                 r.fs.putDurable(kPath, timeJson(0));
                 r.fs.putDurable(kLastGood, timeJson(0));
-                QVERIFY(source.useWindowsTime().ok());
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0 + 1200000}).id).ok());
+                QCOMPARE(source.read().correctionMs, std::int64_t(1200000));
                 QVERIFY(!source.read().lostAtRestart);
             }
         }
@@ -443,7 +447,7 @@ private slots:
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
         QVERIFY(source.acknowledgeClock().ok());
         QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
-        QVERIFY(source.read().lostAtRestart);
+        QVERIFY(!source.read().lostAtRestart);   // Windows' own time: the next start shows it too, with the question
         QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
     }
 

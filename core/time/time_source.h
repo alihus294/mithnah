@@ -161,9 +161,10 @@ struct TimeReading {
     std::int64_t correctionMs = 0;      ///< confirmed correction in effect
     WallKind osWallKind = WallKind::Unique;
     unsigned warnings = kTimeWarningNone;
-    /// The time shown would not survive a restart: it was confirmed, and it lives only in this run (TimeStore::onlyThisRun()): Windows' own time
-    /// was before the build, or a newer app's time file may not be written. Whoever restarts the app by himself asks this and never works it out
-    /// from the correction (rulings 568, 584). It is not a warning: the time shown is right.
+    /// The time shown would not survive a restart: the next start would show another one. It was confirmed and lives only in this run
+    /// (TimeStore::onlyThisRun()), because Windows' own time was before the build or a newer app's time file may not be written, and it is not
+    /// Windows' own time. A question that comes back over the same time is not a lost time (ruling 603). Whoever restarts the app by himself asks
+    /// this and never works it out from the correction (ruling 568). It is not a warning: the time shown is right.
     bool lostAtRestart = false;
 };
 

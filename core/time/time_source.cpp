@@ -71,8 +71,10 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
     out.osOffsetSeconds = r.osOffsetSeconds;
     out.osWallKind = d.kind;
     out.correctionMs = storedCorrection();
-    out.lostAtRestart = store_.onlyThisRun();
     out.utc = common::plusMs(d.osDerivedUtc, out.correctionMs);
+    // What is held for this run only is gone at the next start, which then shows Windows' own wall fields. Compared as times, not by the size of the
+    // correction: what counts is whether the wall would change (ruling 603).
+    out.lostAtRestart = store_.onlyThisRun() && out.utc != d.osDerivedUtc;
     out.zoneOffsetSeconds = zone_.offsetSecondsAt(out.utc);
     out.wall = zone_.wallAt(out.utc);
 
