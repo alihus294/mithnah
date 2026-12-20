@@ -58,6 +58,12 @@ TimeSource::Derived TimeSource::deriveFromOs(const ClockReading& r) const {
     return d;
 }
 
+ClockReading TimeSource::readClock() const {
+    const ClockReading r = clock_.read();
+    if (deriveFromOs(r).osDerivedUtc >= buildTime_) store_.endPerRun();
+    return r;
+}
+
 TimeReading TimeSource::evaluate(const ClockReading& r) const {
     const Derived d = deriveFromOs(r);
     TimeReading out;
@@ -80,7 +86,7 @@ TimeReading TimeSource::evaluate(const ClockReading& r) const {
 }
 
 TimeReading TimeSource::read() {
-    const TimeReading out = evaluate(clock_.read());
+    const TimeReading out = evaluate(readClock());
     // Never let a suspect clock move the stamp, a zone mismatch included (it may run hours ahead, and the right time would look "too early"
     // once the zone is fixed); otherwise advance it, throttled to limit writes.
     const std::optional<UtcMs> seen = storedLastSeen();
@@ -101,7 +107,7 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
         return p;
     }
     p.proposedWall = zone_.wallAt(phoneUtc);
-    const ClockReading r = clock_.read();
+    const ClockReading r = readClock();
     const TimeReading current = evaluate(r);
     const std::int64_t nowMs = clock_.monotonicMs();
     p.deltaMs = common::diffMs(phoneUtc, current.utc);
@@ -137,7 +143,7 @@ TimeProposal TimeSource::proposeFromPhone(UtcMs phoneUtc) {
 Status TimeSource::confirmProposal(std::uint64_t id) {
     if (!pending_) return Error{"time.no_pending_proposal", "nothing to confirm"};
     if (pending_->id != id) return Error{"time.proposal_mismatch", "a newer proposal replaced this one"};
-    const ClockReading r = clock_.read();
+    const ClockReading r = readClock();
     const std::int64_t nowMs = clock_.monotonicMs();
     const std::int64_t age = nowMs - pending_->receivedMs;
     if (age > kProposalLifetimeMs) {   // timed out at receipt + 60 s (README 4.3)
@@ -174,7 +180,7 @@ void TimeSource::decline(std::int64_t atMs, const TimeReading& now) {
     pending_.reset();
 }
 
-void TimeSource::discardProposal() { decline(clock_.monotonicMs(), evaluate(clock_.read())); }
+void TimeSource::discardProposal() { decline(clock_.monotonicMs(), evaluate(readClock())); }
 
 Status TimeSource::saveCorrection(std::int64_t correctionMs, UtcMs windows) {
     return store_.confirmTime(correctionMs, common::plusMs(windows, correctionMs), windows < buildTime_);
@@ -189,7 +195,7 @@ Status TimeSource::saveShownTime(const ClockReading& r) {
 }
 
 Status TimeSource::acknowledgeClock() {
-    const ClockReading r = clock_.read();
+    const ClockReading r = readClock();
     if (trustOf(evaluate(r).warnings) == TimeTrust::Unset) return clockBeforeBuild();  // nothing changes: a pending phone proposal is the way out
     pending_.reset();
     declined_.reset();  // ruling 7: the operator at the wall has just stated the time
@@ -197,7 +203,7 @@ Status TimeSource::acknowledgeClock() {
 }
 
 Status TimeSource::useWindowsTime() {
-    const UtcMs windows = deriveFromOs(clock_.read()).osDerivedUtc;
+    const UtcMs windows = deriveFromOs(readClock()).osDerivedUtc;
     if (windows < buildTime_) return clockBeforeBuild();
     const Status saved = saveCorrection(0, windows);
     if (!saved.ok()) return saved;

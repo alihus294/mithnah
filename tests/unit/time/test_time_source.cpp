@@ -623,8 +623,9 @@ private slots:
             QVERIFY(!ts.useWindowsTime().ok());   // refused before the build: nothing changed
             store.failWrites = true;
             clock.setUtc(at(2027, 3, 1, 12, 0));
-            QVERIFY(!ts.useWindowsTime().ok());
-            QVERIFY(ts.read().lostAtRestart);   // nor when it could not be saved
+            QVERIFY(!ts.useWindowsTime().ok());   // not saved, so the question stays; the old correction has ended all the same (ruling 590)
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            QVERIFY(!ts.read().lostAtRestart);
             store.failWrites = false;
             if (byPhone) QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 12, 0)).id).ok());
             else QVERIFY(ts.useWindowsTime().ok());
@@ -633,6 +634,51 @@ private slots:
             QCOMPARE(r.utc.ms, at(2027, 3, 1, 12, 0).ms);
             store.reload();
             QCOMPARE(ts.read().utc.ms, r.utc.ms);
+        }
+    }
+
+    // Ruling 590: a correction confirmed over a Windows before the build ends at the moment Windows reads after it.
+    void aPerRunCorrectionIsUntouchedWhileWindowsStaysBeforeTheBuild() {
+        common::FakeClock clock(common::plusMs(kBuild, -common::kMsPerHour), 10800);
+        MemoryTimeStore store;
+        TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+        const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+        QVERIFY(ts.confirmProposal(ts.proposeFromPhone(phone).id).ok());
+        const std::int64_t correction = ts.read().correctionMs;
+        clock.advanceMs(common::kMsPerHour - 1);   // the last millisecond before the build
+        const TimeReading before = ts.read();
+        QCOMPARE(before.utc.ms, phone.ms + common::kMsPerHour - 1);
+        QCOMPARE(before.correctionMs, correction);
+        QVERIFY(trustOf(before.warnings) == TimeTrust::Trusted);
+        QVERIFY(before.lostAtRestart);
+        // At the build itself it ends, also when nobody has set the clock and it has only ticked on: the two are not told apart here.
+        clock.advanceMs(1);
+        const TimeReading after = ts.read();
+        QCOMPARE(after.utc.ms, kBuild.ms);
+        QCOMPARE(after.correctionMs, std::int64_t(0));
+        QVERIFY(trustOf(after.warnings) == TimeTrust::Doubt);
+        QVERIFY(!after.lostAtRestart);
+    }
+
+    void aQuestionFromThePhoneOutlivesTheRepairOfWindows() {
+        // The phone asks while the old correction is in force; Windows is set right before the answer. The answer is still the phone's time.
+        for (const std::int64_t off : {std::int64_t(0), -common::kMsPerHour}) {   // how Windows was set: right, or an hour behind
+            common::FakeClock clock(at(2010, 1, 1, 0, 0), 10800);
+            MemoryTimeStore store;
+            TimeSource ts(clock, zone("Asia/Baghdad"), kBuild, store);
+            QVERIFY(ts.confirmProposal(ts.proposeFromPhone(at(2027, 3, 1, 11, 0)).id).ok());
+            const common::UtcMs phone = at(2027, 3, 1, 12, 0);
+            const TimeProposal p = ts.proposeFromPhone(phone);
+            QCOMPARE(int(p.outcome), int(ProposalOutcome::NeedsConfirmation));
+            clock.setUtc(common::plusMs(phone, off));
+            QVERIFY(trustOf(ts.read().warnings) == TimeTrust::Doubt);
+            QVERIFY(ts.hasPendingProposal());
+            QVERIFY(ts.confirmProposal(p.id).ok());
+            const TimeReading r = ts.read();
+            QCOMPARE(r.utc.ms, phone.ms);
+            QCOMPARE(r.correctionMs, -off);
+            QVERIFY(trustOf(r.warnings) == TimeTrust::Trusted);
+            QVERIFY(!r.lostAtRestart);
         }
     }
 
@@ -849,6 +895,7 @@ private slots:
             std::int64_t correctionMs() const override { return INT64_MAX; }
             common::Status setCorrectionMs(std::int64_t) override { return {}; }
             bool onlyThisRun() const override { return false; }
+            void endPerRun() override {}
             common::Status confirmTime(std::int64_t, common::UtcMs, bool) override { return {}; }
         } store;
         common::FakeClock clock(at(2027, 3, 1, 12, 0), 10800);

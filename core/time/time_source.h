@@ -72,6 +72,10 @@ public:
     /// memory (a newer app's file). False when nothing was confirmed. Pure on purpose: a store that said nothing would let an update restart
     /// the app and lose the time.
     virtual bool onlyThisRun() const = 0;
+    /// Windows' own time has passed the build: a correction confirmed with `perRun` ends now as it would at the next start
+    /// (correctionAfterReload()); anything else is left alone. It cannot fail, and the disk may follow later: a start from the old file gives the
+    /// same result. Pure on purpose: a store that did nothing would let the wall add years to a Windows that has just been set right.
+    virtual void endPerRun() = 0;
     /// The operator confirmed the time `now`, shown with `correctionMs`: both are saved in ONE write, so they can never disagree after a power
     /// cut. `perRun`: see correctionAfterReload(). On failure nothing changes. Pure on purpose: a store that forgot the correction here would
     /// lose it silently.
@@ -105,6 +109,9 @@ public:
         perRun_ = perRun;
         unconfirmed_ = false;
         return {};
+    }
+    void endPerRun() override {
+        if (perRun_) reload();
     }
     /// What the next start of the app would find (the file store's rule).
     void reload() {
@@ -228,6 +235,9 @@ private:
         WallKind kind = WallKind::Unique;
     };
     Derived deriveFromOs(const common::ClockReading& r) const;
+    /// The one way this class reads the clock. From the moment Windows' own time is after the build, a correction that was confirmed while it was
+    /// before it is neither shown nor trusted: somebody has set Windows, and the correction belonged to the clock as it was (ruling 590).
+    common::ClockReading readClock() const;
     /// One reading without touching the stamp.
     TimeReading evaluate(const common::ClockReading& r) const;
     /// The one way a confirmed correction is written: `correctionMs` on top of Windows' own time `windows`. Whether it holds for this run only

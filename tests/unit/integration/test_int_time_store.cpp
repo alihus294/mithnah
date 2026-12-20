@@ -200,6 +200,55 @@ private slots:
         }
     }
 
+    // Ruling 590: the wall says «fix Windows» over a dead battery; a phone's time is confirmed, and then somebody does fix it. The wall showed 17
+    // years too many, Trusted, until the next start.
+    void windowsRepairedUnderAPerRunCorrectionIsAskedAboutAtWindowsTime() {
+        for (const bool newerFile : {false, true}) {
+            for (const int answer : {0, 1, 2}) {   // the phone, «نعم», Windows' time
+                Rig r;
+                if (newerFile) r.fs.putDurable(kPath, kNewer);
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                r.clock.setUtc(common::UtcMs{1262304000000LL});   // 2010-01-01
+                QVERIFY(source.confirmProposal(source.proposeFromPhone(common::UtcMs{kT0}).id).ok());
+                QVERIFY(source.read().lostAtRestart);
+                const common::UtcMs right{kT0 + 60000};
+                r.clock.setUtc(right);
+                r.fs.resetCounters();
+                const TimeReading shown = source.read();   // the first reading after the repair: the sum is never shown
+                QCOMPARE(common::diffMs(shown.utc, right), std::int64_t(0));
+                QCOMPARE(shown.correctionMs, std::int64_t(0));
+                QVERIFY(trustOf(shown.warnings) == TimeTrust::Doubt);
+                QVERIFY(!shown.lostAtRestart);
+                QCOMPARE(store.lastSeen()->ms, kT0);   // and it never reached the stamp
+                QCOMPARE(r.fs.steps(), 0);             // a reading writes nothing
+                if (!newerFile) {
+                    for (const bool flushed : {false, true}) {   // a power cut before the hourly flush, and after it
+                        if (flushed) QVERIFY(store.flush().ok());
+                        QCOMPARE(r.fs.readAll(kPath).value().contains("perRun"), !flushed);
+                        FileTimeStore next(r.df, kPath);
+                        QVERIFY(next.load().ok());
+                        QCOMPARE(next.correctionMs(), std::int64_t(0));
+                        QVERIFY(next.correctionUnconfirmed());
+                    }
+                }
+                if (answer == 0) {
+                    const TimeProposal p = source.proposeFromPhone(right);
+                    QVERIFY(p.ackOnly);
+                    QVERIFY(source.confirmProposal(p.id).ok());
+                } else {
+                    QVERIFY((answer == 1 ? source.acknowledgeClock() : source.useWindowsTime()).ok());
+                }
+                QCOMPARE(source.read().utc.ms, right.ms);
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                QCOMPARE(next.correctionUnconfirmed(), newerFile);
+            }
+        }
+    }
+
     // Ruling 378: a correction of a day or more comes back, with the question, whether the clock was behind (but after the build) or ahead. Without
     // the question a PC whose clock jumped meanwhile would show a wrong date as right.
     void largeCorrectionReloadIsDoubtNeverSilent() {
