@@ -57,6 +57,14 @@ private slots:
         for (const char16_t* s : {u"C:\\COM10", u"C:\\lpt", u"C:\\x\\CONx", u"C:\\COM\u00b9x", u"C:\\COM\u2074", u"C:\\x\\clock"}) ACCEPTED(s);
     }
 
+    // Ruling 825: U+0131 (dotless i) counts as an I only where the whole name is then a reserved one. A Turkish user name is an ordinary folder.
+    void dotlessIRefusesOnlyAReservedName() {
+        for (const char16_t* s : {u"C:\\Users\\Y\u0131lmaz\\AppData\\Roaming\\Mithnah", u"C:\\Users\\I\u015f\u0131k\\data", u"C:\\\u0131", u"C:\\x\\con\u0131n",
+                                  u"C:\\x\\con\u0131n$x", u"C:\\x\\con\u0131n$ y\\z", u"C:\\x\\\u0131con", u"C:\\x\\pr\u0131n"})
+            ACCEPTED(s);
+        for (const char16_t* s : {u"C:\\x\\con\u0131n$", u"C:\\CON\u0131N$.txt", u"C:\\Users\\Y\u0131lmaz\\Con\u0131n$ .d\\x"}) REFUSED(s);
+    }
+
     void rejectsDotSegments() {
         for (const char16_t* s : {u"C:\\a\\..\\b", u"C:\\.\\b", u"C:\\a\\.", u"C:\\a\\..", u"C:/a/../b", u"C:\\..\\x", u"C:\\a\\...\\b"})
             REFUSED(s);
