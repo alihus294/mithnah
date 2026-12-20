@@ -83,7 +83,7 @@ private slots:
         in.zone = QStringLiteral("Asia/Baghdad");
         in.showNear = true;
         in.regionalMethod = true;
-        const Card withNear = buildCard(in, src, cfg, common::UtcMs{1760000000000LL});
+        const Card withNear = buildCard(in, src, cfg, common::UtcMs{1760000000000LL}, time::TimeTrust::Trusted);
         QVERIFY(withNear.near.has_value());
         QVERIFY(withNear.nearLine.startsWith(QStringLiteral("قرب: ")));
         QVERIFY(withNear.nearLine.endsWith(QStringLiteral(" كم")));
@@ -95,12 +95,25 @@ private slots:
         QVERIFY2(!withNear.coordinates.isEmpty(), "a typed point shows its coordinates (ruling 204)");
         for (const QChar ch : withNear.coordinates) QVERIFY2(ch.unicode() < '0' || ch.unicode() > '9', "Latin digits");
         in.showNear = false;
-        const Card named = buildCard(in, src, cfg, common::UtcMs{1760000000000LL});
+        const Card named = buildCard(in, src, cfg, common::UtcMs{1760000000000LL}, time::TimeTrust::Trusted);
         QVERIFY(named.nearLine.isEmpty());
         QVERIFY(!named.near.has_value());
         QVERIFY2(named.coordinates.isEmpty(), "a named place shows its name only");
         QCOMPARE(named.times.size(), 5);
         for (const TimeCell& t : named.times) QVERIFY(!t.time.isEmpty());
+        // a time in doubt, or another zone, leaves the times; a clock that is not set leaves none, and says why (COH-W2, ruling 624)
+        for (const time::TimeTrust t : {time::TimeTrust::Doubt, time::TimeTrust::Zone}) {
+            const Card c = buildCard(in, src, cfg, common::UtcMs{1760000000000LL}, t);
+            QCOMPARE(c.times.size(), 5);
+            QVERIFY(!c.clockUnset);
+        }
+        in.showNear = true;
+        const Card unset = buildCard(in, src, cfg, common::UtcMs{1230768000000LL}, time::TimeTrust::Unset);
+        QVERIFY(unset.clockUnset);
+        QVERIFY(unset.times.isEmpty());
+        QCOMPARE(unset.name, withNear.name);               // the place is still told, so it can be chosen
+        QCOMPARE(unset.nearLine, withNear.nearLine);
+        QCOMPARE(unset.coordinates, withNear.coordinates);
         QCOMPARE(kmText(1.8), QStringLiteral("١٫٨"));
         QCOMPARE(kmText(32.4), QStringLiteral("٣٢"));
     }

@@ -107,17 +107,4 @@ private:
     quint64 confirmId_ = 0;   ///< the proposal on screen
 };
 
-/// The OS clock as the wall shows it: the shared time source with its confirmed correction, as a Clock for code that takes one.
-class WallClock final : public common::Clock {
-public:
-    /// `source` may give null (no zone rules): the plain clock then.
-    WallClock(const common::Clock& os, std::function<time::TimeSource*()> source) : os_(os), source_(std::move(source)) {}
-    common::ClockReading read() const override;
-    std::int64_t monotonicMs() const override { return os_.monotonicMs(); }
-
-private:
-    const common::Clock& os_;
-    std::function<time::TimeSource*()> source_;
-};
-
 }  // namespace mithnah::integration

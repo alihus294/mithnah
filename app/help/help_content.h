@@ -75,6 +75,6 @@ QString keyLabel(const shell::KeyBinding& binding);
 /// `hostSources`: the tables the features registered with FeatureHost::addHelpSource (each feature registers its own keys; nothing else lists them
 /// while their screen is closed).
 HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& config,
-                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources = {}, common::UtcMs now = common::UtcMs{});
+                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources = {});
 
 }  // namespace mithnah::help

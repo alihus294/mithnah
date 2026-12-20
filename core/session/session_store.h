@@ -68,7 +68,7 @@ using DeckLookup = std::function<std::optional<int>(const QString& deckId)>;
 
 class SessionStore {
 public:
-    SessionStore(storage::DurableFiles& files, QString path, const common::Clock& clock);
+    SessionStore(storage::DurableFiles& files, QString path, const common::Clock& osClock);
 
     /// The operator is now on `page` of `deckId` (an empty deckId = no deck open). Writes now or leaves it pending (file comment).
     common::Status record(const QString& deckId, int page);
@@ -103,11 +103,11 @@ private:
 
     storage::DurableFiles& files_;
     QString path_;
-    const common::Clock& clock_;
+    const common::Clock& osClock_;
     QString deckId_;
     int page_ = 0;
     bool pending_ = false;
-    std::optional<std::int64_t> lastWriteUtcMs_;
+    std::optional<std::int64_t> lastWriteMs_;   ///< Clock::monotonicMs()
     bool savedRead_ = false;                ///< readSaved() succeeded
     bool recorded_ = false;                 ///< record() was called: deckId_/page_ are this run's, not the file's
     std::int64_t savedUpdatedAtUtcMs_ = 0;  ///< the file's time stamp, kept while !recorded_

@@ -281,8 +281,13 @@ private slots:
 
         QVERIFY(QFile::remove(blocker));
         QVERIFY(QDir().mkpath(blocker));
-        log.info(QStringLiteral("mithnah.x"), QStringLiteral("too early"));  // reopen is retried only every 5 s of clock time
-        QVERIFY(!QFileInfo::exists(log.currentFilePath()) || !slurp(log.currentFilePath()).contains("too early"));
+        // reopen is retried only every 5 s of real time, whatever the PC's clock is set to meanwhile (ruling 621, B10)
+        const common::UtcMs now = clock.nowUtc();
+        for (const std::int64_t jump : {std::int64_t(0), -common::kMsPerDay, common::kMsPerDay}) {
+            clock.setUtc(common::plusMs(now, jump));
+            log.info(QStringLiteral("mithnah.x"), QStringLiteral("too early"));
+            QVERIFY(!QFileInfo::exists(log.currentFilePath()));
+        }
         clock.advanceMs(5001);
         log.info(QStringLiteral("mithnah.x"), QStringLiteral("back"));
         QVERIFY(slurp(log.currentFilePath()).contains("back"));

@@ -109,6 +109,7 @@ private:
     QWidget* buildWall(QWidget* parent);
     void afterFirstPaint(shell::FeatureHost& host);
     void startPhone(shell::FeatureHost& host);
+    time::TimeSource* makeTimeSource(const QString& zone);
     void startUpdates(shell::FeatureHost& host);
     void watchFirewall(shell::FeatureHost& host);
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
@@ -143,7 +144,6 @@ private:
     std::unique_ptr<TimeHub> time_;
     std::function<QWidget*(QWidget*)> wallFactory_;   // the wall feature's own
     std::unique_ptr<LauncherLink> launcher_;
-    std::unique_ptr<WallClock> wallClock_;
     std::unique_ptr<library::TodayDuaSource> todaysDua_;
     std::unique_ptr<PhoneRemote> phone_;              // over the runtime's stores: reset by onShutdown, before they go
     std::unique_ptr<UpdateController> updates_;       // the same

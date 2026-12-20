@@ -67,10 +67,11 @@ struct TextSpec {
 struct ModelEnv {
     config::ConfigStore* config = nullptr;
     security::SecretsStore* secrets = nullptr;
-    const common::Clock* clock = nullptr;
+    const common::Clock* clock = nullptr;     ///< now, as the wall shows it
+    const common::Clock* osClock = nullptr;   ///< the PC's own: the stamps of the exports, and what secrets.json was stamped with
     SettingsHub* hub = nullptr;
     QString dataDir;
-    /// The application's clock (the wall's one TimeSource), looked up when it is needed: it may be installed late or not at all.
+    /// The wall's one TimeSource (how far the time can be trusted, its zone, the confirmation), looked up when it is needed: it may be installed late or not at all.
     std::function<time::TimeSource*()> timeSource;
     /// The library service of this window: the own items and favourites that travel in the backup, and the content folder (cities, marjas) the
     /// import of an old settings file needs. Null where the library is not built in (the backup is then the config alone).
@@ -219,7 +220,7 @@ public:
 
 private:
     const SettingDef* findDef(const QString& id) const;
-    common::UtcMs nowUtc() const;   ///< the app's clock (the time source) or, with none, the machine's
+    QString lastSeenText(std::int64_t lastSeenUtcMs) const;
     common::Status locked() const;
     common::Status finishImport(config::Config next, std::optional<library::LibraryService::BackupData> libraryData);
     common::Status apply(const std::function<void(config::Config&)>& edit);

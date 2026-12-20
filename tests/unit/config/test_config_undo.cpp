@@ -104,12 +104,20 @@ private slots:
         QVERIFY2(!t.store().canUndo(), "+1 then -1 within the window is no change: no phantom entry");
     }
 
-    void clockGoingBackwardsNeverCoalesces() {
-        Loaded t;
-        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
-        t.clk.advanceMs(-60000);
-        QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("ب"); }));
-        QCOMPARE(t.store().undoList().size(), 2);
+    /// The two seconds are real time (ruling 621, B8): setting the PC's clock between two keystrokes neither splits an entry nor joins two.
+    void settingThePcsClockDoesNotMoveTheWindow() {
+        for (const std::int64_t jump : {std::int64_t(-60000), 3000 * common::kMsPerDay}) {
+            Loaded t;
+            QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("أ"); }));
+            t.clk.setUtc(common::UtcMs{kT0 + jump});
+            t.clk.advanceMs(1500);
+            QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("ب"); }));
+            QCOMPARE(t.store().undoList().size(), 1);
+            t.clk.advanceMs(2001);
+            t.clk.setUtc(common::UtcMs{kT0 + jump + 1500});   // the clock says no time has passed
+            QVERIFY(t.set([](Config& c) { c.mosqueName = QStringLiteral("ج"); }));
+            QCOMPARE(t.store().undoList().size(), 2);
+        }
     }
 
     void depthIsTen() {

@@ -69,7 +69,7 @@ QByteArray sanitiseConfigJson(const QByteArray& json, bool* ok) {
     return QJsonDocument(sanitiseObject(doc.object())).toJson(QJsonDocument::Indented);
 }
 
-common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& request, const common::Clock& clock) {
+common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& request, const common::Clock& osClock) {
     using common::Result;
     const QDir dest(request.destinationDir);
     if (request.destinationDir.isEmpty() || !dest.exists()) {
@@ -77,7 +77,7 @@ common::Result<DiagnosticsResult> exportDiagnostics(const DiagnosticsRequest& re
                                                   "destination folder does not exist: " + request.destinationDir.toStdString());
     }
 
-    const common::ClockReading now = clock.read();
+    const common::ClockReading now = osClock.read();
     const common::CivilDateTime w = now.wall;
     const QString stamp = QStringLiteral("%1%2%3-%4%5%6")
                               .arg(w.date.y, 4, 10, QLatin1Char('0')).arg(two(w.date.m)).arg(two(w.date.d))

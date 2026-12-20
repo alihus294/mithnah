@@ -296,13 +296,13 @@ private slots:
         Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800);   // 2020-01-01: a dead CMOS battery
         auto c = rig.make();
         c->start();
-        QCOMPARE(c->state().timeWarning, TimeWarning::ClockDate);
+        QCOMPARE(c->state().timeWarning, TimeWarning::ClockUnset);
     }
 
     void withoutZoneDataTheOsClockIsUsedAndTheWallSaysSo() {
         Rig rig(baghdadUtc(2027, 3, 15, 10, 0, 0));
         WallControllerOptions o;
-        o.clock = &rig.clock;
+        o.osClock = &rig.clock;
         o.config = &rig.store;
         o.data = WallData();   // no tz dir, no regions, no events
         o.theme = &rig.theme;
@@ -313,6 +313,41 @@ private slots:
         QCOMPARE(c.state().timeWarning, TimeWarning::NoTimeSource);   // ruling 105: never silently: the broken install is said on the wall
         QVERIFY(c.context().zone == nullptr);
         QVERIFY(c.armedDelayMs() >= 1);
+    }
+
+    /// Ruling 105's wall without zone rules, then the settings name a zone that exists: the source comes from the maker, so everybody who asks
+    /// the host gets the same one, and the wall never makes a second one beside it.
+    void aLateTimeSourceComesFromTheMaker() {
+        config::Config cfg = najafConfig();
+        cfg.zone = QStringLiteral("Asia/Nowhere");
+        Rig rig(common::UtcMs{1577836800000LL + 10 * 3600 * 1000LL}, 10800, cfg);   // 2020: before the build
+        time::MemoryTimeStore store;
+        std::unique_ptr<time::TimeSource> shared;
+        bool refuse = false;
+        WallControllerOptions o;
+        o.osClock = &rig.clock;
+        o.config = &rig.store;
+        o.data = data();
+        o.theme = &rig.theme;
+        o.state = &rig.state;
+        o.makeTimeSource = [&](const QString& zone) -> time::TimeSource* {
+            auto rules = time::loadZone(data().tzDir, zone);
+            if (refuse || !rules.ok()) return nullptr;
+            shared = std::make_unique<time::TimeSource>(rig.clock, std::move(rules.value()), common::UtcMs{1767225600000LL}, store);
+            return shared.get();
+        };
+        WallController c(std::move(o));
+        c.start();
+        QVERIFY(!shared);
+        QCOMPARE(c.state().timeWarning, TimeWarning::NoTimeSource);
+        refuse = true;   // the maker could not read the rules: the wall goes on saying so and makes none of its own
+        QVERIFY(rig.store.update([](config::Config& x) { x.zone = QStringLiteral("Asia/Baghdad"); }).ok());
+        QCOMPARE(c.state().timeWarning, TimeWarning::NoTimeSource);
+        refuse = false;
+        QVERIFY(rig.store.update([](config::Config& x) { x.mosqueName = QStringLiteral("مسجد"); }).ok());   // any later change asks again
+        QVERIFY(shared);
+        QCOMPARE(c.context().zone, &shared->zone());
+        QCOMPARE(c.state().timeWarning, TimeWarning::ClockUnset);
     }
 
     void aSharedTimeSourceIsUsedAndFollowsTheConfigZone() {

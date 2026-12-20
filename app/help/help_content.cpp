@@ -82,7 +82,7 @@ QString calendarLabel(const QString& id) {
 }  // namespace
 
 HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& overlays, const HelpHub& hub, const config::Config& c,
-                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources, common::UtcMs now) {
+                      const std::vector<shell::FeatureHost::HelpKeySource>& hostSources) {
     HelpContent out;
     // 1. the F-keys: the most used keys come first, whatever else is registered (ruling 107)
     out.sections.push_back({str(Str::SectionGlobal), QString(), rowsOf(router.globalBindings()), false});
@@ -131,7 +131,6 @@ HelpContent buildHelp(const shell::KeyRouter& router, shell::OverlayManager& ove
             out.sections.push_back({str(Str::SectionHelp), QString::fromLatin1(shell::ids::kHelp), rowsOf(map->bindings()), false});
     }
 
-    Q_UNUSED(now);   // (the zone line that used it is gone: ruling 204)
     // the mosque's settings, read now
     auto add = [&](Str label, const QString& value) { out.config.push_back({str(label), value.isEmpty() ? str(Str::CfgNone) : value}); };
     // typed names: a telephone number in one keeps its typed order (ruling 629); the value is otherwise unchanged

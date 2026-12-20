@@ -27,6 +27,7 @@
 #include "shell/error_presenter.h"
 #include "shell/overlay.h"
 #include "theme/theme_controller.h"
+#include "time/time_source.h"
 
 namespace mithnah::tracker {
 
@@ -40,6 +41,7 @@ struct TrackerDeps {
     shell::ErrorPresenter* errors = nullptr;                         ///< may be null (tests of painting)
     std::function<std::optional<content::TasbihData>()> tasbih;      ///< the tasbih.json data, when loaded
     std::function<void()> ensureLoaded;                              ///< loads the content (idempotent)
+    std::function<time::TimeTrust()> timeTrust;                      ///< how far `clock` can be trusted; empty: it is
 };
 
 class TrackerOverlay : public shell::Overlay {
@@ -104,7 +106,7 @@ private:
     void applyChromeVisibility();
     void restyle();
     QString currentImam() const;
-    bool isFriday() const;
+    bool mayBeFriday() const;
 
     TrackerDeps d_;
     shell::KeyMap keys_;

@@ -28,6 +28,7 @@
 #include "settings/settings_model.h"
 #include "remote/server/protocol.h"
 #include "wall/wall_data.h"
+#include "wall/wall_strings.h"
 #include "settings/settings_overlay.h"
 #include "shell/toast_host.h"
 #include "shell/overlay_manager.h"
@@ -305,7 +306,7 @@ private slots:
         a.clock.setOsOffsetSeconds(7200);
         // back before a time this PC has already shown AND a zone mismatch: the wrong date wins, on the wall and the phone (ruling 104)
         a.wall().tick();
-        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDate);
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::ClockDoubt);
         QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
     }
 
@@ -424,7 +425,8 @@ private slots:
             settings::ModelEnv env;
             env.config = &a.rt->config();
             env.secrets = &a.rt->secrets();
-            env.clock = &a.clock;
+            env.clock = &a.rt->host().clock;
+            env.osClock = &a.clock;
             env.hub = a.win().findChild<settings::SettingsHub*>();
             env.dataDir = data.path();
             env.timeSource = [&a] { return a.integration->timeSource(); };
@@ -480,7 +482,8 @@ private slots:
         settings::ModelEnv env;
         env.config = &a.rt->config();
         env.secrets = &a.rt->secrets();
-        env.clock = &a.clock;
+        env.clock = &a.rt->host().clock;
+        env.osClock = &a.clock;
         env.hub = a.win().findChild<settings::SettingsHub*>();
         env.dataDir = data.path();
         settings::SettingsModel model(env);
@@ -509,6 +512,76 @@ private slots:
             QCOMPARE(warning(bits), QStringLiteral("clock_behind"));
             QCOMPARE(warning(bits | T::kTimeWarningOsOffsetDisagrees), QStringLiteral("clock_behind"));   // the zone never hides a wrong date
         }
+    }
+
+    /// Ruling 624: while the clock is not set the phone gets no prayer times, as the wall shows none. In Doubt, and with another zone, it keeps them.
+    void thePhoneGetsNoPrayerTimesWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        const auto prayer = [&] { return dashboardNow(a).value(QStringLiteral("prayer")).toObject(); };
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{kNow - 3 * 86400000LL});   // before a time already shown: Doubt
+        QCOMPARE(dashboardNow(a).value(QStringLiteral("clockWarning")).toString(), QStringLiteral("clock_behind"));
+        QCOMPARE(prayer().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        a.clock.setUtc(common::UtcMs{1230768000000LL});         // 2009: Unset
+        a.wall().tick();
+        QVERIFY(a.wall().state().prayers == wall::PrayerAvailability::ClockUnset);
+        const QJsonObject unset = prayer();
+        QCOMPARE(unset.value(QStringLiteral("status")).toString(), QStringLiteral("unavailable"));
+        QVERIFY(!unset.contains(QStringLiteral("times")));
+        QVERIFY(unset.value(QStringLiteral("next")).isNull());
+        QVERIFY2(schemaProblems(dashboardNow(a)).isEmpty(), qPrintable(schemaProblems(dashboardNow(a)).join(' ')));
+        // ruling 681: no occasion from that date either, today's or a coming one. First a day of 2009 that has both.
+        DashboardInputs in;
+        in.config = &a.rt->config().config();
+        in.data = &a.wall().data();
+        in.calendar = a.wall().context().calendar;
+        in.zone = &a.integration->timeSource()->zone();
+        const auto list = [](const QJsonObject& d, const char* key) { return d.value(QLatin1String(key)).toArray(); };
+        bool both = false;
+        for (int day = 0; day < 370 && !both; ++day) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + day * 86400000LL});
+            in.now = a.integration->timeSource()->read();
+            QVERIFY(time::trustOf(in.now.warnings) == time::TimeTrust::Unset);
+            time::TimeReading trusted = in.now;
+            trusted.warnings = 0;
+            DashboardInputs t = in;
+            t.now = trusted;
+            const QJsonObject sure = phoneDashboard(t);
+            both = !list(sure, "eventsToday").isEmpty() && !list(sure, "upcoming").isEmpty();
+        }
+        QVERIFY(both);
+        const QJsonObject d = dashboardNow(a);
+        QVERIFY(d.value(QStringLiteral("eventsToday")).isArray() && list(d, "eventsToday").isEmpty());
+        QVERIFY(d.value(QStringLiteral("upcoming")).isArray() && list(d, "upcoming").isEmpty());
+        QVERIFY(d.value(QStringLiteral("hijri")).isObject());   // the schema requires it; the page hides it
+        QVERIFY2(schemaProblems(d).isEmpty(), qPrintable(schemaProblems(d).join(' ')));
+        in.now.warnings = time::kTimeWarningBeforeLastSeen;     // Doubt keeps both
+        QVERIFY(!list(phoneDashboard(in), "eventsToday").isEmpty() && !list(phoneDashboard(in), "upcoming").isEmpty());
+    }
+
+    /// «نعم» in the settings' time tab shows on the wall at once, as a phone's confirmed time does: not at the next minute.
+    void yesInTheSettingsReachesTheWallAtOnce() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        writeAll(data.filePath(QStringLiteral("time.json")), "ruined");   // Doubt
+        App a(full_.path(), data.path());
+        QCOMPARE(a.wall().state().countdown, wall::strings::timeUnconfirmed());
+        settings::ModelEnv env;
+        env.config = &a.rt->config();
+        env.secrets = &a.rt->secrets();
+        env.clock = &a.rt->host().clock;
+        env.osClock = &a.clock;
+        env.hub = settingsHub(a);
+        env.dataDir = data.path();
+        env.timeSource = [&a] { return a.integration->timeSource(); };
+        settings::SettingsModel model(env);
+        model.unlock();   // past the PIN gate (no PIN is set)
+        QVERIFY(model.acknowledgeClock().ok());
+        QCOMPARE(a.wall().state().timeWarning, wall::TimeWarning::None);   // no tick of the test's own
+        QVERIFY(a.wall().state().countdown != wall::strings::timeUnconfirmed());
     }
 
     /// UX-C11 (rulings 414 Q4b, 442): the phone's dashboard carries the wall's support contact (settings, Advanced), trimmed and cut as the
@@ -856,6 +929,33 @@ private slots:
         QCOMPARE(static_cast<qint64>(phone.dashboard().value(QStringLiteral("serverTimeUtcMs")).toDouble()), right);
     }
 
+    /// Ruling 621: neither the open settings nor a phone's session is measured by the wall's clock.
+    /// A pin: it passed before the change too, and keeps it from being lost.
+    void aConfirmedTimeClosesNobodysSession() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(phoneOf(a));
+        Phone phone(localUrl(a));
+        QCOMPARE(pair(a, phone), QStringLiteral("auth.paired"));
+        QVERIFY(a.rt->secrets().setPin(QStringLiteral("1234"), QString()).granted());
+        auto* settings = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kSettings)));
+        QVERIFY(settings);
+        settings->submitGatePin(QStringLiteral("1234"));
+        QTRY_VERIFY(settings->gateStatus().open());
+        time::TimeSource* source = a.integration->timeSource();
+        for (const std::int64_t off : {26 * 3600000LL, -26 * 3600000LL}) {
+            QVERIFY(source->confirmProposal(source->proposeFromPhone(common::UtcMs{kNow + off}).id).ok());
+            a.wall().tick();
+            QTest::qWait(50);
+            QVERIFY(settings->gateStatus().open());
+            QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(shell::ids::kSettings)));
+            QVERIFY(!phone.closed);
+            QCOMPARE(phone.ask(QStringLiteral("state.get")), QStringLiteral("state.snapshot"));   // still the same authenticated session
+        }
+        QCOMPARE(phone.schemaErrors, QStringList());
+    }
+
     void aDeclinedTimeChangesNothing() {
         QTemporaryDir data;
         seedConfig(data.path());
@@ -1055,6 +1155,42 @@ private slots:
         }
         // some day of the year has an event or begins or ends Ramadan: its dua belongs to the evening before, too
         QVERIFY2(turned > 0, "the card never changes at maghrib");
+    }
+
+    /// Ruling 682: without a time there is no dua of the day; with a time in doubt there still is.
+    void thereIsNoDuaOfTheDayWhileTheClockIsUnset() {
+        QTemporaryDir data;
+        seedConfig(data.path());
+        App a(full_.path(), data.path());
+        QVERIFY(a.settled());
+        QVERIFY(a.rt->config().update([](config::Config& c) { c.features.autoContentToday = true; }).ok());
+        auto* library = library::LibraryService::find(&a.win());
+        library::TodayDuaSource byTheDate(a.clock, a.rt->config(), library->paths());   // knows the date only, not whether it is trusted
+        std::optional<events::DeckRef> dua;
+        std::int64_t day = kNow;
+        for (int i = 0; i < 370 && !dua; ++i) {
+            day = kNow + i * 86400000LL;
+            a.clock.setUtc(common::UtcMs{day});
+            a.wall().tick();
+            if (library->todaysDua()) dua = byTheDate.pick();
+        }
+        QVERIFY(dua);
+        a.clock.setUtc(common::UtcMs{day + 3 * 86400000LL});
+        a.wall().tick();   // a later time was shown
+        a.clock.setUtc(common::UtcMs{day});
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockDoubt);
+        QVERIFY(library->todaysDua().has_value());
+        bool found = false;   // a day of 2009 that has the same dua
+        for (int i = 0; i < 370 && !found; ++i) {
+            a.clock.setUtc(common::UtcMs{1230768000000LL + i * 86400000LL});
+            const auto r = byTheDate.pick();
+            found = r && r->kind == dua->kind && r->id == dua->id;
+        }
+        QVERIFY(found);
+        a.wall().tick();
+        QVERIFY(a.wall().state().timeWarning == wall::TimeWarning::ClockUnset);
+        QVERIFY(!library->todaysDua().has_value());
     }
 
     // --- part 8: a crash leaves its line ------------------------------------------------------------------------------------------------------

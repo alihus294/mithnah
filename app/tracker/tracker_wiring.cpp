@@ -15,6 +15,7 @@ void wireTracker(shell::FeatureHost& host) {
         d.theme = &host.theme;
         d.config = &host.config;
         d.clock = &host.clock;
+        d.timeTrust = [&host] { return host.timeTrust(); };
         d.errors = &host.errors();
         if (auto* lib = library::LibraryService::find(window)) {
             d.tasbih = [lib] { return lib->tasbih(); };
