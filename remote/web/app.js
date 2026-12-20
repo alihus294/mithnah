@@ -55,7 +55,8 @@
     el.textContent = '';
     for (var i = 0; i < lines.length; i++) {
       var d = document.createElement('div');
-      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted';
+      if (lines[i] === C.SUPPORT_NONE_DETAIL) d.className = 'muted support';
+      else if (C.isSupportLine(lines[i])) d.className = 'support';
       d.textContent = lines[i];
       el.appendChild(d);
     }
@@ -68,16 +69,28 @@
       // UX-C12: an error stays as long as its words take to read (the wall's rule, UX-D2), or until it is tapped; it says so
       var how = document.createElement('div');
       how.className = 'muted';
-      how.textContent = 'اضغط على الرسالة لإخفائها';
+      how.textContent = text.split('\n').some(C.isSupportLine) ? 'اضغط على الرسالة لإخفائها (إلا سطر الدعم، لتنسخ منه الرقم)' : 'اضغط على الرسالة لإخفائها';
       t.appendChild(how);
     }
     t.className = 'toast show' + (isErr ? ' err' : '');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? C.errorReadingMs(text) : 3000);
+    toastTimer = setTimeout(function () { endToast(isErr); }, isErr ? C.errorReadingMs(text) : 3000);
   }
-  $('toast').addEventListener('click', function () {
+  /** The reading time is over. An error whose text somebody is holding selected (to copy the support number) stays up, and is asked again in 5 s (ruling 596). */
+  function endToast(isErr) {
+    var t = $('toast');
+    var sel = window.getSelection && window.getSelection();
+    if (isErr && sel && !sel.isCollapsed && sel.anchorNode && t.contains(sel.anchorNode)) {
+      toastTimer = setTimeout(function () { endToast(isErr); }, 5000);
+      return;
+    }
+    t.className = 'toast' + (isErr ? ' err' : '');
+  }
+  $('toast').addEventListener('click', function (e) {
     var t = $('toast');
     if (t.className.indexOf('err') < 0 || t.className.indexOf('show') < 0) return;
+    // A tap on the support lines does not hide the message (ruling 596): that is where the number is, and it can be selected and copied
+    if (e.target && e.target.closest && e.target.closest('.support')) return;
     if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     t.className = 'toast err';
   });

@@ -434,3 +434,71 @@ for (const [name, contact, groups] of [
     await expectGroupsLeftToRight(page, '#toast.err', shown);
   });
 }
+
+// UX-C12, ruling 596: a tap on the support lines of an error toast does not hide the message (that is where the number is); a tap anywhere else still does; the
+// number can be selected and copied. At 360 px and at 130 % and 200 % font (ruling 359).
+async function internalToastWith(page, wall, contact) {
+  await pairedPage(page, wall);
+  await tab(page, 'set');
+  wall.mock.setDashboard({ supportContact: contact });
+  await page.locator('#ann-text').fill('إعلان');
+  wall.mock.internalNext = true;
+  await page.click('#ann-save');
+  await expect(page.locator('#toast.err.show .support')).toBeVisible();
+}
+for (const v of PHONE_VIEWS) {
+  test(`UX-C12 (596): a tap on the number leaves the error up, a tap elsewhere hides it, and the number can be selected (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await internalToastWith(page, wall, '055 123 4567');
+    const contactLine = page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' });
+    await expect(contactLine).toContainText(toArabic('055'));
+    await contactLine.click();                                              // a tap on the contact line
+    await page.waitForTimeout(400);
+    await expect(page.locator('#toast.err.show')).toBeVisible();
+    const mid = await page.evaluate(() => {                                 // the middle of the first group of the number, as drawn
+      const node = [...document.querySelectorAll('#toast .support')].map((el) => el.firstChild).find((n) => n && n.data.includes('\u0660\u0665\u0665'));
+      const at = node.data.indexOf('\u0660\u0665\u0665');
+      const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 3);
+      const b = r.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    await page.mouse.dblclick(mid.x, mid.y);                                // selects that word of the number
+    expect(await page.evaluate(() => window.getSelection().toString().replace(/[^\u0660-\u0669]/g, '').length)).toBeGreaterThan(0);
+    expect(await contactLine.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
+    await expect(page.locator('#toast.err.show')).toBeVisible();
+    await page.locator('#toast.err > div').first().click();                 // a tap on the message itself
+    await expect(page.locator('#toast.err.show')).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  });
+}
+
+// A long press on the number, once, by hand through the engine's own touch events (the result is written in the commit that added this).
+test('UX-C12 (596): a long press on the number leaves the error up', async ({ page, wall }) => {
+  requireMock(test);
+  await phoneView(page, PHONE_VIEWS[0]);
+  await internalToastWith(page, wall, '055 123 4567');
+  const box = await page.locator('#toast.err .support', { hasText: 'للمساعدة اتصل بالدعم' }).boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await page.waitForTimeout(900);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#toast.err.show')).toBeVisible();
+  console.log('long press selection: "' + await page.evaluate(() => window.getSelection().toString()) + '"');
+});
+
+// What happens when the reading time ends under an open selection: the error stays up while the number is selected, and goes when the selection is cleared.
+test('UX-C12 (596): an error does not end under a selection inside it; it ends when the selection goes', async ({ page, wall }) => {
+  test.setTimeout(90_000);
+  requireMock(test);
+  await phoneView(page, PHONE_VIEWS[0]);
+  await internalToastWith(page, wall, '055 123 4567');
+  await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#toast .support')); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); });
+  await page.waitForTimeout(20_500);                                         // past the reading time (about 19 s for this message)
+  await expect(page.locator('#toast.err.show')).toBeVisible();
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  await page.waitForTimeout(5_600);                                          // the next look, 5 s later
+  await expect(page.locator('#toast.err.show')).toHaveCount(0);
+});

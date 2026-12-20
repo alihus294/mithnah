@@ -134,11 +134,17 @@
     return '\u2066' + s + '\u2069';
   }
 
+  /** A line of the support block of a message: the contact line, or the none-case lines. A tap on one keeps the toast up (ruling 596), so the number can be selected. */
+  var SUPPORT_CONTACT_PREFIX = 'للمساعدة اتصل بالدعم: ';
+  function isSupportLine(line) {
+    return line === SUPPORT_NONE_LINE || line === SUPPORT_NONE_DETAIL || String(line).indexOf(SUPPORT_CONTACT_PREFIX) === 0;
+  }
+
   function supportLine(contact) {
     if (typeof contact !== 'string') return SUPPORT_NONE_LINE;
     var c = contact.replace(/^\s+|\s+$/g, '');
     if (!c) return SUPPORT_NONE_LINE + '\n' + SUPPORT_NONE_DETAIL;
-    return 'للمساعدة اتصل بالدعم: ' + supportContactText(c);
+    return SUPPORT_CONTACT_PREFIX + supportContactText(c);
   }
 
   /**
@@ -638,6 +644,7 @@
     wordCount: wordCount,
     errorReadingMs: errorReadingMs,
     supportLine: supportLine,
+    isSupportLine: isSupportLine,
     supportContactText: supportContactText,
     SUPPORT_NONE_LINE: SUPPORT_NONE_LINE,
     SUPPORT_NONE_DETAIL: SUPPORT_NONE_DETAIL,
