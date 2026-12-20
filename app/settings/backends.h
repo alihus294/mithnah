@@ -95,6 +95,9 @@ struct SettingsServices {
     std::function<QStringList()> fileRoots;
     /// Phones with an open connection right now (RemoteServer::connectedDevices()); empty without a server.
     std::function<QSet<QString>()> connectedDevices;
+    /// Opens Windows' date and time dialog (control.exe timedate.cpl) above the wall; false when it could not be started. Null where the app has no
+    /// such dialog. The settings never start a process themselves: the feature wires the real one, tests count the calls.
+    std::function<bool()> openWindowsTime;
     /// The maghrib of a civil date as the wall shows it (wall::prayerDayFor), for the Hijri month a correction belongs to; none without a wall.
     std::function<std::optional<common::UtcMs>(const common::CivilDate&)> maghribOn;
 };

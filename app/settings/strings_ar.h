@@ -39,12 +39,14 @@ enum class Str {
     // time confirmation
     TimeTitle, TimeText, TimeNow, TimeProposed, TimeApply, TimeDecline, TimeApplied,
     // time tab (ruling 85: its name is the one the wall's clock warning names, strings::timeTabName() in app/wall)
-    TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeFixSteps, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
-    TimeNo, TimeQuestionSuspect, TimeFixStep1, TimeFixStep2,
+    TimeTabHeader, TimeQuestion, TimeYes, TimeConfirmedToast, TimeFixHeader, TimeWarnOld, TimeWarnZone, TimeNoSource, TimeAm, TimePm,
+    TimeNo, TimeQuestionSuspect,
     // «نعم» while a warning stays after it (M-G5 Phase 0): never «تم تأكيد», say what is still wrong
     TimeStillOld, TimeStillZone, TimeStillWarn,
     // the question of the time tab (core/time/README.md): which time is right, the zone that changed, the answers
     TimeWarnDoubt, TimeZoneChanged, TimeBeforeChange, TimeWhich, TimeCapWall, TimeCapWindows, TimeKeepWall, TimeTakeWindows, TimeNeither, TimeMoved,
+    // the way to put the time right: a paired phone, or Windows' own dialog behind a button (ruling 379: the typed steps stay beneath it)
+    TimeStepPhone, TimeStepZone, TimeOpen, TimeOpenNote, TimeOpenFailed, TimeThenYes, TimeThenChoose, TimeBattery,
     // ruling 204: the details the other tabs do not show (the zone, the Fajr angle)
     CalcHeader, FajrAngle,
     // diagnostics: the second copy of a file is not being refreshed

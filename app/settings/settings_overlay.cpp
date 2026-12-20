@@ -536,6 +536,9 @@ void SettingsOverlay::activateRow(const QString& rowId) {
         answerTime(model_.acknowledgeClock());   // refreshes the clock (SettingsModel::acknowledgeClock)
     } else if (rowId == QLatin1String("time.windows")) {
         answerTime(model_.useWindowsTime());
+    } else if (rowId == QLatin1String("time.open")) {
+        // Windows' own dialog (the seam: tests count the calls, the wall starts control.exe). The typed steps stay under the button for a PC where it does not open.
+        if (!hub_->services.openWindowsTime || !hub_->services.openWindowsTime()) postInfo(QStringLiteral("settings.info"), str(Str::TimeOpenFailed));
     } else if (rowId == QLatin1String("update.action")) {
         const UpdateStatus us = hub_->update()->status();
         if (us.phase == UpdateStatus::Phase::Ready) hub_->update()->installNow();
@@ -572,8 +575,8 @@ int SettingsOverlay::rowHeight(const Row& row, int width, const kit::Look& look)
     switch (row.kind) {
         case RowKind::Header: return kit::linePitch(look, 30) + look.px(20);
         case RowKind::Clock:
-            return look.px(row.compact ? kClockDateBoxCompact : kClockDateBox) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) + pad * 3 +
-                   (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
+            return (row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox)) + look.px(row.compact ? kClockTimeBoxCompact : kClockTimeBox) +
+                   pad * 3 + (row.hint.isEmpty() ? 0 : labelCaptionHeight(look));
         case RowKind::Info:
             if (row.label.isEmpty()) return std::max(smallP, kit::blockHeight(row.hint, kit::style(look, 28, look.pal.textMuted), width - 2 * pad)) + pad;
             return labelP + pad * 2;
@@ -708,14 +711,14 @@ void SettingsOverlay::paintEvent(QPaintEvent*) {
         }
         if (row.kind == RowKind::Clock) {
             // the date and the time of this PC, large enough to read from a few steps away
-            const int dateH = look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);
+            const int dateH = row.label.isEmpty() ? 0 : look.px(row.compact ? kClockDateBoxCompact : kClockDateBox);   // two times side by side: no date line
             int top = r.top() + pad;
             if (!row.hint.isEmpty()) {   // which time it is («وقت الشاشة» / «وقت ويندوز») when two show side by side
                 const int capH = labelCaptionHeight(look);
                 kit::drawLine(&p, QRect(r.left(), top, r.width(), capH), row.hint, kit::style(look, 28, look.pal.accent, Qt::AlignHCenter));
                 top += capH;
             }
-            kit::drawLine(&p, QRect(r.left(), top, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
+            if (dateH > 0) kit::drawLine(&p, QRect(r.left(), top, r.width(), dateH), row.label, kit::style(look, 34, look.pal.textSecondary, Qt::AlignHCenter));
             kit::drawLine(&p, QRect(r.left(), top + pad + dateH, r.width(), r.top() + r.height() - (top + pad + dateH) - pad), row.value, kit::style(look, row.compact ? 58 : 88, look.pal.accentBright, Qt::AlignHCenter));
             continue;
         }

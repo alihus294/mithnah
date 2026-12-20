@@ -1905,8 +1905,18 @@ private slots:
     }
 
     void everyKeyNameInTheTimeTextsIsInTheFormOfRuling154() {   // «زر الإدخال (Enter)», never a bare Latin key name
-        for (Str k : {Str::TimeFixSteps, Str::TimeFixStep1})
+        for (Str k : {Str::TimeOpenNote})
             QVERIFY2(str(k).contains(QStringLiteral("زر الإدخال (Enter)")) && !str(k).contains(QStringLiteral(" Enter")), qPrintable(str(k)));
+    }
+
+    // M-G5 Phase 3: the typed steps of the old tab are gone as steps (TimeFixSteps, TimeFixStep1, TimeFixStep2 no longer exist: this file would not
+    // compile); what is left of them is the fallback under the launcher button (ruling 379), once.
+    void theTypedWindowsSearchStepsSurviveOnlyAsTheFallbackUnderTheLauncher() {
+        int typed = 0;
+        for (const QString& t : allStrings())
+            if (t.contains(QStringLiteral("اكتب «التاريخ والوقت»"))) ++typed;
+        QCOMPARE(typed, 1);
+        QVERIFY(str(Str::TimeOpenNote).contains(QStringLiteral("اكتب «التاريخ والوقت»")));
     }
 
     void theSuspectTimeTabIsDrawnInTheBundledFontOnly() {   // ruling 206: no system font, whatever the row says
@@ -1920,7 +1930,7 @@ private slots:
         s->model()->showClockFix();
         QVector<Row> rows = s->model()->rows(Tab::Time);
         QVERIFY(!rows.isEmpty());
-        for (Str k : {Str::TimeFixSteps, Str::TimeFixHeader, Str::TimeQuestion, Str::TimeYes, Str::TimeNo}) rows.push_back(Row{QStringLiteral("x"), RowKind::Info, str(k), QString(), QString()});
+        for (Str k : {Str::TimeOpenNote, Str::TimeStepPhone, Str::TimeStepZone, Str::TimeBattery, Str::TimeThenYes, Str::TimeFixHeader, Str::TimeQuestion, Str::TimeYes, Str::TimeNo, Str::TimeWhich, Str::TimeKeepWall, Str::TimeTakeWindows, Str::TimeNeither, Str::TimeBeforeChange, Str::TimeZoneChanged}) rows.push_back(Row{QStringLiteral("x"), RowKind::Info, str(k), QString(), QString()});
         for (const Row& r : rows)
             for (const QString& t : {r.label, r.value, r.hint})
                 for (int px : {28, 32, 40}) {
@@ -1933,34 +1943,71 @@ private slots:
 
     void aSuspectClockShowsBothButtonsAndTheFirstStepWithoutScrolling() {
         for (const QSize size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                const QString where = QStringLiteral("%1x%2, text %3").arg(size.width()).arg(size.height()).arg(QString::fromLatin1(textSize));
+                SettingsFixture f;
+                f.startSettings();
+                f.win().resize(size);
+                f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+                time::MemoryTimeStore store;
+                store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+                time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+                f.rt->host().setTimeSource(&ts);
+                SettingsOverlay* s = f.openSettings();
+                s->setTab(Tab::Time);
+                s->grab();
+                QCOMPARE(s->scrollOffset(), 0);
+                const QRect view = s->rowsViewport();
+                const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
+                QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), qPrintable(where));
+                QCOMPARE(no.top(), yes.top());                 // one line
+                QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
+                QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
+                // ruling 151 and 206: both buttons and the first step on screen when the tab opens (the text sizes the wall PCs use: normal and large; at the
+                // largest the list is longer than the window and the arrow keys reach what is below, checked next)
+                if (QLatin1String(textSize) != QLatin1String("x-large"))
+                    for (const QRect& r : {no, yes, step}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+                // every control is reachable at every size: focusing it brings it fully into view, whole and not over another row
+                for (const char* id : {"time.no", "time.confirm", "time.open"}) {
+                    s->focusRow(QString::fromLatin1(id));
+                    s->grab();
+                    QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id) + QStringLiteral(" cannot be brought into view")));
+                }
+                // «no» scrolls to the last line when it did not fit; the buttons stay reachable
+                s->activateRow(QStringLiteral("time.no"));
+                s->focusRow(QStringLiteral("time.no"));
+                s->grab();
+                QVERIFY2(s->rowsViewport().contains(s->rowRect(QStringLiteral("time.no"))), qPrintable(where));
+            }
+        }
+    }
+
+    // The two-times question at 1280x720: the two times and the two buttons under them are on screen when the tab opens (normal and large text), the
+    // third button is reached by the arrow keys at any size, and nothing overlaps.
+    void theTwoTimesAndTheirButtonsFitAtEveryTextSize() {
+        for (const char* textSize : {"normal", "large", "x-large"}) {
+            const QString where = QStringLiteral("1280x720, text ") + QString::fromLatin1(textSize);
             SettingsFixture f;
             f.startSettings();
-            f.win().resize(size);
-            time::MemoryTimeStore store;
-            store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
-            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
-            f.rt->host().setTimeSource(&ts);
+            f.rt->host().theme.setTextSize(QString::fromLatin1(textSize));
+            FakePort port;
+            port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
             SettingsOverlay* s = f.openSettings();
+            s->model()->setTimePort(&port);
             s->setTab(Tab::Time);
             s->grab();
-            QCOMPARE(s->scrollOffset(), 0);
             const QRect view = s->rowsViewport();
-            const QRect no = s->rowRect(QStringLiteral("time.no")), yes = s->rowRect(QStringLiteral("time.confirm")), step = s->rowRect(QStringLiteral("time.fix"));
-            QVERIFY2(!no.isEmpty() && !yes.isEmpty() && !step.isEmpty(), "buttons and the first step exist");
-            QVERIFY2(!s->rowRect(QStringLiteral("time.fix2")).isEmpty(), "the second step exists from the start: nothing is hidden behind a button");
-            QVERIFY2(view.contains(s->rowRect(QStringLiteral("time.fix2")).topLeft()),
-                     qPrintable(QStringLiteral("%1x%2: step 2 does not even start on screen before any scrolling").arg(size.width()).arg(size.height())));
-            QCOMPARE(no.top(), yes.top());                 // one line
-            QVERIFY2(no.left() > yes.left(), "«no» at the right, «yes» at the left");
-            QVERIFY2(!no.intersects(yes), "the two buttons do not overlap");
-            for (const QRect& r : {no, yes, step})
-                QVERIFY2(view.contains(r), qPrintable(QStringLiteral("%1x%2: a row is cut off").arg(size.width()).arg(size.height())));
-            // «no» scrolls the last step into view when it did not fit; the buttons stay reachable
-            s->activateRow(QStringLiteral("time.no"));
-            s->grab();
-            const QRect step2 = s->rowRect(QStringLiteral("time.fix2")), view2 = s->rowsViewport();
-            QVERIFY2(view2.contains(step2), qPrintable(QStringLiteral("%1x%2: the second step is not visible after «no»").arg(size.width()).arg(size.height())));
-            QVERIFY2(view2.contains(s->rowRect(QStringLiteral("time.no"))), "the focused «no» button stays in view");
+            const QRect q = s->rowRect(QStringLiteral("time.question")), a = s->rowRect(QStringLiteral("time.clock")), b = s->rowRect(QStringLiteral("time.windowsclock")),
+                        ba = s->rowRect(QStringLiteral("time.confirm")), bb = s->rowRect(QStringLiteral("time.windows"));
+            QVERIFY2(!q.isEmpty() && !a.isEmpty() && !b.isEmpty() && !ba.isEmpty() && !bb.isEmpty(), qPrintable(where));
+            QVERIFY2(!a.intersects(b) && !ba.intersects(bb) && !a.intersects(ba) && !b.intersects(bb), qPrintable(where));
+            if (QLatin1String(textSize) != QLatin1String("x-large"))
+                for (const QRect& r : {q, a, b, ba, bb}) QVERIFY2(view.contains(r), qPrintable(where + QStringLiteral(": a row is cut off")));
+            for (const char* id : {"time.confirm", "time.windows", "time.no", "time.open"}) {
+                s->focusRow(QString::fromLatin1(id));
+                s->grab();
+                QVERIFY2(s->rowsViewport().contains(s->rowRect(QString::fromLatin1(id))), qPrintable(where + QStringLiteral(": ") + QString::fromLatin1(id)));
+            }
         }
     }
 
@@ -2015,32 +2062,185 @@ private slots:
         s->setTab(Tab::Time);
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);   // the clock, the question and the yes button are all in view when the tab opens
-        f.key(Qt::Key_Down);               // the yes button is the only control: past it the list scrolls to the steps
+        f.key(Qt::Key_Down);               // the launcher button is the next control; past the last one the list scrolls to the note under it
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
+        f.key(Qt::Key_Down);
         s->grab();
-        QVERIFY2(s->scrollOffset() > 0, "the steps to fix the Windows clock are reached with the arrow keys");
+        QVERIFY2(s->scrollOffset() > 0 || s->rowsViewport().contains(s->rowRect(QStringLiteral("time.fix2"))), "the steps are reached with the arrow keys");
+        f.key(Qt::Key_Up);
         f.key(Qt::Key_Up);
         s->grab();
         QCOMPARE(s->scrollOffset(), 0);
     }
 
-    void timeTabHasTheStepsToFixTheWindowsClockInPlainWords() {
+    // Ruling 602 (639): the one place a tab opens on «نعم، صحيحان» is a TRUSTED time with NOTHING in question and one time only, as it always has. Every
+    // other state is in noStateOpensOnAButtonThatConfirmsATime(); a second «نعم» that opened focused would fail there.
+    void onlyATrustedTabWithNothingInQuestionMayOpenOnYes() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), 0, time::TimeQuestion::None);
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(s->model()->clockView()->trust, time::TimeTrust::Trusted);
+        QCOMPARE(s->model()->clockView()->question, time::TimeQuestion::None);
+        QVERIFY(!s->model()->clockView()->windowsWall.has_value());
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.confirm"));
+    }
+
+    void timeTabHasTheWayToFixTheWindowsClockAsAButtonAndTheTypedStepsBeneathIt() {
         SettingsFixture f;
         f.startSettings();
         SettingsOverlay* s = f.openSettings();
         s->setTab(Tab::Time);
-        bool steps = false;
-        for (const Row& r : s->currentRows())
-            if (r.id == QLatin1String("time.fix")) steps = r.hint == str(Str::TimeFixSteps) && !r.hint.isEmpty();
-        QVERIFY(steps);
-        // the steps are below the fold when the warning shows: the question next to the yes button says where they are (the down arrow)
+        // no clock at all: the tab says so and shows nothing to confirm
+        QVERIFY(rowNamed(s->currentRows(), "time.none"));
+        QVERIFY(!rowNamed(s->currentRows(), "time.confirm"));
         time::MemoryTimeStore store;
         time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
         f.rt->host().setTimeSource(&ts);
         s->refreshClock();
-        bool pointer = false;
-        for (const Row& r : s->currentRows())
-            if (r.id == QLatin1String("time.question")) pointer = r.hint.contains(QStringLiteral("السهم للأسفل"));
-        QVERIFY(pointer);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
+        QCOMPARE(rowNamed(rows, "time.open")->label, str(Str::TimeOpen));
+        QCOMPARE(rowNamed(rows, "time.open")->kind, RowKind::Action);
+        QCOMPARE(rowNamed(rows, "time.fix2")->hint, str(Str::TimeOpenNote));
+        int iFix = -1, iOpen = -1, iNote = -1;
+        for (int i = 0; i < rows.size(); ++i) {
+            if (rows[i].id == QLatin1String("time.fix")) iFix = i;
+            if (rows[i].id == QLatin1String("time.open")) iOpen = i;
+            if (rows[i].id == QLatin1String("time.fix2")) iNote = i;
+        }
+        QVERIFY2(iFix < iOpen && iOpen < iNote, "the note with the typed steps is under the button");
+        // the question's pointer to the steps below
+        QVERIFY(rowNamed(rows, "time.question")->hint.contains(QStringLiteral("السهم للأسفل")));
+    }
+
+    // ---- M-G5 Phase 3, B: the rows by state, and the launcher behind its seam ------------------------------------------------------------------
+
+    void aDateBeforeTheBuildShowsTheBatteryHintThePhoneStepAndTheLauncherAndCallsTheSeamOnce() {
+        SettingsFixture f;
+        f.startSettings();
+        int launches = 0;
+        f.hub->services.openWindowsTime = [&launches] {
+            ++launches;
+            return true;
+        };
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.battery")->hint, str(Str::TimeBattery));
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepPhone));
+        QVERIFY(rowNamed(rows, "time.open") && rowNamed(rows, "time.fix2"));
+        QVERIFY(!rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.no") && !rowNamed(rows, "time.fix3"));
+        QCOMPARE(launches, 0);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("time.open"));
+        s->activateRow(QStringLiteral("time.open"));
+        QCOMPARE(launches, 1);
+        QVERIFY2(!f.win().toasts()->isShowing(), "a launched dialog needs no message");
+    }
+
+    void aZoneWarningAloneShowsTheZoneStepAndTheLauncherAndNothingToCorrectTheTime() {
+        SettingsFixture f;
+        f.startSettings();
+        int launches = 0;
+        f.hub->services.openWindowsTime = [&launches] {
+            ++launches;
+            return true;
+        };
+        f.clock.setOsOffsetSeconds(0);
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QCOMPARE(rowNamed(rows, "time.fix")->hint, str(Str::TimeStepZone));
+        QVERIFY(rowNamed(rows, "time.zone") && rowNamed(rows, "time.open"));
+        QVERIFY(!rowNamed(rows, "time.battery") && !rowNamed(rows, "time.fix3") && !rowNamed(rows, "time.confirm") && !rowNamed(rows, "time.windows"));
+        for (const Row& r : rows) QVERIFY2(r.hint != str(Str::TimeStepPhone), "a zone warning is not mended from a phone");
+        f.key(Qt::Key_Return);   // the tab opens on the launcher: the one control, and the one thing there is to do
+        QCOMPARE(launches, 1);
+    }
+
+    void aDoubtShowsThePhoneStepTheLauncherTheNoteAndThenTheReturnToYesInThatOrder() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        store.setLastSeen(common::UtcMs{f.clock.read().utc.ms + 3 * 3600LL * 1000});
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+        f.rt->host().setTimeSource(&ts);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        QStringList order;
+        for (const Row& r : rows) order << r.id;
+        const int iNo = order.indexOf(QStringLiteral("time.no")), iYes = order.indexOf(QStringLiteral("time.confirm"));
+        const int iFix = order.indexOf(QStringLiteral("time.fix")), iOpen = order.indexOf(QStringLiteral("time.open"));
+        const int iNote = order.indexOf(QStringLiteral("time.fix2")), iThen = order.indexOf(QStringLiteral("time.fix3"));
+        QVERIFY(iNo >= 0 && iYes == iNo + 1 && iFix > iYes && iOpen > iFix && iNote > iOpen && iThen > iNote);
+        QCOMPARE(rowNamed(rows, "time.fix3")->hint, str(Str::TimeThenYes));
+        QCOMPARE(rowNamed(rows, "time.warn")->hint, str(Str::TimeWarnDoubt));
+    }
+
+    void theTwoTimesQuestionEndsWithTheReturnToTheChoice() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), kDoubtBits, time::TimeQuestion::Confirm, wallAt(12, 40));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        QCOMPARE(rowNamed(s->currentRows(), "time.fix3")->hint, str(Str::TimeThenChoose));
+    }
+
+    void theLauncherThatCannotStartSaysSoAndTheTypedStepsStayUnderTheButton() {
+        for (const bool noSeam : {false, true}) {
+            SettingsFixture f;
+            f.startSettings();
+            if (noSeam) f.hub->services.openWindowsTime = nullptr;
+            else f.hub->services.openWindowsTime = [] { return false; };
+            time::MemoryTimeStore store;
+            time::TimeSource ts(f.clock, baghdad(), utcAt(2025, 1, 1, 0, 0), store);
+            f.rt->host().setTimeSource(&ts);
+            SettingsOverlay* s = f.openSettings();
+            s->setTab(Tab::Time);
+            s->activateRow(QStringLiteral("time.open"));
+            const shell::ToastSpec* t = f.win().toasts()->current();
+            QVERIFY(t);
+            QCOMPARE(t->title, str(Str::TimeOpenFailed));
+            QVERIFY(rowNamed(s->currentRows(), "time.fix2"));
+        }
+    }
+
+    void theRealLauncherIsWiredByTheFeature() {
+        // (no stub here: the fixture's stubLauncher() is not called; nothing is activated, so nothing is started)
+        SettingsFixture f;
+        f.start({{"settings", &mithnah::app::registerFeature_settings}});
+        auto* hub = f.win().findChild<SettingsHub*>();
+        QVERIFY(hub);
+        QVERIFY2(static_cast<bool>(hub->services.openWindowsTime), "registerFeature_settings wires control.exe timedate.cpl");
+    }
+
+    // 638: while Windows' own time is before the build, useWindowsTime() refuses (2004), so its button is not offered: windowsWall is absent then.
+    void windowsTimeIsNotOfferedWhileWindowsIsBeforeTheBuild() {
+        SettingsFixture f;
+        f.startSettings();
+        time::MemoryTimeStore store;
+        time::TimeSource ts(f.clock, baghdad(), utcAt(2026, 1, 1, 0, 0), store);   // the fixture's clock is 2025-10-09: Windows is before the build
+        f.rt->host().setTimeSource(&ts);
+        const time::TimeProposal p = ts.proposeFromPhone(utcAt(2026, 2, 1, 12, 0));   // a phone's time after the build, confirmed at the wall
+        QVERIFY(p.outcome == time::ProposalOutcome::NeedsConfirmation);
+        QVERIFY(ts.confirmProposal(p.id).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Time);
+        QVERIFY2(!s->model()->clockView()->windowsWall.has_value(), "no Windows time to take: it is before the build");
+        QVERIFY(!rowNamed(s->currentRows(), "time.windows") && !rowNamed(s->currentRows(), "time.windowsclock"));
+        QCOMPARE(s->model()->useWindowsTime().error().code, std::string(codes::kClockBeforeBuild));
     }
 
     // ---- diagnostics: the second copy that cannot be kept ------------------------------------------------------------------------------------

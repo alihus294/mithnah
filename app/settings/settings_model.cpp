@@ -542,11 +542,11 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         r.answersTime = answers;
         out.push_back(r);
     };
-    auto clockRow = [&](const QString& id, const common::CivilDateTime& t, const QString& caption, bool compact, bool half) {
+    auto clockRow = [&](const QString& id, const common::CivilDateTime& t, const QString& caption, bool compact, bool half, bool withDate = true) {
         Row r;
         r.id = id;
         r.kind = RowKind::Clock;
-        r.label = clockDateText(t);
+        r.label = withDate ? clockDateText(t) : QString();
         r.value = clockTimeText(t);
         r.hint = caption;
         r.compact = compact;
@@ -554,10 +554,16 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         out.push_back(r);
     };
 
+    // The way to put the time right (M-G5 Phase 3): from a paired phone, or in Windows' own dialog behind a button, with the typed steps beneath it
+    // for a PC where the dialog does not open (ruling 379). A zone warning has only the second, with the step that changes the zone.
+    auto fixBlock = [&](bool zoneStep) {
+        info(QStringLiteral("time.fix"), str(zoneStep ? Str::TimeStepZone : Str::TimeStepPhone));
+        action(QStringLiteral("time.open"), str(Str::TimeOpen));
+        info(QStringLiteral("time.fix2"), str(Str::TimeOpenNote));
+    };
+
     if (!clock_) {
         info(QStringLiteral("time.none"), str(Str::TimeNoSource));
-        header(Str::TimeFixHeader);
-        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
         return;
     }
     const ClockView& v = *clock_;
@@ -574,12 +580,13 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
         info(QStringLiteral("time.question"), str(Str::TimeQuestion));
         action(QStringLiteral("time.confirm"), str(Str::TimeYes));
         header(Str::TimeFixHeader);
-        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
+        fixBlock(false);
         return;
     }
 
+    // (two times side by side need the room of the screen: the question itself says that the time is in doubt, so the doubt line is left out there)
     if (unset) info(QStringLiteral("time.warn"), str(Str::TimeWarnOld), true);
-    else if (v.trust == time::TimeTrust::Doubt) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
+    else if (v.trust == time::TimeTrust::Doubt && !pair) info(QStringLiteral("time.warn"), str(Str::TimeWarnDoubt), true);
     if (v.warnings & time::kTimeWarningOsOffsetDisagrees) info(QStringLiteral("time.zone"), str(Str::TimeWarnZone), true);
     if (v.question == time::TimeQuestion::ZoneChanged) {
         info(QStringLiteral("time.zonechanged"), str(Str::TimeZoneChanged));
@@ -588,8 +595,10 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
 
     if (pair) {
         info(QStringLiteral("time.question"), str(Str::TimeWhich));
-        clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true);
-        clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true);
+        // the date only when the two are on different days: the caption and the time are what differ, and 720p has no room for two dates
+        const bool sameDay = v.wall.date == v.windowsWall->date;
+        clockRow(QStringLiteral("time.clock"), v.wall, str(Str::TimeCapWall), true, true, !sameDay);
+        clockRow(QStringLiteral("time.windowsclock"), *v.windowsWall, str(Str::TimeCapWindows), true, true, !sameDay);
         action(QStringLiteral("time.confirm"), str(Str::TimeKeepWall), true, true);
         action(QStringLiteral("time.windows"), str(Str::TimeTakeWindows), true, true);
         action(QStringLiteral("time.no"), str(Str::TimeNeither));
@@ -606,12 +615,17 @@ void SettingsModel::addTimeRows(QVector<Row>& out) const {
             action(QStringLiteral("time.confirm"), str(Str::TimeYes), true, true);
         }
     }
+    if (unset) info(QStringLiteral("time.battery"), str(Str::TimeBattery));
     if (asks) {
-        info(QStringLiteral("time.fix"), str(Str::TimeFixStep1));
-        info(QStringLiteral("time.fix2"), str(Str::TimeFixStep2));
+        fixBlock(false);
+        info(QStringLiteral("time.fix3"), str(pair ? Str::TimeThenChoose : Str::TimeThenYes));
+    } else if (v.trust == time::TimeTrust::Zone) {
+        fixBlock(true);
+    } else if (unset) {
+        fixBlock(false);
     } else {
         header(Str::TimeFixHeader);
-        info(QStringLiteral("time.fix"), str(Str::TimeFixSteps));
+        fixBlock(false);
     }
 }
 
