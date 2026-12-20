@@ -327,7 +327,7 @@ def summary_line(results, files, strict):   # strict = the lint is failing (FAIL
 
 
 def write_step_summary(path, results, lines, summary):
-    md = ["## Glossary lint (docs/rebuild/GLOSSARY.md, report-only until 1.0.4)", "", summary, ""]
+    md = ["## Glossary lint (docs/rebuild/GLOSSARY.md)", "", summary, ""]
     rows = [(r[0], len(h), len(x)) for r, h, x in results if h or x]
     if rows:
         md += ["| Rule | Hits | Exempt |", "|---|---|---|"]
