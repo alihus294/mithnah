@@ -123,6 +123,49 @@ for (const v of PHONE_VIEWS) {
   });
 }
 
+// UX-C16 (ruling 801): the banner names the card «ضبط الوقت»; a tap brings that card into view, below the page's top bar and above its tab bar, and focuses its button, and proposes nothing
+// (the proposal is the button's own press). switchTab scrolls to the top, so the scroll comes after it. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.
+for (const v of PHONE_VIEWS) {
+  test(`the banner over a doubtful time brings the time card into view with its button focused, and proposes nothing (${v.name})`, async ({ page, wall }) => {
+    requireMock(test);
+    await phoneView(page, v);
+    await pairedPage(page, wall);
+    const S = MSG.clockDoubt;
+    const proposals = () => wall.mock.commands.filter((c) => c.type === 'time.sync').length;
+    const inView = () => page.evaluate(() => {
+      const r = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, cx: (b.left + b.right) / 2, cy: (b.top + b.bottom) / 2 }; };
+      const btn = document.getElementById('time-sync');
+      const at = document.elementFromPoint(r('#time-sync').cx, r('#time-sync').cy);
+      return { top: r('.top'), nav: r('.nav'), card: r('#time-card'), heading: r('#time-card h2'), btn: r('#time-sync'), btnIsOnTop: at === btn || btn.contains(at),
+               focused: document.activeElement === btn, tab: document.getElementById('panel-set').hidden === false };
+    });
+    for (const warning of ['clock_behind', 'tz_mismatch']) {
+      await tab(page, 'home');
+      wall.mock.setDashboard({ clockWarning: warning });
+      if (warning === 'clock_behind') {
+        await expect(page.locator('#warn')).toHaveText(S.banner);
+        expect(S.banner).toContain(`«${S.bannerTarget}»`);                              // the banner names the card by its own heading
+          } else {
+        await expect(page.locator('#warn')).toContainText('المنطقة الزمنية');
+      }
+      await page.locator('#warn').click();
+      await expect(page.locator('#time-sync')).toBeFocused();
+      const g = await inView();
+      expect(g.tab).toBe(true);
+      expect(g.focused).toBe(true);
+      expect(g.heading.top, 'the card heading is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
+      expect(g.btn.bottom, 'the button is above the tab bar').toBeLessThanOrEqual(g.nav.top + 0.5);
+      expect(g.btn.top, 'the button is below the top bar').toBeGreaterThanOrEqual(g.top.bottom - 0.5);
+      expect(g.btnIsOnTop, 'nothing lies over the button').toBe(true);
+      expect(await page.locator('#time-card h2').textContent()).toBe(S.bannerTarget);
+      expect(proposals(), 'the tap proposes nothing').toBe(0);
+      await expectNoSidewaysScroll(page);
+    }
+    await page.click('#time-sync');                                                     // the button's own press is what proposes
+    await expect.poll(proposals).toBe(1);
+  });
+}
+
 // Rulings 696, 697: while the wall's time is in doubt (clockWarning clock_behind) the page keeps the next prayer's name and time, shows «الوقت غير مؤكد» in place of the countdown
 // (nothing ticks), highlights no prayer, and the banner says the screen's time is unconfirmed (it no longer calls the clock «متأخرة»); a zone-only warning and no warning keep
 // today's behaviour. Rows are vectors.json clockDoubt. At 360 px and at 130 % and 200 % font (ruling 359); the other engine is CI's.

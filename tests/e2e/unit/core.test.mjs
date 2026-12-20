@@ -227,6 +227,13 @@ test('clock doubt: the page gives each clockWarning the countdown, highlight and
   const s = VECTORS.clockDoubt;
   assert.equal(C.TIME_UNCERTAIN, s.uncertain);
   assert.equal(C.CLOCK_DOUBT_BANNER, s.banner);
+  // UX-C16 (ruling 801): the banner quotes the heading of a card the page really has, and the tap goes there instead of only to the tab
+  assert.ok(s.banner.includes(`«${s.bannerTarget}»`), 'the banner names the card');
+  assert.ok(!s.banner.includes('لاقتراح'), 'the old sentence promised a proposal the tap does not make');
+  const html = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'index.html'), 'utf8');
+  assert.match(html, new RegExp(`<div class="card" id="time-card">\\s*<h2>${s.bannerTarget}</h2>[\\s\\S]*?id="time-sync"`), 'the card with that heading holds the time button');
+  const app = readFileSync(join(here, '..', '..', '..', 'remote', 'web', 'app.js'), 'utf8');
+  assert.match(app, /onTap\('warn', showTimeCard\)/);
   for (const r of s.rows) assert.equal(C.timeUncertain({ clockWarning: r.clockWarning }), r.countdown === 'uncertain', r.name);   // ruling 709: both values
   assert.equal(C.timeUncertain(undefined), false);
 });

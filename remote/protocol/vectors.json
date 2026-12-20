@@ -334,9 +334,10 @@
     ]
   },
   "clockDoubt": {
-    "rule": "Rulings 696, 697, 709. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, 'tz_mismatch' keeps its own zone sentence. Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
+    "rule": "Rulings 696, 697, 709, 801. While clockWarning stands (either value: 'clock_behind' or 'tz_mismatch') the page keeps the next prayer's name and time (the server goes on sending `next`), shows `uncertain` in place of the countdown (nothing ticks), and highlights no prayer in the list, as the wall does (app/wall/wall_model.cpp). The banner differs by value: 'clock_behind' says `banner`, which names the settings card `bannerTarget` (the card's own heading); a tap on either banner opens the settings tab with that card in view, below the page's top bar and above its tab bar, and its button focused, and sends nothing, 'tz_mismatch' keeps its own zone sentence. Under a zone warning the instants are right only on a wall whose time a phone set; on a plain wall they are off by the zone's difference, which is the reason for the warning. Without a warning: today's behaviour. (Whether a wall with a phone-set time may count down under a zone warning is listed for 1.0.4.)",
     "uncertain": "الوقت غير مؤكد",
-    "banner": "وقت الشاشة غير مؤكد. اضغط لاقتراح وقت هذا الجوال.",
+    "banner": "وقت الشاشة غير مؤكد. اضغط هنا لفتح «ضبط الوقت».",
+    "bannerTarget": "ضبط الوقت",
     "rows": [
       {
         "name": "no warning: today's behaviour",

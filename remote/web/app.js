@@ -745,7 +745,23 @@
   }
   setInterval(tickCountdown, 1000);
 
-  onTap('warn', function () { switchTab('set'); });
+  // UX-C16 (ruling 801): the banner over a doubtful time leads to the card it names, «ضبط الوقت», and its button: the card is in view below the page's top bar and above the tab bar, and the
+  // button has the focus. Nothing is sent: the proposal is the button's own press. The card is in the settings of every paired phone (no permission hides it): if a page ever lacks it, the
+  // settings tab is what opens, as before. switchTab has scrolled to the top by then; at a large text size the card is longer than the room, and then the button is what must be whole.
+  function showTimeCard() {
+    switchTab('set');
+    var card = $('time-card'), btn = $('time-sync');
+    if (!card || !btn) return;
+    var top = document.querySelector('.top'), nav = document.querySelector('.nav');
+    var topH = top ? Math.ceil(top.getBoundingClientRect().height) : 0;
+    var navH = nav ? Math.ceil(nav.getBoundingClientRect().height) : 0;
+    var base = window.pageYOffset || 0;
+    var cardAtTop = base + card.getBoundingClientRect().top - topH - 8;                         // the card's top just under the bar
+    var buttonShown = base + btn.getBoundingClientRect().bottom + 8 - (window.innerHeight - navH);   // the least scroll that clears the tab bar below the button
+    window.scrollTo(0, Math.max(0, Math.max(cardAtTop, buttonShown)));
+    try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); }
+  }
+  onTap('warn', showTimeCard);
 
   // ---------------------------------------------------------------- controls
   function setBtn(id, enabled) { $(id).disabled = !enabled; }

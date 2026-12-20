@@ -165,6 +165,8 @@ class ClockDoubt(unittest.TestCase):
         self.assertEqual({r["clockWarning"] for r in s["rows"]}, {"none", "tz_mismatch", "clock_behind"})
         self.assertNotIn("متأخرة", s["banner"])                    # ruling 697: the direction is not claimed
         self.assertNotIn("حاسوب", s["banner"])
+        self.assertIn("«" + s["bannerTarget"] + "»", s["banner"])   # ruling 801: the banner names the card a tap opens
+        self.assertNotIn("لاقتراح", s["banner"])                    # and promises no proposal: the tap sends none
 
 
 class SchemaAnnotation(unittest.TestCase):
