@@ -534,7 +534,8 @@ void Integration::askAboutUsb(UsbFindings found) {
     if (!h) return;
     if (found.lookedForMarker) {
         --markerLooks_;
-        h->logger.info(QStringLiteral("security"), QStringLiteral("usb pin marker: %1").arg(found.markerRoots.isEmpty() ? QStringLiteral("not found") : QStringLiteral("found")));
+        // warning, like every line of the way back from a forgotten PIN: the app's log keeps nothing below, and support reads it there
+        h->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin marker: %1").arg(found.markerRoots.isEmpty() ? QStringLiteral("not found") : QStringLiteral("found")));
     }
     // UX-D7: why each package was refused. The code only: the name and the verifier's detail come from a file nobody has vouched for.
     if (found.capped)
@@ -658,7 +659,7 @@ void Integration::lookForPinStick() {
         const bool found = std::any_of(roots.begin(), roots.end(), [](const QString& r) { return hasPinMarker(r); });
         QMetaObject::invokeMethod(this, [this, found, number, hub] {
             if (!host_ || !hub || number != pinStickLook_) return;
-            host_->logger.info(QStringLiteral("security"), QStringLiteral("pin help: name on the stick %1").arg(found ? QStringLiteral("found") : QStringLiteral("not found")));
+            host_->logger.warning(QStringLiteral("security"), QStringLiteral("pin help: name on the stick %1").arg(found ? QStringLiteral("found") : QStringLiteral("not found")));
             hub->setPinStick(found ? settings::PinStick::Found : settings::PinStick::NoName);
         }, Qt::QueuedConnection);
     };
@@ -828,7 +829,7 @@ void Integration::askNext() {
         if (ok) yes();
         QTimer::singleShot(0, this, [this, ok, pin, byItself] {
             if (pin && host_)
-                host_->logger.info(QStringLiteral("security"), QStringLiteral("usb pin question: %1").arg(ok ? QStringLiteral("yes") : *byItself ? QStringLiteral("closed by itself") : QStringLiteral("no")));
+                host_->logger.warning(QStringLiteral("security"), QStringLiteral("usb pin question: %1").arg(ok ? QStringLiteral("yes") : *byItself ? QStringLiteral("closed by itself") : QStringLiteral("no")));
             askNext();
             lookForPinStick();
         });

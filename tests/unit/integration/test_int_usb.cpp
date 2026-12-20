@@ -462,12 +462,12 @@ private slots:
         QCOMPARE(prompt(a)->body(), strings::usbResetBody(false));
         QVERIFY2(turns >= 20, qPrintable(QString::number(turns)));
         // The first refused read is the arrival's ("is there a PIN at all"), the second starts the wait, and the next four are its tries. Counted, not
-        // sorted by time: a slow machine can only make a try later, never earlier.
+        // sorted by time, and each against the one before it: a slow machine can only make a gap longer, and a try that is missing leaves one near 0.
         QVERIFY2(files.triesAt.size() >= 6, qPrintable(QString::number(files.triesAt.size())));
-        const int due[] = {100, 300, 600, 1000};
+        const int gap[] = {100, 200, 300, 400};
         for (int i = 0; i < 4; ++i) {
-            const qint64 after = files.triesAt[i + 2] - files.triesAt[1];
-            QVERIFY2(after >= due[i] - 5, qPrintable(QStringLiteral("try %1 after %2 ms").arg(i + 1).arg(after)));
+            const qint64 after = files.triesAt[i + 2] - files.triesAt[i + 1];
+            QVERIFY2(after >= gap[i] - 5, qPrintable(QStringLiteral("try %1 after %2 ms").arg(i + 1).arg(after)));
         }
         key(a, Qt::Key_Escape);
         QTRY_VERIFY(!prompt(a));
@@ -642,6 +642,7 @@ private slots:
         QTRY_VERIFY(prompt(a));
         key(a, Qt::Key_Escape);   // «لا»: the stick stays in
         QTRY_VERIFY(!prompt(a));
+        s.seen();   // the app looks at the stick once more when the question has gone; that look is not the one held below
         QVERIFY(ov.open(QString::fromLatin1(shell::ids::kSettings)));
         QCOMPARE(stickOnCard(a), settings::PinStick::None);
         // the look waits in the worker; the card is there and says nothing yet
