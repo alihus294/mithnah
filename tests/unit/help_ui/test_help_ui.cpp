@@ -18,6 +18,7 @@
 #include "settings_fixture.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
+#include "shell/strings_ar.h"
 #include "visual_order.h"
 
 using namespace mithnah;
@@ -395,6 +396,16 @@ private slots:
         // a change while help is open shows at once
         QVERIFY(f.cfg().update([](config::Config& c) { c.mosqueName = QStringLiteral("اسم آخر"); }, config::Origin::Phone).ok());
         QCOMPARE(value(Str::CfgMosque), QStringLiteral("اسم آخر"));
+        // ruling 629: the typed names keep the order of a telephone number in them (the mosque, the imam, the place)
+        const QString kept = QStringLiteral("للتواصل \u202d055 123 4567\u202c");
+        QVERIFY(f.cfg().update([](config::Config& c) {
+                    c.mosqueName = QStringLiteral("للتواصل 055 123 4567");
+                    c.imamName = QStringLiteral("للتواصل 055 123 4567");
+                    c.location.name = QStringLiteral("للتواصل 055 123 4567");
+                }, config::Origin::Phone).ok());
+        QCOMPARE(value(Str::CfgMosque), kept);
+        QCOMPARE(value(Str::CfgImam), kept);
+        QCOMPARE(value(Str::CfgPlace), kept);
     }
 
     /// The callout under the settings table draws the contact through the one helper: three typed groups stay in the typed order (the old
@@ -405,6 +416,10 @@ private slots:
         QVERIFY(HelpOverlay::supportText(contact).contains(QStringLiteral("\u202d٠٧٧٠ ١٢٣ ٤٥٦٧\u202c")));
         QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
         QVERIFY(HelpOverlay::supportNote(contact).isEmpty());
+        // ruling 754: the card says the toast's own sentence, and the none-case says the same words as the toast's none-case line
+        QCOMPARE(str(Str::SupportTitle), QStringLiteral("للمساعدة اتصل بالدعم:"));
+        QVERIFY(shell::strings::supportContactLine(contact).startsWith(str(Str::SupportTitle)));
+        QCOMPARE(str(Str::SupportAsk), shell::strings::supportContactAskInstaller());
     }
 
     /// Rulings 581, 585: the F1 callout, laid out as the product does it, shows the groups of a typed number from left to right. Red on the old
@@ -426,8 +441,9 @@ private slots:
         }
     }
 
-    /// Ruling 559: with no contact written the callout is two lines: whom to call now, then the old sentence, quieter. Both are drawn, the card
-    /// ends inside the page at the end of the scroll, and the words are in the bundled font, at every text size at 1280x720.
+    /// Rulings 559, 754: with no contact written the callout is two lines: whom to call now, then where to write one («اكتبه من «الإعدادات» ثم
+    /// «متقدّم».»), quieter. Both are drawn, the card ends inside the page at the end of the scroll, and the words are in the bundled font, at every
+    /// text size at 1280x720; the title is the toast's own sentence, so the two screens say the same words (ruling 754).
     void theNoneCalloutHasTwoLinesAndStaysInThePageAtEveryTextSize() {
         QCOMPARE(HelpOverlay::supportText(QString()), str(Str::SupportAsk));
         QCOMPARE(HelpOverlay::supportNote(QString()), str(Str::SupportNone));
