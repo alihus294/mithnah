@@ -155,6 +155,22 @@ int main(int argc, char** argv) {
     for (const std::string& n : table)
         if (!written.count(n)) fail("no story makes the launcher write event=" + n + " (add one to tests/unit/launcher/launcher_scenarios.cpp)");
 
+    // The lines of launcher/main.cpp and the stamp of the Win32 Log::line, spelled out: these texts are read by the rehearsal, tests/acceptance and ci.yml
+    // (`event=launcher.data_dir source=appdata$`), by old and new launchers alike, so they are pinned here as literals.
+    using namespace mithnah::launcher;
+    auto same = [](const std::string& have, const std::string& want) {
+        if (have != want) fail("a launcher line changed: wanted '" + want + "', built '" + have + "'");
+    };
+    same(startLine(544), "event=launcher.start splash_painted_ms=544");
+    same(dataDirLine("appdata"), "event=launcher.data_dir source=appdata");
+    same(dataDirLine("flag"), "event=launcher.data_dir source=flag");
+    same(dataDirLine("fallback"), "event=launcher.data_dir source=fallback");
+    same(exitLine(0), "event=launcher.exit code=0");
+    same(exitLine(2), "event=launcher.exit code=2");
+    same(refusedLine("data_dir_not_absolute"), "event=launcher.refused reason=data_dir_not_absolute");
+    same(eventLine(event::AppStarted) + " trial=1", "event=app.started trial=1");
+    same(stampedLine(2026, 12, 20, 2, 11, 4, 7, "event=stop"), "2026-12-20T02:11:04.007 event=stop\r\n");
+
     // 3
     const std::string dir = MITHNAH_FIXTURE_DIR;
     for (const Scenario& s : all) {

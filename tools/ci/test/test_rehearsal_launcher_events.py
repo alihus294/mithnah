@@ -1,8 +1,9 @@
 """Ruling 439 (coherence finding M2): the rehearsal's "launcher: no rollback, rejection or failed step" check reads the launcher's REAL event names.
 
-Every `event=<name>` the launcher sources can write must be classified in tools/ci/rehearsal.py, as a failure (LAUNCHER_FAILURE_EVENTS) or as
-benign (LAUNCHER_BENIGN_EVENTS). A new launcher event fails this test until somebody decides which it is; a classified name that the launcher
-no longer writes fails it too (the old check matched `swap.failed`, which no launcher line ever wrote).
+Every event of the launcher's table (launcher/client/events.h, owned by the launcher; ruling 448, M3) must be classified in tools/ci/rehearsal.py, as a
+failure (LAUNCHER_FAILURE_EVENTS) or as benign (LAUNCHER_BENIGN_EVENTS), and the classes must be the table's (Fault / Normal). A new launcher event fails
+this test until somebody decides which it is; a classified name that the launcher no longer writes fails it too (the old check matched `swap.failed`,
+which no launcher line ever wrote). The log lines used below are the producer's own output (tests/fixtures/launcher), not typed.
 
     python3 -m unittest discover -s tools/ci/test -p 'test_*.py'
 """
@@ -15,39 +16,32 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CI = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(CI, "..", ".."))
 sys.path.insert(0, CI)
+import launcher_events as lev  # noqa: E402
 import rehearsal as rh  # noqa: E402
 
-LAUNCHER = os.path.join(REPO, "launcher")
 CHECK = "launcher: no rollback, rejection or failed step"
 
 
-def launcher_events():
-    """{name: [path:line]} of every event the launcher's C++ sources write, read with the rehearsal's own pattern (rh.LAUNCHER_EVENT).
-    A name built from two pieces (`"event=app." + (x ? "a" : "b")`) is expanded with the string literals that follow it on the same line; a
-    piece with no literal after it is an error. So is any `event=` not followed by a lowercase letter (a name from a variable, or uppercase):
-    no launcher line may escape the classification."""
+def line_of(text, needle):
+    """The one line of `text` that contains `needle`."""
+    hits = [l for l in text.splitlines() if needle in l]
+    assert len(hits) == 1, (needle, hits)
+    return hits[0]
+
+
+def written_events():
+    """{name: where} of every event the launcher writes: its table. The test_launcher_events.py of this folder makes sure nothing in the launcher's sources
+    writes an event outside the table, and the ctest test_launcher_events makes sure the real launcher code writes every one of them."""
+    return {name: "launcher/client/events.h" for name in lev.table()}
+
+
+def real_lines():
+    """{name: one real launcher.log line of that event, LF, as the producer's stories wrote it}: the first one in the fixtures' order."""
     found = {}
-    for root, _dirs, files in os.walk(LAUNCHER):
-        for f in sorted(files):
-            if not f.endswith((".cpp", ".h", ".hpp", ".inc")):
-                continue
-            path = os.path.join(root, f)
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                for no, line in enumerate(fh, 1):
-                    where = "%s:%d" % (os.path.relpath(path, REPO), no)
-                    for m in re.finditer(r"event=", line):
-                        if not re.match(r"[a-z]", line[m.end():m.end() + 1]):
-                            raise AssertionError("%s: `event=` is not followed by a lowercase event name: %s" % (where, line.strip()))
-                    for m in rh.LAUNCHER_EVENT.finditer(line):
-                        name = m.group(1)
-                        if name.endswith("."):
-                            tails = re.findall(r'"([a-z_][a-z0-9_]*)"', line[m.end():])
-                            if not tails:
-                                raise AssertionError("%s: event name %r is built from pieces this test cannot resolve" % (where, name))
-                            for t in tails:
-                                found.setdefault(name + t, []).append(where)
-                        else:
-                            found.setdefault(name, []).append(where)
+    for story in lev.fixture_names():
+        for line in lev.fixture_lf(story).splitlines():
+            for name in lev.names_in(line):
+                found.setdefault(name, line)
     return found
 
 
@@ -62,14 +56,9 @@ def check(res):
     return got[0]
 
 
-GOOD_LAUNCHER = """2026-12-20T00:36:01.100 event=launcher.start splash_painted_ms=40
-2026-12-20T00:36:03.200 event=app.started trial=0
-2026-12-20T02:11:04.000 event=app.apply_update
-2026-12-20T02:11:05.000 event=update.staged version=1.0.1 armed=1
-2026-12-20T02:11:09.000 event=app.started trial=1
-2026-12-20T02:11:14.000 event=update.confirmed version=1.0.1
-2026-12-20T02:11:14.100 event=trial.confirmed
-"""
+# The story the rehearsal reads, as the real launcher code wrote it (tests/fixtures/launcher/update-applied.log), LF line ends. The CRLF original is
+# checked below, and so is the real log of run 50178688125.
+GOOD_LAUNCHER = lev.fixture_lf("update-applied")
 GOOD_APP = """2026-12-19T21:36:30.000Z WARN  update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=delta
 2026-12-19T23:11:03.500Z WARN  update armed 1.0.1 (window): exit 75
 """
@@ -98,23 +87,30 @@ REAL_1_0_1_APP = """2026-12-17T23:01:11.350Z WARN  update event=update.check by=
 
 class Classification(unittest.TestCase):
     def test_the_extractor_sees_the_launcher(self):
-        ev = launcher_events()
+        ev = written_events()
         for name in ("launcher.start", "update.staged", "trial.confirmed", "swap.undone", "app.apply_update", "app.restart", "journal", "stop"):
             self.assertIn(name, ev)
         self.assertNotIn("app", ev)                                  # the two-piece apply line is expanded, never a bare "app"
 
     def test_every_launcher_event_is_classified(self):
         known = set(rh.LAUNCHER_FAILURE_EVENTS) | set(rh.LAUNCHER_BENIGN_EVENTS)
-        missing = {n: w for n, w in launcher_events().items() if n not in known}
+        missing = {n: w for n, w in written_events().items() if n not in known}
         self.assertEqual(missing, {}, "classify each new launcher event in tools/ci/rehearsal.py as failure or benign")
 
     def test_every_classified_event_is_written_by_the_launcher(self):
         # A name the launcher stopped writing stays classified, marked legacy: an older base launcher in the rehearsal may still write it.
-        ev = launcher_events()
+        ev = written_events()
         stale = sorted(n for n in list(rh.LAUNCHER_FAILURE_EVENTS) + list(rh.LAUNCHER_BENIGN_EVENTS) if n not in ev and not is_legacy(n))
         self.assertEqual(stale, [], "these names are classified but no launcher source writes them: mark them %r or remove them" % rh.LEGACY_MARK)
         wrongly = sorted(n for n in ev if is_legacy(n))
         self.assertEqual(wrongly, [], "these names are marked legacy but the launcher still writes them")
+
+    def test_the_classes_are_the_tables(self):
+        for name, kind in lev.table().items():
+            if kind == lev.FAULT:
+                self.assertIn(name, rh.LAUNCHER_FAILURE_EVENTS, "%s is a Fault in launcher/client/events.h: the rehearsal must fail on it" % name)
+            else:
+                self.assertIn(name, rh.LAUNCHER_BENIGN_EVENTS, "%s is Normal in launcher/client/events.h: the rehearsal must let it pass" % name)
 
     def test_no_event_is_both_and_every_one_has_a_reason(self):
         self.assertEqual(set(rh.LAUNCHER_FAILURE_EVENTS) & set(rh.LAUNCHER_BENIGN_EVENTS), set())
@@ -137,28 +133,41 @@ class FailedStepCheck(unittest.TestCase):
         self.assertEqual([n for n, ok, _ in res if not ok], [])
         self.assertEqual(check(res), (True, ["(none)"]))
 
+    def test_the_producers_update_story_passes_as_written_with_its_crlf(self):
+        res = self.run_eval(lev.fixture("update-applied"))
+        self.assertEqual([n for n, ok, _ in res if not ok], [])
+        self.assertEqual(check(res), (True, ["(none)"]))
+
+    def test_the_producer_writes_the_events_of_the_real_run_in_its_order(self):
+        # The real launcher.log of run 50178688125 (a v1.0.1 rehearsal) against what the real code writes in the same story today. The one addition is
+        # launcher.data_dir, which the launcher began to write after that run (ruling 411).
+        real = lev.names_in(REAL_1_0_1_LAUNCHER)
+        made = [n for n in lev.names_in(lev.fixture("update-applied")) if n != "launcher.data_dir"]
+        self.assertEqual(made, real)
+
     def test_swap_undone_then_a_later_successful_confirm_fails(self):
-        log = GOOD_LAUNCHER.replace("2026-12-20T02:11:09.000 event=app.started trial=1\n",
-                                    "2026-12-20T02:11:06.000 event=swap.undone\n"
-                                    "2026-12-20T02:11:08.000 event=update.staged version=1.0.1 armed=1\n"
-                                    "2026-12-20T02:11:09.000 event=app.started trial=1\n")
+        undone = real_lines()["swap.undone"]
+        restaged = line_of(GOOD_LAUNCHER, "event=update.staged version=1.0.1 armed=1")
+        trial = line_of(GOOD_LAUNCHER, "event=app.started trial=1")
+        log = GOOD_LAUNCHER.replace(trial, undone + "\n" + restaged + "\n" + trial)
         res = self.run_eval(log)
         self.assertTrue(next(ok for n, ok, _ in res if n.startswith("launcher: start, apply, trial, healthy")))   # the order alone looks fine
         ok, lines = check(res)
         self.assertFalse(ok)
-        self.assertEqual(lines, ["2026-12-20T02:11:06.000 event=swap.undone"])
+        self.assertEqual(lines, [undone])
 
     def test_each_failure_event_fails_the_check(self):
+        confirmed = line_of(GOOD_LAUNCHER, "event=trial.confirmed")
         for name in sorted(rh.LAUNCHER_FAILURE_EVENTS):
-            line = "2026-12-20T02:11:10.000 event=%s code=x" % name
-            log = GOOD_LAUNCHER.replace("2026-12-20T02:11:14.000", line + "\n2026-12-20T02:11:14.000")
+            line = real_lines()[name]        # the line the real launcher code wrote for it
+            log = GOOD_LAUNCHER.replace(confirmed, line + "\n" + confirmed)
             ok, lines = check(self.run_eval(log))
             self.assertFalse(ok, name)
             self.assertEqual(lines, [line], name)
 
     def test_each_benign_event_leaves_the_check_green(self):
         for name in sorted(rh.LAUNCHER_BENIGN_EVENTS):
-            log = GOOD_LAUNCHER + "2026-12-20T02:11:20.000 event=%s x=1\n" % name
+            log = GOOD_LAUNCHER + real_lines()[name] + "\n"
             self.assertEqual(check(self.run_eval(log)), (True, ["(none)"]), name)
 
     def test_an_unknown_event_fails_closed_and_says_so(self):

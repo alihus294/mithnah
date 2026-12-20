@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CI = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(CI, "..", ".."))
 sys.path.insert(0, CI)
+import launcher_events  # noqa: E402
 import rehearsal as rh  # noqa: E402
 
 try:
@@ -819,14 +820,9 @@ class FeedVerdict(unittest.TestCase):
             rh.parse_pubkeys(["A=zz"])
 
 
-GOOD_LAUNCHER = """2026-12-20T00:36:01.100 event=launcher.start splash_painted_ms=40
-2026-12-20T00:36:03.200 event=app.started trial=0
-2026-12-20T02:11:04.000 event=app.apply_update
-2026-12-20T02:11:05.000 event=update.staged version=1.0.1 armed=1
-2026-12-20T02:11:09.000 event=app.started trial=1
-2026-12-20T02:11:14.000 event=update.confirmed version=1.0.1
-2026-12-20T02:11:14.100 event=trial.confirmed
-"""
+# The launcher.log of the rehearsal's story as the REAL supervisor and update applier write it (tests/fixtures/launcher/update-applied.log, made by
+# tests/unit/launcher/launcher_scenarios.cpp and kept equal to the launcher's output by the ctest test_launcher_events), with LF line ends.
+GOOD_LAUNCHER = launcher_events.fixture_lf("update-applied")
 GOOD_APP = """2026-12-19T21:36:30.000Z WARN update event=update.check by=auto installed=1.0.0 offered=1.0.1 result=staged package=delta
 2026-12-19T23:11:03.500Z WARN update armed 1.0.1 (window): exit 75
 2026-12-19T23:11:20.000Z WARN update event=update.check by=auto installed=1.0.1 offered=1.0.1 result=skipped code=update.no_package
