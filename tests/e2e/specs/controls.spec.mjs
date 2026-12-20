@@ -65,9 +65,14 @@ test('the armed close button disarms by itself', async ({ page, wall }) => {
   await pairedPage(page, wall);
   await openDeckViaLibrary(page, D.tawassul);
   await tab(page, 'ctrl');
+  const ms = await page.evaluate(() => window.MithnahCore.TWO_TAP_MS);   // ruling 711: the one constant, on the fake clock
+  await page.clock.install();
   await page.click('#ss-close');
   await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
-  await expect(page.locator('#ss-close')).toHaveText('إنهاء العرض', { timeout: 6000 });
+  await page.clock.fastForward(ms - 1500);
+  await expect(page.locator('#ss-close')).toHaveText('اضغط مرة أخرى للإنهاء');
+  await page.clock.fastForward(3000);
+  await expect(page.locator('#ss-close')).toHaveText('إنهاء العرض');
   expect((await wall.state()).slideshow.active).toBe(true);
 });
 
