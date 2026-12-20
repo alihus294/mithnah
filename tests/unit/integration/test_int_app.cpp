@@ -7,6 +7,7 @@
 #include "app_fixture.h"
 #include "config/region_profile.h"
 #include "integration/update_controller.h"
+#include "text/arabic_digits.h"
 #include "update/staging.h"
 #include "update/http_client.h"
 #include "update/update_errors.h"
@@ -24,6 +25,7 @@
 #include "library/library_dialogs.h"
 #include "library/library_overlay.h"
 #include "shell/overlay_manager.h"
+#include "wall/prayer_instants.h"
 #include "wall/wall_strings.h"
 #include "settings/restore_marker.h"
 #include "text/text_layout.h"
@@ -157,6 +159,255 @@ private slots:
         QVERIFY(!a.rt->state().slideshow().active());
         a.integration->updates()->tick();
         QCOMPARE(a.exits, std::vector<int>{code});
+    }
+
+    /// D12, the wiring: which real screens count as "only the settings". Their own file chooser does; a slideshow under them does not, and the
+    /// tracker and the prayer window say "after the prayer". Without a launcher there is nothing to promise.
+    /// On c9e4346 the status has no such answer and the row keeps its button.
+    void theSettingsSayWhatTheUpdateWaitsFor_data() {
+        using W = settings::UpdateStatus::Wait;
+        QTest::addColumn<QString>("under");
+        QTest::addColumn<QString>("other");
+        QTest::addColumn<int>("wait");
+        QTest::newRow("the settings") << QString() << QString() << int(W::CloseSettings);
+        QTest::newRow("their file chooser") << QString() << QStringLiteral("files") << int(W::CloseSettings);
+        QTest::newRow("over a slideshow") << QString::fromLatin1(shell::ids::kSlideshow) << QString() << int(W::None);
+        QTest::newRow("over the tracker") << QString::fromLatin1(shell::ids::kTracker) << QString() << int(W::AfterPrayer);
+        QTest::newRow("near a prayer") << QString() << QStringLiteral("prayer") << int(W::AfterPrayer);
+        QTest::newRow("no launcher") << QString() << QStringLiteral("no launcher") << int(W::None);
+    }
+    void theSettingsSayWhatTheUpdateWaitsFor() {
+        using W = settings::UpdateStatus::Wait;
+        QFETCH(QString, under);
+        QFETCH(QString, other);
+        QFETCH(int, wait);
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (!under.isEmpty()) QVERIFY(openScreen(a, under));
+        const QString id = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(openScreen(a, id));
+        if (!under.isEmpty()) QVERIFY(a.win().overlays()->isOpen(under));
+        auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
+        QVERIFY(s);
+        if (other == QLatin1String("files")) {
+            s->setTab(settings::Tab::Basics);
+            s->activateRow(QStringLiteral("logo.choose"));
+            QVERIFY(a.win().overlays()->isOpen(QString::fromLatin1(settings::dialog_ids::kFiles)));
+        } else if (other == QLatin1String("prayer")) {
+            const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), common::CivilDate{2026, 12, 13}).day;
+            QVERIFY(day);
+            a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+            QVERIFY(a.integration->updates()->insidePrayerWindowNow());
+        } else if (!other.isEmpty()) {
+            a.launcher->present = false;
+        }
+        a.integration->updates()->installNow();
+        QCOMPARE(int(a.integration->updates()->status().wait), wait);
+        QCOMPARE(a.exits, std::vector<int>());
+        s->setTab(settings::Tab::Advanced);
+        QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) != nullptr, wait != int(W::None));
+        QCOMPARE(s->model()->findRow(QStringLiteral("update.install")) != nullptr, wait == int(W::None));
+    }
+
+    /// Ruling 655: an update staged 49 hours ago goes in the morning, between the prayers, when the only thing wrong is Windows' zone: a wall
+    /// switched off every night must still be updated. With the time in Doubt it waits for the night window (ruling 642).
+    /// Before ruling 655 the zone row stays; before ruling 642 the Doubt row exits with 75.
+    void theGraceNeedsATimeThatIsNotInDoubt_data() {
+        QTest::addColumn<bool>("zoneOnly");
+        QTest::newRow("only another zone in Windows") << true;
+        QTest::newRow("a clock that went back") << false;
+    }
+    void theGraceNeedsATimeThatIsNotInDoubt() {
+        QFETCH(bool, zoneOnly);
+        QTemporaryDir data, install;
+        const std::int64_t hour = 3600000;
+        const std::int64_t now = kNow - 3 * hour;   // 09:00 at +3
+        UpdateLedger ledger;
+        ledger.version = QStringLiteral("99.0.0");
+        ledger.stagedAtMs = now - (zoneOnly ? 48 : 50) * hour;
+        writeAll(data.filePath(QStringLiteral("update-state.json")), renderLedger(ledger));
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, now);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->updates()->ledger().stagedAtMs, ledger.stagedAtMs);
+        if (zoneOnly) a.clock.setOsOffsetSeconds(14400);   // Windows shows 10:00, and the wall with it: 49 hours
+        else a.clock.advanceMs(-hour);                     // 08:00, before a time already shown: 49 hours
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, zoneOnly ? std::vector<int>{UpdateController::kExitUpdate} : std::vector<int>());
+    }
+
+    /// R9 (ruling 641, the gate line of 1.0.3): with the PC's clock before this app's build, "02:30" may be any hour of the real day. Neither the
+    /// update nor the weekly restart goes by itself, and the log says why. Once Windows' clock is right, the next night window goes ahead.
+    /// Before the change: the first tick exits with 75, or 76.
+    void anUnsetClockNeverRestartsTheWallByItself_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::newRow("staged update") << true;
+        QTest::newRow("weekly restart") << false;
+    }
+    void anUnsetClockNeverRestartsTheWallByItself() {
+        QFETCH(bool, staged);
+        QTemporaryDir data, install;
+        const std::int64_t twentyDays = 20LL * 86400000;
+        auto app = nightApp(data.path(), install.path(), staged, kNow + 52200000 - twentyDays);   // 02:30 at +3, before kBuild
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        if (staged) QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));   // and the settings say why
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QVERIFY2(log.contains(staged ? "waiting 99.0.0 (scheduled): clock_unset" : "weekly restart waiting: clock_unset"), log.right(400).constData());
+        a.clock.advanceMs(twentyDays);   // somebody sets Windows' clock: 02:30 of the right day
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningNone));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+    /// Ruling 567 A1: Windows' clock is before the build (a dead battery) and a phone's time was confirmed at the wall. The time shown is right, but a
+    /// restart would lose it, and the wall would come back with no prayer times before fajr: at 02:30 neither the update nor the weekly restart goes by
+    /// itself. A person's own request does; and once Windows itself is right there is nothing to lose.
+    /// On d03e282 with l103-t merged: the first tick exits with 75 / 76.
+    void aConfirmedPhoneTimeOverADeadBatteryNeverArmsByItself_data() {
+        QTest::addColumn<bool>("staged");
+        QTest::addColumn<bool>("asked");
+        QTest::newRow("staged update, then Windows is put right") << true << false;
+        QTest::newRow("staged update, then somebody asks") << true << true;
+        QTest::newRow("weekly restart") << false << false;
+    }
+    void aConfirmedPhoneTimeOverADeadBatteryNeverArmsByItself() {
+        QFETCH(bool, staged);
+        QFETCH(bool, asked);
+        QTemporaryDir data, install;
+        const common::UtcMs night{kNow + 52200000};   // 02:30 at +3
+        auto app = nightApp(data.path(), install.path(), staged, night.ms - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(night).id).ok());
+        const time::TimeReading shown = source.read();
+        QCOMPARE(shown.utc.ms, night.ms);
+        QVERIFY(time::trustOf(shown.warnings) == time::TimeTrust::Trusted);
+        QVERIFY(shown.lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        const QByteArray log = readAll(data.filePath(QStringLiteral("logs/mithnah.log")));
+        QVERIFY2(log.contains(staged ? "waiting 99.0.0 (scheduled): clock_lost_at_restart" : "weekly restart waiting: clock_lost_at_restart"), log.right(400).constData());
+        if (staged) QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockLostAtRestart));
+        if (asked) {
+            a.integration->updates()->installNow();
+        } else {
+            a.clock.setUtc(night);
+            const time::TimeReading windows = source.read();
+            QVERIFY(!windows.lostAtRestart);
+            QVERIFY(time::trustOf(windows.warnings) == time::TimeTrust::Doubt);   // the phone's time has ended, and the wall asks: the night works (ruling 641)
+            a.integration->updates()->tick();
+        }
+        QCOMPARE(a.exits, std::vector<int>{staged ? UpdateController::kExitUpdate : UpdateController::kExitRestart});
+    }
+    /// Ruling 750: the settings' line follows the wall's own look at the time, which comes at once when a phone's time is confirmed; not the update's
+    /// minute. On 5dc2b6e: it changes only at the next tick of the updates.
+    void theLineFollowsTheWallsTime() {
+        using W = settings::UpdateStatus::Wait;
+        QTemporaryDir data, install;
+        const common::UtcMs night{kNow + 52200000};
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, night.ms - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const auto wait = [&] { return int(a.integration->updates()->status().wait); };
+        QCOMPARE(wait(), int(W::ClockUnset));
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::plusMs(night, 5 * 60000)).id).ok());
+        a.wall().tick();   // as PhoneTime does after a confirmation
+        QCOMPARE(wait(), int(W::ClockLostAtRestart));
+        a.clock.setUtc(night);   // Windows is put right, and the wall looks
+        a.wall().tick();
+        QCOMPARE(wait(), int(W::None));
+        QCOMPARE(a.exits, std::vector<int>());   // a look at the time never installs
+    }
+    /// Ruling 724: both at once. The confirmed time could not be saved (a newer app's time file), so a restart would lose it; then Windows' clock falls
+    /// before the build. The wall says that the time is not set, which must be mended first, and no prayer of that wrong date holds a request back.
+    /// A guard for the order in quietNow: red if lostAtRestart were asked first.
+    void anUnsetClockIsNamedBeforeATimeThatWouldBeLost() {
+        QTemporaryDir data, install;
+        writeAll(data.filePath(QStringLiteral("time.json")), R"({"schema":99,"future":true})");
+        const common::UtcMs night{kNow + 52200000};
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, night.ms);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        time::TimeSource& source = *a.integration->timeSource();
+        QVERIFY(source.confirmProposal(source.proposeFromPhone(common::plusMs(night, 25 * 60000)).id).ok());
+        QVERIFY(source.read().lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockLostAtRestart));
+        a.clock.setUtc(common::plusMs(night, -20LL * 86400000));
+        const time::TimeReading shown = source.read();
+        QVERIFY(time::trustOf(shown.warnings) == time::TimeTrust::Unset);
+        QVERIFY(shown.lostAtRestart);
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        QCOMPARE(int(a.integration->updates()->status().wait), int(settings::UpdateStatus::Wait::ClockUnset));
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), shown.wall.date).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - shown.utc.ms);
+        QVERIFY(!a.integration->updates()->insidePrayerWindowNow());
+        a.integration->updates()->installNow();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 567 A4: the person at the wall knows whether it is prayer time, and the wrong date does not: "install now" goes ahead at the dhuhr of
+    /// that date. Before the change: it waits with near_prayer.
+    void anUnsetClockLetsTheOperatorInstall() {
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, kNow + 52200000 - 20LL * 86400000);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const common::CivilDate today = a.integration->timeSource()->read().wall.date;
+        const auto day = wall::prayerDayFor(a.rt->config().config(), a.wall().data(), today).day;
+        QVERIFY(day);
+        a.clock.advanceMs(day->dhuhr.ms - a.clock.nowUtc().ms);
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(time::kTimeWarningBeforeBuild));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>());
+        a.integration->updates()->installNow();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
+    }
+    /// Ruling 641: a time in Doubt, and Windows' zone differing from the mosque's, hold nothing back: the night window works on the time shown.
+    /// Guards: green before the change too.
+    void aTimeInDoubtStillHasItsNight_data() {
+        QTest::addColumn<bool>("zoneOnly");
+        QTest::newRow("only another zone in Windows") << true;
+        QTest::newRow("a clock that went back") << false;
+    }
+    void aTimeInDoubtStillHasItsNight() {
+        QFETCH(bool, zoneOnly);
+        QTemporaryDir data, install;
+        const std::int64_t minute = 60000;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true, kNow + 52200000 + (zoneOnly ? -15 : 45) * minute);   // 02:15 or 03:15
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        if (zoneOnly) a.clock.setOsOffsetSeconds(14400);   // the wall shows 03:15
+        else a.clock.advanceMs(-60 * minute);              // 02:15, before a time already shown
+        QCOMPARE(a.integration->timeSource()->read().warnings, unsigned(zoneOnly ? time::kTimeWarningOsOffsetDisagrees : time::kTimeWarningBeforeLastSeen));
+        a.integration->updates()->tick();
+        QCOMPARE(a.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
 
     /// Rulings 606 and 626: the quiet window and the prayer guard are decided on the time the wall shows, never on Windows' own.
@@ -951,7 +1202,7 @@ private slots:
     void thePinHasOneName() {
         for (const QString& s : strings::all()) QVERIFY2(!s.contains(QString::fromUtf8("\xd8\xb1\xd9\x85\xd8\xb2")), qPrintable(s));   // «رمز»
         const QString pin = QString::fromUtf8("\xd8\xa7\xd9\x84\xd8\xb1\xd9\x82\xd9\x85 \xd8\xa7\xd9\x84\xd8\xb3\xd8\xb1\xd9\x8a");   // «الرقم السري»
-        for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
+        for (const QString& s : {strings::usbResetTitle(), strings::usbResetBody(true), strings::usbResetBody(false), strings::resetDoneTitle()}) QVERIFY2(s.contains(pin), qPrintable(s));
     }
 
     void theOldAppsSettingsAreOnTheFirstFrame() {
@@ -982,6 +1233,34 @@ private slots:
         a.win().wall()->installEventFilter(&counter);
         QTest::qWait(500);   // 25 heartbeats
         QCOMPARE(counter.paints, 0);
+    }
+
+    /// Ruling 716: with the advanced tab open, the line about a prepared update follows the switch of the automatic updates at once.
+    /// On 626bbfa: it promises "a quiet moment" with the switch off too.
+    void theUpdateLineFollowsTheSwitch() {
+        using S = settings::Str;
+        QTemporaryDir data, install;
+        auto app = nightApp(data.path(), install.path(), /*staged=*/true);
+        QVERIFY(app);
+        App& a = *app;
+        QVERIFY(a.settled());
+        QTRY_VERIFY(a.integration->updates());
+        const QString id = QString::fromLatin1(shell::ids::kSettings);
+        QVERIFY(openScreen(a, id));
+        auto* s = qobject_cast<settings::SettingsOverlay*>(a.win().overlays()->find(id));
+        QVERIFY(s);
+        s->setTab(settings::Tab::Advanced);
+        const QString version = text::ltrIsolate(QStringLiteral("99.0.0"));
+        for (const bool on : {true, false, true}) {
+            if (on != a.rt->config().config().updateAuto) s->activateRow(QStringLiteral("update.auto"));
+            QCOMPARE(a.rt->config().config().updateAuto, on);
+            const settings::Row* status = s->model()->findRow(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, settings::str(on ? S::UpdReady : S::UpdReadyHeld).arg(version));
+            QCOMPARE(s->model()->findRow(QStringLiteral("update.wait")) == nullptr, on);
+            QVERIFY(s->model()->findRow(QStringLiteral("update.install")));
+        }
+        QCOMPARE(a.exits, std::vector<int>());
     }
 };
 

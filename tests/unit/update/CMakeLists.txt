@@ -7,6 +7,7 @@ get_target_property(_update_bin mithnah_update BINARY_DIR)
 target_include_directories(test_update_package PRIVATE "${_update_bin}/generated")
 mithnah_add_unit_test(test_update_feed SOURCES test_update_feed.cpp ${_support})
 mithnah_add_unit_test(test_update_quiet)
+mithnah_add_unit_test(test_update_usb_verdict)
 
 # mithnah_update links on its own: a plain executable that links ONLY mithnah_update (mithnah_add_unit_test would add mithnah_core, whose
 # repeated link line used to hide undeclared dependencies of the module, when core and update were a cycle). QtCore comes with the module.

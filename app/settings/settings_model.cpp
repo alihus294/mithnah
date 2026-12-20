@@ -613,24 +613,39 @@ void SettingsModel::addAdvancedSpecials(QVector<Row>& out) const {
     const QString version = !us.currentVersion.isEmpty() ? us.currentVersion : env_.hub->services.appVersion;
     if (!version.isEmpty()) info(QStringLiteral("update.version"), QString(), QString(), str(Str::UpdVersion).arg(text::ltrIsolate(version)));
     using P = UpdateStatus::Phase;
+    using W = UpdateStatus::Wait;
+    QString held;   // why it does not go by itself, while nobody has asked for it
+    if (us.wait == W::ClockUnset) held = str(Str::UpdHeldUnset);
+    else if (us.wait == W::ClockLostAtRestart) held = str(Str::UpdHeldLost);
+    else if (us.wait == W::AutoOff) held = str(Str::UpdHeldAutoOff).arg(str(Str::UpdAuto), str(Str::Off));
+    // once he has asked: what it waits for. This line says when, so the heading does not (ruling 757)
+    const QString asked = us.wait == W::AfterPrayer ? str(Str::UpdWaitPrayer) : us.wait == W::CloseSettings ? str(Str::UpdWaitSettings) : QString();
+    // D8: after a rollback nothing newer is offered, but "up to date" would hide that the last update failed here
+    const QString failedHere = us.failedVersion.isEmpty() ? QString() : str(Str::UpdFailedHere).arg(text::ltrIsolate(us.failedVersion));
     switch (us.phase) {
         case P::Disabled: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDisabled)); break;
-        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdIdle)); break;
+        case P::Idle: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdIdle) : failedHere); break;
         case P::Checking: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdChecking)); break;
-        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdUpToDate)); break;
+        case P::UpToDate: info(QStringLiteral("update.status"), QString(), QString(), failedHere.isEmpty() ? str(Str::UpdUpToDate) : failedHere); break;
         case P::Downloading:
             info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdDownloading).arg(text::toArabicIndic(QString::number(us.percent))));
             break;
         case P::Ready:
-            info(QStringLiteral("update.status"), QString(), QString(), str(Str::UpdReady).arg(text::ltrIsolate(us.version)));
+            info(QStringLiteral("update.status"), QString(), QString(),
+                 str(!asked.isEmpty() ? Str::UpdReadyAsked : !held.isEmpty() ? Str::UpdReadyHeld : Str::UpdReady).arg(text::ltrIsolate(us.version)));
             break;
         case P::Failed:
             info(QStringLiteral("update.status"), QString(), QString(),
                  us.errorCode.empty() ? str(Str::UpdFailed) : str(Str::UpdFailed) + QStringLiteral(" — ") + errors::describe(us.errorCode).title);
             break;
     }
+    // two buttons, two ids: an Enter meant for "check now" must never reach "install now", which took its place meanwhile
     if (us.phase == P::Idle || us.phase == P::UpToDate || us.phase == P::Failed) action(QStringLiteral("update.action"), str(Str::UpdCheckNow));
-    if (us.phase == P::Ready) action(QStringLiteral("update.action"), str(Str::UpdInstallNow), true, false);
+    if (us.phase == P::Ready) {   // the reason stands above the button; once asked for, what it waits for takes the button's place
+        if (!held.isEmpty()) info(QStringLiteral("update.wait"), QString(), QString(), held);
+        if (asked.isEmpty()) action(QStringLiteral("update.install"), str(Str::UpdInstallNow), true, false);
+        else info(QStringLiteral("update.wait"), QString(), QString(), asked);
+    }
 }
 
 const Row* SettingsModel::findRow(const QString& rowId) const {

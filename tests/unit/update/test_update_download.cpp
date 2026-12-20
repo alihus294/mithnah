@@ -118,6 +118,32 @@ private slots:
         QCOMPARE(server_->rangesSeen(), QStringList{QString()});
     }
 
+    /// Ruling 669: the finished file of an earlier call is the download when its size and hash are the feed's; anything else there is replaced.
+    /// On c9e4346 the first row makes a request; the others are guards.
+    void aFinishedFileIsNotFetchedAgain_data() {
+        QTest::addColumn<QByteArray>("there");
+        QTest::addColumn<int>("requests");
+        QByteArray changed = body_;
+        changed[1000] = static_cast<char>(changed[1000] ^ 1);
+        QTest::newRow("the same file") << body_ << 0;
+        QTest::newRow("one byte changed") << changed << 1;
+        QTest::newRow("one byte short") << body_.left(body_.size() - 1) << 1;
+    }
+    void aFinishedFileIsNotFetchedAgain() {
+        QFETCH(QByteArray, there);
+        QFETCH(int, requests);
+        const DownloadTarget t = target(QStringLiteral("finished-%1.mup").arg(QLatin1String(QTest::currentDataTag())).replace(QLatin1Char(' '), QLatin1Char('-')));
+        writeBytes(t.finalPath, there);
+        if (requests == 0) writeBytes(t.partPath, body_.left(5000));   // left from before the file was finished
+        auto c = client();
+        auto r = downloadResumable(*c, t, opts());
+        QVERIFY2(r.ok(), r.ok() ? "" : r.error().message.c_str());
+        QCOMPARE(r.value().requests, requests);
+        QCOMPARE(server_->rangesSeen().size(), requests);
+        QCOMPARE(fileBytes(t.finalPath), body_);
+        QVERIFY(!QFile::exists(t.partPath));
+    }
+
     void resumesAfterCutConnections() {
         server_->cutNext(2, 70000);
         const DownloadTarget t = target("cut.mup");

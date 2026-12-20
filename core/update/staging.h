@@ -52,8 +52,10 @@ struct StagedUpdate {
 /// Only the last step (delete staging\, rename; retried for up to 750 ms each) can fail with the older staged update already gone:
 /// errors::kIo, nothing staged, stage again. A refused package is not a bad version: nothing is written to bad-versions.txt.
 /// Blocking, worker thread only: every file and folder is flushed to the disk first (README "Staging layout" has the cost).
+/// `expected` (rulings 611, 617): the version a person confirmed. A package that passes every check but whose signed manifest names another one
+/// is errors::kNotConfirmed, decided before anything is published, so an update staged earlier stays as it was. Nothing: any version that passes.
 common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir,
-                                          storage::FileOps& files = storage::platformFileOps());
+                                          storage::FileOps& files = storage::platformFileOps(), const std::optional<Version>& expected = std::nullopt);
 
 /// The staged update, if any (nothing when update\staging is absent). A staging\ without a readable descriptor header is an error
 /// (errors::kIo); the launcher refuses such a directory too.

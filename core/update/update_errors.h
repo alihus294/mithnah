@@ -21,6 +21,7 @@ constexpr const char* kPackageMismatch = "update.package_mismatch";  // zip entr
 constexpr const char* kHashMismatch = "update.hash_mismatch";        // payload size or SHA-512 differs from the manifest
 constexpr const char* kIo = "update.io";                             // writing to staging failed
 constexpr const char* kCancelled = "update.cancelled";
+constexpr const char* kNotConfirmed = "update.not_confirmed";        // a good package, but not the version the person said yes to (ruling 618)
 
 // Feed (latest.json) and download
 constexpr const char* kBadFeed = "update.bad_feed";                  // latest.json malformed

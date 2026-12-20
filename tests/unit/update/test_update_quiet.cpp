@@ -173,6 +173,43 @@ private slots:
         in.prayers = times;
         QCOMPARE(decideQuiet(in, a).reason, std::string("near_prayer"));
     }
+
+    /// R9 (rulings 567, 641): while the clock is held nothing goes by itself, neither in the window nor after 48 hours; a person's request goes by
+    /// its own rules. The slideshow and the tracker are named first, as for every wait.
+    void aHeldClockStopsOnlyWhatGoesByItself_data() {
+        QTest::addColumn<int>("clock");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("unset") << int(ClockHold::Unset) << QStringLiteral("clock_unset");
+        QTest::newRow("lost at a restart") << int(ClockHold::LostAtRestart) << QStringLiteral("clock_lost_at_restart");
+        QTest::newRow("not held") << int(ClockHold::None) << QString();   // a guard
+    }
+    void aHeldClockStopsOnlyWhatGoesByItself() {
+        QFETCH(int, clock);
+        QFETCH(QString, reason);
+        const auto expected = [&](const char* free) { return reason.isEmpty() ? std::string(free) : reason.toStdString(); };
+        FakeActivity a;
+        QuietInputs window = at(2, 30);
+        QuietInputs grace = at(14, 0);
+        grace.stagedAt = common::UtcMs{grace.now.ms - kPreferredWindowGraceMs};
+        QuietInputs prayer = at(2, 40, {utcAtLocal(2, 40)});
+        QuietInputs day = at(14, 0);
+        for (QuietInputs* in : {&window, &grace, &prayer, &day}) in->clock = ClockHold(clock);
+        QCOMPARE(decideQuiet(window, a).reason, expected("window"));
+        QCOMPARE(decideQuiet(grace, a).reason, expected("grace"));
+        QCOMPARE(decideQuiet(prayer, a).reason, expected("near_prayer"));
+        QCOMPARE(decideQuiet(day, a).reason, expected("outside_window"));
+        for (const QuietInputs* in : {&window, &grace}) QCOMPARE(decideQuiet(*in, a).verdict == QuietVerdict::ApplyNow, reason.isEmpty());
+        for (QuietInputs* in : {&window, &grace, &prayer, &day}) in->trigger = ApplyTrigger::OperatorRequest;
+        QCOMPARE(decideQuiet(window, a).reason, std::string("operator"));
+        QCOMPARE(decideQuiet(grace, a).reason, std::string("operator"));
+        QCOMPARE(decideQuiet(prayer, a).reason, std::string("near_prayer"));
+        QCOMPARE(decideQuiet(day, a).reason, std::string("operator"));
+        window.trigger = ApplyTrigger::Scheduled;
+        a.tracker = true;
+        QCOMPARE(decideQuiet(window, a).reason, std::string("tracker_open"));
+        a.slideshow = true;
+        QCOMPARE(decideQuiet(window, a).reason, std::string("slideshow_open"));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestUpdateQuiet)

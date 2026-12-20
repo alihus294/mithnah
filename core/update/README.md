@@ -13,7 +13,8 @@ policy, USB scan, signed online feed and resumable download. QtCore only (plus v
 | `staging.h` | writes `update\staging.tmp` -> `update\staging` + `staging.txt` exactly as `launcher/README.md` section 3 says; reads the launcher's `bad-versions.txt` and `last-result.txt` (`readApplyResult`) |
 | `arming.h` | writes `update\armed`, the app's permission for the launcher to apply the staged update now (`launcher/README.md` section 3b) |
 | `quiet_time.h` | when a staged update may be applied (activity, prayer margins, 02:00-03:30, startup/operator, 48 h grace) |
-| `usb_scan.h` | finds `.mup` files on removable drives and verifies them |
+| `usb_scan.h` | finds `.mup` files on removable drives and verifies them; reports our empty or oversized files as refused, unopened |
+| `usb_verdict.h` | which refused package the wall speaks about, if any (what counts as ours, the order, the start), and the memory of files already announced; verifies nothing |
 | `feed.h` | signed `latest.json` + `latest.json.sig`; package choice (delta for this base, else full); URL policy (https only) |
 | `http_client.h`, `resumable_download.h` | the one network seam and the portable resume/verify logic above it |
 | `wininet_http_client.h` | Windows implementation over WinINet (no TLS library shipped). **Unverified on real Windows until CI**; one manual run of this source under Wine 6 passed (Range, cut, redirect, abort) |
@@ -69,9 +70,34 @@ See `quiet_time.h`. Assumptions recorded for the director:
 - The prayer margins (10 min before, 30 min after fajr/dhuhr/asr/maghrib/isha) apply to both triggers, the schedule and an operator's
   "install now": a restart must never blank the wall around an adhan. The armed marker enforces it: the launcher never applies an update by
   itself. There is no "at the next start" trigger (ruling 138): after a start the app waits for the window or the operator like any time.
+- While the clock is unset (before this app's build), or when the time shown would be lost at a restart, nothing goes by itself: neither an update nor
+  the weekly restart (R9, rulings 567 and 641; `ClockHold`). A person's own act does: "install now", or "yes" to a USB package ("check now" only prepares
+  the update then). Under an unset clock the caller gives no prayer times, so that act waits for no prayer computed from a wrong date. In Doubt, or with only
+  Windows' zone differing, the night window and the prayer margins work as always, on the time shown. The whole table:
+
+  | State | By itself (update, weekly restart) | 48 h grace (update) | "install now", «نعم» to a stick | "check now" |
+  |---|---|---|---|---|
+  | Trusted, Zone | night window, outside the prayer margins | counts | outside the prayer margins | prepares, then as "install now" |
+  | Doubt | the same, on the time shown | does not count | the same | the same |
+  | not Unset, but lost at a restart | held, `clock_lost_at_restart` | held | outside the prayer margins | only prepares |
+  | Unset | held, `clock_unset` | held, no stamp taken | goes ahead, no prayer times used | only prepares |
+
+  A request to install is valid for the hold that was on the screen when it was made, and for no worse one (`requestStands`; rulings 700, 750, 751).
+  One that ends is named in the log; the settings give the clock's reason again, and the person presses again under it:
+
+  | The screen said when he asked | Now: no hold | Now: lost at a restart | Now: Unset |
+  |---|---|---|---|
+  | no hold | stands | ends (751) | ends (700) |
+  | lost at a restart | stands | stands | ends (700) |
+  | Unset | stands | ends (751) | stands |
+
 - Unknown prayer times (polar guard, bad location) skip the prayer rule, so an update is never blocked forever.
 - "Preferably 02:00-03:30": after 48 h staged without a window opportunity, any quiet moment qualifies (at high latitudes fajr can fall
-  inside the window every night).
+  inside the window every night). The 48 h count on one clock, the one `now` comes from. A staging stamp that cannot be true (after now, before
+  this app's build) or that was taken while the time was in Doubt or Unset is unknown: no grace, only the night window (ruling 626). Nor is there any
+  grace while the present time is in Doubt or Unset (ruling 642). Windows' zone differing from the mosque's, alone, changes nothing: both ends are
+  read the same way (ruling 655). Staging the waiting version again (the feed offers it at every start) keeps a valid stamp and never puts a worse
+  one in its place (ruling 659).
 
 ## Download
 `downloadResumable` resumes a `.part` file with `Range`, accepts 206 only with a matching `Content-Range`, restarts on a server that
@@ -102,6 +128,9 @@ WinINet client as well on Windows).
   `stagePackage` has removed its work folder and written nothing to `bad-versions.txt`. **7-INT**: delete the `.mup`, and count it in the app's own state
   for the same back-off (3 in a row for one version; another version or a confirmed one resets it). The launcher never sees these, so its `count` does not
   hold them.
+- `downloadResumable` makes no request when the finished file is already there with the feed's size and SHA-512 (ruling 669); it is staged and
+  checked like a fresh one. The app fetches it anew, once, if it cannot be staged, and deletes the finished files of versions not newer than
+  the installed one when the launcher has confirmed that one (ruling 673).
 - `bad-versions.txt` lists versions that failed their trial, nothing else. Arm a staged update at most once per quiet window: an app that re-arms right
   after a failed build uses its three attempts up in one night.
 - An update can also stay staged after exit 75 without a `last-result.txt`: not armed, not enough free space (twice the new tree), an unreadable

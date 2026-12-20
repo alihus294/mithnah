@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QRegularExpression>
+
+#include <algorithm>
 
 #include "update/arming.h"
 #include "update/feed.h"
@@ -27,7 +30,17 @@ QString versionText(const Version& v) { return QString::fromStdString(versionToS
 bool isBadPackage(const std::string& code) {
     return code != E::kIo && code != E::kCancelled && code != E::kNotNewer && code != E::kBadVersion && code != E::kWrongBase && code != E::kNoTrustedKey &&
            code != E::kOpenFailed && code != E::kTransport && code != E::kHttpStatus && code != E::kUrlRefused && code != E::kBadFeed &&
-           code != E::kNoPackage;
+           code != E::kNoPackage && code != E::kNotConfirmed;
+}
+
+/// Ruling 673: the finished downloads (<version>-full.mup, <version>-delta.mup) of versions that are not newer than `installed`. Any other name stays.
+void removeInstalledPackages(const QString& dir, const Version& installed) {
+    static const QRegularExpression ours(QStringLiteral("\\A([0-9.]+)-(?:full|delta)\\.mup\\z"));
+    for (const QString& name : QDir(dir).entryList(QDir::Files)) {
+        const QRegularExpressionMatch m = ours.match(name);
+        Version v;
+        if (m.hasMatch() && parseVersion(m.captured(1).toStdString(), &v) && compareVersions(v, installed) <= 0) QFile::remove(QDir(dir).filePath(name));
+    }
 }
 
 storage::Verdict anyJson(const QByteArray& b) { return parseLedger(b) ? storage::Verdict::Intact : storage::Verdict::Corrupt; }
@@ -64,6 +77,7 @@ void UpdateController::post(std::function<void()> fn) {
 }
 
 void UpdateController::setPhase(Phase phase, const std::string& error) {
+    status_.failedVersion = ledger_.failedVersion;
     // CR-2 B1: while the version is stopped (arming or staging), every resting state says so: after a restart, after a failed or offline
     // check, with a package still staged. Only work in progress shows itself; "check now" and a confirmed USB package clear the counts.
     if (ledger_.needsAttention() && phase != Phase::Checking && phase != Phase::Downloading) {
@@ -71,12 +85,38 @@ void UpdateController::setPhase(Phase phase, const std::string& error) {
         status_.phase = phase;
         status_.errorCode = kErrUpdateNeedsAttention;
         status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+        status_.wait = waitNow();
         emit changed();
         return;
     }
     status_.phase = phase;
     status_.errorCode = error;
     status_.version = stagedVersion_ ? *stagedVersion_ : QString();
+    status_.wait = waitNow();
+    emit changed();
+}
+
+// D12: the line that takes the button's place once the operator has asked. It must be true: "close the settings, within a minute" only when they are
+// the one thing in the way. The prayer window and the tracker come first, as closing the settings does not end those.
+settings::UpdateStatus::Wait UpdateController::waitNow() const {
+    using Wait = settings::UpdateStatus::Wait;
+    if (status_.phase != Phase::Ready || exiting_) return Wait::None;
+    if (!d_.installsHere || !d_.installsHere() || !d_.quietNow || !d_.activity) return Wait::None;
+    const auto in = d_.quietNow();
+    if (!in) return Wait::None;
+    if (!operatorArm_) {   // R9: nobody has asked yet, and it does not go by itself
+        if (in->clock == update::ClockHold::Unset) return Wait::ClockUnset;
+        if (in->clock == update::ClockHold::LostAtRestart) return Wait::ClockLostAtRestart;
+        return d_.autoEnabled && d_.autoEnabled() ? Wait::None : Wait::AutoOff;   // ruling 716: armIfQuiet never goes by itself then
+    }
+    if (insidePrayerWindow(*in) || d_.activity->trackerOpen()) return Wait::AfterPrayer;
+    return d_.onlySettingsHold && d_.onlySettingsHold() ? Wait::CloseSettings : Wait::None;
+}
+
+void UpdateController::refreshWait() {
+    const settings::UpdateStatus::Wait now = waitNow();
+    if (now == status_.wait) return;
+    status_.wait = now;
     emit changed();
 }
 
@@ -85,6 +125,10 @@ void UpdateController::save() {
     const common::Status s = d_.files->writeDurable(d_.stateFile, renderLedger(ledger_), anyJson);
     if (!s.ok() && d_.logger) d_.logger->warning(QStringLiteral("update"), QStringLiteral("state not saved: %1").arg(QString::fromStdString(s.error().code)));
     lastSaveOk_ = s.ok();
+    if (lastSaveOk_ && !noticeSaved_) {
+        noticeSaved_ = true;
+        emit noticeChanged();
+    }
 }
 
 void UpdateController::readStaged() {
@@ -108,31 +152,44 @@ void UpdateController::logWait(bool byOperator, const QString& reason) {
 void UpdateController::start() {
     if (started__) return;
     started__ = true;
+    bool known = false;
     if (d_.files) {
         const auto r = d_.files->readDurable(d_.stateFile, anyJson);
         if (r.ok()) {
-            if (auto l = parseLedger(r.value().bytes)) ledger_ = *l;
+            if (auto l = parseLedger(r.value().bytes)) {
+                ledger_ = *l;
+                known = true;
+            }
         }
     }
+    const UpdateLedger onDisk = ledger_;
+    noteRunning(ledger_, d_.installed, known);   // before the result: a rollback has the last word
     ResultAction action = ResultAction::None;
-    if (const auto result = update::readApplyResult(d_.updateDir)) {
-        action = applyResult(ledger_, *result);
+    bool trialOver = false;   // the launcher has confirmed this very version
+    const auto result = update::readApplyResult(d_.updateDir);
+    if (result) {
+        action = applyResult(ledger_, *result, d_.installed);
+        trialOver = action == ResultAction::Updated && result->version == versionText(d_.installed);
         if (d_.logger)
             // the launcher's verdict on the last update, for support: warning, the app log keeps warnings and above only
             d_.logger->warning(QStringLiteral("update"), QStringLiteral("last result %1 %2 count=%3 -> %4")
                                                           .arg(result->version, result->reason)
                                                           .arg(result->count)
                                                           .arg(static_cast<int>(action)));
-        save();
-        // only once the decision is on disk: the file is the launcher's only record of it
-        if (lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
     }
+    noticeSaved_ = ledger_.notice == onDisk.notice && ledger_.noticeMinutes == onDisk.noticeMinutes;
+    // a first run writes nothing (the ledger comes with the first update, and names this version then)
+    if (result || (known && !(ledger_ == onDisk))) save();
+    // only once the decision is on disk: the file is the launcher's only record of it
+    if (result && lastSaveOk_) QFile::remove(QDir(d_.updateDir).filePath(QString::fromLatin1(update::kLastResultFile)));
+    noticeCountedMs_ = uptime();
     readStaged();
     const QString kept = QDir(d_.downloadDir).filePath(QLatin1String(kKeptPackage));
     switch (action) {
         case ResultAction::Updated:
-            QFile::remove(kept);
-            setPhase(Phase::UpToDate);
+            if (!stagedVersion_) QFile::remove(kept);   // else it is the copy of the next update, staged before this result was read
+            if (trialOver) removeInstalledPackages(d_.downloadDir, d_.installed);
+            setPhase(stagedVersion_ ? Phase::Ready : Phase::UpToDate);
             break;
         case ResultAction::NeedsAttention: setPhase(Phase::Failed, kErrUpdateNeedsAttention); break;
         case ResultAction::StageAgain:
@@ -143,16 +200,37 @@ void UpdateController::start() {
         default: setPhase(stagedVersion_ ? Phase::Ready : Phase::Idle); break;
     }
     tick_.start();
-    if (!busy_ && d_.autoEnabled && d_.autoEnabled()) check(false);
+    checkIfDue();
 }
 
 void UpdateController::tick() {
     if (exiting_) return;
+    countNotice();
+    dropOutlivedArm();
     armIfQuiet(operatorArm_ ? update::ApplyTrigger::OperatorRequest : update::ApplyTrigger::Scheduled);
     if (exiting_) return;
+    refreshWait();
     restartIfDue();
+    checkIfDue();
+}
+
+// Ruling 731: the one decision to look online without being asked, at the start, every minute and when the switch is turned on. check() notes the
+// time as it begins, so a try that fails (no network) counts for the day like any other.
+void UpdateController::checkIfDue() {
+    if (exiting_ || busy_ || !d_.autoEnabled || !d_.autoEnabled()) return;
+    if (lastCheckMs_ < 0 || uptime() - lastCheckMs_ >= kCheckEveryMs) check(false);
+}
+
+void UpdateController::autoEnabledChanged() {
     if (exiting_) return;
-    if (!busy_ && lastCheckMs_ >= 0 && uptime() - lastCheckMs_ >= kCheckEveryMs && d_.autoEnabled && d_.autoEnabled()) check(false);
+    refreshWait();
+    checkIfDue();   // only this step of tick(): a change in the settings must not arm or restart
+}
+
+void UpdateController::timeChanged() {
+    if (exiting_) return;
+    dropOutlivedArm();
+    refreshWait();
 }
 
 void UpdateController::checkNow() {
@@ -173,16 +251,51 @@ void UpdateController::checkNow() {
 }
 
 void UpdateController::installNow() {
+    // Rulings 703, 750: the press counts for the reason the settings showed. If the clock's hold is another one by now, or has ended, no request is
+    // taken: the line says it now, and the next press is made under it. (For a request made before: requestStands.)
+    using Wait = settings::UpdateStatus::Wait;
+    using Hold = update::ClockHold;
+    dropOutlivedArm();
+    const Hold shown = status_.wait == Wait::ClockUnset ? Hold::Unset : status_.wait == Wait::ClockLostAtRestart ? Hold::LostAtRestart : Hold::None;
+    if (operatorArm_ || clockHold() == shown) takeArm(operatorArm_ ? armToldUnder_ : shown);
+    if (!operatorArm_) {
+        refreshWait();
+        return;
+    }
     operatorRetry(ledger_);
     save();
-    operatorArm_ = true;
     armIfQuiet(update::ApplyTrigger::OperatorRequest);
+    if (!exiting_) refreshWait();
 }
 
-void UpdateController::stageFromUsb(const QString& mupPath) {
+void UpdateController::takeArm(update::ClockHold told) {
+    operatorArm_ = true;
+    armToldUnder_ = told;
+    dropOutlivedArm();   // the clock may have gone while the package was checked, or since the settings showed it
+}
+
+void UpdateController::dropOutlivedArm() {
+    if (!operatorArm_) return;
+    const update::ClockHold now = clockHold();
+    if (requestStands(armToldUnder_, now)) return;
+    operatorArm_ = false;
+    const QString why = now == update::ClockHold::Unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart");
+    if (d_.logger)
+        d_.logger->warning(QStringLiteral("update"),
+                           QStringLiteral("operator request dropped %1: %2, it was made before the screen said so").arg(stagedVersion_.value_or(QString()), why));
+}
+
+void UpdateController::stageFromUsb(const QString& mupPath, const QString& confirmedVersion, update::ClockHold toldUnder) {
+    if (busy_) {
+        UsbStagingEnd end;
+        end.busy = true;
+        end.asked = confirmedVersion;
+        emit usbStagingEnded(end);
+        return;
+    }
+    yesToldUnder_ = toldUnder;
     // the back-off is lifted once the package has passed (a bad one is counted like a bad download)
-    if (busy_) return;
-    stageFile(mupPath, QString(), true);
+    stageFile(mupPath, QString(), true, confirmedVersion);
 }
 
 void UpdateController::check(bool byOperator) {
@@ -239,13 +352,23 @@ void UpdateController::check(bool byOperator) {
         update::DownloadOptions o;
         o.allowLoopbackHttp = d.allowLoopbackHttp;
         o.cancel = cancel;
-        const auto got = update::downloadResumable(*client, target, o);
-        if (!got.ok()) {
-            out.code = got.error().code;
-            out.detail = got.error().message;
-            return finish();
+        Outcome staged;
+        for (bool again = false;; again = true) {
+            const auto got = update::downloadResumable(*client, target, o);
+            if (!got.ok()) {
+                out.code = got.error().code;
+                out.detail = got.error().message;
+                return finish();
+            }
+            staged = stageWorker(target.finalPath, newest);
+            // Ruling 669: a file kept from an earlier download that cannot be staged is fetched anew, once. Not for a delta that does not fit:
+            // the same bytes fit no better, and the full package is asked for instead. Nor when only this PC's disk refused (ruling 688): the
+            // file is the feed's own, and the next check stages it without a download.
+            const bool fileMayBeWrong = staged.kind != Outcome::Kind::Staged && staged.kind != Outcome::Kind::WrongBase && staged.code != E::kCancelled &&
+                                        staged.code != E::kIo;
+            if (again || !fileMayBeWrong || got.value().requests > 0) break;
+            QFile::remove(target.finalPath);
         }
-        Outcome staged = stageWorker(target.finalPath, newest);
         staged.fromFeed = true;
         staged.offered = out.offered;
         staged.package = out.package;
@@ -254,16 +377,26 @@ void UpdateController::check(bool byOperator) {
     });
 }
 
-UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, const QString& version) const {
+UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, const QString& version, const std::optional<QString>& confirmed) const {
     // runs on the worker: verification, extraction and flushing block
     Outcome out;
     out.version = version;
+    out.confirmed = confirmed;
+    std::optional<Version> expected;
+    if (confirmed) {
+        expected = Version{};
+        if (!parseVersion(confirmed->toStdString(), &*expected)) {   // no version, so nothing can be the confirmed one
+            out.kind = Outcome::Kind::NotConfirmed;
+            out.code = E::kNotConfirmed;
+            return out;
+        }
+    }
     update::VerifyContext ctx;
     ctx.trusted = d_.trusted;
     ctx.installed = d_.installed;
     ctx.installedAppDir = d_.appDir;
     ctx.cancel = &cancel_;
-    const auto staged = update::stagePackage(mupPath, ctx, d_.updateDir, d_.ops ? *d_.ops : storage::platformFileOps());
+    const auto staged = update::stagePackage(mupPath, ctx, d_.updateDir, d_.ops ? *d_.ops : storage::platformFileOps(), expected);
     if (staged.ok()) {
         out.kind = Outcome::Kind::Staged;
         out.version = versionText(staged.value().version);
@@ -277,16 +410,19 @@ UpdateController::Outcome UpdateController::stageWorker(const QString& mupPath, 
     }
     out.code = staged.error().code;
     if (out.code == E::kWrongBase) out.kind = Outcome::Kind::WrongBase;
+    else if (out.code == E::kNotConfirmed) out.kind = Outcome::Kind::NotConfirmed;
     else if (isBadPackage(out.code)) out.kind = Outcome::Kind::BadPackage;
     return out;
 }
 
-void UpdateController::stageFile(const QString& mupPath, const QString& version, bool byOperator) {
+void UpdateController::stageFile(const QString& mupPath, const QString& version, bool byOperator, const std::optional<QString>& confirmed) {
     if (busy_) return;
+    phaseBefore_ = status_.phase;
+    codeBefore_ = status_.errorCode;
     setPhase(Phase::Checking);
     const bool own = mupPath.startsWith(d_.downloadDir);
-    run([this, mupPath, version, byOperator, own] {
-        Outcome out = stageWorker(mupPath, version);
+    run([this, mupPath, version, byOperator, own, confirmed] {
+        Outcome out = stageWorker(mupPath, version, confirmed);
         // a package that fails its own manifest is deleted where it is ours (a USB stick is never written to)
         if (out.kind == Outcome::Kind::BadPackage && own) QFile::remove(mupPath);
         post([this, out, byOperator] { onOutcome(out, byOperator); });
@@ -301,7 +437,8 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
         case K::UpToDate: result = QStringLiteral("skipped"); break;
         case K::Staged: result = QStringLiteral("staged"); break;
         case K::WrongBase: result = QStringLiteral("wrong_base"); break;
-        case K::BadPackage: result = QStringLiteral("refused"); break;
+        case K::BadPackage:
+        case K::NotConfirmed: result = QStringLiteral("refused"); break;
         case K::Failed: result = QStringLiteral("failed"); break;
     }
     QString line = QStringLiteral("event=update.check by=%1 installed=%2 offered=%3 result=%4")
@@ -318,13 +455,17 @@ void UpdateController::logCheck(const Outcome& out, bool byOperator) const {
 void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
     busy_ = false;
     logCheck(out, byOperator);
+    bool lookOnline = false;
     using K = Outcome::Kind;
     switch (out.kind) {
         case K::UpToDate:
             readStaged();
             setPhase(stagedVersion_ ? Phase::Ready : Phase::UpToDate);
             break;
-        case K::Staged:
+        case K::Staged: {
+            // Ruling 659: the feed offers the waiting version again at every start and every day, and it is staged again (which repairs a damaged
+            // staging\ before the launcher meets it). That is not a new wait: else a wall switched off every night never reaches 48 hours.
+            const bool again = stagedVersion_ && *stagedVersion_ == out.version;   // what was staged until now, not the ledger's version
             readStaged();
             lastWait_.clear();   // ruling 433: the same version staged again logs its wait again
             if (ledger_.version != out.version) {
@@ -332,14 +473,20 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
                 ledger_.buildsCut = ledger_.discards = ledger_.badDownloads = 0;
                 ledger_.fullOnly = false;
             }
-            ledger_.stagedAtMs = d_.osClock ? d_.osClock->nowUtc().ms : -1;
+            const std::optional<common::UtcMs> stamp = d_.graceNow ? d_.graceNow() : std::nullopt;   // ruling 626; nothing in Doubt and Unset
+            if (!again) ledger_.stagedAtMs = stamp ? stamp->ms : -1;
+            else if (stamp && !stampCanBeTrue(*stamp)) ledger_.stagedAtMs = stamp->ms;
             if (byOperator) {
                 operatorRetry(ledger_);
-                operatorArm_ = true;
+                // While the clock is held only an explicit yes is a request: «نعم» to the stick, or the install button. "Check now" prepares the
+                // update and no more: under an unset clock no prayer holds it back, and a restart may lose the time shown (R9, ruling 567).
+                if (out.confirmed) takeArm(yesToldUnder_);
+                else if (clockHold() == update::ClockHold::None) takeArm(update::ClockHold::None);
             }
             save();
             setPhase(Phase::Ready);
             break;
+        }
         case K::WrongBase:
             ledger_.version = out.version.isEmpty() ? ledger_.version : out.version;
             ledger_.fullOnly = true;
@@ -347,7 +494,7 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             setPhase(Phase::Failed, out.code);
             if (!wrongBaseRetried_) {
                 wrongBaseRetried_ = true;
-                check(byOperator);
+                lookOnline = true;
             }
             break;
         case K::BadPackage: {
@@ -357,12 +504,26 @@ void UpdateController::onOutcome(const Outcome& out, bool byOperator) {
             setPhase(Phase::Failed, stop ? std::string(kErrUpdateNeedsAttention) : out.code);
             break;
         }
+        case K::NotConfirmed:   // ruling 617: nothing changes, neither the ledger nor the operator's request
+            readStaged();
+            if (stagedVersion_) setPhase(Phase::Ready);
+            else if (phaseBefore_ == Phase::Ready) setPhase(Phase::Idle);   // the prepared update went meanwhile
+            else setPhase(phaseBefore_, codeBefore_);
+            break;
         case K::Failed:
             readStaged();
             if (stagedVersion_ && out.code != kErrUpdateNeedsAttention) setPhase(Phase::Ready);
             else setPhase(Phase::Failed, out.code);
             break;
     }
+    if (out.confirmed) {
+        UsbStagingEnd end;
+        end.code = out.code;
+        end.asked = *out.confirmed;
+        if (out.kind == K::Staged) end.prepared = out.version;
+        emit usbStagingEnded(end);
+    }
+    if (lookOnline) check(byOperator);
 }
 
 update::VerifyContext UpdateController::verifyContext() const {
@@ -387,6 +548,15 @@ std::optional<std::int64_t> UpdateController::tonight() const {
     const auto in = d_.quietNow();
     if (!in) return std::nullopt;
     return nightOf(in->localNow.date.y, in->localNow.date.m, in->localNow.date.d, in->localNow.hour);
+}
+
+update::ClockHold UpdateController::clockHold() const {
+    const auto in = d_.quietNow ? d_.quietNow() : std::nullopt;
+    return in ? in->clock : update::ClockHold::None;
+}
+
+bool UpdateController::stampCanBeTrue(common::UtcMs now) const {
+    return ledger_.stagedAtMs >= 0 && ledger_.stagedAtMs >= d_.buildTime.ms && ledger_.stagedAtMs <= now.ms;
 }
 
 void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
@@ -419,7 +589,10 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
         return;
     }
     in->trigger = trigger;
-    if (ledger_.stagedAtMs >= 0) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
+    // Ruling 626: a stamp after now or before this build cannot be true (1.0.2 and older wrote Windows' own clock): unknown, so no grace.
+    // Rulings 642, 655: nor while the present time is in Doubt or Unset (a lost correction puts `now` on another clock than the stamp).
+    const bool counts = d_.graceNow && d_.graceNow().has_value();
+    if (counts && stampCanBeTrue(in->now)) in->stagedAt = common::UtcMs{ledger_.stagedAtMs};
     const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
     if (q.verdict != update::QuietVerdict::ApplyNow) {
         logWait(byOperator, QString::fromStdString(q.reason));   // ruling 231c
@@ -442,6 +615,20 @@ void UpdateController::armIfQuiet(update::ApplyTrigger trigger) {
     d_.exit(kExitUpdate);
 }
 
+// Running time, not the PC's clock, which may be wrong or be set while the notice shows.
+void UpdateController::countNotice() {
+    const std::int64_t ran = uptime() - noticeCountedMs_;
+    if (notice() == UpdateNotice::None) {
+        noticeCountedMs_ = uptime();   // a notice that was not shown has not run
+        return;
+    }
+    if (ran < std::min(kNoticeSaveMs, ledger_.noticeMinutes * std::int64_t(60000))) return;
+    const bool ended = noticeRan(ledger_, static_cast<int>(ran / 60000));
+    noticeCountedMs_ += ran / 60000 * 60000;
+    save();
+    if (ended) emit noticeChanged();
+}
+
 void UpdateController::restartIfDue() {
     if (exiting_ || uptime() < kWeeklyRestartMs) return;
     if (!d_.mayExit || !d_.mayExit() || !d_.quietNow || !d_.activity) return;
@@ -451,7 +638,14 @@ void UpdateController::restartIfDue() {
     if (night == ledger_.lastArmNight) return;
     in->trigger = update::ApplyTrigger::Scheduled;
     in->stagedAt.reset();   // no 48 h grace: only the 02:00-03:30 window
-    if (update::decideQuiet(*in, *d_.activity).verdict != update::QuietVerdict::ApplyNow) return;
+    const update::QuietDecision q = update::decideQuiet(*in, *d_.activity);
+    if (in->clock != restartHold_) {   // one line each time it changes; the other waits of the weekly restart are not logged
+        restartHold_ = in->clock;
+        const bool unset = in->clock == update::ClockHold::Unset;
+        if (in->clock != update::ClockHold::None && d_.logger)
+            d_.logger->warning(QStringLiteral("update"), QStringLiteral("weekly restart waiting: %1").arg(unset ? QStringLiteral("clock_unset") : QStringLiteral("clock_lost_at_restart")));
+    }
+    if (q.verdict != update::QuietVerdict::ApplyNow) return;
     ledger_.lastArmNight = night;
     save();
     if (!lastSaveOk_) return;

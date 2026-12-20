@@ -94,6 +94,10 @@ private:
     void ensureFocusVisible(const Layout& l, const QVector<Row>& rows);
     void ensureFocus(const QVector<Row>& rows);
     void moveFocus(int delta);
+    /// The index of the row that has the focus; -1: none. While the update's button that had it is away (a check is running, the line about
+    /// what the update waits for stands in its place, or the other button came) the update's line keeps the place: the list does not jump to its
+    /// top, Enter does nothing there, and the arrow down reaches the button that is there now.
+    int focusPlace(const QVector<Row>& rows) const;
     void applyGate(const GateStatus& s);
     void report(const common::Status& status, const QString& okMessage = QString());
     void present(const common::Error& error);

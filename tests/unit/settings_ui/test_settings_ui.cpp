@@ -12,6 +12,7 @@
 #include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextLayout>
 
 #include "config/diff.h"
 #include "legacy_import/city_index.h"
@@ -33,6 +34,7 @@
 #include "settings/restore_marker.h"
 #include "settings/time_confirm.h"
 #include "settings_fixture.h"
+#include "text/arabic_digits.h"
 #include "text/text_layout.h"
 #include "visual_order.h"
 
@@ -1054,11 +1056,216 @@ private slots:
         QVERIFY(rowOf(QStringLiteral("update.status")));
         fake.st.version = QStringLiteral("9.9.9");
         fake.set(UpdateStatus::Phase::Ready);
-        QVERIFY(rowOf(QStringLiteral("update.action")));
-        s->activateRow(QStringLiteral("update.action"));
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        s->activateRow(QStringLiteral("update.install"));
         QCOMPARE(fake.installs, 1);
+        // D12: asked for, what it waits for stands where the button was, and goes with the wait. Before: the button stays and nothing is said.
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::CloseSettings, UpdateStatus::Wait::AfterPrayer}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            QVERIFY(!rowOf(QStringLiteral("update.install")));
+            // ruling 757: the line says when, so the heading does not. On b9141d2: "ready, and installs at a quiet time" above another answer.
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, QStringLiteral("التحديث %1 جاهز").arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, str(wait == UpdateStatus::Wait::AfterPrayer ? Str::UpdWaitPrayer : Str::UpdWaitSettings));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2: no full stop
+        }
+        // R9, ruling 716: the clock, or the switch above, keeps it from going by itself: both lines say so, above a button that still
+        // works. Before: "installs in a quiet moment".
+        const QString autoOff = QStringLiteral("«%1» %2. اضغط الزر أدناه لتثبيته.").arg(str(Str::UpdAuto), str(Str::Off));
+        for (const UpdateStatus::Wait wait : {UpdateStatus::Wait::ClockUnset, UpdateStatus::Wait::ClockLostAtRestart, UpdateStatus::Wait::AutoOff}) {
+            fake.st.wait = wait;
+            fake.set(UpdateStatus::Phase::Ready);
+            const Row* status = rowOf(QStringLiteral("update.status"));   // findRow keeps one row: read each before the next
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdReadyHeld).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            const Row* line = rowOf(QStringLiteral("update.wait"));
+            QVERIFY(line);
+            QCOMPARE(line->hint, wait == UpdateStatus::Wait::AutoOff ? autoOff : str(wait == UpdateStatus::Wait::ClockUnset ? Str::UpdHeldUnset : Str::UpdHeldLost));
+            QVERIFY2(line->hint.endsWith(QLatin1Char('.')), qPrintable(line->hint));   // ruling 758; on b9141d2 only the switch's line has it
+            const Row* button = rowOf(QStringLiteral("update.install"));
+            QVERIFY(button && button->enabled);
+            QCOMPARE(button->label, str(Str::UpdInstallNow));
+        }
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        QVERIFY(rowOf(QStringLiteral("update.install")));
+        QVERIFY(!rowOf(QStringLiteral("update.wait")));
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdReady).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));   // guard: nothing below says when
+        // D8: while a version that failed here is the last word, neither "up to date" nor "not checked yet". Before: those two.
+        fake.st.failedVersion = QStringLiteral("9.9.9");
+        for (const UpdateStatus::Phase phase : {UpdateStatus::Phase::Idle, UpdateStatus::Phase::UpToDate}) {
+            fake.set(phase);
+            const Row* status = rowOf(QStringLiteral("update.status"));
+            QVERIFY(status);
+            QCOMPARE(status->hint, str(Str::UpdFailedHere).arg(text::ltrIsolate(QStringLiteral("9.9.9"))));
+            QVERIFY(rowOf(QStringLiteral("update.action")));
+        }
+        fake.st.failedVersion.clear();
+        fake.set(UpdateStatus::Phase::UpToDate);
+        QCOMPARE(rowOf(QStringLiteral("update.status"))->hint, str(Str::UpdUpToDate));
         fake.set(UpdateStatus::Phase::Disabled);
         QVERIFY(!rowOf(QStringLiteral("update.action")));
+        QVERIFY(!rowOf(QStringLiteral("update.install")));
+    }
+
+    /// "Install now" takes its own button away, and so does a check: the focus keeps that place, so the line that says what the update waits for stays
+    /// on the screen, an Enter pressed again does nothing, and the arrows go on from there. When the button is back it has the focus.
+    /// On 97e348e: the focus and the list jump to the first row of the tab.
+    void theFocusStaysWhereTheInstallButtonWas() {
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Ready);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        const QString button = QStringLiteral("update.install"), line = QStringLiteral("update.wait");
+        s->focusRow(button);
+        s->grab();   // the list scrolls to the focus as it is painted
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+        fake.st.wait = UpdateStatus::Wait::CloseSettings;
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QVERIFY(s->scrollOffset() > 0);
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        QVERIFY(f.cfg().config().updateAuto);
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);   // ruling 699: the control before it is the switch of the automatic update
+        QCOMPARE(fake.installs, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);   // nothing to press after it
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(line)));
+        fake.set(UpdateStatus::Phase::Checking);   // the same place while a check runs
+        s->grab();
+        QVERIFY(s->rowsViewport().contains(s->rowRect(QStringLiteral("update.status"))));
+        f.key(Qt::Key_Up);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.auto"));   // the control before it
+        fake.st.wait = UpdateStatus::Wait::None;
+        fake.set(UpdateStatus::Phase::Ready);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), button);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        QCOMPARE(s->focusedRowId(), button);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 2);
+    }
+    /// "Check now" finds an update, and "install now" comes: an Enter pressed again, or held, was not meant for that one. Under an unset clock it
+    /// would install at once, at any hour of the real day. The arrow down and Enter do.
+    /// On b7ee9a6: the second Enter installs.
+    void anEnterForCheckNowNeverInstalls_data() {
+        QTest::addColumn<int>("wait");
+        QTest::newRow("an unset clock") << int(UpdateStatus::Wait::ClockUnset);
+        QTest::newRow("a time that a restart loses") << int(UpdateStatus::Wait::ClockLostAtRestart);
+        QTest::newRow("a good clock") << int(UpdateStatus::Wait::None);
+    }
+    void anEnterForCheckNowNeverInstalls() {
+        QFETCH(int, wait);
+        SettingsFixture f;
+        f.startSettings();
+        FakeUpdate fake;
+        f.hub->setUpdateBackend(&fake);
+        fake.st.version = QStringLiteral("9.9.9");
+        fake.set(UpdateStatus::Phase::Idle);
+        SettingsOverlay* s = f.openSettings();
+        s->setTab(Tab::Advanced);
+        s->focusRow(QStringLiteral("update.action"));
+        s->grab();
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.checks, 1);
+        fake.set(UpdateStatus::Phase::Checking);
+        s->grab();
+        f.key(Qt::Key_Return);
+        fake.st.wait = UpdateStatus::Wait(wait);
+        fake.set(UpdateStatus::Phase::Ready);
+        s->grab();
+        const QRect button = s->rowRect(QStringLiteral("update.install"));
+        QVERIFY(!button.isEmpty() && s->rowsViewport().contains(button));   // seen, though not focused
+        for (int i = 0; i < 2; ++i) f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 0);
+        QCOMPARE(fake.checks, 1);
+        QVERIFY(f.cfg().config().updateAuto);
+        f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("update.install"));
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.installs, 1);
+    }
+    /// Each of the five lines about a waiting update is read whole, with the status above it and the button where there is one, at every text size
+    /// the settings offer and at the three sizes of the order. On 97e348e: the two lines without a button are red (the list jumps to its top).
+    void theUpdateLinesFitAtEveryTextSize() {
+        for (const QString& textSize : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            SettingsFixture f;
+            f.startSettings();
+            FakeUpdate fake;
+            f.hub->setUpdateBackend(&fake);
+            QVERIFY(f.cfg().update([&](config::Config& c) { c.textSize = textSize; }).ok());
+            fake.st.version = QStringLiteral("10.20.30");
+            for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                f.win().resize(size);
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s);
+                QCoreApplication::processEvents();
+                QCOMPARE(s->size(), size);
+                s->setTab(Tab::Advanced);
+                using W = UpdateStatus::Wait;
+                for (const W wait : {W::CloseSettings, W::AfterPrayer, W::ClockUnset, W::ClockLostAtRestart, W::AutoOff}) {
+                    s->focusRow(QStringLiteral("update.install"));
+                    fake.st.wait = W::None;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    fake.st.wait = wait;
+                    fake.set(UpdateStatus::Phase::Ready);
+                    s->grab();
+                    const QString what = QStringLiteral("%1 %2 wait %3").arg(textSize).arg(size.width()).arg(int(wait));
+                    for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.wait")}) {
+                        const QRect r = s->rowRect(id);
+                        QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(what + QLatin1Char(' ') + id));
+                    }
+                    const QRect button = s->rowRect(QStringLiteral("update.install"));
+                    QCOMPARE(button.isEmpty(), wait == W::CloseSettings || wait == W::AfterPrayer);
+                    if (!button.isEmpty()) QVERIFY2(s->rowsViewport().contains(button), qPrintable(what));
+                }
+                // ruling 712: the longest line, about a version that failed here, takes the lines it needs (the row is as high as its text)
+                fake.st.wait = W::None;
+                fake.st.failedVersion = QStringLiteral("10.20.30");
+                s->focusRow(QStringLiteral("update.action"));
+                fake.set(UpdateStatus::Phase::UpToDate);
+                s->grab();
+                for (const QString& id : {QStringLiteral("update.status"), QStringLiteral("update.action")}) {
+                    const QRect r = s->rowRect(id);
+                    QVERIFY2(!r.isEmpty() && s->rowsViewport().contains(r), qPrintable(QStringLiteral("%1 %2 failed %3").arg(textSize).arg(size.width()).arg(id)));
+                }
+                fake.st.failedVersion.clear();
+                f.ov().closeTop();
+                QTRY_COMPARE(f.ov().count(), 0);
+            }
+        }
+    }
+
+    /// Ruling 712: in the right-to-left line the version is read from left to right, digits and dots in their order. A guard.
+    void theFailedVersionKeepsItsOrder() {
+        const QString version = QStringLiteral("10.20.34");
+        const QString line = str(Str::UpdFailedHere).arg(text::ltrIsolate(version));
+        const int at = line.indexOf(version);
+        QVERIFY(at > 0);
+        QTextLayout layout(line, text::makeFont(text::uiStyle(40)));
+        QTextOption option;
+        option.setTextDirection(Qt::RightToLeft);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine drawn = layout.createLine();
+        drawn.setLineWidth(4000);
+        layout.endLayout();
+        QCOMPARE(drawn.textLength(), line.size());   // all on one line
+        for (int i = 1; i < version.size(); ++i) QVERIFY2(drawn.cursorToX(at + i) > drawn.cursorToX(at + i - 1), qPrintable(QString::number(i)));
     }
 
     // ---- time confirmation ---------------------------------------------------------------------------------------------------------------

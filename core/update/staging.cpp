@@ -75,7 +75,8 @@ common::Result<void> clearStaging(const QString& updateDir) {
     return {};
 }
 
-common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir, storage::FileOps& files) {
+common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyContext& ctx, const QString& updateDir, storage::FileOps& files,
+                                          const std::optional<Version>& expected) {
     if (!QDir().mkpath(updateDir)) return io("cannot create update directory");
     const QDir dir(updateDir);
     const QString tmp = dir.filePath(QLatin1String(kStagingTmpDir));
@@ -93,6 +94,10 @@ common::Result<StagedUpdate> stagePackage(const QString& mupPath, const VerifyCo
         return verified.error();
     }
     const Manifest& m = verified.value().manifest;
+    if (expected && compareVersions(m.version, *expected) != 0) {
+        removeDir(tmp);
+        return common::Error{errors::kNotConfirmed, "package is " + versionToString(m.version) + ", confirmed was " + versionToString(*expected)};
+    }
     // Everything is on the disk before staging\ exists under its name (ruling 99). Otherwise a power cut soon afterwards can leave a staging\ that
     // looks complete and holds zeros.
     common::Status durable = writeDescriptor(tmp + QLatin1Char('/') + QLatin1String(kStagingDescriptor), renderStagingDescriptor(m), files);

@@ -7,6 +7,7 @@
 // Commit 3 adds its parts here: window().quitNow(75 / 76) for update and restart.
 #pragma once
 
+#include <QByteArrayList>
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -16,6 +17,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "integration/config_guard.h"
 #include "integration/health_monitor.h"
@@ -27,9 +30,14 @@
 #include "integration/usb_watch.h"
 #include "library/today_dua.h"
 #include "shell/app_runtime.h"
+#include "update/usb_verdict.h"
 #include "wall/wall_controller.h"
 
 namespace mithnah::integration {
+
+/// UX-D7: the toast of an update.* code a USB package was refused with (the catalogue's words; "not newer" is no fault and has no support
+/// number).
+shell::ToastSpec updateRefusalToast(const std::string& code, const QString& supportContact);
 
 struct IntegrationOptions {
     QString contentDir;                             ///< empty: wall::resolveContentDir() (next to the exe, wherever it runs from)
@@ -53,6 +61,8 @@ struct IntegrationOptions {
     std::function<QStringList()> usbRoots;
     int usbPollMs = 3000;
     /// The USB questions are answered "yes" without a person (acceptance build only, acceptance_switches.h; never set in the shipped exe).
+    /// The question is not shown, so its text is never read: an update's «نعم» counts as given under a usable clock, and while the clock is unset that
+    /// request is dropped (ruling 700). An acceptance step there presses "install now" instead.
     bool answerUsbQuestionsYes = false;
     /// The update path (update_controller.h). Empty fields: the real ones (the install folder above applicationDirPath(), the compiled-in
     /// feed and keys, WinINet on Windows, the PC clock, GetTickCount64, a worker thread).
@@ -67,6 +77,7 @@ struct IntegrationOptions {
         std::function<std::int64_t()> uptimeMs;
         std::function<std::int64_t()> monotonicMs;
         std::function<void(std::function<void()>)> runAsync;
+        storage::FileOps* ops = nullptr;     ///< what a package is staged through; null: the platform's
     } update;
 };
 
@@ -104,8 +115,23 @@ private:
     void firewallRuleMade(QPointer<pairing::PairingHub> hub);
     void runDetached(std::function<bool()> work, std::function<void(bool)> done);
     void watchUsb();
+    /// What one look at the drives found (made on the worker, read on the UI thread).
+    struct UsbFindings {
+        bool marker = false;
+        QString package, version;                  ///< the package to offer, empty: none
+        std::vector<update::UsbRefusal> refused;   ///< `announced` is filled on the UI thread
+        bool capped = false;                       ///< a drive held more packages than are looked at
+    };
     void onUsb(const QStringList& roots, bool marker);
-    void askAboutUsb(bool marker, const QString& package, const QString& version);
+    void askAboutUsb(UsbFindings found);
+    void sayUsbRefusal();
+    void showUpdateRefusal(const std::string& code);
+    QByteArrayList usbMarks() const;
+    void rememberUsbMarks(const QByteArrayList& marks);
+    struct UsbPackage { QString path, version; update::ClockHold toldUnder = update::ClockHold::None; };   ///< toldUnder: what the question said
+    void stageUsb(const UsbPackage& package);
+    void onUpdateChanged();
+    void onUsbStagingEnded(const UsbStagingEnd& end);
     void resetPinFromUsb();
     void askNext();
     void writePairingCode();
@@ -124,10 +150,16 @@ private:
     std::unique_ptr<update::ActivityView> activity_;
     std::unique_ptr<UsbWatch> usb_;
     /// `body` is read when the question comes on the screen (ruling 231b: the update text depends on the prayer window at that moment).
-    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; };
+    /// `opensOnNo` is read right after it, so the text and the focus are of one reading of the clock (ruling 763); none: it opens on «نعم».
+    struct Question { QString title; std::function<QString()> body; std::function<void()> yes; std::function<bool()> opensOnNo; };
     QList<Question> questions_;    ///< USB questions waiting for the one on screen
     bool asking_ = false;
-    bool usbStaging_ = false;      ///< a USB package is being staged: say so when it is ready
+    std::optional<UsbPackage> usbStaging_;   ///< the last package handed to the controller: kept in usbWaiting_ when the answer is "busy"
+    std::optional<UsbPackage> usbWaiting_;   ///< confirmed while the update path was busy with something else: staged after it
+    QStringList usbPutIn_;                   ///< the roots that arrived while the app was running (the others were in at the start)
+    struct UsbRefusalToSay { std::string code; QByteArrayList marks; bool atStart = false; QString root; };
+    std::optional<UsbRefusalToSay> usbRefusal_;   ///< waits until no question and no toast that must be read is in its way; dropped when its drive goes
+    QString usbRefusalToast_;                     ///< key of the last refusal shown: a good package takes it away
     // children of the window or of the runtime; gone with them, hence QPointer
     QPointer<LegacyMigration> legacy_;
     QPointer<ConfigGuard> guard_;

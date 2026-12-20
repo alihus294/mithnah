@@ -509,6 +509,7 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         {"update.hash_mismatch", 9114},
         {"update.io", 9115},
         {"update.cancelled", 9116},
+        {"update.not_confirmed", 9117},
         {"update.bad_feed", 9121},
         {"update.no_package", 9122},
         {"update.url_refused", 9123},
@@ -567,6 +568,11 @@ auto f(const std::string& s) { return Error{"dyn." + s, "x"}; }
         // not a rule the code uses; the property also covers entries whose hint words it differently)
         for (const errors::Entry& e : errors::allEntries())
             if (e.hint.contains(QStringLiteral("لا تحتاج إلى فعل شيء"))) QVERIFY2(e.needsNoAction, e.code.c_str());
+        // ruling 779: "nothing to do" and "call" do not stand in one message. On 7b0c751: update.bad_version says «أو اتصل بالدعم».
+        for (const errors::Entry& e : errors::allEntries()) {
+            if (!e.needsNoAction) continue;
+            for (const QString& call : {QStringLiteral("الدعم"), QStringLiteral("اتصل"), QStringLiteral("تواصل")}) QVERIFY2(!e.hint.contains(call), e.code.c_str());
+        }
         QVERIFY(!errors::describe("security.pin_wrong").needsNoAction);
         QVERIFY(!errors::describe("security.pin_locked").needsNoAction);
     }
