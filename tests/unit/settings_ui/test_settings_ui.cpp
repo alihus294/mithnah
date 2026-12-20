@@ -2562,6 +2562,23 @@ private slots:
         QVERIFY(!rowNamed(s->currentRows(), "time.confirm"));
     }
 
+    // Under Unset the wall shows no prayer times, so the tab does not say that they may be wrong: it says when they come back, in the wall's own sentence (ruling 787).
+    void anUnsetTimeSaysWhenThePrayerTimesComeBackAndNeverThatTheyMayBeWrong() {
+        SettingsFixture f;
+        f.startSettings();
+        FakePort port;
+        port.reading = readingOf(wallAt(12, 0), time::kTimeWarningBeforeBuild, time::TimeQuestion::BeforeBuild, wallAt(15, 0));
+        SettingsOverlay* s = f.openSettings();
+        s->model()->setTimePort(&port);
+        s->setTab(Tab::Time);
+        const QVector<Row> rows = s->currentRows();
+        const Row* warn = rowNamed(rows, "time.warn");
+        QVERIFY(warn);
+        QCOMPARE(warn->hint, str(Str::TimeWarnOld));
+        QVERIFY2(warn->hint.contains(wall::strings::clockUnsetSentence()), qPrintable(warn->hint));
+        for (const Row& r : rows) QVERIFY2(!r.label.contains(QStringLiteral("قد تكون خاطئة")) && !r.hint.contains(QStringLiteral("قد تكون خاطئة")), qPrintable(r.id));
+    }
+
     void aDateBeforeTheBuildOffersNoYesAndCoreRefusesIt() {
         SettingsFixture f;
         f.startSettings();
