@@ -1,4 +1,4 @@
-# Rulings 316–774 (after 1.0.0's first release run; phase 8)
+# Rulings 316–778 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1770,6 +1770,19 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
      - **One thing seen and accepted for 1.0.3:** on the Unset wall the arch's two thin vertical lines run through the sentence under the dashes. It is readable at the three sizes. It goes to the 1.0.4 layout item (M-G2) with the message's place (ruling 708): text does not stand on a drawn line.
 773. **The place card under an unset clock: left for 1.0.3, centred in 1.0.4.** Correct and readable, rare, and the question and its two answers are where they always are. Listed with the layout item.
 774. **Speed: as the coordinator intends.** The cold gate's figure on a noisy runner is not a measurement (ruling 580). The pictures are committed, `rebuild` is merged into the branch once `l103-g` is in, and the verdict is taken from that run, as ruling 719 asks of every branch after `l103-g`.
+
+### 2026-12-20 — A spelling, a tap that ends a selection, lane U's remaining pictures
+
+775. **The glossary's spelling: «يتغير الرمز والصورة كل دقيقتين».** The lint is the one source for spelling, R-SHD names «يتغيّر» a loser, and my wording in ruling 769 was against it; the reading is not in doubt. The rule for every sentence a ruling gives: it is subject to the lint as the glossary has it, and where the two differ the glossary wins without a new ruling, with one line in the commit saying so. Ruling 734's «تغيّرت» is another form, which R-SHD's list does not name: it stays as built unless the lint hits it, and the past form goes on 1.0.4's terms list so that the two forms of one verb are decided in one place.
+776. **Keep.** A tap that ends a text selection made inside the message does not hide it; any plain tap still does. Somebody who drags over the name to copy it has not asked for the message to go. A test in both engines selects the name and finds the message still there, then taps and finds it gone.
+     - **Noted, no ruling:** the answers painting over the tails of «م» and «ص» is ruling 749's case, at the normal size as well. Redoing the row with the ink's own box and not a taller row is the right second attempt; the pictures come once, after it and after `l103-c`.
+777. **The eleven pictures of run 50573276722 (c13efed): approved.** Looked at on the three sheets, not in the files one by one.
+     - **`settings-update-clock-unset` (3) and `settings-update-clock-lost-1280x720`:** the heading «التحديث 1.0.4 جاهز، لكنه لا يُثبَّت وحده», the reason with its full stop, the button directly under it; the longer reason fits on one line at 1280x720. Nothing cut.
+     - **`settings-update-waiting` (3):** the heading is «التحديث 1.0.4 جاهز» alone and the line below says when, as ruling 757 asked.
+     - **`usb-prompt-clock-hold` (4):** the bright border is on «لا» (ruling 759); under «نعم» «السهم الأيمن ثم زر الإدخال (Enter)», under «لا» «زر الخروج (Esc)» (ruling 763); the long caption fits on one line at every size, x-large included.
+     - **Point 1, the x-large card taking the whole height: accepted.** Everything is shown, both answers and both captions are in view, nothing is cut. It is the last line this card has room for: the fit test holds it there, and one more line of text in this question at x-large comes back to me.
+     - **`usb-message-untrusted` (3): not now,** after `l103-c` has merged.
+778. **Point 3, the footer «اضغطوا F1 لعرض الأزرار المتاحة في هذه الشاشة»: 1.0.4, in the terms work, not a 1.0.3 branch.** It is one of the plural lines the app still has from before the owner answered G45, and turning the shipped strings is 1.0.4's item (ruling 461), done once across the app with every picture regenerated once. Ruling 754 took the help's lines early because that scene's pictures were being replaced anyway; no 1.0.3 branch replaces every settings picture, and doing it for this one line would reopen pictures already approved. It goes on that item's list by file and line.
 
 ---
 
