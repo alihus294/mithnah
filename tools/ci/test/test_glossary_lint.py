@@ -223,6 +223,12 @@ class Synthetic(unittest.TestCase):
         self.assertIn("| T01 | 1 | 0 |", md)
         self.assertIn("core/a.cpp:1: T01: retired", md)
 
+    def test_the_words_on_the_splash_are_read(self):
+        write(self.root, "launcher/splash/words.json", '{"wait": ["هاتف"]}\n')
+        hits = [h for r, h, _ in self.scan() if h]
+        self.assertEqual(hits, [[("launcher/splash/words.json", 1, "هاتف")]])
+        self.assertIn("launcher/splash/words.json", g.scope_files(os.path.join(HERE, "..", "..", "..")))
+
     def test_a_hit_after_a_spliced_literal_is_on_the_right_line(self):
         # the backslash-newline continues the literal on the next line; the hit below it is on line 4
         write(self.root, "app/x/strings_ar.cpp",

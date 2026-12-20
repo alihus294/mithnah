@@ -32,7 +32,7 @@ int Supervisor::run() {
     bool applyAsked = false;
     bool applyWasFruitless = false;
     for (;;) {
-        ui_.showSplash();
+        ui_.showSplash(failures);
         host_.releaseTree();
         const std::int64_t prepareStart = host_.nowMs();
         AppTree tree = AppTree::Current;
@@ -83,14 +83,17 @@ int Supervisor::run() {
                 continue;
             }
             if (config_.noRestart) return 3;
-            if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
+            const std::int64_t delay = backoffFor(failures++);
+            ui_.showSplash(failures);
+            if (!host_.sleepUntil(host_.nowMs() + delay)) return 0;
             continue;
         }
         log(eventLine(event::AppStarted) + " trial=" + std::string(trial ? "1" : "0"));
         const RunResult r = watch(trial);
         // The app is gone and will be started again: the splash is back before anything else, or a wait below would show the desktop behind the
-        // app for up to 300 s (ruling 829). Not after the operator's quit or a stop request: then the launcher ends too.
-        if (r.end != RunEnd::Quit && r.end != RunEnd::Stop && !config_.noRestart) ui_.showSplash();
+        // app for up to 300 s (ruling 829). Not after the operator's quit or a stop request: then the launcher ends too. Whether this end counts as a
+        // failure is decided below, so the words wait for the next call.
+        if (r.end != RunEnd::Quit && r.end != RunEnd::Stop && !config_.noRestart) ui_.showSplash(0);
         switch (r.end) {
         case RunEnd::Quit:
             log(eventLine(event::AppQuit));
@@ -107,7 +110,9 @@ int Supervisor::run() {
                 // The update is blocked, or it was not applied the last time either (not armed, refused), and the app may ask for it
                 // again as soon as it runs: space the restarts out like crashes.
                 if (r.ranMs >= config_.stableMs) failures = 0;
-                if (!host_.sleepUntil(host_.nowMs() + backoffFor(failures++))) return 0;
+                const std::int64_t delay = backoffFor(failures++);
+                ui_.showSplash(failures);
+                if (!host_.sleepUntil(host_.nowMs() + delay)) return 0;
                 continue;
             }
             failures = 0;
@@ -128,6 +133,7 @@ int Supervisor::run() {
         if (r.ranMs >= config_.stableMs) failures = 0;
         const std::int64_t delay = backoffFor(failures++);
         log(eventLine(event::Backoff) + " ms=" + std::to_string(delay) + " failures=" + std::to_string(failures));
+        ui_.showSplash(failures);
         if (!host_.sleepUntil(host_.nowMs() + delay)) return 0;
     }
 }

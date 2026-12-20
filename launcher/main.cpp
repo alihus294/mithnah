@@ -10,6 +10,7 @@
 
 #include "launcher/client/events.h"
 #include "launcher/core/data_dir.h"
+#include "launcher/core/splash_words.h"
 #include "launcher/core/supervisor.h"
 #include "launcher/core/update_applier.h"
 #include "launcher/win/splash.h"
@@ -179,13 +180,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     class SplashUi : public Ui {
     public:
-        explicit SplashUi(Splash& s) : s_(s) {}
-        void showSplash() override { s_.show(); }
-        void hideSplash() override { s_.hide(); }
+        SplashUi(Splash& s, Host& host) : s_(s), host_(host) {}
+        void showSplash(int failures) override {
+            s_.setText(words_.next(failures, host_.nowMs()));
+            s_.show();
+        }
+        void hideSplash() override {
+            s_.hide();
+            words_.appIsOnTheWall();
+        }
 
     private:
         Splash& s_;
-    } ui(splash);
+        Host& host_;
+        SplashWords words_;
+    } ui(splash, host);
 
     SupervisorConfig config;
     config.noRestart = opt.noRestart;
