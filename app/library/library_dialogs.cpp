@@ -6,9 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
-#include "errors/catalogue.h"
 #include "library/strings_ar.h"
+#include "shell/error_presenter.h"
 #include "shell/paint_util.h"
 #include "text/text_style.h"
 
@@ -197,13 +198,23 @@ bool CustomEditorOverlay::hasUnsavedText() const {
 QString CustomEditorOverlay::statusLine() const {
     if (!error_.isEmpty()) return error_;
     const int n = body_->toPlainText().size();
-    if (n > content::kBodyMax) return errors::describe(content::kErrBodyTooLong).title + QStringLiteral(" — ") + strings::bodyCounter(n, content::kBodyMax);
+    // UX-D1: the title with the counter, then the hint («اختصر النص ...»); the person mends it here, so no support lines
+    if (n > content::kBodyMax)
+        return shell::ErrorPresenter::panelText(content::kErrBodyTooLong, shell::ErrorPresenter::Help::OnTheSpot, QString(), strings::bodyCounter(n, content::kBodyMax));
     return strings::bodyCounter(n, content::kBodyMax);
+}
+
+bool CustomEditorOverlay::statusHasHint() const { return statusLine().contains(QLatin1Char('\n')); }
+
+void CustomEditorOverlay::setSupportContact(const QString& supportContact) {
+    supportContact_ = supportContact;
+    if (!error_.isEmpty()) update();
 }
 
 void CustomEditorOverlay::refresh() {
     error_.clear();
     saveBtn_->setEnabled(canSave());
+    if (!size().isEmpty()) relayout();   // the status line may have grown or shrunk by a hint
     update();
 }
 
@@ -211,7 +222,13 @@ bool CustomEditorOverlay::submit() {
     if (!canSave()) return false;
     const common::Status s = save_ ? save_(title_->text(), source_->text(), body_->toPlainText()) : common::Status::success();
     if (!s.ok()) {
-        error_ = errors::describe(s.error().code).title;
+        // UX-D1: the title and the hint. What the person mends in the dialog (an empty or too long field, a full list) says no more; anything else (the library
+        // is not loaded, the store cannot write) is not his to mend, so the support code and whom to call follow.
+        static const char* const mended[] = {"content.title_empty", "content.title_too_long", "content.source_too_long", "content.body_empty",
+                                             "content.body_too_long", "content.tab_full"};
+        const bool mend = std::find_if(std::begin(mended), std::end(mended), [&](const char* c) { return s.error().code == c; }) != std::end(mended);
+        error_ = shell::ErrorPresenter::panelText(s.error().code, mend ? shell::ErrorPresenter::Help::OnTheSpot : shell::ErrorPresenter::Help::CallSupport, supportContact_);
+        relayout();
         update();
         return false;
     }
@@ -259,9 +276,19 @@ void CustomEditorOverlay::relayout() {
     const int fieldH = static_cast<int>(std::lround(bodyPx * 1.9));
     const int headH = static_cast<int>(std::lround(m.textPx(theme::type::kTitle * 0.8) * 1.8));
     const int cardW = std::min(width() - 2 * pad, static_cast<int>(m.px(1500)));
-    const int cardH = std::min(height() - pad, static_cast<int>(m.px(980)));
-    card_ = QRect((width() - cardW) / 2, (height() - cardH) / 2, cardW, cardH);
     const int inner = cardW - 2 * pad;
+    // The line under the body is one line (the counter) until an error stands there with its hint (UX-D1): then it is as many lines as the words need, over the
+    // whole width (the note «لم يُحفظ بعد» gives way for as long as the error is up), and the card takes the extra height from the window's, then the field
+    // from what is still short.
+    const bool tall = statusHasHint();
+    int statusH = labelH;
+    if (tall) {
+        text::TextStyle st = text::uiStyle(smallPx, QColor());
+        st.align = Qt::AlignRight;
+        statusH = std::max(labelH, static_cast<int>(std::ceil(text::layoutText(statusLine(), st, inner).height())));
+    }
+    const int cardH = std::min(height() - pad, static_cast<int>(m.px(980)) + (statusH - labelH));
+    card_ = QRect((width() - cardW) / 2, (height() - cardH) / 2, cardW, cardH);
     const int x = card_.left() + pad;
     int y = card_.top() + pad;
     heading_ = QRect(x, y, inner, headH);
@@ -278,14 +305,14 @@ void CustomEditorOverlay::relayout() {
     y += labelH;
     const int btnH = fieldH;
     const int bottom = card_.bottom() - pad - btnH;
-    const int counterH = labelH;
+    const int counterH = statusH;
     const int bodyH = std::max(static_cast<int>(m.px(100)), bottom - counterH - y - gap);
     body_->setGeometry(x, y, inner, bodyH);
     y += bodyH;
     // the plain "not saved yet" line sits at the left end of the counter's row (the counter is right-aligned and short)
-    const int unsavedW = std::min(inner / 3, static_cast<int>(m.px(280)));
+    const int unsavedW = tall ? 0 : std::min(inner / 3, static_cast<int>(m.px(280)));
     unsaved_ = QRect(x, y, unsavedW, counterH);
-    counter_ = QRect(x + unsavedW + gap, y, inner - unsavedW - gap, counterH);
+    counter_ = QRect(x + (tall ? 0 : unsavedW + gap), y, inner - (tall ? 0 : unsavedW + gap), counterH);
     const int bw = static_cast<int>(m.px(260));
     saveBtn_->setGeometry(x + inner - bw, bottom, bw, btnH);                 // RTL: the main button at the start (right)
     cancelBtn_->setGeometry(x + inner - 2 * bw - gap, bottom, bw, btnH);
@@ -316,8 +343,14 @@ void CustomEditorOverlay::paintEvent(QPaintEvent*) {
     label(sourceLabel_, strings::fieldSource(), pal.textSecondary, theme::type::kSmall);
     label(bodyLabel_, strings::fieldBody(), pal.textSecondary, theme::type::kSmall);
     const bool warn = !error_.isEmpty() || body_->toPlainText().size() >= kBodyWarnAt;
-    label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
-    if (hasUnsavedText()) {
+    if (statusHasHint()) {   // the error and its hint: as many lines as they need (relayout made the room)
+        text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.dangerText);
+        st.align = Qt::AlignRight;
+        text::layoutText(statusLine(), st, counter_.width()).paint(&p, QPointF(counter_.left(), counter_.top()));
+    } else {
+        label(counter_, statusLine(), warn ? pal.dangerText : pal.textMuted, theme::type::kSmall);
+    }
+    if (hasUnsavedText() && !statusHasHint()) {
         text::TextStyle st = text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall)), pal.accentBright);
         st.align = Qt::AlignLeft;
         const text::LaidText t = text::layoutText(strings::notSavedYet(), st, unsaved_.width(), 1);

@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QTest>
 
+#include "errors/catalogue.h"
 #include "fonts/font_set.h"
 #include "events/occasion.h"
 #include "hijri/hijri_calendar.h"
@@ -21,6 +22,10 @@
 #include "storage/memory_file_ops.h"
 #include "text/arabic_digits.h"
 #include "text/text_layout.h"
+#include "text/text_style.h"
+#include "theme/theme_controller.h"
+#include "theme/tokens.h"
+#include "shell/strings_ar.h"
 
 using namespace mithnah;
 using library::LibraryOverlay;
@@ -606,9 +611,56 @@ private slots:
         QVERIFY(!ed->canSave());
         QVERIFY(!ed->submit());
         QVERIFY(ed->statusLine().contains(QStringLiteral("طويل")));
+        // UX-D1: and what to do about it, under the counter; the person mends it here, so no support lines
+        const errors::ErrorInfo tooLong = errors::describe(std::string(content::kErrBodyTooLong));
+        QVERIFY2(ed->statusLine().contains(tooLong.hint), qPrintable(ed->statusLine()));
+        QVERIFY(ed->statusHasHint());
         ed->bodyEdit()->setPlainText(QString(library::kBodyWarnAt, QLatin1Char('x')));
         QVERIFY(ed->canSave());
         QVERIFY(ed->statusLine().contains(text::arabicIndicNumber(library::kBodyWarnAt)));
+    }
+    /// UX-D1: a refused save says its title and hint in the dialog (the old line was the title alone), and whom to call where the person cannot mend it. At the three window
+    /// sizes and the three text sizes the card stays inside the window, the status above the buttons and the whole of the error in its box.
+    void aRefusedSaveSaysWhatToDoAndFitsAtEveryWindowAndTextSize() {
+        const QString contact = QStringLiteral("0770 123 4567");
+        struct Case {
+            const char* code;
+            bool call;
+        };
+        for (const Case c : {Case{content::kErrTabFull, false}, Case{"storage.io", true}}) {
+            for (const char* textSize : {"normal", "large", "x-large"}) {
+                for (const QSize& size : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                    theme::ThemeController theme;
+                    theme.setTextSize(QString::fromLatin1(textSize));
+                    QWidget host;
+                    host.resize(size);
+                    const std::string code = c.code;
+                    auto* ed = new library::CustomEditorOverlay(&theme, 0, nullptr, [code](const QString&, const QString&, const QString&) { return common::Status::failure(code, "refused"); },
+                                                                &host);
+                    ed->setSupportContact(contact);
+                    ed->setGeometry(QRect(QPoint(0, 0), size));
+                    host.show();
+                    ed->show();
+                    ed->titleEdit()->setText(QStringLiteral("عنوان"));
+                    ed->bodyEdit()->setPlainText(QStringLiteral("نص"));
+                    QVERIFY(!ed->submit());
+                    const QString where = QStringLiteral("%1 %2x%3 %4").arg(QLatin1String(c.code), QString::number(size.width()), QString::number(size.height()), QLatin1String(textSize));
+                    const errors::ErrorInfo info = errors::describe(code);
+                    QVERIFY2(ed->statusLine().contains(info.title) && ed->statusLine().contains(info.hint), qPrintable(where + QStringLiteral(": ") + ed->statusLine()));
+                    QCOMPARE(ed->statusLine().contains(shell::strings::supportContactLine(contact)), c.call);
+                    QVERIFY2(ed->statusHasHint(), qPrintable(where));
+                    const QRect window(QPoint(0, 0), size);
+                    QVERIFY2(window.contains(ed->cardRect()), qPrintable(where));
+                    QVERIFY2(ed->cardRect().contains(ed->statusRect()) && ed->cardRect().contains(ed->saveRect()), qPrintable(where));
+                    QVERIFY2(ed->statusRect().bottom() < ed->saveRect().top(), qPrintable(where + QStringLiteral(": the status is above the buttons")));
+                    QVERIFY2(ed->bodyEdit()->geometry().bottom() < ed->statusRect().top() && ed->bodyEdit()->height() > 0, qPrintable(where + QStringLiteral(": the body is above the status")));
+                    const theme::Metrics m = theme.metrics(size);
+                    const text::LaidText laid = text::layoutText(ed->statusLine(), text::uiStyle(static_cast<int>(m.textPx(theme::type::kSmall))), ed->statusRect().width());
+                    QVERIFY2(ed->statusRect().height() >= laid.height(), qPrintable(where + QStringLiteral(": the whole error is in its box")));
+                    delete ed;
+                }
+            }
+        }
     }
     void customItemOpensLikeAnyDeck() {
         startWall();
