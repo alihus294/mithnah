@@ -247,8 +247,8 @@ void fitData(bool twoTimes) {
 /// Ruling 749. Every line of every Clock row (the caption, the date, the time), drawn alone by the painter's own helper, leaves ink only inside the box the row gives
 /// it: nothing of the time (the tails of «م» and «ص») lies under the next row, and no line's ink meets the ink of the line under it. And the same pixels are in the
 /// tab as it is painted: every fully opaque pixel of the time drawn alone has the colour of the time at the same place in the grab (a button or a date painted over it,
-/// or a painter that draws it elsewhere than the helper does, turns that red). Only pixels that are opaque with both horizontal neighbours opaque are compared (a
-/// smoothing with coloured edges, as a Windows text engine may draw, changes the edge pixels and not these), only the row's own region is grabbed and scanned (the fit
+/// or a painter that draws it elsewhere than the helper does, turns that red). Every fully opaque pixel is compared, the tail of «م» being only 3 or 4
+/// pixels wide, with room for an edge a Windows text engine may colour a little (60 per channel; a button over the digits differs by 100 or more in each), only the row's own region is grabbed and scanned (the fit
 /// cells call this several times), and the tab fails when more than 1 % of them are wrong in all, or more than half of them are wrong in any one pixel row (a few
 /// covered rows of a tail are not a pass). Empty when all of that holds.
 QString inkProblem(SettingsOverlay* s) {
@@ -288,18 +288,18 @@ QString inkProblem(SettingsOverlay* s) {
                     const QRgb* a = reinterpret_cast<const QRgb*>(alone.constScanLine(y));
                     const QRgb* b = reinterpret_cast<const QRgb*>(grabbed.constScanLine(y));
                     int rowOpaque = 0, rowWrong = 0;
-                    for (int x = 1; x + 1 < alone.width(); ++x) {
-                        if (qAlpha(a[x]) != 255 || qAlpha(a[x - 1]) != 255 || qAlpha(a[x + 1]) != 255) continue;
+                    for (int x = 0; x < alone.width(); ++x) {
+                        if (qAlpha(a[x]) != 255) continue;
                         ++rowOpaque;
-                        if (std::abs(qRed(a[x]) - qRed(b[x])) > 8 || std::abs(qGreen(a[x]) - qGreen(b[x])) > 8 || std::abs(qBlue(a[x]) - qBlue(b[x])) > 8) ++rowWrong;
+                        if (std::abs(qRed(a[x]) - qRed(b[x])) > 60 || std::abs(qGreen(a[x]) - qGreen(b[x])) > 60 || std::abs(qBlue(a[x]) - qBlue(b[x])) > 60) ++rowWrong;
                     }
                     opaque += rowOpaque;
                     wrong += rowWrong;
                     if (rowOpaque > 0 && double(rowWrong) / rowOpaque > worstShare) { worstShare = double(rowWrong) / rowOpaque; worstRow = y; }
                 }
-                if (opaque == 0) out += QStringLiteral(" -- no interior pixel to compare: ") + what;
-                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 interior pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
-                else if (worstShare > 0.5) out += QStringLiteral(" -- more than half of the interior pixels of pixel row %1 of the row are not what the tab shows there (a tail covered): ").arg(worstRow) + what;
+                if (opaque == 0) out += QStringLiteral(" -- no opaque pixel to compare: ") + what;
+                else if (wrong * 100 > opaque) out += QStringLiteral(" -- %1 of %2 opaque pixels of the time are not what the tab shows there (covered or drawn elsewhere): ").arg(wrong).arg(opaque) + what;
+                else if (worstShare > 0.5) out += QStringLiteral(" -- more than half of the opaque pixels of pixel row %1 of the row are not what the tab shows there (a tail covered): ").arg(worstRow) + what;
             }
         }
     }
@@ -3517,8 +3517,8 @@ private slots:
     }
 
     // 749: the box of the time line and of the date line is the union of what the line can show, no more (a later change cannot grow it back silently). The test
-    // measures that union itself, from the baseline Qt uses (outwards to whole pixels), over EVERY time the row can show (all 12-hour times with both letters and the
-    // 24-hour form) and every date the row can show (each weekday with each month), and compares it with the box the row gives: at least the union, at most 2 px more
+    // measures that union itself, from the baseline Qt uses (outwards to whole pixels), over 173 whole times (every hour at :00 and :44 and every
+    // minute of one hour, with both letters, and five of the 24-hour form) and every weekday with every month, and compares it with the box the row gives: at least the union, at most 2 px more
     // (the one antialiasing row on each side).
     void theBoxOfTheTimeAndDateLinesIsTheInkOfWhatTheyCanShowPlusTwoPixelsAtMost_data() {
         QTest::addColumn<QSize>("size");

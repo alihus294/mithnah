@@ -56,8 +56,8 @@ kit::InkSpan clockTimeSpan(const kit::Look& look, bool compact) {
     static QHash<int, kit::InkSpan> cache;   // by pixel size: the samples are fixed (the strings are constants of the build)
     const int px = look.textPx(clockTimeSize(compact));
     if (const auto it = cache.constFind(px); it != cache.constEnd()) return it.value();
-    // The smallest set with the union of every time the line can show: no glyph of a clock changes its height with its neighbours (a test measures every time and
-    // compares: theBoxOfTheTimeAndDateLinesIs...). Four strings: it is measured once per size, on an old PC, when the tab first lays out.
+    // The smallest set with the union of every time the line can show: no glyph of a clock changes its height with its neighbours (a test measures many whole times
+    // and compares: theBoxOfTheTimeAndDateLinesIs...). Four strings: it is measured once per size, on an old PC, when the tab first lays out.
     const QStringList samples{arabicIndicDigits(), QStringLiteral(":"), str(Str::TimeAm), str(Str::TimePm)};
     return cache.insert(px, kit::inkSpan(look, clockTimeSize(compact), samples)).value();
 }
