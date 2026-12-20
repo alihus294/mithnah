@@ -256,7 +256,15 @@ test('error reading time: the page follows the wall\'s rule, by remote/protocol/
 
 // The shared rows of the telephone-number rule (the wall's C++ test reads the same file).
 test('telephone numbers: keepPhoneNumbers and contactText give the strings of tests/data/phone_number_vectors.json', () => {
-  assert.ok(PHONE.freeText.length >= 43 && PHONE.contact.length >= 25);
+  assert.ok(PHONE.freeText.length >= 64 && PHONE.contact.length >= 29);
+  // Rows with `knownGap` (no-break space, en dash: ruling 755) pin what is true today, a number not recognised and the text unchanged, until both sides learn the separators in 1.0.4; they carry
+  // a `note`, and `phones` empty. Their fields (knownGap, note) are read here and by nobody else: the test never trips on an unknown one.
+  for (const r of [...PHONE.freeText, ...PHONE.contact].filter((x) => x.knownGap)) {
+    assert.equal(r.knownGap, true, r.name);
+    assert.ok(typeof r.note === 'string' && r.note.length > 0, r.name);
+    assert.deepEqual(r.phones, [], r.name);
+  }
+  assert.equal([...PHONE.freeText, ...PHONE.contact].filter((x) => x.knownGap).length, 4);
   for (const r of PHONE.freeText) assert.equal(C.keepPhoneNumbers(r.input), r.output, r.name);
   for (const r of PHONE.contact) assert.equal(C.contactText(r.input), r.output, r.name);
   // the support line is the prefix and contactText, or the none lines
