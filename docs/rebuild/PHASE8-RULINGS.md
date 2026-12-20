@@ -1,4 +1,4 @@
-# Rulings 316–809 (after 1.0.0's first release run; phase 8)
+# Rulings 316–827 (after 1.0.0's first release run; phase 8)
 
 Continues `PHASE7-RULINGS-2.md` (rulings up to 315). The text of each ruling is as the director gave it.
 
@@ -1926,6 +1926,55 @@ Record: R2 = 4312785; v1.0.0 was moved to it, signed with key A and published.
 ---
 
 ## Open at the time of writing
+
+### 2026-12-20 — UX-D1 as built: five calls
+
+810. **Point 2, a third class "on the spot": accepted, with its rule written down.** Where the error is about what the person has just typed or chosen and the hint tells him how to put it right himself, the surface shows title and hint and no support lines: calling somebody over a mistyped coordinate is noise. So the classes are three: title only (nothing to explain), on the spot (title and hint), and the full form (title, hint, code, contact line, with rulings 651, 753 and 779). The class is chosen by the place, the builder lists every place with its class in one table in the test, and the reviewer agrees the list as ruling 535 asked. An entry that can also mean "the app is broken" is not on the spot.
+811. **Point 3, the quit dialog's contact through a stored function: accepted for 1.0.3,** with a line on 1.0.5's coherence list (ruling 414's parameter). Two conditions: the function is called when the dialog opens, not kept from the start; a test changes the contact while the app runs and finds the new one in the next quit dialog.
+812. **Point 5, D11's words: approved with one cut.** The last sentence goes. The surface already draws the support code and the contact line under the hint, so «تواصل مع الدعم وأعطهم رمز الدعم» says it twice, with a verb the app does not use («اتصل» is ours), and ruling 631 has one instruction in a message. The shared hint is: «ملف من ملفات التطبيق تالف. أعد تثبيت التطبيق بأحدث ملف تثبيت. إعداداتك لا تُمحى.» "The latest installer" is right, for the reason given. The three content entries as written: «اختر دعاءً آخر الآن. لإصلاحه أعد تثبيت التطبيق بأحدث ملف تثبيت.» Subject to the lint.
+     - **Two things shown, not assumed:** that the installer run over an installed wall keeps the settings (the acceptance job's reinstall step, or a test named in the commit; if neither shows it, «إعداداتك لا تُمحى» is dropped); and that each of the fifty or so entries really is a damaged or missing file of the app, read entry by entry by the reviewer. An entry that is something else keeps its own hint.
+813. **Point 1, no contact line under a keypad: accepted.** The same panel has «نسيت الرقم السري؟», and the card it opens carries the contact line or «اتصل بمن ثبّت الجهاز.»: the person who is locked out is one press from whom to call, which is what ruling 753 kept the line for. Without a keypad the full footer shows, as built. Ruling 753's list stands for every other surface.
+814. **Point 4, the keypad's least height: not accepted on the number; it waits for the picture, with the floor said now.** The keys do not become smaller than they are in the pictures approved in ruling 797, where at x-large on 1280x720 they are already the smallest in the app (about 44 px high by my measure on the sheet; the fit test takes the real figure from those goldens and asserts it). If the message does not fit above that, the keypad does not shrink: after the «٤ إلى ٨ أرقام» line and the prompt's body, the hint gives way, and the title with the attempts left stays, since that is what the person must know before the next try. Whether those keys should be larger is 1.0.4's layout list. The picture comes with the lane's others.
+
+### 2026-12-20 — The wall's row for the last update (UX-D8), and UX-B6 on the same row
+
+815. **Point 1: the 24 hours count only the time in which the row is drawn; as a follow-up, and D8's row does not wait for it.** A note that ran out behind a time warning has told nobody. The row lands as built; the small input into `update_controller` is one commit after the exit codes have landed, by whoever holds that file then, with a test: a day under a time warning, then the warning ends, and the note is still due in full. It rides by ruling 532's rule and moves to 1.0.4 with a table line if it is not green at the gate; until it is in, `RESIDUAL-RISKS` says in one clause that a wall whose time is in doubt for a day does not say it was updated.
+816. **Point 2: «تم تحديث التطبيق بنجاح. لا تحتاج إلى فعل شيء» from the start, not as a fallback.** A word that needs its vowels to be read has no place in a row that cannot draw them, and «تم …» is how the app already says a thing is done («تم تأكيد التاريخ والوقت»). The second stays as plan B has it; if the overflow test or the picture shows it cut at 1280x720, its shorter form is approved now: «لم ينجح التحديث، والتطبيق يعمل بالإصدار السابق. لا تحتاج إلى فعل شيء». Both subject to the lint; every PNG to me as ruling 570 says.
+817. **Point 3, UX-B6: in 1.0.3 as the separate commit ruling 803 named, with these words and this order.**
+     - **Sentence:** «تعذّرت قراءة ملف الأمان. اضغط F3 ثم «نسيت الرقم السري؟»، أو اتصل بالدعم.» «ملف الأمان» is the glossary's name (ruling 635f), the address is singular, and the button is quoted by its label (ruling 738): F3 then leads to the prompt that explains and to the card with the steps, so the row sends the person somewhere that helps. **Condition:** the builder confirms that in every state in which the row is shown F3 opens that prompt. If there is one where F3 opens the settings with no prompt (no PIN was ever set), the row there reads «تعذّرت قراءة ملف الأمان. اتصل بالدعم.»
+     - **When:** only after ruling 665's quiet re-read has failed, so a file that is busy at start never flashes the row; gone when the store reads again; no countdown.
+     - **Colour: the warning colour, not the danger colour.** Red on the wall tells the congregation that something they rely on is wrong; this is the operator's matter and the prayer times are sound. The triangle stays.
+     - **Order: as proposed** (restore incomplete, security file, restore warning, rolled back, updated).
+     - **Against a time warning:** the time warning keeps its place and is never pushed out by this row. Both are drawn only if both fit with plan B's 20 px at 1280x720; otherwise the time warning is drawn and this row waits, which costs it nothing since it does not run out.
+     - Its pictures at the three sizes come with D8's.
+
+### 2026-12-20 — Lane W's last three: the undo by key, a deck that comes back at start, one missing entry
+
+818. **UX-D22: no new key.** A key combination is not something our operator finds, and a second way to undo already exists and is reached by the arrows. The toast gains a second line that names it by its label and its tab (ruling 738): «أو اختر «تراجع عن آخر تغيير» في قسم «…»», the tab's name taken from the code, not typed. The row's own behaviour is untouched. A test: with the toast showing, the row is reachable by keys alone and undoes the same change. If the line does not fit the toast at x-large on 1280x720, the row moves to 1.0.4 with its table line; nothing else is tried.
+819. **UX-B4: it comes back, and gives the wall back by itself.** A deck that was open under 30 minutes before the stop reopens on its page as today, for the person who was reciting when the power blinked. But until the first key or click after that start it is not somebody's open deck: after 3 minutes with none it closes and the wall shows, the place kept as it is already stored. From the first key or click it is an ordinary open deck and nothing closes it.
+     - **It does not come back at all** when the wall has a time warning to show at that start (Doubt, Zone or Unset): the wall's line is what the room must see first. The place is kept.
+     - **One line on the resumed deck until the first key:** «عاد التطبيق إلى هذه الصفحة بعد إعادة التشغيل. اضغط أي زر للبقاء فيها، وإلا ظهرت أوقات الصلاة بعد ٣ دقائق.» Subject to the lint and to the glossary's names; one picture at the three sizes, to me.
+     - Tests: the three cases (no key: closes at 3 minutes; a key: stays; a time warning: never opens), the minutes on the monotonic clock (ruling 621's table).
+820. **`regions.read_failed`: yes, one catalogue entry with the shared hint of ruling 812,** on that ruling's condition (it is a file of the app that is damaged or missing, which the reviewer confirms for this entry too), and with a code that is free in every table that lists codes (as ruling 618 asked for 9117).
+
+### 2026-12-20 — Lane W's words, and three questions
+
+821. **The sentences: approved, one amended, all subject to the lint.**
+     - 1 «اختر صورة شعار أخرى.»; 2 «أعد تشغيل التطبيق ثم حاول مرة أخرى.»; 3 the editor's two pairs; 4 D15's two, the wait in the first taken from core as ruling 692 has it; 5 «أو اختر «%1» في قسم «%2».»: as written.
+     - **6 is amended:** «إعداداتك كما هي. حاول مرة أخرى، وإن تكرّر ذلك فأعد تشغيل التطبيق.» «ولو» is speech, not the app's register. «إعداداتك كما هي.» for the import without tables: as written.
+     - **7: yes, 1.0.4's terms work,** for the hints that need new sentences and not only a word (`hijri.correction_invalid`, `security.device_limit`, `security.auth_failed`, the three `slideshow.*`, `update.no_trusted_key`), listed there by key with the note that D1 now shows them. The word-for-word moves already made stand.
+822. **(a) Yes: a slideshow command from a paired phone counts as somebody being there,** the same as a key or a click at the wall, and ends ruling 819's three minutes. Only a slideshow command, not a phone that is merely connected or asks for status. A test pages from the phone and finds the deck still open after the three minutes.
+823. **(b) Ratified: the count is exact.** A number that only forbids more would leave room for the next read after one is removed. Whoever removes a read lowers the number in the same commit, and the check's message says so.
+824. **(c) Left for 1.0.3 as built.** Telling a backup of our own that was cut short from a file that was never one, and saying «اختر نسخة أخرى» for the first, is a 1.0.4 item with the backup's other words.
+
+### 2026-12-20 — The package rules as built: three points
+
+825. **U+0131: keep.** Ruling 447 asks for equality in both directions, and a name the app refuses and the launcher takes is the case it exists for. Because the same function serves the data-folder rule, one test is added before the review closes: a data folder whose path holds U+0131 inside an ordinary name (a Turkish user name) is still accepted; only a name that folds to a reserved one is refused. If the reviewer finds any real path that the change would refuse, it comes back.
+826. **Signing refuses what the gate refuses: yes, now.** `sign.py` runs the same check as `--verify`'s rules before it signs and signs nothing on a refusal; 1.0.3 is signed with it. No switch turns the check off. Tests that need a signed package the rules refuse build it by their own helper with the test key, not through `sign.py`. It is signing: the critical-builder's commit, the critical-reviewer's verdict, and the key stays where it is (local, never in GitHub).
+827. **`mup_tool unpack` applies the device's path rules: yes, in the same small commit.** A package that names a path outside its folder is refused whole and nothing is written, not skipped entry by entry. Tests: `../x`, an absolute path and a drive path each leave the target folder and its parent untouched.
+     - Noted: the splash's plan is being drafted by the critical-builder and comes to me before any build (ruling 804).
+
+---
 
 ---
 
