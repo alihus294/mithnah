@@ -1,4 +1,4 @@
-import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, confirmTap, pauseClock, putHalfBehindTheBar, useFont, waitOutTwoTapGap, openDeckViaLibrary, requireMock, tab, PHONE_VIEWS, phoneView, expectNoSidewaysScroll } from '../harness/fixtures.mjs';
 import { D, pageText } from '../harness/data.mjs';
 
 const page_ = (p) => p.locator('#ss-page');
@@ -247,6 +247,52 @@ for (const v of PHONE_VIEWS) {
     expect(clear, 'the last button is above the tab bar, not under it').toBeGreaterThanOrEqual(0);
     await expectNoSidewaysScroll(page);
   });
+}
+
+// W1 (the e2e-testhost run of l103-p at 8777742): the fonts of the machine are not the fonts of a phone. At 200 % in DejaVu Sans (what the CI runner draws, and a wide system font on a
+// phone) the next prayer's name and time did not fit their row, the home page grew wider than the screen, and the fixed tab bar grew with it: the first tab started at -34 px, the tabs
+// could not be tapped (the clicks timed out) and WebKit scrolled sideways. The mock's own next prayer is always short (the time of day), so the widest real case is written into
+// the card, the way the wall shows «الشروق» at noon. Every tab, every view, a wide and the widest font: the page is as wide as the screen, the four tabs and their words are inside it,
+// the refresh button too, and a tap on each tab opens its panel.
+for (const font of ['DejaVu Sans', 'DejaVu Sans Mono']) {
+  for (const v of PHONE_VIEWS) {
+    test(`W1: in ${font} the page is no wider than the screen and the four tabs can be tapped (${v.name})`, async ({ page, wall }) => {
+      requireMock(test);
+      await phoneView(page, v);
+      await useFont(page, font);
+      await pairedPage(page, wall);
+      await page.evaluate(() => { document.getElementById('next-name').textContent = 'الشروق'; document.getElementById('next-time').textContent = '١٢:٠٥ م'; });
+      if (v.font >= 200) {   // the premise, so the test cannot pass because the font did not load: at 200 % the name and the time do not fit one line side by side
+        const fits = await page.evaluate(() => { const r = document.querySelector('.hero__row'); return [...r.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0) + 10 <= r.clientWidth; });
+        expect(fits, font + ' is wider than the row at 200 %').toBe(false);
+      }
+      for (const name of ['home', 'ctrl', 'lib', 'set']) {
+        await tab(page, name);
+        const m = await page.evaluate(() => {
+          const w = document.documentElement.clientWidth;
+          const tabs = [...document.querySelectorAll('.nav__btn')].map((b) => {
+            const r = b.getBoundingClientRect(), lr = document.createRange();
+            lr.selectNodeContents(b.querySelector('span:last-child'));
+            const t = lr.getBoundingClientRect();
+            return { id: b.id, left: r.left, right: r.right, labelIn: t.left >= r.left - 0.5 && t.right <= r.right + 0.5 };
+          });
+          const rf = document.getElementById('btn-refresh').getBoundingClientRect();
+          return { inner: window.innerWidth, w, scroll: document.documentElement.scrollWidth, tabs, rf: [rf.left, rf.right] };
+        });
+        expect(m.inner, name + ': the layout viewport did not grow past the screen').toBe(v.width);
+        expect(m.scroll, name + ': nothing makes the page wider than the screen').toBeLessThanOrEqual(m.w);
+        expect(m.tabs.length).toBe(4);
+        for (const b of m.tabs) {
+          expect(b.left, `${name}: ${b.id} starts inside the screen`).toBeGreaterThanOrEqual(0);
+          expect(b.right, `${name}: ${b.id} ends inside the screen`).toBeLessThanOrEqual(m.w + 0.5);
+          expect(b.labelIn, `${name}: the word of ${b.id} is inside its button`).toBe(true);
+        }
+        expect(m.rf[0], name + ': the refresh button starts inside the screen').toBeGreaterThanOrEqual(0);
+        expect(m.rf[1], name + ': the refresh button ends inside the screen').toBeLessThanOrEqual(m.w + 0.5);
+      }
+      await expectNoSidewaysScroll(page);
+    });
+  }
 }
 
 // UX-C10: the refresh button carries its word (before, a bare icon with an aria-label only), so the person who is told to refresh finds it; it stays inside the screen with the

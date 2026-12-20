@@ -84,6 +84,7 @@ export const PHONE_VIEWS = [
 ];
 export async function phoneView(page, v) {
   await page.setViewportSize({ width: v.width, height: v.height });
+  if (process.env.E2E_FONT) await useFont(page, process.env.E2E_FONT);   // `E2E_FONT="DejaVu Sans" npx playwright test`: every phone-page spec drawn in a wide system font (the CI runner draws DejaVu Sans)
   await page.addInitScript((pct) => {
     const apply = () => document.documentElement.style.setProperty('font-size', `${pct}%`, 'important');
     if (document.documentElement) apply();   // the init script can run before the root element exists
@@ -195,4 +196,17 @@ export async function putHalfBehindTheBar(page, selector) {
     const e = document.querySelector(sel), r = e.getBoundingClientRect(), navTop = document.querySelector('.nav').getBoundingClientRect().top;
     return { x: r.left + r.width / 2, y: r.top + r.height / 4, navTop, halfBehind: r.top < navTop - 1 && r.bottom > navTop + 1 };
   }, selector);
+}
+
+/**
+ * Draws the page in a named system font instead of its own stack (the runner has other fonts than a phone has, and a phone can have any). Set through the CSSOM so the page's
+ * no-inline-style rule is not touched. Call before the first navigation. Fonts that are on both this machine and the CI runner: «DejaVu Sans» (wide letters, what the runner's
+ * default resolves to), «DejaVu Sans Mono» (the widest case).
+ */
+export async function useFont(page, family) {
+  await page.addInitScript((f) => {
+    const s = new CSSStyleSheet();
+    s.replaceSync(`:root { --font: "${f}"; } html, body, button, input, textarea, select { font-family: "${f}" !important; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
+  }, family);
 }

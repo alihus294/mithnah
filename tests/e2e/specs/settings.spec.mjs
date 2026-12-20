@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, putHalfBehindTheBar, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
+import { test, expect, pairedPage, chooseCity, confirmTap, pauseClock, putHalfBehindTheBar, useFont, waitOutTwoTapGap, tab, requireMock, toArabic, PHONE_VIEWS, phoneView, expectNoSidewaysScroll, expectGroupsLeftToRight, expectGroupsRightToLeft } from '../harness/fixtures.mjs';
 
 test('announcement: edit and save, text is cleaned and trimmed, and the wall stores it', async ({ page, wall }) => {
   await pairedPage(page, wall);
@@ -919,10 +919,11 @@ for (const v of PHONE_VIEWS) {
 
 // R2 of the page review: since ruling 770 a tap beside the number hides the message instead of calling, so the link has about 10 px of hit area above and below its line. A point 8 px
 // above and 8 px below the number's text hits the link, in the error and in the settings, and the line is no taller for it.
-for (const v of PHONE_VIEWS) {
-  test(`R2: the number's link reaches 8 px above and below its text, and the line keeps its height (${v.name})`, async ({ page, wall }) => {
+for (const font of [null, 'DejaVu Sans']) for (const v of PHONE_VIEWS) {
+  test(`R2: the number's link reaches 8 px above and below its text, and the line keeps its height (${font || 'the page font'}, ${v.name})`, async ({ page, wall }) => {
     requireMock(test);
     await phoneView(page, v);
+    if (font) await useFont(page, font);   // a wide font: the line box is hardly taller than the letters, and the first version (padding) reached only into the line box
     await internalToastWith(page, wall, 'أبو أحمد 055 123 4567');
     for (const sel of ['#toast .support a', '#set-support a']) {
       if (sel.startsWith('#set')) { await page.evaluate(() => document.getElementById('toast').className = 'toast'); await tab(page, 'set'); }
