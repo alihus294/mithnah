@@ -292,6 +292,53 @@ private slots:
         }
     }
 
+    // «نعم», or the phone agreeing with the time shown, over a disk that refuses: the caller gets the error, so the question has to stay. Windows
+    // is 3 h behind here; the stamp moved back in memory alone would call that time Trusted until the next start.
+    void aStampThatCouldNotBeSetBackLeavesTheQuestion() {
+        for (const char* code : {storage::kErrNoSpace, storage::kErrTransient}) {
+            for (const bool byPhone : {true, false}) {
+                Rig r;
+                FileTimeStore store(r.df, kPath);
+                QVERIFY(store.load().ok());
+                TimeSource source(r.clock, r.zone(), kBuild, store);
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                QVERIFY(store.flush().ok());
+                const std::int64_t stamp = store.lastSeen()->ms;
+                r.clock.setUtc(common::UtcMs{kT0 - 3 * 3600000});
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+                const TimeProposal p = source.proposeFromPhone(r.clock.nowUtc());
+                QVERIFY(p.ackOnly);
+                const auto confirm = [&] { return byPhone ? source.confirmProposal(p.id) : source.acknowledgeClock(); };
+                r.fs.injectFailure(Op::Create, kPath + QStringLiteral(".tmp"), code, 100000);
+                QCOMPARE(QString::fromStdString(confirm().error().code), QString::fromLatin1(code));
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+                QCOMPARE(store.lastSeen()->ms, stamp);
+                r.fs.clearFailures();
+                QVERIFY(confirm().ok());   // the second try
+                QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+                FileTimeStore next(r.df, kPath);
+                QVERIFY(next.load().ok());
+                QCOMPARE(next.lastSeen()->ms, kT0 - 3 * 3600000);
+            }
+        }
+    }
+
+    // Over a newer app's file that same confirmation holds for this run, as every other one does: the question would otherwise never end.
+    void aStampSetBackOverANewerAppsFileHoldsForThisRun() {
+        Rig r;
+        r.fs.putDurable(kPath, kNewer);
+        FileTimeStore store(r.df, kPath);
+        QVERIFY(store.load().ok());
+        TimeSource source(r.clock, r.zone(), kBuild, store);
+        QVERIFY(source.acknowledgeClock().ok());
+        r.clock.setUtc(common::UtcMs{kT0 - 3 * 3600000});
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Doubt);
+        QVERIFY(source.acknowledgeClock().ok());
+        QVERIFY(trustOf(source.read().warnings) == TimeTrust::Trusted);
+        QVERIFY(source.read().lostAtRestart);
+        QCOMPARE(r.fs.readAll(kPath).value(), kNewer);
+    }
+
     void aSmallCorrectionConfirmedAfterTheBuildSurvivesReload() {
         Rig r;
         {

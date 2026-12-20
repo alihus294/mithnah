@@ -186,11 +186,20 @@ common::Status FileTimeStore::flush() {
 }
 
 common::Status FileTimeStore::setLastSeen(common::UtcMs t) {
-    const bool back = lastSeen_ && t < *lastSeen_;
     if (lastSeen_ && t == *lastSeen_) return {};
+    const std::optional<common::UtcMs> before = lastSeen_;
     lastSeen_ = t;
     dirty_ = true;
-    return back ? write() : common::Status();
+    if (!before || t > *before) return {};
+    const common::Status s = write();
+    if (s.ok()) return s;
+    if (s.error().code == storage::kErrReadOnly) {  // a newer app's file: the operator's answer holds for this run, as in confirmTime()
+        heldInMemory_ = true;
+        return {};
+    }
+    // Nothing was confirmed: the question has to stay. (write() may have loaded the file first and taken its later stamp: that one stays.)
+    if (lastSeen_ == t) lastSeen_ = before;
+    return s;
 }
 
 common::Status FileTimeStore::commitConfirmed(std::int64_t ms, std::optional<common::UtcMs> seen, bool perRun) {
