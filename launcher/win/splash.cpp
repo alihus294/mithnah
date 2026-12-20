@@ -37,7 +37,7 @@ bool Splash::create(HINSTANCE instance) {
     wc.hInstance = instance;
     wc.lpszClassName = L"MithnahLauncherSplash";
     wc.hbrBackground = nullptr;  // painted in WM_PAINT, no flash of another colour
-    wc.hCursor = nullptr;        // no mouse pointer over the wall
+    wc.hCursor = nullptr;        // the splash sets no mouse pointer of its own
     if (!RegisterClassW(&wc)) return false;
     const int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
     hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"Mithnah", WS_POPUP, 0, 0, w, h, nullptr, nullptr, instance, this);
@@ -172,6 +172,8 @@ LRESULT CALLBACK Splash::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(hwnd, &ps);
         return 0;
     }
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATEANDEAT;  // a click must not lift the splash over a technician's window
     case WM_CLOSE:
         return 0;  // Alt+F4 on the splash does nothing; the launcher decides when to go
     default:

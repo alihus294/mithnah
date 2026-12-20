@@ -34,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -742,6 +743,23 @@ def watch_wait(read_log, splash_up, failures, timeout, during=None, clock=time.t
     return wait[1], seen
 
 
+def point_of(pid, size, shown_at):
+    """A point of the screen at which a window of `pid` is seen, the corners first; None when something else covers all that is looked at."""
+    xs, ys = ([int(n * k / 20) for k in (1, 19, 4, 16, 7, 13, 10)] for n in size)
+    return next(((x, y) for x in xs for y in ys if shown_at(x, y)[0] == pid), None)
+
+
+def end_leftovers(ctx, managers_before):
+    """Whatever became of kill-hang: no Task Manager of its own and no wall of this installation stays behind for the next steps. -> what was ended."""
+    left = [("taskmgr.exe", pid) for pid in osx.pids_of("taskmgr.exe") if pid not in managers_before] + [("mithnah.exe", pid) for pid in ri.wall_pids(ctx.inst)]
+    for _, pid in left:
+        try:
+            osx.kill_pid(pid, ctx.wine)
+        except OSError:
+            pass   # gone by itself
+    return left
+
+
 def step_kill_hang(ctx, st):
     if not installed_ok(ctx, st):
         return
@@ -751,7 +769,8 @@ def step_kill_hang(ctx, st):
     log_base = len(log_of(ctx.inst))
     # on Windows the real waits: 1, 2, 5, 10, 30 s
     proc = start_launcher(ctx, ctx.inst, data, ["--launcher-hang-ms=15000", "--launcher-grace-ms=40000"] + SIZE, fast=ctx.wine)
-    in_front = []
+    managers_before = osx.pids_of("taskmgr.exe")
+    middle = []   # (pid, exe) seen in the middle of the screen, one for each look
 
     def log():
         return log_of(ctx.inst)[log_base:]
@@ -763,7 +782,8 @@ def step_kill_hang(ctx, st):
         return any(w[0] == proc.pid for w in osx.visible_windows())
 
     def look():
-        in_front.append(osx.pid_at_middle() == proc.pid)
+        w, h = osx.screen_size()
+        middle.append(osx.shown_at(w // 2, h // 2))
         return splash_up()
 
     def healthy_app(want):
@@ -774,11 +794,14 @@ def step_kill_hang(ctx, st):
         return pids
 
     def check_wait(failures, timeout, during=None):
-        del in_front[:]
+        del middle[:]
         length, seen = watch_wait(log, look, failures, timeout, during)
         st.check(seen and all(seen), "wait %d (%s s): a window of the launcher is up at each look (%d of %d)" % (failures, length, sum(seen), len(seen)))
-        st.note("wait %d: the launcher's window is what the middle of the screen shows at %d of %d looks" % (failures, sum(in_front), len(in_front)))
-        st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": sum(in_front)}
+        ours = sum(pid == proc.pid for pid, _ in middle)
+        st.note("wait %d: THE MIDDLE OF THE SCREEN SHOWS %s; this launcher's window at %d of %d looks" %
+                (failures, ", ".join("%s (%d)" % (exe or "nothing known", n) for exe, n in Counter(exe for _, exe in middle).most_common()) or "nothing (no look)",
+                 ours, len(middle)))
+        st.data["wait_%d" % failures] = {"seconds": length, "looks": len(seen), "up": sum(seen), "in_front": ours}
 
     def kill_healthy(failures, during=None):
         pids = healthy_app(failures)
@@ -786,6 +809,9 @@ def step_kill_hang(ctx, st):
         killer.start()
         check_wait(failures, 30, during)
         killer.join()
+
+    def picture_of_the_wait():
+        st.note("wait 4: splash-wait-4.png %s" % ("taken" if osx.desktop_screenshot(os.path.join(ctx.shots, "splash-wait-4.png")) else "could not be taken"))
 
     def way_out():
         """What the guide (section 9) tells the technician: Ctrl+Shift+Esc, then end launcher.exe."""
@@ -799,6 +825,12 @@ def step_kill_hang(ctx, st):
         manager, exe = osx.foreground()
         st.check(ok and splash_up() and started() == 5, "Ctrl+Shift+Esc in the wait: the Task Manager is in front of the splash (in front: '%s')" % exe)
         osx.desktop_screenshot(os.path.join(ctx.shots, "splash-task-manager.png"))
+        beside = point_of(proc.pid, osx.screen_size(), osx.shown_at) if ok else None
+        if beside:
+            osx.click(*beside)
+            time.sleep(0.5)
+        st.check(beside and osx.foreground()[0] == manager, "a click on the splash beside the Task Manager, at %s, leaves it in front (in front: '%s')" %
+                 (beside, osx.foreground()[1]))
         st.check(proc.poll() is None, "the launcher kept running throughout")
         osx.kill_pid(proc.pid)
         if ok:
@@ -828,7 +860,7 @@ def step_kill_hang(ctx, st):
             st.check(proc.poll() is None, "the launcher kept running throughout")
         else:
             kill_healthy(3)
-            kill_healthy(4)
+            kill_healthy(4, picture_of_the_wait)
             kill_healthy(5, way_out)
             st.check(poll(lambda: proc.poll() is not None and not splash_up(), 10, 0.25), "launcher.exe ended by the technician: the splash is gone")
             over = backoff_of(log(), 5, time.time())
@@ -838,6 +870,9 @@ def step_kill_hang(ctx, st):
         st.note("launcher.log tail: " + " | ".join(log_of(ctx.inst).splitlines()[-8:]))
         if proc.poll() is None:
             stop_launcher(ctx, proc)
+        left = end_leftovers(ctx, managers_before)
+        if left:
+            st.note("left over and ended: %s" % left)
 
 
 def _v1(ctx, **kw):

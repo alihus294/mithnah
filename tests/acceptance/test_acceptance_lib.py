@@ -1060,6 +1060,40 @@ class SplashInTheWait(unittest.TestCase):
         self.assertEqual(self.watch(lambda t: True, during=lambda: True)[1], [True])
 
 
+class KillHangCleansUp(unittest.TestCase):
+    """kill-hang, the review of 99dab14: the click beside the Task Manager, and what must not stay behind."""
+
+    def test_a_point_beside_the_window_in_front(self):
+        import acceptance
+        size, splash = (1024, 768), (7, "launcher.exe")
+
+        def window(left, top, right, bottom):
+            return lambda x, y: (9, "taskmgr.exe") if left <= x < right and top <= y < bottom else splash
+        for rect in ((100, 100, 900, 700), (0, 0, 900, 768), (0, 0, 1024, 700)):
+            at = acceptance.point_of(7, size, window(*rect))
+            self.assertEqual(window(*rect)(*at), splash)
+            self.assertTrue(0 < at[0] < 1024 and 0 < at[1] < 768)
+        self.assertIsNone(acceptance.point_of(7, size, window(0, 0, 1024, 768)))
+
+    def test_ends_its_own_task_manager_and_every_wall(self):
+        import acceptance
+        from unittest import mock
+        ctx, killed = mock.Mock(inst="i", wine=False), []
+        with mock.patch.object(acceptance.osx, "pids_of", lambda exe: [11, 12]), mock.patch.object(acceptance.ri, "wall_pids", lambda inst: [21, 22]), \
+                mock.patch.object(acceptance.osx, "kill_pid", lambda pid, wine: killed.append(pid)):
+            left = acceptance.end_leftovers(ctx, [11])
+        self.assertEqual(killed, [12, 21, 22])
+        self.assertEqual(left, [("taskmgr.exe", 12), ("mithnah.exe", 21), ("mithnah.exe", 22)])
+
+    def test_reads_tasklist(self):
+        from unittest import mock
+        from lib import osx
+        for out, want in (('"Taskmgr.exe","4711","Console","1","30,000 K"\n"Taskmgr.exe","12","Console","1","1 K"\n', [4711, 12]),
+                          ("INFO: No tasks are running which match the specified criteria.\n", [])):
+            with mock.patch.object(osx, "IS_WINDOWS", True), mock.patch.object(osx, "run", lambda argv: mock.Mock(stdout=out)):
+                self.assertEqual(osx.pids_of("taskmgr.exe"), want)
+
+
 class UpdateSteps(unittest.TestCase):
     """CI 49092251697: the feed stages never saw the app read a feed. These pin the two causes."""
 
