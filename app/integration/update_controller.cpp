@@ -216,7 +216,10 @@ void UpdateController::tick() {
 }
 
 void UpdateController::autoEnabledChanged() {
-    if (!exiting_) refreshWait();
+    if (exiting_) return;
+    refreshWait();
+    // ruling 729: switched on, and nothing has been checked since the start: what start() would have done (later checks are tick()'s)
+    if (!busy_ && lastCheckMs_ < 0 && d_.autoEnabled && d_.autoEnabled()) check(false);
 }
 
 void UpdateController::checkNow() {

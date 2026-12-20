@@ -1747,6 +1747,74 @@ private slots:
         s.c->tick();
         QCOMPARE(s.exits, std::vector<int>{UpdateController::kExitUpdate});
     }
+    /// Ruling 729: the app was started with automatic updates off. Switched on, it looks online once, as the start would have, and the settings' line
+    /// changes; off and on again looks no second time.
+    /// On 0dec3a8: no check, and the line goes on saying "not checked yet" until the next start.
+    void switchingAutomaticUpdatesOnChecksOnce() {
+        QTemporaryDir root, web;
+        Site site;
+        offer(site, QStringLiteral("2.0.0"), package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0")));
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        s.make().start();
+        s.settle();
+        s.c->autoEnabledChanged();   // still off
+        s.settle();
+        QCOMPARE(site.checks(), 0);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Idle);
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        s.settle();
+        QCOMPARE(site.checks(), 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+        QCOMPARE(s.c->status().version, QStringLiteral("2.0.0"));
+        s.c->tick();
+        QVERIFY(s.exits.empty());   // not the operator's request to install: it waits for the night
+        for (const bool on : {false, true}) {
+            s.uptime += 3600000;
+            s.autoOn = on;
+            s.c->autoEnabledChanged();
+            s.c->tick();
+            s.settle();
+        }
+        QCOMPARE(site.checks(), 1);
+    }
+    /// Switched on while a check or a staging is running: nothing new starts. A guard for ruling 729: without its look at `busy_` and at the last
+    /// check, the stick's row or the check's would start a second piece of work.
+    void switchingOnStartsNothingBesideRunningWork_data() {
+        QTest::addColumn<bool>("stick");
+        QTest::newRow("a check") << false;
+        QTest::newRow("a stick being prepared") << true;
+    }
+    void switchingOnStartsNothingBesideRunningWork() {
+        QFETCH(bool, stick);
+        QTemporaryDir root, web;
+        Site site;
+        const QString full = package(web, QStringLiteral("full.mup"), QStringLiteral("2.0.0"));
+        offer(site, QStringLiteral("2.0.0"), full);
+        Start s(root);
+        connectTo(s, site);
+        s.autoOn = false;
+        s.hour = 14;
+        std::vector<std::function<void()>> works;
+        s.runAsync = [&works](std::function<void()> work) { works.push_back(std::move(work)); };
+        s.make().start();
+        QCOMPARE(works.size(), size_t(0));
+        if (stick) s.c->stageFromUsb(full, QStringLiteral("2.0.0"));
+        else s.c->checkNow();
+        QCOMPARE(works.size(), size_t(1));
+        s.autoOn = true;
+        s.c->autoEnabledChanged();
+        QCOMPARE(works.size(), size_t(1));
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Checking);
+        works[0]();
+        s.settle();
+        QCOMPARE(works.size(), size_t(1));
+        QCOMPARE(site.checks(), stick ? 0 : 1);
+        QCOMPARE(s.c->status().phase, settings::UpdateStatus::Phase::Ready);
+    }
     /// Support reads in the log why a wall neither updates nor restarts: one line for each of the two, not one a minute, and a new one when the
     /// reason changes. Once the clock is right the update goes.
     /// Before the change: no such line, and the first tick exits with 75.
