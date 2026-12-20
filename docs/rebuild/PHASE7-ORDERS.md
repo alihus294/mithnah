@@ -6,7 +6,7 @@ What I read: `critic-completeness.md`, both critical reviews, the three `review-
 
 ## Your eight decisions
 
-1. **Forgotten-PIN reset: build it.** A file `mithnah-reset-pin.txt` in the root of a removable drive, checked at app start and on drive arrival, only when a PIN is set or the secrets store is broken. The wall asks for confirmation by Enter on its own keyboard, then clears the PIN and the lockout counters. Never over the network; the app never writes to the drive.
+1. **Forgotten-PIN reset: build it.** A file `mithnah-reset-pin.txt` in the root of a removable drive, checked at app start and on drive arrival, only when a PIN is set or the secrets store is broken. The wall asks for confirmation by Enter on its own keyboard, then clears the PIN and the lockout counters. Never over the network; the app never writes to the drive. **Amended by ruling 634 (1.0.3):** the name `mithnah-reset-pin` counts on a folder or a file, also with `.txt` or `.txt.txt`, and every PIN prompt has a button that shows the steps.
 2. **Quiet time: arm by marker.** Accepting it would break the owner's "never interrupt at a bad moment" rule.
    - The launcher applies a staged update only when `update\armed` exists and was written at most 10 minutes ago; otherwise it deletes the marker and starts the app.
    - Only the app writes the marker, when the quiet-time policy allows, then exits with 75.
