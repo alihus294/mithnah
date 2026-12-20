@@ -866,6 +866,22 @@ private slots:
         QCOMPARE(place_confirm::str(place_confirm::Str::ClockUnset), wall::strings::clockUnsetSentence());   // one sentence, two tables
     }
 
+    /// The first-run question stands while somebody sets the clock: its card gets the day's times then.
+    void theRegionCardFollowsAClockThatIsSet() {
+        QTemporaryDir data;
+        App::Options opt = App::defaults();
+        opt.now = 1230768000000LL;
+        App a(full_.path(), data.path(), std::move(opt));
+        auto* o = qobject_cast<onboarding::LocationOverlay*>(a.win().overlays()->open(QString::fromLatin1(shell::ids::kOnboarding)));
+        QVERIFY(o);
+        QCOMPARE(static_cast<int>(o->stage()), static_cast<int>(onboarding::LocationOverlay::Stage::Region));
+        QVERIFY(o->regionCard().clockUnset);
+        QVERIFY(o->regionCard().times.isEmpty());
+        a.clock.setUtc(common::UtcMs{kNow});
+        QTRY_VERIFY(!o->regionCard().clockUnset);
+        QCOMPARE(o->regionCard().times.size(), 5);
+    }
+
     /// Ruling 94 through the app's own wiring: when the settings are read, the warning is already on disk, whether load() itself wrote
     /// the backup or the defaults (ruling 96) or not.
     void theWarningIsOnDiskBeforeTheSettingsAreRead_data() {

@@ -3,6 +3,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -118,7 +119,16 @@ LocationOverlay::LocationOverlay(shell::FeatureHost& host, OnboardingHub* hub, M
         stage_ = Stage::Region;
         button_ = 0;   // «نعم»
     }
-    if (stage_ == Stage::Region) prepareRegionCard();
+    if (stage_ == Stage::Region) {
+        prepareRegionCard();
+        auto* look = new QTimer(this);   // the clock may be set while the question is up, and nothing tells this screen
+        connect(look, &QTimer::timeout, this, [this] {
+            if (stage_ != Stage::Region || host_.timeTrust() == regionTrust_) return;
+            prepareRegionCard();
+            update();
+        });
+        look->start(1000);
+    }
     rebuildItems();
     rebuildKeys();
 }
@@ -132,7 +142,8 @@ void LocationOverlay::prepareRegionCard() {
     in.zone = c.zone;
     place_confirm::Sources src;
     src.regions = hub_ ? hub_->regions() : nullptr;
-    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), host_.timeTrust());   // the config's own method: «نعم» keeps it
+    regionTrust_ = host_.timeTrust();
+    regionCard_ = place_confirm::buildCard(in, src, c, host_.clock.nowUtc(), regionTrust_);   // the config's own method: «نعم» keeps it
 }
 
 // ---- items and stages ------------------------------------------------------------------------------------------------------------
