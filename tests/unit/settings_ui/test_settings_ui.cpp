@@ -1005,7 +1005,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         QVERIFY(f.cfg().update([](config::Config& c) {
-            c.announcementBanner = true;
+            c.features.announcementBanner = true;
             c.announcementText = QStringLiteral("إعلان قديم");
         }).ok());
         SettingsOverlay* s = f.openSettings();
@@ -1038,7 +1038,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         QVERIFY(f.cfg().update([](config::Config& c) {
-            c.announcementBanner = true;
+            c.features.announcementBanner = true;
             c.announcementText = QStringLiteral("الإعلان الأول");
         }).ok());
         SettingsOverlay* s = f.openSettings();
@@ -1078,7 +1078,7 @@ private slots:
         SettingsFixture f;
         f.startSettings();
         QVERIFY(f.cfg().update([](config::Config& c) {
-            c.announcementBanner = true;
+            c.features.announcementBanner = true;
             c.announcementText = QStringLiteral("الإعلان الأول");
         }).ok());
         SettingsOverlay* s = f.openSettings();
