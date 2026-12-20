@@ -765,9 +765,11 @@ void SettingsOverlay::openImamList() {
             const TextSpec spec = model_.imamAddSpec();
             auto* t = new TextDialog(QString::fromLatin1(dialog_ids::kText), &host_.theme, spec.title, spec.hint, spec.initial, spec.maxChars, nullptr);
             t->setHintLatin(spec.hintLatin);
-            t->onAccept = [this, d, build](const QString& v) {
-                report(model_.addImam(v));
-                if (d) build(d);
+            t->onSubmit = [this, d, build](const QString& v) {   // a refusal keeps the dialog and the name typed (ruling 645)
+                const common::Status st = model_.addImam(v);
+                report(st);
+                if (st.ok() && d) build(d);
+                return st.ok();
             };
             host_.overlays().open(t);
             return false;

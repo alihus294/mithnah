@@ -306,7 +306,7 @@ TextDialog::Layout TextDialog::computeLayout() const {
     return l;
 }
 
-TextDialog::Geometry TextDialog::geometry() const {
+TextDialog::Geometry TextDialog::measured() const {
     const Layout l = computeLayout();
     Geometry g;
     const QPoint o = l.card.topLeft();

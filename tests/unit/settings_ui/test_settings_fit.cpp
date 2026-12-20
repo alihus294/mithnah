@@ -206,7 +206,7 @@ private slots:
         const int fieldH = kit::linePitch(look, 40) + look.px(16);
         const int buttonH = kit::linePitch(look, theme::type::kBody) + look.px(24);
         const auto check = [&](const QString& what) {
-            const TextDialog::Geometry g = d->geometry();
+            const TextDialog::Geometry g = d->measured();
             const QString report = where + QStringLiteral(", ") + what + QStringLiteral(": window ") + QString::number(d->width()) + QLatin1Char('x') + QString::number(d->height()) +
                                    QStringLiteral(", card y ") + QString::number(g.card.top()) + QStringLiteral("..") + QString::number(g.card.bottom()) + QStringLiteral(" (") +
                                    QString::number(g.card.height()) + QStringLiteral(" high), hint lines ") + QString::number(g.hintLines) + QLatin1Char('/') + QString::number(g.hintLinesFull) +
@@ -226,9 +226,9 @@ private slots:
         QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان من الجوال"); }).ok());
         d->submit();
         QCOMPARE(d->error(), str(Str::TextChanged));
-        QVERIFY(d->geometry().messageLines > 0);
+        QVERIFY(d->measured().messageLines > 0);
         check(QStringLiteral("longest message"));
-        QVERIFY2(d->geometry().messageLines > 0, "the message stays whatever the hint gives up");
+        QVERIFY2(d->measured().messageLines > 0, "the message stays whatever the hint gives up");
         QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
     }
 

@@ -1068,6 +1068,57 @@ private slots:
         QCOMPARE(f.cfg().config().announcementText, QStringLiteral("نص رابع"));
     }
 
+    /// A held Enter does not take the phone's text away: only the first press of Enter reaches the field, its repeats are swallowed by the key router, so the
+    /// first save says «changed» and the text stays until a fresh press (or the button) saves again. Before the change: the first save replaced it.
+    void aHeldEnterNeverReplacesATextAPhoneChanged() {
+        SettingsFixture f;
+        f.startSettings();
+        QVERIFY(f.cfg().update([](config::Config& c) {
+            c.announcementBanner = true;
+            c.announcementText = QStringLiteral("الإعلان الأول");
+        }).ok());
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("announcementText"));
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        d->edit()->setText(QStringLiteral("إعلان المسجد"));
+        QVERIFY(f.cfg().update([](config::Config& c) { c.announcementText = QStringLiteral("إعلان من الجوال"); }).ok());
+        f.hold(Qt::Key_Return);   // one press and its repeats
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->error(), str(Str::TextChanged));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان من الجوال"));
+        f.key(Qt::Key_Return);   // a fresh press is the second save
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().announcementText, QStringLiteral("إعلان المسجد"));
+    }
+
+    /// The imam's name is typed in the same dialog: a refused name keeps it and the text, and a good one is added to the list that stays open under it.
+    /// Before the change: the dialog closed on a refusal and the typed name was lost.
+    void aRefusedImamNameKeepsTheDialogAndAGoodOneIsAdded() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        s->activateRow(QStringLiteral("imam.list"));
+        auto* list = qobject_cast<ListDialog*>(f.ov().top());
+        QVERIFY(list);
+        list->choose(0);   // «إضافة»
+        auto* d = qobject_cast<TextDialog*>(f.ov().top());
+        QVERIFY(d);
+        QCOMPARE(d->shownHint(), str(Str::TypeHint));
+        const QString bad = QStringLiteral("الشيخ\u200b أحمد");
+        d->edit()->setText(bad);
+        d->submit();
+        QCOMPARE(f.ov().top(), static_cast<shell::Overlay*>(d));
+        QCOMPARE(d->edit()->text(), bad);
+        QCOMPARE(d->error(), str(Str::TextBadChars));
+        QVERIFY(f.cfg().config().imamList.isEmpty());
+        d->edit()->setText(QStringLiteral("الشيخ أحمد"));
+        d->submit();
+        QVERIFY(!qobject_cast<TextDialog*>(f.ov().top()));
+        QCOMPARE(f.cfg().config().imamList, QStringList{QStringLiteral("الشيخ أحمد")});
+        QCOMPARE(list->items().size(), 2);   // «إضافة» and the new name: the list was rebuilt
+    }
+
     /// T1 in the dialog (ruling 645): the Latin-letters line replaces the layout line while the text has Latin letters and no Arabic letter, and never blocks.
     /// Before the change: there was no hint.
     void theLatinLettersLineShowsWhileTheTextIsLatinAndNeverBlocksASave() {

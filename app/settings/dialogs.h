@@ -116,14 +116,14 @@ public:
     /// The hint as it is drawn now (before it is shortened to fit).
     QString shownHint() const;
 
-    /// Where everything stands, in the dialog's own coordinates (the window's), for the fit test (ruling 663). Computed the way painting does.
+    /// Where everything stands, in the dialog's own coordinates (the window's), for the fit test (ruling 663). Computed the way painting does. (Not geometry(): that is QWidget's.)
     struct Geometry {
         QRect card, field, save, cancel;
         int hintLines = 0;      ///< lines of the hint drawn
         int hintLinesFull = 0;  ///< lines the hint takes when nothing is dropped
         int messageLines = 0;
     };
-    Geometry geometry() const;
+    Geometry measured() const;
 
     bool isModal() const override { return true; }
     void aboutToClose() override;
