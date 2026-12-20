@@ -187,7 +187,7 @@ jobs:
 
       - name: 'Glossary lint (report-only until 1.0.4, ruling 461) - docs/rebuild/GLOSSARY.md section 6 against the Arabic strings'
         # The script exits 0 whatever it finds (its own report-only mode, no continue-on-error: a crash or an unreadable rules block still fails the step).
-        # It prints one line per retired term and writes the summary to the job summary. 1.0.4 turns it strict with --strict.
+        # It prints one line per retired term and writes the summary to the job summary. It is made failing by FAIL_ON_HITS = True in the script; do not add a flag here.
         run: python3 tools/ci/glossary_lint.py
 
       - name: Configure (Release; also writes the target graph)

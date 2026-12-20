@@ -23,18 +23,25 @@ def read_glossary():
         return f.read()
 
 
+def mode(a):
+    """The tests run the script in report-only mode unless they pass --strict, so flipping FAIL_ON_HITS (the one change that makes ci fail) breaks none of them;
+    the default mode itself is tested in FailSwitch, which patches the constant."""
+    a = list(a)
+    return a if "--strict" in a or "--report-only" in a else ["--report-only"] + a
+
+
 def run(*a, **kw):
     env = dict(os.environ)
     env.pop("GITHUB_STEP_SUMMARY", None)
     env.update(kw.get("env", {}))
-    r = subprocess.run([sys.executable, TOOL] + list(a), capture_output=True, cwd=REPO, env=env)
+    r = subprocess.run([sys.executable, TOOL] + mode(a), capture_output=True, cwd=REPO, env=env)
     return r.returncode, r.stdout.decode("utf-8")
 
 
 def run_full(*a):
     env = dict(os.environ)
     env.pop("GITHUB_STEP_SUMMARY", None)
-    r = subprocess.run([sys.executable, TOOL] + list(a), capture_output=True, cwd=REPO, env=env)
+    r = subprocess.run([sys.executable, TOOL] + mode(a), capture_output=True, cwd=REPO, env=env)
     return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
 
 
@@ -84,6 +91,56 @@ class Block(unittest.TestCase):
         terms = g.chosen_terms(read_glossary())
         self.assertIn("الجوال", terms["G01"])
         self.assertNotIn("R-TAN", terms)
+
+
+    def test_every_row_of_section_1_with_a_retired_form_has_a_rule(self):
+        md = read_glossary()
+        section1 = md[md.index("\n## 1. "):md.index("\n## 2. ")]
+        ids = {r[0] for r in g.parse_block(md)}
+        retired = {}
+        for l in section1.split("\n"):
+            m = re.match(r"^\| (G\d+)(?: \([^)]*\))? \| [^|]*\| (?:[^|]|\\\|)*\| (?:[^|]|\\\|)*\| ((?:[^|]|\\\|)*)\|", l)
+            if m:
+                retired[m.group(1)] = m.group(2).strip()
+        self.assertGreater(len(retired), 40)
+        missing = sorted(i for i, r in retired.items() if not r.startswith("none") and i not in ids)
+        self.assertEqual(missing, [], "rows with a retired form and no rule in section 6")
+
+
+class FailSwitch(unittest.TestCase):
+    """One constant makes the lint fail (FAIL_ON_HITS); ci runs the script with no flag, so it stays report-only while the constant is False."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        write(self.root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
+        self.saved = g.FAIL_ON_HITS
+        self.addCleanup(setattr, g, "FAIL_ON_HITS", self.saved)
+
+    def main(self, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            code = g.main(["glossary_lint.py", "--root", self.root, "--glossary", GLOSSARY] + list(a))
+        return code, buf.getvalue()
+
+    def test_a_run_with_no_flag_follows_the_constant(self):
+        # ci runs the script with no flag: report-only while the constant is False (exit 0 with hits), failing when it is True
+        g.FAIL_ON_HITS = False
+        code, out = self.main()
+        self.assertEqual(code, 0)
+        self.assertTrue(out.rstrip("\n").endswith("(report-only)"))
+
+    def test_flipping_the_constant_fails_the_run_and_report_only_overrides_it(self):
+        g.FAIL_ON_HITS = True
+        code, out = self.main()
+        self.assertEqual(code, 1)
+        self.assertTrue(out.rstrip("\n").endswith("(strict)"))
+        self.assertEqual(self.main("--report-only")[0], 0)
+
+    def test_a_clean_tree_passes_even_when_failing(self):
+        g.FAIL_ON_HITS = True
+        write(self.root, "core/a.cpp", 'const char* a = "\u0627\u0644\u062c\u0648\u0627\u0644";\n')
+        self.assertEqual(self.main()[0], 0)
 
 
 class RealTree(unittest.TestCase):
@@ -223,6 +280,52 @@ class Synthetic(unittest.TestCase):
         self.assertIn("| T01 | 1 | 0 |", md)
         self.assertIn("core/a.cpp:1: T01: retired", md)
 
+    def hits(self, rid, needle=None):
+        """[[(path, line), ...]] one list per rule row of this id that has hits (needle: the row's regex must hold it)."""
+        return [[(p, ln) for p, ln, _ in h] for r, h, _ in self.scan() if r[0] == rid and h and (needle is None or needle in r[5])]
+
+    def test_G45_flags_the_plural_imperative_in_a_shipped_string_and_not_the_singular(self):
+        write(self.root, "app/x/strings_ar.cpp", 'const char* a = "اضغط الزر";\nconst char* b = "اضغطوا الزر";\nconst char* c = "ثم افتحوا الإعدادات وانقروا «حفظ»";\nconst char* d = "فاختاروا";\n')
+        write(self.root, "remote/web/app.js", "const m = 'انتظر قليلاً';\nconst n = 'لا تغلقوا الصفحة';\nconst o = 'أغلقوا الصفحة';\n")
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 2), ("app/x/strings_ar.cpp", 3), ("app/x/strings_ar.cpp", 4),
+                                       ("remote/web/app.js", 2), ("remote/web/app.js", 3)])   # line 2 of the page: the plural negative, the second G45 row
+
+    def test_G45_flags_the_plural_imperative_with_a_pronoun_even_when_it_is_the_only_one(self):
+        write(self.root, "app/x/strings_ar.cpp", 'const char* a = "افتحوها";\nconst char* b = "أعيدوه ثم اتبعوهم";\nconst char* c = "افتحها";\n')
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 1), ("app/x/strings_ar.cpp", 2)])
+
+    def test_G45_plural_address_with_marks_and_the_suffix_kum(self):
+        write(self.root, "app/x/strings_ar.cpp",
+              'const char* a = "قريتكم";\nconst char* b = "إن تغيّروا الموقع";\nconst char* c = "ثم تُطفئون الشاشة";\nconst char* d = "التحكم من الجوال وحكم الشرع";\nconst char* e = "قريتك";\n')
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 1), ("app/x/strings_ar.cpp", 2), ("app/x/strings_ar.cpp", 3)])
+
+    def test_G45_other_plural_address_is_flagged(self):
+        write(self.root, "app/x/strings_ar.cpp", 'const char* a = "يمكنكم تغييره";\nconst char* b = "حتى تختاروا الموقع";\nconst char* c = "يمكنك تغييره";\n')
+        flat = [x for hs in self.hits("G45") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 1), ("app/x/strings_ar.cpp", 2)])
+
+    def test_G45_never_reads_the_guide_or_the_card(self):
+        # the guide keeps the plural (ruling 487); the card is singular (ruling 486) and is not read for G45 either
+        write(self.root, "docs/FOR-MOSQUE-OPERATORS.md", "اضغطوا **F3** ثم اختاروا «الوقت»\n")
+        write(self.root, "docs/CARD-AR.md", "اضغطوا الزر\n")
+        self.assertEqual(self.hits("G45"), [])
+
+    def test_ruling_525_a_mosque_zone_without_the_long_term_is_a_hit(self):
+        write(self.root, "app/x/strings_ar.cpp",
+              'const char* a = "المنطقة الزمنية في ويندوز تختلف عن منطقة المسجد";\n'
+              'const char* b = "فرق التوقيت عن منطقة المسجد";\n'
+              'const char* c = "منطقة المسجد";\n')
+        write(self.root, "docs/FOR-MOSQUE-OPERATORS.md", "غيّر المنطقة الزمنية إلى منطقة المسجد\nراجع منطقة المسجد\n")
+        flat = [x for hs in self.hits("G14", "(?P<hit>") for x in hs]
+        self.assertEqual(sorted(flat), [("app/x/strings_ar.cpp", 2), ("app/x/strings_ar.cpp", 3), ("docs/FOR-MOSQUE-OPERATORS.md", 2)])
+
+    def test_a_hit_group_names_the_text_a_hit_shows(self):
+        rule = [r for r in self.rules if r[0] == "G14" and "hit" in r[3].groupindex][0]
+        self.assertEqual(g.matched_text(rule, "فرق التوقيت عن منطقة المسجد"), "منطقة المسجد")
+
     def test_the_words_on_the_splash_are_read(self):
         write(self.root, "launcher/splash/words.json", '{"wait": ["هاتف"]}\n')
         hits = [h for r, h, _ in self.scan() if h]
@@ -261,7 +364,7 @@ class Synthetic(unittest.TestCase):
     def test_an_unwritable_step_summary_is_a_warning_and_changes_no_exit_code(self):
         write(self.root, "core/a.cpp", 'const char* a = "\u0647\u0627\u062a\u0641";\n')
         env = dict(os.environ, GITHUB_STEP_SUMMARY=self.root)   # a directory: opening it for append fails
-        r = subprocess.run([sys.executable, TOOL, "--root", self.root, "--glossary", GLOSSARY], capture_output=True, cwd=REPO, env=env)
+        r = subprocess.run([sys.executable, TOOL, "--report-only", "--root", self.root, "--glossary", GLOSSARY], capture_output=True, cwd=REPO, env=env)
         self.assertEqual(r.returncode, 0)
         self.assertIn("cannot write the job summary", r.stderr.decode("utf-8"))
         self.assertNotIn("Traceback", r.stderr.decode("utf-8"))
