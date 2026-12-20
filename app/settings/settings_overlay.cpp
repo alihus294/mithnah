@@ -30,16 +30,7 @@ constexpr double kClockDateSize = 34;
 constexpr double kClockCaptionSize = 28;
 constexpr int kRowInset = 14;   // the horizontal inset of what a row paints: its height is measured with the same one
 
-Str tabLabel(Tab t) {
-    switch (t) {
-        case Tab::Basics: return Str::TabBasics;
-        case Tab::Prayer: return Str::TabPrayer;
-        case Tab::Location: return Str::TabLocation;
-        case Tab::Time: return Str::TabTime;
-        case Tab::Advanced: return Str::TabAdvanced;
-    }
-    return Str::TabBasics;
-}
+Str tabLabel(Tab t) { return tabStr(t); }
 
 int labelCaptionHeight(const kit::Look& look) { return kit::linePitch(look, 28); }
 

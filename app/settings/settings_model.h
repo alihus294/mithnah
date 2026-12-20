@@ -137,6 +137,14 @@ inline constexpr char kClockBeforeBuild[] = "time.clock_before_build";      ///<
 inline constexpr char kClockMoved[] = "settings.clock_moved";   ///< the time under the buttons is not the time that was read: nothing was answered
 }  // namespace codes
 
+/// The tab that holds the row «تراجع عن آخر تغيير» (`undo.last`): the second line of the undo toast names it (UX-D22, ruling 818). A test pins that the row is there.
+inline constexpr Tab kUndoRowTab = Tab::Advanced;
+/// The string of a tab's name (the tab bar's label).
+Str tabStr(Tab tab);
+/// The second line of the «تم الحفظ» toast: «أو اختر «تراجع عن آخر تغيير» في قسم «متقدّم».» The row's label and the tab's name come from the strings the row and the tab bar
+/// are drawn with, never typed a second time.
+QString undoRowHint();
+
 /// The Arabic name of a method id (the 16 of content/data/methods.json); the id itself for an unknown one.
 QString methodNameAr(const QString& methodId);
 

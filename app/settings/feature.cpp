@@ -8,6 +8,7 @@
 #include "settings/feature.h"
 #include "settings/hub.h"
 #include "settings/pin_help_overlay.h"
+#include "settings/settings_model.h"
 #include "settings/settings_overlay.h"
 #include "settings/strings_ar.h"
 #include "settings/time_confirm.h"
@@ -134,6 +135,7 @@ void registerFeature_settings(shell::FeatureHost& host) {
         shell::ToastSpec t;
         t.key = QStringLiteral("settings.undo");
         t.title = str(Str::UndoToast);
+        t.hint = undoRowHint();   // UX-D22: the way by the keys, which the toast's button cannot give: the row that does the same, by its label and its tab
         t.durationMs = 15000;
         t.actionLabel = str(Str::UndoToastAction);
         t.action = [h] {

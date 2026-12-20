@@ -833,6 +833,57 @@ private slots:
         QCOMPARE(f.cfg().config().textSize, QStringLiteral("large"));
     }
 
+    /// UX-D22 (ruling 818): the «تم الحفظ» toast's button is for the mouse; the second line names the row that does the same by the keys, by the row's own label and
+    /// its tab's own name, both taken from the strings the screen is drawn with. With the toast showing, that row is reached by keys alone and undoes the same change.
+    void theUndoToastNamesTheUndoRowAndTheKeysReachItAndUndoTheSameChange() {
+        SettingsFixture f;
+        f.startSettings();
+        SettingsOverlay* s = f.openSettings();
+        const bool before = f.cfg().config().features.maghribPivot;
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
+        QCOMPARE(f.cfg().config().features.maghribPivot, !before);
+        const shell::ToastSpec* t = f.win().toasts()->current();
+        QVERIFY(t && f.win().toasts()->currentKey() == QStringLiteral("settings.undo"));
+        QCOMPARE(t->hint, undoRowHint());
+        QVERIFY2(t->hint.contains(str(Str::UndoLast)), qPrintable(t->hint));
+        QVERIFY2(t->hint.contains(str(tabStr(kUndoRowTab))), qPrintable(t->hint));
+        QVERIFY2(!t->hint.contains(QRegularExpression(QStringLiteral("[A-Za-z0-9%]"))), qPrintable(t->hint));
+        // the row the line names is the row of that label, on that tab
+        const QVector<Row> rows = s->model()->rows(kUndoRowTab);
+        const auto it = std::find_if(rows.begin(), rows.end(), [](const Row& r) { return r.id == QLatin1String("undo.last"); });
+        QVERIFY(it != rows.end());
+        QCOMPARE(it->label, str(Str::UndoLast));
+
+        // by keys alone, the toast still showing: the tabs by PageDown, the rows by Down, then Enter
+        s->setTab(Tab::Basics);
+        for (int i = 0; i < kTabCount && s->tab() != kUndoRowTab; ++i) f.key(Qt::Key_PageDown);
+        QCOMPARE(s->tab(), kUndoRowTab);
+        for (int i = 0; i < 200 && s->focusedRowId() != QLatin1String("undo.last"); ++i) f.key(Qt::Key_Down);
+        QCOMPARE(s->focusedRowId(), QStringLiteral("undo.last"));
+        QVERIFY(f.win().toasts()->isShowing());
+        f.key(Qt::Key_Return);
+        QCOMPARE(f.cfg().config().features.maghribPivot, before);   // the same change, undone
+    }
+
+    void theUndoToastWithItsSecondLineFitsEveryWindowAndTextSize() {
+        for (const QString& size : {QStringLiteral("normal"), QStringLiteral("large"), QStringLiteral("x-large")}) {
+            for (const QSize& win : {QSize(1280, 720), QSize(1366, 768), QSize(1920, 1080)}) {
+                SettingsFixture f;
+                f.startSettings();
+                f.rt->host().theme.setTextSize(size);
+                f.win().resize(win);
+                QCoreApplication::processEvents();
+                SettingsOverlay* s = f.openSettings();
+                QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
+                QVERIFY(f.win().toasts()->isShowing());
+                const QString what = size + QLatin1Char(' ') + QString::number(win.width()) + QLatin1Char('x') + QString::number(win.height());
+                const QRect g = f.win().toasts()->geometry();
+                QVERIFY2(f.win().rect().contains(g), qPrintable(what + QStringLiteral(": toast outside the window")));
+                QVERIFY2(g.top() >= f.win().height() / 2, qPrintable(what + QStringLiteral(": toast covers the upper half: ") + QString::number(g.top()) + QLatin1Char('+') + QString::number(g.height())));
+            }
+        }
+    }
+
     // ---- stepper debounce ----------------------------------------------------------------------------------------------------------------
 
     void stepperClicksAreCoalescedAndFlushedOnClose() {

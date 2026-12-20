@@ -242,6 +242,19 @@ common::Status fail(const char* code, const char* what) { return common::Status:
 
 }  // namespace
 
+Str tabStr(Tab tab) {
+    switch (tab) {
+        case Tab::Basics: return Str::TabBasics;
+        case Tab::Prayer: return Str::TabPrayer;
+        case Tab::Location: return Str::TabLocation;
+        case Tab::Time: return Str::TabTime;
+        case Tab::Advanced: return Str::TabAdvanced;
+    }
+    return Str::TabBasics;
+}
+
+QString undoRowHint() { return str(Str::UndoToastHint).arg(str(Str::UndoLast), str(tabStr(kUndoRowTab))); }
+
 QString methodNameAr(const QString& id) {
     for (const MethodName& m : kMethods)
         if (id == QLatin1String(m.id)) return QString::fromUtf8(m.ar);

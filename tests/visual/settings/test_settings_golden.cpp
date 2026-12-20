@@ -402,6 +402,35 @@ private slots:
         MITHNAH_VERIFY_GOLDEN(d->grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), "settings-choice-list");
     }
 
+    // UX-D22 (ruling 818): the «تم الحفظ» toast with its second line, which names the undo row by its label and its tab: the whole window, at the three
+    // sizes of the wall PCs, and at 720p with the largest text, where the room is least.
+    void theUndoToast_data() {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<QString>("textSize");
+        QTest::newRow("720p") << QSize(1280, 720) << QString();
+        QTest::newRow("1366x768") << QSize(1366, 768) << QString();
+        QTest::newRow("1080p") << QSize(1920, 1080) << QString();
+        QTest::newRow("720p x-large") << QSize(1280, 720) << QStringLiteral("x-large");
+    }
+    void theUndoToast() {
+        QFETCH(QSize, size);
+        QFETCH(QString, textSize);
+        const QString tag = QStringLiteral("-%1x%2").arg(size.width()).arg(size.height()) + (textSize.isEmpty() ? QString() : QLatin1Char('-') + textSize);
+        SettingsFixture f;
+        f.startSettings();
+        if (!textSize.isEmpty()) f.rt->host().theme.setTextSize(textSize);
+        f.win().resize(size);
+        QCoreApplication::processEvents();
+        SettingsOverlay* s = f.openSettings();
+        QVERIFY(s);
+        QVERIFY(s->model()->toggle(QStringLiteral("feature.maghribPivot")).ok());
+        QVERIFY(f.win().toasts()->isShowing());
+        QVERIFY(f.win().rect().contains(f.win().toasts()->geometry()));
+        settle(f);
+        const QString why = testutil::compareGolden(f.win().grab().toImage(), QStringLiteral(MITHNAH_VISUAL_GOLDEN_DIR), QStringLiteral("settings-undo-toast") + tag);
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+    }
+
     // UX-D10: the card of the forgotten PIN in its two ends (a usable store, no stick, a contact; a lockout, a stick without the name, no contact),
     // the gate and the quit dialog with their third button, and the gate that cannot read the store. At the three sizes, and at 720p with the
     // largest text, where the room is least.

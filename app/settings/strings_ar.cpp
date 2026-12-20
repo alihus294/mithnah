@@ -144,6 +144,7 @@ const Entry kTable[] = {
     {Str::UndoLast, "تراجع عن آخر تغيير"},
     {Str::UndoToast, "تم الحفظ"},
     {Str::UndoToastAction, "تراجع"},
+    {Str::UndoToastHint, "أو اختر «%1» في قسم «%2»."},
     {Str::UndoDone, "تم التراجع عن التغيير"},
     {Str::BackupHeader, "النسخ الاحتياطي"},
     {Str::Export, "حفظ الإعدادات والأدعية المضافة في ملف"},
