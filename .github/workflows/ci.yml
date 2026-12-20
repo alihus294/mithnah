@@ -1045,6 +1045,13 @@ jobs:
           ctest --test-dir build --output-on-failure
           if ($LASTEXITCODE) { exit 1 }
 
+      # The same as in the windows job: QtTest's console output does not reach ctest on this runner, so without it a failure names no line.
+      - name: Failed tests - the reason, from the per-test log files
+        if: ${{ !cancelled() && steps.ctest.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          Get-ChildItem build/test-logs -Filter *.txt -ErrorAction SilentlyContinue | Where-Object { (Select-String -Path $_ -Pattern '^(FAIL!|XPASS|QFATAL)' -Quiet) -or -not (Select-String -Path $_ -Pattern '^Totals:' -Quiet) } | ForEach-Object { "===== $($_.Name)"; Get-Content $_ | Select-String -Pattern '^PASS' -NotMatch | ForEach-Object Line }
+
       - name: 'test_update_package ran its keyed branch (ruling 317) - "MITHNAH-KEYED-BRANCH: keyed" in its output'
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
