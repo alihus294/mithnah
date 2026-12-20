@@ -8,6 +8,7 @@
 #include "settings/feature.h"
 #include "storage/file_ops.h"
 #include "settings/settings_overlay.h"
+#include "settings/time_confirm.h"
 #include "shell_fixture.h"
 
 namespace testutil {
@@ -35,6 +36,19 @@ inline void wireTestLibrary(mithnah::shell::FeatureHost& host) { mithnah::librar
 
 struct SettingsFixture : ShellFixture {
     settings::SettingsHub* hub = nullptr;
+
+    /// The click guard of the time panel (1 s after it opens or takes a proposal over) runs on this clock in every settings test. By default it has
+    /// always passed (each read moves the clock past the guard), so a test that answers at once is not a test of the guard; a test of the guard sets
+    /// `guardRuns` and moves `guardNowMs` itself.
+    std::int64_t guardNowMs = 0;
+    bool guardRuns = false;
+    SettingsFixture() {
+        settings::TimeConfirmPanel::setGuardClock([this]() -> std::int64_t {
+            if (!guardRuns) guardNowMs += 10 * settings::TimeConfirmPanel::kClickGuardMs;
+            return guardNowMs;
+        });
+    }
+    ~SettingsFixture() { settings::TimeConfirmPanel::setGuardClock(nullptr); }
 
     /// Every start of a fixture that has the settings feature (also the ones of onboarding, help and pairing, and the golden suites) replaces the
     /// Windows date and time launcher with a stub: the feature wires the real control.exe, and the Windows runner of ci would start it for real on

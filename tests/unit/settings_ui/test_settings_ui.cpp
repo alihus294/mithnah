@@ -1471,6 +1471,104 @@ private slots:
         QCOMPARE(fake.declined, 4);
     }
 
+    // The click guard (the app's rule, as in the USB and place cards): «نعم» is ignored for a second from the opening and from each replacement, mouse and keys
+    // alike; after a replacement «لا» is ignored too, so an answer meant for the old proposal never lands on the new one unseen. Esc always works.
+    // The panel's guard runs on the fixture's clock (`guardNowMs`), moved by hand here, never by sleeping.
+    void anAnswerAtOnceAfterTheOpeningIsNotAnAnswer() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        f.guardNowMs += TimeConfirmPanel::kClickGuardMs - 1;
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        f.key(Qt::Key_Left);
+        f.key(Qt::Key_Return);
+        QCOMPARE(fake.confirmed, 0);
+        QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "ignored, not closed");
+        f.guardNowMs += 1;   // the guard has passed
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+        QCOMPARE(fake.confirmed, 3);
+    }
+
+    void aClickOnNoRightAfterTheOpeningStillDeclines() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QVERIFY(p);
+        QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+    }
+
+    void aReplacementStartsTheGuardAgainForYesAndNoAndTheOldAnswerIsNotGivenToTheNewProposal() {
+        for (const bool mouse : {true, false}) {
+            SettingsFixture f;
+            f.guardRuns = true;
+            f.startSettings();
+            FakeTime fake;
+            f.hub->setTimeProposalBackend(&fake);
+            TimeProposalInfo info;
+            info.id = 3;
+            info.deviceName = QStringLiteral("أول");
+            info.expiresInMs = 50000;
+            fake.set(info);
+            auto* p = qobject_cast<TimeConfirmPanel*>(f.ov().find(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+            QVERIFY(p);
+            f.guardNowMs += 5000;   // long past the opening guard: the old proposal could be answered now
+            info.id = 4;
+            info.deviceName = QStringLiteral("ثانٍ");
+            fake.set(info);          // the new one comes in
+            f.guardNowMs += 400;     // an answer meant for the old one lands now
+            // «نعم»
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.confirmed, 0);
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the panel stays with the new time");
+            QCOMPARE(p->proposalId(), std::uint64_t(4));
+            QVERIFY(p->texts().body.contains(QStringLiteral("ثانٍ")));
+            // «لا» (on the keys the move above put the focus on «نعم»: move back)
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->declineButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.declined, 0);
+            QVERIFY2(f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)), "the old «لا» does not decline the new proposal unseen");
+            // after the guard the NEW proposal is what is answered
+            f.guardNowMs += TimeConfirmPanel::kClickGuardMs;
+            if (mouse) QTest::mouseClick(p, Qt::LeftButton, Qt::NoModifier, p->applyButtonRect().center());
+            else { f.key(Qt::Key_Left); f.key(Qt::Key_Return); }
+            QCOMPARE(fake.confirmed, 4);
+        }
+    }
+
+    void escapeWorksInsideTheGuardAndDeclinesTheNewProposal() {
+        SettingsFixture f;
+        f.guardRuns = true;
+        f.startSettings();
+        FakeTime fake;
+        f.hub->setTimeProposalBackend(&fake);
+        TimeProposalInfo info;
+        info.id = 3;
+        info.expiresInMs = 50000;
+        fake.set(info);
+        info.id = 4;
+        fake.set(info);
+        f.key(Qt::Key_Escape);
+        QVERIFY(!f.ov().isOpen(QString::fromLatin1(dialog_ids::kTimeConfirm)));
+        QCOMPARE(fake.declined, 4);
+    }
+
     // I4: a failed save leaves the proposal pending: the panel stays; an expired, replaced or missing proposal closes it (597).
     void aFailedSaveKeepsThePanelOpenButAGoneProposalClosesIt() {
         struct Case { const char* code; bool stays; };

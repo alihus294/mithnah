@@ -1,5 +1,6 @@
 #include "settings/time_confirm.h"
 
+#include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -16,7 +17,31 @@ const QString& moveHint() {
     static const QString s = QString::fromUtf8("التنقل بين «نعم» و«لا»");
     return s;
 }
+
+std::function<std::int64_t()>& guardClock() {
+    static std::function<std::int64_t()> clock;
+    return clock;
+}
+std::int64_t guardNowMs() {
+    if (guardClock()) return guardClock()();
+    static QElapsedTimer t;
+    if (!t.isValid()) t.start();
+    return t.elapsed();
+}
 }  // namespace
+
+void TimeConfirmPanel::setGuardClock(std::function<std::int64_t()> clock) { guardClock() = std::move(clock); }
+
+bool TimeConfirmPanel::applyGuarded() const { return guardNowMs() - shownAtMs_ < kClickGuardMs; }
+bool TimeConfirmPanel::declineGuarded() const { return replaced_ && guardNowMs() - shownAtMs_ < kClickGuardMs; }
+QRect TimeConfirmPanel::applyButtonRect() const {
+    const Layout l = computeLayout();
+    return l.apply.translated(l.card.topLeft());
+}
+QRect TimeConfirmPanel::declineButtonRect() const {
+    const Layout l = computeLayout();
+    return l.decline.translated(l.card.topLeft());
+}
 
 TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeController* theme,
                                    std::function<QString(const common::CivilDateTime&)> format, QWidget* parent)
@@ -24,6 +49,7 @@ TimeConfirmPanel::TimeConfirmPanel(TimeProposalBackend* backend, theme::ThemeCon
       backend_(backend),
       theme_(theme),
       format_(std::move(format)) {
+    shownAtMs_ = guardNowMs();
     if (backend_) {
         if (const auto cur = backend_->current()) info_ = *cur;
         connect(backend_, &TimeProposalBackend::changed, this, [this] { refresh(); });
@@ -57,6 +83,8 @@ void TimeConfirmPanel::refresh() {
         // A newer proposal took the place of the one this panel shows (the server keeps one): the panel takes it over, back on the safe answer, and
         // is not closed (closing it here let the first panel's closing hide the second proposal, which was then never seen).
         applyFocused_ = false;
+        shownAtMs_ = guardNowMs();   // the new content counts from when it is on screen
+        replaced_ = true;
         update();
     } else {
         update(computeLayout().card);   // the card only: the scrim behind it does not change
@@ -83,6 +111,7 @@ TimeConfirmPanel::Texts TimeConfirmPanel::texts() const {
 
 common::Status TimeConfirmPanel::apply() {
     if (answered_ || !backend_) return common::Status::failure("time.no_pending_proposal", "panel without proposal");
+    if (applyGuarded()) return common::Status::failure("time.too_soon", "answer within the click guard");   // not an answer: nothing is shown or closed
     answered_ = true;
     const common::Status s = backend_->confirm(info_.id);
     // The proposal is over when it was applied or when core says it is gone (expired, replaced, nothing pending: ruling 597). A failed save leaves it
@@ -107,7 +136,7 @@ bool TimeConfirmPanel::onAction(const QString& action) {
         update();
     } else if (action == QLatin1String("answer")) {
         if (applyFocused_) apply();
-        else decline();
+        else if (!declineGuarded()) decline();
     }
     return true;  // modal: swallow everything else
 }
@@ -181,8 +210,11 @@ void TimeConfirmPanel::paintEvent(QPaintEvent*) {
 void TimeConfirmPanel::mousePressEvent(QMouseEvent* e) {
     const Layout l = computeLayout();
     const QPoint pt = e->pos() - l.card.topLeft();
-    if (l.decline.contains(pt)) decline();
-    else if (l.apply.contains(pt)) apply();
+    if (l.decline.contains(pt)) {
+        if (!declineGuarded()) decline();
+    } else if (l.apply.contains(pt)) {
+        apply();
+    }
 }
 
 }  // namespace mithnah::settings

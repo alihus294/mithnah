@@ -2,11 +2,15 @@
 // changes nothing by itself. This panel shows the current and the proposed time and waits for a deliberate answer AT THE WALL (ruling 166).
 // It opens with the focus on «لا» (the safe answer): Enter / Space answer the focused button, so on a fresh panel they decline and never
 // apply. Applying takes a move first (an arrow, Tab) onto «نعم» and then Enter / Space; Esc or a click on «لا» declines (and starts the
-// 10 minute quiet window in core). If the proposal expires or is answered elsewhere the backend says so and the panel closes itself.
+// 10 minute quiet window in core). If the proposal expires or is answered elsewhere the backend says so and the panel closes itself. A NEWER proposal
+// (the backend keeps one) is taken over in place, back on «لا»; so that an answer meant for the old one is never given to the new one unseen, «نعم»
+// is ignored for kClickGuardMs from the opening AND from each replacement (mouse and keys alike), and after a replacement «لا» is too. Esc always works.
 #pragma once
 
 #include <QPointer>
 #include <QTimer>
+
+#include <functional>
 
 #include "settings/backends.h"
 #include "settings/settings_model.h"
@@ -29,8 +33,16 @@ public:
     /// A phone that only agrees with the time shown (R-b, ruling 545): the panel asks «is the time shown right?» and nothing is proposed to set.
     bool ackOnly() const { return info_.ackOnly; }
     /// Re-reads the proposal from the backend (the proposed and the current time run on, the seconds left count down): once a second while the panel is
-    /// open, from this timer and never from a paint. A proposal that is gone or replaced closes the panel.
+    /// open, from this timer and never from a paint. A proposal that is gone closes the panel; a replaced one is taken over (see above).
     void refresh();
+    /// How long after the content on screen is new (the opening, a replacement) an answer is ignored: the same rule and length as the cards of
+    /// app/integration/usb_prompt.h and app/place_confirm/confirm_overlay.h (a shared constant is for 1.0.4).
+    static constexpr int kClickGuardMs = 1000;
+    /// The clock of that guard, in milliseconds on any steady scale; empty = the real monotonic clock. A test seam (the fixtures of the tests install one).
+    static void setGuardClock(std::function<std::int64_t()> clock);
+    /// The two buttons in the panel's own coordinates, as drawn (tests click them).
+    QRect applyButtonRect() const;
+    QRect declineButtonRect() const;
     /// What the panel says, in the order it is drawn; empty where a line is not shown (a test reads these, the painter draws them).
     struct Texts {
         QString title, body, now, proposed, difference, left;
@@ -63,6 +75,8 @@ private:
     };
     Layout computeLayout() const;
     void gone();
+    bool applyGuarded() const;     // «نعم» is ignored: the content is newer than kClickGuardMs
+    bool declineGuarded() const;   // «لا» is ignored: a replacement is newer than kClickGuardMs
 
     QPointer<TimeProposalBackend> backend_;
     theme::ThemeController* theme_;
@@ -71,6 +85,8 @@ private:
     shell::KeyMap keys_;
     bool answered_ = false;
     bool applyFocused_ = false;   // opens on «لا»
+    std::int64_t shownAtMs_ = 0;   // when the content on screen was set (opening or last replacement), on the guard clock
+    bool replaced_ = false;        // the content on screen is a replacement: «لا» is guarded too
     QTimer tick_;
     mutable bool noTitle_ = false;
 };
