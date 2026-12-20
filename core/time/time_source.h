@@ -111,8 +111,8 @@ public:
     /// nothing would let the wall add years to a Windows that has just been set right.
     virtual void endPerRun() = 0;
     /// The same confirmed time with what has been seen since (zoneDiffMs, the question, its mark). `atOnce`: on the disk before this returns; if it
-    /// cannot be written, with the next flush. It confirms nothing and cannot fail. A store whose file is not read yet ignores it. Pure on purpose:
-    /// a store that did nothing would lose the question of a changed zone.
+    /// cannot be written, or nothing has been saved on this PC yet (ruling 732), with the next flush. It confirms nothing and cannot fail. A store whose
+    /// file is not read yet ignores it. Pure on purpose: a store that did nothing would lose the question of a changed zone.
     virtual void keep(const SavedTime& time, bool atOnce) = 0;
     /// The operator confirmed the time `now`, kept as `time`: both are on the disk, in ONE write, before this returns, so they can never disagree
     /// after a power cut. On failure nothing changes, and the question stays up.
